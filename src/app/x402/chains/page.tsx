@@ -8,7 +8,11 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import type { L1ChainStats } from "@/lib/observatory/reader";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { TableScroll } from "@/components/site/TableScroll";
+import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
+import { chainsHubFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 
 const PAGE = CHAINS_HUB;
 
@@ -50,21 +54,22 @@ export default async function ChainsHubPage() {
   const extra = readable
     ? rows.filter((r) => r.settled > 0 && !known.has(r.chain) && !known.has(r.label) && !known.has(publicChainLabel(r.chain)))
     : [];
+  const readAt = stats?.readAt ?? null;
+  const faq = chainsHubFaq(readable, readAt);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(article) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
+        <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
         <div className="doc-head doc-head-compact">
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>Purchase lanes</span>
             {readable && stats ? (
-              <span>
-                Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={stats.readAt} />
             ) : (
               <span>Ledger unread</span>
             )}
@@ -72,11 +77,15 @@ export default async function ChainsHubPage() {
           <div className="doc-head-col">
             <span>vet402</span>
             <span>
+              {X402_ECONOMY_SERIES}
+              {" · "}
               <Link href="/observatory/state" className="underline">
                 State of x402
               </Link>
             </span>
-            <span>{GUIDE_UPDATED}</span>
+            <span>
+              Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
+            </span>
           </div>
         </div>
 
@@ -178,6 +187,8 @@ export default async function ChainsHubPage() {
           </Link>
           .
         </p>
+        <AeoFaqBlock faq={faq} sectionNo={extra.length > 0 ? 3 : 2} />
+
         <p className="doc-p mt-8">
           Source:{" "}
           {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
