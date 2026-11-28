@@ -18,6 +18,9 @@ export type RefundsSubTimingMs = {
   through?: number;
   discover?: number;
   stats?: number;
+  stats_purchases?: number;
+  stats_failure_days?: number;
+  stats_transfers?: number;
 };
 
 type Scope = {

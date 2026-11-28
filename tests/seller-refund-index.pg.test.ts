@@ -917,6 +917,9 @@ if (!TEST_DB) {
     const indexed = await discoverPayTos(sellerHostResourceKeyWhere(sql`e.resource_key`, host));
     assert.deepEqual(indexed, censusOnly);
     assert.deepEqual(indexed.sort(), [PAY_A, PAY_B].sort());
+    const { discoverSellerRefundPayTos } = await import("@/lib/sellers/refund-reader");
+    const discovered = await discoverSellerRefundPayTos(db, host);
+    assert.deepEqual(discovered.sort(), censusOnly.sort());
   });
 
   test("readSellerRefundStats returns null when the table is missing", async () => {

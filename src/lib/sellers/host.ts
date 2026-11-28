@@ -31,6 +31,17 @@ export const sellerHostSql = censusHostSql;
  * resource_key への索引が効く前置絞りと census ホストの一致を組み合わせた WHERE 断片。
  * sellerHostSql(resourceKey) = host と同値（`:ポート` 付き resource_key を含む）。
  */
+/** resource_key の btree 前置（lower なし）＋ census ホスト一致。カタログ正規化後の行向け。 */
+export function sellerHostResourceKeyWhereIndexedPrefix(resourceKey: SQL, host: string): SQL {
+  const h = host.toLowerCase();
+  const escaped = escapeLike(h);
+  const HOST_SQL = sellerHostSql(resourceKey);
+  return sql`(
+    (${resourceKey} = ${h} OR ${resourceKey} LIKE ${`${escaped}/%`} OR ${resourceKey} LIKE ${`${escaped}:%`})
+    AND ${HOST_SQL} = ${h}::text
+  )`;
+}
+
 export function sellerHostResourceKeyWhere(resourceKey: SQL, host: string): SQL {
   const h = host.toLowerCase();
   const escaped = escapeLike(h);

@@ -10,6 +10,7 @@ import {
   sellerHostResourceKeyMatchesCensusOnly,
   sellerHostResourceKeyWhere,
   sellerHostResourceKeyWhereCensusOnly,
+  sellerHostResourceKeyWhereIndexedPrefix,
 } from "@/lib/sellers/host";
 
 const dialect = new PgDialect();
@@ -70,4 +71,10 @@ test("新 WHERE に lower(resource_key) 前置がある（索引は効きにく�
   assert.match(flat, /lower\(e\.resource_key\)/);
   const legacy = flattenSql(sellerHostResourceKeyWhereCensusOnly(sql`e.resource_key`, "shop.example"));
   assert.doesNotMatch(legacy, /lower\(e\.resource_key\)/);
+});
+
+test("索引前置 WHERE は lower(resource_key) を使わない", () => {
+  const flat = flattenSql(sellerHostResourceKeyWhereIndexedPrefix(sql`e.resource_key`, "shop.example"));
+  assert.doesNotMatch(flat, /lower\(e\.resource_key\)/);
+  assert.match(flat, /e\.resource_key LIKE/);
 });
