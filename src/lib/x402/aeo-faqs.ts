@@ -1,25 +1,31 @@
 import { CHAINS_HUB, measuredChainsSentence } from "@/components/site/x402-answers";
 import type { GuideChain } from "@/components/site/x402-guides";
 import type { L1ChainStats } from "@/lib/observatory/reader";
+import { SCORE_DEPRECATION_NOTICE, SCORE_DEPRECATED_SINCE } from "@/lib/api/score-deprecation";
 import {
   SELLER_REPUTATION_API,
   SELLER_REPUTATION_CHECK_FIELDS,
 } from "@/lib/x402/seller-reputation-sections";
+import {
+  STATISTICS_DEFINITIONS,
+  STATISTICS_PAGE_DESCRIPTION,
+} from "@/lib/x402/statistics-sections";
 import { TRUST_SCORE_PAGE } from "@/lib/x402/trust-score-sections";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
-const STATISTICS_PAGE_DESCRIPTION =
-  "Counts from vet402's real x402 purchases: attempts, on-chain settlement, delivery, and purchase results by chain, from the public observatory state.";
-
-const STATISTICS_FAQ_DEFINITIONS = {
-  settled: "l1.settled is the transfer vet402 re-read on-chain.",
-  delivered:
-    "l1.delivered is a settled attempt whose paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body.",
-} as const;
+import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 
 export type AeoFaqItem = { question: string; answer: string };
 
+const SCORE_MIGRATION_ROUTES =
+  "GET /api/v1/wallets/{address}/score, GET /api/v1/agents/{agentId}/score, and POST /api/v1/scores/batch";
+
 function fmt(n: number): string {
   return n.toLocaleString("en-US");
+}
+
+function verdictMeans(label: "ALLOW" | "WARN" | "BLOCK", doc: string): string {
+  const rest = doc.charAt(0).toLowerCase() + doc.slice(1);
+  return `${label} means ${rest}`;
 }
 
 export function chainsHubFaq(readable: boolean, readAt: string | null): AeoFaqItem[] {
@@ -53,9 +59,13 @@ export function chainSlugFaq(
   readable: boolean,
   readAt: string | null,
 ): AeoFaqItem[] {
+  const buyQuestion =
+    chain.chain === "Tempo"
+      ? `Does vet402 measure agent payments on ${chain.publicName}?`
+      : `Does vet402 buy x402 on ${chain.publicName}?`;
   const items: AeoFaqItem[] = [
     {
-      question: `Does vet402 buy x402 on ${chain.publicName}?`,
+      question: buyQuestion,
       answer: chain.lead[0],
     },
     {
@@ -63,7 +73,10 @@ export function chainSlugFaq(
       answer: `${chain.publicName} uses ${chain.asset} on CAIP-2 ${chain.caip2}. ${chain.lead[1]}`,
     },
     {
-      question: `How are x402 settlements tied on ${chain.publicName}?`,
+      question:
+        chain.chain === "Tempo"
+          ? `How are MPP settlements tied on ${chain.publicName}?`
+          : `How are x402 settlements tied on ${chain.publicName}?`,
       answer: `${chain.tie} ${chain.reread}`,
     },
   ];
@@ -101,25 +114,28 @@ export function statisticsFaq(
     },
     {
       question: "What does settled mean in vet402 x402 statistics?",
-      answer: STATISTICS_FAQ_DEFINITIONS.settled,
+      answer: STATISTICS_DEFINITIONS.settled,
     },
     {
       question: "What does delivered mean in vet402 x402 statistics?",
-      answer: STATISTICS_FAQ_DEFINITIONS.delivered,
+      answer: STATISTICS_DEFINITIONS.delivered,
     },
   ];
 }
+
+const TRUST_SCORE_DEPRECATED_FAQ = `An x402 trust score often means a single number for whether an agent should pay a seller. vet402 deprecated its own 0 to 100 score since ${SCORE_DEPRECATED_SINCE}. That score is kept for callers migrating off it. It rates a wallet or agent as a whole, not the endpoint in front of you, and it is not the rule vet402 maintains, so it can say ALLOW where the decision for an endpoint paid to the same wallet says WARN or BLOCK.`;
+
+const TRUST_SCORE_STILL_RETURNS_FAQ = `During the migration period, ${SCORE_MIGRATION_ROUTES} still return the 0 to 100 score with deprecated: true and a deprecation object in the body. The score value is unchanged and kept for callers migrating off it. For new integrations, use ${SCORE_DEPRECATION_NOTICE.use_instead}.`;
 
 export function trustScoreFaq(): AeoFaqItem[] {
   return [
     {
       question: "What is an x402 trust score?",
-      answer:
-        "An x402 trust score often means a single number for whether an agent should pay a seller. vet402 deprecated its own 0 to 100 trust score in September 2026 and does not report that number as a measurement.",
+      answer: TRUST_SCORE_DEPRECATED_FAQ,
     },
     {
       question: "Does vet402 publish a 0 to 100 x402 trust score?",
-      answer: TRUST_SCORE_PAGE.sections.discontinued.body,
+      answer: TRUST_SCORE_STILL_RETURNS_FAQ,
     },
     {
       question: "What does vet402 publish instead of an x402 trust score?",
@@ -134,6 +150,11 @@ export function trustScoreFaq(): AeoFaqItem[] {
 
 export function sellerReputationApiFaq(): AeoFaqItem[] {
   const fieldNames = SELLER_REPUTATION_CHECK_FIELDS.map((r) => r.field).join(", ");
+  const verdictAnswer = [
+    verdictMeans("ALLOW", VERDICT_DOCS.ALLOW),
+    verdictMeans("WARN", VERDICT_DOCS.WARN),
+    verdictMeans("BLOCK", VERDICT_DOCS.BLOCK),
+  ].join(" ");
   return [
     {
       question: "Is there an x402 seller reputation API?",
@@ -149,7 +170,7 @@ export function sellerReputationApiFaq(): AeoFaqItem[] {
     },
     {
       question: "How do ALLOW, WARN, and BLOCK work on the seller reputation API?",
-      answer: `ALLOW means ${SELLER_REPUTATION_API.sections.verdicts.allow} WARN means ${SELLER_REPUTATION_API.sections.verdicts.warn} BLOCK means ${SELLER_REPUTATION_API.sections.verdicts.block}`,
+      answer: verdictAnswer,
     },
   ];
 }
