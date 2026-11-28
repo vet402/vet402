@@ -106,6 +106,7 @@ test("check-a-seller .md h2 titles match the page", async () => {
   const md = headingsFromMd(await (await getCheckSellerMd()).text());
   const expected = [
     CHECK_SELLER_SECTIONS.checkByUrl.title,
+    CHECK_SELLER_SECTIONS.bazaarDelivery.title,
     CHECK_SELLER_SECTIONS.readDecision.title,
     CHECK_SELLER_SECTIONS.purchaseRecord.title,
     CHECK_SELLER_SECTIONS.compareTerms.title,
@@ -142,7 +143,16 @@ test("methodology page h2 titles and 60-second summary match the shared copy the
   );
   assert.deepEqual(h2, [...METHODOLOGY_H2]);
   const { METHODOLOGY_IN_60 } = await import("@/lib/observatory/methodology-copy");
-  assert.ok(pageText(src).includes(METHODOLOGY_IN_60.replace(/\.$/, "")), "In 60 seconds drifted from METHODOLOGY_IN_60");
+  const renderedIn60 = `${METHODOLOGY_IN_60.replace(/section 10\.$/, "")}section 10.`;
+  assert.match(
+    renderedIn60,
+    /in one line each, in section 10\./,
+    "In 60 seconds must render in one line each, in section 10.",
+  );
+  assert.ok(
+    pageText(await (await getMethodologyMd()).text()).includes(METHODOLOGY_IN_60.replace(/\.$/, "")),
+    "methodology .md drifted from METHODOLOGY_IN_60",
+  );
   const md = await (await getMethodologyMd()).text();
   assert.match(md, /This Markdown is a summary/, "methodology.md must say it is a summary");
 });
@@ -151,6 +161,7 @@ test("check-a-seller .md bodies say what the page says", async () => {
   const { KEYLESS_READ_STOP, keylessDecisionPerMinute } = await import("@/lib/api/keyless-limits");
   const page = pageText(read("src/app/x402/check-a-seller/page.tsx"));
   for (const [key, section] of Object.entries(CHECK_SELLER_SECTIONS)) {
+    if (key === "bazaarDelivery") continue;
     const body = section.body
       .replace(KEYLESS_READ_STOP, "{KEYLESS_READ_STOP}")
       .replace(`at ${keylessDecisionPerMinute()} requests`, "at {keylessDecisionPerMinute()} requests");

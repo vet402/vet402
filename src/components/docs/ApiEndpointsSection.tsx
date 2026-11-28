@@ -17,6 +17,11 @@ export default function ApiEndpointsSection() {
                 <span className="marker marker-plan mr-2 align-middle">{ep.method}</span>
                 <span className="sr-only"> </span>
                 {ep.path}
+                {ep.deprecatedScore ? (
+                  <span className="marker marker-plan ml-2 align-middle text-[0.6875rem] font-medium uppercase tracking-wide">
+                    deprecated
+                  </span>
+                ) : null}
               </span>
             }
           >

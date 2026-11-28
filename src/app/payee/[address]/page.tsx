@@ -15,6 +15,9 @@ import FocusOnArrival from "@/components/site/FocusOnArrival";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { getAddress } from "viem";
 import { SITE_URL } from "@/lib/site-url";
+import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+
+// Claim payee_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
 /**
  * dataDepth の1行定義（2026-08-13 UX監査2巡目 [M6]）。
@@ -350,6 +353,7 @@ export default async function PayeePage({
 
         <div className="dashbox mt-8">
           <p className="doc-caption">Live payee score</p>
+          <p className="doc-note mt-2 max-w-[60ch]">{PUBLIC_SCORE_DEPRECATED_NOTE}</p>
           {score?.degraded ? (
             // 2026-08-13: a degraded result is a refusal, not a reading. The
             // API and the SDK still receive BLOCK — "do not pay this wallet

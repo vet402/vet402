@@ -467,6 +467,62 @@ claims:
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
     verified_at: 2026-09-04
+  - id: api_sdk_read_a_deprecated_score
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "The 0 to 100 wallet, agent, and payee score calls were deprecated in September 2026"
+    means: "2026-09-29 以降のスコア廃止方針と一致する編集者向けの案内（移行先は check と decision）"
+    check: null
+    why_unverifiable: "廃止日と移行先は src/lib/api/score-deprecation.ts と tests/f8-version-facilitator.test.ts が固定する"
+    verified_at: 2026-11-29
+  - id: leaderboard_score_deprecated_note
+    surface: src/app/leaderboard/page.tsx
+    quote: "This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision."
+    means: "リーダーボード上の 0–100 スコアは 2026 年 9 月に非推奨で、新規統合は check と decision へ"
+    check: null
+    why_unverifiable: "移行期の編集文。tests/seo-aeo-af-1129.test.ts が PUBLIC_SCORE_DEPRECATED_NOTE の参照を固定する"
+    verified_at: 2026-11-29
+  - id: agent_score_deprecated_note
+    surface: src/app/agent/[agentId]/page.tsx
+    quote: "This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision."
+    means: "エージェント頁の 0–100 スコアは非推奨で、新規統合は check と decision へ"
+    check: null
+    why_unverifiable: "移行期の編集文。tests/seo-aeo-af-1129.test.ts が PUBLIC_SCORE_DEPRECATED_NOTE の参照を固定する"
+    verified_at: 2026-11-29
+  - id: payee_score_deprecated_note
+    surface: src/app/payee/[address]/page.tsx
+    quote: "This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision."
+    means: "payee 頁の 0–100 スコアは非推奨で、新規統合は check と decision へ"
+    check: null
+    why_unverifiable: "移行期の編集文。tests/seo-aeo-af-1129.test.ts が PUBLIC_SCORE_DEPRECATED_NOTE の参照を固定する"
+    verified_at: 2026-11-29
+  - id: api_score_bands_deprecated_september_2026
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "These bands apply only to the deprecated September 2026 0 to 100 score endpoints"
+    means: "0-100 スコア帯の説明が現行の判定 API と混同されないよう、対象エンドポイントだけに限定する"
+    check: null
+    why_unverifiable: "対象パスは本ファイルと openapi.yaml に列挙。判定の正典は decision ルート"
+    verified_at: 2026-11-29
+  - id: api_score_breakdown_deprecated_scores_only
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "The breakdown documents the deprecated 0 to 100 score endpoints only"
+    means: "breakdown オブジェクトは廃止スコア応答専用で、decision 応答には無い"
+    check: null
+    why_unverifiable: "応答形は tests/openapi-schema-parity.test.ts と decide 実装が守る"
+    verified_at: 2026-11-29
+  - id: api_sdk_read_deprecated_score_heading
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "SDK: read a deprecated score (migration only)"
+    means: "SDK 節の見出しが旧スコア呼び出しは移行用だけと明示する"
+    check: null
+    why_unverifiable: "見出し文言は tests/seo-aeo-af-1129.test.ts が固定する"
+    verified_at: 2026-11-29
+  - id: api_score_breakdown_section_heading
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "Score breakdown (deprecated scores only)"
+    means: "breakdown 節の見出しが廃止スコア専用と明示する"
+    check: null
+    why_unverifiable: "見出し文言は tests/seo-aeo-af-1129.test.ts が固定する"
+    verified_at: 2026-11-29
   - id: census_indexed_since_reports_how_far_back
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "indexed_since reports how far back the index actually reaches, overall and per chain"
@@ -547,11 +603,11 @@ claims:
     verified_at: 2026-09-04
   - id: leaderboard_the_latest_verdict_per_subject
     surface: src/app/leaderboard/page.tsx
-    quote: "The latest verdict per subject, ranked by score. Every row is computed from public"
-    means: "各行は公開オンチェーン状態から計算している"
+    quote: "The latest verdict per subject, ranked by the transitional 0 to 100 score. Every row is computed from public"
+    means: "各行は移行期の 0–100 スコアで順位づけし、公開オンチェーン状態から計算している"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
-    verified_at: 2026-09-04
+    verified_at: 2026-11-29
   - id: leaderboard_no_verdicts_are_in_the
     surface: src/app/leaderboard/page.tsx
     quote: "No verdicts are in the current window yet. It will never be padded with fabricated"
@@ -702,8 +758,8 @@ claims:
     verified_at: 2026-09-04
   - id: method_failure_a_0_100_score
     surface: src/app/observatory/methodology/page.tsx
-    quote: "failure. A 0–100 score is a different API and is never an L0–L2 result."
-    means: "L0/L1/L2 の問いの切り分けと、スコア（別 API）を L0–L2 の結果として出さないという規約"
+    quote: "The 0 to 100 payee, wallet, and agent score APIs were deprecated in September 2026."
+    means: "L0/L1/L2 の問いの切り分けと、2026-09 廃止のスコア API を L0–L2 の結果として出さないこと。check と decision を使う"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
@@ -846,7 +902,7 @@ claims:
   - id: lp_then_a_score_is_never
     surface: src/app/memo/page.tsx
     quote: "A score is never reported as an L0&ndash;L2 result."
-    means: "旧 0–100 スコアは移行期間中も API/SDK から使えるが、スコアを L0–L2 の測定結果として出すことはない"
+    means: "payee・wallet・agent の 0–100 スコア API は 2026-09 廃止。check と decision が統合の入口。スコアを L0–L2 の測定結果として出さない"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
@@ -2281,7 +2337,7 @@ claims:
     verified_at: 2026-10-21
   - id: llms_score_not_an_l0_result
     surface: public/llms-full-prose.txt
-    quote: "is never reported as an L0 to L2 result. The front"
+    quote: "They are not L0 to L2 results."
     means: "0–100 のスコアは L0–L2 の結果としては出さない。"
     check: null
     why_unverifiable: "API の区別の説明。同じ文は方法論と語彙にあり、そちらで登録済み。"
@@ -2441,6 +2497,41 @@ claims:
     check: null
     why_unverifiable: "文書面の主張。tests/mcp-plain-english.test.ts と tests/delivery-feed-surface.test.ts が固定する"
     verified_at: 2026-10-28
+  - id: af_refunds_title_failed_payment
+    surface: src/app/x402/refunds/page.tsx
+    quote: "x402 refunds: failed payment and non-delivery"
+    means: "返金頁の title と H1。検索意図（払い失敗・未配達）を ~60 字（| vet402 込み）で示す"
+    check: null
+    why_unverifiable: "文書面。tests/seo-aeo-af-1129.test.ts が title・H1・長さを固定する"
+    verified_at: 2026-11-29
+  - id: af_memo_score_deprecated_sep_2026
+    surface: src/app/memo/page.tsx
+    quote: "were deprecated in 2026-09."
+    means: "memo §2.1 が payee・wallet・agent スコアの 2026-09 廃止と check/decision への導線を書く"
+    check: null
+    why_unverifiable: "tests/seo-aeo-af-1129.test.ts が公開面の廃止文言を固定する"
+    verified_at: 2026-11-29
+  - id: af_check_seller_bazaar_by_resource
+    surface: src/app/x402/check-a-seller/page.tsx
+    quote: "CHECK_SELLER_SECTIONS.bazaarDelivery"
+    means: "check-a-seller の Bazaar 節が by-resource の curl と decision への導線を書く（本文は CHECK_SELLER_SECTIONS）"
+    check: null
+    why_unverifiable: "tests/seo-aeo-af-1129.test.ts が Bazaar 節の文言を固定する"
+    verified_at: 2026-11-29
+  - id: af_llms_full_score_deprecated
+    surface: public/llms-full-prose.txt
+    quote: "The 0 to 100 payee, wallet, and agent score APIs were deprecated in September 2026."
+    means: "llms-full がスコア廃止と check/decision を書く"
+    check: null
+    why_unverifiable: "tests/seo-aeo-af-1129.test.ts が公開面の廃止文言を固定する"
+    verified_at: 2026-11-29
+  - id: af_llms_full_scoring_fail_closed
+    surface: public/llms-full-prose.txt
+    quote: "An input that could not be read is never reported as an input that was checked and found fine."
+    means: "llms-full がスコア未読入力を checked fine と言わない fail-closed 規約を書く"
+    check: null
+    why_unverifiable: "編集方針の説明。公開 GET が返す種類の主張ではない"
+    verified_at: 2026-11-29
   - id: ways_watch402_heading_quote
     surface: src/app/x402/ways-to-check-a-seller/page.tsx
     quote: "Every x402 listing on the Bazaar, checked daily. Publicly."
