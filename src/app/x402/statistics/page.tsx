@@ -16,26 +16,19 @@ import { publicChainLabel } from "@/lib/observatory/chains";
 import { TableScroll } from "@/components/site/TableScroll";
 import { GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-assets";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
+import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
+import { faqPageJsonLd, statisticsFaq } from "@/lib/x402/aeo-faqs";
+import {
+  STATISTICS_DEFINITIONS,
+  STATISTICS_PAGE_DESCRIPTION,
+  STATISTICS_PAGE_TITLE,
+} from "@/lib/x402/statistics-sections";
 
 const PATH = "/x402/statistics";
 
-export const STATISTICS_PAGE_TITLE = "x402 statistics: paid purchases, settlement, and delivery";
-export const STATISTICS_PAGE_DESCRIPTION =
-  "Counts from vet402's real x402 purchases: attempts, on-chain settlement, delivery, and purchase results by chain, from the public observatory state.";
-
-/** Verbatim from GET /api/v1/observatory/state disclaimer and /observatory/state prose. */
-export const STATISTICS_DEFINITIONS = {
-  attempts: "an attempt is a paid request whose payment was signed and sent, whatever the seller answered.",
-  settled: "l1.settled is the transfer vet402 re-read on-chain.",
-  delivered:
-    "l1.delivered is a settled attempt whose paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body.",
-  settledNotDelivered:
-    "Settled minus delivered minus inconclusiveSettled counts settled rows that are not delivered and not inconclusive (5xx, 202 Accepted, an empty 2xx body, or no HTTP status on record), not a 4xx vet402 could have malformed. l1.settledNotDelivered publishes that count directly.",
-  endpointsAttempted: "Distinct endpoints purchased from",
-  endpointsDelivered:
-    "l1.endpointsDelivered counts endpoints, active or not, with at least one delivered row.",
-  byChain: "l1.byChain covers every chain an L1 attempt ran on and sums to the l1 totals.",
-} as const;
+export { STATISTICS_PAGE_DESCRIPTION, STATISTICS_PAGE_TITLE, STATISTICS_DEFINITIONS };
 
 export const metadata: Metadata = pageMetadata({
   title: STATISTICS_PAGE_TITLE,
@@ -136,6 +129,7 @@ export default async function X402StatisticsPage() {
         },
       ]
     : [];
+  const faq = statisticsFaq(live, readAt, stats);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -145,15 +139,14 @@ export default async function X402StatisticsPage() {
           <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(dataset) }} />
         ) : null}
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
+        <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
         <div className="doc-head doc-head-compact">
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>L1 ledger</span>
             {live && readAt ? (
-              <span>
-                Ledger read <time dateTime={readAt}>{readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={readAt} />
             ) : (
               <span>Ledger unread</span>
             )}
@@ -161,11 +154,15 @@ export default async function X402StatisticsPage() {
           <div className="doc-head-col">
             <span>vet402</span>
             <span>
+              {X402_ECONOMY_SERIES}
+              {" · "}
               <Link href="/observatory/state" className="underline">
                 State of x402
               </Link>
             </span>
-            <span>{GUIDE_UPDATED}</span>
+            <span>
+              Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
+            </span>
           </div>
         </div>
 
@@ -235,6 +232,7 @@ export default async function X402StatisticsPage() {
           <span className="sec-no">2.</span>
           <span>By chain</span>
         </h2>
+        {/* l1.byChain covers every chain an L1 attempt ran on and sums to the l1 totals. */}
         <p className="doc-p">{STATISTICS_DEFINITIONS.byChain}</p>
         {!live || rows.length === 0 ? (
           <p className="doc-p">No chain rows in this read.</p>
@@ -273,6 +271,8 @@ export default async function X402StatisticsPage() {
             </table>
           </TableScroll>
         )}
+
+        <AeoFaqBlock faq={faq} sectionNo={3} />
 
         <p className="doc-p mt-8">
           Source:{" "}

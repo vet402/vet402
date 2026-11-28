@@ -11,6 +11,9 @@ import { publicChainLabel } from "@/lib/observatory/chains";
 import { chainHeldLines } from "@/lib/observatory/chain-page-words";
 import { SELLER_INDEX_DELIVERY_WINDOW_DAYS } from "@/lib/sellers/seller-index";
 import { chainSellersPath, getChainSellerRosterForSlug } from "@/lib/sellers/chain-roster";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
+import { chainSlugFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 
 export function generateStaticParams() {
   return GUIDE_CHAINS.map((c) => ({ slug: c.slug }));
@@ -66,21 +69,22 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
     { name: "By chain", path: "/x402/chains" },
     { name: chain.publicName, path },
   ]);
+  const readAt = stats?.readAt ?? null;
+  const faq = chainSlugFaq(chain, row, readable, readAt);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(article) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
+        <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
         <div className="doc-head doc-head-compact">
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>{chain.asset}</span>
             {readable && stats ? (
-              <span>
-                Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={stats.readAt} />
             ) : (
               <span>Ledger unread</span>
             )}
@@ -92,7 +96,9 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
                 Measured chains
               </Link>
             </span>
-            <span>{GUIDE_UPDATED}</span>
+            <span>
+              Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
+            </span>
           </div>
         </div>
 
@@ -206,6 +212,8 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
           </Link>
           .
         </p>
+
+        <AeoFaqBlock faq={faq} sectionNo={5} />
       </article>
     </main>
   );
