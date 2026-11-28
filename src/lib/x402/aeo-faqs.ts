@@ -16,13 +16,16 @@ import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 export type AeoFaqItem = { question: string; answer: string };
 
 const SCORE_MIGRATION_ROUTES =
-  "GET /api/v1/wallets/{address}/score, GET /api/v1/agents/{agentId}/score, and POST /api/v1/scores/batch";
+  "GET /api/v1/wallets/{address}/score, GET /api/v1/agents/{agentId}/score, GET /api/v1/payees/{address}/score, GET /api/v1/payees/{address}/verdict-fast, and POST /api/v1/scores/batch";
 
 function fmt(n: number): string {
   return n.toLocaleString("en-US");
 }
 
 function verdictMeans(label: "ALLOW" | "WARN" | "BLOCK", doc: string): string {
+  if (label === "WARN" && doc.startsWith("Not cleared: ")) {
+    return `WARN (not cleared): ${doc.slice("Not cleared: ".length)}`;
+  }
   return `${label}: ${doc}`;
 }
 
