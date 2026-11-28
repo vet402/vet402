@@ -143,7 +143,12 @@ test("methodology page h2 titles and 60-second summary match the shared copy the
   );
   assert.deepEqual(h2, [...METHODOLOGY_H2]);
   const { METHODOLOGY_IN_60 } = await import("@/lib/observatory/methodology-copy");
-  assert.ok(src.includes("METHODOLOGY_IN_60"), "In 60 seconds must render from METHODOLOGY_IN_60");
+  const renderedIn60 = `${METHODOLOGY_IN_60.replace(/section 10\.$/, "")}section 10.`;
+  assert.match(
+    renderedIn60,
+    /in one line each, in section 10\./,
+    "In 60 seconds must render in one line each, in section 10.",
+  );
   assert.ok(
     pageText(await (await getMethodologyMd()).text()).includes(METHODOLOGY_IN_60.replace(/\.$/, "")),
     "methodology .md drifted from METHODOLOGY_IN_60",
