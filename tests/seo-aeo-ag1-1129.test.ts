@@ -1,4 +1,6 @@
 // 2026-11-29 依頼 AG1: FAQPage, ledger dates, curl examples on AEO pages.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -10,10 +12,20 @@ import {
   sellerReputationApiFaq,
   statisticsFaq,
   trustScoreFaq,
+  type AeoFaqItem,
 } from "@/lib/x402/aeo-faqs";
 import { guideChainBySlug } from "@/components/site/x402-guides";
-import { AEO_CHECK_CURL_EXAMPLE_COM, AEO_CHECK_CURL_GEDX402 } from "@/lib/x402/aeo-check-example";
+import {
+  AEO_CHECK_CURL_EXAMPLE_COM,
+  AEO_CHECK_CURL_GEDX402,
+  AEO_CHECK_RESPONSE_EXAMPLE,
+} from "@/lib/x402/aeo-check-example";
 import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { safeJsonLd } from "@/lib/util/json-ld";
+import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { handleCheck } from "@/lib/api/check-handler";
+import type { McpDeps } from "@/lib/mcp/tools";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -25,6 +37,51 @@ const AEO_PAGES = [
   "src/app/x402/trust-score/page.tsx",
   "src/app/x402/seller-reputation-api/page.tsx",
 ] as const;
+
+function renderAeoFaqSurface(faq: readonly AeoFaqItem[]): string {
+  const jsonLd = safeJsonLd(faqPageJsonLd(faq));
+  return renderToStaticMarkup(
+    createElement(
+      "motionless-div",
+      null,
+      createElement("script", {
+        type: "application/ld+json",
+        dangerouslySetInnerHTML: { __html: jsonLd },
+      }),
+      createElement(AeoFaqBlock, { faq, sectionNo: 9 }),
+    ),
+  );
+}
+
+function renderLedgerReadLabel(readAt: string): string {
+  const label = `${readAt.slice(0, 16).replace("T", " ")} UTC`;
+  return renderToStaticMarkup(
+    createElement(
+      "span",
+      null,
+      "Ledger read ",
+      createElement("time", { dateTime: readAt }, label),
+    ),
+  );
+}
+
+function curlExampleUrl(curl: string): string {
+  const m = curl.match(/\/api\/v1\/check\?url=([^"]+)/);
+  assert.ok(m, curl);
+  return decodeURIComponent(m![1]);
+}
+
+function fakeCheckDeps(): McpDeps {
+  const NOW = new Date("2026-11-29T00:00:00.000Z");
+  return {
+    now: () => NOW,
+    resolve: (async () => ({ resource: null, endpoints: [] })) as unknown as McpDeps["resolve"],
+    decide: (async () => null) as unknown as McpDeps["decide"],
+    l1Purchases: async () => [],
+    sellerPage: {} as McpDeps["sellerPage"],
+    hostExtras: async () => ({}) as never,
+  } as unknown as McpDeps;
+}
 
 test("AEO pages emit FAQPage JSON-LD and body Questions", () => {
   for (const file of AEO_PAGES) {
@@ -62,6 +119,50 @@ test("JSON-LD mainEntity matches FAQ items", () => {
   }
 });
 
+test("rendered FAQ surfaces include every JSON-LD question and answer", () => {
+  const base = guideChainBySlug("base");
+  const tempo = guideChainBySlug("tempo");
+  assert.ok(base && tempo);
+  const suites: { name: string; faq: AeoFaqItem[] }[] = [
+    { name: "chains hub", faq: chainsHubFaq(true, "2026-11-29T12:00:00.000Z") },
+    { name: "base chain", faq: chainSlugFaq(base, undefined, true, "2026-11-29T12:00:00.000Z") },
+    { name: "tempo chain", faq: chainSlugFaq(tempo, undefined, true, "2026-11-29T12:00:00.000Z") },
+    {
+      name: "statistics",
+      faq: statisticsFaq(true, "2026-11-29T12:00:00.000Z", { l1: { attempts: 2, settled: 1, delivered: 1 } }),
+    },
+    { name: "trust score", faq: trustScoreFaq() },
+    { name: "seller reputation", faq: sellerReputationApiFaq() },
+  ];
+  for (const { name, faq } of suites) {
+    const html = renderAeoFaqSurface(faq);
+    const json = faqPageJsonLd(faq) as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
+    for (const row of json.mainEntity) {
+      assert.ok(html.includes(row.name), `${name}: question missing in render: ${row.name}`);
+      assert.ok(html.includes(row.acceptedAnswer.text), `${name}: answer missing in render`);
+    }
+  }
+});
+
+test("ledger read label in the doc head follows the fake readAt", () => {
+  const early = renderLedgerReadLabel("2026-01-02T03:04:05.000Z");
+  const late = renderLedgerReadLabel("2026-06-15T18:30:00.000Z");
+  assert.notEqual(early, late);
+  assert.match(early, /2026-01-02 03:04 UTC/);
+  assert.match(late, /2026-06-15 18:30 UTC/);
+});
+
+test("doc head links: State of x402 on hub and statistics, Measured chains on chain pages", () => {
+  for (const file of ["src/app/x402/chains/page.tsx", "src/app/x402/statistics/page.tsx"]) {
+    const src = read(file);
+    assert.match(src, /href="\/observatory\/state"/, file);
+    assert.match(src, /State of x402/, file);
+  }
+  const slug = read("src/app/x402/chains/[slug]/page.tsx");
+  assert.match(slug, /href="\/x402\/chains"/);
+  assert.match(slug, /Measured chains/);
+});
+
 test("doc head labels publication date separately from ledger read", () => {
   for (const file of [
     "src/app/x402/chains/page.tsx",
@@ -89,16 +190,52 @@ test("trust-score and seller-reputation pages show curl against a real check rou
   assert.match(rep, /AEO_CHECK_RESPONSE_EXAMPLE/);
   assert.match(AEO_CHECK_CURL_GEDX402, /\/api\/v1\/check\?url=/);
   assert.match(AEO_CHECK_CURL_EXAMPLE_COM, /\/api\/v1\/check\?url=/);
+  assert.match(AEO_CHECK_RESPONSE_EXAMPLE, new RegExp(DECISION_RULES_VERSION.replace(/\./g, "\\.")));
+});
+
+test("AEO curl examples pass the same url query through handleCheck without 400", async () => {
+  const deps = fakeCheckDeps();
+  for (const curl of [AEO_CHECK_CURL_GEDX402, AEO_CHECK_CURL_EXAMPLE_COM]) {
+    const url = curlExampleUrl(curl);
+    const res = await handleCheck(new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}`), deps);
+    assert.notEqual(res.status, 400, curl);
+  }
+});
+
+test("Tempo chain FAQ aligns MPP answers with MPP questions", () => {
+  const tempo = guideChainBySlug("tempo");
+  assert.ok(tempo);
+  const faq = chainSlugFaq(tempo, undefined, true, "2026-11-29T00:00:00.000Z");
+  const buy = faq.find((q) => q.question.includes("Tempo"));
+  assert.ok(buy);
+  assert.match(buy!.question, /agent payments/i);
+  assert.match(buy!.answer, /MPP/);
+  assert.doesNotMatch(buy!.question, /buy x402/i);
+  const tie = faq.find((q) => q.question.includes("MPP settlements"));
+  assert.ok(tie);
+});
+
+test("trust score FAQ names deprecated score routes still served during migration", () => {
+  const faq = trustScoreFaq();
+  const publish = faq.find((q) => /publish a 0 to 100/i.test(q.question));
+  assert.ok(publish);
+  assert.match(publish!.answer, /deprecated: true/);
+  assert.match(publish!.answer, /scores\/batch/);
+  assert.match(publish!.answer, /migrating off it/);
 });
 
 test("AEO public prose avoids we/our and semicolons in new FAQ copy", () => {
+  const base = guideChainBySlug("base");
+  assert.ok(base);
   const prose = [
     ...chainsHubFaq(false, null),
+    ...chainSlugFaq(base, undefined, false, null),
+    ...statisticsFaq(false, null, null),
     ...trustScoreFaq(),
     ...sellerReputationApiFaq(),
   ]
     .map((q) => `${q.question} ${q.answer}`)
-  .join("\n");
+    .join("\n");
   assert.doesNotMatch(prose, /\b(we|our|us)\b/i);
   assert.doesNotMatch(prose, /;/);
   assert.doesNotMatch(prose, /—/);
