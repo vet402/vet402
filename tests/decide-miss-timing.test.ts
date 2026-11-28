@@ -234,7 +234,7 @@ test("readSellerRefundStats: decide_refunds で内側の問い合わせ本数と
       if (sub?.stats_transfers !== undefined) miss.db_decide_refunds_stats_transfers = sub.stats_transfers;
     },
   );
-  assert.equal(miss.db_decide_refunds_qn, 5, "checkpoint + discover(indexed) + census miss + purchases + transfers");
+  assert.equal(miss.db_decide_refunds_qn, 4, "checkpoint + discover + purchases + transfers");
   assert.equal(typeof miss.db_decide_refunds_through, "number");
   assert.equal(typeof miss.db_decide_refunds_discover, "number");
   assert.equal(typeof miss.db_decide_refunds_stats, "number");

@@ -1,16 +1,11 @@
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { BASE_BLOCK_TIME_SCHEDULE, timestampOfBlock } from "@/lib/chain/block-clock";
 import { getDb } from "@/lib/db/client";
 import { refundsSubTimingSink, timedDbExecute } from "@/lib/db/miss-timing";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { getIndexerCheckpoint } from "@/lib/db/owner-index";
 import { classifySellerRow } from "@/lib/sellers/fix-modes";
-import {
-  sellerHostResourceKeyWhere,
-  sellerHostResourceKeyWhereCensusOnly,
-  sellerHostResourceKeyWhereIndexedPrefix,
-  sellerHostSql,
-} from "@/lib/sellers/host";
+import { sellerHostResourceKeyWhere, sellerHostSql } from "@/lib/sellers/host";
 import { isExcludedPayTo, refundStats, type RefundPurchase, type RefundStats, type RefundTransfer } from "@/lib/sellers/refunds";
 import { readSellerFailureDays, sellerRowColumnsSql, toRowFacts } from "@/lib/sellers/reader";
 
@@ -49,48 +44,23 @@ function mapTransfer(row: Record<string, unknown>): RefundTransfer {
   };
 }
 
-function discoverPayTosSql(hostWhere: SQL): ReturnType<typeof sql> {
-  return sql`
-    SELECT DISTINCT lower(pu.pay_to) AS pay_to
-    FROM x402_endpoints e
-    JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
-    WHERE ${hostWhere}
-      AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
-  `;
-}
-
-async function discoverPayTosWithWhere(db: Db, hostWhere: SQL): Promise<string[]> {
-  const rows = rowsOf(await timedDbExecute(() => db.execute(discoverPayTosSql(hostWhere))));
-  return rows.map((r) => String(r.pay_to));
-}
-
-/** ホストの settled 購入から受取先 payTo を発見する（索引前置→0 件または census 取りこぼしなら lower 前置）。 */
+/** ホストの settled 購入から受取先 payTo を発見する（sellerHostResourceKeyWhere 1 本）。 */
 export async function discoverSellerRefundPayTos(db: Db, host: string): Promise<string[]> {
   const sub = refundsSubTimingSink();
   const tDiscover = performance.now();
-  const resourceKey = sql`e.resource_key`;
-  const lowerWhere = sellerHostResourceKeyWhere(resourceKey, host);
   try {
-    const indexedWhere = sellerHostResourceKeyWhereIndexedPrefix(resourceKey, host);
-    let payTos = await discoverPayTosWithWhere(db, indexedWhere);
-    if (payTos.length === 0) {
-      payTos = await discoverPayTosWithWhere(db, lowerWhere);
-      return payTos;
-    }
-    const censusMiss = rowsOf(
+    const rows = rowsOf(
       await timedDbExecute(() =>
         db.execute(sql`
-          SELECT 1 FROM x402_endpoints e
-          WHERE ${sellerHostResourceKeyWhereCensusOnly(resourceKey, host)}
-            AND NOT (${indexedWhere})
-          LIMIT 1
+          SELECT DISTINCT lower(pu.pay_to) AS pay_to
+          FROM x402_endpoints e
+          JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+          WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+            AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
         `),
       ),
     );
-    if (censusMiss.length > 0) {
-      payTos = await discoverPayTosWithWhere(db, lowerWhere);
-    }
-    return payTos;
+    return rows.map((r) => String(r.pay_to));
   } finally {
     if (sub) sub.discover = performance.now() - tDiscover;
   }
