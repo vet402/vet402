@@ -5,7 +5,7 @@
 // ============================================================
 import type { CheckSellerMissTimingMs } from "@/lib/api/check-seller-miss-timing";
 import { getDb } from "@/lib/db/client";
-import { runDbMissTimingPhase, timedDbExecute } from "@/lib/db/miss-timing";
+import { runDbMissTimingPhase } from "@/lib/db/miss-timing";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { sellerHostOf } from "@/lib/sellers/host";
 import { getSellerRefundStatsCached } from "@/lib/sellers/cached";
@@ -84,7 +84,7 @@ export async function readRefundStatsCached(host: string): Promise<RefundStats |
     if (isNoDataCacheError(err)) {
       const db = getDb();
       if (!db) return null;
-      return timedDbExecute(() => readSellerRefundStats(db, { host })) as Promise<RefundStats | null>;
+      return readSellerRefundStats(db, { host });
     }
     throw err;
   }
@@ -106,6 +106,10 @@ export function prefetchSellerRefundStats(
     .then(({ value, slice }) => {
       missTiming.db_decide_refunds_q = slice.q;
       missTiming.db_decide_refunds_qn = slice.qn;
+      const sub = slice.refundsSub;
+      if (sub?.through !== undefined) missTiming.db_decide_refunds_through = sub.through;
+      if (sub?.discover !== undefined) missTiming.db_decide_refunds_discover = sub.discover;
+      if (sub?.stats !== undefined) missTiming.db_decide_refunds_stats = sub.stats;
       return value;
     })
     .catch(() => null);

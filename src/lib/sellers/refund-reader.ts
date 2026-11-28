@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { BASE_BLOCK_TIME_SCHEDULE, timestampOfBlock } from "@/lib/chain/block-clock";
 import { getDb } from "@/lib/db/client";
+import { refundsSubTimingSink, timedDbExecute } from "@/lib/db/miss-timing";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { getIndexerCheckpoint } from "@/lib/db/owner-index";
 import { classifySellerRow } from "@/lib/sellers/fix-modes";
@@ -17,10 +18,16 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
 }
 
 async function readThrough(db: Db): Promise<string | null> {
-  const checkpoint = await getIndexerCheckpoint(SCOPE);
-  if (checkpoint === null) return null;
-  const secs = timestampOfBlock(BASE_BLOCK_TIME_SCHEDULE, checkpoint);
-  return new Date(secs * 1000).toISOString();
+  const sub = refundsSubTimingSink();
+  const t0 = performance.now();
+  try {
+    const checkpoint = (await timedDbExecute(() => getIndexerCheckpoint(SCOPE))) as bigint | null;
+    if (checkpoint === null) return null;
+    const secs = timestampOfBlock(BASE_BLOCK_TIME_SCHEDULE, checkpoint);
+    return new Date(secs * 1000).toISOString();
+  } finally {
+    if (sub) sub.through = performance.now() - t0;
+  }
 }
 
 const BASE_ROW = sql`coalesce(pu.network, '') IN ('eip155:8453', 'base', '')`;
@@ -39,16 +46,21 @@ function mapTransfer(row: Record<string, unknown>): RefundTransfer {
 
 async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<RefundPurchase[]> {
   const purchaseRows = rowsOf(
-    await db.execute(sql`
-      SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${sellerRowColumnsSql}
-      FROM x402_l1_purchases pu
-      JOIN x402_endpoints e ON e.id = pu.endpoint_id
-      WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
-        ${extraWhere}
-    `),
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${sellerRowColumnsSql}
+        FROM x402_l1_purchases pu
+        JOIN x402_endpoints e ON e.id = pu.endpoint_id
+        WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
+          ${extraWhere}
+      `),
+    ),
   );
   const endpointIds = [...new Set(purchaseRows.map((r) => String(r.endpoint_id)))];
-  const failureDays = await readSellerFailureDays(db, endpointIds);
+  const failureDays =
+    endpointIds.length === 0
+      ? new Map<string, Set<string>>()
+      : ((await timedDbExecute(() => readSellerFailureDays(db, endpointIds))) as Map<string, Set<string>>);
 
   const out: RefundPurchase[] = [];
   for (const row of purchaseRows) {
@@ -82,19 +94,27 @@ async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): 
 
 /** payTo の集合に払った購入を、ホストをまたいで全部読み、その payTo からの送金と合わせて payTo ごとに数える。 */
 async function statsForPayTos(db: Db, payTos: string[], readThrough: string | null): Promise<RefundStats> {
-  const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
-  if (kept.length === 0) return refundStats([], [], readThrough, []);
-  const list = sql.join(kept.map((p) => sql`${p}::text`), sql`, `);
-  const purchases = await loadRefundPurchases(db, sql` AND lower(pu.pay_to) IN (${list})`);
-  const transferRows = rowsOf(
-    await db.execute(sql`
-      SELECT chain, tx_hash, log_index, from_address, to_address, amount, block_time
-      FROM x402_payer_refund_transfers
-      WHERE lower(from_address) IN (${list})
-    `),
-  );
-  const transfers = transferRows.map(mapTransfer).filter((t) => !isExcludedPayTo(t.from));
-  return refundStats(purchases, transfers, readThrough, kept);
+  const sub = refundsSubTimingSink();
+  const t0 = performance.now();
+  try {
+    const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
+    if (kept.length === 0) return refundStats([], [], readThrough, []);
+    const list = sql.join(kept.map((p) => sql`${p}::text`), sql`, `);
+    const purchases = await loadRefundPurchases(db, sql` AND lower(pu.pay_to) IN (${list})`);
+    const transferRows = rowsOf(
+      await timedDbExecute(() =>
+        db.execute(sql`
+          SELECT chain, tx_hash, log_index, from_address, to_address, amount, block_time
+          FROM x402_payer_refund_transfers
+          WHERE lower(from_address) IN (${list})
+        `),
+      ),
+    );
+    const transfers = transferRows.map(mapTransfer).filter((t) => !isExcludedPayTo(t.from));
+    return refundStats(purchases, transfers, readThrough, kept);
+  } finally {
+    if (sub) sub.stats = performance.now() - t0;
+  }
 }
 
 /**
@@ -109,16 +129,26 @@ export async function readSellerRefundStats(
     const read_through = await readThrough(db);
     if ("payTo" in filter) return await statsForPayTos(db, [filter.payTo], read_through);
     const host = filter.host.toLowerCase();
-    const rows = rowsOf(
-      await db.execute(sql`
-        SELECT DISTINCT lower(pu.pay_to) AS pay_to
-        FROM x402_endpoints e
-        JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
-        WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
-          AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
-      `),
-    );
-    return await statsForPayTos(db, rows.map((r) => String(r.pay_to)), read_through);
+    const sub = refundsSubTimingSink();
+    const tDiscover = performance.now();
+    let payTos: string[];
+    try {
+      const rows = rowsOf(
+        await timedDbExecute(() =>
+          db.execute(sql`
+            SELECT DISTINCT lower(pu.pay_to) AS pay_to
+            FROM x402_endpoints e
+            JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+            WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+              AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
+          `),
+        ),
+      );
+      payTos = rows.map((r) => String(r.pay_to));
+    } finally {
+      if (sub) sub.discover = performance.now() - tDiscover;
+    }
+    return await statsForPayTos(db, payTos, read_through);
   } catch (error) {
     if (isMissingSchemaError(error)) return null;
     throw error;
