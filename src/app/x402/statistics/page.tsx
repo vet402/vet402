@@ -17,6 +17,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-assets";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { faqPageJsonLd, statisticsFaq } from "@/lib/x402/aeo-faqs";
 import {
@@ -145,9 +146,7 @@ export default async function X402StatisticsPage() {
             <span>Independent Measurement</span>
             <span>L1 ledger</span>
             {live && readAt ? (
-              <span>
-                Ledger read <time dateTime={readAt}>{readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={readAt} />
             ) : (
               <span>Ledger unread</span>
             )}

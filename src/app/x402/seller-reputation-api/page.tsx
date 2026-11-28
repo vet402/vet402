@@ -11,6 +11,7 @@ import {
   SELLER_REPUTATION_API_PUBLISHED,
 } from "@/lib/x402/seller-reputation-sections";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { AEO_CHECK_CURL_EXAMPLE_COM, AEO_CHECK_RESPONSE_EXAMPLE } from "@/lib/x402/aeo-check-example";
 import { faqPageJsonLd, sellerReputationApiFaq } from "@/lib/x402/aeo-faqs";
@@ -56,9 +57,7 @@ export default async function SellerReputationApiPage() {
             <span>Independent Measurement</span>
             <span>Before an agent pays</span>
             {readAt ? (
-              <span>
-                Ledger read <time dateTime={readAt}>{readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={readAt} />
             ) : (
               <span>Ledger unread</span>
             )}

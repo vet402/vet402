@@ -12,7 +12,7 @@ import { chainHeldLines } from "@/lib/observatory/chain-page-words";
 import { SELLER_INDEX_DELIVERY_WINDOW_DAYS } from "@/lib/sellers/seller-index";
 import { chainSellersPath, getChainSellerRosterForSlug } from "@/lib/sellers/chain-roster";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { chainSlugFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 
 export function generateStaticParams() {
@@ -84,9 +84,7 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
             <span>Independent Measurement</span>
             <span>{chain.asset}</span>
             {readable && stats ? (
-              <span>
-                Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={stats.readAt} />
             ) : (
               <span>Ledger unread</span>
             )}

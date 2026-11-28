@@ -9,6 +9,7 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import type { L1ChainStats } from "@/lib/observatory/reader";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { TableScroll } from "@/components/site/TableScroll";
 import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { chainsHubFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
@@ -68,9 +69,7 @@ export default async function ChainsHubPage() {
             <span>Independent Measurement</span>
             <span>Purchase lanes</span>
             {readable && stats ? (
-              <span>
-                Ledger read <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={stats.readAt} />
             ) : (
               <span>Ledger unread</span>
             )}

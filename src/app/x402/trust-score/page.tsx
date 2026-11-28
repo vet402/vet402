@@ -3,6 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import {
@@ -60,9 +61,7 @@ export default async function TrustScorePage() {
             <span>Independent Measurement</span>
             <span>Instead of 0 to 100</span>
             {live && readAt ? (
-              <span>
-                Ledger read <time dateTime={readAt}>{readAt.slice(0, 16).replace("T", " ")} UTC</time>
-              </span>
+              <X402LedgerReadLabel readAt={readAt} />
             ) : (
               <span>Ledger unread</span>
             )}
