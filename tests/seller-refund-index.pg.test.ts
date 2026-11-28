@@ -56,7 +56,7 @@ if (!TEST_DB) {
     await db.execute(sql`DELETE FROM x402_payer_refund_transfers`);
   }
 
-  const OWN_HOSTS = ["refund.example", "chk.example", "deadline.example", "insert.example", "bigint.example", "midscan.example", "hosta.example", "hostb.example", "operator.example", "orskip.example", "missing.example"] as const;
+  const OWN_HOSTS = ["refund.example", "chk.example", "deadline.example", "insert.example", "bigint.example", "midscan.example", "hosta.example", "hostb.example", "operator.example", "orskip.example", "missing.example", "portrefund.example"] as const;
 
   before(async () => {
     await removeOwnRows(OWN_HOSTS);
@@ -538,6 +538,64 @@ if (!TEST_DB) {
       },
     ]);
   }
+
+  test("readSellerRefundStats: resource_key の :ポート 付き出品をホストで拾う", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { readSellerRefundStats } = await import("@/lib/sellers/refund-reader");
+    const { BASE_PAYER_PERIODS } = await import("@/lib/sellers/payers");
+    const { setIndexerCheckpoint } = await import("@/lib/db/owner-index");
+    const { BASE_BLOCK_TIME_SCHEDULE, firstBlockAtOrAfter } = await import("@/lib/chain/block-clock");
+    const payer = BASE_PAYER_PERIODS[1]!.address.toLowerCase();
+    const HOST = "portrefund.example";
+    const db = getDb()!;
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: `${HOST}:4449/a`,
+        resourceUrl: `https://${HOST}:4449/a`,
+        network: "eip155:8453",
+        method: "GET",
+        status: "active",
+        priceAmount: "1000",
+        declaredSchema: SELLER_ROW_SCHEMA,
+      })
+      .returning();
+    await seedSellerFailureDays(db, schema, ep.id, payer, PAY_TO);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId: ep.id,
+      status: "settled",
+      network: "eip155:8453",
+      payer,
+      payTo: PAY_TO,
+      asset: BASE_USDC,
+      rawResponseMeta: SELLER_ROW_META,
+      amountUnits: "1000",
+      httpStatusPaid: 500,
+      spentUnits: "1000",
+      attemptedAt: new Date("2026-10-01T00:00:00Z"),
+      txHash: "0xportrefund000000000000000000000000000000001",
+    });
+    await db.insert(schema.x402PayerRefundTransfers).values({
+      chain: "eip155:8453",
+      txHash: "0xportrefundtx000000000000000000000000000001",
+      logIndex: 0,
+      fromAddress: PAY_TO.toLowerCase(),
+      toAddress: payer,
+      asset: BASE_USDC,
+      amount: "500",
+      blockNumber: 100n,
+      blockTime: new Date("2026-10-05T00:00:00Z"),
+    });
+    const readBlock = firstBlockAtOrAfter(BASE_BLOCK_TIME_SCHEDULE, Math.floor(Date.parse("2026-11-02T00:00:00.000Z") / 1000));
+    await setIndexerCheckpoint("payer_refunds:eip155:8453", readBlock);
+    const stats = await readSellerRefundStats(db, { host: HOST });
+    assert.ok(stats);
+    assert.equal(stats!.pay_tos.length, 1);
+    assert.equal(stats!.pay_tos[0]!.failures_counted, 3);
+    assert.equal(stats!.pay_tos[0]!.paid_units, "1200");
+    assert.equal(stats!.pay_tos[0]!.refunded_units, "500");
+  });
 
   test("readSellerRefundStats counts one refund across two hosts sharing payTo", async () => {
     const { sql } = await import("drizzle-orm");

@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { getIndexerCheckpoint } from "@/lib/db/owner-index";
 import { classifySellerRow } from "@/lib/sellers/fix-modes";
-import { sellerHostSql } from "@/lib/sellers/host";
+import { sellerHostResourceKeyWhere, sellerHostSql } from "@/lib/sellers/host";
 import { isExcludedPayTo, refundStats, type RefundPurchase, type RefundStats, type RefundTransfer } from "@/lib/sellers/refunds";
 import { readSellerFailureDays, sellerRowColumnsSql, toRowFacts } from "@/lib/sellers/reader";
 
@@ -108,14 +108,14 @@ export async function readSellerRefundStats(
   try {
     const read_through = await readThrough(db);
     if ("payTo" in filter) return await statsForPayTos(db, [filter.payTo], read_through);
-    const HOST_SQL = sellerHostSql(sql`e.resource_key`);
+    const host = filter.host.toLowerCase();
     const rows = rowsOf(
       await db.execute(sql`
         SELECT DISTINCT lower(pu.pay_to) AS pay_to
-        FROM x402_l1_purchases pu
-        JOIN x402_endpoints e ON e.id = pu.endpoint_id
-        WHERE pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
-          AND ${HOST_SQL} = ${filter.host.toLowerCase()}::text
+        FROM x402_endpoints e
+        JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+        WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+          AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
       `),
     );
     return await statsForPayTos(db, rows.map((r) => String(r.pay_to)), read_through);
