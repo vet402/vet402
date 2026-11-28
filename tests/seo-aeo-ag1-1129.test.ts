@@ -20,9 +20,10 @@ import {
   AEO_CHECK_CURL_GEDX402,
   AEO_CHECK_RESPONSE_EXAMPLE,
 } from "@/lib/x402/aeo-check-example";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { JSDOM } from "jsdom";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
 import { handleCheck } from "@/lib/api/check-handler";
 import type { McpDeps } from "@/lib/mcp/tools";
@@ -38,31 +39,38 @@ const AEO_PAGES = [
   "src/app/x402/seller-reputation-api/page.tsx",
 ] as const;
 
-function renderAeoFaqSurface(faq: readonly AeoFaqItem[]): string {
-  const jsonLd = safeJsonLd(faqPageJsonLd(faq));
-  return renderToStaticMarkup(
-    createElement(
-      "motionless-div",
-      null,
-      createElement("script", {
-        type: "application/ld+json",
-        dangerouslySetInnerHTML: { __html: jsonLd },
-      }),
-      createElement(AeoFaqBlock, { faq, sectionNo: 9 }),
-    ),
-  );
+type FaqJsonLd = {
+  mainEntity: { name: string; acceptedAnswer: { text: string } }[];
+};
+
+function htmlBodyText(html: string): string {
+  return new JSDOM(`<!DOCTYPE html><body>${html}</body>`).window.document.body.textContent ?? "";
+}
+
+function renderAeoFaqBody(faq: readonly AeoFaqItem[]): string {
+  return renderToStaticMarkup(createElement(AeoFaqBlock, { faq, sectionNo: 9 }));
+}
+
+function parseAeoFaqJsonLd(faq: readonly AeoFaqItem[]): FaqJsonLd {
+  return JSON.parse(safeJsonLd(faqPageJsonLd(faq))) as FaqJsonLd;
+}
+
+function assertFaqBodyMatchesJsonLd(name: string, faq: readonly AeoFaqItem[]) {
+  const bodyText = htmlBodyText(renderAeoFaqBody(faq));
+  const json = parseAeoFaqJsonLd(faq);
+  assert.equal(json.mainEntity.length, faq.length, `${name}: JSON-LD length`);
+  for (let i = 0; i < faq.length; i++) {
+    assert.equal(json.mainEntity[i].name, faq[i].question);
+    assert.equal(json.mainEntity[i].acceptedAnswer.text, faq[i].answer);
+  }
+  for (const row of json.mainEntity) {
+    assert.ok(bodyText.includes(row.name), `${name}: question missing in body: ${row.name}`);
+    assert.ok(bodyText.includes(row.acceptedAnswer.text), `${name}: answer missing in body`);
+  }
 }
 
 function renderLedgerReadLabel(readAt: string): string {
-  const label = `${readAt.slice(0, 16).replace("T", " ")} UTC`;
-  return renderToStaticMarkup(
-    createElement(
-      "span",
-      null,
-      "Ledger read ",
-      createElement("time", { dateTime: readAt }, label),
-    ),
-  );
+  return renderToStaticMarkup(createElement(X402LedgerReadLabel, { readAt }));
 }
 
 function curlExampleUrl(curl: string): string {
@@ -119,7 +127,7 @@ test("JSON-LD mainEntity matches FAQ items", () => {
   }
 });
 
-test("rendered FAQ surfaces include every JSON-LD question and answer", () => {
+test("rendered FAQ body includes every JSON-LD question and answer", () => {
   const base = guideChainBySlug("base");
   const tempo = guideChainBySlug("tempo");
   assert.ok(base && tempo);
@@ -135,13 +143,32 @@ test("rendered FAQ surfaces include every JSON-LD question and answer", () => {
     { name: "seller reputation", faq: sellerReputationApiFaq() },
   ];
   for (const { name, faq } of suites) {
-    const html = renderAeoFaqSurface(faq);
-    const json = faqPageJsonLd(faq) as { mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
-    for (const row of json.mainEntity) {
-      assert.ok(html.includes(row.name), `${name}: question missing in render: ${row.name}`);
-      assert.ok(html.includes(row.acceptedAnswer.text), `${name}: answer missing in render`);
-    }
+    assertFaqBodyMatchesJsonLd(name, faq);
   }
+});
+
+test("FAQ parity check fails when AeoFaqBlock is omitted (JSON-LD alone is not enough)", () => {
+  const faq = trustScoreFaq();
+  const json = parseAeoFaqJsonLd(faq);
+  const jsonLdOnlyHtml = renderToStaticMarkup(
+    createElement("script", {
+      type: "application/ld+json",
+      dangerouslySetInnerHTML: { __html: safeJsonLd(faqPageJsonLd(faq)) },
+    }),
+  );
+  for (const row of json.mainEntity) {
+    assert.ok(jsonLdOnlyHtml.includes(row.acceptedAnswer.text), "sanity: raw HTML still embeds answers in JSON-LD");
+  }
+  const bodyText = htmlBodyText("");
+  assert.throws(
+    () => {
+      for (const row of json.mainEntity) {
+        assert.ok(bodyText.includes(row.acceptedAnswer.text), "answer missing in body");
+      }
+    },
+    (err: Error) => /answer missing in body/.test(err.message),
+    "body-only check must fail without AeoFaqBlock",
+  );
 });
 
 test("ledger read label in the doc head follows the fake readAt", () => {
@@ -221,6 +248,8 @@ test("trust score FAQ names deprecated score routes still served during migratio
   assert.ok(publish);
   assert.match(publish!.answer, /deprecated: true/);
   assert.match(publish!.answer, /scores\/batch/);
+  assert.match(publish!.answer, /payees\/\{address\}\/score/);
+  assert.match(publish!.answer, /payees\/\{address\}\/verdict-fast/);
   assert.match(publish!.answer, /migrating off it/);
 });
 
