@@ -4,7 +4,6 @@ import type { L1ChainStats } from "@/lib/observatory/reader";
 import { SCORE_DEPRECATION_NOTICE, SCORE_DEPRECATED_SINCE } from "@/lib/api/score-deprecation";
 import {
   SELLER_REPUTATION_API,
-  SELLER_REPUTATION_CHECK_FIELDS,
 } from "@/lib/x402/seller-reputation-sections";
 import {
   STATISTICS_DEFINITIONS,
@@ -24,8 +23,7 @@ function fmt(n: number): string {
 }
 
 function verdictMeans(label: "ALLOW" | "WARN" | "BLOCK", doc: string): string {
-  const rest = doc.charAt(0).toLowerCase() + doc.slice(1);
-  return `${label} means ${rest}`;
+  return `${label}: ${doc}`;
 }
 
 export function chainsHubFaq(readable: boolean, readAt: string | null): AeoFaqItem[] {
@@ -123,7 +121,7 @@ export function statisticsFaq(
   ];
 }
 
-const TRUST_SCORE_DEPRECATED_FAQ = `An x402 trust score often means a single number for whether an agent should pay a seller. vet402 deprecated its own 0 to 100 score since ${SCORE_DEPRECATED_SINCE}. That score is kept for callers migrating off it. It rates a wallet or agent as a whole, not the endpoint in front of you, and it is not the rule vet402 maintains, so it can say ALLOW where the decision for an endpoint paid to the same wallet says WARN or BLOCK.`;
+const TRUST_SCORE_DEPRECATED_FAQ = `An x402 trust score often means a single number for whether an agent should pay a seller. vet402 deprecated its own 0 to 100 score on ${SCORE_DEPRECATED_SINCE}. That score is kept for callers migrating off it. It rates a wallet or agent as a whole, not the endpoint in front of you, and it is not the rule vet402 maintains, so it can say ALLOW where the decision for an endpoint paid to the same wallet says WARN or BLOCK.`;
 
 const TRUST_SCORE_STILL_RETURNS_FAQ = `During the migration period, ${SCORE_MIGRATION_ROUTES} still return the 0 to 100 score with deprecated: true and a deprecation object in the body. The score value is unchanged and kept for callers migrating off it. For new integrations, use ${SCORE_DEPRECATION_NOTICE.use_instead}.`;
 
@@ -149,7 +147,6 @@ export function trustScoreFaq(): AeoFaqItem[] {
 }
 
 export function sellerReputationApiFaq(): AeoFaqItem[] {
-  const fieldNames = SELLER_REPUTATION_CHECK_FIELDS.map((r) => r.field).join(", ");
   const verdictAnswer = [
     verdictMeans("ALLOW", VERDICT_DOCS.ALLOW),
     verdictMeans("WARN", VERDICT_DOCS.WARN),
@@ -162,7 +159,7 @@ export function sellerReputationApiFaq(): AeoFaqItem[] {
     },
     {
       question: "What does GET /api/v1/check return for an x402 seller?",
-      answer: `GET /api/v1/check returns recommendation (ALLOW, WARN, or BLOCK), delivery counts in a rolling window, reason_codes, verified_terms, verified_pay_to_by_network, rules_version, l1_purchases, and as_of. Documented fields include ${fieldNames}.`,
+      answer: `GET /api/v1/check returns recommendation (ALLOW, WARN, or BLOCK), delivery counts in a rolling window, reason_codes, verified_terms, verified_pay_to_by_network, rules_version, l1_purchases, and as_of.`,
     },
     {
       question: "Do I need an API key to read x402 seller reputation?",
