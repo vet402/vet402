@@ -93,7 +93,11 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
-            <span>{X402_ECONOMY_SERIES}</span>
+            <span>
+              <Link href="/x402/chains" className="underline">
+                Measured chains
+              </Link>
+            </span>
             <span>
               Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
             </span>

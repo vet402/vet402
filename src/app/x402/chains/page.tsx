@@ -77,7 +77,13 @@ export default async function ChainsHubPage() {
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
-            <span>{X402_ECONOMY_SERIES}</span>
+            <span>
+              {X402_ECONOMY_SERIES}
+              {" · "}
+              <Link href="/observatory/state" className="underline">
+                State of x402
+              </Link>
+            </span>
             <span>
               Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
             </span>
