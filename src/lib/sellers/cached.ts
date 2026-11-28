@@ -17,7 +17,6 @@
 // ============================================================
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
-import { timedDbExecute } from "@/lib/db/miss-timing";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import type { SellerBoard, SellerDetail, SellerOtherChains } from "./board";
 import { readHostCalledVsDelivered, type HostCalledVsDelivered } from "./called-vs-delivered";
@@ -84,7 +83,7 @@ export const getSellerRefundStatsCached: (host: string) => Promise<RefundStats |
   async (host: string) => {
     const db = getDb();
     if (!db) throw new SellersUnavailable("database not configured");
-    return timedDbExecute(() => readSellerRefundStats(db, { host })) as Promise<RefundStats | null>;
+    return readSellerRefundStats(db, { host });
   },
   ["sellers:refunds:v3"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },

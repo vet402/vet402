@@ -56,7 +56,7 @@ if (!TEST_DB) {
     await db.execute(sql`DELETE FROM x402_payer_refund_transfers`);
   }
 
-  const OWN_HOSTS = ["refund.example", "chk.example", "deadline.example", "insert.example", "bigint.example", "midscan.example", "hosta.example", "hostb.example", "operator.example", "orskip.example", "missing.example"] as const;
+  const OWN_HOSTS = ["refund.example", "chk.example", "deadline.example", "insert.example", "bigint.example", "midscan.example", "hosta.example", "hostb.example", "operator.example", "orskip.example", "missing.example", "portrefund.example", "boundaryrefund.example"] as const;
 
   before(async () => {
     await removeOwnRows(OWN_HOSTS);
@@ -539,6 +539,64 @@ if (!TEST_DB) {
     ]);
   }
 
+  test("readSellerRefundStats: resource_key の :ポート 付き出品をホストで拾う", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { readSellerRefundStats } = await import("@/lib/sellers/refund-reader");
+    const { BASE_PAYER_PERIODS } = await import("@/lib/sellers/payers");
+    const { setIndexerCheckpoint } = await import("@/lib/db/owner-index");
+    const { BASE_BLOCK_TIME_SCHEDULE, firstBlockAtOrAfter } = await import("@/lib/chain/block-clock");
+    const payer = BASE_PAYER_PERIODS[1]!.address.toLowerCase();
+    const HOST = "portrefund.example";
+    const db = getDb()!;
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: `${HOST}:4449/a`,
+        resourceUrl: `https://${HOST}:4449/a`,
+        network: "eip155:8453",
+        method: "GET",
+        status: "active",
+        priceAmount: "1000",
+        declaredSchema: SELLER_ROW_SCHEMA,
+      })
+      .returning();
+    await seedSellerFailureDays(db, schema, ep.id, payer, PAY_TO);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId: ep.id,
+      status: "settled",
+      network: "eip155:8453",
+      payer,
+      payTo: PAY_TO,
+      asset: BASE_USDC,
+      rawResponseMeta: SELLER_ROW_META,
+      amountUnits: "1000",
+      httpStatusPaid: 500,
+      spentUnits: "1000",
+      attemptedAt: new Date("2026-10-01T00:00:00Z"),
+      txHash: "0xportrefund000000000000000000000000000000001",
+    });
+    await db.insert(schema.x402PayerRefundTransfers).values({
+      chain: "eip155:8453",
+      txHash: "0xportrefundtx000000000000000000000000000001",
+      logIndex: 0,
+      fromAddress: PAY_TO.toLowerCase(),
+      toAddress: payer,
+      asset: BASE_USDC,
+      amount: "500",
+      blockNumber: 100n,
+      blockTime: new Date("2026-10-05T00:00:00Z"),
+    });
+    const readBlock = firstBlockAtOrAfter(BASE_BLOCK_TIME_SCHEDULE, Math.floor(Date.parse("2026-11-02T00:00:00.000Z") / 1000));
+    await setIndexerCheckpoint("payer_refunds:eip155:8453", readBlock);
+    const stats = await readSellerRefundStats(db, { host: HOST });
+    assert.ok(stats);
+    assert.equal(stats!.pay_tos.length, 1);
+    assert.equal(stats!.pay_tos[0]!.failures_counted, 3);
+    assert.equal(stats!.pay_tos[0]!.paid_units, "1200");
+    assert.equal(stats!.pay_tos[0]!.refunded_units, "500");
+  });
+
   test("readSellerRefundStats counts one refund across two hosts sharing payTo", async () => {
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
@@ -792,6 +850,73 @@ if (!TEST_DB) {
       CREATE INDEX IF NOT EXISTS x402_payer_refund_transfers_from_address_idx
         ON x402_payer_refund_transfers (from_address)
     `);
+  });
+
+  test("payTo discovery: census-only と indexed WHERE が同じ pay_to 集合（大文字ホスト・ポート）", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sellerHostResourceKeyWhere, sellerHostResourceKeyWhereCensusOnly } = await import("@/lib/sellers/host");
+    const { BASE_PAYER_PERIODS } = await import("@/lib/sellers/payers");
+    const payer = BASE_PAYER_PERIODS[1]!.address.toLowerCase();
+    const HOST = "boundaryrefund.example";
+    const PAY_A = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const PAY_B = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const db = getDb()!;
+    const BASE_PURCHASE_ROW = sql`coalesce(pu.network, '') IN ('eip155:8453', 'base', '')`;
+    const specs = [
+      { resourceKey: `${HOST}/a`, resourceUrl: `https://${HOST}/a`, payTo: PAY_A },
+      { resourceKey: `BoundaryRefund.example/b`, resourceUrl: "https://boundaryrefund.example/b", payTo: PAY_B },
+      { resourceKey: `${HOST}:4449/c`, resourceUrl: `https://${HOST}:4449/c`, payTo: PAY_A },
+    ] as const;
+    let i = 0;
+    for (const spec of specs) {
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({
+          resourceKey: spec.resourceKey,
+          resourceUrl: spec.resourceUrl,
+          network: "eip155:8453",
+          method: "GET",
+          status: "active",
+          priceAmount: "1000",
+          declaredSchema: SELLER_ROW_SCHEMA,
+        })
+        .returning();
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: ep.id,
+        status: "settled",
+        network: "eip155:8453",
+        payer,
+        payTo: spec.payTo,
+        asset: BASE_USDC,
+        rawResponseMeta: SELLER_ROW_META,
+        amountUnits: "1000",
+        httpStatusPaid: 500,
+        spentUnits: "1000",
+        attemptedAt: new Date("2026-10-01T00:00:00Z"),
+        txHash: `0xboundary${String(i++).padStart(2, "0")}${"0".repeat(52)}`,
+      });
+    }
+    const host = HOST.toLowerCase();
+    async function discoverPayTos(where: ReturnType<typeof sql>): Promise<string[]> {
+      const raw = await db.execute(sql`
+        SELECT DISTINCT lower(pu.pay_to) AS pay_to
+        FROM x402_endpoints e
+        JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+        WHERE ${where}
+          AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_PURCHASE_ROW}
+      `);
+      const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: Record<string, unknown>[] }).rows ?? [])) as Record<
+        string,
+        unknown
+      >[];
+      return rows.map((r) => String(r.pay_to)).sort();
+    }
+    const censusOnly = await discoverPayTos(sellerHostResourceKeyWhereCensusOnly(sql`e.resource_key`, host));
+    const indexed = await discoverPayTos(sellerHostResourceKeyWhere(sql`e.resource_key`, host));
+    assert.deepEqual(indexed, censusOnly);
+    assert.deepEqual(indexed.sort(), [PAY_A, PAY_B].sort());
   });
 
   test("readSellerRefundStats returns null when the table is missing", async () => {

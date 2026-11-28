@@ -123,6 +123,7 @@ test("presign: the 402 body returns check's verdict and per-accept terms with th
     ],
   );
   assert.deepEqual(body.matching_accepts, [1]);
+  assert.ok(!("refunds" in body), "presign は refunds 欄を出さない（返金は reason_codes にだけ効く）");
 });
 
 test("presign: the base64 PAYMENT-REQUIRED header value is accepted as challenge", async () => {

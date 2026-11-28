@@ -4,10 +4,11 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import type { CheckSellerMissTimingMs } from "@/lib/api/check-seller-miss-timing";
 import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
-import { __setDbForTests } from "@/lib/db/client";
+import { __setDbForTests, getDb } from "@/lib/db/client";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { decisionCache, invalidateDecisionCache } from "@/lib/decision/cache";
 import { runDbMissTimingPhase, timedDbExecute } from "@/lib/db/miss-timing";
+import { readSellerRefundStats } from "@/lib/sellers/refund-reader";
 
 const OBS = "00000000-0000-4000-8000-000000000099";
 const CANONICAL_URL = "https://miss-timing.example/api";
@@ -21,6 +22,9 @@ const NEW_MISS_FIELDS = [
   "db_decide_refunds_wait",
   "db_decide_refunds_q",
   "db_decide_refunds_qn",
+  "db_decide_refunds_through",
+  "db_decide_refunds_discover",
+  "db_decide_refunds_stats",
   "db_decide_build",
 ] as const;
 
@@ -145,7 +149,10 @@ test("formatPresignCheckTiming: db_decide の新しい細分段は dur のみ", 
     db_decide_registry_qn: 1,
     db_decide_refunds_wait: 1,
     db_decide_refunds_q: 120,
-    db_decide_refunds_qn: 1,
+    db_decide_refunds_qn: 4,
+    db_decide_refunds_through: 3,
+    db_decide_refunds_discover: 7,
+    db_decide_refunds_stats: 110,
     db_decide_build: 4,
   });
   assert.match(s, /db_decide_registry_total;dur=580\.0/);
@@ -154,7 +161,10 @@ test("formatPresignCheckTiming: db_decide の新しい細分段は dur のみ", 
   assert.match(s, /db_decide_registry_qn;dur=1\.0/);
   assert.match(s, /db_decide_refunds_wait;dur=1\.0/);
   assert.match(s, /db_decide_refunds_q;dur=120\.0/);
-  assert.match(s, /db_decide_refunds_qn;dur=1\.0/);
+  assert.match(s, /db_decide_refunds_qn;dur=4\.0/);
+  assert.match(s, /db_decide_refunds_through;dur=3\.0/);
+  assert.match(s, /db_decide_refunds_discover;dur=7\.0/);
+  assert.match(s, /db_decide_refunds_stats;dur=110\.0/);
   assert.match(s, /db_decide_build;dur=4\.0/);
   assert.doesNotMatch(s, /https?:|SELECT|secret/i);
 });
@@ -203,6 +213,29 @@ test("decide miss timing: registry / refunds の副フェーズは q と qn を�
   const timing = formatPresignCheckTiming(1, "fresh", 0, miss);
   assert.match(timing, /db_decide_registry_q/);
   assert.match(timing, /db_decide_refunds_q/);
+});
+
+test("readSellerRefundStats: decide_refunds で内側の問い合わせ本数と段タイミング", async () => {
+  __setDbForTests(makeDecideFakeDb("ok") as never);
+  const miss: CheckSellerMissTimingMs = {};
+  await runDbMissTimingPhase("decide_refunds", () => readSellerRefundStats(getDb()!, { host: "miss-timing.example" })).then(
+    ({ slice }) => {
+      miss.db_decide_refunds_q = slice.q;
+      miss.db_decide_refunds_qn = slice.qn;
+      const sub = slice.refundsSub;
+      if (sub?.through !== undefined) miss.db_decide_refunds_through = sub.through;
+      if (sub?.discover !== undefined) miss.db_decide_refunds_discover = sub.discover;
+      if (sub?.stats !== undefined) miss.db_decide_refunds_stats = sub.stats;
+    },
+  );
+  assert.equal(miss.db_decide_refunds_qn, 4, "checkpoint + discover + purchases + transfers");
+  assert.equal(typeof miss.db_decide_refunds_through, "number");
+  assert.equal(typeof miss.db_decide_refunds_discover, "number");
+  assert.equal(typeof miss.db_decide_refunds_stats, "number");
+  const timing = formatPresignCheckTiming(1, "fresh", 0, miss);
+  assert.match(timing, /db_decide_refunds_through/);
+  assert.match(timing, /db_decide_refunds_discover/);
+  assert.match(timing, /db_decide_refunds_stats/);
 });
 
 test("decide cache miss: missTiming で新しい段と既存の db_decide 系が数値で入る", async () => {

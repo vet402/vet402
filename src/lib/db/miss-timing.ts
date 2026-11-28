@@ -11,6 +11,13 @@ export type DbMissTimingSlice = {
   qn?: number;
   app?: number;
   cold?: number;
+  refundsSub?: RefundsSubTimingMs;
+};
+
+export type RefundsSubTimingMs = {
+  through?: number;
+  discover?: number;
+  stats?: number;
 };
 
 type Scope = {
@@ -19,6 +26,7 @@ type Scope = {
   q: number;
   qn: number;
   connInitTaken: boolean;
+  refundsSub?: RefundsSubTimingMs;
 };
 
 const storage = new AsyncLocalStorage<Scope>();
@@ -33,10 +41,21 @@ export function __setDbMissTimingNowForTests(replace: (() => number) | null): vo
 export async function runDbMissTimingPhase<T>(
   phase: DbMissTimingPhase,
   fn: () => Promise<T>,
-): Promise<{ value: T; slice: Pick<DbMissTimingSlice, "conn" | "q" | "qn"> }> {
+): Promise<{ value: T; slice: Pick<DbMissTimingSlice, "conn" | "q" | "qn" | "refundsSub"> }> {
   const scope: Scope = { phase, conn: 0, q: 0, qn: 0, connInitTaken: false };
   const value = await storage.run(scope, fn);
-  return { value, slice: { conn: scope.conn, q: scope.q, qn: scope.qn } };
+  return {
+    value,
+    slice: { conn: scope.conn, q: scope.q, qn: scope.qn, refundsSub: scope.refundsSub },
+  };
+}
+
+/** decide_refunds フェーズ中だけ、返金読みの段タイミング用オブジェクトを返す。 */
+export function refundsSubTimingSink(): RefundsSubTimingMs | undefined {
+  const scope = storage.getStore();
+  if (!scope || scope.phase !== "decide_refunds") return undefined;
+  if (!scope.refundsSub) scope.refundsSub = {};
+  return scope.refundsSub;
 }
 
 export function sliceWithApp(slice: Pick<DbMissTimingSlice, "conn" | "q" | "qn">, wallMs: number): DbMissTimingSlice {
