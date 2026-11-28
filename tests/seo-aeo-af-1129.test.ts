@@ -70,7 +70,7 @@ export const SCORE_PROSE_LINE_ALLOWLIST: ReadonlyArray<{
   {
     rel: "src/lib/scoring/public-score-ui-copy.ts",
     lineIncludes: "Primary integration path for x402 API middleware",
-    reason: "constant quoted on check and decision endpoint rows only",
+    reason: "constant quoted on the decision endpoint row only (x402 middleware calls decision, never check)",
   },
   {
     rel: "src/lib/docs/mcp-page-text.ts",
@@ -304,6 +304,12 @@ test("api endpoints table marks score routes deprecated and points integration a
     /Score by wallet address\. Primary integration path/,
     "wallet score note must not pitch primary integration",
   );
+  assert.doesNotMatch(
+    data,
+    /API_DOCS_PRIMARY_INTEGRATION_LEAD\} Key-less REST twin/,
+    "the check row must not claim to be the middleware path (packages/middleware calls decision, not check)",
+  );
+  assert.equal((data.match(/\$\{API_DOCS_PRIMARY_INTEGRATION_LEAD\}/g) ?? []).length, 1);
   const section = read("src/components/docs/ApiEndpointsSection.tsx");
   assert.match(section, /deprecatedScore/);
 });
