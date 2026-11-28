@@ -852,7 +852,7 @@ if (!TEST_DB) {
     `);
   });
 
-  test("payTo discovery: census-only と indexed WHERE が同じ pay_to 集合（大文字ホスト・ポート）", async () => {
+  test("payTo discovery: sellerHostResourceKeyWhere と census のみが同じ pay_to 集合（大文字ホスト・ポート）", async () => {
     const { sql } = await import("drizzle-orm");
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");

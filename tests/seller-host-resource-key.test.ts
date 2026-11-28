@@ -10,7 +10,6 @@ import {
   sellerHostResourceKeyMatchesCensusOnly,
   sellerHostResourceKeyWhere,
   sellerHostResourceKeyWhereCensusOnly,
-  sellerHostResourceKeyWhereIndexedPrefix,
 } from "@/lib/sellers/host";
 
 const dialect = new PgDialect();
@@ -66,15 +65,9 @@ test("大文字ホスト segment: census は一致するが case-sensitive 前�
   assert.match(flat, /lower\(e\.resource_key\)/);
 });
 
-test("新 WHERE に lower(resource_key) 前置がある（索引は効きにくい）", () => {
+test("sellerHostResourceKeyWhere は lower(resource_key) 前置と census 一致の両方を含む", () => {
   const flat = flattenSql(sellerHostResourceKeyWhere(sql`e.resource_key`, "shop.example"));
   assert.match(flat, /lower\(e\.resource_key\)/);
   const legacy = flattenSql(sellerHostResourceKeyWhereCensusOnly(sql`e.resource_key`, "shop.example"));
   assert.doesNotMatch(legacy, /lower\(e\.resource_key\)/);
-});
-
-test("索引前置 WHERE は lower(resource_key) を使わない", () => {
-  const flat = flattenSql(sellerHostResourceKeyWhereIndexedPrefix(sql`e.resource_key`, "shop.example"));
-  assert.doesNotMatch(flat, /lower\(e\.resource_key\)/);
-  assert.match(flat, /e\.resource_key LIKE/);
 });
