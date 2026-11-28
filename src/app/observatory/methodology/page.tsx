@@ -185,7 +185,7 @@ export default async function ObservatoryMethodologyPage() {
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">In 60 seconds</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
-            {METHODOLOGY_IN_60.replace(/ in section 10\.$/, "")}{" "}
+            {METHODOLOGY_IN_60.replace(/section 10\.$/, "")}
             <a href="#vocabulary" className="underline">
               section 10
             </a>

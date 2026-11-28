@@ -14,6 +14,10 @@ import { DECISION_RULES_TEXT, METHOD_LIMIT_TEXT } from "@/lib/decision/rules-tex
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import { SITE_URL } from "@/lib/site-url";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
+import {
+  API_DOCS_PRIMARY_INTEGRATION_LEAD,
+  PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD,
+} from "@/lib/scoring/public-score-ui-copy";
 // Extracted from src/app/docs/api/page.tsx for client-side endpoint reference (UX3 performance).
 
 export type ApiDocEndpoint = {
@@ -27,13 +31,18 @@ export type ApiDocEndpoint = {
   responseHeading?: string;
   /** Sentence under that heading. */
   responseNote?: string;
+  /** Marks the transitional 0–100 score routes in the endpoints table. */
+  deprecatedScore?: true;
+  /** Leads with the primary integration sentence before the note. */
+  primaryIntegration?: true;
 };
 
 export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "GET",
     path: "/api/v1/agents/:agentId/score",
-    note: "Score by ERC-8004 agent ID. Pass ?wallet=0x... to verify the agent's registered wallet.",
+    deprecatedScore: true,
+    note: `${PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD} Score by ERC-8004 agent ID. Pass ?wallet=0x... to verify the agent's registered wallet.`,
     response: `{
   "agentId": "42",
   "wallet": "0x1234...",
@@ -59,7 +68,8 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "GET",
     path: "/api/v1/wallets/:address/score",
-    note: "Score by wallet address. Primary integration path for x402 API middleware.",
+    deprecatedScore: true,
+    note: `${PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD} Score by wallet address.`,
     response: `{
   "agentId": "0",
   "wallet": "0x1234...",
@@ -76,7 +86,8 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
     // /payee/:address が出している数字の出所を読者が辿れなかった。
     method: "GET",
     path: "/api/v1/payees/:address/score",
-    note: "Buyer-side screening: should my agent pay this wallet? Never 404s for an unfamiliar wallet — a wallet with no history returns 200 with dataDepth \"thin\" so you can weigh the confidence yourself. See Payee score below for the composition.",
+    deprecatedScore: true,
+    note: `${PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD} Buyer-side screening: should my agent pay this wallet? Never 404s for an unfamiliar wallet — a wallet with no history returns 200 with dataDepth \"thin\" so you can weigh the confidence yourself. See Payee score below for the composition.`,
     response: `{
   "payee": "0x1234...",
   "score": 52,
@@ -92,7 +103,8 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "POST",
     path: "/api/v1/scores/batch",
-    note: "Score up to 25 agents in a single request.",
+    deprecatedScore: true,
+    note: `${PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD} Score up to 25 agents in a single request.`,
     request: `{
   "agents": [
     { "agentId": "1" },
@@ -236,7 +248,8 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "GET",
     path: "/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
-    note: `Key-less REST twin of MCP check_x402_seller, the same JSON document (recommendation, delivery, the five latest purchases, verified_terms, verified_pay_to_by_network). check reads vet402 purchase records. GET /api/v1/diagnose fetches the URL now and reads the 402 response. When not_in_catalog is true, diagnose_url links to diagnose for that URL. Optional method= narrows the HTTP method like /resolve. Counts against the same per-IP limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and method). url must be https (http gives invalid_url), bad method gives invalid_method. 503 temporarily_unavailable when the store cannot be read. When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt. POST /api/v1/receipts/verify checks it. When the variable is unset, receipt is omitted and the rest of the body stays as it is.`,
+    primaryIntegration: true,
+    note: `${API_DOCS_PRIMARY_INTEGRATION_LEAD} Key-less REST twin of MCP check_x402_seller, the same JSON document (recommendation, delivery, the five latest purchases, verified_terms, verified_pay_to_by_network). check reads vet402 purchase records. GET /api/v1/diagnose fetches the URL now and reads the 402 response. When not_in_catalog is true, diagnose_url links to diagnose for that URL. Optional method= narrows the HTTP method like /resolve. Counts against the same per-IP limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and method). url must be https (http gives invalid_url), bad method gives invalid_method. 503 temporarily_unavailable when the store cannot be read. When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt. POST /api/v1/receipts/verify checks it. When the variable is unset, receipt is omitted and the rest of the body stays as it is.`,
     response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
@@ -317,9 +330,10 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "GET",
     path: "/api/v1/resources/:resourceId/decision?role=payer|payee&payer=…&caller_dialect=v1|v2&allow_without_l1=false&amount_usd=…&max_per_tx_usd=1&min_l1_deliveries=0&require_vet402_allow=true",
+    primaryIntegration: true,
     note: (
       <>
-        {`The ledger column l2_schema stores match, mismatch, no_declaration, or not_checked. The decision document and the facts document store conform, mismatch, undeclared, or not_checked. conform is written when the re-read L2 value (l2_reading) of the latest delivery is match. mismatch is written when that re-read value is mismatch. An older mismatch row with no recorded reason is re-read first, and a cut body reads not_checked. In the other cases the decision word is not_checked when the current declaration names output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds. The canonical integration since 2026-09-02 (spec §8.3 / §9.1) — 1 unit per call with a key, or key-less with the same body (since 2026-09-07, at ${keylessDecisionPerMinute()}/min per IP since ${DECISION_KEYLESS_LIMIT_SINCE}; 429 rate_limited when the window is spent; Idempotency-Key and customer allow/block lists apply to keyed calls only). role=payer (default) answers "what did vet402 record when it paid this URL in the last 30 days?" from L0 liveness, L1 settle-through and L2 conformance. An ALLOW can carry l2_undeclared: the listing declared no output to compare with. role=payee answers "should this seller serve this payer?" and requires payer. facts and recommendation always arrive in the same document; the transitional score is left out of the body unless you pass include_score=1 (0 or 1; anything else is 400 invalid_include_score), and then it carries superseded_by: "recommendation" and is not the basis of the recommendation. facts.l1.last_attempt_at is when vet402 last attempted an L1 purchase against this resource (ISO 8601 UTC, null before the first attempt) — distinct from observed_at, which is when vet402 last paid. spending_halted is vet402's own spending halt: a fact about the measurer, not the seller, and while it is true the L1 facts here are not today's observation. not_attempted_reason (spending_halted | no_eligible_accept) qualifies the reason code l1_not_attempted; it is null for the other ways an attempt ends before the signature, which are published per attempt in the decision ledger rather than summarised here. ${DECISION_RULES_TEXT} ${METHOD_LIMIT_TEXT} verified_terms (since 2026-09-29, role=payer) carries the terms vet402 actually paid on the last purchase whose delivery it confirmed: pay_to, asset, amount (base units, 6 decimals), network, scheme, protocol and verified_at, or null when nothing was ever delivered, and null on XRPL until the issuer is recorded (a currency code alone cannot tell RLUSD from a look-alike). 0x addresses are lowercase. Compare it with the 402 you received before you pay: if the 402's payTo, asset, network or scheme differ from verified_terms, or its amount is higher, do not pay. An ALLOW is the fact that these terms delivered; it is not a guarantee for a different recipient or a higher price. verified_pay_to_by_network (since 2026-11-22, role=payer) lists the recipients vet402 paid and confirmed delivery to, per chain: network, pay_to, purchase_id and verified_at, one row per network and pay_to, newest first, at most 10, [] for role=payee or when nothing was delivered, and no XRPL rows (same reason as verified_terms). If the network and payTo pair of the 402 you received is not in it, vet402 has not verified the recipient on that network. Each row of evidence[] names the ledger it was observed in: evidence[].source is vet402 for vet402's own L0–L2 record (the row carries purchase_id and a public receipt URL), and subgraph for a row read from The Graph's x402 subgraph. This route emits vet402 rows; `}
+        {`${API_DOCS_PRIMARY_INTEGRATION_LEAD} The ledger column l2_schema stores match, mismatch, no_declaration, or not_checked. The decision document and the facts document store conform, mismatch, undeclared, or not_checked. conform is written when the re-read L2 value (l2_reading) of the latest delivery is match. mismatch is written when that re-read value is mismatch. An older mismatch row with no recorded reason is re-read first, and a cut body reads not_checked. In the other cases the decision word is not_checked when the current declaration names output (a required key or an example property), or when the purchase row of the latest delivery recorded a declaration and its re-read value is not_checked, and undeclared when neither holds. The canonical integration since 2026-09-02 (spec §8.3 / §9.1) — 1 unit per call with a key, or key-less with the same body (since 2026-09-07, at ${keylessDecisionPerMinute()}/min per IP since ${DECISION_KEYLESS_LIMIT_SINCE}; 429 rate_limited when the window is spent; Idempotency-Key and customer allow/block lists apply to keyed calls only). role=payer (default) answers "what did vet402 record when it paid this URL in the last 30 days?" from L0 liveness, L1 settle-through and L2 conformance. An ALLOW can carry l2_undeclared: the listing declared no output to compare with. role=payee answers "should this seller serve this payer?" and requires payer. facts and recommendation always arrive in the same document; the transitional score is left out of the body unless you pass include_score=1 (0 or 1; anything else is 400 invalid_include_score), and then it carries superseded_by: "recommendation" and is not the basis of the recommendation. facts.l1.last_attempt_at is when vet402 last attempted an L1 purchase against this resource (ISO 8601 UTC, null before the first attempt) — distinct from observed_at, which is when vet402 last paid. spending_halted is vet402's own spending halt: a fact about the measurer, not the seller, and while it is true the L1 facts here are not today's observation. not_attempted_reason (spending_halted | no_eligible_accept) qualifies the reason code l1_not_attempted; it is null for the other ways an attempt ends before the signature, which are published per attempt in the decision ledger rather than summarised here. ${DECISION_RULES_TEXT} ${METHOD_LIMIT_TEXT} verified_terms (since 2026-09-29, role=payer) carries the terms vet402 actually paid on the last purchase whose delivery it confirmed: pay_to, asset, amount (base units, 6 decimals), network, scheme, protocol and verified_at, or null when nothing was ever delivered, and null on XRPL until the issuer is recorded (a currency code alone cannot tell RLUSD from a look-alike). 0x addresses are lowercase. Compare it with the 402 you received before you pay: if the 402's payTo, asset, network or scheme differ from verified_terms, or its amount is higher, do not pay. An ALLOW is the fact that these terms delivered; it is not a guarantee for a different recipient or a higher price. verified_pay_to_by_network (since 2026-11-22, role=payer) lists the recipients vet402 paid and confirmed delivery to, per chain: network, pay_to, purchase_id and verified_at, one row per network and pay_to, newest first, at most 10, [] for role=payee or when nothing was delivered, and no XRPL rows (same reason as verified_terms). If the network and payTo pair of the 402 you received is not in it, vet402 has not verified the recipient on that network. Each row of evidence[] names the ledger it was observed in: evidence[].source is vet402 for vet402's own L0–L2 record (the row carries purchase_id and a public receipt URL), and subgraph for a row read from The Graph's x402 subgraph. This route emits vet402 rows; `}
         the subgraph rows are added to the same array by the{" "}
         <a
           href="https://github.com/vet402/vet402/blob/main/SKILL.md"

@@ -17,7 +17,7 @@ export const TRUST_SCORE_PAGE = {
   sections: {
     discontinued: {
       title: "Why vet402 shows no 0 to 100 score",
-      body: `The September 2026 editor's note on the blog post Why agent-to-agent payments need a trust score marks the score it describes as deprecated. The methodology page keeps a 0 to 100 score apart from L0 to L2 results, so vet402 does not print a score as a measurement.`,
+      body: `The September 2026 editor's note on the blog post Why agent-to-agent payments need a trust score marks the score it describes as deprecated. The methodology page keeps the deprecated 0 to 100 score apart from L0 to L2 results, so vet402 does not print a score as a measurement.`,
     },
     delivered: {
       title: "What delivered means",

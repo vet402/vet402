@@ -8,6 +8,9 @@ import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { WideColumn } from "@/components/site/WideColumn";
+import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+
+// Claim leaderboard_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
 // N-17 — public agent leaderboard. Latest verdict per agent, aggregate only.
 // Honest empty state, same discipline as /accuracy.
@@ -175,15 +178,19 @@ export default async function LeaderboardPage({
         {/* 2026-09-02 監査: title / 見出し行 / H1 で呼称が 3 つあった。Register に統一。
             ヘッダーのナビ「Leaderboard」は SiteHeader.tsx 側（別系統）。 */}
         <h1 className="doc-title mt-8">Register of recently verified subjects, ranked</h1>
+        <p className="doc-note mt-6 max-w-[70ch]">{PUBLIC_SCORE_DEPRECATED_NOTE}</p>
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
 
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
-            The latest verdict per subject, ranked by score. Every row is computed from public
-            on-chain state &mdash; ERC-8004 identity and reputation, wallet history, x402
-            settlements. This is not the observatory and not a payee score. Run the same lookup
-            yourself with an API key.
+            The latest verdict per subject, ranked by the transitional 0 to 100 score. Every row is computed from public
+            on-chain state: ERC-8004 identity and reputation, wallet history, x402 settlements. This is not the
+            observatory and not a payee score.             For a payment decision before paying, use{" "}
+            <Link href="/x402/check-a-seller" className="doc-link">
+              check and decision
+            </Link>
+            .
           </p>
         </div>
 
@@ -206,8 +213,8 @@ export default async function LeaderboardPage({
             without ever implying usage it does not have. */}
         {hasSeeded ? (
           <p className="doc-note mt-6 max-w-[70ch]">
-            Rows marked <SeedTag /> are operator benchmark entries &mdash; publicly known addresses
-            we score ourselves to prove the engine is live and calibrated, not customer traffic. See
+            Rows marked <SeedTag /> are operator benchmark entries. vet402 scores publicly known addresses
+            itself to prove the engine is live and calibrated, not customer traffic. See
             the{" "}
             <Link href="/accuracy" className="doc-link">
               measured accuracy
@@ -221,16 +228,16 @@ export default async function LeaderboardPage({
             <p className="doc-caption">Empty register</p>
             <p className="mt-3 text-brand">The board is warming up.</p>
             <p className="doc-note mt-3">
-              No verdicts are in the current window yet. It will never be padded with fabricated
-              agents &mdash; rows appear only as real lookups happen, and as our{" "}
+              No verdicts are in the current window yet. It will never be padded with fabricated agents.
+              Rows appear only as real keyed score lookups happen, and as the{" "}
               <Link href="/accuracy" className="doc-link">
                 operator benchmark
               </Link>{" "}
-              scores known addresses. Want to be the first real entry?{" "}
-              <Link href="/signup" className="doc-link">
-                Get an API key
-              </Link>{" "}
-              and run a lookup.
+              scores known addresses. For integration, start with{" "}
+              <Link href="/x402/check-a-seller" className="doc-link">
+                check and decision
+              </Link>
+              .
             </p>
           </div>
         ) : (

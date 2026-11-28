@@ -12,6 +12,9 @@ import { parseAgentId } from "@/lib/chain/client";
 import { scoreAgentById } from "@/lib/scoring/engine";
 import { hasUnavailableInput } from "@/lib/scoring/verdict";
 import TrackView from "@/components/site/TrackView";
+import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy";
+
+// Claim agent_score_deprecated_note: This 0 to 100 score was deprecated in September 2026. New integrations use GET /api/v1/check?url= and GET /api/v1/resources/{resourceId}/decision.
 
 // A-10 — public agent passport profile: the symmetric twin of the payee
 // profile (/payee/[address]). Where a payee proves control of a receiving
@@ -239,6 +242,7 @@ export default async function AgentPage({
 
         <div className="dashbox mt-8">
           <p className="doc-caption">Live trust score</p>
+          <p className="doc-note mt-2 max-w-[60ch]">{PUBLIC_SCORE_DEPRECATED_NOTE}</p>
           {score?.degraded ? (
             <>
               <h2 className="mt-3 font-[family-name:var(--font-display)] text-[1.25rem] font-semibold leading-tight text-brand-deep">
