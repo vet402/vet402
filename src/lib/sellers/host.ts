@@ -35,10 +35,30 @@ export function sellerHostResourceKeyWhere(resourceKey: SQL, host: string): SQL 
   const h = host.toLowerCase();
   const escaped = escapeLike(h);
   const HOST_SQL = sellerHostSql(resourceKey);
+  const rkLower = sql`lower(${resourceKey})`;
   return sql`(
-    (${resourceKey} = ${h} OR ${resourceKey} LIKE ${`${escaped}/%`} OR ${resourceKey} LIKE ${`${escaped}:%`})
+    (${rkLower} = ${h} OR ${rkLower} LIKE ${`${escaped}/%`} OR ${rkLower} LIKE ${`${escaped}:%`})
     AND ${HOST_SQL} = ${h}::text
   )`;
+}
+
+/** 2026-11-29 以前の payTo 発見: census ホスト一致のみ（索引前置なし）。試験で新方式と比較する。 */
+export function sellerHostResourceKeyWhereCensusOnly(resourceKey: SQL, host: string): SQL {
+  return sql`${sellerHostSql(resourceKey)} = ${host.toLowerCase()}::text`;
+}
+
+/**
+ * sellerHostResourceKeyWhere と同じ規則（JS・試験用）。カタログ外の resource_key 形の境界確認に使う。
+ */
+export function sellerHostResourceKeyMatches(resourceKey: string, host: string): boolean {
+  const h = host.toLowerCase();
+  const rk = resourceKey.toLowerCase();
+  const prefixOk = rk === h || rk.startsWith(`${h}/`) || rk.startsWith(`${h}:`);
+  return prefixOk && sellerHostOfResourceKey(resourceKey) === h;
+}
+
+export function sellerHostResourceKeyMatchesCensusOnly(resourceKey: string, host: string): boolean {
+  return sellerHostOfResourceKey(resourceKey) === host.toLowerCase();
 }
 
 /**
