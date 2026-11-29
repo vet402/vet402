@@ -51,6 +51,21 @@ export const PUBLIC_READ_ALLOWS = [
   "/api/v1/census/summary",
 ] as const;
 
+// 2026-11-29 cost: SEO backlink crawlers fetched /observatory/e/[id] about 138,000 times in 30 days
+// (ahrefsbot, dataforseobot, seranking-backlinks in Vercel metrics), each render costing
+// about 12 database queries. These crawlers keep every other page. Search engine crawlers (Google, Bing,
+// Petal) and the AI crawlers above keep /observatory/e/ as before.
+export const SEO_TOOL_CRAWLERS = [
+  "AhrefsBot",
+  "DataForSeoBot",
+  "SERankingBacklinksBot",
+  "SemrushBot",
+  "MJ12bot",
+  "DotBot",
+  "BLEXBot",
+] as const;
+export const SEO_TOOL_DISALLOW_EXTRA = ["/observatory/e/"] as const;
+
 export default function robots(): MetadataRoute.Robots {
   const disallow = ["/api/", "/dashboard/"];
   const allow = ["/", ...PUBLIC_READ_ALLOWS];
@@ -59,6 +74,7 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "*", allow: [...allow], disallow },
       ...AI_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...allow], disallow })),
       { userAgent: "probe402", allow: PROBE402_ALLOW, disallow },
+      ...SEO_TOOL_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...allow], disallow: [...disallow, ...SEO_TOOL_DISALLOW_EXTRA] })),
     ],
     // 2026-09-05 SEO: sitemap は 2 本。静的な公開頁（/sitemap.xml）と、
     // 測定済み endpoint 頁（/sitemap-observatory.xml — カタログに現在も掲載され、
