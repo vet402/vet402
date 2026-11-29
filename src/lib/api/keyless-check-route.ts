@@ -13,6 +13,8 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
+import { keylessDailyHttpGate, requestHasValidApiKey } from "@/lib/keyless-daily/gate";
+import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 warmResponseSigningKey();
 
@@ -36,6 +38,7 @@ export async function handleKeylessCheckRoute(
   usageRoute: ClientUsageRoute,
   handler: (request: NextRequest, deps: CheckSellerDeps) => Promise<Response> = handleCheck,
 ): Promise<Response> {
+  const startedAtMs = Date.now();
   const tRl = performance.now();
   const gate = await publicRateLimit(request, "resolve", RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
   const rlMs = performance.now() - tRl;
@@ -56,6 +59,24 @@ export async function handleKeylessCheckRoute(
       usage.network = network;
     },
   };
+  const runHandler = () => handler(request, deps);
+  if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
+    const hasValidKey = await requestHasValidApiKey(request);
+    const daily = await keylessDailyHttpGate(
+      request,
+      withPolicy(gate.headers),
+      OVERAGE_ROUTE_DECISION,
+      runHandler,
+      { startedAtMs },
+      { hasValidKey },
+    );
+    if (daily) {
+      const headers = new Headers(daily.headers);
+      for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
+      headers.set("Cache-Control", "private, no-store");
+      return new Response(daily.body, { status: daily.status, headers });
+    }
+  }
   const res = await handler(request, deps);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);

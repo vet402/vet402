@@ -36,6 +36,7 @@ export type OverageRecord = {
 export async function recordOveragePayment(
   record: OverageRecord,
   ownCtx?: OwnWalletContext | null,
+  route: string = PAID_CHECK_ROUTE,
 ): Promise<void> {
   const db = getDb();
   if (!db) return;
@@ -58,7 +59,7 @@ export async function recordOveragePayment(
   try {
     await db.execute(sql`
       INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
-      VALUES (${record.network}, ${record.rail}, ${record.payer}, ${record.amountAtomic}, ${record.tx}, ${PAID_CHECK_ROUTE}, ${isOwn})
+      VALUES (${record.network}, ${record.rail}, ${record.payer}, ${record.amountAtomic}, ${record.tx}, ${route}, ${isOwn})
       ON CONFLICT (tx) DO NOTHING
     `);
   } catch (err) {
