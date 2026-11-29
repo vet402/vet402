@@ -63,10 +63,8 @@ export function installVet402Guard(): void {
   const wrapped: typeof fetch = async (input, init) => {
     const underlying = nativeFetch!;
     const url = requestUrl(input);
-    const check = await checkVet402Resource(url, {
-      fetch: underlying,
-      method: requestMethod(input, init),
-    });
+    const method = requestMethod(input, init);
+    const check = await checkVet402Resource(url, { fetch: underlying, method });
     if (guardModeBlock() && vet402GuardWouldBlock(check)) {
       throw new Vet402GuardBlockedError({
         verdict: check.verdict,
@@ -74,7 +72,26 @@ export function installVet402Guard(): void {
         reasonCode: check.reasonCode,
       });
     }
-    return underlying(input, init);
+    const response = await underlying(input, init);
+    // A redirect can land on a listing the first check never saw (an unlisted alias that sends the
+    // caller to a BLOCK URL). Check where the request ended up. In block mode the caller never sees
+    // that answer, so an unpaid 402 from a BLOCK listing is never signed. Record mode only records.
+    if (response.redirected && response.url && response.url !== url) {
+      const landed = await checkVet402Resource(response.url, { fetch: underlying, method });
+      if (guardModeBlock() && vet402GuardWouldBlock(landed)) {
+        try {
+          await response.body?.cancel();
+        } catch {
+          // The body is already gone. Nothing to release.
+        }
+        throw new Vet402GuardBlockedError({
+          verdict: landed.verdict,
+          host: landed.host || hostFromUrl(response.url),
+          reasonCode: landed.reasonCode,
+        });
+      }
+    }
+    return response;
   };
 
   globalThis.fetch = wrapped;

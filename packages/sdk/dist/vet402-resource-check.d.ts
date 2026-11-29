@@ -12,6 +12,9 @@ export type Vet402ResourceCheckResult = Vet402SpanRecord & {
 };
 /**
  * The URL as it is sent to vet402: no user:password, no fragment, no credential-like query names.
+ * An http:// URL is looked up as its https:// twin. vet402 lists https URLs only, so the http form
+ * can never be a listing itself, and a seller that redirects http to https would otherwise let a
+ * BLOCK listing through (F17). Looking up the https twin is the same as "either form is BLOCK".
  * Exported for tests.
  */
 export declare function urlForVet402Lookup(resourceUrl: string): string;

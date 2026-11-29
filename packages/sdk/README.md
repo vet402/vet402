@@ -62,8 +62,11 @@ on `getDecision`, `payOrRefuse`, and `SpendGuard.evaluate`. Without
 By default the guard only records. Set `VET402_GUARD_MODE=block` to throw
 `Vet402GuardBlockedError` before a listed resource with a non-`ALLOW` decision,
 or an unreadable check, reaches your `fetch`. URLs vet402 has no listing for
-are recorded and never blocked.
-The URL sent to vet402 drops credentials and secret-like query names, and calls
+are recorded and never blocked. An `http://` URL is checked as its `https://`
+form, and a response that came through a redirect is checked again at the URL it
+landed on.
+The URL sent to vet402 drops credentials and secret-like query names (signed
+storage `X-Amz-*` and `X-Goog-*` names included), and calls
 to `localhost` or private hosts are never checked.
 See [sdk-observability.md](../../docs/sdk-observability.md).
 
