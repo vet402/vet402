@@ -27,7 +27,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     cli: {
       title: "Stop a script from the terminal",
       body:
-        "npx vet402 check followed by the URL prints the same answer. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid.",
+        "npx vet402 check followed by the URL prints vet402's decision for that URL. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid.",
     },
     presign: {
       title: "Scan the 402 before signing",

@@ -186,7 +186,7 @@ export function agentPaymentSafetyFaq(): AeoFaqItem[] {
     {
       question: "What does UNKNOWN mean when an agent checks an x402 URL?",
       answer:
-        "UNKNOWN means vet402 has no record of paying that URL. It says nothing good or bad about the seller. The vet402 command line exits 2 for UNKNOWN, the same as WARN, so a script that stops on any code other than 0 also stops here.",
+        "UNKNOWN means the vet402 command line cannot give a current answer for that URL. vet402 has no record of paying it, the decision on record is too old, or an ALLOW is missing some of its signals. It says nothing good or bad about the seller. The command line exits 2 for UNKNOWN, the same as WARN, so a script that stops on any code other than 0 also stops here.",
     },
     {
       question: "Does the presign scan pay the seller?",
