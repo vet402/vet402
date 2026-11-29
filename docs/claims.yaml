@@ -819,7 +819,7 @@ claims:
     verified_at: 2026-09-04
   - id: state_daily_hash_chain_starts_with
     surface: src/app/observatory/state/page.tsx
-    quote: "daily hash chain starts with the first anchored day —"
+    quote: "daily hash chain starts with the first anchored day."
     means: "鎖は最初にアンカーされた日から始まる"
     check:
       url: https://vet402.com/api/v1/observatory/anchors
