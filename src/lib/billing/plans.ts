@@ -6,6 +6,10 @@ export const BILLING_PLANS = {
     monthlyUsd: 0,
     priceLabel: "$0",
     stripePriceId: null,
+    webhookLimit: 1,
+    watchlistLimit: 10,
+    sellerChangeAlertsLimit: 0,
+    historyApi: false,
   },
   pro: {
     name: "Pro",
@@ -13,6 +17,10 @@ export const BILLING_PLANS = {
     monthlyUsd: 49,
     priceLabel: "$49/mo",
     stripePriceId: () => process.env.STRIPE_PRICE_PRO ?? null,
+    webhookLimit: 5,
+    watchlistLimit: 50,
+    sellerChangeAlertsLimit: 50,
+    historyApi: true,
   },
   scale: {
     name: "Scale",
@@ -20,10 +28,33 @@ export const BILLING_PLANS = {
     monthlyUsd: 199,
     priceLabel: "$199/mo",
     stripePriceId: () => process.env.STRIPE_PRICE_SCALE ?? null,
+    webhookLimit: 25,
+    watchlistLimit: 500,
+    sellerChangeAlertsLimit: 50,
+    historyApi: true,
   },
 } as const;
 
+export type BillingPlanId = keyof typeof BILLING_PLANS;
 export type PaidPlan = "pro" | "scale";
+
+export function webhookLimitFor(plan: BillingPlanId): number {
+  return BILLING_PLANS[plan].webhookLimit;
+}
+
+export function watchlistLimitFor(plan: BillingPlanId): number {
+  return BILLING_PLANS[plan].watchlistLimit;
+}
+
+export function historyApiAllowed(plan: BillingPlanId): boolean {
+  return BILLING_PLANS[plan].historyApi;
+}
+
+/** Coerce an API key plan string to a known billing tier (unknown values map to free). */
+export function billingPlanIdFromAuth(plan: string): BillingPlanId {
+  if (plan === "pro" || plan === "scale") return plan;
+  return "free";
+}
 
 export function planFromStripePriceId(priceId: string): PaidPlan | null {
   if (priceId === process.env.STRIPE_PRICE_PRO) return "pro";

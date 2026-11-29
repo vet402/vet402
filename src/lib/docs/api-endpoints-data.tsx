@@ -18,6 +18,11 @@ import {
   API_DOCS_PRIMARY_INTEGRATION_LEAD,
   PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD,
 } from "@/lib/scoring/public-score-ui-copy";
+import { BILLING_PLANS } from "@/lib/billing/plans";
+
+const fmtPlan = (n: number) => new Intl.NumberFormat("en", { useGrouping: true }).format(n);
+const webhookCaps = `Free ${fmtPlan(BILLING_PLANS.free.webhookLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.webhookLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.webhookLimit)} per key`;
+const watchlistCaps = `Free ${fmtPlan(BILLING_PLANS.free.watchlistLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.watchlistLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.watchlistLimit)} per key`;
 // Extracted from src/app/docs/api/page.tsx for client-side endpoint reference (UX3 performance).
 
 export type ApiDocEndpoint = {
@@ -154,7 +159,7 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "GET",
     path: "/api/v1/watchlist",
-    note: "List your watched targets (max 50 per key). POST {targetType, target, chainId?} to add; DELETE /api/v1/watchlist/:id to remove. A daily cron re-scores entries and fires the watch.verdict_changed webhook only when the recommendation changes (score jitter without a verdict change is stored but not pushed).",
+    note: `List your watched targets (per plan: ${watchlistCaps}). POST {targetType, target, chainId?} to add; DELETE /api/v1/watchlist/:id to remove. A daily cron re-scores entries and fires the watch.verdict_changed webhook only when the recommendation changes (score jitter without a verdict change is stored but not pushed).`,
     response: `{
   "watchlist": [
     { "id": "…", "targetType": "wallet", "target": "0x…", "chainId": 8453,
@@ -165,7 +170,7 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "POST",
     path: "/api/v1/webhooks",
-    note: "Register a webhook endpoint (max 5 per key). The signing secret is returned ONCE — store it. events must be a non-empty subset of the events list below. URL must be https to a public host (SSRF-guarded at registration AND at every delivery). GET /api/v1/webhooks lists your endpoints (secrets never returned); DELETE /api/v1/webhooks/:id removes one.",
+    note: `Register a webhook endpoint (per plan: ${webhookCaps}). The signing secret is returned ONCE — store it. events must be a non-empty subset of the events list below. URL must be https to a public host (SSRF-guarded at registration AND at every delivery). GET /api/v1/webhooks lists your endpoints (secrets never returned); DELETE /api/v1/webhooks/:id removes one.`,
     request: `{
   "url": "https://your-host.example/vouch-hook",
   "events": ["watch.verdict_changed", "outcome.recorded"]
