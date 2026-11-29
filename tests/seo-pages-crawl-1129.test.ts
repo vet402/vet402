@@ -22,11 +22,18 @@ test("sitemap.xml runs its data-backed sections side by side and logs a failed r
   const src = code("src/app/sitemap.ts");
   const main = src.slice(src.indexOf("export default async function sitemap"));
   assert.match(main, /Promise\.all\(\[/);
-  for (const fn of ["coreStaticSitemap()", "reputationSitemapEntries()", "sellerIndexSitemapEntries()", "chainSellerSitemapEntries()"]) {
+  for (const fn of [
+    "coreStaticSitemap()",
+    "reputationSitemapEntries()",
+    "sellerIndexSitemapEntries()",
+    "chainSellerSitemapEntries()",
+    // 2026-11-29: frozen monthly ledger pages, same side-by-side read and the same failure log.
+    "frozenMonthSitemapEntries()",
+  ]) {
     assert.ok(main.includes(fn), fn);
   }
   assert.doesNotMatch(main, /\.\.\.\(await /);
-  assert.equal((src.match(/logServerErrorSafe\("sitemap\.xml /g) ?? []).length, 3);
+  assert.equal((src.match(/logServerErrorSafe\("sitemap\.xml /g) ?? []).length, 4);
 });
 
 test("observatory sitemap narrows to purchased endpoints before the row limit", () => {
