@@ -107,3 +107,26 @@ export function mergeUrlLists(...lists) {
   }
   return out.slice(0, 10_000);
 }
+
+/**
+ * Read one extra sitemap. Any failure (HTTP status, network, body) is logged and answers null,
+ * so the main sitemap is still sent.
+ * @param {string} url
+ * @param {{ fetch?: typeof fetch; log?: (msg: string) => void }} [deps]
+ * @returns {Promise<{ loc: string; lastmod: string | null }[] | null>}
+ */
+export async function readExtraSitemap(url, deps = {}) {
+  const f = deps.fetch ?? fetch;
+  const log = deps.log ?? ((msg) => console.error(msg));
+  try {
+    const res = await f(url);
+    if (!res.ok) {
+      log(`Skipped ${url}: HTTP ${res.status}`);
+      return null;
+    }
+    return parseSitemap(await res.text());
+  } catch (err) {
+    log(`Skipped ${url}: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
+}

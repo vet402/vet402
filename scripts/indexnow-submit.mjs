@@ -9,6 +9,7 @@ import {
   INDEXNOW_KEY,
   mergeUrlLists,
   parseSitemap,
+  readExtraSitemap,
   selectUrls,
 } from "./indexnow-lib.mjs";
 
@@ -107,13 +108,10 @@ async function main() {
     if (opts.extra) {
       for (const name of EXTRA_SITEMAPS) {
         const extraUrl = `https://${opts.host}/${name}`;
-        const extraRes = await fetch(extraUrl);
-        if (!extraRes.ok) {
-          // Loud in the log, but the main sitemap is still submitted.
-          console.error(`Skipped ${extraUrl}: HTTP ${extraRes.status}`);
-          continue;
-        }
-        const picked = selectUrls(parseSitemap(await extraRes.text()), {
+        // A failure is logged and skipped, and the main sitemap is still submitted.
+        const extraEntries = await readExtraSitemap(extraUrl);
+        if (extraEntries === null) continue;
+        const picked = selectUrls(extraEntries, {
           all: opts.all,
           sinceDays: EXTRA_SINCE_DAYS,
           now,

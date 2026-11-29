@@ -10,6 +10,7 @@ import {
   EXTRA_SINCE_DAYS,
   EXTRA_SITEMAPS,
   mergeUrlLists,
+  readExtraSitemap,
 } from "../scripts/indexnow-lib.mjs";
 
 const SAMPLE_WITH_LASTMOD = `<?xml version="1.0" encoding="UTF-8"?>
@@ -117,4 +118,21 @@ test("a one-day window on an extra sitemap drops rows older than a day", () => {
   });
   assert.ok(urls.includes("https://vet402.com/sellers/a.example"));
   assert.ok(!urls.includes("https://vet402.com/sellers/b.example"));
+});
+
+test("readExtraSitemap answers null and logs on HTTP error, network error, or body error", async () => {
+  const logs: string[] = [];
+  const log = (m: string) => logs.push(m);
+  const url = "https://vet402.com/sitemap-sellers.xml";
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => new Response("", { status: 503 })) as typeof fetch, log }), null);
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => { throw new Error("ENOTFOUND"); }) as typeof fetch, log }), null);
+  const badBody = { ok: true, status: 200, text: async () => { throw new Error("body aborted"); } } as unknown as Response;
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => badBody) as typeof fetch, log }), null);
+  assert.equal(logs.length, 3);
+  assert.ok(logs.every((m) => m.startsWith(`Skipped ${url}`)));
+  const ok = await readExtraSitemap(url, {
+    fetch: (async () => new Response("<urlset><url><loc>https://vet402.com/sellers/a.example</loc></url></urlset>")) as typeof fetch,
+    log,
+  });
+  assert.deepEqual(ok, [{ loc: "https://vet402.com/sellers/a.example", lastmod: null }]);
 });
