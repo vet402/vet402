@@ -24,6 +24,7 @@ export const metadata: Metadata = pageMetadata({
   title: TRUST_METADATA_TITLE,
   description: TRUST_METADATA_DESCRIPTION,
   path: TRUST_PATH,
+  perRouteOgImage: true,
 });
 
 export default async function TrustPage() {
