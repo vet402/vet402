@@ -109,7 +109,7 @@ export function collectProxyHeaderIssues(): ProductionEnvIssue[] {
     issues.push({
       level: "error",
       message:
-        "PROXY_HEADER_SOURCE=vercel trusts x-vercel-forwarded-for, which only Vercel overwrites — off Vercel any client can spoof it and every per-IP rate limit is bypassable. Use generic (behind a stripping proxy) or none.",
+        "PROXY_HEADER_SOURCE=vercel trusts x-vercel-forwarded-for, which only Vercel overwrites. Off Vercel, any client can spoof it and every per-IP rate limit is bypassable. Use generic (behind a stripping proxy) or none.",
     });
   }
 
@@ -117,7 +117,7 @@ export function collectProxyHeaderIssues(): ProductionEnvIssue[] {
     issues.push({
       level: "warn",
       message:
-        "PROXY_HEADER_SOURCE=generic trusts spoofable X-Forwarded-For / X-Real-IP — only sound behind a proxy that rewrites them",
+        "PROXY_HEADER_SOURCE=generic trusts spoofable X-Forwarded-For / X-Real-IP: only sound behind a proxy that rewrites them",
     });
   }
 
@@ -126,15 +126,15 @@ export function collectProxyHeaderIssues(): ProductionEnvIssue[] {
       level: "warn",
       message:
         raw === "none"
-          ? "PROXY_HEADER_SOURCE=none — every caller shares one rate-limit bucket (no per-IP limits)"
-          : "PROXY_HEADER_SOURCE is not set and could not be inferred safely — every caller shares one rate-limit bucket. Set PROXY_HEADER_SOURCE=vercel|generic|none explicitly.",
+          ? "PROXY_HEADER_SOURCE=none: every caller shares one rate-limit bucket (no per-IP limits)"
+          : "PROXY_HEADER_SOURCE is not set and could not be inferred safely: every caller shares one rate-limit bucket. Set PROXY_HEADER_SOURCE=vercel|generic|none explicitly.",
     });
   }
 
   if (isUsingLegacyProxyConfig()) {
     issues.push({
       level: "warn",
-      message: `TRUST_PROXY_HEADERS is deprecated — set PROXY_HEADER_SOURCE=${source} explicitly`,
+      message: `TRUST_PROXY_HEADERS is deprecated. Set PROXY_HEADER_SOURCE=${source} explicitly`,
     });
   }
 
@@ -224,7 +224,7 @@ export function collectProductionEnvIssues(): ProductionEnvIssue[] {
   if (!process.env.BLOCKSCOUT_API_URL?.trim()) {
     issues.push({
       level: "warn",
-      message: "BLOCKSCOUT_API_URL is not set — wallet metrics may be degraded",
+      message: "BLOCKSCOUT_API_URL is not set: wallet metrics may be degraded",
     });
   }
 
@@ -232,7 +232,7 @@ export function collectProductionEnvIssues(): ProductionEnvIssue[] {
     issues.push({
       level: "warn",
       message:
-        "BNB_RPC_URL is not set — BNB settlement indexing and BNB verify reads are skipped (ERC-8004 state read uses ERC8004_STATE_RPC_BNB or publicnode by default)",
+        "BNB_RPC_URL is not set: BNB settlement indexing and BNB verify reads are skipped (ERC-8004 state read uses ERC8004_STATE_RPC_BNB or publicnode by default)",
     });
   }
 

@@ -86,7 +86,7 @@ export async function verifyXrplSettlement(
   // 署名した blob の hash と一致しない claimed tx は、読む前に「我々のものではない」。
   const expectedHash = input.expectedAuthNonce?.trim().toUpperCase();
   if (expectedHash && expectedHash !== hash) {
-    return { ok: false, reason: "nonce_not_used", detail: `claimed ${hash} is not the blob we signed (${expectedHash})`.slice(0, 200) };
+    return { ok: false, reason: "nonce_not_used", detail: `claimed ${hash} is not the blob vet402 signed (${expectedHash})`.slice(0, 200) };
   }
 
   let rpc: XrplRpc;

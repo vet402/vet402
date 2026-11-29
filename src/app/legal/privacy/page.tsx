@@ -327,7 +327,7 @@ export default async function PrivacyPage() {
             Record notifications, waitlist entries and disputes are kept until you ask vet402 to remove
             them, because each of them exists to be acted on later: a notification has to outlive
             the change it is watching for, and a dispute is part of the record of a correction. None
-            of the three expires automatically — no scheduler deletes them — so the route is a
+            of the three expires automatically: no scheduler deletes them, so the route is a
             person. Mail{" "}
             <a className="doc-link" href={SUPPORT_MAILTO}>
               {SUPPORT_EMAIL}
@@ -710,8 +710,8 @@ export default async function PrivacyPage() {
             </a>{" "}
             from the address on the account, or tell vet402 which address it was. One person reads that
             inbox; vet402 aims to acknowledge within 5 business days (Japan time) and to complete the
-            request within 30 days. There is no charge. vet402 will say no only where the law allows it — for example where
-            vet402 must keep billing records for tax purposes — and will say which exception it is relying on rather than just declining. If you are unhappy with how vet402
+            request within 30 days. There is no charge. vet402 will say no only where the law allows it, for example where
+            vet402 must keep billing records for tax purposes, and will say which exception it is relying on rather than just declining. If you are unhappy with how vet402
             handled it, you can complain to your local data-protection authority.
           </p>
           <p>

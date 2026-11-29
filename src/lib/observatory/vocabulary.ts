@@ -63,13 +63,13 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "pass",
     group: "l0",
     definition:
-      "pass means the L0 probe received HTTP 402 and the challenge was consistent with the catalog declaration. It means the endpoint has a standing payment wall — nothing more is claimed.",
+      "pass means the L0 probe received HTTP 402 and the challenge was consistent with the catalog declaration. It means the endpoint has a standing payment wall. Nothing more is claimed.",
   },
   {
     term: "fail",
     group: "l0",
     definition:
-      `fail means an L0 probe contradicted the catalog declaration: no 402, a DNS, timeout or connection failure, a challenge with no payable accept, or a price or receiving address that disagrees with the catalog. It is published only after ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH} consecutive failing probes, because one sample cannot tell a dead endpoint from a transient network condition — including ours.`,
+      `fail means an L0 probe contradicted the catalog declaration: no 402, a DNS, timeout or connection failure, a challenge with no payable accept, or a price or receiving address that disagrees with the catalog. It is published only after ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH} consecutive failing probes, because one sample cannot tell a dead endpoint from a transient network condition, including vet402's own network conditions.`,
   },
   {
     term: "unverified",
@@ -81,13 +81,13 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "path_template",
     group: "l0",
     definition:
-      "path_template means the listed URL still contains an unfilled path parameter, so no request was sent at all. A 4xx from a request we could not have formed correctly is our limitation, not the seller's failure, so the endpoint is recorded unverified and never purchased from; the same principle applies to the request body and the authentication header, where it is recorded as inconclusive.",
+      "path_template means the listed URL still contains an unfilled path parameter, so no request was sent at all. A 4xx from a request vet402 could not have formed correctly is vet402's limitation, not the seller's failure, so the endpoint is recorded unverified and never purchased from; the same principle applies to the request body and the authentication header, where it is recorded as inconclusive.",
   },
   {
     term: "request_shape",
     group: "l0",
     definition:
-      "request_shape means an MPP endpoint, or any endpoint probed with an unpaid POST, answered 400 or 422 with no payment challenge: the endpoint validated the input before asking for payment. vet402 does not guess a request body or query — an L0 probe is one request with an empty JSON body at most — so the endpoint has not been measured and the probe is recorded unverified rather than as a failure.",
+      "request_shape means an MPP endpoint, or any endpoint probed with an unpaid POST, answered 400 or 422 with no payment challenge: the endpoint validated the input before asking for payment. vet402 does not guess a request body or query. An L0 probe is one request with an empty JSON body at most, so the endpoint has not been measured and the probe is recorded unverified rather than as a failure.",
   },
   {
     term: "no_mpp_challenge",
@@ -149,7 +149,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "l1_not_attempted",
     group: "l1",
     definition:
-      "l1_not_attempted means vet402 has not signed a paid attempt against this resource, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when we last looked.",
+      "l1_not_attempted means vet402 has not signed a paid attempt against this resource, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when vet402 last looked.",
   },
   {
     // 2026-09-08: settled だが有料応答が 4xx の行を n_attempts に数えるようにした
@@ -160,7 +160,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "l1_inconclusive",
     group: "l1",
     definition:
-      "l1_inconclusive means vet402 has signed paid attempts against this resource, but none of them counts either way, so there is no paid response to judge; this is a gap in our measurement, not evidence against the seller. Held attempts are a 4xx we attribute to our own request shape (no API key, or {} as the POST body where the seller declares none) or a 402 or 5xx while our own payer wallet was unfunded. It sits between l1_not_attempted (no paid attempt was signed) and l1_never_delivered (a counted paid attempt existed and nothing was delivered; a WARN, since rules 2026-09-29.3): facts.l1.n_inconclusive carries the count of held attempts. The decision also leaves out attempts where the row shows vet402's side of the fault, attempts awaiting on-chain verification and attempts that took no payment, and, since rules 2026-09-29.3, a failure where no money moved unless /sellers puts it on the seller's side (confirmed on two different UTC days). So l1_inconclusive can appear with n_inconclusive 0; the decision document's l1_basis.n_not_counted carries the full count, and when nothing was delivered the reason codes l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven (no money moved and the row cannot show vet402 was not at fault) and l1_not_counted_unconfirmed (no money moved, on the seller's side on one day only) say which were left out. Where no money moved, the decision counts only what /sellers puts on the seller's side, and then only toward a WARN. Where money moved, it is cautious for the payer: a paid attempt that took payment and did not deliver counts even when /sellers leaves it not sorted, and two or more of them on the seller's side since the last delivery (l1_paid_not_delivered) are the only L1 reason for a BLOCK; not sorted ones stay a WARN.",
+      "l1_inconclusive means vet402 has signed paid attempts against this resource, but none of them counts either way, so there is no paid response to judge; this is a gap in vet402's measurement, not evidence against the seller. Held attempts are a 4xx vet402 attributes to its own request shape (no API key, or {} as the POST body where the seller declares none) or a 402 or 5xx while vet402's own payer wallet was unfunded. It sits between l1_not_attempted (no paid attempt was signed) and l1_never_delivered (a counted paid attempt existed and nothing was delivered; a WARN, since rules 2026-09-29.3): facts.l1.n_inconclusive carries the count of held attempts. The decision also leaves out attempts where the row shows vet402's side of the fault, attempts awaiting on-chain verification and attempts that took no payment, and, since rules 2026-09-29.3, a failure where no money moved unless /sellers puts it on the seller's side (confirmed on two different UTC days). So l1_inconclusive can appear with n_inconclusive 0; the decision document's l1_basis.n_not_counted carries the full count, and when nothing was delivered the reason codes l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven (no money moved and the row cannot show vet402 was not at fault) and l1_not_counted_unconfirmed (no money moved, on the seller's side on one day only) say which were left out. Where no money moved, the decision counts only what /sellers puts on the seller's side, and then only toward a WARN. Where money moved, it is cautious for the payer: a paid attempt that took payment and did not deliver counts even when /sellers leaves it not sorted, and two or more of them on the seller's side since the last delivery (l1_paid_not_delivered) are the only L1 reason for a BLOCK; not sorted ones stay a WARN.",
   },
   {
     term: "match",
@@ -197,7 +197,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "delisted",
     group: "catalog",
     definition:
-      "delisted means an endpoint present on an earlier day is absent from a complete fetch of the public discovery catalog. On any day our own fetch is incomplete, no delisting judgements are made at all — a gap in our data must never read as a disappearance in yours.",
+      "delisted means an endpoint present on an earlier day is absent from a complete fetch of the public discovery catalog. On any day vet402's own fetch is incomplete, no delisting judgements are made at all. A gap in vet402's data must never read as a disappearance in the reader's data.",
   },
   {
     term: "relisted",
@@ -213,7 +213,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "evidence.source=vet402",
     group: "evidence",
     definition:
-      "evidence.source=vet402 means the evidence row was observed in vet402's own L0\u2013L2 record: an unpaid probe, a real purchase vet402 made, or the schema check on what that purchase returned. It carries our purchase id and the public receipt URL, and it asks the reader to trust our measurement.",
+      "evidence.source=vet402 means the evidence row was observed in vet402's own L0-L2 record: an unpaid probe, a real purchase vet402 made, or the schema check on what that purchase returned. It carries vet402's purchase id and the public receipt URL, and it asks the reader to trust vet402's measurement.",
   },
   {
     term: "evidence.source=subgraph",
@@ -299,7 +299,7 @@ export function vocabularyJsonLd(siteUrl: string, opts: { short?: boolean } = {}
     "@id": `${setUrl}#vocabulary`,
     name: "vet402 observatory vocabulary",
     description:
-      "The words vet402 publishes measurements in: the verification levels L0–L3, the L0 verdicts, the L1 settlement statuses, the L2 schema results, the catalog events, the evidence sources, and the caller-policy words a decision answers in.",
+      "The words vet402 publishes measurements in: the verification levels L0-L3, the L0 verdicts, the L1 settlement statuses, the L2 schema results, the catalog events, the evidence sources, and the caller-policy words a decision answers in.",
     url: setUrl,
     inLanguage: "en",
     hasDefinedTerm: OBSERVATORY_VOCABULARY.map((t) => ({

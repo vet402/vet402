@@ -196,12 +196,12 @@ export default async function TermsPage() {
               /observatory/methodology
             </a>
             . vet402&apos;s policy is to state the underlying facts as facts, the assessment as an
-            assessment, and never to assert an evaluative label — &quot;fraud,&quot;
-            &quot;scam,&quot; or anything like them — as a statement of fact about a person. Where
+            assessment, and never to assert an evaluative label: &quot;fraud,&quot;
+            &quot;scam,&quot; or anything like them, as a statement of fact about a person. Where
             a category label such as <code className="text-brand-deep">confirmed_fraud</code>{" "}
-            appears in vet402&apos;s data or API, it is the name of an outcome category — how the customer
+            appears in vet402&apos;s data or API, it is the name of an outcome category, how the customer
             who ran the transaction reported it, or what an automated on-chain pattern check
-            recorded — kept to measure vet402&apos;s own accuracy. It is not a finding by vet402 that anyone
+            recorded, kept to measure vet402&apos;s own accuracy. It is not a finding by vet402 that anyone
             committed fraud, and it must not be quoted as one. Every published verdict carries the
             same free, key-less challenge route (section 8), and corrections are published openly
             on{" "}

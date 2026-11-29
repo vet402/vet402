@@ -28,7 +28,7 @@ export function assertOgCopyAllowed(text: string): void {
     throw new Error(`OG copy contains a forbidden word: ${text}`);
   }
   if (/\b(we|our|us)\b/i.test(text)) {
-    throw new Error(`OG copy must not use we/our: ${text}`);
+    throw new Error(`OG copy must not use first-person plural: ${text}`);
   }
   if (/[;—–]/.test(text)) {
     throw new Error(`OG copy must not use em-dash or semicolon: ${text}`);

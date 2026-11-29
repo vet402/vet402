@@ -90,7 +90,7 @@ test("first dashboard curl hits the payee score path", () => {
 test("FAQ distinguishes observatory measurements from scores", () => {
   const faq = read("src/components/site/faq-data.ts");
   assert.ok(faq.includes("What is the difference between the observatory and a score?"));
-  assert.match(faq, /never reported as an L0–L2 result|never an L0-L2 result/i);
+  assert.match(faq, /never reported as an L0-L2 result|never an L0-L2 result/i);
 });
 
 test("observatory index is filterable and names L1 without mixing it into L0 cells", () => {

@@ -12,7 +12,7 @@ import PartnersClient from "./partners-client";
 export const metadata: Metadata = pageMetadata({
   title: "Design partners",
   description:
-    "Build with the verification layer early: agent builders get integration help, endpoint operators get priority verification — and every result publishes through the same gate as everyone else's.",
+    "Build with the verification layer early: agent builders get integration help, endpoint operators get priority verification, and every result publishes through the same gate as everyone else's.",
   path: "/partners",
 });
 
@@ -42,7 +42,7 @@ export default function PartnersPage() {
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
-            We are looking for a handful of teams to build against the verification layer while
+            vet402 is looking for a handful of teams to build against the verification layer while
             it is early. <strong>Agent builders</strong> get direct integration help
             (SDK/MCP/LangChain/ElizaOS/solana-agent-kit, TypeScript and Python) and input on the
             API surface. <strong>Endpoint operators</strong> get priority verification via the{" "}
@@ -58,7 +58,7 @@ export default function PartnersPage() {
           <span>The one condition</span>
         </h2>
         <p className="doc-p">
-          Results publish through the same gate as everyone else&apos;s — pass and fail alike,
+          Results publish through the same gate as everyone else&apos;s: pass and fail alike,
           receipts included. There is no partner-only treatment of the record, because a
           verifier that sells favorable treatment is not a verifier. What partners shape is the
           <em> product</em> (APIs, integrations, definitions), never the <em>measurements</em>.

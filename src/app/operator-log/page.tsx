@@ -28,7 +28,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 export const metadata: Metadata = pageMetadata({
   title: "Operator override log",
   description:
-    "Every global override vet402's operator has applied to a score — the address, the stated reason, and when. Customer-scoped lists never appear here.",
+    "Every global override vet402's operator has applied to a score: the address, the stated reason, and when. Customer-scoped lists never appear here.",
   path: "/operator-log",
 });
 
@@ -162,7 +162,7 @@ export default async function OperatorLogPage() {
         </h2>
         <p className="doc-p">
           The same two free routes that challenge any score apply here, no account required: prove
-          control of the address by signing our canonical message and posting it to{" "}
+          control of the address by signing vet402&apos;s canonical message and posting it to{" "}
           <code className="break-all text-brand-deep">/api/v1/payees/verify</code>, or write to{" "}
           <a className="doc-link" href={SUPPORT_MAILTO}>
             {SUPPORT_EMAIL}
@@ -176,7 +176,7 @@ export default async function OperatorLogPage() {
           <Link href="/corrections" className="doc-link">
             the corrections log
           </Link>{" "}
-          records any block we concede was wrong and reverse.
+          records any block vet402 concedes was wrong and reverses.
         </p>
 
         <p className="mt-8 text-[0.84375rem]">

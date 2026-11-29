@@ -63,7 +63,7 @@ export const CENSUS_INDEXED_SINCE_NOTE =
   RAW_RETENTION_DAYS +
   " days and older days survive only as daily (payee, payer) counts and amount sums with no per-transaction receipts, " +
   "so any day before all_chains_since is missing every chain whose index starts later, and window_covered_days is how many " +
-  "whole UTC days of the requested window — ending today — the index holds for each listed chain, which is why counts are a floor rather " +
+  "whole UTC days of the requested window, which ends today, the index holds for each listed chain, which is why counts are a floor rather " +
   "than a total whenever window_fully_covered is false.";
 
 export const CENSUS_DISCLAIMER =

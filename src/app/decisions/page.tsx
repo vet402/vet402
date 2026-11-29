@@ -33,17 +33,17 @@ export const metadata: Metadata = pageMetadata({
 export const dynamic = "force-dynamic";
 
 const DECISION_LABEL: Record<string, string> = {
-  refused_price_mismatch: "REFUSED — wall demanded more than declared",
-  refused_payto_mismatch: "REFUSED — wall named a payee other than the declared one",
-  refused_payto_operator_self: "REFUSED — wall named our own receiving address",
-  refused_over_cap: "REFUSED — price over hard cap",
-  refused_wall_unpayable: "REFUSED — wall not machine-payable",
-  paid_settled: "PAID — settled, receipt on-chain",
-  paid_delivered_no_receipt: "PAID — delivered, no receipt",
-  paid_settlement_claim_unverifiable: "PAID — settlement claim not verifiable",
-  paid_settlement_claim_unverified: "PAID — settlement claim not yet re-read on-chain",
-  paid_settlement_claim_refuted: "PAID — settlement claim refuted on-chain",
-  paid_no_settlement: "PAID — signed, did not settle (no confirmed transfer)",
+  refused_price_mismatch: "REFUSED: wall demanded more than declared",
+  refused_payto_mismatch: "REFUSED: wall named a payee other than the declared one",
+  refused_payto_operator_self: "REFUSED: wall named vet402's own receiving address",
+  refused_over_cap: "REFUSED: price over hard cap",
+  refused_wall_unpayable: "REFUSED: wall not machine-payable",
+  paid_settled: "PAID: settled, receipt on-chain",
+  paid_delivered_no_receipt: "PAID: delivered, no receipt",
+  paid_settlement_claim_unverifiable: "PAID: settlement claim not verifiable",
+  paid_settlement_claim_unverified: "PAID: settlement claim not yet re-read on-chain",
+  paid_settlement_claim_refuted: "PAID: settlement claim refuted on-chain",
+  paid_no_settlement: "PAID: signed, did not settle (no confirmed transfer)",
 };
 
 
@@ -101,7 +101,7 @@ export default async function DecisionsPage() {
             );
           })()
         ) : (
-          "—"
+          "-"
         )}
       </td>
     </tr>
@@ -150,7 +150,7 @@ export default async function DecisionsPage() {
             An agent&apos;s hardest question is <em>pay or don&apos;t pay</em>. This register is
             how vet402 answers it every day with its own funds: walls that demanded more than
             they declared were <strong>refused before signing</strong>; walls that passed the
-            gates were paid, and the outcome — settled on-chain or not — is published with the
+            gates were paid, and the outcome (settled on-chain or not) is published with the
             same weight. An attempt that did not settle has no confirmed transfer on-chain, so its
             amount is what was put at stake, not money lost. Nothing here is simulated.
             {backtest && (
@@ -158,7 +158,7 @@ export default async function DecisionsPage() {
                 {" "}Across the whole ledger, {backtest.avoided.count.toLocaleString()} of{" "}
                 {backtest.attemptsTotal.toLocaleString()} signed attempts with a final outcome carried a
                 prior published failure signal and did not settle ({formatUsdcUnits(backtest.avoided.spentUnits)}{" "}
-                signed and put at stake, with no confirmed transfer) — while {backtest.forgone.count.toLocaleString()}{" "}
+                signed and put at stake, with no confirmed transfer), while {backtest.forgone.count.toLocaleString()}{" "}
                 signalled attempts settled anyway ({formatUsdcUnits(backtest.forgone.spentUnits)}). An
                 agent honoring the signals skips both: the attempts that went nowhere and the ones
                 that would have worked.

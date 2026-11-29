@@ -160,7 +160,7 @@ claims:
     verified_at: 2026-09-04
   - id: agent_verification_proves_wallet_control_only
     surface: src/app/agent/[agentId]/page.tsx
-    quote: "Verification proves wallet control only — it is not an endorsement, and the score below is"
+    quote: "Verification proves wallet control only: it is not an endorsement, and the score below is"
     means: "ウォレット署名が証明するのは支配だけで、推奨ではない"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
@@ -298,7 +298,7 @@ claims:
     verified_at: 2026-09-04
   - id: demo_every_aggregate_is_public_json
     surface: src/app/demo/page.tsx
-    quote: "Every aggregate is public JSON — no API key needed"
+    quote: "Every aggregate is public JSON: no API key needed"
     means: "集計値はキー不要の公開 JSON"
     check:
       url: https://vet402.com/api/v1/census/summary
@@ -306,14 +306,14 @@ claims:
     verified_at: 2026-09-04
   - id: demo_o_narration_no_slides_every
     surface: src/app/demo/page.tsx
-    quote: "o narration, no slides — every frame is a live page you can open yourself. Recorded 2026-0"
+    quote: "o narration, no slides: every frame is a live page you can open yourself. Recorded 2026-0"
     means: "デモの各コマは実ページであってスライドではない"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
   - id: api_my_agent_pay_this_wallet
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "my agent pay this wallet? Never 404s for an unfamiliar wallet — a wallet with no"
+    quote: "my agent pay this wallet? Never 404s for an unfamiliar wallet: a wallet with no"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
@@ -334,7 +334,7 @@ claims:
     verified_at: 2026-09-04
   - id: api_resource_identifiers_only_never_a
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "resource. Identifiers only — never a recommendation. A q the classifier cannot"
+    quote: "resource. Identifiers only, never a recommendation. A q the classifier cannot"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
@@ -348,14 +348,14 @@ claims:
     verified_at: 2026-09-04
   - id: api_payees_no_key_120_min
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "payees[] — no key, 120/min. Every payee_id (chain:address) declared by resources"
+    quote: "payees[]. No key, 120/min. Every payee_id (chain:address) declared by resources"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
     verified_at: 2026-09-04
   - id: api_as_json_no_key_60
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "as JSON — no key, 60/min. Every published verdict that later changed:"
+    quote: "as JSON: no key, 60/min. Every published verdict that later changed:"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check:
       url: https://vet402.com/api/v1/observatory/corrections
@@ -433,7 +433,7 @@ claims:
     verified_at: 2026-09-04
   - id: api_a_score_is_never_pushed
     surface: src/components/docs/ApiDocsRest.tsx
-    quote: "A score is never pushed — scores are computed on demand and pushing a"
+    quote: "A score is never pushed: scores are computed on demand and pushing a"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
@@ -473,6 +473,20 @@ claims:
     means: "2026-09-29 以降のスコア廃止方針と一致する編集者向けの案内（移行先は check と decision）"
     check: null
     why_unverifiable: "廃止日と移行先は src/lib/api/score-deprecation.ts と tests/f8-version-facilitator.test.ts が固定する"
+    verified_at: 2026-11-29
+  - id: api_authenticated_monthly_quota_only
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "Authenticated requests are governed by the monthly quota only."
+    means: "キー付き呼び出しに秒単位のバースト制限は置かず、月次クォータだけが効く"
+    check: null
+    why_unverifiable: "レート実装は src/lib/api/rate-limit と本番設定に依存。契約は openapi と API テストが守る"
+    verified_at: 2026-11-29
+  - id: api_watchlist_daily_cron_verdict_only
+    surface: src/components/docs/ApiDocsRest.tsx
+    quote: "recommendation changes on a re-scan (daily cron). Verdict changes only:"
+    means: "watchlist の webhook は日次再スキャンで推奨が変わったときだけ発火し、スコアの揺れでは発火しない"
+    check: null
+    why_unverifiable: "cron とイベント種別は webhooks 実装と tests/webhooks*.test.ts が固定"
     verified_at: 2026-11-29
   - id: leaderboard_score_deprecated_note
     surface: src/app/leaderboard/page.tsx
@@ -687,7 +701,7 @@ claims:
     verified_at: 2026-09-28
   - id: privacy_request_within_30_days_there
     surface: src/app/legal/privacy/page.tsx
-    quote: "request within 30 days. There is no charge. vet402 will say no only where the law allows it —"
+    quote: "request within 30 days. There is no charge. vet402 will say no only where the law allows it, for example where"
     means: "プライバシー方針が述べるデータの扱い"
     check: null
     why_unverifiable: "測定値ではなく方針の約束で、外部から機械的に反証できない。委託先の扱いは各社の DPA が根拠"
@@ -701,7 +715,7 @@ claims:
     verified_at: 2026-09-04
   - id: terms_assessment_and_never_to_assert
     surface: src/app/legal/terms/page.tsx
-    quote: "assessment, and never to assert an evaluative label — &quot;fraud,&quot;"
+    quote: "assessment, and never to assert an evaluative label: &quot;fraud,&quot;"
     means: "利用規約が述べる運用方針の約束"
     check: null
     why_unverifiable: "測定値ではなく方針の約束なので、真偽を返す公開エンドポイントが存在しない。破られたときは訂正ログ（/corrections）に現れる"
@@ -736,7 +750,7 @@ claims:
     verified_at: 2026-09-04
   - id: live_settlement_outcome_nothing_here_is
     surface: src/app/live/page.tsx
-    quote: "settlement outcome. Nothing here is simulated, smoothed, or replayed — when the daily"
+    quote: "settlement outcome. Nothing here is simulated, smoothed, or replayed: when the daily"
     means: "シミュレートも平滑化もしない。日次ランが止まればフィードも止まる"
     check:
       url: https://vet402.com/api/v1/observatory/decisions
@@ -835,7 +849,7 @@ claims:
     verified_at: 2026-09-04
   - id: operations_own_operations_should_survive_the
     surface: src/app/operations/page.tsx
-    quote: "own operations should survive the same scrutiny it applies to others — every claim"
+    quote: "own operations should survive the same scrutiny it applies to others: every claim"
     means: "日々の運用は AI が行い、資金移動などの関門は人間のオーナーが持つ"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
@@ -858,7 +872,7 @@ claims:
     verified_at: 2026-09-04
   - id: operator_log_every_global_override_vet402_s
     surface: src/app/operator-log/page.tsx
-    quote: "Every global override vet402's operator has applied to a score — the address, the"
+    quote: "Every global override vet402's operator has applied to a score: the address, the"
     means: "オペレータのグローバル上書きを全部出す。顧客スコープのリストはここに出ない"
     check:
       url: https://vet402.com/api/transparency/operator-overrides
@@ -901,7 +915,7 @@ claims:
     verified_at: 2026-11-02
   - id: lp_then_a_score_is_never
     surface: src/app/memo/page.tsx
-    quote: "A score is never reported as an L0&ndash;L2 result."
+    quote: "A score is never reported as an L0-L2 result."
     means: "payee・wallet・agent の 0–100 スコア API は 2026-09 廃止。check と decision が統合の入口。スコアを L0–L2 の測定結果として出さない"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
@@ -930,7 +944,7 @@ claims:
     verified_at: 2026-09-04
   - id: partners_priority_verification_and_every_result
     surface: src/app/partners/page.tsx
-    quote: "priority verification — and every result publishes through the same gate as"
+    quote: "priority verification, and every result publishes through the same gate as"
     means: "パートナーには統合支援と優先検証を出す（提供内容の説明）"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
@@ -944,14 +958,14 @@ claims:
     verified_at: 2026-09-04
   - id: payee_detail_verification_proves_wallet_control_only
     surface: src/app/payee/[address]/page.tsx
-    quote: "Verification proves wallet control only — it is not an endorsement, and the score"
+    quote: "Verification proves wallet control only: it is not an endorsement, and the score"
     means: "ウォレット署名が証明するのは支配だけで、推奨ではない"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
   - id: payee_lists_every_address_we_have
     surface: src/app/payee/page.tsx
-    quote: "lists every address we have scored in the last 30 days."
+    quote: "lists every address vet402 has scored in the last 30 days."
     means: "直近 30 日にスコアした住所を一覧に出す"
     check:
       url: https://vet402.com/api/v1/census/summary
@@ -1050,7 +1064,7 @@ claims:
     verified_at: 2026-09-04
   - id: faq_by_lookup_quota_a_score
     surface: src/components/site/faq-data.ts
-    quote: "A score is never reported as an L0–L2 result."
+    quote: "A score is never reported as an L0-L2 result."
     means: "FAQ の回答が述べる製品の性質"
     check: null
     why_unverifiable: "製品の設計上の性質（保管しない・別 API である等）であって、公開 GET が数値で返す種類の主張ではない"
@@ -1271,7 +1285,7 @@ claims:
     verified_at: 2026-09-04
   - id: audit_e_promotions_are_not_corrections
     surface: src/app/corrections/page.tsx
-    quote: "Ledger status changes — recorded here, but not corrections"
+    quote: "Ledger status changes: recorded here, but not corrections"
     means: "settlement_backfill の行（売り手の申告を再読した昇格・vet402 の索引が貼った行・貼った推定の取り消し）は検証が予定どおり動いた記録であって、公開した判定を取り下げた訂正ではない。見出しは 2026-09-19 に「promotions」から改めた——同じ表に settle_claim_refuted と、貼った推定を戻す降格が入っており、昇格だけではない"
     check: null
     why_unverifiable: "分類の宣言であって、公開 GET が数値で返す種類の主張ではない。行の中身は /api/v1/observatory/corrections で誰でも数え直せる"
@@ -1314,7 +1328,7 @@ claims:
     verified_at: 2026-10-13
   - id: audit_e_deletion_has_a_named_route
     surface: src/app/legal/privacy/page.tsx
-    quote: "of the three expires automatically — no scheduler deletes them — so the route is a"
+    quote: "of the three expires automatically: no scheduler deletes them, so the route is a"
     means: "通知・待機リスト・異議に自動失効は無い。削除はメール 1 通で人が 7 日以内に行う"
     check: null
     why_unverifiable: "運用の約束であって、公開 GET が数値で返す種類の主張ではない。自動失効を「在る」と書かないことがここの要点"
@@ -2330,7 +2344,7 @@ claims:
     verified_at: 2026-10-21
   - id: llms_payee_endpoints_every
     surface: public/llms-full-prose.txt
-    quote: "/endpoints` — every endpoint that declares that"
+    quote: "/endpoints`: every endpoint that declares that"
     means: "GET /api/v1/payees/{address}/endpoints は、その payee を payTo として宣言している endpoint を返す。"
     check: null
     why_unverifiable: "ルートの定義。件数はカタログで動く。根拠は src/app/api/v1/payees/[address]/endpoints/route.ts。"
@@ -2344,7 +2358,7 @@ claims:
     verified_at: 2026-10-21
   - id: llms_endpoint_payees_every
     surface: public/llms-full-prose.txt
-    quote: "/payees` — every `payee_id` (chain:address) decl"
+    quote: "/payees`: every `payee_id` (chain:address) decl"
     means: "GET /api/v1/endpoints/{endpointId}/payees は、その endpoint が宣言している payee_id を返す。"
     check: null
     why_unverifiable: "ルートの定義。根拠は src/app/api/v1/endpoints/[endpointId]/payees/route.ts。"

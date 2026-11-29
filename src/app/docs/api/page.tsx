@@ -201,7 +201,7 @@ export default async function ApiDocsPage() {
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            1 &mdash; Check an x402 seller before paying (no key)
+            1. Check an x402 seller before paying (no key)
           </p>
           <CodeBlock
             label="curl: what vet402 recorded when it paid this URL"

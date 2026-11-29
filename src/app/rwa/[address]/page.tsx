@@ -98,7 +98,7 @@ const EXPLORER = "https://robinhoodchain.blockscout.com";
 export async function generateMetadata({ params }: { params: Promise<{ address: string }> }): Promise<Metadata> {
   const { address } = await params;
   return {
-    title: `vet402 /rwa — ${address.slice(0, 10)}…`,
+    title: `vet402 /rwa: ${address.slice(0, 10)}…`,
     description: "A Stock Token track record rebuilt from public Robinhood Chain data. Not investment advice.",
     robots: { index: false },
   };
@@ -284,9 +284,9 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
                 <td className="py-1 pr-6 font-mono">
                   {t.usd ?? (t.usd_reason === "no_feed" ? "not shown: no Chainlink feed" : "not shown: the price feed is stale")}
                 </td>
-                <td className="py-1 pr-6 font-mono">{t.realized_usd === null ? "—" : `${signedMoney(t.realized_usd)} (${t.realized_status})`}</td>
-                <td className="py-1 pr-6 font-mono">{t.feed_updated_at ?? "—"}</td>
-                <td className="py-1 pr-6">{t.stale === null ? "—" : String(t.stale)}</td>
+                <td className="py-1 pr-6 font-mono">{t.realized_usd === null ? "-" : `${signedMoney(t.realized_usd)} (${t.realized_status})`}</td>
+                <td className="py-1 pr-6 font-mono">{t.feed_updated_at ?? "-"}</td>
+                <td className="py-1 pr-6">{t.stale === null ? "-" : String(t.stale)}</td>
               </tr>
             ))}
           </tbody>
@@ -393,7 +393,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
         {facts.events_summary.univ4} / other_unparsed {facts.events_summary.other_unparsed}
       </p>
       <p className="mt-1 text-sm">
-        replayed events land on the balance the chain reports: {replayOk ? `yes (${facts.tokens.length}/${facts.tokens.length} tokens)` : "no — see balance_mismatch"}
+        replayed events land on the balance the chain reports: {replayOk ? `yes (${facts.tokens.length}/${facts.tokens.length} tokens)` : "no: see balance_mismatch"}
       </p>
       <p className="mt-1 text-sm">as_of: {facts.as_of} (block {facts.as_of_block}) · method {facts.method_version}</p>
       <AnchorNote address={shown} liveBlock={facts.as_of_block} />

@@ -246,7 +246,7 @@ function DashboardLoading() {
       <noscript>
         <p className="max-w-sm rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-center text-amber-900">
           The dashboard needs JavaScript and will not finish loading without it. The same data is
-          available from the API — see the{" "}
+          available from the API: see the{" "}
           <a className="underline" href="/docs/api">
             API reference
           </a>

@@ -312,7 +312,7 @@ export default async function ImpactPage() {
                   {backtest.attemptsTotal.toLocaleString()} signed attempts with a final status carried a
                   prior public failure signal and <strong>did not settle</strong> (
                   {formatUsdcUnits(backtest.avoided.spentUnits)} signed and put at stake with no confirmed
-                  transfer on-chain — exposure an agent honoring the signals would not have taken, not money
+                  transfer on-chain: exposure an agent honoring the signals would not have taken, not money
                   lost), while {backtest.forgone.count.toLocaleString()} signalled attempts settled anyway and would have been
                   skipped too (definition:
                   signed attempts preceded by a public failure signal, a subset of the attempts in §2 that leaves
@@ -346,14 +346,14 @@ export default async function ImpactPage() {
               <code>{latestAnchor.rootHash.slice(0, 16)}…</code> over that day&apos;s{" "}
               {latestAnchor.entryCount.toLocaleString()} entries. A root covers that day&apos;s rows as
               they stood when it was computed (the latest day is recomputed while late rows arrive).
-              Rows are still updated after that by design &mdash; a claimed settlement verified
-              on-chain, a correction &mdash; so an older root describes the ledger as it was then, and
+              Rows are still updated after that by design, for example a claimed settlement verified
+              on-chain or a correction, so an older root describes the ledger as it was then, and
               today&apos;s rows are not expected to reproduce it; published status changes are listed
               in <Link href="/corrections" className="underline">/corrections</Link>. From the public API alone a third party can check that each day&apos;s root
               links to the previous day&apos;s and that no day is missing (<code>cli/verify-anchors.ts</code>).
               Recomputing a root itself needs the raw purchase rows, and those are not published in
               full: the open-source projection (<code>src/lib/observatory/anchors.ts</code>) hashes
-              fields <code>export.csv</code> leaves out — the row id, the payer, the asset, sub-second
+              fields <code>export.csv</code> leaves out: the row id, the payer, the asset, sub-second
               times, and the statuses the export omits. The entry count is the rows that anchor
               hashed, which is not the attempt count in §2.{" "}
               {latestAnchor.anchoredTx ? (
@@ -386,7 +386,7 @@ export default async function ImpactPage() {
         <p className="doc-p">
           All measurement surfaces above are key-less and public. The verification stack is MIT and
           self-hostable (<code>docker compose up</code>), and anyone can reproduce a probe or see
-          exactly what a buyer would sign without signing anything —{" "}
+          exactly what a buyer would sign without signing anything:{" "}
           <a className="underline" href="https://github.com/vet402/vet402">
             source
           </a>{" "}
@@ -394,7 +394,7 @@ export default async function ImpactPage() {
           (<code>@vet402/mcp-server</code>) are published on npm. A Python SDK exists in the
           repository but is not yet published to PyPI, and the LangChain, ElizaOS and
           solana-agent-kit integrations are example code in the repository&apos;s{" "}
-          <code>examples/</code>, not packages —{" "}
+          <code>examples/</code>, not packages. See the{" "}
           <Link href="/docs/api" className="underline">
             API reference
           </Link>

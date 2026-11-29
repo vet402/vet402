@@ -566,7 +566,7 @@ export default async function CorrectionsPage() {
           <>
             <h2 className="sec-head">
               <span className="sec-no">1b.</span>
-              <span>Ledger status changes — recorded here, but not corrections</span>
+              <span>Ledger status changes: recorded here, but not corrections</span>
             </h2>
             <p className="doc-p">
               {totals.settlementBackfill.toLocaleString()} row

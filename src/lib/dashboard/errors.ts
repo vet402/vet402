@@ -25,7 +25,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   email_already_registered:
     "This email is already registered. Sign in with your existing key, or email support to replace it.",
   invalid_invite_code:
-    "Invalid invite code. If you were not given one, email support@vet402.com — signup is invite-only when that field is shown.",
+    "Invalid invite code. If you were not given one, email support@vet402.com. Signup is invite-only when that field is shown.",
   already_on_plan: "You are already on that plan.",
   update_payment_method:
     "Update the card via Manage subscription before changing plans. Opening checkout now would charge twice.",

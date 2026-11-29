@@ -84,7 +84,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "unverified",
       label: "Unverified",
       color: UNVERIFIED_GREY,
-      aria: `vet402: Unverified — this ${noun} has not signed a vet402 ownership attestation. ${MEASUREMENT_FOOTER}.`,
+      aria: `vet402: Unverified. This ${noun} has not signed a vet402 ownership attestation. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -97,7 +97,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "flagged",
       label: "Flagged",
       color: FLAGGED_GREY,
-      aria: `vet402: Flagged — ownership is signed but the live vet402 score for this ${noun} is BLOCK. ${MEASUREMENT_FOOTER}.`,
+      aria: `vet402: Flagged. Ownership is signed but the live vet402 score for this ${noun} is BLOCK. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -107,7 +107,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "verified",
       label,
       color: VERIFIED_GREY,
-      aria: `vet402: ${label} — wallet ownership is signed AND the live vet402 trust score is ALLOW. ${MEASUREMENT_FOOTER}.`,
+      aria: `vet402: ${label}. Wallet ownership is signed AND the live vet402 trust score is ALLOW. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -117,7 +117,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
     state: "caution",
     label: "Caution",
     color: CAUTION_GREY,
-    aria: `vet402: Caution — ownership is signed but trust is not established (the live vet402 score is not a clean ALLOW). Ownership only. ${MEASUREMENT_FOOTER}.`,
+    aria: `vet402: Caution. Ownership is signed but trust is not established (the live vet402 score is not a clean ALLOW). Ownership only. ${MEASUREMENT_FOOTER}.`,
   };
 }
 

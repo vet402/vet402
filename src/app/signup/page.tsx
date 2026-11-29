@@ -47,12 +47,12 @@ const INITIAL_STATE: SignupState = { status: "idle" };
  */
 function invalidFieldMessage(field: HTMLInputElement): string {
   if (field.name === "acceptedTerms") {
-    return "You need to agree to the Terms of Service and the Privacy Policy before an account can be created. The checkbox is now focused — press Space to tick it.";
+    return "You need to agree to the Terms of Service and the Privacy Policy before an account can be created. The checkbox is now focused: press Space to tick it.";
   }
   if (field.name === "email") {
     return field.validity.valueMissing
       ? "Enter the email address the API key should be tied to. The email field is now focused."
-      : "That is not an email address we can send to — it needs an @ and a domain, like you@example.com. The email field is now focused.";
+      : "That is not an email address vet402 can send to: it needs an @ and a domain, like you@example.com. The email field is now focused.";
   }
   if (field.name === "inviteCode") {
     return "Enter the invite code you were given. The invite code field is now focused.";
@@ -216,7 +216,7 @@ export default function SignupPage() {
             <Link href="/dashboard/keys" className="doc-link">
               API keys
             </Link>{" "}
-            while this session is open — the secret is not recoverable later.
+            while this session is open: the secret is not recoverable later.
           </p>
           <div className="mt-8">
 
@@ -278,7 +278,7 @@ export default function SignupPage() {
           silently wiped form. */}
       <noscript>
         <p className="mt-8 border border-dashed border-brand-lift px-4 py-3 text-[0.84375rem] text-brand-deep">
-          JavaScript is off — that is fine. Submitting will reload this page with your new API key
+          JavaScript is off: that is fine. Submitting will reload this page with your new API key
           shown once. Copy it before navigating away.
         </p>
       </noscript>

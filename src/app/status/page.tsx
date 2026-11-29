@@ -99,7 +99,7 @@ function fmtInterval(ms: number | null): string {
 }
 
 function IntervalCell({ row }: { row: ChainFreshness }) {
-  if (row.expectedMsPerBlock === null) return <span className="text-brand-lift" aria-hidden="true">—</span>;
+  if (row.expectedMsPerBlock === null) return <span className="text-brand-lift" aria-hidden="true">-</span>;
   const pair = `${fmtInterval(row.measuredMsPerBlock)} measured, ${fmtInterval(row.expectedMsPerBlock)} expected`;
   if (row.interval === "drift") return <span className="text-warn-ink">{pair} (differs from assumed)</span>;
   if (row.interval === "unknown") return <span className="text-brand-lift">not measured</span>;
@@ -347,10 +347,10 @@ export default async function StatusPage() {
                           d.causes.length > 0 ? (
                             d.causes.join(", ")
                           ) : (
-                            <span className="text-brand-lift" aria-hidden="true">—</span>
+                            <span className="text-brand-lift" aria-hidden="true">-</span>
                           )
                         ) : (
-                          <span className="text-brand-lift" aria-hidden="true">—</span>
+                          <span className="text-brand-lift" aria-hidden="true">-</span>
                         )}
                       </td>
                     </tr>

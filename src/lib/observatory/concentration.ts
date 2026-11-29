@@ -13,7 +13,7 @@ import { inconclusivePredicate } from "@/lib/observatory/delivery";
 import { getDb } from "@/lib/db/client";
 
 export const CONCENTRATION_DEFINITION =
-  "Structural aggregates over the active catalog, denominators included, no entities named: hostsWithMultiplePayTos (active hosts receiving to >=2 distinct payTo), payTosOnMultipleHosts (payTo receiving on >=2 hosts), repeatFailNoSuccessPayTos (payTo whose endpoints have >=2 settle_failed and 0 settled in vet402's own ledger, not counting settle_failed rows held as inconclusive — same predicate as the keyed history-flags surface). Interpretation is deliberately left out.";
+  "Structural aggregates over the active catalog, denominators included, no entities named: hostsWithMultiplePayTos (active hosts receiving to >=2 distinct payTo), payTosOnMultipleHosts (payTo receiving on >=2 hosts), repeatFailNoSuccessPayTos (payTo whose endpoints have >=2 settle_failed and 0 settled in vet402's own ledger, not counting settle_failed rows held as inconclusive; same predicate as the keyed history-flags surface). Interpretation is deliberately left out.";
 
 export type Concentration = {
   activeHosts: number;

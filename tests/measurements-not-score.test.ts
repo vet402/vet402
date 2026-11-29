@@ -26,7 +26,7 @@ test("/faq Q3 opens on the three measurements and the L0 sentence comes before L
 
 test("画面の Q5 の答えは、決済と配信の句と観測所の句をピリオドでつなぎ、ダッシュを描かない", () => {
   const item = FAQS[4];
-  assert.equal(item?.question, "Who is vet402 for — agents, or the providers agents pay?");
+  assert.equal(item?.question, "Who is vet402 for: agents, or the providers agents pay?");
   const html = renderToStaticMarkup(
     createElement(
       "div",
@@ -39,7 +39,7 @@ test("画面の Q5 の答えは、決済と配信の句と観測所の句をピ�
   const answer = html.slice(html.indexOf("<p>"));
   assert.match(answer, /settles and delivers\. The observatory&#x27;s L0\/L1\/L2 facts/);
   assert.equal(/[—–]|--/.test(answer), false);
-  assert.match(html, /<h2>Who is vet402 for — agents, or the providers agents pay\?<\/h2>/);
+  assert.match(html, /<h2>Who is vet402 for: agents, or the providers agents pay\?<\/h2>/);
 });
 
 test("/blog does not say trust scoring, and the 2026-07-21 note separates a purchase record from the score", () => {

@@ -66,7 +66,55 @@ const FORBIDDEN: { term: string; pattern: RegExp }[] = [
   { term: "XXX", pattern: /\bXXX\b/i },
   { term: "lorem ipsum", pattern: /\blorem ipsum\b/i },
   { term: "placeholder", pattern: /\bplaceholder\b/i },
+  { term: "em-dash", pattern: /[\u2014\u2013]/ },
+  { term: "we", pattern: /\bwe\b/gi },
+  { term: "us", pattern: /\bus\b/gi },
+  { term: "our", pattern: /\bour\b/gi },
 ];
+
+/**
+ * em-dash と we/us/our（2026-11-30 に足した4語）だけを見ない場所。前からある語（TODO・placeholder など）は
+ * ここでも見る。公開頁の文ではない、または凍結した頁なので、4語の規則を当てない。
+ */
+const NEW_TERMS = new Set(["em-dash", "we", "us", "our"]);
+export const SCAN_EXCLUDED_PREFIXES: { prefix: string; reason: string }[] = [
+  { prefix: "src/app/legal/", reason: "legal register: tests/public-plain-english.test.ts" },
+  { prefix: "src/app/corrections/", reason: "historical correction narratives (first-person past tense)" },
+  { prefix: "src/app/dashboard/", reason: "authenticated customer UI" },
+  { prefix: "src/app/api/", reason: "JSON API strings covered by route-level copy tests" },
+  { prefix: "src/app/ethonline/", reason: "frozen ETHOnline event page" },
+  { prefix: "src/app/tokyo/", reason: "frozen ETHGlobal Tokyo event page" },
+  { prefix: "src/app/llms-full.txt/", reason: "generated aggregate; canonical prose in public/llms-full-prose.txt" },
+  { prefix: "src/lib/db/", reason: "schema drift tooling, not visitor copy" },
+  { prefix: "src/lib/settlements/recover-late.ts", reason: "cron SQL note strings, not rendered to HTML" },
+  { prefix: "src/lib/benchmark/dataset.ts", reason: "internal benchmark labels; public pages paraphrase without these strings" },
+];
+
+export function scanExclusionReason(relPath: string): string | null {
+  const rel = relPath.replace(/\\/g, "/");
+  for (const { prefix, reason } of SCAN_EXCLUDED_PREFIXES) {
+    if (rel === prefix.replace(/\/$/, "") || rel.startsWith(prefix)) return reason;
+  }
+  return null;
+}
+
+/** en-US, URL ホスト名の /us/、ガード文の語彙名など。 */
+export function isSubjectWeUsOurAllowed(text: string, matchIndex: number, matchLen: number): boolean {
+  const word = text.slice(matchIndex, matchIndex + matchLen);
+  if (word.toLowerCase() === "us") {
+    const before = text.slice(Math.max(0, matchIndex - 4), matchIndex);
+    if (/\ben-$/i.test(before)) return true;
+    const after = text.slice(matchIndex + matchLen, matchIndex + matchLen + 12);
+    if (/^\s+(OFAC|Treasury|dollars)\b/i.test(after)) return true;
+  }
+  const urlStart = text.lastIndexOf("://", matchIndex);
+  if (urlStart >= 0) {
+    let end = urlStart + 3;
+    while (end < text.length && !/[\s"'<>,;]/.test(text[end])) end++;
+    if (matchIndex >= urlStart + 3 && matchIndex < end) return true;
+  }
+  return false;
+}
 
 /** 部分一致で許可する散文。試験ファイル内に理由とセットで置く。 */
 export const ALLOWLIST: { substring: string; reason: string }[] = [
@@ -86,7 +134,43 @@ export const ALLOWLIST: { substring: string; reason: string }[] = [
     substring: "default, placeholder, or low-entropy value in production",
     reason: "production-env guard message — names placeholder values in config errors",
   },
+  {
+    substring: "must not use first-person plural",
+    reason: "og-card guard names forbidden pattern without using it as copy",
+  },
+  {
+    substring: "HH24:MI:SS.US",
+    reason: "PostgreSQL to_char fractional-seconds token, not English us",
+  },
 ];
+
+/**
+ * 機械が読む・署名する・照合する文字列。公開面の文の規則（em-dash 禁止）より、バイトを変えないことが優先。
+ * file と substring の組で許可する。substring は対象ファイルの原文にそのまま在ること（下の試験が確かめる）。
+ */
+const SIGNED_REASON =
+  "line 1 of a message a wallet signs. Its bytes are what existing clients build and what stored signatures cover; changing the dash breaks verification. Pinned by tests/signature-domain-binding.test.ts";
+const API_CONSTANT_REASON =
+  "disclaimer constant returned as-is in API JSON; a fixed API value that clients may compare, not page copy";
+const QUOTED_SIGNED_REASON = "documentation that quotes the signed message verbatim; it must match the bytes the API returns";
+export const MACHINE_TEXT_ALLOWLIST: { file: string; substring: string; reason: string }[] = [
+  { file: "src/lib/verify-message.ts", substring: "`${SIGNING_DOMAIN} — ${purpose}`", reason: SIGNED_REASON },
+  { file: "src/lib/chain/x402-verify.ts", substring: "— x402 settlement attestation", reason: SIGNED_REASON },
+  { file: "src/lib/observatory/contributions.ts", substring: "— external observation", reason: SIGNED_REASON },
+  { file: "src/lib/observatory/disputes.ts", substring: "— measurement dispute", reason: SIGNED_REASON },
+  { file: "src/lib/docs/api-endpoints-data.tsx", substring: "vet402.com — verified payee registration", reason: QUOTED_SIGNED_REASON },
+  { file: "src/lib/docs/api-endpoints-data.tsx", substring: "vet402.com — agent passport registration", reason: QUOTED_SIGNED_REASON },
+  { file: "src/lib/api/public-route.ts", substring: "Scores are opinions; L0–L2 are measurement records.", reason: API_CONSTANT_REASON },
+  { file: "src/lib/decision/decide.ts", substring: "Scores are opinions; L0–L2 are measurement records.", reason: API_CONSTANT_REASON },
+  { file: "src/lib/resolve/lookup.ts", substring: "Scores are opinions; L0–L2 are measurement records.", reason: API_CONSTANT_REASON },
+  { file: "src/lib/settlements/census.ts", substring: "Scores are opinions; L0–L2 are measurement records.", reason: API_CONSTANT_REASON },
+  { file: "src/lib/docs/api-endpoints-data.tsx", substring: "Scores are opinions; L0–L2 are measurement records.", reason: "documentation example of the API disclaimer; it must match the bytes the API returns" },
+];
+
+function machineAllowlistFor(file: string): { substring: string }[] {
+  const rel = file.replace(/\\/g, "/");
+  return MACHINE_TEXT_ALLOWLIST.filter((e) => e.file === rel);
+}
 
 export type ImplNoteHit = { file: string; line: number; term: string; text: string };
 
@@ -377,6 +461,11 @@ export function findImplNotesInSnippets(
         const matchIndex = m.index;
         const matchEnd = matchIndex + m[0].length;
         if (isAllowlistedAt(text, matchIndex, matchEnd, allowlist)) continue;
+        if (isAllowlistedAt(text, matchIndex, matchEnd, machineAllowlistFor(file))) continue;
+        if (NEW_TERMS.has(term) && scanExclusionReason(file)) continue;
+        if ((term === "we" || term === "us" || term === "our") && isSubjectWeUsOurAllowed(text, matchIndex, m[0].length)) {
+          continue;
+        }
         hits.push({ file, line, term, text });
       }
     }
@@ -503,6 +592,30 @@ test("allowlist permits chrome inside Google Chrome but not TODO in the same sen
   assert.ok(hits.some((h) => h.term === "TODO"), formatHits(hits));
 });
 
+test("every SCAN_EXCLUDED_PREFIXES entry is documented with a non-empty reason", () => {
+  for (const entry of SCAN_EXCLUDED_PREFIXES) {
+    assert.ok(entry.prefix.length > 0);
+    assert.ok(entry.reason.length > 10, entry.prefix);
+  }
+});
+
+test("detector catches em-dash and first-person we in in-memory TSX", () => {
+  const sample = `export default function Demo() {
+  return <p>Ship this — we refuse.</p>;
+}`;
+  const hits = scanSource(sample, "memory.tsx");
+  assert.ok(hits.some((h) => h.term === "em-dash"), formatHits(hits));
+  assert.ok(hits.some((h) => h.term === "we"), formatHits(hits));
+});
+
+test("en-US locale and URL path us segments are not treated as forbidden us", () => {
+  const snippets: VisibleSnippet[] = [
+    { line: 1, text: "Formatted with en-US and https://example.com/help/us/page" },
+  ];
+  const hits = findImplNotesInSnippets(snippets, "memory.ts");
+  assert.equal(hits.filter((h) => h.term === "us").length, 0, formatHits(hits));
+});
+
 test("mdx prose skips fenced code and HTML comments", () => {
   const sample = [
     "---",
@@ -522,4 +635,17 @@ test("mdx prose skips fenced code and HTML comments", () => {
   assert.ok(!hits.some((h) => h.text.includes("code fence")), formatHits(hits));
   assert.ok(!hits.some((h) => h.term === "navy"), formatHits(hits));
   assert.ok(hits.some((h) => h.term === "TODO" && h.text.includes("plain sight")), formatHits(hits));
+});
+test("every machine-text allowlist entry is present verbatim in its file", () => {
+  for (const entry of MACHINE_TEXT_ALLOWLIST) {
+    const src = readFileSync(join(ROOT, entry.file), "utf8");
+    assert.ok(src.includes(entry.substring), `${entry.file} no longer contains ${JSON.stringify(entry.substring)}`);
+    assert.ok(entry.reason.length > 20, entry.file);
+  }
+});
+
+test("signed message titles keep the em-dash (machine text is not page copy)", () => {
+  const sample = "export const t = `${SIGNING_DOMAIN} — x402 settlement attestation`;";
+  assert.equal(scanSource(sample, "src/lib/chain/x402-verify.ts").length, 0);
+  assert.ok(scanSource(sample, "src/lib/other.ts").some((h) => h.term === "em-dash"));
 });

@@ -7,7 +7,7 @@ import { countStrictUpToDateMachines } from "@/lib/nearai/read-public";
 import type { NearAiProbeOutput } from "@/lib/nearai/probe-types";
 
 export const metadata: Metadata = pageMetadata({
-  title: "NEAR AI TEE attestation — vet402 re-verification record",
+  title: "NEAR AI TEE attestation: vet402 re-verification record",
   description:
     "vet402 re-runs NEAR AI Inference SDK verification (pin 085a304) at 09:00 UTC against Cloud attestation endpoints. Gateway keyless ECDSA, Intel PCS TDX, NVIDIA NRAS JWKS. No API key.",
   path: "/observatory/nearai",
@@ -38,7 +38,7 @@ export default async function ObservatoryNearAiPage() {
         </Link>
         {" / NEAR AI TEE"}
       </p>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight">NEAR AI TEE — vet402 re-verification record</h1>
+      <h1 className="mt-4 text-2xl font-semibold tracking-tight">NEAR AI TEE: vet402 re-verification record</h1>
       <p className="mt-3 text-base leading-relaxed text-neutral-800">
         vet402 re-runs the published verification steps from the{" "}
         <a
@@ -77,7 +77,7 @@ export default async function ObservatoryNearAiPage() {
             </div>
             <div>
               <dt className="text-neutral-600">Collateral (PCCS)</dt>
-              <dd className="font-mono text-xs break-all">{probeOutput?.pccsUrl ?? "—"}</dd>
+              <dd className="font-mono text-xs break-all">{probeOutput?.pccsUrl ?? "-"}</dd>
             </div>
             <div>
               <dt className="text-neutral-600">Gateway TCB</dt>

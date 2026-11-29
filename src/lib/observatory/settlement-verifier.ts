@@ -476,7 +476,7 @@ export async function runSettlementVerification(options?: {
       logServerErrorSafe(
         "settlement-verifier.late_link_unexpected_refutation",
         `purchase ${row.id} (${row.network}) linked ${row.tx_hash} from the settlements index, but the verifier answered ` +
-          `${reason}${detail ? `: ${detail}` : ""} — the index and the verifier read the same chain, payer, payee and amount, ` +
+          `${reason}${detail ? `: ${detail}` : ""}. The index and the verifier read the same chain, payer, payee and amount, ` +
           `so this is an instrument failure or a reorg`,
       );
     }

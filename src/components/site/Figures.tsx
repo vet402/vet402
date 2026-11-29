@@ -208,7 +208,7 @@ export function SettleGauge({ n, settled, attempts, caption }: { n: number; sett
  * 形は `delivered · settled/attempts`。attempts 0 は「—」——0/0 は率ではない。
  */
 export function L1Ratio({ settled, attempts, delivered }: { settled: number; attempts: number; delivered?: number }) {
-  if (attempts === 0) return <>—</>;
+  if (attempts === 0) return <>-</>;
   // Tailwind は文字列リテラルしか拾わない——BLOCK を補間しない。
   const color = settled > 0 ? "text-brand-deep" : "text-brand-deep";
   const settledLabel = metricNameById("l1-settled");

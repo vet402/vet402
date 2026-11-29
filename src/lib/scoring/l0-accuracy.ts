@@ -301,12 +301,12 @@ export type SloMetricKey =
 const SLO_ROW_SPEC: readonly { key: SloMetricKey; label: string; direction: "max" | "min" }[] = [
   {
     key: "c1_l0_within_36h_pct",
-    label: "C1 — active endpoints seen in the catalog in the last 30 days that have an L0 probe from the last 36 hours",
+    label: "C1: active endpoints seen in the catalog in the last 30 days that have an L0 probe from the last 36 hours",
     direction: "min",
   },
   {
     key: "c2_l1_within_48h_pct",
-    label: "C2 — endpoints with an attributed settlement in the last 30 days that vet402 tried to buy from in the last 48 hours",
+    label: "C2: endpoints with an attributed settlement in the last 30 days that vet402 tried to buy from in the last 48 hours",
     direction: "min",
   },
   {

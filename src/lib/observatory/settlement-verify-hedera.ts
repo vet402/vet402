@@ -100,7 +100,7 @@ export async function verifyHederaSettlement(
     return { ok: false, reason: "chain_not_yet_verifiable", detail: "no signed transaction id on the purchase row" };
   }
   if (expectedId !== claimed) {
-    return { ok: false, reason: "nonce_not_used", detail: `claimed ${claimed} is not the transaction we signed (${expectedId})`.slice(0, 200) };
+    return { ok: false, reason: "nonce_not_used", detail: `claimed ${claimed} is not the transaction vet402 signed (${expectedId})`.slice(0, 200) };
   }
   // 期待値（資産・tinybar）の欠けも我々の側の記録の欠け。売り手の所見にしない。
   if ((input.expectedNativeAsset ?? HBAR_ASSET) !== HBAR_ASSET) {

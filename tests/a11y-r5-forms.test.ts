@@ -30,7 +30,7 @@ test("RecordSubscribe: 文字数カウンタは label の外で、textarea の�
   const labels = html.match(/<label[\s\S]*?<\/label>/g) ?? [];
   assert.ok(labels.length >= 2);
   for (const l of labels) assert.doesNotMatch(l, /so far/, "no counter inside a label");
-  const countId = html.match(/<span id="([^"]+)"[^>]*>20–2,000 characters/)?.[1];
+  const countId = html.match(/<span id="([^"]+)"[^>]*>20-2,000 characters/)?.[1];
   assert.ok(countId, "the counter has an id");
   assert.match(html, new RegExp(`<textarea[^>]*aria-describedby="${countId}"`));
 });

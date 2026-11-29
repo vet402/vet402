@@ -2276,7 +2276,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
           AND pu.attempted_at > now() - make_interval(days => ${sweepWindowDaysSql(sql`e.id`, sql`e.resource_key`)})
       )
       -- 2026-08-24 監査: 署名後失敗による予算 Griefing への耐性。
-      -- reserveSpend は署名の前に計上する（正しい——署名済み EIP-3009 は
+      -- reserveSpend は署名の前に計上する（正しい。署名済み EIP-3009 は
       -- validBefore まで生きた金）。だが売り手が決済しなければ、我々は金を
       -- 一円も渡していないのに日次$25の観測予算だけが減る。敵対的な売り手が
       -- 「署名だけさせて決済しない」を繰り返すと、**スコアを偽造しなくても
@@ -2378,7 +2378,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${extraWhere}
     -- §7.4（2026-09-02）: C2（決済帰属あり ∨ 問い合わせ多）を最初に買う。日次予算が
     -- 尽きれば残りは未実施のまま（facts では l1_not_attempted = 未検証。pass とは書かない）。
-    -- C2 だけに絞らないのは、決済索引が空の初日に L1 が完全に止まるのを避けるため——
+    -- C2 だけに絞らないのは、決済索引が空の初日に L1 が完全に止まるのを避けるため。
     -- 仕様の「C2 は 24 時間ごと L1」は順序で満たし、他階層は従来の掃引で薄く測る。
     -- 2026-09-02 グラント側の指摘: 日次 $25 の枠に対し実支出 $1〜3・購入実績のある endpoint は
     -- 8.1%。C2 の次は「一度も買っていない in-cap endpoint」を優先し、証拠の裾野を広げる

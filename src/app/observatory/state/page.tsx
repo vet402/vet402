@@ -308,11 +308,11 @@ export default async function ObservatoryStatePage() {
                   {s.snapshotOnly ? " (counted for comparison, not measured)" : ""}
                   {s.status !== "fetch_failed" &&
                     (s.source === "cdp_bazaar" && s.cursorPassCompleted === false
-                      ? " (first pass in progress — this snapshot is from the reader used before the cursor)"
+                      ? " (first pass in progress: this snapshot is from the reader used before the cursor)"
                       : s.source === "cdp_bazaar" && s.complete === true
                         ? " (strong pass)"
                         : s.source === "cdp_bazaar" && s.complete === false
-                          ? " (weak pass: more than 5% of pages unreadable — this catalog's figures provisional)"
+                          ? " (weak pass: more than 5% of pages unreadable: this catalog's figures provisional)"
                           : s.complete === false || (s.complete === null && s.fetchedCount < s.totalCount)
                             ? " (incomplete fetch: this catalog's figures provisional)"
                             : s.fetchedCount < s.totalCount
@@ -422,7 +422,7 @@ export default async function ObservatoryStatePage() {
             Reports of dead endpoints and silent catalog delisting in the x402 ecosystem have so
             far been anecdotes from individual operators. The figures below are the same
             phenomena measured across the <strong>entire public discovery catalog</strong>, with
-            denominators attached. <em>unverified</em> is its own bucket — an entry that cannot
+            denominators attached. <em>unverified</em> is its own bucket: an entry that cannot
             be machine-checked is not counted as dead.
           </p>
         </div>
@@ -449,7 +449,7 @@ export default async function ObservatoryStatePage() {
               <tr>
                 <td className="text-brand">Endpoints on record (denominator)</td>
                 <td className="num">{denom.toLocaleString()}</td>
-                <td className="num">—</td>
+                <td className="num">-</td>
               </tr>
               <tr>
                 <td className="text-brand">
@@ -640,7 +640,7 @@ export default async function ObservatoryStatePage() {
 
         <h2 className="sec-head">
           <span className="sec-no">3.</span>
-          <span>L1 — real purchases</span>
+          <span>L1: real purchases</span>
         </h2>
         {stats.l1.attempts === 0 ? (
           <p className="doc-p text-brand-lift">
@@ -680,7 +680,7 @@ export default async function ObservatoryStatePage() {
                     of the next row
                   </td>
                   <td className="num">{stats.l1.attempts.toLocaleString()}</td>
-                  <td className="num">— (denominator)</td>
+                  <td className="num">- (denominator)</td>
                 </tr>
                 <tr>
                   <td className="text-brand">
@@ -778,7 +778,7 @@ export default async function ObservatoryStatePage() {
                 <tr>
                   <td className="text-brand">
                     Awaiting on-chain verification (<code>settle_claimed</code>): the seller asserted a settlement
-                    and vet402 has not yet read it on-chain — in attempts, in neither delivered nor held (vet402&apos;s
+                    and vet402 has not yet read it on-chain: in attempts, in neither delivered nor held (vet402&apos;s
                     hold below); its ledger <code>held_reason</code> is empty
                   </td>
                   <td className="num">{awaiting.toLocaleString()}</td>
@@ -847,7 +847,7 @@ export default async function ObservatoryStatePage() {
                     row
                   </td>
                   <td className="num">{stats.l1.endpointsAttempted.toLocaleString()}</td>
-                  <td className="num">— (denominator)</td>
+                  <td className="num">- (denominator)</td>
                 </tr>
                 <tr>
                   <td className="text-brand">
@@ -972,7 +972,7 @@ export default async function ObservatoryStatePage() {
           <Link href="/observatory" className="underline">
             register
           </Link>{" "}
-          use the same denominator, and so does <code>history</code> — its rows are the same attempts, cut
+          use the same denominator, and so does <code>history</code>: its rows are the same attempts, cut
           by UTC day and chain, recomputed for the trailing 14 days on each rollup, so its totals trail
           this table by whatever settled after the last rollup (the response says through which day it is
           rolled up, and when). Other machine-readable surfaces (<code>decisions</code>,{" "}
