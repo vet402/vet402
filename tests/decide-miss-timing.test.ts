@@ -25,6 +25,9 @@ const NEW_MISS_FIELDS = [
   "db_decide_refunds_through",
   "db_decide_refunds_discover",
   "db_decide_refunds_stats",
+  "db_decide_refunds_stats_purchases",
+  "db_decide_refunds_stats_failure_days",
+  "db_decide_refunds_stats_transfers",
   "db_decide_build",
 ] as const;
 
@@ -226,6 +229,9 @@ test("readSellerRefundStats: decide_refunds で内側の問い合わせ本数と
       if (sub?.through !== undefined) miss.db_decide_refunds_through = sub.through;
       if (sub?.discover !== undefined) miss.db_decide_refunds_discover = sub.discover;
       if (sub?.stats !== undefined) miss.db_decide_refunds_stats = sub.stats;
+      if (sub?.stats_purchases !== undefined) miss.db_decide_refunds_stats_purchases = sub.stats_purchases;
+      if (sub?.stats_failure_days !== undefined) miss.db_decide_refunds_stats_failure_days = sub.stats_failure_days;
+      if (sub?.stats_transfers !== undefined) miss.db_decide_refunds_stats_transfers = sub.stats_transfers;
     },
   );
   assert.equal(miss.db_decide_refunds_qn, 4, "checkpoint + discover + purchases + transfers");
@@ -236,6 +242,8 @@ test("readSellerRefundStats: decide_refunds で内側の問い合わせ本数と
   assert.match(timing, /db_decide_refunds_through/);
   assert.match(timing, /db_decide_refunds_discover/);
   assert.match(timing, /db_decide_refunds_stats/);
+  assert.match(timing, /db_decide_refunds_stats_purchases/);
+  assert.match(timing, /db_decide_refunds_stats_transfers/);
 });
 
 test("decide cache miss: missTiming で新しい段と既存の db_decide 系が数値で入る", async () => {

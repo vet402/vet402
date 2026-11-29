@@ -110,6 +110,9 @@ export function prefetchSellerRefundStats(
       if (sub?.through !== undefined) missTiming.db_decide_refunds_through = sub.through;
       if (sub?.discover !== undefined) missTiming.db_decide_refunds_discover = sub.discover;
       if (sub?.stats !== undefined) missTiming.db_decide_refunds_stats = sub.stats;
+      if (sub?.stats_purchases !== undefined) missTiming.db_decide_refunds_stats_purchases = sub.stats_purchases;
+      if (sub?.stats_failure_days !== undefined) missTiming.db_decide_refunds_stats_failure_days = sub.stats_failure_days;
+      if (sub?.stats_transfers !== undefined) missTiming.db_decide_refunds_stats_transfers = sub.stats_transfers;
       return value;
     })
     .catch(() => null);

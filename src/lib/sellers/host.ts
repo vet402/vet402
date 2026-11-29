@@ -28,8 +28,8 @@ export function sellerHostOfResourceKey(resourceKey: string): string {
 export const sellerHostSql = censusHostSql;
 
 /**
- * resource_key への索引が効く前置絞りと census ホストの一致を組み合わせた WHERE 断片。
- * sellerHostSql(resourceKey) = host と同値（`:ポート` 付き resource_key を含む）。
+ * lower(resource_key) 前置絞りと census ホストの一致を組み合わせた WHERE 断片。
+ * sellerHostSql(resourceKey) = host と同値（`:ポート` 付き resource_key・大文字ホスト segment を含む）。
  */
 export function sellerHostResourceKeyWhere(resourceKey: SQL, host: string): SQL {
   const h = host.toLowerCase();

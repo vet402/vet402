@@ -17,7 +17,7 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
-async function readThrough(db: Db): Promise<string | null> {
+async function readThrough(): Promise<string | null> {
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
   try {
@@ -44,23 +44,62 @@ function mapTransfer(row: Record<string, unknown>): RefundTransfer {
   };
 }
 
+/** ホストの settled 購入から受取先 payTo を発見する（sellerHostResourceKeyWhere 1 本）。 */
+export async function discoverSellerRefundPayTos(db: Db, host: string): Promise<string[]> {
+  const sub = refundsSubTimingSink();
+  const tDiscover = performance.now();
+  try {
+    const rows = rowsOf(
+      await timedDbExecute(() =>
+        db.execute(sql`
+          SELECT DISTINCT lower(pu.pay_to) AS pay_to
+          FROM x402_endpoints e
+          JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+          WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+            AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
+        `),
+      ),
+    );
+    return rows.map((r) => String(r.pay_to));
+  } finally {
+    if (sub) sub.discover = performance.now() - tDiscover;
+  }
+}
+
+async function queryRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<Record<string, unknown>[]> {
+  const sub = refundsSubTimingSink();
+  const t0 = performance.now();
+  try {
+    return rowsOf(
+      await timedDbExecute(() =>
+        db.execute(sql`
+          SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${sellerRowColumnsSql}
+          FROM x402_l1_purchases pu
+          JOIN x402_endpoints e ON e.id = pu.endpoint_id
+          WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
+            ${extraWhere}
+        `),
+      ),
+    );
+  } finally {
+    if (sub) sub.stats_purchases = performance.now() - t0;
+  }
+}
+
 async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<RefundPurchase[]> {
-  const purchaseRows = rowsOf(
-    await timedDbExecute(() =>
-      db.execute(sql`
-        SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${sellerRowColumnsSql}
-        FROM x402_l1_purchases pu
-        JOIN x402_endpoints e ON e.id = pu.endpoint_id
-        WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
-          ${extraWhere}
-      `),
-    ),
-  );
+  const purchaseRows = await queryRefundPurchases(db, extraWhere);
   const endpointIds = [...new Set(purchaseRows.map((r) => String(r.endpoint_id)))];
-  const failureDays =
-    endpointIds.length === 0
-      ? new Map<string, Set<string>>()
-      : ((await timedDbExecute(() => readSellerFailureDays(db, endpointIds))) as Map<string, Set<string>>);
+  const sub = refundsSubTimingSink();
+  const tFailure = performance.now();
+  let failureDays: Map<string, Set<string>>;
+  try {
+    failureDays =
+      endpointIds.length === 0
+        ? new Map<string, Set<string>>()
+        : ((await timedDbExecute(() => readSellerFailureDays(db, endpointIds))) as Map<string, Set<string>>);
+  } finally {
+    if (sub) sub.stats_failure_days = performance.now() - tFailure;
+  }
 
   const out: RefundPurchase[] = [];
   for (const row of purchaseRows) {
@@ -92,15 +131,11 @@ async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): 
   return out;
 }
 
-/** payTo の集合に払った購入を、ホストをまたいで全部読み、その payTo からの送金と合わせて payTo ごとに数える。 */
-async function statsForPayTos(db: Db, payTos: string[], readThrough: string | null): Promise<RefundStats> {
+async function loadRefundTransfers(db: Db, kept: string[]): Promise<RefundTransfer[]> {
+  const list = sql.join(kept.map((p) => sql`${p}::text`), sql`, `);
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
   try {
-    const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
-    if (kept.length === 0) return refundStats([], [], readThrough, []);
-    const list = sql.join(kept.map((p) => sql`${p}::text`), sql`, `);
-    const purchases = await loadRefundPurchases(db, sql` AND lower(pu.pay_to) IN (${list})`);
     const transferRows = rowsOf(
       await timedDbExecute(() =>
         db.execute(sql`
@@ -110,7 +145,24 @@ async function statsForPayTos(db: Db, payTos: string[], readThrough: string | nu
         `),
       ),
     );
-    const transfers = transferRows.map(mapTransfer).filter((t) => !isExcludedPayTo(t.from));
+    return transferRows.map(mapTransfer).filter((t) => !isExcludedPayTo(t.from));
+  } finally {
+    if (sub) sub.stats_transfers = performance.now() - t0;
+  }
+}
+
+/** payTo の集合に払った購入を、ホストをまたいで全部読み、その payTo からの送金と合わせて payTo ごとに数える。 */
+async function statsForPayTos(db: Db, payTos: string[], readThrough: string | null): Promise<RefundStats> {
+  const sub = refundsSubTimingSink();
+  const t0 = performance.now();
+  try {
+    const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
+    if (kept.length === 0) return refundStats([], [], readThrough, []);
+    const extraWhere = sql` AND lower(pu.pay_to) IN (${sql.join(kept.map((p) => sql`${p}::text`), sql`, `)})`;
+    const [purchases, transfers] = await Promise.all([
+      loadRefundPurchases(db, extraWhere),
+      loadRefundTransfers(db, kept),
+    ]);
     return refundStats(purchases, transfers, readThrough, kept);
   } finally {
     if (sub) sub.stats = performance.now() - t0;
@@ -126,28 +178,12 @@ export async function readSellerRefundStats(
   filter: { host: string } | { payTo: string },
 ): Promise<RefundStats | null> {
   try {
-    const read_through = await readThrough(db);
-    if ("payTo" in filter) return await statsForPayTos(db, [filter.payTo], read_through);
-    const host = filter.host.toLowerCase();
-    const sub = refundsSubTimingSink();
-    const tDiscover = performance.now();
-    let payTos: string[];
-    try {
-      const rows = rowsOf(
-        await timedDbExecute(() =>
-          db.execute(sql`
-            SELECT DISTINCT lower(pu.pay_to) AS pay_to
-            FROM x402_endpoints e
-            JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
-            WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
-              AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
-          `),
-        ),
-      );
-      payTos = rows.map((r) => String(r.pay_to));
-    } finally {
-      if (sub) sub.discover = performance.now() - tDiscover;
+    if ("payTo" in filter) {
+      const read_through = await readThrough();
+      return await statsForPayTos(db, [filter.payTo], read_through);
     }
+    const host = filter.host.toLowerCase();
+    const [read_through, payTos] = await Promise.all([readThrough(), discoverSellerRefundPayTos(db, host)]);
     return await statsForPayTos(db, payTos, read_through);
   } catch (error) {
     if (isMissingSchemaError(error)) return null;

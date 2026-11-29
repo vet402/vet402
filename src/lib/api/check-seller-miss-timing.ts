@@ -40,6 +40,12 @@ export type CheckSellerMissTimingMs = {
   db_decide_refunds_discover?: number;
   /** decide: statsForPayTos 全体の壁時計 ms。 */
   db_decide_refunds_stats?: number;
+  /** decide: 返金集計の settled 購入行読み（ms）。 */
+  db_decide_refunds_stats_purchases?: number;
+  /** decide: 返金集計の seller 失敗日読み（ms）。 */
+  db_decide_refunds_stats_failure_days?: number;
+  /** decide: 返金集計の payer_refund_transfers 読み（ms）。 */
+  db_decide_refunds_stats_transfers?: number;
   /** decide: buildDecision の CPU 時間。 */
   db_decide_build?: number;
   /** 応答用の最新 L1 数件。 */
@@ -106,6 +112,9 @@ export function formatPresignCheckTiming(
       durLine("db_decide_refunds_through", miss.db_decide_refunds_through),
       durLine("db_decide_refunds_discover", miss.db_decide_refunds_discover),
       durLine("db_decide_refunds_stats", miss.db_decide_refunds_stats),
+      durLine("db_decide_refunds_stats_purchases", miss.db_decide_refunds_stats_purchases),
+      durLine("db_decide_refunds_stats_failure_days", miss.db_decide_refunds_stats_failure_days),
+      durLine("db_decide_refunds_stats_transfers", miss.db_decide_refunds_stats_transfers),
       durLine("db_decide_build", miss.db_decide_build),
       durLine("db_l1_recent", miss.db_l1_recent),
       durLine("terms_payees", miss.terms_payees),
