@@ -10,7 +10,7 @@ test("workflow: 月曜 02:00 UTC、token 無しは skipped: no token で緑", ()
   const yml = readFileSync(YML, "utf8");
   assert.match(yml, /cron: "0 2 \* \* 1"/);
   assert.match(yml, /workflow_dispatch:/);
-  assert.match(yml, /default: kzmttkc\/vet402-observatory-data/);
+  assert.match(yml, /default: vet402\/vet402-observatory-data/);
   assert.match(yml, /skipped: no token/);
   assert.match(yml, /if: steps\.gate\.outputs\.run != 'true'/);
   assert.match(yml, /SNAPSHOT_REPO_TOKEN/);

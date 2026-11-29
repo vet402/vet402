@@ -66,6 +66,12 @@ const decision = await gate.evaluate(payerAddress); // decision.action: "allow" 
 `vet402/seller` re-exports everything public from `@vet402/middleware`. The Express, Next.js and
 Hono adapters stay at `@vet402/middleware/express`, `/next` and `/hono` (install `@vet402/middleware` to import them).
 
+## Links
+
+- [Public ledger of paid x402 sellers](https://vet402.com/observatory)
+- [API docs](https://vet402.com/docs/api)
+- [Source and issues](https://github.com/vet402/vet402)
+
 ## License
 
 MIT

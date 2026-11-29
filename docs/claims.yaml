@@ -1942,16 +1942,16 @@ claims:
   - id: method_snapshot_copies_doi
     surface: src/app/observatory/methodology/page.tsx
     quote: "Dated copies of the purchase ledger, the aggregate JSON and the daily series are kept at"
-    means: "台帳 CSV・state・history の日付つきの写しを github.com/kzmttkc/vet402-observatory-data に置き、Zenodo に保存している。vet402 リポの .github/workflows/observatory-snapshot.yml が毎週月曜 02:00 UTC に bundle を取り直して data/YYYY-MM-DD へ push し、同じ日付の GitHub Release で Zenodo に新版を載せる。概念 DOI 10.5281/zenodo.24195171 は最新のスナップショットへ解決する"
+    means: "台帳 CSV・state・history の日付つきの写しを github.com/vet402/vet402-observatory-data に置き、Zenodo に保存している。vet402 リポの .github/workflows/observatory-snapshot.yml が毎週月曜 02:00 UTC に bundle を取り直して data/YYYY-MM-DD へ push し、同じ日付の GitHub Release で Zenodo に新版を載せる。概念 DOI 10.5281/zenodo.24195171 は最新のスナップショットへ解決する"
     check: null
     why_unverifiable: "Zenodo の記録は外部の面で、Accept を付けない fetch には HTML を返すため、カナリアの式では読めない。2026-11-13 に curl で zenodo.org/api/records/24195172 の conceptdoi = 10.5281/zenodo.24195171 と、doi.org の 302 → records/24195172 を確かめた"
     verified_at: 2026-11-13
   - id: method_snapshot_weekly_monday_utc
     surface: src/app/observatory/methodology/page.tsx
     quote: "A new dated copy is published every Monday by an"
-    means: "公開スナップショットの写しは毎週月曜に自動で取り直し、kzmttkc/vet402-observatory-data の data/YYYY-MM-DD と同名タグの GitHub Release へ載せる。2026-11-24 時点の実行役は運用機の launchd（毎週月曜 02:30 UTC）。リポの observatory-snapshot ワークフローは SNAPSHOT_REPO_TOKEN が無い間は skipped で終わる"
+    means: "公開スナップショットの写しは毎週月曜に自動で取り直し、vet402/vet402-observatory-data の data/YYYY-MM-DD と同名タグの GitHub Release へ載せる。2026-11-24 時点の実行役は運用機の launchd（毎週月曜 02:30 UTC）。リポの observatory-snapshot ワークフローは SNAPSHOT_REPO_TOKEN が無い間は skipped で終わる"
     check: null
-    why_unverifiable: "実行役は運用機の launchd で、公開 GET の JSON 式では固定できない。誰でも https://github.com/kzmttkc/vet402-observatory-data/releases の日付つき Release で週ごとの発行を確かめられる（初回 2026-11-24、Zenodo 10.5281/zenodo.24487926）"
+    why_unverifiable: "実行役は運用機の launchd で、公開 GET の JSON 式では固定できない。誰でも https://github.com/vet402/vet402-observatory-data/releases の日付つき Release で週ごとの発行を確かめられる（初回 2026-11-24、Zenodo 10.5281/zenodo.24487926）"
     verified_at: 2026-11-24
   - id: method_anchors_all_101_days_and_within_an_hour
     surface: src/app/observatory/methodology/page.tsx

@@ -44,6 +44,9 @@
     "url": "git+https://github.com/vet402/vet402.git",
     "directory": "packages/middleware"
   },
+  "bugs": {
+    "url": "https://github.com/vet402/vet402/issues"
+  },
   "keywords": [
     "x402",
     "erc-8004",
@@ -56,7 +59,8 @@
     "hono",
     "nextjs",
     "base",
-    "onchain"
+    "onchain",
+    "vet402"
   ],
   "files": [
     "dist",

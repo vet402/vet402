@@ -172,6 +172,7 @@ cd vet402/packages/mcp-server && npm install && npm run build
 
 - [MCP setup guide](https://github.com/vet402/vet402/blob/main/docs/mcp-setup.md)
 - [API docs](https://vet402.com/docs/api) · [OpenAPI spec](https://github.com/vet402/vet402/blob/main/docs/openapi.yaml)
+- [Public ledger of paid x402 sellers](https://vet402.com/observatory)
 - [`@vet402/sdk`](https://www.npmjs.com/package/@vet402/sdk) — buyer side (SpendGuard)
 - [`@vet402/middleware`](https://www.npmjs.com/package/@vet402/middleware) — seller side (x402 request gate)
 

@@ -1,6 +1,6 @@
 name: observatory-snapshot
 
-# Weekly dated copy of public observatory files → kzmttkc/vet402-observatory-data.
+# Weekly dated copy of public observatory files → vet402/vet402-observatory-data.
 # Zenodo's GitHub integration mints a new version from each GitHub Release on that repo.
 
 on:
@@ -11,7 +11,7 @@ on:
       SNAPSHOT_REPO:
         description: "Owner/repo for dated snapshots (default vet402-observatory-data)"
         required: false
-        default: kzmttkc/vet402-observatory-data
+        default: vet402/vet402-observatory-data
         type: string
 
 permissions:
@@ -42,7 +42,7 @@ jobs:
 
       - name: End skipped run successfully
         if: steps.gate.outputs.run != 'true'
-        run: 'echo "skipped: no token"'
+        run: 'echo "::warning::skipped: no token. SNAPSHOT_REPO_TOKEN is unset, so this run pushed nothing. The weekly copy comes from the operator launchd job until the token is added."'
 
       - name: Install dependencies
         if: steps.gate.outputs.run == 'true'
@@ -53,7 +53,7 @@ jobs:
         env:
           SNAPSHOT_REPO_TOKEN: ${{ secrets.SNAPSHOT_REPO_TOKEN }}
           GH_TOKEN: ${{ secrets.SNAPSHOT_REPO_TOKEN }}
-          SNAPSHOT_REPO: ${{ inputs.SNAPSHOT_REPO || 'kzmttkc/vet402-observatory-data' }}
+          SNAPSHOT_REPO: ${{ inputs.SNAPSHOT_REPO || 'vet402/vet402-observatory-data' }}
         run: |
           set -euo pipefail
           DAY=$(date -u +%Y-%m-%d)
