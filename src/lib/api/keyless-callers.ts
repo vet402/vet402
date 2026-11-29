@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getClientIp } from "@/lib/api/client-ip";
+import { CRAWLER_CLIENT, SITE_CLIENT, clientUsageLabel, isOwnPageRequest } from "@/lib/api/client-usage";
+import { isExcludedPublicClient } from "@/lib/api/client-usage-public-aggregate";
 import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -12,6 +14,16 @@ const BLOOM_M = 1 << 20;
 const BLOOM_K = 4;
 
 export type KeylessUsageRoute = "rest:check" | "rest:decision";
+
+/**
+ * 呼び手として数えてよい呼び出しか（WO-1・2026-11-29）。vet402 自身の監視・観測所・自サイト・crawler は数えない。
+ * 件数（publicApiUsage）と同じ除外の規則を使う。UA の生の値は返さない。
+ */
+export function isCountableCaller(headers: Pick<Headers, "get">): boolean {
+  const label = clientUsageLabel(headers.get("user-agent"), isOwnPageRequest(headers));
+  if (isExcludedPublicClient(label)) return false;
+  return label !== SITE_CLIENT && label !== CRAWLER_CLIENT;
+}
 
 function saltBytesFromHex(hex: string): Buffer {
   return Buffer.from(hex, "hex");
@@ -91,6 +103,20 @@ async function upsertCallerDay(
   day: string,
   isReturning: boolean,
 ): Promise<void> {
+  // WO-1（2026-11-29）: 呼び手ごとの回数（calls）も数える。上位1の占有率に使う。
+  // scripts/sql/2026-11-30-keyless-caller-calls.sql を当てる前の DB では calls 列が無いので、従来の書き方に戻す。
+  try {
+    await db.execute(
+      sql`INSERT INTO keyless_caller_days (week_start, caller_hash, day, is_returning, calls)
+          VALUES (${weekStart}::date, ${callerHash}::text, ${day}::date, ${isReturning}::boolean, 1)
+          ON CONFLICT (week_start, caller_hash, day)
+          DO UPDATE SET is_returning = keyless_caller_days.is_returning OR EXCLUDED.is_returning,
+                        calls = keyless_caller_days.calls + 1`,
+    );
+    return;
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
   await db.execute(
     sql`INSERT INTO keyless_caller_days (week_start, caller_hash, day, is_returning)
         VALUES (${weekStart}::date, ${callerHash}::text, ${day}::date, ${isReturning}::boolean)
@@ -132,6 +158,7 @@ export async function recordKeylessCallerVisit(
 /** Schedule a keyless check/decision visit count (no IP/UA stored). */
 export function scheduleKeylessCallerRecord(headers: Headers): void {
   try {
+    if (!isCountableCaller(headers)) return;
     const ip = getClientIp(new Request("https://vet402.com/", { headers })) ?? "unknown";
     const ua = (headers.get("user-agent") ?? "").slice(0, 512);
     runAfterResponse(() =>

@@ -27,7 +27,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
-import { mcpClientUsageLabel, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
+import { mcpClientUsageLabel, isKeylessRequest, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
+import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
@@ -175,6 +176,8 @@ function countUsage(request: Request, rpc: Rpc, contentType: string, text: strin
       route,
       state.usageNetwork,
     );
+    // WO-1（2026-11-29）: 道具を呼んだ MCP の呼び手も週の呼び手の数に入れる（initialize は数えない）。
+    if (isKeylessRequest(request.headers)) scheduleKeylessCallerRecord(request.headers);
   }
 }
 

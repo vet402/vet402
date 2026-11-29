@@ -7,7 +7,10 @@ export type PublicApiUsageDay = {
   /** GET /api/v1/check（MCP の check_x402_seller と同じ判定の REST 版）。decision とは別の入口なので別に数える。 */
   check: number;
   resolve: number;
+  /** MCP の道具の呼び出し（route が mcp: で始まり mcp:initialize でない行・client を問わない）。 */
   mcp: number;
+  /** 道具を呼ばない MCP の接続（mcp:initialize）。mcp が 0 のとき、数え漏れか利用が無いかを分けるため（WO-1）。 */
+  mcpHandshakes: number;
   sdk: number;
   otherRoutes: number;
 };
@@ -33,10 +36,14 @@ export function routeBucket(
 }
 
 export function emptyPublicUsageDay(day: string): PublicApiUsageDay {
-  return { day, decision: 0, check: 0, resolve: 0, mcp: 0, sdk: 0, otherRoutes: 0 };
+  return { day, decision: 0, check: 0, resolve: 0, mcp: 0, mcpHandshakes: 0, sdk: 0, otherRoutes: 0 };
 }
 
-/** 1 行を日次スロットへ足す。MCP は vet402-mcp/<版> の client 行だけ。 */
+/**
+ * 1 行を日次スロットへ足す。
+ * WO-1（2026-11-29）: 以前は MCP を vet402-mcp/<版> の client 行だけで数え、実際の道具の呼び出し（client が
+ * other・cursor・claude など）は otherRoutes に入って mcp が 0 に見えていた。いまは route で数える。
+ */
 export function addPublicClientUsageRow(
   slot: PublicApiUsageDay,
   client: string,
@@ -51,15 +58,15 @@ export function addPublicClientUsageRow(
     next.sdk += n;
     return next;
   }
+  if (route === "mcp:initialize") {
+    next.mcpHandshakes += n;
+    return next;
+  }
   if (client.startsWith(MCP_CLIENT_PREFIX)) {
     next.mcp += n;
     return next;
   }
   const bucket = routeBucket(route);
-  if (bucket === "mcp") {
-    next.otherRoutes += n;
-    return next;
-  }
   next[bucket] += n;
   return next;
 }
@@ -103,4 +110,46 @@ export function weeklyExternalFromRows(
     byWeek.set(w, (byWeek.get(w) ?? 0) + (Number(r.count) || 0));
   }
   return [...byWeek.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([weekStart, externalCalls]) => ({ weekStart, externalCalls }));
+}
+
+/**
+ * 週の呼び手（WO-1・2026-11-29）。keyless は IP と User-Agent を週ごとのソルトで sha256 にした値の数
+ * （生の値は保存しない・週を閉じるとソルトと行を消す）。keyed は vet402 自身の鍵を除いた API キーの数。
+ * top1Share は鍵なしの呼び手のうち最も多く呼んだ1者の回数 ÷ 鍵なしの合計回数。回数が取れない週は null。
+ */
+export type PublicApiCallerWeek = {
+  weekStart: string;
+  keylessCallers: number;
+  keyedCallers: number;
+  callers: number;
+  top1Share: number | null;
+  inProgress?: true;
+};
+
+export function top1ShareOf(totalCalls: number | null | undefined, top1Calls: number | null | undefined): number | null {
+  const total = Number(totalCalls);
+  const top = Number(top1Calls);
+  if (!Number.isFinite(total) || !Number.isFinite(top) || total <= 0 || top < 0 || top > total) return null;
+  return Math.round((top / total) * 1000) / 1000;
+}
+
+export function callerWeek(input: {
+  weekStart: string;
+  keylessCallers: number;
+  keyedCallers: number;
+  totalCalls?: number | null;
+  top1Calls?: number | null;
+  inProgress?: boolean;
+}): PublicApiCallerWeek {
+  const keyless = Math.max(0, Number(input.keylessCallers) || 0);
+  const keyed = Math.max(0, Number(input.keyedCallers) || 0);
+  const week: PublicApiCallerWeek = {
+    weekStart: input.weekStart,
+    keylessCallers: keyless,
+    keyedCallers: keyed,
+    callers: keyless + keyed,
+    top1Share: top1ShareOf(input.totalCalls, input.top1Calls),
+  };
+  if (input.inProgress) week.inProgress = true;
+  return week;
 }

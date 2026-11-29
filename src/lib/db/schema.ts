@@ -1789,6 +1789,8 @@ export const keylessCallerDays = pgTable(
     callerHash: text("caller_hash").notNull(),
     day: date("day", { mode: "string" }).notNull(),
     isReturning: boolean("is_returning").notNull().default(false),
+    /** WO-1（2026-11-29）: その日の回数。上位1の占有率に使う。scripts/sql/2026-11-30-keyless-caller-calls.sql */
+    calls: integer("calls").notNull().default(1),
   },
   (t) => [primaryKey({ columns: [t.weekStart, t.callerHash, t.day] })],
 );
@@ -1809,6 +1811,9 @@ export const keylessCallerWeekly = pgTable("keyless_caller_weekly", {
   callers: integer("callers").notNull(),
   callers2plusDays: integer("callers_2plus_days").notNull(),
   returningWow: integer("returning_wow").notNull(),
+  /** WO-1（2026-11-29）: 週の鍵なしの合計回数と、最も多く呼んだ1者の回数（名指しはしない）。古い週は null。 */
+  totalCalls: integer("total_calls"),
+  top1Calls: integer("top1_calls"),
   closedAt: timestamp("closed_at", { withTimezone: true }).notNull(),
 });
 

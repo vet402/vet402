@@ -15,6 +15,7 @@ import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
 import { recordClientUsage } from "@/lib/api/client-usage";
+import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { attachVerdictReceipt, decisionReceiptSignInput } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -268,6 +269,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
     if (caller.kind === "keyless") {
       const chain = usageChainOf(loaded.network);
       recordClientUsage(request.headers, "decision", chain === "" ? undefined : chain);
+      // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
+      scheduleKeylessCallerRecord(request.headers);
     }
     else recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));
     const res = finish(caller, await jsonDecision(result));

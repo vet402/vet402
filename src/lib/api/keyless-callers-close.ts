@@ -62,11 +62,35 @@ export async function closeCompletedKeylessWeeks(now: Date = new Date()): Promis
       )[0];
       if (!row) continue;
 
-      await db.execute(
-        sql`INSERT INTO keyless_caller_weekly (week_start, callers, callers_2plus_days, returning_wow, closed_at)
-            VALUES (${weekStart}::date, ${row.callers}::int, ${row.callers_2plus_days}::int, ${row.returning_wow}::int, now())
-            ON CONFLICT (week_start) DO NOTHING`,
-      );
+      // WO-1（2026-11-29）: 行を消す前に、週の合計回数と上位1の回数を残す（呼び手は名指ししない・数だけ）。
+      // calls 列・total_calls 列が無い DB（SQL を当てる前）では従来の行だけを書く。
+      let wroteCalls = false;
+      try {
+        const calls = rowsOf<{ total_calls: number | null; top1_calls: number | null }>(
+          await db.execute(sql`
+            SELECT sum(c)::int AS total_calls, max(c)::int AS top1_calls FROM (
+              SELECT sum(calls) AS c FROM keyless_caller_days
+              WHERE week_start = ${weekStart}::date GROUP BY caller_hash
+            ) s
+          `),
+        )[0];
+        await db.execute(
+          sql`INSERT INTO keyless_caller_weekly (week_start, callers, callers_2plus_days, returning_wow, total_calls, top1_calls, closed_at)
+              VALUES (${weekStart}::date, ${row.callers}::int, ${row.callers_2plus_days}::int, ${row.returning_wow}::int,
+                      ${calls?.total_calls ?? null}::int, ${calls?.top1_calls ?? null}::int, now())
+              ON CONFLICT (week_start) DO NOTHING`,
+        );
+        wroteCalls = true;
+      } catch (error) {
+        if (!isMissingSchemaError(error)) throw error;
+      }
+      if (!wroteCalls) {
+        await db.execute(
+          sql`INSERT INTO keyless_caller_weekly (week_start, callers, callers_2plus_days, returning_wow, closed_at)
+              VALUES (${weekStart}::date, ${row.callers}::int, ${row.callers_2plus_days}::int, ${row.returning_wow}::int, now())
+              ON CONFLICT (week_start) DO NOTHING`,
+        );
+      }
     }
 
     await db.execute(sql`DELETE FROM keyless_caller_days WHERE week_start = ${weekStart}::date`);

@@ -74,10 +74,12 @@ test("[fix] 公平-1: 固定した行の集計（self・kizuna-・observatory・
     check: 1,
     resolve: 9,
     mcp: 8,
+    // WO-1（2026-11-29）: 道具を呼ばない MCP の接続は otherRoutes でなく mcpHandshakes に数える。
+    mcpHandshakes: 5,
     sdk: 13,
-    otherRoutes: 5,
+    otherRoutes: 0,
   });
-  const total = slot.decision + slot.check + slot.resolve + slot.mcp + slot.sdk + slot.otherRoutes;
+  const total = slot.decision + slot.check + slot.resolve + slot.mcp + slot.mcpHandshakes + slot.sdk + slot.otherRoutes;
   assert.equal(total, 43, "自社の 120 件（self-monitor・kizuna-・observatory）は 1 件も入らない");
 });
 

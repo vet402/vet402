@@ -49,7 +49,7 @@ test("[fix] 3.7: openapi publicApiUsage description follows PUBLIC_API_USAGE_NOT
 
 test("[fix] 3.7: openapi lists decision, check, resolve, mcp, sdk and otherRoutes on each byDay row", () => {
   const block = openapiPublicApiUsageBlock();
-  assert.match(block, /required: \[day, decision, check, resolve, mcp, sdk, otherRoutes\]/);
+  assert.match(block, /required: \[day, decision, check, resolve, mcp, mcpHandshakes, sdk, otherRoutes\]/);
 });
 
 // ------------------------------------------------------------------
@@ -76,7 +76,7 @@ test("[guard] 3.7-1: each byDay row names decision, check, resolve, mcp, sdk and
   const { PUBLIC_API_USAGE_NOTE, emptyPublicUsageDay } = await import("@/lib/api/client-usage-public");
   assert.doesNotMatch(PUBLIC_API_USAGE_NOTE, FORBIDDEN_PUBLIC_ENGLISH);
   const slot = emptyPublicUsageDay("2026-11-01");
-  assert.deepEqual(Object.keys(slot).sort(), ["check", "day", "decision", "mcp", "otherRoutes", "resolve", "sdk"]);
+  assert.deepEqual(Object.keys(slot).sort(), ["check", "day", "decision", "mcp", "mcpHandshakes", "otherRoutes", "resolve", "sdk"]);
 });
 
 // ------------------------------------------------------------------
