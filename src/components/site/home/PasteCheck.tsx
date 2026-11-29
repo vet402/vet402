@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
-import { reasonTextOf } from "@/lib/decision/reason-text";
 import { NO_RECORD_NEXT, verdictNextStep } from "@/lib/decision/verdict-next-step";
-import { mcpCheckPromptForUrl } from "@/lib/docs/mcp-first-prompts";
-import { beforePaySnippets, BEFORE_PAY_MCP_LINE } from "@/lib/find/snippets";
 import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
-import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { VerdictCardView } from "@/components/site/verdict/VerdictCardView";
+import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
+import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 
 type CheckBody = {
   recommendation?: string | null;
@@ -54,26 +53,10 @@ type FindBody = {
   alternatives?: FindAlt[];
 };
 
-function utcStamp(iso: string): string {
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return iso;
-  const y = d.getUTCFullYear();
-  const mo = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const da = String(d.getUTCDate()).padStart(2, "0");
-  const h = String(d.getUTCHours()).padStart(2, "0");
-  const mi = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${y}-${mo}-${da} ${h}:${mi} UTC`;
-}
-
 function utcDay(iso: string): string {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return iso.slice(0, 10);
   return iso.slice(0, 10);
-}
-
-function shortTx(tx: string): string {
-  if (tx.length <= 20) return tx;
-  return `${tx.slice(0, 10)}…${tx.slice(-6)}`;
 }
 
 function hostPath(url: string): string {
@@ -174,12 +157,6 @@ function pasteOutcomeOf(check: CheckBody | null): PasteOutcome | null {
   return "none";
 }
 
-function sameUtcSecond(a: string, b: string): boolean {
-  const ta = Math.floor(new Date(a).getTime() / 1000);
-  const tb = Math.floor(new Date(b).getTime() / 1000);
-  return Number.isFinite(ta) && Number.isFinite(tb) && ta === tb;
-}
-
 export function formatPriceUsd(value: number): string {
   if (value >= 0.01) return `$${value.toFixed(2)}`;
   const sig2 = Number(value.toPrecision(2));
@@ -207,28 +184,6 @@ function fetchQueryUrl(raw: string): string {
   } catch {
     return raw;
   }
-}
-
-function reasonLine(code: string, check: CheckBody): string {
-  const fromApi = check.reasons?.find((r) => r.code === code)?.text;
-  if (fromApi) return fromApi;
-  return reasonTextOf(code) ?? code;
-}
-
-function purchaseAtDeliveredSecond(check: CheckBody) {
-  const at = check.evidence_age?.last_delivered_at;
-  if (!at) return null;
-  for (const row of check.l1_purchases ?? []) {
-    if (row.attempted_at && sameUtcSecond(row.attempted_at, at)) return row;
-  }
-  return null;
-}
-
-function lastDeliveredPaidTestLabel(check: CheckBody): string {
-  const at = check.evidence_age?.last_delivered_at;
-  if (at) return utcStamp(at);
-  const attempts = check.delivery?.paid_attempts ?? 0;
-  return attempts === 0 ? "No paid test yet" : "No delivered paid test yet";
 }
 
 function VerdictMark({ verdict, cls }: { verdict: string; cls: Record<string, string> }) {
@@ -263,17 +218,13 @@ export function PasteCheck({
   const [findErr, setFindErr] = useState(false);
   const [alts, setAlts] = useState<FindAlt[] | null>(null);
   const [findSettled, setFindSettled] = useState(false);
-  const [codeTab, setCodeTab] = useState<"ts" | "curl" | "mcp">("ts");
-  const [copied, setCopied] = useState(false);
-  const [mcpCopied, setMcpCopied] = useState(false);
   const [inputInvalid, setInputInvalid] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const [submittedUrl, setSubmittedUrl] = useState("");
 
-  const onSubmit = useCallback(
-    async (e: React.FormEvent) => {
-      e.preventDefault();
-      const v = url.trim();
+  const runCheck = useCallback(
+    async (raw: string) => {
+      const v = raw.trim();
       let parsed: URL;
       try {
         parsed = new URL(v);
@@ -381,29 +332,25 @@ export function PasteCheck({
       await Promise.all([checkP, findP]);
       clearTimeout(timer);
     },
-    [url, timeoutMs],
+    [timeoutMs],
   );
 
-  const snippets = submittedUrl ? beforePaySnippets(submittedUrl) : [];
-  const activeSnippet = snippets.find((x) => x.id === codeTab) ?? snippets[0];
+  const onSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      void runCheck(url);
+    },
+    [runCheck, url],
+  );
 
-  const copyCode = () => {
-    const text = activeSnippet?.code;
-    if (!text || !navigator.clipboard?.writeText) return;
-    void navigator.clipboard.writeText(text).then(
-      () => {
-        track("home_snippet_copy", { r: "internal" });
-        track("home_cta", { target: "copy_curl" });
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      },
-      () => {},
-    );
-  };
+  // U6: the example runs the check at once, so the first result shows without typing.
+  const runExample = useCallback(() => {
+    track("home_cta", { target: "try_example" });
+    setUrl(EXAMPLE_X402_URL);
+    void runCheck(EXAMPLE_X402_URL);
+  }, [runCheck]);
 
   const verdict = check?.recommendation ?? null;
-  const deliveryPurchase = check ? purchaseAtDeliveredSecond(check) : null;
-  const lastDeliveredAt = check?.evidence_age?.last_delivered_at ?? null;
   const recordHref = check ? vet402RecordHref(check.record_url) : null;
 
   const sameHostListings =
@@ -430,8 +377,6 @@ export function PasteCheck({
   const showAlternatives =
     (outcome === "record" && verdict !== "ALLOW") ||
     (outcome === "same_host" && sameHostAlts.length > 0);
-  const showBeforePayCode = outcome === "record" && submittedUrl;
-  const mcpPromptLine = submittedUrl ? mcpCheckPromptForUrl(submittedUrl) : "";
 
   const fillExample = () => {
     track("home_cta", { target: "try_example" });
@@ -477,6 +422,9 @@ export function PasteCheck({
             Check
           </button>
         </div>
+        <button type="button" className={s.inlineLink} onClick={runExample} data-testid="paste-try-example">
+          Try an example
+        </button>
       </form>
 
       {phase === "loading" ? (
@@ -590,91 +538,16 @@ export function PasteCheck({
                 </button>
               </div>
             ) : phase === "result" && showRecordCard && check ? (
-              <dl className={s.recordRows}>
-                {verdict ? (
-                  <div className={s.pasteVerdict}>
-                    <dt>Verdict</dt>
-                    <dd>
-                      <VerdictMark verdict={verdict} cls={s} />
-                      {verdict}
-                    </dd>
-                    {verdict === "ALLOW" || verdict === "WARN" || verdict === "BLOCK" ? (
-                      <dd className={s.pasteNextStep}>{verdictNextStep(verdict)}</dd>
-                    ) : null}
-                  </div>
-                ) : null}
-                <div>
-                  <dt>Last delivered paid test</dt>
-                  <dd>{lastDeliveredPaidTestLabel(check)}</dd>
-                </div>
-                <div>
-                  <dt>Transaction</dt>
-                  <dd className={s.mono}>
-                    {lastDeliveredAt && deliveryPurchase?.tx_hash ? (
-                      isPublicExplorerTxUrl(deliveryPurchase.explorer_url) ? (
-                        <a
-                          href={deliveryPurchase.explorer_url!}
-                          className={s.inlineLink}
-                          rel="noopener noreferrer"
-                          target="_blank"
-                        >
-                          {shortTx(deliveryPurchase.tx_hash)}
-                        </a>
-                      ) : (
-                        shortTx(deliveryPurchase.tx_hash)
-                      )
-                    ) : lastDeliveredAt && recordHref ? (
-                      <a href={recordHref} className={s.inlineLink}>
-                        In the full record
-                      </a>
-                    ) : (
-                      "None"
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Delivered</dt>
-                  <dd>
-                    <span className={s.mono}>{check.delivery?.delivered ?? 0}</span> of{" "}
-                    <span className={s.mono}>{check.delivery?.paid_attempts ?? 0}</span> paid calls in the last{" "}
-                    <span className={s.mono}>{check.delivery?.window_days ?? 30}</span> days
-                  </dd>
-                </div>
-                {(check.reason_codes ?? []).length > 0 ? (
-                  <div>
-                    <dt>Reasons</dt>
-                    <dd>
-                      <ul className={s.pasteReasons}>
-                        {(check.reason_codes ?? []).slice(0, 4).map((code) => (
-                          <li key={code}>
-                            {reasonLine(code, check)}{" "}
-                            <code className={s.mono}>{code}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    </dd>
-                  </div>
-                ) : null}
-                {recordHref ? (
-                  <div>
-                    <dt>Record</dt>
-                    <dd>
-                      <a
-                        href={recordHref}
-                        className={s.inlineLink}
-                        onClick={() => track("home_cta", { target: "full_record" })}
-                      >
-                        Full record
-                      </a>
-                      <p className={s.pasteBlock}>{RECORD_UPDATE_NOTE}</p>
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-            ) : null}
-
-            {showRecordCard && check && !check.not_in_catalog ? (
-              <p className={s.pasteMeasurementFoot}>This is a measurement. It is not a guarantee.</p>
+              <VerdictCardView
+                data={verdictCardDataFromCheck(check as CheckJson, submittedUrl, checkApiUrl(submittedUrl))}
+                recordHref={recordHref}
+                nextStep={verdict === "ALLOW" || verdict === "WARN" || verdict === "BLOCK" ? verdictNextStep(verdict) : null}
+                onCopy={(tab) => {
+                  track("home_snippet_copy", { r: "internal" });
+                  track("home_cta", { target: tab === "mcp" ? "copy_mcp_prompt" : "copy_curl" });
+                }}
+                afterRows={recordHref ? <p className="mt-1 text-[0.75rem] text-brand-lift">{RECORD_UPDATE_NOTE}</p> : null}
+              />
             ) : null}
 
             {showAlternatives && (
@@ -717,59 +590,6 @@ export function PasteCheck({
                   </p>
                 ) : null}
 
-                {showBeforePayCode ? (
-                  <div className={s.pasteCode}>
-                    <p className={s.pasteCodeHead}>Check before paying, one line</p>
-                    <div className={s.pasteTabs} role="group" aria-label="Code for">
-                      {snippets.map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          className={s.pasteTab}
-                          aria-pressed={codeTab === tab.id}
-                          onClick={() => setCodeTab(tab.id)}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                    <pre>
-                      <code>{activeSnippet?.code ?? ""}</code>
-                    </pre>
-                    {codeTab === "mcp" && mcpPromptLine ? (
-                      <>
-                        <p className={s.pasteCodeHead}>First question</p>
-                        <pre>
-                          <code>{mcpPromptLine}</code>
-                        </pre>
-                        <button
-                          type="button"
-                          className={s.pasteCopy}
-                          onClick={() => {
-                            const text = mcpPromptLine;
-                            if (!navigator.clipboard?.writeText) return;
-                            void navigator.clipboard.writeText(text).then(
-                              () => {
-                                track("home_cta", { target: "copy_mcp_prompt" });
-                                setMcpCopied(true);
-                                setTimeout(() => setMcpCopied(false), 2000);
-                              },
-                              () => {},
-                            );
-                          }}
-                        >
-                          {mcpCopied ? "Copied" : "Copy prompt"}
-                        </button>
-                        <p className={s.pasteBlock}>
-                          Connect: <code className={s.mono}>{BEFORE_PAY_MCP_LINE}</code>
-                        </p>
-                      </>
-                    ) : null}
-                    <button type="button" className={s.pasteCopy} onClick={copyCode}>
-                      {copied ? "Copied" : "Copy"}
-                    </button>
-                  </div>
-                ) : null}
               </>
             )}
           </div>
