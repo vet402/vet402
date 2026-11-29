@@ -7,7 +7,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { PUBLIC_READ_ALLOWS } from "@/app/robots";
-import { keylessRatesSentence } from "@/lib/api/keyless-limits";
 import { FAQS } from "@/components/site/faq-data";
 import { SUPPORTED_CHAINS } from "@/components/site/supported-chains-data";
 import {
@@ -142,8 +141,8 @@ test("history の days は DB を読む前に正規化し、無指定は 30 の�
 });
 
 test("公開の meta description は 160 字以内で、トップは USDC だけとは読まない", () => {
-  const api = `Decision API for x402 agent payments. ${keylessRatesSentence()}`;
-  assert.equal(api, DOCS_API_OG_DESCRIPTION);
+  // 2026-11-29: the /docs/api snippet leads with what a caller can do. The keyless rates stay on the page.
+  const api = DOCS_API_OG_DESCRIPTION;
   const siteDescription = read("src/app/layout.tsx").match(/const SITE_DESCRIPTION =\s*"([^"]*)"/);
   assert.ok(siteDescription, "layout SITE_DESCRIPTION");
   const pages: Array<[string, string]> = [
