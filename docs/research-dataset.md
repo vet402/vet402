@@ -8,6 +8,8 @@ vet402 publishes versioned datasets so researchers and evaluation teams can cite
 
 The research bundle joins consecutive frozen monthly ledger exports into one CSV with shared metadata. Each month in the period must already be frozen on the public site. The bundle matches the monthly freeze withholding rule: `resource_key` is left empty on rows of a seller with no delivered row in that month. The bundle does not include revenue, MRR, subscriber counts, or other KPI fields.
 
+Newer monthly freezes end with three delivery columns: `delivery`, `delivery_reason` and `payload_non_empty`, the values of `/api/v1/observatory/delivery.csv` when the month was frozen. When every month in a period has them, the bundle CSV keeps them and the withholding rule reads them, so the bundle no longer depends on the 366-day delivery feed. When any month in the period lacks them, the bundle uses the 21 export columns for every month and reads deliveries from the delivery feed, and the rebuild deadline in `REPRODUCE.md` applies.
+
 Production monthly freezes start at 2026-10. vet402 does not back-fill freezes for earlier months, so those months cannot appear in a bundle.
 
 The first planned bundle is **2026-Q4** (UTC months 2026-10 through 2026-12). Build it after the 2026-12 monthly freeze is public (after 2027-01-01 00:00 UTC).

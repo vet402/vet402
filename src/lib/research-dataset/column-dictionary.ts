@@ -1,7 +1,8 @@
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
+import { LEDGER_FREEZE_DELIVERY_COLUMNS } from "@/lib/observatory/ledger-export";
 
 export type DataDictionaryColumn = {
-  name: (typeof EXPORT_CSV_COLUMNS)[number];
+  name: (typeof EXPORT_CSV_COLUMNS)[number] | (typeof LEDGER_FREEZE_DELIVERY_COLUMNS)[number];
   meaning: string;
   unit: string | null;
 };
@@ -102,9 +103,28 @@ const COLUMN_META: Record<(typeof EXPORT_CSV_COLUMNS)[number], { meaning: string
   },
 };
 
+/** 2026-11-30 以降の凍結が末尾に持つ配達の 3 列（delivery.csv の同名の列と同じ値）。 */
+const DELIVERY_COLUMN_META: Record<(typeof LEDGER_FREEZE_DELIVERY_COLUMNS)[number], { meaning: string; unit: string | null }> = {
+  delivery: {
+    meaning:
+      "delivered, no_body_observed or not_established, the same value as the delivery column of /api/v1/observatory/delivery.csv when the month was frozen. Blank on rows that are not settled.",
+    unit: null,
+  },
+  delivery_reason: {
+    meaning:
+      "Why a settled row is not delivered, the same value as delivery_reason in /api/v1/observatory/delivery.csv when the month was frozen. Blank on delivered rows and on rows that are not settled.",
+    unit: null,
+  },
+  payload_non_empty: {
+    meaning:
+      "true or false, whether the paid response body had content, as in /api/v1/observatory/delivery.csv when the month was frozen. Blank when there is no record or the row is not settled.",
+    unit: null,
+  },
+};
+
 export const DATA_DICTIONARY_SCHEMA = "vet402.data-dictionary/1" as const;
 
-export function buildExportColumnDictionary(): {
+export function buildExportColumnDictionary(opts?: { withDelivery?: boolean }): {
   schema: typeof DATA_DICTIONARY_SCHEMA;
   columns: DataDictionaryColumn[];
 } {
@@ -113,6 +133,12 @@ export function buildExportColumnDictionary(): {
     const meta = COLUMN_META[name];
     if (!meta) throw new Error(`missing dictionary entry for ${name}`);
     columns.push({ name, meaning: meta.meaning, unit: meta.unit });
+  }
+  if (opts?.withDelivery === true) {
+    for (const name of LEDGER_FREEZE_DELIVERY_COLUMNS) {
+      const meta = DELIVERY_COLUMN_META[name];
+      columns.push({ name, meaning: meta.meaning, unit: meta.unit });
+    }
   }
   return { schema: DATA_DICTIONARY_SCHEMA, columns };
 }

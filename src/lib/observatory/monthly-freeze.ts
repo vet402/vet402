@@ -2,6 +2,9 @@
 // 月次の購入台帳凍結（F5・2026-11-27）。11 月分は 2026-12-01 00:00 UTC から公開する。
 //
 // 凍結の内容は export.csv の既定 21 列・attempted_at 昇順（同時刻は purchase_id 昇順）と同じ。
+// 2026-11-30 から: 新しく作る凍結は末尾に配達の 3 列（delivery・delivery_reason・payload_non_empty）を足す
+// （LEDGER_FREEZE_DELIVERY_COLUMNS）。delivery.csv は 366 日の窓で、凍結した月の「届いた」が約 1 年後に読めなく
+// なるため。既にある凍結（2026-10 など）は書き換えない。どちらの形かは summary.columns が正（読む側はそれを使う）。
 // contentSha256 はデータ行だけ（見出しなし）を csvCell で直列化した UTF-8 の sha256。
 // 日次 root への足し込みは、その月の frozen_at の UTC 日付以降の日だけ。1 凍結月あたり 1 行:
 //   monthly-freeze:v1:YYYY-MM:<contentSha256>
@@ -10,7 +13,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
-import { readLedgerExportRows } from "@/lib/observatory/ledger-export";
+import { LEDGER_FREEZE_DELIVERY_COLUMNS, readLedgerExportRows } from "@/lib/observatory/ledger-export";
 import { csvCell } from "@/lib/util/csv-write";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
@@ -21,6 +24,20 @@ const YEAR_MAX = 2100;
 
 /** この日より前の日次 root には月次行を足さない（過去の封印 root を変えない）。 */
 export const MONTHLY_FREEZE_ANCHOR_FROM_DAY = "2026-12-01";
+
+/** 2026-11-30 以降に作る凍結の列: export.csv の既定 21 列 + 配達の 3 列。 */
+export const MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY = [...EXPORT_CSV_COLUMNS, ...LEDGER_FREEZE_DELIVERY_COLUMNS] as const;
+export { LEDGER_FREEZE_DELIVERY_COLUMNS as MONTHLY_FREEZE_DELIVERY_COLUMNS };
+
+export type MonthlyFreezeColumnsKind = "export" | "export_with_delivery";
+
+/** 凍結の列がどちらの形か。どちらでもなければ null（読む側は止める）。 */
+export function monthlyFreezeColumnsKind(columns: readonly string[]): MonthlyFreezeColumnsKind | null {
+  const same = (want: readonly string[]) => columns.length === want.length && want.every((c, i) => columns[i] === c);
+  if (same(EXPORT_CSV_COLUMNS)) return "export";
+  if (same(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY)) return "export_with_delivery";
+  return null;
+}
 
 export const MONTHLY_FREEZE_STATUS_NOT_CLOSED = "month_not_closed";
 export const MONTHLY_FREEZE_STATUS_NOT_FROZEN_YET = "not_frozen_yet";
@@ -267,7 +284,7 @@ export async function computeMonthlyFreezeFromDb(
   db: Pick<AppDb, "execute">,
   month: string,
 ): Promise<MonthlyFreezeRecord> {
-  const { rows, columns } = await readLedgerExportRows(db, { kind: "utc_month", month: month });
+  const { rows, columns } = await readLedgerExportRows(db, { kind: "utc_month", month: month }, { includeDelivery: true });
   return buildMonthlyFreezeRecord(month, rows, columns);
 }
 

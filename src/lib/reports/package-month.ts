@@ -9,8 +9,10 @@ import { isDeliveryHttp } from "@/lib/observatory/delivery";
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import type { MonthlyFreezeSummary } from "@/lib/observatory/monthly-freeze";
 import {
+  MONTHLY_FREEZE_DELIVERY_COLUMNS,
   MONTHLY_FREEZE_STATUS_NOT_CLOSED,
   MONTHLY_FREEZE_STATUS_NOT_FROZEN_YET,
+  monthlyFreezeColumnsKind,
   monthlyFreezePublicationError,
   parseMonthlyFreezeMonth,
 } from "@/lib/observatory/monthly-freeze";
@@ -110,13 +112,40 @@ function unquoteCell(raw: string): string {
   return raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1).replace(/""/g, '"') : raw;
 }
 
-function ledgerRowDelivered(cells: readonly string[], col: (name: string) => number, delivered: ReadonlySet<string>): boolean {
+/**
+ * 配達の判定。凍結が配達の列を持つ（2026-11-30 以降の凍結）なら、凍結したときの delivery の値をそのまま使う
+ * （delivery.csv の 366 日の窓に頼らない）。持たない凍結は従来どおり delivery.csv の purchase_id の集合と突き合わせる。
+ */
+function ledgerRowDelivered(
+  cells: readonly string[],
+  col: (name: string) => number,
+  delivered: ReadonlySet<string> | null,
+): boolean {
   if (unquoteCell(cells[col("status")]!) !== "settled") return false;
   const http = unquoteCell(cells[col("http_status_paid")]!);
   if (!/^[0-9]+$/.test(http) || !isDeliveryHttp(Number(http))) return false;
   if (unquoteCell(cells[col("response_bytes")]!) === "0") return false;
+  if (delivered === null) return unquoteCell(cells[col("delivery")]!) === "delivered";
   if (!delivered.has(unquoteCell(cells[col("purchase_id")]!))) return false;
   return true;
+}
+
+/** 凍結の列が配達の 3 列を持つか（summary.columns で決める）。 */
+export function freezeCarriesDelivery(columns: readonly string[]): boolean {
+  return monthlyFreezeColumnsKind(columns) === "export_with_delivery";
+}
+
+/** 配達の列を持つ凍結（見出しなし）から delivery = delivered の purchase_id を集める。 */
+export function deliveredPurchaseIdsOfFreeze(csvBody: string, columns: readonly string[]): Set<string> {
+  if (!freezeCarriesDelivery(columns)) throw new Error("freeze has no delivery columns");
+  const idCol = columns.indexOf("purchase_id");
+  const deliveryCol = columns.indexOf("delivery");
+  const out = new Set<string>();
+  for (const cells of splitCsvRecordsRaw(csvBody)) {
+    if (cells.length !== columns.length) throw new Error(`csv row has ${cells.length} cells, expected ${columns.length}`);
+    if (unquoteCell(cells[deliveryCol]!) === "delivered") out.add(unquoteCell(cells[idCol]!));
+  }
+  return out;
 }
 
 export type WithheldCsv = { csvBody: string; rows: number; withheldRows: number; namedSellers: number };
@@ -127,7 +156,8 @@ export function withholdUndeliveredSellers(
   columns: readonly string[],
   deliveredPurchaseIds: ReadonlySet<string>,
 ): WithheldCsv {
-  if (!(deliveredPurchaseIds instanceof Set)) {
+  const ownDelivery = freezeCarriesDelivery(columns);
+  if (!ownDelivery && !(deliveredPurchaseIds instanceof Set)) {
     throw new Error("deliveredPurchaseIds is required (read delivery.csv before building a bundle)");
   }
   const index = new Map(columns.map((c, i) => [c, i]));
@@ -145,7 +175,7 @@ export function withholdUndeliveredSellers(
   }
   const deliveredKeys = new Set<string>();
   for (const cells of records) {
-    if (ledgerRowDelivered(cells, col, deliveredPurchaseIds)) deliveredKeys.add(cells[keyCol]!);
+    if (ledgerRowDelivered(cells, col, ownDelivery ? null : deliveredPurchaseIds)) deliveredKeys.add(cells[keyCol]!);
   }
   let withheldRows = 0;
   const lines = records.map((cells) => {
@@ -192,17 +222,21 @@ export function headerLineOfCsv(csvWithHeader: string): string {
   return end === -1 ? csvWithHeader.replace(/\r$/, "") : csvWithHeader.slice(0, end).replace(/\r$/, "");
 }
 
-/** 見出しが EXPORT_CSV_COLUMNS と完全一致し、禁止トークンを含まない。 */
+/**
+ * 見出しが EXPORT_CSV_COLUMNS か、その末尾に配達の 3 列を足した物（2026-11-30 以降の凍結）と完全一致し、
+ * 禁止トークンを含まない。
+ */
 export function assertMonthlyPackageColumns(headerLine: string): void {
   const cols = headerLine.split(",");
-  if (cols.length !== EXPORT_CSV_COLUMNS.length) {
-    throw new Error(
-      `column count ${cols.length} does not match EXPORT_CSV_COLUMNS (${EXPORT_CSV_COLUMNS.length})`,
-    );
-  }
-  for (let i = 0; i < cols.length; i++) {
-    if (cols[i] !== EXPORT_CSV_COLUMNS[i]) {
-      throw new Error(`column ${i} is ${JSON.stringify(cols[i])}, expected ${JSON.stringify(EXPORT_CSV_COLUMNS[i])}`);
+  if (monthlyFreezeColumnsKind(cols) === null) {
+    const want = cols.length > EXPORT_CSV_COLUMNS.length ? [...EXPORT_CSV_COLUMNS, ...MONTHLY_FREEZE_DELIVERY_COLUMNS] : EXPORT_CSV_COLUMNS;
+    if (cols.length !== want.length) {
+      throw new Error(`column count ${cols.length} does not match EXPORT_CSV_COLUMNS (${EXPORT_CSV_COLUMNS.length})`);
+    }
+    for (let i = 0; i < cols.length; i++) {
+      if (cols[i] !== want[i]) {
+        throw new Error(`column ${i} is ${JSON.stringify(cols[i])}, expected ${JSON.stringify(want[i])}`);
+      }
     }
   }
   const lower = headerLine.toLowerCase();
@@ -221,13 +255,8 @@ export function assertMonthlyPackageSummary(summary: MonthlyFreezeSummary): void
       throw new Error(`summary contains disallowed key: ${key}`);
     }
   }
-  if (summary.columns.length !== EXPORT_CSV_COLUMNS.length) {
-    throw new Error("summary.columns length does not match EXPORT_CSV_COLUMNS");
-  }
-  for (let i = 0; i < summary.columns.length; i++) {
-    if (summary.columns[i] !== EXPORT_CSV_COLUMNS[i]) {
-      throw new Error(`summary.columns[${i}] mismatch`);
-    }
+  if (!Array.isArray(summary.columns) || monthlyFreezeColumnsKind(summary.columns) === null) {
+    throw new Error("summary.columns is neither EXPORT_CSV_COLUMNS nor EXPORT_CSV_COLUMNS with the delivery columns");
   }
   assertMonthlyPackageColumns(summary.columns.join(","));
 }
@@ -253,7 +282,7 @@ function zenodoMetadata(summary: MonthlyFreezeSummary): Record<string, unknown> 
       title: `vet402 monthly ledger freeze: ${month}`,
       upload_type: "dataset",
       publication_date: pubDate,
-      description: `<p>Frozen purchase ledger rows for UTC month ${month}. Column definitions match GET /api/v1/observatory/export.csv. resource_key is left empty on rows of a seller with no delivered row in this month. Methodology: https://vet402.com/observatory/methodology. Summary JSON: https://vet402.com/api/v1/reports/${month}.json</p>`,
+      description: `<p>Frozen purchase ledger rows for UTC month ${month}. Column definitions match GET /api/v1/observatory/export.csv.${deliveryColumnsLine(summary).replace(/`/g, "")} resource_key is left empty on rows of a seller with no delivered row in this month. Methodology: https://vet402.com/observatory/methodology. Summary JSON: https://vet402.com/api/v1/reports/${month}.json</p>`,
       creators: [{ name: "KIZUNA Creation", affiliation: "vet402" }],
       access_right: "open",
       license: "CC-BY-4.0",
@@ -267,6 +296,14 @@ function zenodoMetadata(summary: MonthlyFreezeSummary): Record<string, unknown> 
       ],
     },
   };
+}
+
+/** 配達の列を持つ凍結の説明（README と Zenodo の説明に1文）。 */
+export const FREEZE_DELIVERY_COLUMNS_NOTE =
+  "Three columns follow the export columns at the end: `delivery`, `delivery_reason` and `payload_non_empty`. They hold the values of the same columns in GET /api/v1/observatory/delivery.csv at the time the month was frozen, and are blank on rows that are not settled.";
+
+function deliveryColumnsLine(summary: MonthlyFreezeSummary): string {
+  return freezeCarriesDelivery(summary.columns) ? ` ${FREEZE_DELIVERY_COLUMNS_NOTE}` : "";
 }
 
 const WITHHELD_NOTE =
@@ -285,8 +322,8 @@ This directory is a Zenodo upload bundle for one frozen UTC month of vet402 purc
 
 ## Contents
 
-- \`metadata.json\` is deposition metadata for the Zenodo REST API (not uploaded by itself; merge into a deposition).
-- \`${csvFilename(month)}\` is the frozen CSV with the public export header row added. The rows after the header are the rows of GET /api/v1/reports/${month}.csv in the same order. ${WITHHELD_NOTE}
+- \`metadata.json\` is deposition metadata for the Zenodo REST API (not uploaded by itself, it is merged into a deposition).
+- \`${csvFilename(month)}\` is the frozen CSV with the public export header row added. The rows after the header are the rows of GET /api/v1/reports/${month}.csv in the same order.${deliveryColumnsLine(summary)} ${WITHHELD_NOTE}
 - \`README.md\` is this note.
 - \`SHA256SUMS\` lists sha256 digests for every other file in this directory.
 
@@ -338,7 +375,7 @@ Frozen purchase ledger for UTC month \`${month}\`, published by vet402. Rows are
 
 ## Files
 
-- \`${csvFilename(month)}\` is a CSV with the same columns as \`/api/v1/observatory/export.csv\`. ${WITHHELD_NOTE}
+- \`${csvFilename(month)}\` is a CSV with the same columns as \`/api/v1/observatory/export.csv\`.${deliveryColumnsLine(summary)} ${WITHHELD_NOTE}
 
 ${withheldLines(w)}
 
@@ -477,7 +514,10 @@ export async function fetchPublicMonthlyFreeze(
   if (headerSha && headerSha !== summary.contentSha256) {
     throw new Error("x-vet402-content-sha256 does not match summary.contentSha256");
   }
-  const deliveredPurchaseIds = await fetchPublicDeliveredPurchaseIds(base, fetchFn);
+  // 配達の列を持つ凍結は、それだけで配達が分かる（delivery.csv の 366 日の窓に頼らない）。
+  const deliveredPurchaseIds = freezeCarriesDelivery(summary.columns ?? [])
+    ? deliveredPurchaseIdsOfFreeze(csvBody, summary.columns)
+    : await fetchPublicDeliveredPurchaseIds(base, fetchFn);
   return { ok: true, input: { summary: { ...summary, month: parsed.month }, csvBody, deliveredPurchaseIds } };
 }
 /** 公開の delivery.csv（直近 366 日）から delivery = delivered の purchase_id を読む。読めなければ束を作らない。 */

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import {
+  MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY,
   MONTHLY_FREEZE_STATUS_NOT_FROZEN_YET,
   monthlyFreezePublicationError,
   parseMonthlyFreezeMonth,
@@ -11,7 +12,9 @@ import {
   assertMonthlyPackageColumns,
   assertMonthlyPackageSummary,
   fetchPublicMonthlyFreeze,
+  freezeCarriesDelivery,
   headerLineOfCsv,
+  splitCsvRecordsRaw,
   publishedCsvWithHeader,
   type MonthlyPackageInput,
   withholdUndeliveredSellers,
@@ -21,6 +24,15 @@ import {
   buildExportColumnDictionary,
   dictionaryColumnNames,
 } from "./column-dictionary";
+
+/** 見出しなしの CSV 本文の各行を、先頭 n 個のセルだけにする（引用符の中のカンマは区切りに数えない）。 */
+export function projectCsvBodyToPrefix(body: string, n: number): string {
+  const lines = splitCsvRecordsRaw(body).map((cells) => {
+    if (cells.length < n) throw new Error(`csv row has ${cells.length} cells, expected at least ${n}`);
+    return cells.slice(0, n).join(",");
+  });
+  return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
+}
 
 export const RESEARCH_DATASET_SCHEMA = "vet402.research-dataset/1" as const;
 export const RESEARCH_METHODOLOGY_SCHEMA = "vet402.research-methodology-ref/1" as const;
@@ -245,6 +257,10 @@ export function buildResearchBundle(
   extras: ResearchBuildExtras,
 ): ResearchBuildResult {
   assertMonthInputsOrdered(period, monthInputs);
+  // 2026-11-30: 期間の全部の月が配達の列を持つ凍結なら、束の CSV にも配達の 3 列を残す。1 か月でも古い形が混ざれば
+  // 既定の 21 列にそろえる（新しい月の行は先頭の 21 列だけを使う。末尾に足しただけなので先頭は同じ値）。
+  const withDelivery = monthInputs.length > 0 && monthInputs.every((m) => freezeCarriesDelivery(m.summary.columns));
+  const bundleColumns: readonly string[] = withDelivery ? MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY : EXPORT_CSV_COLUMNS;
   const monthlyFreezes: ResearchMonthMeta[] = [];
   let combinedBody = "";
   let totalRows = 0;
@@ -262,7 +278,9 @@ export function buildResearchBundle(
     if (withheld.rows !== input.summary.rowCount) {
       throw new Error(`row count mismatch for ${input.summary.month}`);
     }
-    combinedBody += withheld.csvBody;
+    combinedBody += withDelivery || !freezeCarriesDelivery(input.summary.columns)
+      ? withheld.csvBody
+      : projectCsvBodyToPrefix(withheld.csvBody, EXPORT_CSV_COLUMNS.length);
     totalRows += withheld.rows;
     monthlyFreezes.push({
       month: input.summary.month,
@@ -274,9 +292,9 @@ export function buildResearchBundle(
     });
   }
 
-  const csvWithHeader = publishedCsvWithHeader(combinedBody, EXPORT_CSV_COLUMNS);
+  const csvWithHeader = publishedCsvWithHeader(combinedBody, bundleColumns);
   assertMonthlyPackageColumns(headerLineOfCsv(csvWithHeader));
-  const dictionary = buildExportColumnDictionary();
+  const dictionary = buildExportColumnDictionary({ withDelivery });
   const dictNames = dictionaryColumnNames(dictionary);
   const headerNames = headerLineOfCsv(csvWithHeader).split(",");
   if (dictNames.length !== headerNames.length || dictNames.some((n, i) => n !== headerNames[i])) {
@@ -288,7 +306,7 @@ export function buildResearchBundle(
     schema: RESEARCH_METHODOLOGY_SCHEMA,
     formula_version: DECISION_RULES_VERSION,
     methodology_url: "https://vet402.com/observatory/methodology",
-    export_columns: [...EXPORT_CSV_COLUMNS],
+    export_columns: [...bundleColumns],
   };
 
   const summary = {
@@ -323,7 +341,7 @@ export function buildResearchBundle(
   )}\n`;
 
   const readme = researchReadme(period, summary, ledgerName);
-  const reproduce = reproduceSteps(period);
+  const reproduce = reproduceSteps(period, withDelivery);
 
   const files: Record<string, string> = {
     [ledgerName]: csvWithHeader,
@@ -398,7 +416,7 @@ export function researchRebuildDeadline(period: ResearchPeriod): string {
 
 export const halfYearRebuildDeadline = researchRebuildDeadline;
 
-function reproduceSteps(period: ResearchPeriod): string {
+function reproduceSteps(period: ResearchPeriod, withDelivery: boolean): string {
   const periodId = period.id;
   return `# Reproduce the ${periodId} research bundle
 
@@ -416,7 +434,11 @@ Optional flags: \`--origin https://vet402.com\` and \`--out dist/research-datase
 
 4. Compare \`SHA256SUMS\` and \`summary.json\` \`ledgerContentSha256\` with this directory. \`retrieval.json\` is expected to differ.
 
-Rebuild before ${researchRebuildDeadline(period)} (UTC). The public delivery feed covers 366 days, so a later rebuild can no longer see deliveries in the first month and leaves more \`resource_key\` cells empty.
+${
+  withDelivery
+    ? "Every month in this period was frozen with its delivery columns, so a rebuild reads deliveries from the monthly freezes and does not depend on the 366-day delivery feed."
+    : `Rebuild before ${researchRebuildDeadline(period)} (UTC). The public delivery feed covers 366 days, so a later rebuild can no longer see deliveries in the first month and leaves more \`resource_key\` cells empty.`
+}
 5. Confirm each \`monthly-freezes.json\` entry matches the public monthly freeze \`contentSha256\` and the daily anchor line \`monthly-freeze:v1:{month}:{sha256}\` when present on https://vet402.com/api/v1/observatory/export.csv?days=366.
 
 Zenodo deposition and DOI registration need owner approval before the first upload. See docs/research-dataset.md in the repository.

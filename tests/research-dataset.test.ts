@@ -371,3 +371,65 @@ test("--fetch never requests a month before its publication time", async () => {
   assert.deepEqual(result, { ok: false, status: "not_frozen_yet", month: "2026-10" });
   assert.deepEqual(requested, []);
 });
+
+// ---- 2026-11-30: 配達の 3 列を持つ凍結 ----
+import { MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY } from "@/lib/observatory/monthly-freeze";
+import { deliveredPurchaseIdsOfFreeze } from "@/lib/reports/package-month";
+
+function deliveryMonthInput(month: string, purchaseSuffix: string, delivery = "delivered"): MonthlyPackageInput {
+  const row = {
+    ...sampleRow,
+    attempted_at: `${month}-15T12:00:00Z`,
+    purchase_id: `00000000-0000-4000-8000-${purchaseSuffix.padStart(12, "0")}`,
+    delivery,
+    delivery_reason: delivery === "delivered" ? "" : "settled_4xx",
+    payload_non_empty: "true",
+  };
+  const summary = { ...buildMonthlyFreezeSummary(month, [row], MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY), frozenAt: FROZEN_AT };
+  const csvBody = serializeMonthlyLedgerExportBody([row], MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY);
+  return { summary, csvBody, deliveredPurchaseIds: deliveredPurchaseIdsOfFreeze(csvBody, MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY) };
+}
+
+const builtAt = "2026-11-29T10:00:00.000Z";
+
+test("all months carry delivery columns: the bundle keeps them, the dictionary names them, no rebuild deadline", () => {
+  const period = parseResearchPeriod("2027-Q1");
+  assert.equal(period.ok, true);
+  if (!period.ok) return;
+  const inputs = ["2027-01", "2027-02", "2027-03"].map((m, i) => deliveryMonthInput(m, String(30 + i), i === 1 ? "not_established" : "delivered"));
+  const bundle = buildResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
+  const csv = bundle.files["vet402-research-ledger-2027-Q1.csv"]!;
+  const header = headerLineOfCsv(csv).split(",");
+  assert.deepEqual(header, [...MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY]);
+  const dict = JSON.parse(bundle.files["data-dictionary.json"]!) as { columns: { name: string }[] };
+  assert.deepEqual(dict.columns.map((c) => c.name), header);
+  assert.deepEqual(dictionaryColumnNames(buildExportColumnDictionary({ withDelivery: true })), header);
+  const methodology = JSON.parse(bundle.files["methodology.json"]!) as { export_columns: string[] };
+  assert.deepEqual(methodology.export_columns, header);
+  // 2 か月目は凍結で not_established なので、その売り手の resource_key は空。
+  const lines = csv.trimEnd().split("\n").slice(1);
+  assert.equal(lines.length, 3);
+  assert.equal(lines[1]!.split(",")[1], "");
+  assert.equal(lines[0]!.split(",")[1], sampleRow.resource_key);
+  const reproduce = bundle.files["REPRODUCE.md"]!;
+  assert.match(reproduce, /does not depend on the 366-day delivery feed/);
+  assert.doesNotMatch(reproduce, /Rebuild before/);
+  assert.doesNotThrow(() => assertPublicEnglishSurface(reproduce));
+});
+
+test("a period that mixes old and new freezes uses the 21 export columns for every month", () => {
+  const period = parseResearchPeriod("2026-Q4");
+  assert.equal(period.ok, true);
+  if (!period.ok) return;
+  const inputs = [monthInput("2026-10", "40"), deliveryMonthInput("2026-11", "41"), deliveryMonthInput("2026-12", "42")];
+  const bundle = buildResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
+  const csv = bundle.files["vet402-research-ledger-2026-Q4.csv"]!;
+  assert.deepEqual(headerLineOfCsv(csv).split(","), [...EXPORT_CSV_COLUMNS]);
+  for (const line of csv.trimEnd().split("\n").slice(1)) {
+    assert.equal(line.split(",").length, EXPORT_CSV_COLUMNS.length);
+  }
+  // 新しい月の行は、配達の列を除けば 21 列の凍結と同じ行になる。
+  const plain = monthInput("2026-11", "41");
+  assert.equal(csv.split("\n")[2], plain.csvBody.trimEnd());
+  assert.match(bundle.files["REPRODUCE.md"]!, /Rebuild before/);
+});
