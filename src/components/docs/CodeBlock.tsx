@@ -32,10 +32,13 @@ export default function CodeBlock({
   code,
   label,
   className = "",
+  onCopy,
 }: {
   code: string;
   label: string;
   className?: string;
+  /** Called after the code reached the clipboard (U6: home page analytics). */
+  onCopy?: () => void;
 }) {
   const preRef = useRef<HTMLPreElement>(null);
   const [state, setState] = useState<"idle" | "copied" | "selected">("idle");
@@ -52,6 +55,7 @@ export default function CodeBlock({
         await navigator.clipboard.writeText(code);
         setState("copied");
         track("snippet_copy");
+        onCopy?.();
         return;
       }
     } catch {
@@ -68,7 +72,7 @@ export default function CodeBlock({
       return;
     }
     setState("idle");
-  }, [code]);
+  }, [code, onCopy]);
 
   return (
     <div className={`code-dark relative ${className}`}>

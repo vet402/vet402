@@ -5,7 +5,7 @@ import { SITE_URL } from "@/lib/site-url";
 /** Host-level embed badge and copy-paste snippets (2026-11-11). Loaded from the page, not SellersViews (node tests). */
 export default function SellerHostBadgeSection({ host }: { host: string }) {
   return (
-    <div className="mt-6">
+    <div className="mt-6 scroll-mt-24" id="badge">
       <p className="doc-p">Add this badge to your docs</p>
       <p className="doc-caption">
         It shows what vet402 received when it paid {host}, and links to this record.

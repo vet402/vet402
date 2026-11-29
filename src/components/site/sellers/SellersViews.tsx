@@ -1322,12 +1322,15 @@ export function SellerDetailView({
   now,
   revalidateSec,
   afterSummary,
+  afterTitle,
   pageListings,
 }: {
   detail: SellerDetail;
   page: number;
   now: number;
   revalidateSec: number;
+  /** Shown right under the h1 (U6: the verdict card). */
+  afterTitle?: ReactNode;
   /** Shown right after the summary block (e.g. host badge embed on the seller page). */
   afterSummary?: ReactNode;
   /** When pagination is past cached listings, the slice from readSellerDetailListingsPageSlice. */
@@ -1350,6 +1353,7 @@ export function SellerDetailView({
       <DocHead title="Seller: purchase results on Base" fetched={<FetchedAt at={detail.fetchedAt} />} />
       {/* 2026-09-29: 表題は最新の購入日つきの事実の言い方（sellerHeading）。ホスト名は長いのでどこででも折り返す。 */}
       <h1 className="doc-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, head.at, head.chain)}</h1>
+      {afterTitle}
       <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
       <SellerSummaryLines d={detail} revalidateSec={revalidateSec} />
       {afterSummary}

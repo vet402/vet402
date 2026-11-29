@@ -34,6 +34,9 @@ test("G3 confidentiality: Referrer-Policy header and first-party site-events wir
 });
 
 test("G3: explorer link from home paste check uses noreferrer", () => {
+  // U6: the home result renders the shared verdict card, which owns the explorer link.
   const paste = read("src/components/site/home/PasteCheck.tsx");
-  assert.match(paste, /rel="noopener noreferrer"/);
+  assert.match(paste, /<VerdictCardView\b/);
+  const card = read("src/components/site/verdict/VerdictCardView.tsx");
+  assert.match(card, /href=\{data\.txHref\}[\s\S]{0,120}rel="noopener noreferrer"/);
 });
