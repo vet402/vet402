@@ -39,12 +39,16 @@ if (!TEST_DB) {
       seen.push(text);
       if (params.length === 0) return db.execute(sql.raw(text));
       const name = `u4j4_untyped_${++seq}`;
-      await db.execute(sql.raw(`PREPARE ${name} AS ${text}`));
-      try {
-        return await db.execute(sql.raw(`EXECUTE ${name}(${params.map(literal).join(", ")})`));
-      } finally {
-        await db.execute(sql.raw(`DEALLOCATE ${name}`));
-      }
+      // PREPARE / EXECUTE / DEALLOCATE are per-connection. The reader runs its queries in parallel,
+      // so all three must stay on one connection: a transaction pins them to it.
+      return db.transaction(async (tx) => {
+        await tx.execute(sql.raw(`PREPARE ${name} AS ${text}`));
+        try {
+          return await tx.execute(sql.raw(`EXECUTE ${name}(${params.map(literal).join(", ")})`));
+        } finally {
+          await tx.execute(sql.raw(`DEALLOCATE ${name}`));
+        }
+      }) as ReturnType<typeof db.execute>;
     };
     const proxy = new Proxy(db, {
       get(target, prop, receiver) {
