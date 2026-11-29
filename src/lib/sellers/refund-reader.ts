@@ -7,6 +7,10 @@ import { getIndexerCheckpoint } from "@/lib/db/owner-index";
 import { classifySellerRow } from "@/lib/sellers/fix-modes";
 import { sellerHostResourceKeyWhere, sellerHostSql } from "@/lib/sellers/host";
 import { isExcludedPayTo, refundStats, type RefundPurchase, type RefundStats, type RefundTransfer } from "@/lib/sellers/refunds";
+import {
+  getCachedDiscoverRefundPayTos,
+  setCachedDiscoverRefundPayTos,
+} from "@/lib/sellers/discover-cache";
 import { readSellerFailureDays, sellerRowColumnsSql, toRowFacts } from "@/lib/sellers/reader";
 
 const SCOPE = "payer_refunds:eip155:8453";
@@ -44,23 +48,39 @@ function mapTransfer(row: Record<string, unknown>): RefundTransfer {
   };
 }
 
+export type DiscoverSellerRefundPayTosOptions = { skipCache?: boolean };
+
+async function discoverSellerRefundPayTosUncached(db: Db, host: string): Promise<string[]> {
+  const rows = rowsOf(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT DISTINCT lower(pu.pay_to) AS pay_to
+        FROM x402_endpoints e
+        JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+        WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+          AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
+      `),
+    ),
+  );
+  return rows.map((r) => String(r.pay_to));
+}
+
 /** ホストの settled 購入から受取先 payTo を発見する（sellerHostResourceKeyWhere 1 本）。 */
-export async function discoverSellerRefundPayTos(db: Db, host: string): Promise<string[]> {
+export async function discoverSellerRefundPayTos(
+  db: Db,
+  host: string,
+  options?: DiscoverSellerRefundPayTosOptions,
+): Promise<string[]> {
   const sub = refundsSubTimingSink();
   const tDiscover = performance.now();
   try {
-    const rows = rowsOf(
-      await timedDbExecute(() =>
-        db.execute(sql`
-          SELECT DISTINCT lower(pu.pay_to) AS pay_to
-          FROM x402_endpoints e
-          JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
-          WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
-            AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
-        `),
-      ),
-    );
-    return rows.map((r) => String(r.pay_to));
+    if (!options?.skipCache) {
+      const cached = getCachedDiscoverRefundPayTos(host);
+      if (cached !== undefined) return cached;
+    }
+    const payTos = await discoverSellerRefundPayTosUncached(db, host);
+    if (!options?.skipCache) setCachedDiscoverRefundPayTos(host, payTos);
+    return payTos;
   } finally {
     if (sub) sub.discover = performance.now() - tDiscover;
   }

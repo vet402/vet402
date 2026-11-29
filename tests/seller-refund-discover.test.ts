@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sellerHostResourceKeyMatches } from "@/lib/sellers/host";
+import { __resetDiscoverRefundPayTosCacheForTests } from "@/lib/sellers/discover-cache";
 import { discoverSellerRefundPayTos } from "@/lib/sellers/refund-reader";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
@@ -12,6 +13,7 @@ test("Shop.Example/v1 は shop.example の sellerHostResourceKeyWhere に一致�
 });
 
 test("discoverSellerRefundPayTos: 該当なしホストは空", async () => {
+  __resetDiscoverRefundPayTosCacheForTests();
   const db = {
     execute: async () => ({ rows: [] }),
   } as never;
@@ -20,6 +22,7 @@ test("discoverSellerRefundPayTos: 該当なしホストは空", async () => {
 });
 
 test("discoverSellerRefundPayTos: settled 行の pay_to をそのまま返す", async () => {
+  __resetDiscoverRefundPayTosCacheForTests();
   const pay = "0xcccccccccccccccccccccccccccccccccccccccc";
   const db = {
     execute: async () => ({ rows: [{ pay_to: pay }] }),
