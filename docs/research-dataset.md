@@ -2,15 +2,28 @@
 
 vet402 publishes versioned datasets so researchers and evaluation teams can cite a fixed bundle instead of a moving live export. A DOI on Zenodo is a registration act and needs owner approval first. This document describes what the bundles contain and how to rebuild them from public endpoints.
 
-## Half-year research bundle
+## Research bundle (frozen months)
 
 ### Purpose
 
-The half-year bundle joins six consecutive monthly ledger freezes into one CSV with shared metadata. It matches the monthly freeze withholding rule: `resource_key` is left empty on rows of a seller with no delivered row in that month. The bundle does not include revenue, MRR, subscriber counts, or other KPI fields.
+The research bundle joins consecutive frozen monthly ledger exports into one CSV with shared metadata. Each month in the period must already be frozen on the public site. The bundle matches the monthly freeze withholding rule: `resource_key` is left empty on rows of a seller with no delivered row in that month. The bundle does not include revenue, MRR, subscriber counts, or other KPI fields.
+
+Production monthly freezes start at 2026-10. vet402 does not back-fill freezes for earlier months, so those months cannot appear in a bundle.
+
+The first planned bundle is **2026-Q4** (UTC months 2026-10 through 2026-12). Build it after the 2026-12 monthly freeze is public (after 2027-01-01 00:00 UTC).
 
 ### Identifier
 
-Period ids use `YYYY-H1` (January through June, UTC) or `YYYY-H2` (July through December, UTC). Example: `2026-H2`.
+Period ids use one of these shapes:
+
+| Shape | Months (UTC) | When to use |
+| --- | --- | --- |
+| `YYYY-Q1` .. `YYYY-Q4` | Calendar quarter | Default for new bundles while half-years are incomplete |
+| `YYYY-H1` | January through June | Only when all six months are frozen |
+| `YYYY-H2` | July through December | Only when all six months are frozen |
+| `YYYY-MM..YYYY-MM` | Inclusive contiguous range | Custom span (same as `--from` / `--to`) |
+
+Example: `2026-Q4` or `2026-10..2026-12`.
 
 ### Files in each bundle
 
@@ -31,7 +44,13 @@ License: CC BY 4.0 (see `LICENSE-DATA` in the repository).
 ### Build from public endpoints
 
 ```bash
-npx tsx scripts/research/package-half-year.ts 2026-H2 --fetch
+npx tsx scripts/research/package-period.ts 2026-Q4 --fetch
+```
+
+Custom span:
+
+```bash
+npx tsx scripts/research/package-period.ts --from 2026-10 --to 2026-12 --fetch
 ```
 
 Options:
@@ -40,6 +59,8 @@ Options:
 - `--out dist/research-datasets`
 - `--months-dir path/to/months` loads local `{month}.json` fixtures instead of fetching (each file is `{ summary, csvBody, deliveredPurchaseIds }`).
 - `--trust-frozen` skips the UTC publication clock (tests only).
+
+`scripts/research/package-half-year.ts` is an alias for `package-period.ts`.
 
 The script never opens a database connection. It calls:
 
@@ -85,4 +106,4 @@ Add cases with new seller or payee fact shapes. Do not put seller names that nev
 
 ## Related monthly bundles
 
-Single-month Zenodo and Hugging Face bundles remain in `scripts/reports/package-month.ts` and `docs/reports-publishing.md`. Half-year bundles are a separate research product with a longer citation window.
+Single-month Zenodo and Hugging Face bundles remain in `scripts/reports/package-month.ts` and `docs/reports-publishing.md`. Multi-month research bundles are a separate product with a longer citation window.
