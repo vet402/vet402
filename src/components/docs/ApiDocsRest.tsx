@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import ApiEndpointsSection from "@/components/docs/ApiEndpointsSectionLazy";
 import TrackedLink from "@/components/site/TrackedLink";

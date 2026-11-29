@@ -13,13 +13,14 @@
  */
 import type { ReactNode } from "react";
 import { shareSegments, gaugeCells, timelinePositions, funnelWidths, timelineLanes, ratioParts } from "@/lib/figures/share";
+import { metricNameById } from "@/lib/observatory/metrics-glossary";
 
 export type L0Verdict = "pass" | "fail" | "unverified";
 
-const INK = "#233456";
-const INK_MIST = "#8f9cb2";
-const HAIR = "#dfe3e9";
-const BLOCK = "#9f0712";
+const INK = "var(--color-brand-deep)";
+const INK_MIST = "var(--color-brand-mist)";
+const HAIR = "var(--color-hair)";
+const BLOCK = "var(--color-block-ink)";
 
 /** 判定の記号。pass = 塗りつぶし、fail = × 入りの枠（block-ink）、unverified = 破線の枠。 */
 export function VerdictMark({ verdict, size = 16 }: { verdict: L0Verdict; size?: number }) {
@@ -49,7 +50,7 @@ export function VerdictMark({ verdict, size = 16 }: { verdict: L0Verdict; size?:
 
 /** 記号＋判定語。表のセルと doc-head で同じ形にする。 */
 export function VerdictWord({ verdict }: { verdict: L0Verdict }) {
-  const color = verdict === "pass" ? "text-brand-deep" : verdict === "fail" ? "text-[#9f0712]" : "text-brand-lift";
+  const color = verdict === "pass" ? "text-brand-deep" : verdict === "fail" ? "text-brand-deep" : "text-brand-lift";
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${color}`}>
       <VerdictMark verdict={verdict} />
@@ -209,11 +210,14 @@ export function SettleGauge({ n, settled, attempts, caption }: { n: number; sett
 export function L1Ratio({ settled, attempts, delivered }: { settled: number; attempts: number; delivered?: number }) {
   if (attempts === 0) return <>—</>;
   // Tailwind は文字列リテラルしか拾わない——BLOCK を補間しない。
-  const color = settled > 0 ? "text-brand-deep" : "text-[#9f0712]";
+  const color = settled > 0 ? "text-brand-deep" : "text-brand-deep";
+  const settledLabel = metricNameById("l1-settled");
+  const attemptsLabel = metricNameById("l1-attempts");
+  const deliveredLabel = metricNameById("l1-delivered");
   const title =
     delivered === undefined
-      ? `${settled} settled on-chain of ${attempts} paid attempts`
-      : `${delivered} delivered (paid retry returned deliverable HTTP 2xx) · ${settled} settled on-chain of ${attempts} paid attempts`;
+      ? `${settled} ${settledLabel} of ${attempts} ${attemptsLabel}`
+      : `${delivered} ${deliveredLabel} · ${settled} ${settledLabel} of ${attempts} ${attemptsLabel}`;
   // 2026-09-29 監査 5 周目（WCAG 2.2・1.3.1）: 3 つの数の意味が title にしか無かった。見える数字は
   // 列見出しと同じ順（delivered · settled/attempts）のまま aria-hidden にし、読み上げには意味付きの文を渡す。
   return (

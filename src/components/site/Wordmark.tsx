@@ -19,7 +19,7 @@ export function Wordmark({
   const num = tone === "dark" ? "text-white" : "text-brand-deep";
   return (
     <span
-      className={`font-[family-name:var(--font-display)] tracking-[-0.02em] ${className}`}
+      className={`font-[family-name:var(--font-martian)] tracking-[-0.02em] ${className}`}
       style={{ fontFeatureSettings: '"kern" 1' }}
     >
       <span className={`font-normal ${vet}`}>vet</span>

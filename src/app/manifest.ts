@@ -17,8 +17,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "vet402 pays x402 APIs itself and publishes which paid requests came back with a non-empty 2xx, so you can check a seller before your agent pays it.",
     start_url: "/",
     display: "browser",
-    background_color: "#eef0f3",
-    theme_color: "#233456",
+    background_color: "#f7f7f7",
+    theme_color: "#ffffff",
     icons: [
       { src: "/brand/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
       { src: "/brand/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },

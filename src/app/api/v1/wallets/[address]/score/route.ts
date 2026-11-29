@@ -41,7 +41,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     );
   } catch {
     // 2026-08-15 (audit): see agents/[agentId]/score for rationale.
-    void refundRateLimitUnits(auth.ctx, 1);
+    void refundRateLimitUnits(auth.ctx, 1, limited.rateLimit);
     return NextResponse.json({ error: "scoring_unavailable" }, { status: 503 });
   }
 }

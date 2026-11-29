@@ -3,6 +3,7 @@ export { SpendGuard, DEFAULT_MAX_SCORE_AGE_MS, DECISION_FRESHNESS_SKEW_MS, type 
 export { payOrRefuse, isDecisionStale, readDemoDecisions, readL1Decisions, appendDecision, DEFAULT_DECISION_STORE, BASE_CHAIN, BASE_CHAIN_ID, BASE_USDC, DEFAULT_MAX_PER_TX_USD, PAY_REFUSE_REASONS, SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, type PayRail, type SvmPayOptions, type SvmPayerAccount, type SvmTransactionLike, type SvmKeypairLike, type PayOrRefuseBaseInput, type PayOrRefuseInput, type PayOrRefusePayeeInput, type PayOrRefuseNamedPayeeInput, type EnsGateInput, type PayEnsEvidence, type PayOrRefuseResult, type PayReceipt, type PayDecisionRecord, type PayPolicy, type PayEvidencePolicy, type PayEvidenceRow, type PayEvidenceSource, type PayRefuseReason, type PayerAccount, type X402Accept, type X402Settlement, type StoredDecision, type DecisionStoreOptions, type Eip3009Authorization, } from "./pay-or-refuse.js";
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, type PayOptions, type PayResult, type PayStatus, } from "./pay.js";
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, type Vet402AbortError, } from "./vet402-fetch.js";
+export { sellerLint, sellerLintExitCode, sellerLintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, type SellerLintOptions, type SellerLintDeclaration, type SellerLintResult, type SellerLintDialect, } from "./seller-lint.js";
 export { reclaimAuthCapture, readAuthCaptureState, outcomeFromState, AUTH_CAPTURE_SCHEME, AUTH_CAPTURE_ESCROW_V1_1, AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_SPEC_URL, MAX_CAPTURE_WINDOW_SECONDS, DEFAULT_DELIVERY_TIMEOUT_MS, type AuthCaptureOptions, type AuthCaptureReceipt, type AuthCaptureOutcome, type AuthCapturePaymentInfo, type AuthCaptureStateReader, type AuthCaptureDeliveryFailure, type AuthCaptureRecovery, } from "./auth-capture.js";
 export { evaluateSpendRules, SPEND_RULE_REFUSALS, type SpendRules, type SpendIntent, type SpendRecord, type SpendRuleDecision, type SpendRuleRefusal, } from "./spend-rules.js";
 export { payChecked, type PayCheckedInput, type PayCheckedResult } from "./pay-checked.js";
@@ -483,6 +484,14 @@ export type DecisionResult = {
     scoredAt: string;
     cacheExpiresAt: string;
     disclaimer: string;
+    /** ALLOW listings from other sellers for the same use when recommendation is WARN or BLOCK (since 2026-11-29). */
+    alternatives: {
+        host: string;
+        resourceUrl: string;
+        network: string | null;
+        deliveredCount: number;
+        lastDeliveredAt: string;
+    }[];
 };
 /**
  * `/decision` がサーバ側で当てた呼び手の policy。`applied` は何を当てたか、`verdict` と
@@ -729,3 +738,6 @@ export declare class VouchClient {
 }
 export declare function createVouchClient(options: VouchClientOptions): VouchClient;
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, type Vet402ReadHookOptions, type Vet402ReadSnapshot, type Vet402LocalRecord, type Vet402ReadStatus, } from "./vet402-read-hook.js";
+export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, type Vet402SpanRecord, } from "./vet402-otel.js";
+export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402ResourceCheckResult, } from "./vet402-resource-check.js";
+export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";

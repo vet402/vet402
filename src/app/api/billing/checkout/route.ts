@@ -11,8 +11,10 @@ import {
   BILLING_PLANS,
   isStripeConfigured,
   planFromStripePriceId,
+  prepaidConfigured,
   type PaidPlan,
 } from "@/lib/billing/plans";
+import { getPrepaidSummary } from "@/lib/db/prepaid";
 import {
   checkoutDisposition,
   resolveAccountPlanFromStripe,
@@ -146,6 +148,10 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const prepaid = prepaidConfigured()
+    ? await getPrepaidSummary(userId)
+    : { enabled: false as const, remaining: 0, nextExpiry: null as string | null };
+
   return NextResponse.json({
     plan: account?.plan ?? auth.ctx.plan,
     email: account?.email ?? null,
@@ -153,6 +159,7 @@ export async function GET(request: NextRequest) {
     billingHealth,
     canChangePlan,
     plans: BILLING_PLANS,
+    prepaid,
   });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);

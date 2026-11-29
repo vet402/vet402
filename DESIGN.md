@@ -1,14 +1,12 @@
 # vet402: three visual worlds
 
-Do not mix them. A monochrome home that looks like an RFC, an RFC page that looks like the dashboard, or a dashboard that looks like the landing page is a product error.
+Do not mix them. A methodology page that looks like a dashboard card grid, or Operate chrome on the home page, is a product error.
 
 ## Front page (monochrome)
 
-Neutral greys only (R = G = B). Light and dark follow `prefers-color-scheme`. Inter (`next/font/google`, `--font-inter`) carries words. Fragment Mono (`--font-fragment`, already self-hosted) is only for hosts, transaction strings, and numeric cells in tables. Martian appears on the wordmark in the local top bar only.
+Neutral greys only (R = G = B). Light and dark follow `prefers-color-scheme`. Inter (`next/font/google`, `--font-inter`) carries words. Fragment Mono (`--font-fragment`, self-hosted) is only for hosts, transaction strings, and numeric cells in tables. Martian appears on the wordmark in the local top bar only.
 
-Applies to: `/` only. `SiteChrome` hides the shared header and footer on `/` only. This route draws its own two-link bar and footer. Implementation: `src/app/page.tsx`, `src/app/home.module.css`.
-
-First screen: one `h1`, one lede sentence (no link), the paste URL field and Check as the only primary action, a purchase card from the latest real export row, four counts (Settled, Delivered, Settled without delivery, Settled inconclusive 4xx) from the cached state read plus `readAt` linking to `/observatory/state`. The local bar has Check (`#lp-paste-url`) and Records (`/observatory`). Buyer and seller entry links and pricing live below the fold.
+Applies to: `/` only. `SiteChrome` hides the shared header and footer on `/` only. Implementation: `src/app/page.tsx`, `src/app/home.module.css`. The home first screen is paste-and-check only (2026-11-21): one `h1`, one lede, the URL field and Check as the primary action, purchase card and four counts with `readAt`, then entry links below the fold.
 
 ### Tokens (`home.module.css`, on `.lp`)
 
@@ -28,58 +26,72 @@ Light default:
 | `--lp-btn-ink` | `#ffffff` |
 | `--lp-focus` | `#000000` |
 
-Dark (`prefers-color-scheme: dark`):
-
-| Token | Value |
-| --- | --- |
-| `--lp-bg` | `#090909` |
-| `--lp-surface` | `rgba(255, 255, 255, 0.03)` |
-| `--lp-ink` | `#f7f7f7` |
-| `--lp-ink-2` | `#d1d1d1` |
-| `--lp-ink-3` | `#a3a3a3` |
-| `--lp-ink-4` | `#8f8f8f` |
-| `--lp-rule` | `rgba(255, 255, 255, 0.1)` |
-| `--lp-rule-soft` | `rgba(255, 255, 255, 0.06)` |
-| `--lp-btn-bg` | `#f7f7f7` |
-| `--lp-btn-ink` | `#090909` |
-| `--lp-focus` | `#f7f7f7` |
-
-Body on `.lp`: `1rem`, line-height `1.6`, letter-spacing `-0.006em`. Type in use: **h1** `clamp(2.375rem, 4.6vw, 3.75rem)` / 600 / 1.02, **lede** `1.1875rem` (mobile `1.0625rem`) / 1.55, **h2** `1.5rem` / 600 / 1.25, **body** `1.0625rem` / 1.65, **labels** `0.8125rem` on facts, record header, table headers, and `readAt`.
-
-Spacing rhythm: wrap padding `24px` (`16px` under `640px`), top bar `64px`, hero gap `72px` and vertical padding `72px 0 56px`, lede offset `24px`, actions `32px` top and `12px` gap, sections `112px` top (`72px` mobile), body under headings `16px`. Radius: record card `14px`, buttons `999px`, focus ring `2px` with offset `3px`.
-
-Motion: the purchase card and hero text do not rise on load (`lpRise` is a no-op opacity keyframes for the card shell). Only the paste-check result block uses `pasteRise` (`520ms`, `cubic-bezier(0.2, 0.7, 0.2, 1)`, from opacity `0.001` and `translateY(6px)`, with a `90ms` delay on `.rise2`). Runs only inside `@media (prefers-reduced-motion: no-preference)`.
+Dark (`prefers-color-scheme: dark`): same greys as the table in `home.module.css` (`--lp-bg` `#090909`, inks through `#8f8f8f`, rules at low white alpha).
 
 ### Front page rules
 
-Colours stay R = G = B greyscale with no accent hue. At most two buttons on the first screen. Every displayed count is paired with the time of the state read (`readAt`). The purchase card shows a real row from the public export, never a sample fixture. Mono only on hosts, transactions, and table numbers. Capability rows label shipped work **Live** and planned work **Coming**.
+Colours stay R = G = B greyscale with no accent hue. Mono only on hosts, transactions, and table numbers. Capability rows label shipped work **Live** and planned work **Coming**.
 
-## Public (IETF RFC)
+## Public default (monochrome, 2026-11-29 D1)
 
-Navy / paper. Martian + Fragment Mono. Running head, sheet, `doc-head`, `doc-title`, `rule-double`, numbered sections. Copy is facts with timestamps.
+The rest of the public site uses the same neutral scale as the home page, wired through `src/app/globals.css` `@theme` and `src/app/layout.tsx` (Inter on `--font-sans` and `--font-display`). Martian is reserved for the shared wordmark (`Wordmark.tsx` only). Fragment Mono (`--font-mono`) is for code, `pre`, table numerics, URLs, transaction hashes, and amounts — not body copy, headings, buttons, or nav.
 
-Applies to: `/memo` (the RFC memo, formerly `/`), observatory, methodology, FAQ, docs, legal, blog, `/payee`, `/agent`, 404s. Not `/`.
+Ground: white paper sheets on a `#f7f7f7` field with a light dot grid on `html` (same idea as the purchase card on `/`). Spacing follows existing `sheet` / `sheet-pad` rhythm (`3rem`, `1rem` under `640px`).
 
-2026-11-08 owner decision: the front page was redesigned as a monochrome page. The memo is kept unchanged at `/memo`. 2026-11-21 owner decision: the home first screen is paste-and-check only. `lp_cta_click` on the home page tracks secondary links under “Use vet402”, not the hero. The memo first screen (title, one-line description, seller search, two buttons, three-row table) stays as it is, and “The public ledger” (counts cover the whole ledger, read at `readAt`) and the “Where purchases settled” chain table sit directly under it, drawn from the cached ledger read (`src/components/site/HomeLedger.tsx`). That table replaced the memo’s former §5 “Chains”.
+### Tokens (`globals.css` `@theme`, site default)
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--color-brand-deep` | `#000000` | Primary ink, focus ring |
+| `--color-brand` | `#333333` | Body emphasis, links |
+| `--color-brand-lift` | `#5c5c5c` | Secondary text |
+| `--color-brand-mist` | `#6e6e6e` | Captions, rules (not body below `#767676`) |
+| `--color-focus` | `#000000` | Focus ring (non-text) |
+| `--color-signal` | `#333333` | Caret, status text |
+| `--color-warn-ink` | `#333333` | WARN label ink (meaning from shape) |
+| `--color-block-ink` | `#000000` | BLOCK label ink (meaning from shape) |
+| `--color-paper` | `#ffffff` | Sheet surface |
+| `--color-ground` | `#f7f7f7` | Page field, header/footer |
+| `--color-hair` | `#dedede` | 1px rules |
+| `--font-sans` / `--font-display` | Inter | Prose, headings, UI |
+| `--font-mono` | Fragment Mono | Data and code only |
+
+### Verdicts and ALLOW/WARN/BLOCK
+
+Colour does not carry verdict meaning on the public default surface. Use shape and wording: filled square = pass/ALLOW, dashed square = WARN/unverified, square with cross = fail/BLOCK (`VerdictShapeMark.tsx`, `Figures.tsx` / `VerdictMark`). Grey ink may repeat; the mark must differ.
+
+Applies to: all public routes except `/`, the methodology document list below, and `/dashboard/*`.
+
+## Methodology documents (IETF RFC paper)
+
+Navy / paper. Martian display + Fragment Mono body. Running head, sheet, `doc-head`, `doc-title`, `rule-double`, numbered sections. Implemented by wrapping the page `<main>` in `.rfc-doc`, which overrides the global tokens inside that subtree only (`globals.css`).
+
+Applies only to:
+
+- `/observatory/methodology`
+- `/integrity`
+- `/accuracy`
+- `/corrections`
+- `/legal/*` (terms, privacy, notice)
+
+No other route may use `.rfc-doc` (`tests/design-worlds.test.ts`).
+
+Inside `.rfc-doc`, legacy navy tokens apply (`#233456` / `#3e537c` / `#55688c` / `#8f9cb2`, paper `#ffffff`, ground `#eef0f3`, hair `#dfe3e9`, functional warn/block hues, cyan focus/signal as before).
 
 ## Signup (`/signup`)
 
-Public-adjacent account creation on the RFC paper surface, not the Operate dashboard shell.
-
-Applies to: `/signup` only. Copy leads with what a free API key adds; seller URL checks need no key. Forms use the same paper inputs and navy ink as other RFC pages (`doc-input`, `doc-title`, `rule-double`). Stripe checkout for paid tiers links out from this page; billing management itself lives under Operate after login.
-
-Does not use the home monochrome tokens (`--lp-*`). Does not use zinc dashboard cards.
+Public account creation on the monochrome public surface (not Operate). Forms use shared `doc-input` / `doc-title` classes typed in Inter; no dashboard zinc cards.
 
 ## Operate (dashboard)
 
-Zinc SaaS. Stripe / Linear / Vercel density. Sidebar, cards, forms, live regions on errors. This world stays zinc on purpose.
+Zinc SaaS. Stripe / Linear / Vercel density. Sidebar, cards, forms, live regions on errors.
 
-Applies to: `/dashboard/*` including login.
+Applies to: `/dashboard/*` including login. Unchanged on purpose.
+
+## Figures (public default, 2026-09-02)
+
+Measured numbers may be drawn as figures. `Figure N.` caption, paper ground, 1px rules. Fills read from `--color-*` tokens so `.rfc-doc` pages keep navy figures while the default site stays grey. Verdict marks pair **shape** with ink; three outcomes must be distinguishable without hue. Components: `src/components/site/Figures.tsx`, arithmetic in `src/lib/figures/share.ts`. No decorative charts.
 
 ## Visual direction
 
-Lettering and tokens live in `src/app/globals.css` and the self-hosted fonts. If you need a named Impeccable world, run `/impeccable init` against the shipped public artifact. Do not invent a second brand from a prompt.
-
-## Figures (public world, 2026-09-02)
-
-The RFC world refuses decoration, not information. Measured numbers may be drawn as figures. `Figure N.` caption in the caption voice, paper ground, 1px rules, navy fills. The only functional color is fail / no-receipt in block-ink. Every verdict mark pairs shape with color (filled = pass, crossed = fail, dashed = unverified) so the three values read without color. Components live in `src/components/site/Figures.tsx`. The arithmetic is pure in `src/lib/figures/share.ts`. Do not add pictures, icons, gradients, or charts of things that were not measured.
+Lettering and tokens live in `src/app/globals.css`, `src/app/fonts.ts`, and self-hosted faces. Do not invent a fourth brand from a prompt.

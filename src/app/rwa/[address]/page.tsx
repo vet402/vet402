@@ -33,7 +33,7 @@ import { LookalikesSection } from "./lookalikes";
  * reading here, under the same free deadline.
  */
 
-const README = "https://github.com/kzmttkc/vet402/blob/main/docs/rwa/README.md";
+const README = "https://github.com/vet402/vet402/blob/main/docs/rwa/README.md";
 /** Longer than the route's own deadline, so the route answers first (patch 020). */
 const CDN_FETCH_TIMEOUT_MS = FREE_DEADLINE_MS + 8_000;
 

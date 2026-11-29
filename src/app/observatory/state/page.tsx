@@ -32,6 +32,7 @@ import { MPP_DIRECTORY_SOURCE } from "@/lib/observatory/mpp-payer";
 import { OPERATOR_SOURCE } from "@/lib/observatory/operator-listings";
 import { WideColumn } from "@/components/site/WideColumn";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /**
  * /observatory/state — the State of x402 headline numbers (design §7).
@@ -253,46 +254,6 @@ export default async function ObservatoryStatePage() {
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>Report: State of x402 (L0 aggregate)</span>
-            {/* 2026-09-19: 取得時点はカタログごとに出す。1 本にまとめていたころは、
-                Tempo の MPP ディレクトリ側の「取得が不完全」が Bazaar 由来の件数にも
-                付いていた（source のタイブレーク無しで LIMIT 1 していたため）。 */}
-            {catalogSnapshots.length === 0 ? (
-              <span className="doc-asof">No catalog snapshot yet</span>
-            ) : (
-              catalogSnapshots.map((s) => (
-                <span key={s.source} className="doc-asof">
-                  {catalogSourceLabel(s.source)}
-                  {s.status === "fetch_failed" ? (
-                    <>
-                      {" "}
-                      read failed on <span className="text-signal">{s.snapshotDate}</span>
-                    </>
-                  ) : s.snapshotDate ? (
-                    <>
-                      {" "}
-                      as of <span className="text-signal">{s.snapshotDate}</span>
-                    </>
-                  ) : (
-                    " (not yet read)"
-                  )}
-                  {s.snapshotOnly ? " (counted for comparison, not measured)" : ""}
-                  {/* 2026-10-30（設計 v5）: Bazaar の snapshot はカーソルの周回で書く。fetchedCount はその周回で見えた行の数
-                      （重複を畳んだ後）なので強い周回でも総数を下回りうる。完全さは件数ではなく周回の強弱で出す。 */}
-                  {s.status !== "fetch_failed" &&
-                    (s.source === "cdp_bazaar" && s.cursorPassCompleted === false
-                      ? " (first pass in progress — this snapshot is from the reader used before the cursor)"
-                      : s.source === "cdp_bazaar" && s.complete === true
-                        ? " (strong pass)"
-                        : s.source === "cdp_bazaar" && s.complete === false
-                          ? " (weak pass: more than 5% of pages unreadable — this catalog's figures provisional)"
-                          : s.complete === false || (s.complete === null && s.fetchedCount < s.totalCount)
-                            ? " (incomplete fetch: this catalog's figures provisional)"
-                            : s.fetchedCount < s.totalCount
-                              ? " (duplicate keys counted once)"
-                              : "")}
-                </span>
-              ))
-            )}
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
@@ -313,24 +274,73 @@ export default async function ObservatoryStatePage() {
           </div>
         </div>
 
+        <details className="mt-6 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] font-medium text-brand-deep [&::-webkit-details-marker]:hidden">
+            Sources and read times
+          </summary>
+          <div className="space-y-1 border-t border-hair px-3 py-2 text-[0.84375rem] text-brand-lift">
+            {catalogSnapshots.length === 0 ? (
+              <p className="m-0">No catalog snapshot yet</p>
+            ) : (
+              catalogSnapshots.map((s) => (
+                <p key={s.source} className="m-0">
+                  {catalogSourceLabel(s.source)}
+                  {s.status === "fetch_failed" ? (
+                    <>
+                      {" "}
+                      read failed on <span className="text-signal">{s.snapshotDate}</span>
+                    </>
+                  ) : s.snapshotDate ? (
+                    <>
+                      {" "}
+                      as of <span className="text-signal">{s.snapshotDate}</span>
+                    </>
+                  ) : (
+                    " (not yet read)"
+                  )}
+                  {s.snapshotOnly ? " (counted for comparison, not measured)" : ""}
+                  {s.status !== "fetch_failed" &&
+                    (s.source === "cdp_bazaar" && s.cursorPassCompleted === false
+                      ? " (first pass in progress — this snapshot is from the reader used before the cursor)"
+                      : s.source === "cdp_bazaar" && s.complete === true
+                        ? " (strong pass)"
+                        : s.source === "cdp_bazaar" && s.complete === false
+                          ? " (weak pass: more than 5% of pages unreadable — this catalog's figures provisional)"
+                          : s.complete === false || (s.complete === null && s.fetchedCount < s.totalCount)
+                            ? " (incomplete fetch: this catalog's figures provisional)"
+                            : s.fetchedCount < s.totalCount
+                              ? " (duplicate keys counted once)"
+                              : "")}
+                </p>
+              ))
+            )}
+          </div>
+        </details>
+
         <h1 className="doc-title mt-8">State of x402</h1>
         <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <dt className="text-brand-deep">Settled purchases</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-settled" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.settled.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Delivered</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-delivered" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.delivered.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Settled without delivery</dt>
-            <dd className="num mt-1 text-xl font-semibold text-brand">
-              {Math.max(0, stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled).toLocaleString()}
-            </dd>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-settledNotDelivered" />
+            </dt>
+            <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.settledNotDelivered.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Settled, inconclusive (4xx)</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-inconclusiveSettled" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.inconclusiveSettled.toLocaleString()}</dd>
           </div>
         </dl>
@@ -338,6 +348,10 @@ export default async function ObservatoryStatePage() {
           Read at <span className="text-signal">{stats.readAt}</span>. Same four counts appear on the{" "}
           <Link href="/" className="doc-link">
             home page
+          </Link>
+          . Names:{" "}
+          <Link href="/observatory/glossary" className="doc-link">
+            metrics glossary
           </Link>
           .
         </p>
@@ -368,27 +382,33 @@ export default async function ObservatoryStatePage() {
           </Link>
           .
         </p>
-        <p className="doc-p mt-6">
-          {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
-        </p>
-        <p className="doc-p">
-          This citation names the state aggregate, read at {stats.readAt}. It covers the headline
-          totals, the L1 purchase counts, and the listing-change counts. Those three come from that
-          read. It does not cover the chain table in section 2, the history graph, or the coverage
-          share. The history graph uses lastRollupAt from the history response
-          {historyCoverage.lastRollupAt ? ` (${historyCoverage.lastRollupAt})` : ""}. The coverage
-          share states its own read time in section 5.           The shared read behind the state aggregate is reused for up to {PUBLIC_READ_REVALIDATE}{" "}
-          seconds. The JSON at{" "}
-          {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/api/v1/observatory/state" className="doc-link">
-            /api/v1/observatory/state
-          </a>{" "}
-          can additionally sit on the CDN for up to{" "}
-          {humanDuration(maxStaleSecondsOf("public, s-maxage=900, stale-while-revalidate=1800"))} (s-maxage 900 plus
-          stale-while-revalidate 1800). A later API response can therefore carry a different retrievedAt and different
-          counts.
-        </p>
+        <details className="mt-4 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            Dataset citation and cache behavior
+          </summary>
+          <div className="space-y-3 border-t border-hair px-3 py-3">
+            <p className="doc-p m-0">
+              {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
+            </p>
+            <p className="doc-p m-0">
+              This citation names the state aggregate, read at {stats.readAt}. It covers the headline totals, the L1
+              purchase counts, and the listing-change counts. Those three come from that read. It does not cover the
+              chain table in section 2, the history graph, or the coverage share. The history graph uses lastRollupAt
+              from the history response
+              {historyCoverage.lastRollupAt ? ` (${historyCoverage.lastRollupAt})` : ""}. The coverage share states its
+              own read time in section 5. The shared read behind the state aggregate is reused for up to{" "}
+              {PUBLIC_READ_REVALIDATE} seconds. The JSON at{" "}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a href="/api/v1/observatory/state" className="doc-link">
+                /api/v1/observatory/state
+              </a>{" "}
+              can additionally sit on the CDN for up to{" "}
+              {humanDuration(maxStaleSecondsOf("public, s-maxage=900, stale-while-revalidate=1800"))} (s-maxage 900 plus
+              stale-while-revalidate 1800). A later API response can therefore carry a different retrievedAt and
+              different counts.
+            </p>
+          </div>
+        </details>
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
 
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
@@ -611,6 +631,7 @@ export default async function ObservatoryStatePage() {
             those settled attempts also returned the thing being sold.
           </p>
         ) : (
+          <>
           <TableScroll label="L1 real-purchase measurements">
             <table className="fact-table">
               <caption className="sr-only">L1 real-purchase measurements</caption>
@@ -632,12 +653,17 @@ export default async function ObservatoryStatePage() {
                 {/* 2026-09-04 監査 E: Share 列は上 2 行が attempts 分母、下 2 行が endpoints 分母で、
                     同じ列見出しの下に 2 つの分母が黙って混ざっていた。行ラベルに分母を書く。 */}
                 <tr>
-                  <td className="text-brand">Paid purchase attempts (money signed and sent): the denominator of the next row</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-attempts" className="underline" /> (money signed and sent): the denominator
+                    of the next row
+                  </td>
                   <td className="num">{stats.l1.attempts.toLocaleString()}</td>
                   <td className="num">— (denominator)</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Settled: transfer confirmed on-chain</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-settled" className="underline" />: transfer re-read on-chain
+                  </td>
                   <td className="num">{stats.l1.settled.toLocaleString()}</td>
                   <td className="num">{pct(stats.l1.settled, stats.l1.attempts)} of attempts</td>
                 </tr>
@@ -691,8 +717,8 @@ export default async function ObservatoryStatePage() {
                     本番実測では settled のうち 120 件が非 2xx だった。 */}
                 <tr>
                   <td className="text-brand">
-                    Delivered: settled and the paid request answered <code>2xx</code> other than{" "}
-                    <code>202 Accepted</code> with a non-empty body
+                    <MetricGlossaryLink id="l1-delivered" className="underline" />: settled and the paid request answered{" "}
+                    <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body
                   </td>
                   <td className="num">{stats.l1.delivered.toLocaleString()}</td>
                   {/* 2026-09-29 監査 5 周目: 「45.2% of attempts」だけだと、分母に保留（inconclusive）と照合待ちが
@@ -704,6 +730,28 @@ export default async function ObservatoryStatePage() {
                     ({rates.denominators.finalOutcome.toLocaleString()}: attempts, less held and awaiting on-chain verification)
                   </td>
                 </tr>
+              </tbody>
+            </table>
+          </TableScroll>
+          <details className="mt-2 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              More L1 measurements (held, inconclusive, and per-endpoint breakdown)
+            </summary>
+            <TableScroll label="L1 real-purchase measurements, continued">
+              <table className="fact-table">
+                <caption className="sr-only">L1 real-purchase measurements, continued</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Measurement</th>
+                    <th scope="col" className="num">
+                      Count
+                    </th>
+                    <th scope="col" className="num">
+                      Share of its own denominator
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
                 <tr>
                   <td className="text-brand">
                     Awaiting on-chain verification (<code>settle_claimed</code>): the seller asserted a settlement
@@ -763,31 +811,26 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    Settled but not delivered and not <code>4xx</code> (a <code>5xx</code>,{" "}
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>5xx</code>,{" "}
                     <code>202 Accepted</code>, an empty <code>2xx</code> body, or no status on record). vet402 does not
                     count these as a malformed request
                   </td>
-                  <td className="num">
-                    {Math.max(
-                      0,
-                      stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled,
-                    ).toLocaleString()}
-                  </td>
-                  <td className="num">
-                    {pct(
-                      Math.max(0, stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled),
-                      stats.l1.attempts,
-                    )}{" "}
-                    of attempts
-                  </td>
+                  <td className="num">{stats.l1.settledNotDelivered.toLocaleString()}</td>
+                  <td className="num">{pct(stats.l1.settledNotDelivered, stats.l1.attempts)} of attempts</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Distinct endpoints purchased from: the denominator of the next row</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsAttempted" className="underline" />: the denominator of the next
+                    row
+                  </td>
                   <td className="num">{stats.l1.endpointsAttempted.toLocaleString()}</td>
                   <td className="num">— (denominator)</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Endpoints with at least one settled receipt (share of endpoints purchased from)</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsSettled" className="underline" /> (share of{" "}
+                    <MetricGlossaryLink id="l1-endpointsAttempted" className="underline" />)
+                  </td>
                   <td className="num">{stats.l1.endpointsSettled.toLocaleString()}</td>
                   <td className="num">
                     {pct(stats.l1.endpointsSettled, stats.l1.endpointsAttempted)} of endpoints purchased from
@@ -797,7 +840,7 @@ export default async function ObservatoryStatePage() {
                     レシートを返さず vet402 の索引が見つけた tx を同じ顔で数えていた。 */}
                 <tr>
                   <td className="text-brand">
-                    of which at least one transaction named by the seller&apos;s own settlement receipt
+                    <MetricGlossaryLink id="l1-endpointsSettledSellerReceipt" className="underline" />
                   </td>
                   <td className="num">{stats.l1.endpointsSettledSellerReceipt.toLocaleString()}</td>
                   <td className="num">
@@ -806,7 +849,8 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    of which no seller receipt: the settled transfers were found by vet402&apos;s own settlements index, or Circle&apos;s Gateway API named the batch
+                    <MetricGlossaryLink id="l1-endpointsSettledIndexOnly" className="underline" />: no seller
+                    receipt on record. Settled rows use vet402&apos;s settlements index or a Circle Gateway batch
                   </td>
                   <td className="num">{stats.l1.endpointsSettledIndexOnly.toLocaleString()}</td>
                   <td className="num">
@@ -814,17 +858,25 @@ export default async function ObservatoryStatePage() {
                   </td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Endpoints with at least one delivered response</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsDelivered" className="underline" />
+                  </td>
                   <td className="num">{stats.l1.endpointsDelivered.toLocaleString()}</td>
                   <td className="num">
                     {pct(stats.l1.endpointsDelivered, stats.l1.endpointsAttempted)} of endpoints purchased from
                   </td>
                 </tr>
-              </tbody>
-            </table>
-          </TableScroll>
+                </tbody>
+              </table>
+            </TableScroll>
+          </details>
+          </>
         )}
         {stats.l1.byChain.length > 0 && (
+          <details className="mt-4 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              L1 purchases by chain ({stats.l1.byChain.length} chains)
+            </summary>
           <TableScroll label="L1 purchases by chain">
             <table className="fact-table">
               <caption className="sr-only">L1 purchases by chain</caption>
@@ -870,6 +922,7 @@ export default async function ObservatoryStatePage() {
               </tbody>
             </table>
           </TableScroll>
+          </details>
         )}
         <p className="doc-p">
           The two settled rows above split the same {stats.l1.settled.toLocaleString()} receipts by how

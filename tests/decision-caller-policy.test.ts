@@ -41,6 +41,8 @@ const seeded = (over: Record<string, unknown> = {}) => ({
   degraded: false,
   policy: "allow_only",
   rules_version: "test",
+  // F19: buildDecision always carries alternatives ([] unless WARN/BLOCK with confirmed rows).
+  alternatives: [],
   ...over,
 });
 

@@ -27,6 +27,7 @@ import { isPathTemplate } from "@/lib/observatory/path-template";
 import { OPERATOR_LISTINGS_FILE, OPERATOR_LISTINGS_URL, OPERATOR_SOURCE, OPERATOR_SOURCE_NOTE } from "@/lib/observatory/operator-listings";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { purchaseShownAsWithdrawn, WITHDRAWN_FROM_CATALOG, withdrawnFromCatalogSentence, withdrawnL0FailNote } from "@/lib/observatory/l0-verdict";
+import { metricNameById } from "@/lib/observatory/metrics-glossary";
 import { L2_MATCH_NO_REQUIRED_KEYS_GLOSS } from "@/lib/observatory/l2-check";
 import { STAGE_DEFINITIONS, type PurchaseStageKey } from "@/lib/observatory/purchase-stage";
 
@@ -382,8 +383,12 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             <p className="doc-p">
               {/* 2026-09-29 第6巡: 「receipt」は売り手の受領証（PAYMENT-RESPONSE）の意味だけにする。settled の行には
                   売り手が受領証を返さず vet402 の索引で見つけた tx の行もあるので「settled on-chain」と書く。 */}
-              {l1.settled} of {l1.attempts} paid attempts settled on-chain, and{" "}
-              {l1.delivered} of those also returned a deliverable <code>2xx</code> response (delivered: other than{" "}
+              {l1.settled} <Link href="/observatory/glossary#l1-settled">{metricNameById("l1-settled")}</Link> of{" "}
+              {l1.attempts}{" "}
+              <Link href="/observatory/glossary#l1-attempts">{metricNameById("l1-attempts")}</Link>, and{" "}
+              {l1.delivered}{" "}
+              <Link href="/observatory/glossary#l1-delivered">{metricNameById("l1-delivered")}</Link> of those also
+              returned a deliverable <code>2xx</code> response (other than{" "}
               <code>202 Accepted</code> with a non-empty body). Each settled row
               carries its on-chain transaction hash, and that transaction is the evidence. On this page a{" "}
               <em>receipt</em> means the seller&apos;s own settlement receipt (<code>PAYMENT-RESPONSE</code>); a
@@ -536,7 +541,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                           )}
                         </td>
                         <td
-                          className={`num border-b-0 pb-0.5 ${!shownWithdrawn && typeof p.httpStatusPaid === "number" && p.httpStatusPaid >= 400 ? "text-[#9f0712]" : ""}`}
+                          className={`num border-b-0 pb-0.5 ${!shownWithdrawn && typeof p.httpStatusPaid === "number" && p.httpStatusPaid >= 400 ? "text-block-ink font-semibold" : ""}`}
                         >
                           {p.httpStatusPaid ?? "—"}
                         </td>

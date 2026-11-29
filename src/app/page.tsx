@@ -18,6 +18,8 @@ import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc }
 import { PasteCheck } from "@/components/site/home/PasteCheck";
 import HomePurchaseSparkline from "@/components/site/home/HomePurchaseSparkline";
 import { HomeIndexedSellers } from "@/components/site/home/HomeIndexedSellers";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/metrics-glossary";
 import s from "./home.module.css";
 
 export const metadata = pageMetadata({
@@ -56,7 +58,7 @@ const inter = Inter({
 });
 
 /** The first settled purchase in the public export (export.csv?days=365, read 2026-11-08). A past fact, so it is fixed. */
-const FIRST_SETTLED_AT = "2026-08-14T09:54:33Z";
+const FIRST_SETTLED_AT = GLOSSARY_FIRST_SETTLED;
 
 function daysBetween(fromIso: string, toIso: string): number | null {
   const a = Date.parse(fromIso);
@@ -216,6 +218,23 @@ export default async function Home() {
               These are measurements, not a guarantee.
             </p>
             <PasteCheck cls={s} />
+            <p className={s.forTypeRow}>
+              <Link href="/for/agent-developers" className={s.forTypeLink}>
+                For agent developers
+              </Link>
+              <span className={s.forTypeSep} aria-hidden="true">
+                ·
+              </span>
+              <Link href="/for/wallets" className={s.forTypeLink}>
+                For wallets
+              </Link>
+              <span className={s.forTypeSep} aria-hidden="true">
+                ·
+              </span>
+              <Link href="/for/operators" className={s.forTypeLink}>
+                For operators
+              </Link>
+            </p>
           </div>
 
           {receipt ? (
@@ -274,7 +293,8 @@ export default async function Home() {
                 {days !== null ? (
                   <>
                     {" "}
-                    Days running: {fmt(days)} since {FIRST_SETTLED_AT.slice(0, 10)}.
+                    <MetricGlossaryLink id="days-running" className={s.inlineLink} />: {fmt(days)} since{" "}
+                    {FIRST_SETTLED_AT.slice(0, 10)}.
                   </>
                 ) : null}
               </p>
@@ -285,19 +305,31 @@ export default async function Home() {
             <div className={s.heroFacts}>
               <dl className={s.facts} aria-label="The public ledger in four counts">
                 <div className={s.fact}>
-                  <dt>Settled purchases</dt>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settled" className={s.inlineLink} />
+                  </dt>
                   <dd>{fmt(ledger.settled)}</dd>
                 </div>
                 <div className={s.fact}>
-                  <dt>Delivered</dt>
+                  <dt>
+                    <MetricGlossaryLink id="l1-delivered" className={s.inlineLink} />
+                  </dt>
                   <dd>{fmt(ledger.delivered)}</dd>
                 </div>
                 <div className={s.fact}>
-                  <dt>Settled without delivery</dt>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className={s.inlineLink}>
+                      Settled, not delivered
+                    </MetricGlossaryLink>
+                  </dt>
                   <dd>{fmt(notDelivered)}</dd>
                 </div>
                 <div className={s.fact}>
-                  <dt>Settled, inconclusive (4xx)</dt>
+                  <dt>
+                    <MetricGlossaryLink id="l1-inconclusiveSettled" className={s.inlineLink}>
+                      Settled, inconclusive (4xx)
+                    </MetricGlossaryLink>
+                  </dt>
                   <dd>{fmt(inconclusiveSettled)}</dd>
                 </div>
               </dl>

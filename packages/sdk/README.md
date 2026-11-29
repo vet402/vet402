@@ -43,6 +43,33 @@ Methods: `getAgentScore`, `getWalletScore`, `getPayeeScore`,
 `getPayeeVerdictFast`, `batchScore`, `attestX402Payment`, `createSpendGuard`,
 and — since 0.5.0 — `getDecision` and `resolve`.
 
+### OpenTelemetry and `VET402_GUARD` (30 seconds)
+
+Install the optional peer so judgment fields flow into Langfuse, LangSmith, or
+any OTLP backend that reads span attributes:
+
+```bash
+npm install @opentelemetry/api
+export VET402_GUARD=true
+node --import @vet402/sdk/register app.mjs
+```
+
+With an active span, vet402 sets `vet402.verdict`, `vet402.host`,
+`vet402.reason_code`, optional `vet402.formula_version`, and `vet402.latency_ms`
+on `getDecision`, `payOrRefuse`, and `SpendGuard.evaluate`. Without
+`@opentelemetry/api`, those calls are unchanged.
+
+By default the guard only records. Set `VET402_GUARD_MODE=block` to throw
+`Vet402GuardBlockedError` before a listed resource with a non-`ALLOW` decision,
+or an unreadable check, reaches your `fetch`. URLs vet402 has no listing for
+are recorded and never blocked. An `http://` URL is checked as its `https://`
+form, and a response that came through a redirect is checked again at the URL it
+landed on.
+The URL sent to vet402 drops credentials and secret-like query names (signed
+storage `X-Amz-*` and `X-Goog-*` names included), and calls
+to `localhost` or private hosts are never checked.
+See [sdk-observability.md](../../docs/sdk-observability.md).
+
 ### `getDecision` / `resolve` (0.5.0)
 
 Product spec §7.3 / §9.1: the canonical integration is one call that returns the
@@ -122,6 +149,19 @@ which the fast body can supply. It is a pre-check, not a replacement for
 > (errors are plain `Error`s whose `message` is the API's code), and the
 > fail-closed `trustPolicy` default (see SpendGuard below). Everything else
 > below is the same on both.
+
+## Seller CI (`sellerLint`)
+
+Unpaid L0 lint of your own x402 URL. No call to vet402.com, no payment, no ledger write.
+
+```typescript
+import { sellerLint, sellerLintExitCode } from "@vet402/sdk";
+
+const r = await sellerLint({ url: "https://staging.example.com/v1/x" });
+process.exit(sellerLintExitCode(r)); // 0 pass, 1 fail, 2 unverified
+```
+
+See [docs/seller-ci.md](https://github.com/vet402/vet402/blob/main/docs/seller-ci.md) and `npx vet402 lint` in the `vet402` package.
 
 ## Check, then pay
 
@@ -542,6 +582,7 @@ Absolute, because relative repo paths do not resolve on the npm package page.
 
 - [API key](https://vet402.com/dashboard/keys) — `VOUCH_API_KEY`
 - [API docs](https://vet402.com/docs/api) · [OpenAPI spec](https://github.com/vet402/vet402/blob/main/docs/openapi.yaml)
+- [Public ledger of paid x402 sellers](https://vet402.com/observatory)
 - [Runnable AgentKit SpendGuard demo](https://github.com/vet402/vet402/tree/main/examples/agentkit-spend-guard)
 - [x402 integration guide](https://github.com/vet402/vet402/blob/main/docs/x402-integration.md)
 - [`@vet402/middleware`](https://www.npmjs.com/package/@vet402/middleware) — seller side (x402 request gate)

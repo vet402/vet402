@@ -29,11 +29,14 @@
   "description": "MCP server for vet402: ask an agent's trust score, a wallet's, or a payee's before your agent pays them.",
   "license": "MIT",
   "author": "KIZUNA Creation",
-  "homepage": "https://vet402.com",
+  "homepage": "https://vet402.com/docs/mcp",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vet402/vet402.git",
     "directory": "packages/mcp-server"
+  },
+  "bugs": {
+    "url": "https://github.com/vet402/vet402/issues"
   },
   "keywords": [
     "mcp",
@@ -44,7 +47,9 @@
     "trust-score",
     "base",
     "claude",
-    "cursor"
+    "cursor",
+    "vet402",
+    "agent-payments"
   ],
   "files": [
     "dist",

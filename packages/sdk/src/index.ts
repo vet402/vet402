@@ -1,5 +1,6 @@
 import { SpendGuard, type SpendGuardPolicy } from "./spend-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 
 export {
   SpendGuard,
@@ -77,6 +78,17 @@ export {
   type Vet402AbortError,
 } from "./vet402-fetch.js";
 
+export {
+  sellerLint,
+  sellerLintExitCode,
+  sellerLintReasonCodes,
+  SELLER_LINT_BODY_CAP_BYTES,
+  SELLER_LINT_TIMEOUT_MS,
+  type SellerLintOptions,
+  type SellerLintDeclaration,
+  type SellerLintResult,
+  type SellerLintDialect,
+} from "./seller-lint.js";
 
 // x402 auth-capture（E4・2026-11-11）。届かなかった hold を期限後に**買い手の財布が**取り戻す関数と、エスクローの状態の読み。
 // このモジュールは実行時の import を持たない（署名と @x402/evm は payOrRefuse の ALLOW ブランチでだけ読む）。
@@ -571,6 +583,14 @@ export type DecisionResult = {
   scoredAt: string;
   cacheExpiresAt: string;
   disclaimer: string;
+  /** ALLOW listings from other sellers for the same use when recommendation is WARN or BLOCK (since 2026-11-29). */
+  alternatives: {
+    host: string;
+    resourceUrl: string;
+    network: string | null;
+    deliveredCount: number;
+    lastDeliveredAt: string;
+  }[];
 };
 
 /**
@@ -839,6 +859,7 @@ export class VouchClient {
    * SpendGuard for the full contract.
    */
   /** §9.1 GET /resources/{resource_id}/decision — facts と recommendation を同じ応答で。 */
+  // Not `async`: a bad resource id or a missing payer still throws synchronously, as it always has.
   getDecision(resourceId: string, query: DecisionQuery = {}): Promise<DecisionResult> {
     if (!/^[0-9a-f]{64}$/.test(resourceId)) throw new Error("invalid_resource_id");
     const role = query.role ?? "payer";
@@ -851,10 +872,24 @@ export class VouchClient {
     if (query.maxPerTxUsd !== undefined) qs.set("max_per_tx_usd", String(query.maxPerTxUsd));
     if (query.minL1Deliveries !== undefined) qs.set("min_l1_deliveries", String(query.minL1Deliveries));
     if (query.requireVet402Allow !== undefined) qs.set("require_vet402_allow", String(query.requireVet402Allow));
-    return this.request(
+    const started = performance.now();
+    return this.request<DecisionResult>(
       `/resources/${resourceId}/decision?${qs.toString()}`,
       query.idempotencyKey ? { headers: { "Idempotency-Key": query.idempotencyKey } } : undefined,
-    );
+    ).then((result) => {
+      const host =
+        typeof result.subject?.canonical_url === "string"
+          ? hostFromUrl(result.subject.canonical_url)
+          : "";
+      void recordVet402SpanAttributes({
+        verdict: result.recommendation,
+        host,
+        reasonCode: primaryReasonCode(result.reason_codes),
+        formulaVersion: typeof result.rules_version === "string" ? result.rules_version : undefined,
+        latencyMs: Math.round(performance.now() - started),
+      });
+      return result;
+    });
   }
 
   /** §7.3 GET /resolve?q= — URL / domain / address / tx / payee_id から canonical オブジェクトへ。キー不要だが同じ経路で送る。 */
@@ -966,3 +1001,24 @@ export {
   type Vet402LocalRecord,
   type Vet402ReadStatus,
 } from "./vet402-read-hook.js";
+
+export {
+  recordVet402SpanAttributes,
+  hostFromUrl,
+  primaryReasonCode,
+  type Vet402SpanRecord,
+} from "./vet402-otel.js";
+export {
+  checkVet402Resource,
+  type Vet402ResourceCheckOptions,
+  type Vet402ResourceCheckResult,
+} from "./vet402-resource-check.js";
+export {
+  installVet402Guard,
+  maybeInstallVet402GuardFromEnv,
+  isVet402GuardEnabled,
+  Vet402GuardBlockedError,
+} from "./vet402-guard.js";
+
+import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
+maybeInstallVet402GuardFromEnv();

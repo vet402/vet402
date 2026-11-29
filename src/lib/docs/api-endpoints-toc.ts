@@ -54,6 +54,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/frame/endpoint/:id" },
   { method: "POST", path: "/api/v1/observatory/contributions" },
   { method: "GET", path: "/api/v1/observatory/export.csv" },
+  { method: "GET", path: "/api/v1/evidence/:purchaseId?format=default|kleros|erc8183" },
   { method: "GET", path: "/api/v1/observatory/erc8004/feedback/:purchase_id" },
   { method: "GET", path: "/api/v1/observatory/erc8004/weekly/:agentId" },
   { method: "GET", path: "/api/v1/observatory/delivery.csv" },

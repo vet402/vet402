@@ -1,5 +1,6 @@
 import { SpendGuard } from "./spend-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 export { SpendGuard, DEFAULT_MAX_SCORE_AGE_MS, DECISION_FRESHNESS_SKEW_MS, } from "./spend-guard.js";
 // ETHOnline 2026（会期中の新規・WINDOW_PLAN §2）。判定のあと、条件を全部通したときだけ払う。
 // テストは dist から読む（rootDir: src / outDir: dist）ので、ここから re-export する。
@@ -9,6 +10,7 @@ SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, } from "./pay-or-refuse.js";
 // pay(): the standard path. Checks the seller with vet402, then pays through payOrRefuse.
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, } from "./pay.js";
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, } from "./vet402-fetch.js";
+export { sellerLint, sellerLintExitCode, sellerLintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, } from "./seller-lint.js";
 // x402 auth-capture（E4・2026-11-11）。届かなかった hold を期限後に**買い手の財布が**取り戻す関数と、エスクローの状態の読み。
 // このモジュールは実行時の import を持たない（署名と @x402/evm は payOrRefuse の ALLOW ブランチでだけ読む）。
 export { reclaimAuthCapture, readAuthCaptureState, outcomeFromState, AUTH_CAPTURE_SCHEME, AUTH_CAPTURE_ESCROW_V1_1, AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_SPEC_URL, MAX_CAPTURE_WINDOW_SECONDS, DEFAULT_DELIVERY_TIMEOUT_MS, } from "./auth-capture.js";
@@ -182,6 +184,7 @@ export class VouchClient {
      * SpendGuard for the full contract.
      */
     /** §9.1 GET /resources/{resource_id}/decision — facts と recommendation を同じ応答で。 */
+    // Not `async`: a bad resource id or a missing payer still throws synchronously, as it always has.
     getDecision(resourceId, query = {}) {
         if (!/^[0-9a-f]{64}$/.test(resourceId))
             throw new Error("invalid_resource_id");
@@ -203,7 +206,20 @@ export class VouchClient {
             qs.set("min_l1_deliveries", String(query.minL1Deliveries));
         if (query.requireVet402Allow !== undefined)
             qs.set("require_vet402_allow", String(query.requireVet402Allow));
-        return this.request(`/resources/${resourceId}/decision?${qs.toString()}`, query.idempotencyKey ? { headers: { "Idempotency-Key": query.idempotencyKey } } : undefined);
+        const started = performance.now();
+        return this.request(`/resources/${resourceId}/decision?${qs.toString()}`, query.idempotencyKey ? { headers: { "Idempotency-Key": query.idempotencyKey } } : undefined).then((result) => {
+            const host = typeof result.subject?.canonical_url === "string"
+                ? hostFromUrl(result.subject.canonical_url)
+                : "";
+            void recordVet402SpanAttributes({
+                verdict: result.recommendation,
+                host,
+                reasonCode: primaryReasonCode(result.reason_codes),
+                formulaVersion: typeof result.rules_version === "string" ? result.rules_version : undefined,
+                latencyMs: Math.round(performance.now() - started),
+            });
+            return result;
+        });
     }
     /** §7.3 GET /resolve?q= — URL / domain / address / tx / payee_id から canonical オブジェクトへ。キー不要だが同じ経路で送る。 */
     resolve(q) {
@@ -297,3 +313,8 @@ export function createVouchClient(options) {
     return new VouchClient(options);
 }
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, } from "./vet402-read-hook.js";
+export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, } from "./vet402-otel.js";
+export { checkVet402Resource, } from "./vet402-resource-check.js";
+export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
+import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
+maybeInstallVet402GuardFromEnv();

@@ -32,18 +32,18 @@
    表 = 事実の表。装飾（グラデ・ガラス・多重の影）はゼロ。
 
    色は6系統だけ。新色を発明しない（assets/README.md「パレット」）。
-     Navy  #233456  白地 12.37:1  本文・見出し・罫線・マーク
-     Mid   #3e537c  白地  7.68:1  準本文
-     Slate #55688c  白地  5.61:1  メタ情報・キャプション・入力欄の枠線
-     Fog   #8f9cb2  白地  2.78:1  **文字に使わない**。罫線と地だけ
-     Cyan  #0891b2  白地  3.68:1  非テキストのみ（フォーカスリング・実測点マーカー）
-     White #ffffff / Ground #eef0f3 / Hair #dfe3e9
+     Navy  var(--color-brand-deep)  白地 12.37:1  本文・見出し・罫線・マーク
+     Mid   var(--color-brand)  白地  7.68:1  準本文
+     Slate var(--color-brand-lift)  白地  5.61:1  メタ情報・キャプション・入力欄の枠線
+     Fog   var(--color-brand-mist)  白地  2.78:1  **文字に使わない**。罫線と地だけ
+     Cyan  var(--color-focus)  白地  3.68:1  非テキストのみ（フォーカスリング・実測点マーカー）
+     White #ffffff / Ground var(--color-ground) / Hair var(--color-hair)
 
-   シアンだけ注記が要る。ブランドシートは Status 値をシアン(#0891b2)の**文字**で
+   シアンだけ注記が要る。ブランドシートは Status 値をシアン(var(--color-focus))の**文字**で
    組んでいるが、これは白地 3.68:1 で WCAG AA（本文 4.5:1）を割る。文字として使う
-   シアンは同じ hue の1段暗い #0e7490（白地 5.36:1）にした。これは新色ではなく、
+   シアンは同じ hue の1段暗い var(--color-signal)（白地 5.36:1）にした。これは新色ではなく、
    このリポに 2026-08-11 の CEO 裁定で既に入っている `--color-signal` そのものである。
-   #0891b2 は非テキスト（1.4.11 の 3:1 が要件）に限って使う。
+   var(--color-focus) は非テキスト（1.4.11 の 3:1 が要件）に限って使う。
    ============================================================================ */
 
 @theme {
@@ -52,47 +52,27 @@
      /leaderboard の SCORED 列がこの段で消える（2026-08-13 監査是正 #6）。 */
   --breakpoint-xs: 30rem;
 
-  /* ---- 紺の4階調（2026-08-11 裁定・値は Soroi の LP 実装と同一）---- */
-  --color-brand-deep: #233456;
-  --color-brand: #3e537c;
-  --color-brand-lift: #55688c;
-  --color-brand-mist: #8f9cb2;
+  /* ---- 公開面の既定: ホームと同じ中性灰（R = G = B・2026-11-29 D1）---- */
+  --color-brand-deep: #000000;
+  --color-brand: #333333;
+  --color-brand-lift: #5c5c5c;
+  --color-brand-mist: #6e6e6e;
 
-  /* ---- シアンの2音（2026-08-13 確定・再発防止の注記）------------------
-     同じ hue に2つの値がある。取り違えると片方は AA 不合格、もう片方は
-     フォーカスリングが見えない、という別々の事故になるので用途を固定する。
+  --color-focus: #000000;
+  --color-signal: #333333;
 
-       --color-focus  #0891b2  **非テキスト専用**。:focus-visible のリング、
-                               実測点マーカー、罫線。白地 3.68:1・紺地 3.36:1 で
-                               WCAG 1.4.11 の 3:1 を満たすが、本文サイズの
-                               文字に使うと 4.5:1 に届かない。文字に使わない。
-       --color-signal #0e7490  **テキストと caret 専用**。白地 5.36:1 で AA。
-                               走り出しヘッダの Status 値（1画面1点）と
-                               入力欄の caret-color がこれ。
+  /* 判定語は色ではなく形（塗り・斜線・破線）で区別。墨は灰の階調だけ。 */
+  --color-warn-ink: #333333;
+  --color-block-ink: #000000;
 
-     どちらも「1画面に1点」の規律の対象。増やす前に direction contract を読む。 */
-  --color-focus: #0891b2;
-  --color-signal: #0e7490;
-
-  /* ---- 判定の機能色（2026-08-13 CEO裁定・色相のみ承認）----------------
-     判定語 WARN / BLOCK が運ぶ意味の色。紺の階調へ寄せると「どちらの判定でも
-     同じ紺」になり、判定表示の意味が消える。色相は承認済みだが**造形は RFC 文法**
-     （1px 罫・地は紙のまま）に従う。ベタ塗りのピルにしない。
-     白地コントラスト: warn 7.09:1 / block 8.36:1（いずれも AA・AAA）。 */
-  --color-warn-ink: #973c00;
-  --color-block-ink: #9f0712;
-
-  /* ---- 紙面 ---- */
   --color-paper: #ffffff;
-  --color-ground: #eef0f3;
-  --color-hair: #dfe3e9;
+  --color-ground: #f7f7f7;
+  --color-hair: #dedede;
 
-  /* ---- 書体（layout.tsx の next/font/local が実体を配る）----
-     Fragment Mono は advance 0.618em、Martian Mono は 0.700em。1ch はそれぞれ
-     この値になるので、段幅を ch で書くと「何桁の紙面か」がそのまま寸法になる。 */
-  --font-sans: var(--font-fragment), ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* ---- 書体: Inter が語、Fragment はコード・表の数字・URL・ハッシュだけ ---- */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-fragment), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-display: var(--font-martian), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 @theme inline {
@@ -101,8 +81,8 @@
 }
 
 :root {
-  --background: #eef0f3;
-  --foreground: #233456;
+  --background: #ffffff;
+  --foreground: #333333;
 
   /* RFC の紙面は72桁。craft-floor の本文 measure 65–75ch とも一致する。
      段幅を px で決めずに桁で決めているので、字級を変えても行長は崩れない。 */
@@ -137,6 +117,29 @@
   --section-gap: 4rem;
 }
 
+/* 方法論の文書頁だけ: 旧 IETF 紙面（紺・見出しは Martian。本文は D1 に従い Inter、等幅はデータとコードだけ） */
+.rfc-doc {
+  --color-brand-deep: #233456;
+  --color-brand: #3e537c;
+  --color-brand-lift: #55688c;
+  --color-brand-mist: #8f9cb2;
+  --color-focus: #0891b2;
+  --color-signal: #0e7490;
+  --color-warn-ink: #973c00;
+  --color-block-ink: #9f0712;
+  --color-paper: #ffffff;
+  --color-ground: #eef0f3;
+  --color-hair: #dfe3e9;
+  --background: #eef0f3;
+  --foreground: #233456;
+  --font-sans: var(--font-fragment), ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: var(--font-martian), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.rfc-doc .sheet {
+  box-shadow: 0 2px 14px rgba(35, 52, 86, 0.1);
+}
+
 @media (max-width: 640px) {
   :root {
     --sheet-pad: 1rem;
@@ -154,7 +157,10 @@ html {
   /* ---- ブラウザが描く面もテーマに入れる（craft-floor「Browser surfaces」）---- */
   /* "only light": ブラウザの強制ダークを断る（2026-11-12・layout.tsx の viewport と対）。 */
   color-scheme: only light;
-  scrollbar-color: #8f9cb2 #eef0f3;
+  scrollbar-color: var(--color-brand-mist) var(--color-ground);
+  background-color: var(--color-ground);
+  background-image: radial-gradient(circle at 1px 1px, rgba(0, 0, 0, 0.045) 1px, transparent 0);
+  background-size: 3px 3px;
   /* 紙は中央に置かれているので、スクロールバーの有無で紙面が左右に跳ぶ。
      短い頁（/legal/notice）から長い頁（/legal/terms）へ移ると、承認された
      組版が 1回のクリックで 6px ずれて見える。溝を常に確保して跳ねを消す。 */
@@ -190,7 +196,7 @@ figcaption {
 }
 
 ::selection {
-  background: #233456;
+  background: var(--color-brand-deep);
   color: #ffffff;
 }
 
@@ -200,14 +206,14 @@ figcaption {
   height: 12px;
 }
 ::-webkit-scrollbar-track {
-  background: #eef0f3;
+  background: var(--color-ground);
 }
 ::-webkit-scrollbar-thumb {
-  background: #8f9cb2;
-  border: 3px solid #eef0f3;
+  background: var(--color-brand-mist);
+  border: 3px solid var(--color-ground);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #55688c;
+  background: var(--color-brand-lift);
 }
 
 /* ---- 2026-08-05 R&D a11y baseline -------------------------------------
@@ -218,7 +224,7 @@ figcaption {
 :focus-visible {
   /* 2026-10-22: 操作要素は同じ輪郭。紺 2px、外側 2px。
      offset があるので、白地の上の紺ボタンでも輪郭は紙の上に乗る。 */
-  outline: 2px solid #233456;
+  outline: 2px solid var(--color-brand-deep);
   outline-offset: 2px;
 }
 /* 紺地の上では同じ 2px・offset 2px を紙色にする。紺の輪郭は紺地に溶ける。 */
@@ -233,7 +239,7 @@ figcaption {
 input,
 textarea,
 select {
-  caret-color: #0e7490;
+  caret-color: var(--color-signal);
 }
 
 /* 下線の位置は既定だと文字に食い込む。RFC の参照リンクは下線が識別子なので、
@@ -297,8 +303,8 @@ a:hover {
     min-width: 0;
     margin-inline: auto;
     background: #ffffff;
-    border: var(--rule) solid #dfe3e9;
-    box-shadow: 0 2px 14px rgba(35, 52, 86, 0.1);
+    border: var(--rule) solid var(--color-hair);
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08);
     padding: 3rem var(--sheet-pad);
   }
 
@@ -345,10 +351,10 @@ a:hover {
     overflow-wrap: anywhere;
   }
   .doc-head-col:first-child {
-    color: #233456;
+    color: var(--color-brand-deep);
   }
   .doc-head-col:last-child {
-    color: #55688c;
+    color: var(--color-brand-lift);
     text-align: right;
   }
   /* 右列のリンク行。区切りの「 · 」は次のリンクと同じ nowrap に入れ、
@@ -385,14 +391,14 @@ a:hover {
      見出しの下の単線とは役割が違い、ダブルは「表題の締め」にだけ使う。 */
   .rule-double {
     height: 5px;
-    border-top: 1px solid #233456;
-    border-bottom: 1px solid #233456;
+    border-top: 1px solid var(--color-brand-deep);
+    border-bottom: 1px solid var(--color-brand-deep);
   }
   .rule-single {
-    border-top: 1px solid #dfe3e9;
+    border-top: 1px solid var(--color-hair);
   }
   .rule-strong {
-    border-top: 1px solid #233456;
+    border-top: 1px solid var(--color-brand-deep);
   }
 
   /* ---- 見出し --------------------------------------------------------
@@ -402,7 +408,7 @@ a:hover {
     font-weight: 600;
     letter-spacing: -0.01em;
     line-height: var(--leading-head);
-    color: #233456;
+    color: var(--color-brand-deep);
     /* 768px 未満は 20px、以上は 28px。どちらも字の階段。
        28px は最長の表題が紙面の2行に収まる上限（advance 0.70em）。
        clamp は途中の幅で階段に無い大きさになるので使わない。 */
@@ -423,10 +429,10 @@ a:hover {
     font-size: var(--type-20);
     line-height: var(--leading-head);
     letter-spacing: -0.01em;
-    color: #233456;
+    color: var(--color-brand-deep);
     margin-top: var(--section-gap);
     padding-bottom: 0.75rem;
-    border-bottom: 1px solid #233456;
+    border-bottom: 1px solid var(--color-brand-deep);
     display: flex;
     gap: 0.75rem;
     align-items: baseline;
@@ -440,24 +446,24 @@ a:hover {
     font-weight: 600;
     font-size: var(--type-17);
     line-height: 1.25;
-    color: #233456;
+    color: var(--color-brand-deep);
     margin-top: 2rem;
   }
 
   /* ---- 本文 ---------------------------------------------------------- */
   .doc-p {
-    color: #3e537c;
+    color: var(--color-brand);
     margin-top: 1rem;
     max-width: var(--measure);
   }
   .doc-p strong,
   .doc-p b {
     font-weight: 400;
-    color: #233456;
+    color: var(--color-brand-deep);
     /* Fragment Mono は 400 しか無い。強調は色の階調で作る（太らせない）。 */
   }
   .doc-note {
-    color: #55688c;
+    color: var(--color-brand-lift);
     font-size: var(--type-13);
     line-height: var(--leading-body);
   }
@@ -468,7 +474,7 @@ a:hover {
     line-height: var(--leading-head);
     letter-spacing: 0.22em;
     text-transform: uppercase;
-    color: #55688c;
+    color: var(--color-brand-lift);
   }
 
   /* ---- 事実の表 ------------------------------------------------------
@@ -483,19 +489,19 @@ a:hover {
   }
   .fact-table th {
     font-weight: 400;
-    color: #55688c;
+    color: var(--color-brand-lift);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     font-size: var(--type-12);
     padding: 0 1rem 0.5rem 0;
-    border-bottom: 1px solid #233456;
+    border-bottom: 1px solid var(--color-brand-deep);
     vertical-align: bottom;
     white-space: nowrap;
   }
   .fact-table td {
     padding: 0.75rem 1rem 0.75rem 0;
-    border-bottom: 1px solid #dfe3e9;
-    color: #3e537c;
+    border-bottom: 1px solid var(--color-hair);
+    color: var(--color-brand);
     vertical-align: top;
   }
   .fact-table th:last-child,
@@ -503,7 +509,7 @@ a:hover {
     padding-right: 0;
   }
   .fact-table td:first-child {
-    color: #233456;
+    color: var(--color-brand-deep);
     font-family: var(--font-display);
     font-weight: 600;
   }
@@ -542,7 +548,7 @@ a:hover {
 
      CodeBlock.module.css が既に採っている手をそのまま表にも当てる:
      background-attachment: local の連動シャドウ。静的な mask-image と違って
-     端まで送れば消えるので、最後の桁を食わない。色は罫線と同じ #8f9cb2 の
+     端まで送れば消えるので、最後の桁を食わない。色は罫線と同じ var(--color-brand-mist) の
      インクで、ガラスでもグラデ装飾でもない — 紙が続いていることを示す
      ひとつの縁。左右のカバーは紙の白と同色なので、スクロール位置が端に
      ある側では影が完全に隠れる。 */
@@ -558,9 +564,9 @@ a:hover {
     background:
       linear-gradient(to right, #ffffff 60%, rgba(255, 255, 255, 0)) left center,
       linear-gradient(to left, #ffffff 60%, rgba(255, 255, 255, 0)) right center,
-      radial-gradient(farthest-side at 0 50%, rgba(143, 156, 178, 0.65), rgba(143, 156, 178, 0))
+      radial-gradient(farthest-side at 0 50%, rgba(110, 110, 110, 0.45), rgba(110, 110, 110, 0))
         left center,
-      radial-gradient(farthest-side at 100% 50%, rgba(143, 156, 178, 0.65), rgba(143, 156, 178, 0))
+      radial-gradient(farthest-side at 100% 50%, rgba(110, 110, 110, 0.45), rgba(110, 110, 110, 0))
         right center;
     background-repeat: no-repeat;
     background-size:
@@ -574,13 +580,13 @@ a:hover {
      フォーカスの所在が見えないと「押しても何も起きない」ように見えるので、
      リンクやボタンと同じ輪郭を出す。 */
   .table-scroll:focus-visible {
-    outline: 2px solid #233456;
+    outline: 2px solid var(--color-brand-deep);
     outline-offset: 2px;
   }
 
   /* ---- 破線ボックス（マークと同じ文法の囲み）------------------------- */
   .dashbox {
-    border: 1px dashed #8f9cb2;
+    border: 1px dashed var(--color-brand-mist);
     padding: 1.25rem 1.5rem;
     background: #ffffff;
   }
@@ -593,35 +599,35 @@ a:hover {
     align-items: baseline;
     gap: 0.5rem;
     padding: 0.28rem 0;
-    color: #3e537c;
+    color: var(--color-brand);
     text-decoration: none;
   }
   .toc-row:hover .toc-label {
-    color: #233456;
+    color: var(--color-brand-deep);
   }
   .toc-no {
     flex: none;
     width: 3.5ch;
-    color: #55688c;
+    color: var(--color-brand-lift);
   }
   .toc-label {
     flex: 0 1 auto;
     min-width: 0;
-    color: #3e537c;
+    color: var(--color-brand);
   }
   .toc-lead {
     flex: 1 1 auto;
     align-self: flex-end;
     height: 1px;
     margin-bottom: 0.32em;
-    background-image: radial-gradient(circle, #8f9cb2 0.5px, transparent 0.6px);
+    background-image: radial-gradient(circle, var(--color-brand-mist) 0.5px, transparent 0.6px);
     background-size: 5px 1px;
     background-repeat: repeat-x;
     min-width: 1.5ch;
   }
   .toc-page {
     flex: none;
-    color: #55688c;
+    color: var(--color-brand-lift);
   }
   /* 640px 以下ではリーダを引く余白が無い（見出しだけで1行を使い切る）。
      ドットを残すと見出しが1桁ずつ折り返して読めなくなるので、リーダを畳んで
@@ -669,10 +675,10 @@ a:hover {
      使われている（1画面1箇所）。状態の区別は色相ではなく、罫線の実線／破線と
      インクの階調で付ける。 */
   .marker-live {
-    color: #233456;
+    color: var(--color-brand-deep);
   }
   .marker-plan {
-    color: #55688c;
+    color: var(--color-brand-lift);
     border-style: dashed;
   }
 
@@ -693,7 +699,7 @@ a:hover {
      なるのは偶然ではなく、どちらも「特記事項なし」を意味する。
      未知の判定語は破線（.marker-plan と同じ）— 知らない値を ALLOW 側へ寄せない。 */
   .marker-verdict-allow {
-    color: #233456;
+    color: var(--color-brand-deep);
   }
   .marker-verdict-warn {
     color: var(--color-warn-ink);
@@ -705,10 +711,10 @@ a:hover {
   /* ---- 入力（紙面の欄。角は 2px。枠は brand-lift で 1.4.11）-------- */
   .doc-input {
     width: 100%;
-    border: 1px solid #55688c;
+    border: 1px solid var(--color-brand-lift);
     border-radius: 2px;
     background: #ffffff;
-    color: #233456;
+    color: var(--color-brand-deep);
     padding: 0.625rem 0.75rem;
     font-size: var(--type-13);
     line-height: 1.4;
@@ -722,10 +728,10 @@ a:hover {
     }
   }
   .doc-input::placeholder {
-    color: #55688c;
+    color: var(--color-brand-lift);
   }
   .doc-input:hover {
-    border-color: #3e537c;
+    border-color: var(--color-brand);
   }
   select.doc-input {
     width: auto;
@@ -734,24 +740,24 @@ a:hover {
 
   /* ---- リンク --------------------------------------------------------- */
   .doc-link {
-    color: #233456;
+    color: var(--color-brand-deep);
     text-decoration: underline;
-    text-decoration-color: #8f9cb2;
+    text-decoration-color: var(--color-brand-mist);
     transition: text-decoration-color 120ms linear;
   }
   .doc-link:hover {
-    text-decoration-color: #233456;
+    text-decoration-color: var(--color-brand-deep);
     text-decoration-thickness: 2px;
   }
 
   /* ---- 参照マーカー [ARXIV-2606] ------------------------------------- */
   .ref-mark {
-    color: #55688c;
+    color: var(--color-brand-lift);
     text-decoration: none;
     white-space: nowrap;
   }
   .ref-mark:hover {
-    color: #233456;
+    color: var(--color-brand-deep);
   }
 
   /* ========================================================================
@@ -875,7 +881,7 @@ a:hover {
   }
   .doc-error-panel {
     border: var(--rule) solid var(--color-block-ink);
-    background: #fef2f2;
+    background: var(--color-ground);
     padding: 1.5rem;
     text-align: center;
   }
@@ -1055,8 +1061,8 @@ a:hover {
 /* 受領証のミシン目。地の色の穴を上下に並べる。 */
 .slip {
   background-image:
-    radial-gradient(circle at 8px 0, #eef0f3 3.5px, transparent 4px),
-    radial-gradient(circle at 8px 100%, #eef0f3 3.5px, transparent 4px);
+    radial-gradient(circle at 8px 0, var(--color-ground) 3.5px, transparent 4px),
+    radial-gradient(circle at 8px 100%, var(--color-ground) 3.5px, transparent 4px);
   background-size: 16px 8px, 16px 8px;
   background-position: 0 0, 0 100%;
   background-repeat: repeat-x, repeat-x;

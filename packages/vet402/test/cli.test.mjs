@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { exitCodeOf, render, main } from "../dist/cli.js";
+import { exitCodeOf, renderCheck, renderLint, main } from "../dist/cli.js";
 
 const found = (recommendation) => ({
   recommendation,
@@ -21,8 +21,8 @@ test("exit codes: ALLOW 0, BLOCK 1, WARN and UNKNOWN 2", () => {
   assert.equal(exitCodeOf({ recommendation: "UNKNOWN", reason: "not on record" }), 2);
 });
 
-test("render prints the verdict, reasons and the public record", () => {
-  const s = render("https://a.example/x", found("BLOCK"));
+test("renderCheck prints the verdict, reasons and the public record", () => {
+  const s = renderCheck("https://a.example/x", found("BLOCK"));
   assert.match(s, /^BLOCK  https:\/\/a\.example\/x/);
   assert.match(s, /reasons: l1_delivered/);
   assert.match(s, /record: https:\/\/vet402\.com\/observatory\/e\/x/);

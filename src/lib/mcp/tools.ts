@@ -18,7 +18,7 @@ import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import type { SellerFacts } from "@/lib/decision/types";
-import { L1_WINDOW_DAYS } from "@/lib/decision/rules";
+import { L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
 import { LISTING_SOURCES } from "@/lib/observatory/listing-sources";
 import { searchLikePattern } from "@/lib/observatory/reader";
 import { isDelivered } from "@/lib/observatory/delivery";
@@ -27,6 +27,9 @@ import { parseSellerHostParam } from "@/lib/sellers/host";
 import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
+import { verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import type { AlternativeGate } from "@/lib/alternatives/confirm";
+import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE, rankFindAlternatives, wilsonLower } from "@/lib/find/rank";
@@ -107,6 +110,10 @@ export type McpDeps = {
   hostExtras: (host: string) => Promise<HostExtras>;
   findAlternatives: (like: string, poolLimit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
   findUntested: (like: string) => Promise<FoundListing[]>;
+  /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
+  verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
+  /** Shows a row only after the full decision confirmed ALLOW for it (F19). Omit in tests to skip the gate. */
+  verdictAlternativesGate?: AlternativeGate;
   erc8004Check?: (input: Erc8004CheckInput, deps?: Erc8004CheckDeps) => Promise<Erc8004CheckResult | { error: Erc8004CheckError }>;
   /** check_concordium_agent が vet402-concordium を読む fetch（試験で差し替える）。 */
   concordiumFetch?: typeof fetch;
@@ -114,7 +121,10 @@ export type McpDeps = {
 };
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
-export type CheckSellerDeps = Pick<McpDeps, "resolve" | "resolveForRoute" | "captureUsageNetwork" | "decide" | "l1Purchases"> & {
+export type CheckSellerDeps = Pick<
+  McpDeps,
+  "resolve" | "resolveForRoute" | "captureUsageNetwork" | "decide" | "l1Purchases" | "verdictAlternativesIndex" | "verdictAlternativesGate"
+> & {
   now?: () => Date;
 };
 
@@ -207,7 +217,37 @@ export function emptyCheckSellerHint(asOf: string): CheckSellerOutput {
     truncated: false,
     next_action: null,
     rules_version: PUBLIC_RULES_VERSION,
+    alternatives: [],
   };
+}
+
+async function alternativesForCheck(
+  deps: CheckSellerDeps,
+  subject: {
+    recommendation: Recommendation | null;
+    observatoryId: string;
+    canonicalUrl: string;
+    declarationHash: string | null;
+  },
+): Promise<CheckSellerOutput["alternatives"]> {
+  // ALLOW (and anything not WARN/BLOCK) never reads the index. Any failure answers [] (the verdict still goes out).
+  if (!wantsVerdictAlternatives(subject.recommendation) || !deps.verdictAlternativesIndex) return [];
+  try {
+    const index = await deps.verdictAlternativesIndex();
+    return verdictAlternativesOf(
+      {
+        recommendation: subject.recommendation,
+        observatoryId: subject.observatoryId,
+        resourceUrl: subject.canonicalUrl,
+        declarationHash: subject.declarationHash,
+      },
+      index,
+      deps.verdictAlternativesGate,
+    );
+  } catch (error) {
+    logServerErrorSafe("check.alternatives", error);
+    return [];
+  }
 }
 
 function emitUsageNetwork(deps: Pick<McpDeps, "captureUsageNetwork">, network: string | null | undefined): void {
@@ -348,6 +388,7 @@ export async function checkSeller(
         truncated: false,
         next_action: null,
         rules_version: PUBLIC_RULES_VERSION,
+        alternatives: [],
       },
       ["same_host_listings"],
     );
@@ -417,6 +458,12 @@ export async function checkSeller(
     truncated: false,
     next_action: verdictNextStep(decision.recommendation, decision.reason_codes),
     rules_version: decision.rules_version,
+    alternatives: await alternativesForCheck(deps, {
+      recommendation: decision.recommendation,
+      observatoryId: resource.observatory_id,
+      canonicalUrl: resource.canonical_url,
+      declarationHash: facts?.l2?.declaration_hash ?? null,
+    }),
   };
   fitBudget(out, ["reasons"]);
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {

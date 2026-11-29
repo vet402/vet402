@@ -8,6 +8,8 @@ import { getDecisionFeed30Cached, getSpendGuardBacktestCached, withoutReadAt } f
 import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
 import { explorerTxUrl } from "@/lib/observatory/chains";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { DECISIONS_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
 
 /**
  * /decisions — 実資金の判定台帳（次波①・SPEC20 A4の実装形）。
@@ -65,6 +67,42 @@ export default async function DecisionsPage() {
   const backtest = await getSpendGuardBacktestCached()
     .then(withoutReadAt)
     .catch(() => null);
+  const decisionRowsInitial = feed.rows.slice(0, DECISIONS_TABLE_INITIAL_ROWS);
+  const decisionRowsFolded = feed.rows.slice(DECISIONS_TABLE_INITIAL_ROWS);
+
+  const renderDecisionRow = (r: (typeof feed.rows)[number], i: number) => (
+    <tr key={`${r.at}-${i}`}>
+      <td className="whitespace-nowrap text-brand-lift">{r.at.slice(0, 16).replace("T", " ")}</td>
+      <td className="break-all text-brand">
+        <Link href={`/observatory/e/${r.endpointId}`} className="underline">
+          {r.resourceKey}
+        </Link>
+      </td>
+      <td
+        className={r.decision.startsWith("refused_") ? "font-semibold text-brand-deep" : "text-brand"}
+      >
+        {DECISION_LABEL[r.decision] ?? r.decision}
+      </td>
+      <td className="num">{formatUsdcUnits(r.amountUnits)}</td>
+      <td className="whitespace-nowrap text-brand-lift">
+        {r.txHash ? (
+          (() => {
+            const url = explorerTxUrl(r.network, r.txHash);
+            const short = `${r.txHash.slice(0, 10)}…${r.txHash.slice(-4)}`;
+            return url ? (
+              <a href={url} className="underline" rel="noopener noreferrer">
+                <code>{short}</code>
+              </a>
+            ) : (
+              <code title={r.txHash}>{short}</code>
+            );
+          })()
+        ) : (
+          "—"
+        )}
+      </td>
+    </tr>
+  );
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -79,9 +117,12 @@ export default async function DecisionsPage() {
             {/* 2026-09-04 外部監査 E・P0-4: この 3 つの数は "last 30 days" と名乗りながら
                 LIMIT 200 で切ったあとの行を数えていた。合計は窓全体を SQL で数える。 */}
             <span>
-              Refused: <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> · Paid &amp;
-              settled: <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> · Paid, no
-              settlement: <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
+              <MetricGlossaryLink id="decisions-totals-refused" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> ·{" "}
+              <MetricGlossaryLink id="decisions-totals-paidSettled" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> ·{" "}
+              <MetricGlossaryLink id="decisions-totals-paidNoSettlement" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
             </span>
           </div>
           <div className="doc-head-col">
@@ -173,49 +214,38 @@ export default async function DecisionsPage() {
                 </tr>
               </thead>
               <tbody>
-                {feed.rows.map((r, i) => (
-                  <tr key={`${r.at}-${i}`}>
-                    <td className="whitespace-nowrap text-brand-lift">{r.at.slice(0, 16).replace("T", " ")}</td>
-                    {/* 2026-09-02 監査 F3: endpoint 名は記録頁へ、受領証はチェーンのエクスプローラへ。 */}
-                    <td className="break-all text-brand">
-                      <Link href={`/observatory/e/${r.endpointId}`} className="underline">
-                        {r.resourceKey}
-                      </Link>
-                    </td>
-                    <td
-                      className={
-                        r.decision.startsWith("refused_")
-                          ? "font-semibold text-brand-deep"
-                          : "text-brand"
-                      }
-                    >
-                      {DECISION_LABEL[r.decision] ?? r.decision}
-                    </td>
-                    <td className="num">{formatUsdcUnits(r.amountUnits)}</td>
-                    <td className="whitespace-nowrap text-brand-lift">
-                      {r.txHash ? (
-                        (() => {
-                          // r.network は購入の鎖。null の行だけカタログ（decisions.ts の coalesce）。
-                          const url = explorerTxUrl(r.network, r.txHash);
-                          const short = `${r.txHash.slice(0, 10)}…${r.txHash.slice(-4)}`;
-                          return url ? (
-                            <a href={url} className="underline" rel="noopener noreferrer">
-                              <code>{short}</code>
-                            </a>
-                          ) : (
-                            <code title={r.txHash}>{short}</code>
-                          );
-                        })()
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {decisionRowsInitial.map((r, i) => renderDecisionRow(r, i))}
               </tbody>
             </table>
           </TableScroll>
         )}
+        {feed.rows.length > 0 && decisionRowsFolded.length > 0 ? (
+          <details className="mt-3 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              Show all {feed.rows.length.toLocaleString()} decisions in this table ({decisionRowsFolded.length}{" "}
+              more rows)
+            </summary>
+            <TableScroll label="Pay-or-refuse decisions, continued">
+              <table className="fact-table">
+                <caption className="sr-only">Pay-or-refuse decisions, continued</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">When (UTC)</th>
+                    <th scope="col">Endpoint</th>
+                    <th scope="col">Decision</th>
+                    <th scope="col" className="num">
+                      At stake
+                    </th>
+                    <th scope="col">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {decisionRowsFolded.map((r, i) => renderDecisionRow(r, i + DECISIONS_TABLE_INITIAL_ROWS))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </details>
+        ) : null}
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>

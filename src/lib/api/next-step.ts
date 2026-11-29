@@ -6,6 +6,7 @@
 // 足すのは `message` と URL だけ。言ってよいのは、鍵で本当に変わる経路だけ。
 // /api/v1/check の IP 枠は鍵があっても同じなので、ここは使わない。
 // ============================================================
+import { prepaidConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 
 export const SIGNUP_URL = `${SITE_URL}/signup`;
@@ -21,11 +22,15 @@ export function quotaExceededNextStep(
   plan: string,
 ): { message: string; upgrade_url?: string; pricing_url: string } {
   const used = `Monthly quota of ${limit.toLocaleString("en-US")} lookups used.`;
+  const prepaidTail = prepaidConfigured() ? " Add lookups on Billing." : "";
   if (plan === "scale") {
-    return { message: `${used} Wait for the reset in Retry-After.`, pricing_url: PRICING_URL };
+    return {
+      message: `${used} Wait for the reset in Retry-After.${prepaidTail}`,
+      pricing_url: PRICING_URL,
+    };
   }
   return {
-    message: `${used} Raise the plan on Billing, or wait for the reset in Retry-After.`,
+    message: `${used} Raise the plan on Billing, or wait for the reset in Retry-After.${prepaidTail}`,
     upgrade_url: BILLING_URL,
     pricing_url: PRICING_URL,
   };

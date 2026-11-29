@@ -10,13 +10,17 @@ const PATTERNS: Record<string, string> = {
 };
 
 export default function SellerDeliveryCalendar({ detail }: { detail: SellerDetail }) {
-  const allRows = detail.listings.flatMap((l) => {
-    const rows = [];
-    if (l.latest) rows.push({ facts: l.latest.facts, resourceKey: l.resourceKey });
-    for (const e of l.earlier) rows.push({ facts: e.facts, resourceKey: l.resourceKey });
-    return rows;
-  });
-  const cal = buildDeliveryCalendar(allRows, detail.fetchedAt);
+  const cal =
+    detail.cacheView?.deliveryCalendar ??
+    buildDeliveryCalendar(
+      detail.listings.flatMap((l) => {
+        const rows = [];
+        if (l.latest) rows.push({ facts: l.latest.facts, resourceKey: l.resourceKey });
+        for (const e of l.earlier) rows.push({ facts: e.facts, resourceKey: l.resourceKey });
+        return rows;
+      }),
+      detail.fetchedAt,
+    );
   if (!cal || cal.rows.length === 0) return null;
 
   return (

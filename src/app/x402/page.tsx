@@ -9,6 +9,7 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { formatPct1 } from "@/lib/util/pct";
 import { TableScroll } from "@/components/site/TableScroll";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 const PAGE_DESCRIPTION =
   "x402 is an open HTTP 402 payment standard for AI agents. How a payment works, its payment schemes, who maintains it, and live data from real x402 purchases.";
@@ -247,13 +248,20 @@ export default async function X402PillarPage() {
               <time dateTime={stats.readAt}>{stats.readAt.slice(0, 16).replace("T", " ")} UTC</time>
             </p>
             <p className="doc-p">
-              Settled means vet402 re-read the transfer on chain. Delivered means the payment settled and the paid
+              <MetricGlossaryLink id="l1-settled" className="underline" /> means vet402 re-read the transfer on chain.{" "}
+              <MetricGlossaryLink id="l1-delivered" className="underline" /> means the payment settled and the paid
               request answered 2xx, other than 202 Accepted, with a non-empty body.
             </p>
             <ul className="doc-p list-none space-y-1">
-              <li>Purchase attempts: {stats.l1.attempts.toLocaleString()}</li>
-              <li>Settled: {stats.l1.settled.toLocaleString()}</li>
-              <li>Delivered: {stats.l1.delivered.toLocaleString()}</li>
+              <li>
+                <MetricGlossaryLink id="l1-attempts" className="underline" />: {stats.l1.attempts.toLocaleString()}
+              </li>
+              <li>
+                <MetricGlossaryLink id="l1-settled" className="underline" />: {stats.l1.settled.toLocaleString()}
+              </li>
+              <li>
+                <MetricGlossaryLink id="l1-delivered" className="underline" />: {stats.l1.delivered.toLocaleString()}
+              </li>
               <li>
                 {rates.denominators.finalOutcome > 0 ? (
                   <>
@@ -264,7 +272,10 @@ export default async function X402PillarPage() {
                   <>Delivered share: not available until a purchase has a final outcome</>
                 )}
               </li>
-              <li>Endpoints with at least one delivery: {stats.l1.endpointsDelivered.toLocaleString()}</li>
+              <li>
+                <MetricGlossaryLink id="l1-endpointsDelivered" className="underline" />:{" "}
+                {stats.l1.endpointsDelivered.toLocaleString()}
+              </li>
             </ul>
             {stats.l1.byChain.length > 0 ? (
               <TableScroll label="L1 purchases by chain">

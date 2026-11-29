@@ -8,10 +8,10 @@
  * block-ink (no receipt).
  */
 
-const NAVY = "#233456";
-const MID = "#3e537c";
-const FOG = "#8f9cb2";
-const BLOCK = "#9f0712";
+const NAVY = "#000000";
+const MID = "#333333";
+const FOG = "#6e6e6e";
+const BLOCK = "#000000";
 
 type Props = { id: string; className?: string; compact?: boolean };
 

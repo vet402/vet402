@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PREPAID_PACKS, prepaidConfigured, prepaidPackPriceLabel } from "@/lib/billing/plans";
 import { headers } from "next/headers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
@@ -56,7 +57,7 @@ export default async function TermsPage() {
   ]);
 
   return (
-    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+    <main className="rfc-doc px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet space-y-6 text-[0.84375rem] text-brand">
         <script
           type="application/ld+json"
@@ -698,6 +699,42 @@ export default async function TermsPage() {
             .
           </p>
         </section>
+
+        {prepaidConfigured() && (
+          <section id="prepaid-lookups" className="space-y-2 scroll-mt-24">
+            <h2 className="sec-head">
+              <span className="sec-no">17.</span>
+              <span>Prepaid lookup packs</span>
+            </h2>
+            <p>
+              After the monthly quota on a keyed account is exhausted, vet402 may offer optional
+              one-time prepaid packs from Billing. Each pack adds a fixed number of score and
+              decision API lookups. Lookup quality and verdict rules are the same whether the call
+              draws on the monthly quota or on prepaid credits.
+            </p>
+            <p>
+              <strong>What you buy.</strong> A single charge per pack, in US dollars via Stripe
+              Checkout ({(["pack5", "pack20"] as const)
+                .map((id) => {
+                  const pack = PREPAID_PACKS[id];
+                  return `${prepaidPackPriceLabel(id)} for ${pack.credits.toLocaleString("en-US")} lookups`;
+                })
+                .join("; ")}
+              ). Credits become available when Stripe reports payment succeeded. Each credit is one
+              keyed lookup on the same routes that already count against the monthly quota.
+            </p>
+            <p>
+              <strong>Expiry.</strong> Prepaid credits expire {PREPAID_PACKS.pack5.validityDays}{" "}
+              days after purchase. Unused credits do not roll over and are not refunded or exchanged
+              for cash, except where applicable law requires.
+            </p>
+            <p>
+              <strong>Order of use.</strong> Monthly quota is always spent first. Prepaid credits are
+              used only after the monthly quota for that account is exhausted. Expired packs are not
+              used.
+            </p>
+          </section>
+        )}
       </article>
     </main>
   );

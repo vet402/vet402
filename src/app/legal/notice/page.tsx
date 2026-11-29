@@ -20,7 +20,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
-import { BILLING_PLANS } from "@/lib/billing/plans";
+import { BILLING_PLANS, PREPAID_PACKS, prepaidConfigured, prepaidPackPriceLabel } from "@/lib/billing/plans";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { CREDENTIALS } from "@/lib/about/credentials";
@@ -49,6 +49,7 @@ const RELATIONSHIPS: { who: string; what: string; status: string }[] = CREDENTIA
   .map((c) => ({ who: c.title, what: c.detail, status: c.disclosure!.status }));
 
 export default async function LegalNoticePage() {
+  const prepaidEnabled = prepaidConfigured();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -56,7 +57,7 @@ export default async function LegalNoticePage() {
   ]);
 
   return (
-    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+    <main className="rfc-doc px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet space-y-8 text-[0.84375rem] text-brand">
         <script
           type="application/ld+json"
@@ -206,6 +207,35 @@ export default async function LegalNoticePage() {
                 .
               </dd>
             </div>
+            {prepaidEnabled && (
+              <div>
+                <dt className="text-brand-deep">Prepaid lookup packs</dt>
+                <dd className="mt-1">
+                  <p>
+                    Optional one-time packs on Billing after the monthly quota is spent. Each pack
+                    grants a fixed number of API lookups that expire {PREPAID_PACKS.pack5.validityDays}{" "}
+                    days after purchase:
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5">
+                    {(["pack5", "pack20"] as const).map((id) => {
+                      const pack = PREPAID_PACKS[id];
+                      return (
+                        <li key={id}>
+                          {prepaidPackPriceLabel(id)} (US${pack.usd}):{" "}
+                          {pack.credits.toLocaleString("en-US")} lookups, valid {pack.validityDays}{" "}
+                          days from purchase
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="mt-2">
+                    Prepaid lookups are used only after the monthly quota for the account is
+                    exhausted. They do not roll over past expiry and are not exchanged for cash,
+                    except where applicable law requires a refund.
+                  </p>
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-brand-deep">Operating environment</dt>
               <dd className="mt-1">

@@ -5,6 +5,7 @@ import { SUPPORTED_CHAINS } from "@/components/site/supported-chains-data";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { pinnedAssetOf } from "@/lib/observatory/settlement-assets";
 import type { ObservatoryStats } from "@/lib/observatory/reader";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /**
  * The two sections directly under the first screen of the front page (2026-10-21 owner decision,
@@ -123,16 +124,16 @@ export function SettledChainsSection({ ledger }: { ledger: HomeLedger }) {
               <th scope="col">Chain</th>
               <th scope="col">Asset</th>
               <th scope="col" className="num">
-                Settled purchases
+                <MetricGlossaryLink id="l1-settled" />
               </th>
               <th scope="col" className="num">
-                Delivered
+                <MetricGlossaryLink id="l1-delivered" />
               </th>
               <th scope="col" className="num">
-                Settled without delivery
+                <MetricGlossaryLink id="l1-settledWithoutDeliveryHeld" />
               </th>
               <th scope="col" className="num">
-                Of which held (4xx)
+                <MetricGlossaryLink id="l1-inconclusiveSettled" />
               </th>
             </tr>
           </thead>
