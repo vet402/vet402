@@ -40,8 +40,10 @@ function vet402ApiHost(apiRootUrl) {
     }
 }
 // Query names that carry credentials or signatures. The guard drops them before the URL
-// leaves the process. The server ignores the same names when it builds a resource id
-// (`VOLATILE_QUERY_KEYS` in src/lib/ids/canonical.ts), so dropping them does not change the match.
+// leaves the process. The first 11 are the server's `VOLATILE_QUERY_KEYS`
+// (src/lib/ids/canonical.ts), which it already ignores when it builds a resource id, so dropping
+// them never changes the match. The rest are dropped for privacy only. A listing whose URL needs
+// one of them resolves as unlisted, which the guard records and never blocks.
 const SECRET_QUERY_KEYS = new Set([
     "sig",
     "signature",
@@ -109,8 +111,9 @@ function shouldSkipUrl(resourceUrl, apiRootUrl) {
     }
 }
 export function vet402GuardWouldBlock(result) {
-    // Not checked on purpose (vet402's own API, loopback / private hosts, non-HTTP schemes): never blocked.
-    if (result.verdict === "skip")
+    // Not checked on purpose (vet402's own API, loopback / private hosts, non-HTTP schemes) or not
+    // listed on vet402: never blocked.
+    if (result.verdict === "skip" || result.verdict === "unlisted")
         return false;
     if (result.blockedByPolicy)
         return true;
@@ -155,15 +158,19 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         const resolved = await readJson(resolveRes);
         const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
         if (!resourceId) {
+            // resolve answered but vet402 has no listing for this URL (an LLM API, a trace exporter, any
+            // non-x402 call): recorded, never blocked. A resolve that did not answer (429, 5xx, bad body)
+            // is unreadable, and block mode refuses it.
+            const unlisted = resolveRes.ok && isPlainObject(resolved);
             const latencyMs = Math.round(performance.now() - started);
             const record = {
-                verdict: "unavailable",
+                verdict: unlisted ? "unlisted" : "unavailable",
                 host,
-                reasonCode: "resource_unlisted",
+                reasonCode: unlisted ? "resource_unlisted" : "evidence_unavailable",
                 latencyMs,
                 recommendation: null,
                 degraded: false,
-                blockedByPolicy: true,
+                blockedByPolicy: !unlisted,
             };
             if (options.recordSpan !== false)
                 await recordVet402SpanAttributes(record);

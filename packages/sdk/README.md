@@ -60,7 +60,9 @@ on `getDecision`, `payOrRefuse`, and `SpendGuard.evaluate`. Without
 `@opentelemetry/api`, those calls are unchanged.
 
 By default the guard only records. Set `VET402_GUARD_MODE=block` to throw
-`Vet402GuardBlockedError` before a non-`ALLOW` decision reaches your `fetch`.
+`Vet402GuardBlockedError` before a listed resource with a non-`ALLOW` decision,
+or an unreadable check, reaches your `fetch`. URLs vet402 has no listing for
+are recorded and never blocked.
 The URL sent to vet402 drops credentials and secret-like query names, and calls
 to `localhost` or private hosts are never checked.
 See [sdk-observability.md](../../docs/sdk-observability.md).

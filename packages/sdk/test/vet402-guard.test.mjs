@@ -16,13 +16,14 @@ const guard = await import("../dist/vet402-guard.js");
 const { urlForVet402Lookup } = await import("../dist/vet402-resource-check.js");
 
 /** One fake fetch for both the vet402 API and the downstream sellers. Records every URL. */
-function fakeNetwork(decisionBody) {
+function fakeNetwork(decisionBody, resolveReply) {
   const calls = [];
   const fn = async (input) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     calls.push(url);
     if (url.startsWith(`${API}/resolve`)) {
       await new Promise((r) => setTimeout(r, 5));
+      if (resolveReply) return resolveReply();
       return Response.json({ resource: { resource_id: RESOURCE_ID } });
     }
     if (url.startsWith(`${API}/resources/`)) return Response.json(decisionBody);
@@ -31,11 +32,11 @@ function fakeNetwork(decisionBody) {
   return { fn, calls };
 }
 
-async function withGuard(env, decisionBody, run) {
+async function withGuard(env, decisionBody, run, resolveReply) {
   const keys = ["VET402_GUARD", "VET402_GUARD_MODE", "VET402_API_URL"];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   const origFetch = globalThis.fetch;
-  const net = fakeNetwork(decisionBody);
+  const net = fakeNetwork(decisionBody, resolveReply);
   for (const k of keys) delete process.env[k];
   Object.assign(process.env, { VET402_API_URL: API }, env);
   guard.__vet402GuardTestReset();
@@ -141,4 +142,33 @@ test("the URL sent to vet402 has no credentials, fragment or secret-like query",
     assert.ok(!sent.includes("SECRET"), sent);
     assert.ok(sent.includes(encodeURIComponent("https://seller.test/r?city=tokyo")), sent);
   });
+});
+
+test("block mode passes a URL vet402 has no listing for (LLM API, trace exporter)", async () => {
+  await withGuard(
+    { VET402_GUARD: "true", VET402_GUARD_MODE: "block" },
+    BLOCK,
+    async (net) => {
+      const res = await globalThis.fetch("https://api.llm.test/v1/chat");
+      assert.equal(res.status, 200);
+      assert.ok(!net.calls.some((u) => u.startsWith(`${API}/resources/`)));
+    },
+    () => Response.json({ resource: null, query: { kind: "url" } }),
+  );
+});
+
+test("block mode refuses when resolve does not answer (503)", async () => {
+  await withGuard(
+    { VET402_GUARD: "true", VET402_GUARD_MODE: "block" },
+    ALLOW,
+    async (net) => {
+      await assert.rejects(globalThis.fetch(SELLER), (err) => {
+        assert.ok(err instanceof guard.Vet402GuardBlockedError);
+        assert.equal(err.reasonCode, "evidence_unavailable");
+        return true;
+      });
+      assert.ok(!net.calls.includes(SELLER));
+    },
+    () => Response.json({ error: "resolve_unavailable" }, { status: 503 }),
+  );
 });

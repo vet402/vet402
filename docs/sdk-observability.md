@@ -58,9 +58,16 @@ What the guard sends and skips:
   and non-HTTP URLs are not checked and never blocked. An OTLP collector on
   `localhost` keeps working.
 
+- A URL vet402 has no listing for (an LLM API, a trace exporter, any call that
+  is not an x402 resource) is recorded as `unlisted` and never blocked.
+- The first 11 dropped query names are the ones the server already ignores
+  when it builds a resource id. The others are dropped for privacy only, so a
+  listing whose URL needs one of them reads as `unlisted`.
+
 By default the guard **records** on the active span and does **not** block the
-request. To stop before the downstream `fetch` when the payer decision is not
-a clean `ALLOW`, is degraded or unreadable, or the URL is not listed on vet402:
+request. To stop before the downstream `fetch` when a listed resource's payer
+decision is not a clean `ALLOW`, or the check could not be read (vet402
+unreachable, `429`, `5xx`, degraded):
 
 ```bash
 export VET402_GUARD_MODE=block
