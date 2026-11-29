@@ -52,7 +52,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 ## Source and packages
 
 - [GitHub: vet402/vet402](https://github.com/vet402/vet402) (MIT code, CC BY 4.0 data)
-- npm: @vet402/sdk, @vet402/middleware, @vet402/mcp-server. PyPI: vet402-sdk.
+- npm: vet402, @vet402/sdk, @vet402/middleware, @vet402/mcp-server.
 
 ## Machine-readable pages
 
