@@ -23,6 +23,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 
 - [x402 seller reputation API](https://vet402.com/x402/seller-reputation-api): key-less GET /api/v1/check and decision fields (ALLOW, WARN, BLOCK) from real purchases.
 - [x402 trust score](https://vet402.com/x402/trust-score): vet402 deprecated its 0 to 100 score in September 2026. It publishes delivery facts and an ALLOW, WARN or BLOCK recommendation instead.
+- [Stop an AI agent before it pays an x402 seller that does not deliver](https://vet402.com/x402/agent-payment-safety): checks before the signature exists. Refuse plain http, cap the amount, read GET /api/v1/check, scan the 402 with POST /api/v1/check/presign, and refuse in code with payOrRefuse.
 - [How a seller check works](https://vet402.com/x402/check-a-seller): check by URL, Bazaar delivery by resource, and the ALLOW, WARN or BLOCK decision from vet402 purchases.
 - [x402 refunds: failed payment and non-delivery](https://vet402.com/x402/refunds): what happens when an x402 payment fails or the seller does not deliver. Counts from GET /api/v1/observatory/state (`retrievedAt`).
 - [Check by URL, no key](https://vet402.com/docs/api): `GET https://vet402.com/api/v1/check?url=` followed by the URL-encoded x402 URL
@@ -58,6 +59,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/x402/check-a-seller.md: how to check a seller before paying
 - https://vet402.com/x402/seller-reputation-api.md: seller reputation API (check and decision)
 - https://vet402.com/x402/trust-score.md: what vet402 publishes instead of a 0 to 100 trust score
+- https://vet402.com/x402/agent-payment-safety.md: how to stop an AI agent before it pays an x402 seller that does not deliver
 - https://vet402.com/observatory/methodology.md: L0, L1 and L2 definitions
 - https://vet402.com/x402/glossary.md: x402 and ERC-8004 terms
 - https://vet402.com/integrity.md: integrity terms and failure attribution
