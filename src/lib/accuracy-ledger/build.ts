@@ -4,7 +4,6 @@
 import { freezeCarriesDelivery } from "@/lib/reports/package-month";
 import { createHash } from "node:crypto";
 import type { MonthlyFreezeSummary } from "@/lib/observatory/monthly-freeze";
-import { LEDGER_FREEZE_DELIVERY_COLUMNS } from "@/lib/observatory/ledger-export";
 import {
   DEFAULT_REPORTS_ORIGIN,
   deliveredPurchaseIdsOfDeliveryCsv,
@@ -28,11 +27,29 @@ import {
 
 export type SourceRecord = { url: string; fetchedAt: string; sha256: string };
 
+/** Plain meaning of each published count. Kept next to the numbers so a reader of the JSON needs no other page. */
+export const ACCURACY_LEDGER_DEFINITIONS = {
+  blockEpisodes:
+    "Points in a month where the replayed L1 rule reached BLOCK for a listing (paid and undelivered rows since the last delivery reached the BLOCK threshold).",
+  confirmedNext:
+    "BLOCK points where the next settled purchase of the same listing with a known delivery value was also undelivered.",
+  deliveredNext:
+    "BLOCK points where the next settled purchase of the same listing with a known delivery value was delivered. This is the count of replayed BLOCK points that the next purchase did not bear out.",
+  noNextYet: "BLOCK points with no next settled purchase with a known delivery value in the frozen months that were read.",
+  unknownDelivery: "Settled rows with a blank delivery value. They are not counted as paid and undelivered.",
+  nextUndeliveredRate:
+    "confirmedNext divided by (confirmedNext + deliveredNext), as a percentage with one decimal. Null when that sum is below minSample.",
+  corrections:
+    "Rows on the public corrections API by month and level, as of generatedAt. The current month is still open.",
+  disputes: "Processing days are not published when the public disputes API has no open and close timestamps.",
+} as const;
+
 export type AccuracyLedgerDocument = {
   schema: "vet402.accuracy-ledger/1";
   generatedAt: string;
   sources: SourceRecord[];
   method: string;
+  definitions: typeof ACCURACY_LEDGER_DEFINITIONS;
   minSample: number;
   months: Record<string, ReplayCounts>;
   total: ReplayCounts;
@@ -180,29 +197,6 @@ export type MonthFreezeLoad = {
   rows: LedgerReplayRow[];
 };
 
-export async function loadMonthFreeze(
-  month: string,
-  origin: string,
-  fetchFn: FetchLike,
-  sources: SourceRecord[],
-  deliveryByPurchaseId: ReadonlyMap<string, { delivery: string; delivery_reason: string }>,
-): Promise<MonthFreezeLoad> {
-  const base = origin.replace(/\/$/, "");
-  const { text: summaryText } = await fetchText(fetchFn, `${base}/api/v1/reports/${month}.json`, sources);
-  const summary = JSON.parse(summaryText) as MonthlyFreezeSummary;
-  const { text: csvBody } = await fetchText(fetchFn, `${base}/api/v1/reports/${month}.csv`, sources);
-  const columns = summary.columns;
-  const needsJoin = !columns.some((c) => (LEDGER_FREEZE_DELIVERY_COLUMNS as readonly string[]).includes(c));
-  if (needsJoin && deliveryByPurchaseId.size === 0) {
-    throw new Error(`month ${month} freeze lacks delivery columns and delivery map is empty`);
-  }
-  return {
-    month,
-    summary,
-    rows: freezeRowsFromCsvBody(columns, csvBody, deliveryByPurchaseId),
-  };
-}
-
 export async function buildAccuracyLedger(input: {
   months: string[];
   origin?: string;
@@ -272,8 +266,10 @@ export async function buildAccuracyLedger(input: {
   return {
     schema: "vet402.accuracy-ledger/1",
     generatedAt: (input.now ?? new Date()).toISOString(),
-    sources,
+    // Fetches for corrections and disputes run in parallel, so sort for a stable file between runs.
+    sources: [...sources].sort((a, b) => a.url.localeCompare(b.url)),
     method: REPLAY_METHOD,
+    definitions: ACCURACY_LEDGER_DEFINITIONS,
     minSample: ACCURACY_LEDGER_MIN_SAMPLE,
     months: monthResults,
     total: replayL1BlockTotal(slices),

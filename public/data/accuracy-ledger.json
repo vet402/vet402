@@ -1,0 +1,268 @@
+{
+  "schema": "vet402.accuracy-ledger/1",
+  "generatedAt": "2026-11-29T20:05:59.227Z",
+  "sources": [
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500",
+      "fetchedAt": "2026-11-29T20:05:57.679Z",
+      "sha256": "428adb8d63583199fd03860d987c565f06a84b75b275225df2940e453346e272"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0wMyAwNzo0NToxMi4yMTI1MTMrMDB8YWE1YTJiOWYtZTBjOC00OGNhLTgyNjctNWZmNjY0ZTIxMGQw",
+      "fetchedAt": "2026-11-29T20:05:59.227Z",
+      "sha256": "7b156e0f1eda1963a7d0be9bca0031b7b384e4f8a4152160b87410ac28593d14"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0wNSAwNzo0NTowNC43MDU1MTQrMDB8YmNkYzE4YTQtMzg3Zi00NGNjLTkzZDctMWNkMjU4YjNlMGQw",
+      "fetchedAt": "2026-11-29T20:05:59.189Z",
+      "sha256": "53f8d00f528d185968ab0d01861c99bb9d2a735c928bc7b5b9b5ff3cb5c52db0"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0wOCAxOTo0NTowNi4xMjkzNzQrMDB8YjM3ZmY5N2UtMTZkYi00OTllLWFjYzAtNjRlZGFiMGQ2NjVi",
+      "fetchedAt": "2026-11-29T20:05:59.144Z",
+      "sha256": "df8783ef5f37cf616f1723344b212529c72d9c3cf0b5b9d1802edc941cb71f67"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0xMSAwNjo0NToxMC40NTMwNDcrMDB8Y2IwNGI0NjItYjI2My00ZWYxLTg2Y2EtNzEzNmRlY2Y5MGI5",
+      "fetchedAt": "2026-11-29T20:05:59.098Z",
+      "sha256": "88dd5cb396342b62f27ab33f571a9558f278af7818c26f25e65390281ba3dafc"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0xNyAwMDo0NTowNy45ODQxMDQrMDB8OTZiNzkzNzEtN2YzMi00MzQ0LThhNTYtNWRmMGQ1ZDAyYTQ0",
+      "fetchedAt": "2026-11-29T20:05:59.062Z",
+      "sha256": "24fabd3408ee066c592f6efad4fd0f57641d93b8a12d49da7f9e829a363d2e16"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0xOSAwNzozMjoxMi4yNzYzMzIrMDB8ZWRmYjdmOWUtNzExZC00MDgwLWEyMzEtMTAxZDY4YmFiZGYw",
+      "fetchedAt": "2026-11-29T20:05:59.021Z",
+      "sha256": "4a62bbc57a9f9d5d28ed30082274bd5483c775cd248f2b613dc4b5ac759f22ba"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0yMiAwNjo0NTowOS42NzU3NzkrMDB8MWZiZjBkNmMtYTBmOS00ZTIzLTk1MWMtMTZmMTViMzY4MjUw",
+      "fetchedAt": "2026-11-29T20:05:58.966Z",
+      "sha256": "1887ecf92c8dc3fad9c5280d29954178a798596e8e08a146234b3d8b59d7cc69"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0yNSAwMDo1MToxOS41MzM4MDIrMDB8YjA4ZTY3MGEtYjIyNi00ODI2LTg5OWUtN2M2ZWEwYTljMThi",
+      "fetchedAt": "2026-11-29T20:05:58.926Z",
+      "sha256": "c070533db91a5654688b6cad7b689d9df483eb5fce2fd447c53dee76b1887872"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0yOCAwMDo0NToxMS43MTY4NyswMHw2YjkzNzBjMi0xNzU3LTQwOTEtYTg0Yy1mN2RkYTQ2NDhjOTY",
+      "fetchedAt": "2026-11-29T20:05:58.885Z",
+      "sha256": "4aed216356fad7761774129c98007f08d87f6728465de2b2f1658305a2fbe96a"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0yOSAwNzozODozNS45Mjc5NzMrMDB8ZjdjNzUzNjAtMDk2My00YzQ4LWE0OGEtYTQzMTBkOTg4NDI5",
+      "fetchedAt": "2026-11-29T20:05:58.847Z",
+      "sha256": "62879c78d7c4e6a9dc249e4d09abab8da955fa20f17bbafcf775669d0913b855"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0wOS0zMCAwNjo0NToxNS40MDc2MjIrMDB8MmIyZGQxYjMtM2ZjMy00YmRmLTgyY2YtOTk5NDgzMjA4YWU1",
+      "fetchedAt": "2026-11-29T20:05:58.806Z",
+      "sha256": "2b1250057b9090fa40fd7af18f3c3bfc06cd186c0bf5841e3a1c5a4e900209de"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0wMSAyMzo0NzoyMS43OTUyNTMrMDB8ODBhMmRjYmUtNDVmNC00YWYxLTgwMjQtYzEwZDAxMTgzYmI0",
+      "fetchedAt": "2026-11-29T20:05:58.757Z",
+      "sha256": "96a1386a703aba535f17578da6185d8a79c4c55e20c77faca0344553996aa492"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0wMyAxMjo0NToxMC44MzI5NDkrMDB8ZGVmZWUxNTItZDc2OC00ZDc2LWE5YWEtNTY0YzU2ODZlOWNm",
+      "fetchedAt": "2026-11-29T20:05:58.707Z",
+      "sha256": "28e99aab3d4d4e99b3571d67f2c0af207e9b0f9e4a84ce3f67d1da67f5cf00f9"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0wNCAxODo0NTowOC45ODYxMDQrMDB8Zjk4ZDQ4ZTctMTZlMS00YzkwLThkMGMtYjJhYzUzOGFhYjU1",
+      "fetchedAt": "2026-11-29T20:05:58.666Z",
+      "sha256": "0301892d943d2b5c764654e0f261a032e2d0716b5c4203adba991b11df3898cc"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0wNyAwNjo0NToxNS4wNDI1NjcrMDB8YzdkZDkwMGQtNDBkMS00ZWQwLTkxODItNGY0YzFlODlkZTQy",
+      "fetchedAt": "2026-11-29T20:05:58.613Z",
+      "sha256": "37bb677515496a15f5805b96c6b5aec32abccd2fd1cb508f935b714f1722d484"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0wOCAyMDozNDozNi4yNjQ4MTQrMDB8NWQ5NDZmNjAtNWVhOS00ZjcyLWJlZTAtNzI5NDBhZjc5MjE4",
+      "fetchedAt": "2026-11-29T20:05:58.566Z",
+      "sha256": "ca2afe001b4c9a2b050d0f964cb631040fc9be302c03d9ca84e06f4cb4f0b520"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0xMCAxNzo0NTowOC44MzI4MDgrMDB8NTI4YjlhMDYtZTU3YS00MDk3LWFmYjAtOGRiZTBiZjM3MDFj",
+      "fetchedAt": "2026-11-29T20:05:58.518Z",
+      "sha256": "a93d36f3c017837f91c2eac5c6dc14cd5dc1c5b159c9e08b81f9523d93150147"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0xMiAwNTo0NToxMS4xMjg2NzcrMDB8OTQxNDIzNWItZTJkYS00ZDhjLWFjMTEtOGI2NjY5MDgwZTc3",
+      "fetchedAt": "2026-11-29T20:05:58.470Z",
+      "sha256": "3de36b4e825d6bb03928436e00c98366c00238e8b20f8507b31ead0382a7c933"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0xNCAwNTo0NTowNi4yNjQ0NDMrMDB8OGE0MWY5ZTAtMGFkNi00MzQwLTg1MjQtZjQ5NDFmMGFlYTgy",
+      "fetchedAt": "2026-11-29T20:05:58.422Z",
+      "sha256": "4ef2677c2896c0b6d18ea0dd86957ece195f352de7f06e06d7db0c9f01cd9e5c"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0xNyAxODo0NToxMC43MDYzNTUrMDB8ZjllYWNiODgtMTZhYS00NjliLWE0NTQtZDdlMDYxZDU5ZGRm",
+      "fetchedAt": "2026-11-29T20:05:58.382Z",
+      "sha256": "249d8228576f3db1c06a0db0ed4738afb2ac407e75066bea6fa2719a7e443d00"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0xOSAwMDo0NToxOC44NTkzODcrMDB8ZGE4YzQ4MjMtY2E3Ni00ZTc0LWJhMTctYzVjOThhZmE1N2Y0",
+      "fetchedAt": "2026-11-29T20:05:58.338Z",
+      "sha256": "a206bdad4b10c3ea43c583f1626149343f5d00dac864383b86502a4ee0b44025"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0yMSAwNjo0NTowNy4zMzU1NDErMDB8Yjc2ZWZmYWMtNTkwMS00ZjNkLThmOGMtZmU1OTg5MDAwMmQ2",
+      "fetchedAt": "2026-11-29T20:05:58.298Z",
+      "sha256": "bf59a07719822cf03fd1b096033a24bf991db49d8e8118fa31ea167616abab56"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0yMyAwNjo0NTowNy45MzA1NDMrMDB8ZDdmMmI3NGQtNWJkNy00MTAyLWE5ZDgtZmNhNDg5YmUyOWFm",
+      "fetchedAt": "2026-11-29T20:05:58.247Z",
+      "sha256": "dcc3a5be140c6a0c4382b3479661b1808ff999380074ee26ebd0296fdd8ab1f8"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0yNSAxNDowMDoxNC4zMDc4ODIrMDB8YzVkNzhhMzEtZjMxNy00ZDQ2LWFlYWUtYWZhMWJlZjMwNTE4",
+      "fetchedAt": "2026-11-29T20:05:58.168Z",
+      "sha256": "2bc8e6a8f55991c1d117cce4cbbb36a38d66bf9677679af074af84efd1408cb6"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0yOCAwNjo0NToxMC4xNzc4NTcrMDB8ZmIyODkzOWUtZDA3Yy00MjIzLWExZDUtZDIzNTZkNjJmNjNl",
+      "fetchedAt": "2026-11-29T20:05:58.124Z",
+      "sha256": "53c971b2441276850e96f656602ad6dd6cd1eedd601b7d52165ac123459b8982"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMC0zMCAxNDowMDowNi4yNTMwMDUrMDB8YWQ1YWY4ZjYtNGJlYS00MmQ2LTg2YmQtZDA4OWVhMTQ5NTBh",
+      "fetchedAt": "2026-11-29T20:05:58.070Z",
+      "sha256": "53eba77a6e3aa9791436dee7ce8304228dc34beb0a359e60452e1f1bc5b1f799"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0wMSAxODo0NToxNC4yMjcwODgrMDB8MzM1ZjMwNmEtYTQ5YS00MTgxLWE2NzQtYzc1ZWNiYzI2NDUx",
+      "fetchedAt": "2026-11-29T20:05:58.025Z",
+      "sha256": "a2c9af2f68ceedf6c3da730075ccfca1081253cc37878532c8595e150741e716"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0wNCAxMjo0NToxOC44OTg0MDYrMDB8YWFlNzU0ZDQtZjZmZS00NjgyLTk5ZmEtMmI1NmQ3ZWYwMDhk",
+      "fetchedAt": "2026-11-29T20:05:57.983Z",
+      "sha256": "24c284f7c0f18366d9ff8852fc8fcf6d0e5f55901aafe94ba4eb333fb4b3c295"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0wNiAxMjo0NTowNy44MDMxNzcrMDB8YjMxYmU2NzktYWUwNS00YWY5LThlMTItNzI4NTc0NWY3MzEz",
+      "fetchedAt": "2026-11-29T20:05:57.931Z",
+      "sha256": "cf21de5ce9e65d4c4714d40c406f1f2f8ec7cbb0fd089ec25861060328f6a153"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0wOCAxMjo0NToxNS45MDczOTMrMDB8NGI3YWZjMGItNThmNC00YTQ2LWI5OGYtZjA0MjljZjlkOGJj",
+      "fetchedAt": "2026-11-29T20:05:57.886Z",
+      "sha256": "9676681f13305999e25f45db21f3ac07fbea737377dbca3ce772994b39273a0e"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0xMiAwMDo0NTowNy41OTY3OTkrMDB8MmQ5Mzc5MTMtNjNiOS00YzNmLTg5ODktY2JjZDcwODhlOGVj",
+      "fetchedAt": "2026-11-29T20:05:57.847Z",
+      "sha256": "8c4d415111fcf8beb12c66a3d0ba6a6009e3f31461d023b448b7fbaf77b8c364"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0xNCAxMjo0NToxOS4zMTY4NTMrMDB8YWZjYjhmZGUtYTYzMi00YzRmLWI4OGUtOWE4NjNjZjE4Y2Ux",
+      "fetchedAt": "2026-11-29T20:05:57.808Z",
+      "sha256": "0a20d8c0d6896cb8b919db40382062e2a3ed273fc24046a6c192c7a08c961043"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0yMCAxODo0NTowNy44NzYwODQrMDB8NzkxMTkyOGUtYTkwZS00MGRkLWFlZmEtZWUwN2MyYTlhZTg2",
+      "fetchedAt": "2026-11-29T20:05:57.766Z",
+      "sha256": "b2ea24600a0c128bbc112ffccada2a4cf063749911ae2c55bd2cf80354e4d9b1"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/corrections?limit=500&cursor=MjAyNi0xMS0yNSAxODo0NTowNy4xOTU2MjYrMDB8Mzg1ZTI3ZDQtN2FmYi00MThhLWEwNDQtZDhjZWE1OWFmMjg3",
+      "fetchedAt": "2026-11-29T20:05:57.726Z",
+      "sha256": "c5cda8a1f0d2ec63edc408b4f6a45271a42b10f19fda5b15df2e376f6ece248d"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/delivery.csv?days=366",
+      "fetchedAt": "2026-11-29T20:05:57.587Z",
+      "sha256": "c8687c9ec478e896881d7370d0d83b614f6040f70e5c7f3ad2af871943b91495"
+    },
+    {
+      "url": "https://vet402.com/api/v1/observatory/disputes?limit=500",
+      "fetchedAt": "2026-11-29T20:05:57.896Z",
+      "sha256": "52977cef16ffb1e7392b602fc98ae422b15b03d9403f17ac43ad8e59b51c8782"
+    },
+    {
+      "url": "https://vet402.com/api/v1/reports/2026-10.csv",
+      "fetchedAt": "2026-11-29T20:05:57.375Z",
+      "sha256": "f1283f365c062e72d51c9edfe17bc7392b4812bc13949512fb32a7dd67e453d4"
+    },
+    {
+      "url": "https://vet402.com/api/v1/reports/2026-10.json",
+      "fetchedAt": "2026-11-29T20:05:57.211Z",
+      "sha256": "9b5211db6be3f79daebdf9b9d1cb82608a068ae7bc6f42fd1188545050831b6c"
+    }
+  ],
+  "method": "Approximate L1 paid-undelivered replay on the public monthly freeze. Counts settled rows where delivery is present and not delivered after the last delivery in time order (per resource_key, without emitting resource_key). Settled rows with blank delivery are counted as unknownDelivery, not paid undelivered. This does not distinguish seller-side confirmed rows from not-sorted rows on the public ledger. The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months. The counter starts at zero in each month, so undelivered rows are not carried over from the month before, even when that month was read.",
+  "definitions": {
+    "blockEpisodes": "Points in a month where the replayed L1 rule reached BLOCK for a listing (paid and undelivered rows since the last delivery reached the BLOCK threshold).",
+    "confirmedNext": "BLOCK points where the next settled purchase of the same listing with a known delivery value was also undelivered.",
+    "deliveredNext": "BLOCK points where the next settled purchase of the same listing with a known delivery value was delivered. This is the count of replayed BLOCK points that the next purchase did not bear out.",
+    "noNextYet": "BLOCK points with no next settled purchase with a known delivery value in the frozen months that were read.",
+    "unknownDelivery": "Settled rows with a blank delivery value. They are not counted as paid and undelivered.",
+    "nextUndeliveredRate": "confirmedNext divided by (confirmedNext + deliveredNext), as a percentage with one decimal. Null when that sum is below minSample.",
+    "corrections": "Rows on the public corrections API by month and level, as of generatedAt. The current month is still open.",
+    "disputes": "Processing days are not published when the public disputes API has no open and close timestamps."
+  },
+  "minSample": 20,
+  "months": {
+    "2026-10": {
+      "blockEpisodes": 101,
+      "confirmedNext": 46,
+      "deliveredNext": 1,
+      "noNextYet": 54,
+      "unknownDelivery": 0,
+      "nextUndeliveredRate": 97.9
+    }
+  },
+  "total": {
+    "blockEpisodes": 101,
+    "confirmedNext": 46,
+    "deliveredNext": 1,
+    "noNextYet": 54,
+    "unknownDelivery": 0,
+    "nextUndeliveredRate": 97.9
+  },
+  "corrections": {
+    "2026-11": {
+      "total": 4202,
+      "byLevel": {
+        "l0": 48,
+        "l1": 4154,
+        "l2": 0,
+        "listing": 0
+      }
+    },
+    "2026-10": {
+      "total": 7595,
+      "byLevel": {
+        "l0": 65,
+        "l1": 7530,
+        "l2": 0,
+        "listing": 0
+      }
+    },
+    "2026-09": {
+      "total": 5489,
+      "byLevel": {
+        "l0": 286,
+        "l1": 5203,
+        "l2": 0,
+        "listing": 0
+      }
+    }
+  },
+  "disputes": {
+    "byMonth": null,
+    "processingDays": {
+      "available": false,
+      "note": "Public GET /api/v1/observatory/disputes does not list measurement disputes with open and close timestamps (trade-scoped GET only). Processing days from opened to remeasured/closed cannot be reproduced from that response."
+    },
+    "note": "Public GET /api/v1/observatory/disputes does not list measurement disputes with open and close timestamps (trade-scoped GET only). Processing days from opened to remeasured/closed cannot be reproduced from that response."
+  }
+}
