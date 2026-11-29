@@ -17,6 +17,7 @@ Load only what the current task needs. PRODUCT.md and DESIGN.md at the repo root
 | 監査を始める前（どの監査でも） | `audits/CHECKLIST.md` |
 | 公開面の事実主張と、その裏付け | `claims.yaml` |
 | 事故対応（支出を止める・鍵漏洩・DB 障害） | `INCIDENT_RUNBOOK.md` |
+| Paper reproduction notes (x402 attacks vs the public ledger) | `research/five-attacks-on-x402.md` |
 
 ## Do not load unless asked
 
