@@ -1,12 +1,19 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
-import { watchlistEntries } from "./db/schema";
+import { watchlistEntries, x402Endpoints } from "./db/schema";
+import { PRO_PLANS } from "./billing/plans";
+import { paidChangeNotifyEnabled } from "./observatory/paid-change-notify";
+import { parseSellerHostParam, sellerHostSql } from "./sellers/host";
+import {
+  paidNotifyBlockedForOwner,
+  sellerSelfExclusionForOwner,
+} from "./observatory/seller-self-exclusion";
 import { scoreAgentById, scoreWallet } from "./scoring/engine";
 import { dispatchWebhookEvent } from "./webhooks";
 import { invalidatePayeeCacheForVerdictChange } from "./payee/cache-guard";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { watchlistLimitFor, type BillingPlanId } from "@/lib/billing/plans";
+import { sellerChangeAlertsLimitFor, watchlistLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 
 // ============================================================
 // Vouch — watchlist (N-15, 2026-08-05).
@@ -28,9 +35,14 @@ export function watchlistCreateLimitReached(existingCount: number, plan: Billing
   return existingCount >= watchlistLimitFor(plan);
 }
 
+/** Seller change alerts use their own cap (sellerChangeAlertsLimit), never the watchlist cap. */
+export function sellerChangeAlertCreateLimitReached(existingCount: number, plan: BillingPlanId): boolean {
+  return existingCount >= sellerChangeAlertsLimitFor(plan);
+}
+
 export interface WatchlistEntry {
   id: string;
-  targetType: "agent" | "wallet";
+  targetType: "agent" | "wallet" | "seller";
   target: string;
   chainId: number;
   lastScore: number | null;
@@ -49,7 +61,7 @@ export async function listWatchlist(apiKeyId: string): Promise<WatchlistEntry[]>
       .where(eq(watchlistEntries.apiKeyId, apiKeyId));
     return rows.map((r) => ({
       id: r.id,
-      targetType: r.targetType as "agent" | "wallet",
+      targetType: r.targetType as WatchlistEntry["targetType"],
       target: r.target,
       chainId: r.chainId,
       lastScore: r.lastScore,
@@ -65,19 +77,71 @@ export async function listWatchlist(apiKeyId: string): Promise<WatchlistEntry[]>
 
 export async function addWatch(params: {
   apiKeyId: string;
+  ownerId?: string;
   plan: BillingPlanId;
-  targetType: "agent" | "wallet";
+  targetType: "agent" | "wallet" | "seller";
   target: string;
   chainId?: number;
-}): Promise<{ id: string } | { error: "limit_reached" | "store_unavailable" }> {
+}): Promise<
+  | { id: string }
+  | {
+      error:
+        | "limit_reached"
+        | "store_unavailable"
+        | "plan_upgrade_required"
+        | "seller_self_watch"
+        | "seller_not_found"
+        | "unsupported_target_type";
+    }
+> {
+  if (params.targetType === "seller") {
+    if (!paidChangeNotifyEnabled()) return { error: "unsupported_target_type" };
+    if (!PRO_PLANS.has(params.plan as "pro" | "scale") || sellerChangeAlertsLimitFor(params.plan) <= 0) {
+      return { error: "plan_upgrade_required" };
+    }
+    if (!params.ownerId) return { error: "store_unavailable" };
+    if (await paidNotifyBlockedForOwner(params.ownerId)) return { error: "seller_self_watch" };
+    const normalizedHost = parseSellerHostParam(params.target);
+    if (!normalizedHost) return { error: "unsupported_target_type" };
+    if (await sellerSelfExclusionForOwner(params.ownerId, normalizedHost)) {
+      return { error: "seller_self_watch" };
+    }
+    const dbCheck = getDb();
+    if (!dbCheck) return { error: "store_unavailable" };
+    try {
+      const found = await dbCheck
+        .select({ id: x402Endpoints.id })
+        .from(x402Endpoints)
+        .where(sql`${sellerHostSql(sql`${x402Endpoints.resourceKey}`)} = ${normalizedHost}::text`)
+        .limit(1);
+      if (found.length === 0) return { error: "seller_not_found" };
+    } catch (error) {
+      if (isMissingSchemaError(error)) return { error: "store_unavailable" };
+      throw error;
+    }
+    params = { ...params, target: normalizedHost };
+  }
   const db = getDb();
   if (!db) return { error: "store_unavailable" };
   try {
+    const isSeller = params.targetType === "seller";
     const count = await db
       .select({ n: sql<number>`count(*)` })
       .from(watchlistEntries)
-      .where(eq(watchlistEntries.apiKeyId, params.apiKeyId));
-    if (watchlistCreateLimitReached(Number(count[0]?.n ?? 0), params.plan)) {
+      .where(
+        and(
+          eq(watchlistEntries.apiKeyId, params.apiKeyId),
+          isSeller
+            ? sql`${watchlistEntries.targetType} = 'seller'`
+            : sql`${watchlistEntries.targetType} IN ('agent','wallet')`,
+        ),
+      );
+    const existingCount = Number(count[0]?.n ?? 0);
+    if (
+      isSeller
+        ? sellerChangeAlertCreateLimitReached(existingCount, params.plan)
+        : watchlistCreateLimitReached(existingCount, params.plan)
+    ) {
       return { error: "limit_reached" };
     }
     const inserted = await db
@@ -85,7 +149,7 @@ export async function addWatch(params: {
       .values({
         apiKeyId: params.apiKeyId,
         targetType: params.targetType,
-        target: params.target.toLowerCase(),
+        target: params.targetType === "seller" ? params.target : params.target.toLowerCase(),
         chainId: params.chainId ?? 8453,
       })
       .onConflictDoNothing()
@@ -99,7 +163,10 @@ export async function addWatch(params: {
         and(
           eq(watchlistEntries.apiKeyId, params.apiKeyId),
           eq(watchlistEntries.targetType, params.targetType),
-          eq(watchlistEntries.target, params.target.toLowerCase()),
+          eq(
+            watchlistEntries.target,
+            params.targetType === "seller" ? params.target : params.target.toLowerCase(),
+          ),
         ),
       )
       .limit(1);
@@ -138,7 +205,7 @@ export async function scanWatchlist(limit = 100): Promise<{
     rows = await db
       .select()
       .from(watchlistEntries)
-      .where(eq(watchlistEntries.active, true))
+      .where(and(eq(watchlistEntries.active, true), sql`${watchlistEntries.targetType} IN ('agent','wallet')`))
       .limit(limit);
   } catch (error) {
     if (isMissingSchemaError(error)) return { scanned: 0, changed: 0, errors: 0 };

@@ -11,7 +11,8 @@
 // ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { verificationRequests, x402Endpoints, x402L0Probes } from "@/lib/db/schema";
+import { verificationRequests, x402Endpoints } from "@/lib/db/schema";
+import { insertProbeWithTransition } from "./probe-transition";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { createDeadline } from "@/lib/util/deadline";
 import { probeEndpoint, type ProbeOptions } from "./l0-probe";
@@ -154,7 +155,7 @@ export async function drainVerificationRequests(
         },
         probeOptions,
       );
-      await db.insert(x402L0Probes).values({
+      await insertProbeWithTransition(db, {
         endpointId: String(r.endpoint_id),
         method: probe.method,
         verdict: probe.verdict,

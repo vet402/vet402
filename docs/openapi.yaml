@@ -4470,6 +4470,64 @@ paths:
         "503":
           description: Observatory store unavailable
 
+  /api/v1/observatory/changes:
+    get:
+      operationId: getObservatoryChanges
+      tags: [Observatory]
+      summary: Endpoint catalog and L0 word changes on record
+      description: |
+        JSON view of the same delisting, relisting, settle-drop and public L0 word
+        transitions already listed on endpoint record pages. Each row matches the
+        seller change payload shape. Key-less; IP-throttled to 30/min.
+      security: []
+      parameters:
+        - in: query
+          name: since
+          required: false
+          schema: { type: string, format: uuid }
+          description: Return changes with id strictly after this change id.
+        - in: query
+          name: host
+          required: false
+          schema: { type: string }
+          description: Seller host to filter (census host rule, lowercase).
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Public change rows, oldest first in this page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        changeId: { type: string, format: uuid }
+                        type:
+                          type: string
+                          enum: [seller.listing_changed, seller.settle_drop, seller.verdict_changed]
+                        sellerHost: { type: string }
+                        endpointId: { type: string, format: uuid }
+                        resourceKey: { type: string }
+                        before: { type: object, additionalProperties: true }
+                        after: { type: object, additionalProperties: true }
+                        detectedOn: { type: string }
+                        publishedAt: { type: string, format: date-time }
+                        recordUrl: { type: string, format: uri }
+                        changesUrl: { type: string, format: uri }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: Rate limited
+        "503":
+          description: Observatory store unavailable
+
   /api/v1/observatory/state:
     get:
       operationId: getObservatoryState
@@ -8194,7 +8252,12 @@ components:
             - store_unavailable
             - accuracy_unavailable
             - watchlist_unavailable
+            - seller_self_watch
+            - seller_not_found
             - limit_reached
+            - invalid_limit
+            - invalid_since
+            - changes_unavailable
             - rate_limited
             # 2026-10-28: the hosted MCP entry (/api/mcp) is switched off with MCP_ENABLED=false (503).
             - mcp_disabled

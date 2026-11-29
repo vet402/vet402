@@ -28,6 +28,7 @@ import { createHash } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { disputes, x402Endpoints, x402L0Probes } from "@/lib/db/schema";
+import { insertProbeWithTransition } from "./probe-transition";
 import { isValidIssuedAt, matchSignatureForm, SIGNING_DOMAIN } from "@/lib/verify-message";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
@@ -226,7 +227,7 @@ export async function submitDispute(
       },
       { ...probeOptions, recheck: true },
     );
-    await db.insert(x402L0Probes).values({
+    await insertProbeWithTransition(db, {
       endpointId: ep.id,
       method: probe.method,
       verdict: probe.verdict,

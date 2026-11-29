@@ -38,6 +38,7 @@ import {
   type ParsedCatalogItem,
 } from "./catalog-source";
 import { computeCatalogDiff, type CatalogDiffEvent, type KnownEndpointState } from "./catalog-diff";
+import { recordVerdictChangeOnCatalogStatus } from "./probe-transition";
 import { CIRCLE_DISCOVERY_SOURCE } from "./listing-sources";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { writeResourceAliases } from "@/lib/resolve/aliases";
@@ -827,15 +828,22 @@ export async function syncCatalog(
     }
   }
 
+  const applyDelistAndRecordEvents = async (
+    dbWriter: typeof db,
+  ): Promise<CatalogDiffEvent[]> => {
   // ---- apply delisted status flips ----
   const delistedKeys = events.filter((e) => e.eventType === "delisted").map((e) => e.resourceKey);
   if (delistedKeys.length > 0) {
     for (let i = 0; i < delistedKeys.length; i += UPSERT_CHUNK) {
       const chunk = delistedKeys.slice(i, i + UPSERT_CHUNK);
-      await db
+      await dbWriter
         .update(x402Endpoints)
         .set({ status: "delisted", delistedAt: sql`now()` })
         .where(and(eq(x402Endpoints.source, source), inArray(x402Endpoints.resourceKey, chunk)));
+      for (const key of chunk) {
+        const endpointId = idByKey.get(key) ?? siblingRows.get(key)?.id;
+        if (endpointId) await recordVerdictChangeOnCatalogStatus(dbWriter, endpointId, "active", "delisted", today);
+      }
     }
   }
   // 不在が証明でき、鍵が兄弟の集合に無いとき、持ち主が兄弟でも行を delist する。
@@ -849,10 +857,14 @@ export async function syncCatalog(
     for (let i = 0; i < extraKeys.length; i += UPSERT_CHUNK) {
       const chunk = extraKeys.slice(i, i + UPSERT_CHUNK);
       if (chunk.length === 0) continue;
-      await db
+      await dbWriter
         .update(x402Endpoints)
         .set({ status: "delisted", delistedAt: sql`now()` })
         .where(and(eq(x402Endpoints.source, sibling), inArray(x402Endpoints.resourceKey, chunk)));
+      for (const key of chunk) {
+        const row = siblingRows.get(key);
+        if (row) await recordVerdictChangeOnCatalogStatus(dbWriter, row.id, row.status, "delisted", today);
+      }
     }
   }
 
@@ -863,7 +875,7 @@ export async function syncCatalog(
   // 不在を証明済みにしない）は持ち主の移動と slice の扱いだけに効かせ、ここでは読み込んだ値を使う。閉じるのは cdp に載る印の
   // 無い行だけ（CDP_LISTED_ROW_SQL）。cdp の完全な snapshot が一度も無いあいだは、origin/main と同じく走らない。
   if (sibling && result.complete && loadedSibling.absenceProven) {
-    const flippedRaw = await db.execute(sql`
+    const flippedRaw = await dbWriter.execute(sql`
       UPDATE x402_endpoints
       SET status = 'delisted', delisted_at = now()
       WHERE status = 'active'
@@ -885,6 +897,7 @@ export async function syncCatalog(
         prevValue: { status: "active" },
         newValue: { status: "delisted" },
       });
+      await recordVerdictChangeOnCatalogStatus(dbWriter, row.id, "active", "delisted", today);
     }
   }
 
@@ -915,7 +928,7 @@ export async function syncCatalog(
     })
     .filter((r): r is NonNullable<typeof r> => r !== null);
   if (eventRows.length > 0) {
-    await db.insert(x402DelistingEvents).values(
+    await dbWriter.insert(x402DelistingEvents).values(
       eventRows.map((row) => ({
         endpointId: row.endpointId,
         eventType: row.eventType,
@@ -925,13 +938,19 @@ export async function syncCatalog(
       })),
     );
   }
-  // 行に結び付かなかった delist は記録していないので、aux の件数にも出さない。
-  const recordedEvents: CatalogDiffEvent[] = eventRows.map((row) => ({
+  return eventRows.map((row) => ({
     resourceKey: row.resourceKey,
     eventType: row.eventType,
     prevValue: row.prevValue,
     newValue: row.newValue,
   }));
+  };
+
+  // Same statements in the same order as before. No transaction: the Neon HTTP
+  // driver used in production throws on .transaction(), and this path runs with
+  // the paid-notify flag off too. Notifications read only committed change rows,
+  // so a notification still never arrives before the public change.
+  const recordedEvents: CatalogDiffEvent[] = await applyDelistAndRecordEvents(db);
 
   // ---- snapshot (idempotent per day: refresh on re-run) ----
   await db

@@ -58,6 +58,10 @@
       "schedule": "30 8 * * *"
     },
     {
+      "path": "/api/cron/allowlist-notify",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/benchmark-scan",
       "schedule": "30 9 * * 3"
     },
