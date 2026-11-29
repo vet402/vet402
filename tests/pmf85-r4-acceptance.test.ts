@@ -38,7 +38,8 @@ function visibleProseFromTsx(src: string): string {
 test("home hero: not delivered and inconclusive settled partition settled minus delivered", async () => {
   const page = read("src/app/page.tsx");
   assert.match(page, /ledger\.settled - ledger\.delivered - inconclusiveSettled/);
-  assert.match(page, /Settled, inconclusive \(4xx\)/);
+  assert.match(page, /MetricGlossaryLink id="l1-settledNotDelivered"/);
+  assert.match(page, /MetricGlossaryLink id="l1-inconclusiveSettled"/);
   assert.match(page, /stats\?\.l1\.inconclusiveSettled/);
 
   const { GET } = await import("@/app/api/v1/observatory/state/route");

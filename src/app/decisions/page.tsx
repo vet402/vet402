@@ -8,6 +8,7 @@ import { getDecisionFeed30Cached, getSpendGuardBacktestCached, withoutReadAt } f
 import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
 import { explorerTxUrl } from "@/lib/observatory/chains";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /**
  * /decisions — 実資金の判定台帳（次波①・SPEC20 A4の実装形）。
@@ -79,9 +80,12 @@ export default async function DecisionsPage() {
             {/* 2026-09-04 外部監査 E・P0-4: この 3 つの数は "last 30 days" と名乗りながら
                 LIMIT 200 で切ったあとの行を数えていた。合計は窓全体を SQL で数える。 */}
             <span>
-              Refused: <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> · Paid &amp;
-              settled: <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> · Paid, no
-              settlement: <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
+              <MetricGlossaryLink id="decisions-totals-refused" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.refused.toLocaleString()}</span> ·{" "}
+              <MetricGlossaryLink id="decisions-totals-paidSettled" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.paidSettled.toLocaleString()}</span> ·{" "}
+              <MetricGlossaryLink id="decisions-totals-paidNoSettlement" className="underline" />:{" "}
+              <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
             </span>
           </div>
           <div className="doc-head-col">

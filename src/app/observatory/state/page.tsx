@@ -32,6 +32,7 @@ import { MPP_DIRECTORY_SOURCE } from "@/lib/observatory/mpp-payer";
 import { OPERATOR_SOURCE } from "@/lib/observatory/operator-listings";
 import { WideColumn } from "@/components/site/WideColumn";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /**
  * /observatory/state — the State of x402 headline numbers (design §7).
@@ -316,21 +317,27 @@ export default async function ObservatoryStatePage() {
         <h1 className="doc-title mt-8">State of x402</h1>
         <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <dt className="text-brand-deep">Settled purchases</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-settled" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.settled.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Delivered</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-delivered" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.delivered.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Settled without delivery</dt>
-            <dd className="num mt-1 text-xl font-semibold text-brand">
-              {Math.max(0, stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled).toLocaleString()}
-            </dd>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-settledNotDelivered" />
+            </dt>
+            <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.settledNotDelivered.toLocaleString()}</dd>
           </div>
           <div>
-            <dt className="text-brand-deep">Settled, inconclusive (4xx)</dt>
+            <dt className="text-brand-deep">
+              <MetricGlossaryLink id="l1-inconclusiveSettled" />
+            </dt>
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.inconclusiveSettled.toLocaleString()}</dd>
           </div>
         </dl>
@@ -338,6 +345,10 @@ export default async function ObservatoryStatePage() {
           Read at <span className="text-signal">{stats.readAt}</span>. Same four counts appear on the{" "}
           <Link href="/" className="doc-link">
             home page
+          </Link>
+          . Names:{" "}
+          <Link href="/observatory/glossary" className="doc-link">
+            metrics glossary
           </Link>
           .
         </p>
@@ -632,12 +643,17 @@ export default async function ObservatoryStatePage() {
                 {/* 2026-09-04 監査 E: Share 列は上 2 行が attempts 分母、下 2 行が endpoints 分母で、
                     同じ列見出しの下に 2 つの分母が黙って混ざっていた。行ラベルに分母を書く。 */}
                 <tr>
-                  <td className="text-brand">Paid purchase attempts (money signed and sent): the denominator of the next row</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-attempts" className="underline" /> (money signed and sent): the denominator
+                    of the next row
+                  </td>
                   <td className="num">{stats.l1.attempts.toLocaleString()}</td>
                   <td className="num">— (denominator)</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Settled: transfer confirmed on-chain</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-settled" className="underline" />: transfer re-read on-chain
+                  </td>
                   <td className="num">{stats.l1.settled.toLocaleString()}</td>
                   <td className="num">{pct(stats.l1.settled, stats.l1.attempts)} of attempts</td>
                 </tr>
@@ -691,8 +707,8 @@ export default async function ObservatoryStatePage() {
                     本番実測では settled のうち 120 件が非 2xx だった。 */}
                 <tr>
                   <td className="text-brand">
-                    Delivered: settled and the paid request answered <code>2xx</code> other than{" "}
-                    <code>202 Accepted</code> with a non-empty body
+                    <MetricGlossaryLink id="l1-delivered" className="underline" />: settled and the paid request answered{" "}
+                    <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body
                   </td>
                   <td className="num">{stats.l1.delivered.toLocaleString()}</td>
                   {/* 2026-09-29 監査 5 周目: 「45.2% of attempts」だけだと、分母に保留（inconclusive）と照合待ちが
@@ -763,31 +779,26 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    Settled but not delivered and not <code>4xx</code> (a <code>5xx</code>,{" "}
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>5xx</code>,{" "}
                     <code>202 Accepted</code>, an empty <code>2xx</code> body, or no status on record). vet402 does not
                     count these as a malformed request
                   </td>
-                  <td className="num">
-                    {Math.max(
-                      0,
-                      stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled,
-                    ).toLocaleString()}
-                  </td>
-                  <td className="num">
-                    {pct(
-                      Math.max(0, stats.l1.settled - stats.l1.delivered - stats.l1.inconclusiveSettled),
-                      stats.l1.attempts,
-                    )}{" "}
-                    of attempts
-                  </td>
+                  <td className="num">{stats.l1.settledNotDelivered.toLocaleString()}</td>
+                  <td className="num">{pct(stats.l1.settledNotDelivered, stats.l1.attempts)} of attempts</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Distinct endpoints purchased from: the denominator of the next row</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsAttempted" className="underline" />: the denominator of the next
+                    row
+                  </td>
                   <td className="num">{stats.l1.endpointsAttempted.toLocaleString()}</td>
                   <td className="num">— (denominator)</td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Endpoints with at least one settled receipt (share of endpoints purchased from)</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsSettled" className="underline" /> (share of{" "}
+                    <MetricGlossaryLink id="l1-endpointsAttempted" className="underline" />)
+                  </td>
                   <td className="num">{stats.l1.endpointsSettled.toLocaleString()}</td>
                   <td className="num">
                     {pct(stats.l1.endpointsSettled, stats.l1.endpointsAttempted)} of endpoints purchased from
@@ -797,7 +808,7 @@ export default async function ObservatoryStatePage() {
                     レシートを返さず vet402 の索引が見つけた tx を同じ顔で数えていた。 */}
                 <tr>
                   <td className="text-brand">
-                    of which at least one transaction named by the seller&apos;s own settlement receipt
+                    <MetricGlossaryLink id="l1-endpointsSettledSellerReceipt" className="underline" />
                   </td>
                   <td className="num">{stats.l1.endpointsSettledSellerReceipt.toLocaleString()}</td>
                   <td className="num">
@@ -806,7 +817,8 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    of which no seller receipt: the settled transfers were found by vet402&apos;s own settlements index, or Circle&apos;s Gateway API named the batch
+                    <MetricGlossaryLink id="l1-endpointsSettledIndexOnly" className="underline" />: no seller
+                    receipt on record. Settled rows use vet402&apos;s settlements index or a Circle Gateway batch
                   </td>
                   <td className="num">{stats.l1.endpointsSettledIndexOnly.toLocaleString()}</td>
                   <td className="num">
@@ -814,7 +826,9 @@ export default async function ObservatoryStatePage() {
                   </td>
                 </tr>
                 <tr>
-                  <td className="text-brand">Endpoints with at least one delivered response</td>
+                  <td className="text-brand">
+                    <MetricGlossaryLink id="l1-endpointsDelivered" className="underline" />
+                  </td>
                   <td className="num">{stats.l1.endpointsDelivered.toLocaleString()}</td>
                   <td className="num">
                     {pct(stats.l1.endpointsDelivered, stats.l1.endpointsAttempted)} of endpoints purchased from

@@ -114,6 +114,12 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     },
     {
+      url: `${SITE_URL}/observatory/glossary`,
+      lastModified: REV_2026_11_29,
+      changeFrequency: "weekly",
+      priority: 0.65,
+    },
+    {
       url: `${SITE_URL}/observatory/methodology`,
       lastModified: REV_2026_10_26,
       changeFrequency: "monthly",

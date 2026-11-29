@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
 import { sellerPath } from "@/components/site/sellers/SellersViews";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /** Links from the home page to seller records that pass the I4 index gate (2026-11-27). */
 export async function HomeIndexedSellers({ linkClassName }: { linkClassName: string }) {
@@ -9,7 +10,7 @@ export async function HomeIndexedSellers({ linkClassName }: { linkClassName: str
   const shown = hosts.slice(0, 8);
   return (
     <p className={linkClassName}>
-      Seller records with a delivery in the last 30 days or a signed payee claim ({hosts.length}):{" "}
+      <MetricGlossaryLink id="indexable-seller-records" className="underline" /> ({hosts.length}):{" "}
       {shown.map((h, i) => (
         <span key={h}>
           {i > 0 ? ", " : ""}

@@ -13,6 +13,7 @@
  */
 import type { ReactNode } from "react";
 import { shareSegments, gaugeCells, timelinePositions, funnelWidths, timelineLanes, ratioParts } from "@/lib/figures/share";
+import { metricNameById } from "@/lib/observatory/metrics-glossary";
 
 export type L0Verdict = "pass" | "fail" | "unverified";
 
@@ -210,10 +211,13 @@ export function L1Ratio({ settled, attempts, delivered }: { settled: number; att
   if (attempts === 0) return <>—</>;
   // Tailwind は文字列リテラルしか拾わない——BLOCK を補間しない。
   const color = settled > 0 ? "text-brand-deep" : "text-[#9f0712]";
+  const settledLabel = metricNameById("l1-settled");
+  const attemptsLabel = metricNameById("l1-attempts");
+  const deliveredLabel = metricNameById("l1-delivered");
   const title =
     delivered === undefined
-      ? `${settled} settled on-chain of ${attempts} paid attempts`
-      : `${delivered} delivered (paid retry returned deliverable HTTP 2xx) · ${settled} settled on-chain of ${attempts} paid attempts`;
+      ? `${settled} ${settledLabel} of ${attempts} ${attemptsLabel}`
+      : `${delivered} ${deliveredLabel} · ${settled} ${settledLabel} of ${attempts} ${attemptsLabel}`;
   // 2026-09-29 監査 5 周目（WCAG 2.2・1.3.1）: 3 つの数の意味が title にしか無かった。見える数字は
   // 列見出しと同じ順（delivered · settled/attempts）のまま aria-hidden にし、読み上げには意味付きの文を渡す。
   return (

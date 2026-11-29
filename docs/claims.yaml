@@ -1077,7 +1077,7 @@ claims:
     verified_at: 2026-09-04
   - id: audit_e_state_publishes_delivered
     surface: src/app/observatory/state/page.tsx
-    quote: "Delivered: settled and the paid request answered"
+    quote: "settled and the paid request answered"
     means: "/observatory/state は delivered を settled と並べて出す（片方だけの公開に戻していない）"
     check:
       url: https://vet402.com/api/v1/observatory/state
@@ -1085,7 +1085,7 @@ claims:
     verified_at: 2026-09-04
   - id: home_hero_settled_not_delivered_excludes_4xx
     surface: src/app/page.tsx
-    quote: "Settled without delivery"
+    quote: "Settled, not delivered"
     means: "トップの件数は settled − delivered − l1.inconclusiveSettled（state の「Settled but not delivered and not 4xx」と同じ分子）"
     check:
       url: https://vet402.com/api/v1/observatory/state
@@ -1101,7 +1101,7 @@ claims:
     verified_at: 2026-11-16
   - id: audit_e_settled_minus_delivered_is_published
     surface: src/app/observatory/state/page.tsx
-    quote: "Settled but not delivered and not"
+    quote: "count these as a malformed request"
     means: "金は動いたが届いたに数えず 4xx でもない件数（5xx・202・本文が空の 2xx・HTTP 記録なし）を、自社に不利でも独立の行として出す（2026-09-05: 4xx は inconclusive として別行。2026-10-29: 202 と空の本文がこの行に入った）"
     check:
       url: https://vet402.com/api/v1/observatory/state
@@ -2563,7 +2563,7 @@ claims:
     verified_at: 2026-11-21
   - id: ux6_observatory_l1_index_only_label
     surface: src/app/observatory/page.tsx
-    quote: "index only"
+    quote: "Endpoints settled by index only"
     means: "L1 で vet402 の決済索引だけが付いた endpoint 数（methodology の seller receipt 対比）"
     check:
       url: https://vet402.com/api/v1/observatory/state

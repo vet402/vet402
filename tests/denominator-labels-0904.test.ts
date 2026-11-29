@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { L1Ratio, ProbeTimeline } from "@/components/site/Figures";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { metricNameById } from "@/lib/observatory/metrics-glossary";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -43,7 +45,15 @@ test("State §3: attempts-denominator and endpoints-denominator rows carry diffe
   const page = read("src/app/observatory/state/page.tsx");
   const s3 = page.slice(page.indexOf("L1 real-purchase measurements"), page.indexOf("Listing-change events observed"));
   assert.match(s3, /of attempts/i, "settled row names its denominator");
-  assert.match(s3, /share of endpoints purchased from/i, "endpoints-settled row names its denominator");
+  assert.match(s3, /of endpoints purchased from/i, "endpoints-settled row names its denominator");
+  assert.match(s3, /MetricGlossaryLink id="l1-endpointsSettled"/, "endpoints-settled row links the glossary id");
+  const settledEndpointsName = metricNameById("l1-endpointsSettled");
+  assert.equal(settledEndpointsName, "Endpoints with a settled purchase");
+  assert.match(
+    renderToStaticMarkup(createElement(MetricGlossaryLink, { id: "l1-endpointsSettled", className: "underline" })),
+    new RegExp(settledEndpointsName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    "the id prints the glossary display name on screen",
+  );
 });
 
 test("State §5: the anchor entry count is that day's, not 'over N entries'", () => {
@@ -58,6 +68,10 @@ test("attempts figures cite /api/v1/observatory/state as their source on every p
     assert.match(src, /as reported by/, `${rel} states the source`);
     assert.ok(src.includes("/api/v1/observatory/state"), `${rel} names the state API`);
   }
+  const impact = read("src/app/impact/page.tsx");
+  assert.ok(impact.includes("/observatory/glossary"), "impact links the metrics glossary");
+  assert.match(impact, /as reported by/, "impact states the source");
+  assert.ok(impact.includes("/api/v1/observatory/state"), "impact names the state API");
 });
 
 test("impact §3: the backtest attempt count carries its own definition so it is not read as the L1 total", () => {
@@ -78,9 +92,9 @@ test("L1Ratio: with delivered it renders 'delivered · settled / attempts'", () 
   assert.match(html, /4/);
   assert.match(html, /·/);
   assert.match(html, /3\/5/);
-  assert.match(html, /title="[^"]*delivered[^"]*"/, "the cell explains its three numbers");
+  assert.match(html, /title="[^"]*Delivered purchases[^"]*"/, "the cell explains its three numbers");
   // 2026-09-29 監査 5 周目: 意味は title だけでなく読み上げにも（見える数字は aria-hidden）。
-  assert.match(html, /<span class="sr-only">4 delivered[^<]*3 settled[^<]*5 paid attempts<\/span>/);
+  assert.match(html, /<span class="sr-only">4 Delivered purchases[^<]*3 Settled purchases[^<]*5 Paid attempts<\/span>/);
   assert.match(html, /<span aria-hidden="true">/);
 });
 
