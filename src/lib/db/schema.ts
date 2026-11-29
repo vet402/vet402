@@ -97,6 +97,39 @@ export const accounts = pgTable(
   (t) => [uniqueIndex("accounts_email_unique").on(t.email)],
 );
 
+export const prepaidPurchases = pgTable(
+  "prepaid_purchases",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    stripeSessionId: text("stripe_session_id").notNull(),
+    priceId: text("price_id").notNull(),
+    credits: integer("credits").notNull(),
+    amountUsdCents: integer("amount_usd_cents").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+    isOwnAccount: boolean("is_own_account").notNull().default(false),
+  },
+  (t) => [uniqueIndex("prepaid_purchases_stripe_session_id_unique").on(t.stripeSessionId)],
+);
+
+export const prepaidCredits = pgTable(
+  "prepaid_credits",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    userId: uuid("user_id").notNull(),
+    purchaseId: uuid("purchase_id")
+      .notNull()
+      .references(() => prepaidPurchases.id),
+    remaining: integer("remaining").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  },
+  (t) => [
+    index("prepaid_credits_user_expires_idx").on(t.userId, t.expiresAt),
+    check("prepaid_credits_remaining_check", sql`${t.remaining} >= 0`),
+  ],
+);
+
 export const apiKeys = pgTable(
   "api_keys",
   {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BILLING_PLANS } from "@/lib/billing/plans";
+import { BILLING_PLANS, PREPAID_PACKS, prepaidPackPriceLabel, type PrepaidPackId } from "@/lib/billing/plans";
 import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { buttonClass } from "@/components/ui/Button";
@@ -18,6 +18,11 @@ type BillingInfo = {
     string,
     { name: string; monthlyLimit: number; monthlyUsd: number; priceLabel: string }
   >;
+  prepaid: {
+    enabled: boolean;
+    remaining: number;
+    nextExpiry: string | null;
+  };
 };
 
 type PaidPlanId = "pro" | "scale";
@@ -66,6 +71,21 @@ export default function DashboardBillingPage() {
       setConfirming(null);
       setLoading(null);
       dashboardFetch<BillingInfo>("/api/billing/checkout").then(setInfo).catch(() => {});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "checkout_failed");
+      setLoading(null);
+    }
+  }
+
+  async function buyPack(pack: PrepaidPackId) {
+    setLoading(pack);
+    setError(null);
+    try {
+      const data = await dashboardFetch<{ url: string }>("/api/billing/prepaid", {
+        method: "POST",
+        body: JSON.stringify({ pack }),
+      });
+      globalThis.location.assign(data.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "checkout_failed");
       setLoading(null);
@@ -230,6 +250,50 @@ export default function DashboardBillingPage() {
         <p className="text-[0.84375rem] text-zinc-600">
           Paid upgrades are not enabled on this deploy. The Free quota still applies.
         </p>
+      )}
+
+      {info.prepaid.enabled && (
+        <section className="dash-card space-y-4" aria-labelledby="prepaid-lookups-title">
+          <div>
+            <h3 id="prepaid-lookups-title" className="font-semibold text-zinc-900">
+              Add lookups
+            </h3>
+            <p className="mt-1 text-[0.84375rem] text-zinc-600">
+              After the monthly quota is used, prepaid packs keep keyed API calls running. Credits
+              expire {PREPAID_PACKS.pack5.validityDays} days after purchase and do not convert back
+              to cash.{" "}
+              {info.prepaid.remaining > 0 && (
+                <>
+                  Current prepaid balance: {info.prepaid.remaining.toLocaleString("en-US")} lookups
+                  {info.prepaid.nextExpiry
+                    ? ` (next expiry ${new Date(info.prepaid.nextExpiry).toLocaleDateString("en-US", { timeZone: "UTC" })} UTC)`
+                    : ""}
+                  .
+                </>
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            {(["pack5", "pack20"] as const).map((packId) => {
+              const pack = PREPAID_PACKS[packId];
+              return (
+                <button
+                  key={packId}
+                  type="button"
+                  disabled={loading !== null}
+                  onClick={() => buyPack(packId)}
+                  className={buttonClass({ variant: "secondary", className: "px-4 py-2 text-left" })}
+                >
+                  {prepaidPackPriceLabel(packId)} — {pack.credits.toLocaleString("en-US")} lookups
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[0.84375rem] text-zinc-600">
+            One-time card payment via Stripe Checkout. Unused prepaid lookups expire and are not
+            refunded except where the law requires.
+          </p>
+        </section>
       )}
     </div>
   );

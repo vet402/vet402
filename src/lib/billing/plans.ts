@@ -54,3 +54,49 @@ export function isStripeConfigured(): boolean {
   if (isProductionRuntime() && /^(sk|rk)_test_/.test(key)) return false;
   return true;
 }
+
+/** Days a prepaid pack stays usable after purchase (kept within six months). */
+export const PREPAID_VALIDITY_DAYS = 180;
+
+/** One-time lookup packs (Stripe `mode: "payment"`). Values feed billing UI, legal pages, and Checkout. */
+export const PREPAID_PACKS = {
+  pack5: {
+    name: "Pack 5",
+    usd: 5,
+    credits: 2_500,
+    validityDays: PREPAID_VALIDITY_DAYS,
+    stripePriceId: () => process.env.STRIPE_PRICE_PACK_5 ?? null,
+  },
+  pack20: {
+    name: "Pack 20",
+    usd: 20,
+    credits: 11_000,
+    validityDays: PREPAID_VALIDITY_DAYS,
+    stripePriceId: () => process.env.STRIPE_PRICE_PACK_20 ?? null,
+  },
+} as const;
+
+export type PrepaidPackId = keyof typeof PREPAID_PACKS;
+
+export function prepaidConfigured(): boolean {
+  if (!isStripeConfigured()) return false;
+  return Boolean(PREPAID_PACKS.pack5.stripePriceId() && PREPAID_PACKS.pack20.stripePriceId());
+}
+
+export function packFromStripePriceId(priceId: string): {
+  pack: PrepaidPackId;
+  credits: number;
+  amountUsdCents: number;
+} | null {
+  if (priceId === process.env.STRIPE_PRICE_PACK_5) {
+    return { pack: "pack5", credits: PREPAID_PACKS.pack5.credits, amountUsdCents: 500 };
+  }
+  if (priceId === process.env.STRIPE_PRICE_PACK_20) {
+    return { pack: "pack20", credits: PREPAID_PACKS.pack20.credits, amountUsdCents: 2_000 };
+  }
+  return null;
+}
+
+export function prepaidPackPriceLabel(packId: PrepaidPackId): string {
+  return `$${PREPAID_PACKS[packId].usd}`;
+}

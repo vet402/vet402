@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
       typeof r === "object" && r !== null && "error" in r && r.error === "scoring_unavailable",
   ).length;
   if (failedCount > 0) {
-    void refundRateLimitUnits(auth.ctx, failedCount);
+    void refundRateLimitUnits(auth.ctx, failedCount, limited.rateLimit);
   }
 
   // 2026-09-29: 非推奨を応答そのものに載せる（値は変えない・score-deprecation.ts）。

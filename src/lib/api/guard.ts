@@ -110,8 +110,15 @@ export async function authorizeApiRequest(
 export async function refundRateLimitUnits(
   ctx: AuthenticatedContext,
   units = 1,
+  rateLimit?: RateLimitResult,
 ): Promise<void> {
-  await refundRateLimit(ctx.apiKeyId, ctx.plan, units);
+  await refundRateLimit(
+    ctx.apiKeyId,
+    ctx.plan,
+    units,
+    rateLimit?.source,
+    rateLimit?.prepaidCreditId,
+  );
 }
 
 export function withRateLimitHeaders(
