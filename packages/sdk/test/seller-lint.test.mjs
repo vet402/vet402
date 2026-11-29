@@ -105,13 +105,19 @@ test("reason codes fit the public l0_unverified_<cause> pattern", async () => {
   }
 });
 
-test("seller-lint module imports nothing, so it cannot reach a database or the ledger", async () => {
+test("seller-lint imports only the import-free user-agent module, so it cannot reach a database or the ledger", async () => {
   const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../src/seller-lint.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /^\s*import\s/m);
-  assert.doesNotMatch(src, /\brequire\(/);
-  assert.doesNotMatch(src, /\bimport\(/);
-  assert.doesNotMatch(src, /vet402\.com\/api|DATABASE_URL|POSTGRES/);
+  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+  const src = read("seller-lint.ts");
+  const imports = [...src.matchAll(/^\s*import\s[^;]*?from\s+["']([^"']+)["']/gm)].map((m) => m[1]);
+  assert.deepEqual(imports, ["./user-agent.js"]);
+  const ua = read("user-agent.ts");
+  assert.doesNotMatch(ua, /^\s*import\s/m);
+  for (const text of [src, ua]) {
+    assert.doesNotMatch(text, /\brequire\(/);
+    assert.doesNotMatch(text, /\bimport\(/);
+    assert.doesNotMatch(text, /vet402\.com\/api|DATABASE_URL|POSTGRES/);
+  }
 });
 
 test("one request per lint, only to the seller URL, with no payment header", async () => {

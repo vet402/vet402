@@ -1,7 +1,3 @@
-/**
- * Seller-side L0 lint: one unpaid request to the seller URL. No payment, no call to vet402, no ledger write.
- * Mirrors observatory L0 probe rules closely enough for pre-deploy CI (packages/sdk seller CI).
- */
 export declare const SELLER_LINT_BODY_CAP_BYTES: number;
 export declare const SELLER_LINT_TIMEOUT_MS = 10000;
 export type SellerLintDeclaration = {

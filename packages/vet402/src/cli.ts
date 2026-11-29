@@ -2,7 +2,7 @@
 // npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
 // npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
-//   check exit: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error
+//   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
 import { check, type CheckResult } from "./check.js";
 // lint is loaded only when the lint command runs, so `check` keeps working with an older @vet402/sdk.
 import type { LintDeclaration, LintResult } from "./lint.js";

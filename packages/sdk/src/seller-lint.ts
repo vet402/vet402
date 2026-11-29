@@ -2,9 +2,12 @@
  * Seller-side L0 lint: one unpaid request to the seller URL. No payment, no call to vet402, no ledger write.
  * Mirrors observatory L0 probe rules closely enough for pre-deploy CI (packages/sdk seller CI).
  */
+import { SDK_USER_AGENT } from "./user-agent.js";
+
 export const SELLER_LINT_BODY_CAP_BYTES = 64 * 1024;
 export const SELLER_LINT_TIMEOUT_MS = 10_000;
-const UA = "vet402-seller-lint/1.0 (+https://github.com/vet402/vet402/blob/main/docs/seller-ci.md)";
+// The SDK name the server already knows (src/lib/api/client-usage.ts). The request goes to the seller, not to vet402.
+const UA = `${SDK_USER_AGENT} seller-lint (+https://github.com/vet402/vet402/blob/main/docs/seller-ci.md)`;
 
 export type SellerLintDeclaration = {
   method?: string;
