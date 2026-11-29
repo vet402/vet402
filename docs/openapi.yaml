@@ -4804,20 +4804,56 @@ paths:
                   publicApiUsage:
                     type: object
                     description: >-
-                      Call counts per UTC day from client_usage_daily, for calls made without an API
-                      key. Rows from vet402's own monitors and observatory clients are left out.
-                      decision counts GET /api/v1/resources/{id}/decision. check counts GET
-                      /api/v1/check, a separate entry point, so it is not part of decision. sdk counts
-                      every route called by a client that names itself vet402-sdk/<semver>, and those
-                      calls are not counted again under decision or check. mcp counts rows whose client
-                      is vet402-mcp/<semver>. mcp:* routes from any other client are counted in
-                      otherRoutes. Current SDK and MCP releases may not send that User-Agent and then
-                      appear as other. These counts are not added to l1.attempts.
+                      Call counts per UTC day from client_usage_daily, for calls made
+                      without an API key. Rows from vet402's own monitors and
+                      observatory clients are left out. decision counts GET
+                      /api/v1/resources/{id}/decision. check counts GET /api/v1/check,
+                      a separate entry point, so it is not part of decision. sdk
+                      counts every route called by a client that names itself
+                      vet402-sdk/<semver>, and those calls are not counted again under
+                      decision or check. mcp counts MCP tool calls (mcp:* routes other
+                      than mcp:initialize) from any client. mcpHandshakes counts MCP
+                      connections that called no tool (mcp:initialize). Current SDK
+                      and MCP releases may not send that User-Agent and then appear as
+                      other. These counts are not added to l1.attempts.
                     required: [retrievedAt, byDay, note]
                     properties:
                       retrievedAt: { type: string, format: date-time }
                       note: { type: string }
                       weeklyExternalNote: { type: string, description: What weeklyExternal leaves out. }
+                      weeklyCallersNote: { type: string, description: How weeklyCallers counts callers. }
+                      weeklyCallers:
+                        type: array
+                        description: >-
+                          weeklyCallers counts distinct callers per UTC week
+                          starting Monday. keylessCallers counts keyless calls
+                          that got an answer on GET /api/v1/check, GET
+                          /api/v1/decision, GET /api/v1/resources/{id}/decision
+                          and MCP tool calls, as a sha256 of IP and User-Agent
+                          with a salt that changes every week. The raw IP and
+                          User-Agent are not stored, and the salt and rows are
+                          deleted when the week closes. keyedCallers counts API
+                          keys with a resource decision in the week, leaving out
+                          vet402's own keys. callers adds the two, so one person
+                          who calls both with and without a key counts twice.
+                          vet402's own monitors, observatory clients, site and
+                          crawlers are left out. top1Share is the share of keyless
+                          calls that came from the single busiest keyless caller,
+                          and is null when per-caller counts were not kept for
+                          that week. No caller is named.
+                        items:
+                          type: object
+                          required: [weekStart, keylessCallers, keyedCallers, callers, top1Share]
+                          properties:
+                            weekStart: { type: string, format: date }
+                            keylessCallers: { type: integer }
+                            keyedCallers: { type: integer }
+                            callers: { type: integer }
+                            top1Share:
+                              type: number
+                              nullable: true
+                              description: Share of keyless calls from the busiest keyless caller, 0 to 1.
+                            inProgress: { type: boolean, description: true while the week is still counting. }
                       weeklyExternal:
                         type: array
                         description: >-
@@ -4833,7 +4869,7 @@ paths:
                         type: array
                         items:
                           type: object
-                          required: [day, decision, check, resolve, mcp, sdk, otherRoutes]
+                          required: [day, decision, check, resolve, mcp, mcpHandshakes, sdk, otherRoutes]
                           properties:
                             day: { type: string, format: date, example: "2026-11-09" }
                             decision:
@@ -4845,13 +4881,16 @@ paths:
                             resolve: { type: integer }
                             mcp:
                               type: integer
-                              description: Rows whose client is vet402-mcp/<semver>.
+                              description: MCP tool calls (mcp:* routes other than mcp:initialize) from any client.
+                            mcpHandshakes:
+                              type: integer
+                              description: MCP connections that called no tool (mcp:initialize).
                             sdk:
                               type: integer
                               description: Rows whose client is vet402-sdk/<semver>.
                             otherRoutes:
                               type: integer
-                              description: Other clients, including mcp:* routes from unnamed clients.
+                              description: Routes other than decision, check, resolve and MCP.
                   operatorEndpointsExcluded:
                     type: integer
                     description: >-
