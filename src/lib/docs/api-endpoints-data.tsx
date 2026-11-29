@@ -848,6 +848,13 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/observatory/delivery-by-protocol",
+    note:
+      "Settled and delivered purchase counts and delivery rates for vet402's own ledger, grouped by payment protocol (x402 v1, x402 v2, MPP, unknown), for the last 30 days and all time, plus listing counts from the latest L0 probe dialect per catalog endpoint. A purchase on a Tempo network is MPP, other purchases take the dialect of the listing's latest L0 probe at or before the purchase, or the first one after it when none is kept from before. deliveryRate is null below 20 settled in a bucket. Key-less. 12 requests per minute per IP. Cached up to 3 hours.",
+    response: `HTTP 200. retrievedAt, definition, minSample, windows.last30d, windows.allTime, license, cite.`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/v4/delivery-hit-rate-yardstick",
     note: "Pre-registered delivery hit rate yardstick: minSample, ledger train or eval dates, fixedAt. Not Gate2 PMF counts. Key-less. 60 requests per minute per IP.",
     response: `HTTP 200. fixedAt, minSample, timeSplit, license, cite.`,

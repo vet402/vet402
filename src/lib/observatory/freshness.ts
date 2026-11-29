@@ -106,7 +106,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     "public, s-maxage=300, stale-while-revalidate=600",
   ),
   cc(
-    "`GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`",
+    "`GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`",
     [
       "src/app/api/v1/observatory/export.csv/route.ts",
       "src/app/api/v1/observatory/history/route.ts",
@@ -114,6 +114,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
       "src/app/api/v1/observatory/traceable-by-chain/route.ts",
       "src/app/api/v1/observatory/backtest/route.ts",
       "src/app/api/v1/observatory/concentration/route.ts",
+      "src/app/api/v1/observatory/delivery-by-protocol/route.ts",
     ],
     "public, s-maxage=3600, stale-while-revalidate=7200",
   ),

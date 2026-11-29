@@ -103,7 +103,7 @@ Every number on this site moves, so it is published with the schedule that moves
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
-  - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
+  - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/census/summary`: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=900`. A copy can be up to 20 minutes old.
   - key-less object reads (`/api/v1/resolve`, `/resources/{id}`, `/endpoints/{id}`, `/endpoints/{id}/payees`, `/payees/{address}/endpoints`, `/observatory/endpoints/{id}/facts`, `/observatory/corrections`): `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`. A copy can be up to 6 minutes old.
   - `/llms.txt` and `/llms-full.txt`: `Cache-Control: public, max-age=3600`. A copy can be up to 1 hour old.
