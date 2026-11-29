@@ -25,6 +25,8 @@ import {
   STATISTICS_PAGE_DESCRIPTION,
   STATISTICS_PAGE_TITLE,
 } from "@/lib/x402/statistics-sections";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { metricByField } from "@/lib/observatory/metrics-glossary";
 
 const PATH = "/x402/statistics";
 
@@ -56,7 +58,7 @@ export default async function X402StatisticsPage() {
 
   const answerLead =
     live && stats
-      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid x402 purchases; ${fmt(stats.l1.settled)} settled on-chain and ${fmt(stats.l1.delivered)} came back delivered, as of ${formatReadDate(stats.readAt)}.`
+      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid purchases; ${fmt(stats.l1.settled)} settled and ${fmt(stats.l1.delivered)} delivered, as of ${formatReadDate(stats.readAt)}.`
       : null;
 
   const dataset = live && readAt
@@ -105,29 +107,32 @@ export default async function X402StatisticsPage() {
   ]);
 
   const measures = live && stats
-    ? [
-        { key: "l1.attempts", label: "Paid purchase attempts", value: stats.l1.attempts, definition: STATISTICS_DEFINITIONS.attempts },
-        { key: "l1.settled", label: "Settled", value: stats.l1.settled, definition: STATISTICS_DEFINITIONS.settled },
-        { key: "l1.delivered", label: "Delivered", value: stats.l1.delivered, definition: STATISTICS_DEFINITIONS.delivered },
-        {
-          key: "l1.settledNotDelivered",
-          label: "Settled but not delivered",
-          value: stats.l1.settledNotDelivered,
-          definition: STATISTICS_DEFINITIONS.settledNotDelivered,
-        },
-        {
-          key: "l1.endpointsAttempted",
-          label: "Endpoints purchased from",
-          value: stats.l1.endpointsAttempted,
-          definition: STATISTICS_DEFINITIONS.endpointsAttempted,
-        },
-        {
-          key: "l1.endpointsDelivered",
-          label: "Endpoints with at least one delivery",
-          value: stats.l1.endpointsDelivered,
-          definition: STATISTICS_DEFINITIONS.endpointsDelivered,
-        },
-      ]
+    ? (
+        [
+          { key: "l1.attempts", value: stats.l1.attempts, definition: STATISTICS_DEFINITIONS.attempts },
+          { key: "l1.settled", value: stats.l1.settled, definition: STATISTICS_DEFINITIONS.settled },
+          { key: "l1.delivered", value: stats.l1.delivered, definition: STATISTICS_DEFINITIONS.delivered },
+          {
+            key: "l1.settledNotDelivered",
+            value: stats.l1.settledNotDelivered,
+            definition: STATISTICS_DEFINITIONS.settledNotDelivered,
+          },
+          {
+            key: "l1.endpointsAttempted",
+            value: stats.l1.endpointsAttempted,
+            definition: STATISTICS_DEFINITIONS.endpointsAttempted,
+          },
+          {
+            key: "l1.endpointsDelivered",
+            value: stats.l1.endpointsDelivered,
+            definition: STATISTICS_DEFINITIONS.endpointsDelivered,
+          },
+        ] as const
+      ).map((m) => ({
+        ...m,
+        label: metricByField(m.key)?.name ?? m.key,
+        glossaryId: metricByField(m.key)?.id,
+      }))
     : [];
   const faq = statisticsFaq(live, readAt, stats);
 
@@ -206,7 +211,9 @@ export default async function X402StatisticsPage() {
                   <tr key={m.key}>
                     <td className="text-brand">
                       <code>{m.key}</code>
-                      <div className="mt-1 text-brand-lift">{m.label}</div>
+                      <div className="mt-1 text-brand-lift">
+                        {m.glossaryId ? <MetricGlossaryLink id={m.glossaryId} /> : m.label}
+                      </div>
                     </td>
                     <td className="num">{fmt(m.value)}</td>
                     <td className="text-brand-lift text-[0.9375rem]">{m.definition}</td>

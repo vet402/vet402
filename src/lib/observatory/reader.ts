@@ -944,8 +944,8 @@ export type ObservatoryStats = {
      */
     endpointsSettledSellerReceipt: number;
     /**
-     * endpointsSettled のうち、settled の行が**すべて** vet402 の決済索引が貼った tx
-     * （settlement_source = vet402_index）の endpoint。売り手の受取証明は 1 本も無い。
+     * endpointsSettled のうち、seller_claim の settled 行が 1 本も無い endpoint。
+     * 残りは vet402_index か circle_gateway の settled 行だけ（state API の内訳定義と同じ）。
      */
     endpointsSettledIndexOnly: number;
     endpointsDelivered: number;

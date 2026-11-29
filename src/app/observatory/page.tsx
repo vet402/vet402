@@ -18,6 +18,8 @@ import { L1Ratio, VerdictShareBar, VerdictWord } from "@/components/site/Figures
 import { l0BandFromStats, l0BandFromVerdictCounts } from "@/lib/observatory/l0-band";
 import { withdrawnBandCountSentence } from "@/lib/observatory/l0-verdict";
 import { WideColumn } from "@/components/site/WideColumn";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { glossaryHref, metricNameById } from "@/lib/observatory/metrics-glossary";
 
 /**
  * /observatory — the L0 fact table over the x402 catalog (design §5).
@@ -281,13 +283,21 @@ export default async function ObservatoryPage({
                 active={query.verdict ?? null}
                 legendExtra={
                   settledEndpoints > 0 ? (
-                    <a
-                      href={observatoryHref({ ...query, l1: !query.l1 }, 1)}
-                      aria-current={query.l1 ? "true" : undefined}
-                      className={`inline-flex min-h-11 items-center whitespace-nowrap tabular-nums underline decoration-1 hover:decoration-2 ${query.l1 ? "text-brand-deep decoration-2" : "text-brand hover:text-brand-deep"}`}
-                    >
-                      [settled on-chain {settledEndpoints.toLocaleString()}]
-                    </a>
+                    <span className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap tabular-nums">
+                      <a
+                        href={observatoryHref({ ...query, l1: !query.l1 }, 1)}
+                        aria-current={query.l1 ? "true" : undefined}
+                        className={`inline-flex items-center underline decoration-1 hover:decoration-2 ${query.l1 ? "text-brand-deep decoration-2" : "text-brand hover:text-brand-deep"}`}
+                      >
+                        [{metricNameById("l1-endpointsSettled")} {settledEndpoints.toLocaleString()}]
+                      </a>
+                      <Link
+                        href={glossaryHref("l1-endpointsSettled")}
+                        className="text-[0.75rem] text-brand-lift underline hover:text-brand"
+                      >
+                        def
+                      </Link>
+                    </span>
                   ) : null
                 }
                 caption={
@@ -319,22 +329,39 @@ export default async function ObservatoryPage({
             active={query.verdict ?? null}
             legendExtra={
               stats.l1.endpointsSettled > 0 ? (
-                <a
-                  href={observatoryHref({ ...query, l1: !query.l1 }, 1)}
-                  aria-current={query.l1 ? "true" : undefined}
-                  className={`inline-flex min-h-11 items-center whitespace-nowrap tabular-nums underline decoration-1 hover:decoration-2 ${query.l1 ? "text-brand-deep decoration-2" : "text-brand hover:text-brand-deep"}`}
-                >
-                  [settled on-chain {stats.l1.endpointsSettled.toLocaleString()}]
-                </a>
+                <span className="inline-flex min-h-11 items-center gap-1 whitespace-nowrap tabular-nums">
+                  <a
+                    href={observatoryHref({ ...query, l1: !query.l1 }, 1)}
+                    aria-current={query.l1 ? "true" : undefined}
+                    className={`inline-flex items-center underline decoration-1 hover:decoration-2 ${query.l1 ? "text-brand-deep decoration-2" : "text-brand hover:text-brand-deep"}`}
+                  >
+                    [{metricNameById("l1-endpointsSettled")} {stats.l1.endpointsSettled.toLocaleString()}]
+                  </a>
+                  <Link
+                    href={glossaryHref("l1-endpointsSettled")}
+                    className="text-[0.75rem] text-brand-lift underline hover:text-brand"
+                  >
+                    def
+                  </Link>
+                </span>
               ) : null
             }
             caption={
               <>
-                Published L0 verdict across {band.total.toLocaleString()} endpoints on record ({stats.activeEndpoints.toLocaleString()} active).{" "}
+                Published L0 verdict across {band.total.toLocaleString()}{" "}
+                <MetricGlossaryLink id="totalEndpoints" className="underline" /> (
+                {stats.activeEndpoints.toLocaleString()}{" "}
+                <MetricGlossaryLink id="activeEndpoints" className="underline" />
+                ).{" "}
                 {passProbedWithin7d.toLocaleString()} active passes last probed within 7 days;{" "}
-                {stats.publishedPassActiveProbeOlderThan7d.toLocaleString()} are older. Settled on-chain:{" "}
-                {stats.l1.endpointsSettledSellerReceipt.toLocaleString()} seller receipt,{" "}
-                {stats.l1.endpointsSettledIndexOnly.toLocaleString()} index only, as reported by{" "}
+                {stats.publishedPassActiveProbeOlderThan7d.toLocaleString()} are older.{" "}
+                <MetricGlossaryLink id="l1-endpointsSettledSellerReceipt" className="underline" />:{" "}
+                {stats.l1.endpointsSettledSellerReceipt.toLocaleString()},{" "}
+                <MetricGlossaryLink id="l1-endpointsSettledIndexOnly" className="underline">
+                  Endpoints settled by index only
+                </MetricGlossaryLink>
+                :{" "}
+                {stats.l1.endpointsSettledIndexOnly.toLocaleString()}, as reported by{" "}
                 <code>/api/v1/observatory/state</code>. {withdrawnBandCountSentence(band.counts.withdrawn)}{" "}
                 Click a legend segment to filter the table. Definitions:{" "}
                 <Link href="/observatory/methodology" className="underline">

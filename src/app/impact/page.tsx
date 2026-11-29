@@ -16,6 +16,7 @@ import {
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { WideColumn } from "@/components/site/WideColumn";
 import { TableScroll } from "@/components/site/TableScroll";
+import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
 /**
  * /impact — 公共財としての貢献を1ページで（SPEC20 A9・GTM Month1）。
@@ -139,25 +140,31 @@ export default async function ImpactPage() {
           <span>Coverage of the ecosystem</span>
         </h2>
         <p className="doc-p">
-          <strong>{stats.totalEndpoints.toLocaleString()}</strong> endpoints on record;{" "}
-          <strong>{stats.activeEndpoints.toLocaleString()}</strong> active, meaning vet402 has not closed the record
+          <strong>{stats.totalEndpoints.toLocaleString()}</strong>{" "}
+          <MetricGlossaryLink id="totalEndpoints" className="underline" />;{" "}
+          <strong>{stats.activeEndpoints.toLocaleString()}</strong>{" "}
+          <MetricGlossaryLink id="activeEndpoints" className="underline" />, meaning vet402 has not closed the record
           {stats.latestSnapshot ? (
             <>
-              ; the latest full read of the CDP x402 Bazaar saw{" "}
-              <strong>{stats.latestSnapshot.fetchedCount.toLocaleString()}</strong> listings
+              . The latest full read of the CDP x402 Bazaar saw{" "}
+              <strong>{stats.latestSnapshot.fetchedCount.toLocaleString()}</strong> listings.
             </>
-          ) : null}
-          .{" "}
+          ) : (
+            "."
+          )}{" "}
           {coverage.pct === null ? (
             "Coverage is starting up."
           ) : (
             <>
               <strong>{coverage.measuredLast7d.toLocaleString()}</strong> of the{" "}
               <strong>{coverage.activeEndpoints.toLocaleString()}</strong> active records (
-              <strong>{coverage.pct}%</strong>) carry an independent L0 measurement from the last 7
-              days. That is the machine definition of &quot;under regular verification&quot;. This
-              page read that share at {drawnAt}. The response at /api/v1/observatory/state carries
-              its own retrievedAt.
+              <strong>{coverage.pct}%</strong>) carry an independent L0 measurement from the last 7 days (
+              <MetricGlossaryLink id="coverage7d-measuredLast7d" className="underline">
+                checked in the last 7 days
+              </MetricGlossaryLink>
+              ). That is the
+              machine definition of &quot;under regular verification&quot;. This page read that share at {drawnAt}. The
+              response at /api/v1/observatory/state carries its own retrievedAt.
             </>
           )}{" "}
           {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
@@ -172,30 +179,61 @@ export default async function ImpactPage() {
           <span>Real purchases, published with evidence</span>
         </h2>
         <p className="doc-p">
-          <strong>{stats.l1.attempts.toLocaleString()}</strong> real purchase attempts across{" "}
-          <strong>{stats.l1.endpointsAttempted.toLocaleString()}</strong> endpoints;{" "}
-          <strong>{stats.l1.settled.toLocaleString()}</strong> settled on-chain. Of those settled attempts,{" "}
-          {(stats.l1.settled - stats.l1.settledLateLinked - stats.l1.settledCircleGateway).toLocaleString()} carry a transaction the seller named
-          in its own settlement receipt, {stats.l1.settledLateLinked.toLocaleString()} a transaction the seller
-          did not name, which vet402&apos;s own settlements index found afterwards (<code>settlement_source</code>{" "}
-          <code>vet402_index</code> in the export), and {stats.l1.settledCircleGateway.toLocaleString()} a Circle
-          Gateway batch transaction, which can settle many payments at once (<code>circle_gateway</code>). By endpoint:{" "}
-          {stats.l1.endpointsSettledSellerReceipt.toLocaleString()} endpoints have at least one seller-named
-          receipt and {stats.l1.endpointsSettledIndexOnly.toLocaleString()} have no seller-named receipt: the index
-          found their transfers, or Circle&apos;s Gateway API named the batch.
-          Settled attempts and attempts that did not settle are published with the same weight. Each endpoint gets a receipt series
-          per endpoint, transaction hashes included.{" "}
+          <strong>{stats.l1.attempts.toLocaleString()}</strong>{" "}
+          <MetricGlossaryLink id="l1-attempts" className="underline">
+            paid attempts
+          </MetricGlossaryLink>{" "}
+          went to <strong>{stats.l1.endpointsAttempted.toLocaleString()}</strong>{" "}
+          <MetricGlossaryLink id="l1-endpointsAttempted" className="underline">
+            endpoints
+          </MetricGlossaryLink>
+          , and <strong>{stats.l1.settled.toLocaleString()}</strong> of them are{" "}
+          <MetricGlossaryLink id="l1-settled" className="underline">
+            settled purchases
+          </MetricGlossaryLink>
+          . Of those settled purchases,{" "}
+          {(stats.l1.settled - stats.l1.settledLateLinked - stats.l1.settledCircleGateway).toLocaleString()} carry a
+          transaction the seller named in its own settlement receipt. {stats.l1.settledLateLinked.toLocaleString()}{" "}
+          carry a transaction the seller did not name, which vet402&apos;s own settlements index found afterwards (
+          <MetricGlossaryLink id="l1-settledLateLinked" className="underline">
+            index-linked
+          </MetricGlossaryLink>
+          ). {stats.l1.settledCircleGateway.toLocaleString()} carry a Circle Gateway batch transaction, which can
+          settle many payments at once (
+          <MetricGlossaryLink id="l1-settledCircleGateway" className="underline">
+            via Circle Gateway
+          </MetricGlossaryLink>
+          ). By endpoint, {stats.l1.endpointsSettledSellerReceipt.toLocaleString()} endpoints have at least one
+          seller-named receipt (
+          <MetricGlossaryLink id="l1-endpointsSettledSellerReceipt" className="underline">
+            settled by seller receipt
+          </MetricGlossaryLink>
+          ) and {stats.l1.endpointsSettledIndexOnly.toLocaleString()} have none (
+          <MetricGlossaryLink id="l1-endpointsSettledIndexOnly" className="underline">
+            no seller receipt
+          </MetricGlossaryLink>
+          ). For those, the settlements index found the transfers or Circle&apos;s Gateway API named the batch.
+          Settled attempts and attempts that did not settle are published with the same weight. Each endpoint gets a
+          receipt series, transaction hashes included, in{" "}
           <a href="/api/v1/observatory/export.csv" className="underline">
             export.csv
           </a>
+          .{" "}
+          L1 counts as reported by{" "}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/api/v1/observatory/state" className="underline">
+            /api/v1/observatory/state
+          </a>
+          .
         </p>
         {/* 2026-09-04 監査 E: 「attempts」は API ごとに定義が違い 4 値あった。この頁の数字は
             state API の l1.attempts / l1.settled だけを引く。出所と定義を数字の隣に書く。 */}
         <p className="doc-note mt-3 max-w-[62ch]">
-          Attempts and settled as reported by <code>/api/v1/observatory/state</code> (<code>l1.attempts</code>: paid
-          requests whose payment was signed and sent; <code>l1.settled</code>: transfer re-read on-chain;{" "}
-          <code>l1.settledLateLinked</code>: the index-found part of it). The CSV export applies its own row
-          definition and can count differently.
+          Names and fields:{" "}
+          <Link href="/observatory/glossary" className="underline">
+            metrics glossary
+          </Link>
+          . The CSV export applies its own row definition and can count differently.
         </p>
         {/* 2026-09-02 監査 F4: このページに tx ハッシュが 0 本だった。「受領証がある」が
             主張なら、受領証そのものへ 1 クリックで着けなければならない。既存の数字の

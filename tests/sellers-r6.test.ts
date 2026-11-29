@@ -195,15 +195,17 @@ test("1: 判定の答えはカードの先頭近く（What vet402 saw より前�
 
 // ---------------------------------------------------------------- 2
 
-test("2: 記録頁・/observatory・L1 の比の title は「settled on-chain」。receipt は売り手の受領証の意味だけ", () => {
+test("2: 記録頁・/observatory・L1 の比は用語集の購入行名。receipt は売り手の受領証の意味だけ", () => {
   const record = read("src/app/observatory/e/[id]/page.tsx");
   assert.doesNotMatch(record, /settled with a receipt|settled with an on-chain receipt|Receipt \(tx\)/);
-  assert.match(record, /paid attempts settled on-chain, and/);
+  assert.match(record, /metrics-glossary/);
+  assert.match(record, /l1-settled/);
   const obs = read("src/app/observatory/page.tsx");
   assert.doesNotMatch(obs, /\[receipts|Receipts count|L0 and L1 receipts|keeps only rows with a receipt/);
-  assert.match(obs, /\[settled on-chain /);
+  assert.match(obs, /l1-endpointsSettled/);
+  assert.doesNotMatch(obs, /\[settled on-chain /);
   const html = renderToStaticMarkup(createElement(L1Ratio, { settled: 2, attempts: 3, delivered: 1 }));
-  assert.match(html, /2 settled on-chain of 3 paid attempts/);
+  assert.match(html, /2 Settled purchases of 3 Paid attempts/);
   assert.doesNotMatch(html, /with a receipt/);
 });
 
