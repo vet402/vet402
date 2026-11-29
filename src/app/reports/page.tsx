@@ -39,7 +39,7 @@ export default async function ReportsIndexPage() {
         <p className="doc-p">
           vet402 stores one frozen purchase-ledger snapshot per closed UTC month. Each snapshot keeps the CSV body and a
           SHA-256 over that body. It uses the same columns as the default export, with rows sorted by{" "}
-          <code>attempted_at</code> as a second-precision ISO string, then <code>purchase_id</code>).
+          <code>attempted_at</code> as a second-precision ISO string, then <code>purchase_id</code>.
         </p>
 
         {months === null ? <p className="doc-p">The monthly freeze store could not be read.</p> : null}

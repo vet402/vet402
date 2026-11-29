@@ -316,11 +316,6 @@ async function chainSellerSitemapEntries(): Promise<MetadataRoute.Sitemap> {
   }
 }
 
-// 2026-11-29 SEO: production sitemap.xml (regenerated at runtime) carried none of the three data-backed
-// sections below while /sitemap-sellers.xml, which reads the same index gate, listed its hosts. The sections
-// used to run one after another, so one slow read (the reputation host list reads seller details one host at
-// a time) used up the time of the reads after it. They now run side by side with their own time limit, and a
-// section that comes back empty because its read failed says so in the server log.
 /** 2026-11-29: /reports and each frozen month, only once a month is frozen (unfrozen pages are noindex). */
 async function frozenMonthSitemapEntries(): Promise<MetadataRoute.Sitemap> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -345,6 +340,11 @@ async function frozenMonthSitemapEntries(): Promise<MetadataRoute.Sitemap> {
   }
 }
 
+// 2026-11-29 SEO: production sitemap.xml (regenerated at runtime) carried none of the three data-backed
+// sections below while /sitemap-sellers.xml, which reads the same index gate, listed its hosts. The sections
+// used to run one after another, so one slow read (the reputation host list reads seller details one host at
+// a time) used up the time of the reads after it. They now run side by side with their own time limit, and a
+// section that comes back empty because its read failed says so in the server log.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [core, reputation, sellerIndex, chainSellers, frozenMonths] = await Promise.all([
     coreStaticSitemap(),

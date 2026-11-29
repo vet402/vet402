@@ -72,4 +72,6 @@ test("reports index prose has no dashes or semicolons", () => {
   const index = read("src/app/reports/page.tsx");
   const jsx = [...index.matchAll(/>([^<>{}]+)</g)].map((m) => m[1]).join("\n");
   assert.equal(/[;—–]/.test(jsx), false);
+  // The intro sentence once ended with a stray closing parenthesis after purchase_id.
+  assert.doesNotMatch(index, /<\/code>\)\./);
 });
