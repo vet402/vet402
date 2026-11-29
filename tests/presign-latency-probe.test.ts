@@ -38,13 +38,13 @@ test("presign probe: Server-Timing gives presign;dur and the cache desc", () => 
   assert.deepEqual(parseServerTiming(null), { presignMs: null, cachePath: null });
 });
 
-test("presign probe: summarize is nearest-rank p50 and p99 with max, and does not reorder the input", () => {
+test("presign probe: summarize is nearest-rank p50, p90, p95 and p99 with max, and does not reorder the input", () => {
   const values = Array.from({ length: 100 }, (_, i) => 100 - i);
   const copy = [...values];
-  assert.deepEqual(summarize(values), { p50: 50, p99: 99, max: 100 });
+  assert.deepEqual(summarize(values), { p50: 50, p90: 90, p95: 95, p99: 99, max: 100 });
   assert.deepEqual(values, copy);
-  assert.deepEqual(summarize([]), { p50: null, p99: null, max: null });
-  assert.deepEqual(summarize([7.25]), { p50: 7.3, p99: 7.3, max: 7.3 });
+  assert.deepEqual(summarize([]), { p50: null, p90: null, p95: null, p99: null, max: null });
+  assert.deepEqual(summarize([7.25]), { p50: 7.3, p90: 7.3, p95: 7.3, p99: 7.3, max: 7.3 });
 });
 
 test("presign probe: sellers are delivered https GET URLs, one per host, most deliveries first, excluded host left out", () => {
@@ -113,7 +113,7 @@ test("presign probe: distinct run fetches the real 402 first, never posts the sa
   assert.equal(series.non_200, 0);
   assert.equal(series.skipped_not_402, 1);
   assert.deepEqual(series.cache_path, { direct: 1, coalesced: 1, fresh: 1 });
-  assert.deepEqual(series.server_ms, { p50: 20, p99: 30, max: 30 });
+  assert.deepEqual(series.server_ms, { p50: 20, p90: 30, p95: 30, p99: 30, max: 30 });
 });
 
 test("presign probe: distinct series counts only 200 with presign;dur, non-200 apart", () => {
@@ -136,8 +136,8 @@ test("presign probe: distinct series counts only 200 with presign;dur, non-200 a
   assert.equal(series.non_200, 1);
   assert.equal(series.skipped_fetch_error, 2);
   assert.deepEqual(series.cache_path, { direct: 1, none: 1 });
-  assert.deepEqual(series.server_ms, { p50: 500, p99: 700, max: 700 });
-  assert.deepEqual(series.wall_ms, { p50: 900, p99: 1200, max: 1200 });
+  assert.deepEqual(series.server_ms, { p50: 500, p90: 700, p95: 700, p99: 700, max: 700 });
+  assert.deepEqual(series.wall_ms, { p50: 900, p90: 1200, p95: 1200, p99: 1200, max: 1200 });
 });
 
 test("presign latency file: the definition names the real count after the first and what target_met judges", () => {
@@ -157,4 +157,26 @@ test("presign latency file: the definition names the real count after the first 
     assert.ok(d.samples <= d.requests);
     if (d.samples > 0) assert.ok(d.server_ms.p50! <= d.server_ms.p99! && d.server_ms.p99! <= d.server_ms.max!);
   }
+});
+
+test("presign probe: decide_ms reads Server-Timing db_decide of the counted 200s only", () => {
+  const series = distinctSellersSeries(
+    {
+      samples: [
+        { url: "https://a.example/", status: 200, server_ms: 120, wall_ms: 400, cache_path: "coalesced", st_ms: { db_decide: 60 } },
+        { url: "https://b.example/", status: 503, server_ms: 5, wall_ms: 80, cache_path: null, st_ms: { db_decide: 999 } },
+        { url: "https://c.example/", status: 200, server_ms: 300, wall_ms: 700, cache_path: "coalesced", st_ms: { db_decide: 180 } },
+        { url: "https://d.example/", status: 200, server_ms: 90, wall_ms: 350, cache_path: "fresh" },
+      ],
+      skipped_not_402: 0,
+      skipped_fetch_error: 0,
+      posted_urls: ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"],
+    },
+    4,
+    "2026-11-29T00:00:00.000Z",
+  );
+  assert.equal(series.samples, 3);
+  assert.equal(series.decide_samples, 2);
+  assert.deepEqual(series.decide_ms, { p50: 60, p90: 180, p95: 180, p99: 180, max: 180 });
+  assert.equal(series.target_p95_decide_ms, 300);
 });

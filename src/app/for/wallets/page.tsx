@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import ForAudiencePage from "@/components/for-types/ForAudiencePage";
+import PresignLatencySection from "@/components/for-types/PresignLatencySection";
 import { FOR_TYPE_PAGES } from "@/lib/for-types/content";
 import { pageMetadata } from "@/lib/seo";
 
@@ -12,5 +13,9 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default function ForWalletsPage() {
-  return <ForAudiencePage page={page} />;
+  return (
+    <ForAudiencePage page={page}>
+      <PresignLatencySection />
+    </ForAudiencePage>
+  );
 }

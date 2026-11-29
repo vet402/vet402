@@ -22,6 +22,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const UA = "vet402-presign-latency-probe/2";
 const TARGET_P99_MS = 300;
+/** 初めて確かめる売り手の系列の、判定の段（db_decide）の p95 の目標（2026-11-29）。目標であり約束ではない。 */
+export const TARGET_P95_DECIDE_MS = 300;
 const SAME_SELLER_DEFAULT = "https://1gateway.dev/v1/news/brief";
 const SELLER_FETCH_TIMEOUT_MS = 10_000;
 
@@ -41,11 +43,15 @@ function round1(n: number | null): number | null {
   return n === null ? null : Math.round(n * 10) / 10;
 }
 
-/** p50・p99（nearest-rank）と max。並べ替えは写しで行い、渡した配列は変えない。 */
-export function summarize(values: readonly number[]): { p50: number | null; p99: number | null; max: number | null } {
+export type Summary = { p50: number | null; p90: number | null; p95: number | null; p99: number | null; max: number | null };
+
+/** p50・p90・p95・p99（nearest-rank）と max。並べ替えは写しで行い、渡した配列は変えない（2026-11-29 p90・p95 を足した）。 */
+export function summarize(values: readonly number[]): Summary {
   const sorted = [...values].sort((a, b) => a - b);
   return {
     p50: round1(nearestRank(sorted, 0.5)),
+    p90: round1(nearestRank(sorted, 0.9)),
+    p95: round1(nearestRank(sorted, 0.95)),
     p99: round1(nearestRank(sorted, 0.99)),
     max: round1(sorted.length ? sorted[sorted.length - 1]! : null),
   };
@@ -201,6 +207,7 @@ export async function runDistinctSellers(opts: {
 /** distinct_sellers の系列。200 で presign;dur がある回だけを数え、cache の経路の内訳を付ける。 */
 export function distinctSellersSeries(run: DistinctRun, requested: number, measuredAt: string) {
   const ok = run.samples.filter((s) => s.status === 200 && s.server_ms !== null);
+  const decide = ok.map((s) => s.st_ms?.db_decide).filter((v): v is number => typeof v === "number");
   const cachePath: Record<string, number> = {};
   for (const s of ok) {
     const k = s.cache_path ?? "none";
@@ -217,13 +224,18 @@ export function distinctSellersSeries(run: DistinctRun, requested: number, measu
     cache_path: cachePath,
     server_ms: summarize(ok.map((s) => s.server_ms!)),
     wall_ms: summarize(ok.map((s) => s.wall_ms)),
+    decide_samples: decide.length,
+    decide_ms: summarize(decide),
+    target_p95_decide_ms: TARGET_P95_DECIDE_MS,
   };
 }
 
-const DISTINCT_DEFINITION =
+export const DISTINCT_DEFINITION =
   "distinct_sellers is a separate run for the first check of a seller: the probe picks sellers that delivered in the last 30 days from GET /api/v1/delivery/sellers.json?min_delivered=1 (one GET URL per host, most deliveries first, the same-seller probe's host left out), " +
   "fetches each seller's real 402 without paying, and sends it to presign once. No URL is sent twice. URLs that did not answer 402 are skipped and counted, not sent. " +
-  "server_ms and wall_ms are defined as above; p50 and p99 are nearest-rank over the responses with status 200 of that run, and max is the slowest. " +
+  "server_ms and wall_ms are defined as above; p50, p90, p95 and p99 are nearest-rank over the responses with status 200 of that run, and max is the slowest. " +
+  "decide_ms is the Server-Timing db_decide value of those responses: the time spent building the seller decision inside the handler, a part of server_ms. decide_samples counts the responses that carried it. " +
+  `target_p95_decide_ms (${TARGET_P95_DECIDE_MS}) is a target for decide_ms.p95 of this series only. It is not a target for server_ms or wall_ms, and target_p99_server_ms and target_met above do not judge this series. ` +
   "cache_path counts the Server-Timing cache desc of those responses (none when the desc was missing): direct and coalesced read the seller in the request; fresh is a value the 60-second check cache returned, which on a first check is either the read made in this request (nothing was cached) or a value another caller left in the last 60 seconds; prefetch is a value read ahead in the background.";
 
 /** 同じ売り手の系列の定義。remaining は 1 回目を除いた 200 の件数（warmup_samples）。 */
@@ -232,7 +244,7 @@ export function sameSellerDefinition(remaining: number): string {
     "server_ms is the Server-Timing presign;dur value of each 200 response: the time from the start of the route handler to the response, rate limit and lookup included, network and platform routing not included. " +
     "wall_ms is the round trip measured by the probe, network included. " +
     "cold_start_server_ms and cold_start_wall_ms are from the first 200 of the run (cold check cache and instance warmup on the probe's seller URL). " +
-    `p50 and p99 are nearest-rank over the remaining ${remaining} responses with status 200 (all but the first), counted in warmup_samples. ` +
+    `p50, p90, p95 and p99 are nearest-rank over the remaining ${remaining} responses with status 200 (all but the first), counted in warmup_samples. ` +
     "The probe sends the calls one after another with the same 402 to seller_url, so later calls can hit the 60-second check cache: server_ms is the speed of checking the same seller again, not of a first check. " +
     `target_met judges server_ms of this same-seller series only: true when warmup_samples is 20 or more and server_ms.p99 is at or under target_p99_server_ms (${TARGET_P99_MS}). It does not judge cold_start_server_ms or distinct_sellers. ` +
     "This file counts the calls of this probe run only, not other callers."
@@ -345,7 +357,7 @@ async function main(): Promise<void> {
   const wall = wallAll.slice(1);
   server.sort((a, b) => a - b);
   wall.sort((a, b) => a - b);
-  const p99 = round1(nearestRank(server, 0.99));
+  const p99 = summarize(server).p99;
   const existing = readExisting(out);
   const doc = {
     endpoint: "POST /api/v1/check/presign",
@@ -359,12 +371,8 @@ async function main(): Promise<void> {
     non_200: non200,
     cold_start_server_ms: round1(coldStartServer),
     cold_start_wall_ms: round1(coldStartWall),
-    server_ms: {
-      p50: round1(nearestRank(server, 0.5)),
-      p99,
-      max: round1(server.length ? server[server.length - 1]! : null),
-    },
-    wall_ms: { p50: round1(nearestRank(wall, 0.5)), p99: round1(nearestRank(wall, 0.99)) },
+    server_ms: summarize(server),
+    wall_ms: summarize(wall),
     target_p99_server_ms: TARGET_P99_MS,
     target_met: server.length >= 20 && p99 !== null && p99 <= TARGET_P99_MS,
     example: firstBody
