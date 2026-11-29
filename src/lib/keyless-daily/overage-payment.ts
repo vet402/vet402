@@ -62,6 +62,12 @@ function answerHeaders(answer: Response, extra: Record<string, string>): Headers
  */
 export const OVERAGE_SETTLE_START_BY_MS = 12_000;
 
+/** A URL with no record gets the free "no verdict" body and no charge (same rule as the paid check). */
+async function isNoRecordAnswer(res: Response): Promise<boolean> {
+  const body = await res.clone().json().catch(() => null);
+  return typeof body === "object" && body !== null && (body as { not_in_catalog?: unknown }).not_in_catalog === true;
+}
+
 function tooSlow(): NextResponse {
   return NextResponse.json(
     { error: "too_slow_retry", charged: false },
@@ -86,7 +92,7 @@ export async function handleKeylessDailyOveragePayment(
   answer: () => Promise<Response>,
   deps: OveragePaymentDeps = {},
 ): Promise<NextResponse> {
-  const now = deps.nowMs ?? Date.now;
+  const now = deps.nowMs ?? (() => Date.now());
   const started = deps.startedAtMs ?? now();
   const rails = paidCheckRails();
   const paymentSig = request.headers.get("PAYMENT-SIGNATURE");
@@ -131,11 +137,11 @@ export async function handleKeylessDailyOveragePayment(
     }
 
     const res = await answer();
-    if (res.status !== 200) {
+    if (res.status !== 200 || (await isNoRecordAnswer(res))) {
       return (await attachChargedFalse(res)) as NextResponse;
     }
 
-    // Same deadline as the paid check: no settle that the function limit could cut off.
+    // No settle that the 30 s route limit could cut off (OVERAGE_SETTLE_START_BY_MS).
     if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
     const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, { bazaar: false });
     if (outcome.kind === "failed") {
@@ -180,7 +186,7 @@ export async function handleKeylessDailyOveragePayment(
     }
 
     const res = await answer();
-    if (res.status !== 200) {
+    if (res.status !== 200 || (await isNoRecordAnswer(res))) {
       return (await attachChargedFalse(res)) as NextResponse;
     }
     // The signature is used up only now, with the answer ready (same as the paid check).

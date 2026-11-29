@@ -19,6 +19,16 @@ export async function claimMppSignature(signature: string): Promise<boolean> {
   return rows.length === 1;
 }
 
+/** Read-only: has this signature already bought an answer? (No write, no claim.) */
+export async function isMppSignatureUsed(signature: string): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  const rows = rowsOf<{ signature: string }>(
+    await db.execute(sql`SELECT signature FROM mpp_used_signatures WHERE signature = ${signature} LIMIT 1`),
+  );
+  return rows.length === 1;
+}
+
 export async function releaseMppSignature(signature: string): Promise<void> {
   const db = getDb();
   if (!db) return;

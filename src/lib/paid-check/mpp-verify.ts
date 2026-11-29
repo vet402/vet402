@@ -1,4 +1,4 @@
-import { claimMppSignature, releaseMppSignature } from "./ledger";
+import { claimMppSignature, isMppSignatureUsed, releaseMppSignature } from "./ledger";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import { SOLANA_MAINNET_CAIP2, SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
@@ -86,6 +86,8 @@ export type MppVerifyDeps = {
   rpc?: SolanaVerifyRpc | null;
   nowMs?: () => number;
   claimSignature?: typeof claimMppSignature;
+  /** Read-only check before any RPC read. The claim after the answer still decides. */
+  isSignatureUsed?: typeof isMppSignatureUsed;
   releaseSignature?: typeof releaseMppSignature;
 };
 
@@ -129,6 +131,12 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
   }
 
   const signature = cred.payload.signature;
+  // A replayed signature is refused before two RPC reads and an answer are spent on it.
+  try {
+    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
+  } catch {
+    /* unreadable: fall through, the claim after the answer still refuses a reuse */
+  }
 
   const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
   if (!rpc) {
