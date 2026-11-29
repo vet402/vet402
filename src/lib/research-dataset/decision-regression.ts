@@ -1,0 +1,85 @@
+import { DECISION_RULES_VERSION, decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
+import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
+
+export const DECISION_REGRESSION_SCHEMA = "vet402.decision-regression/1" as const;
+
+export type DecisionRegressionInput = {
+  role: "payer" | "payee";
+  facts: SellerFacts | BuyerFacts;
+  now?: string;
+  callerDialect?: PayerOptions["callerDialect"];
+  allowWithoutL1?: boolean;
+  operatorBlacklist?: boolean;
+  dataDepth?: PayerOptions["dataDepth"];
+  l1NotCounted?: PayerOptions["l1NotCounted"];
+  l0UnverifiedCause?: string | null;
+  l1Timeline?: PayerOptions["l1Timeline"];
+  l2ConformNoRequiredKeys?: boolean;
+};
+
+export type DecisionRegressionExpected = {
+  recommendation: string;
+  reason_codes: string[];
+  formula_version: string;
+};
+
+export type DecisionRegressionCase = {
+  id: string;
+  input: DecisionRegressionInput;
+  expected: DecisionRegressionExpected;
+};
+
+export type DecisionRegressionDataset = {
+  schema: typeof DECISION_REGRESSION_SCHEMA;
+  formula_version: string;
+  description: string;
+  cases: DecisionRegressionCase[];
+};
+
+export function runDecisionRegressionInput(input: DecisionRegressionInput): DecisionRegressionExpected {
+  if (input.role === "payer") {
+    const options: PayerOptions = {};
+    if (input.now !== undefined) options.now = new Date(input.now);
+    if (input.callerDialect !== undefined) options.callerDialect = input.callerDialect;
+    if (input.allowWithoutL1 !== undefined) options.allowWithoutL1 = input.allowWithoutL1;
+    if (input.operatorBlacklist !== undefined) options.operatorBlacklist = input.operatorBlacklist;
+    if (input.dataDepth !== undefined) options.dataDepth = input.dataDepth;
+    if (input.l1NotCounted !== undefined) options.l1NotCounted = input.l1NotCounted;
+    if (input.l0UnverifiedCause !== undefined) options.l0UnverifiedCause = input.l0UnverifiedCause;
+    if (input.l1Timeline !== undefined) options.l1Timeline = input.l1Timeline;
+    if (input.l2ConformNoRequiredKeys !== undefined) options.l2ConformNoRequiredKeys = input.l2ConformNoRequiredKeys;
+    const out = decidePayer(input.facts as SellerFacts, options);
+    return {
+      recommendation: out.recommendation,
+      reason_codes: [...out.reason_codes].sort(),
+      formula_version: DECISION_RULES_VERSION,
+    };
+  }
+  if (!input.now) throw new Error("payee case requires now");
+  const out = decidePayee(input.facts as BuyerFacts, {
+    now: new Date(input.now),
+    ...(input.operatorBlacklist !== undefined ? { operatorBlacklist: input.operatorBlacklist } : {}),
+  });
+  return {
+    recommendation: out.recommendation,
+    reason_codes: [...out.reason_codes].sort(),
+    formula_version: DECISION_RULES_VERSION,
+  };
+}
+
+export function assertDecisionRegressionCase(testCase: DecisionRegressionCase): void {
+  const got = runDecisionRegressionInput(testCase.input);
+  const exp = {
+    ...testCase.expected,
+    reason_codes: [...testCase.expected.reason_codes].sort(),
+  };
+  if (got.recommendation !== exp.recommendation) {
+    throw new Error(`${testCase.id}: recommendation ${got.recommendation} !== ${exp.recommendation}`);
+  }
+  if (got.formula_version !== exp.formula_version) {
+    throw new Error(`${testCase.id}: formula_version ${got.formula_version} !== ${exp.formula_version}`);
+  }
+  if (JSON.stringify(got.reason_codes) !== JSON.stringify(exp.reason_codes)) {
+    throw new Error(`${testCase.id}: reason_codes ${JSON.stringify(got.reason_codes)} !== ${JSON.stringify(exp.reason_codes)}`);
+  }
+}
