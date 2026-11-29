@@ -2,7 +2,11 @@
 // vet402 — per-host seller badge (2026-11-11).
 // Facts only: settled paid calls in 30 days and how many returned 2xx other than 202.
 // Neutral greys (#111111 / #555555). No trust language.
+// 2026-11-29 U8: the measurement date and "measurement, not a guarantee" ride in <title>,
+// aria-label and <desc>, the same as the trust and receipt badges. The visible text and the
+// size are unchanged, so badges already embedded elsewhere do not shift.
 // ============================================================
+import { MEASUREMENT_FOOTER } from "@/lib/badge/receipt-badge";
 
 export type HostBadgeInput = {
   host: string;
@@ -32,7 +36,7 @@ export function hostBadgeCopy(input: HostBadgeInput): HostBadge {
   const answered = Math.max(0, Math.min(settled, Math.trunc(input.answered)));
   const date = input.asOfDate.trim();
   const line2 = `${host} · vet402.com/sellers · ${date}`;
-  const detail = `Details at vet402.com/sellers/${host}`;
+  const detail = `Measured ${date}. ${MEASUREMENT_FOOTER}. Details at vet402.com/sellers/${host}`;
   if (settled === 0) {
     return {
       line1: "no paid calls in 30 days",
@@ -77,6 +81,7 @@ export function renderHostBadgeSvg(badge: HostBadge): string {
   const cx = MARK_W + rightW / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${total}" height="${h}" role="img" aria-label="${aria}">
   <title>${aria}</title>
+  <desc>${xmlEscape(MEASUREMENT_FOOTER)}</desc>
   <rect width="${total}" height="${h}" rx="4" fill="${LEFT}"/>
   <rect x="${MARK_W}" width="${rightW}" height="${h}" rx="4" fill="${RIGHT}"/>
   <rect x="${MARK_W}" width="6" height="${h}" fill="${RIGHT}"/>

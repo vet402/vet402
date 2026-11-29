@@ -68,3 +68,38 @@ test("width grows with longer line1", () => {
   const long = hostBadgeCopy({ host: "a.example", settled: 9999, answered: 9998, asOfDate: "2026-11-11" });
   assert.ok(hostBadgeWidth(long.line1, long.line2) > hostBadgeWidth(short.line1, short.line2));
 });
+
+test("host badge carries the measurement date and wording in title, aria-label and desc only", () => {
+  const b = hostBadgeCopy({ host: "api.example.com", settled: 10, answered: 7, asOfDate: "2026-11-29" });
+  const svg = renderHostBadgeSvg(b);
+  assert.match(b.aria, /Measured 2026-11-29\. measurement, not a guarantee\./);
+  assert.match(svg, /<desc>measurement, not a guarantee<\/desc>/);
+  assert.match(svg, /<title>[^<]*measurement, not a guarantee[^<]*<\/title>/);
+  assert.match(svg, /aria-label="[^"]*measurement, not a guarantee[^"]*"/);
+  const visible = [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
+  // Visible text is exactly the three lines it was before (no wording added, host not cut).
+  assert.deepEqual(visible, [
+    "vet402",
+    "7 of 10 paid calls by vet402 answered with 2xx · 30 days",
+    "api.example.com · vet402.com/sellers · 2026-11-29",
+  ]);
+  const zero = renderHostBadgeSvg(hostBadgeCopy({ host: "shop.example", settled: 0, answered: 0, asOfDate: "2026-11-29" }));
+  assert.match(zero, /<desc>measurement, not a guarantee<\/desc>/);
+});
+
+test("host badge size is unchanged (pinned widths from main, height 38)", () => {
+  const cases: [string, number, number, number][] = [
+    ["api.example.com", 10, 7, 422],
+    ["shop.example", 0, 0, 323],
+    ["03s9tr085tfe5agke0tpqng34o.ingress.quanglong.org", 75, 75, 517],
+  ];
+  for (const [host, settled, answered, width] of cases) {
+    const b = hostBadgeCopy({ host, settled, answered, asOfDate: "2026-11-29" });
+    const svg = renderHostBadgeSvg(b);
+    const w = Number(/<svg[^>]* width="(\d+)"/.exec(svg)?.[1]);
+    assert.match(svg, /height="38"/);
+    assert.equal(w, width, host);
+    assert.equal(w, hostBadgeWidth(b.line1, b.line2));
+    assert.ok(svg.includes(`${host} · vet402.com/sellers`), "host is not cut");
+  }
+});
