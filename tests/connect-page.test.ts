@@ -130,7 +130,7 @@ test("every vet402.com URL in a snippet is a route or page in this repo", () => 
 // 1f38f06ed81b69744aab8f53a4acf6c7effe1916, 10 files). 0.1.1 carries the README for the published name
 // and is published from this commit. 0.1.2 went to npm on 2026-11-20 06:29 JST (shasum
 // 71edddbe7ea50e78d101177a437e45b80ee06293) so installs accept @vet402/sdk 0.10.0. Bump this constant with the next publish.
-const VET402_ON_NPM = "0.1.6";
+const VET402_ON_NPM = "0.1.7";
 
 test("the vet402 package in the repo is the version on npm", () => {
   assert.equal(JSON.parse(read("packages/vet402/package.json")).version, VET402_ON_NPM);
