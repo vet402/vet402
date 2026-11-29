@@ -46,6 +46,7 @@ export const PUBLIC_READ_ALLOWS = [
   "/api/v1/observatory/history",
   "/api/v1/observatory/export.csv",
   "/api/v1/observatory/delivery.csv",
+  "/api/v1/observatory/delivery-feed",
   "/api/v1/observatory/l0/export.csv",
   "/api/v1/accuracy",
   "/api/v1/census/summary",
