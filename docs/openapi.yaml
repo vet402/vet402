@@ -1405,6 +1405,55 @@ paths:
         "503":
           description: Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)
 
+  /api/v1/kys:
+    get:
+      operationId: getKnowYourSeller
+      tags: [Observatory]
+      summary: Public seller records for one host (JSON)
+      description: |
+        One JSON document of public records vet402 already publishes for a
+        host name. It is not identity verification. The host query must be a
+        bare hostname. Scheme, port, path, whitespace or an IP address return
+        400 invalid_host. Zero active listings return 404 not_in_catalog. No
+        API key. 30 requests per minute per IP. Cache-Control public,
+        s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.
+      security: []
+      parameters:
+        - in: query
+          name: host
+          required: true
+          schema: { type: string, maxLength: 253 }
+          description: Lowercase hostname after normalization.
+      responses:
+        "200":
+          description: Seller record JSON with record_sha256 and optional receipt.
+          headers:
+            X-Robots-Tag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          description: invalid_host or unknown query parameter.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [invalid_host, invalid_query] }
+        "404":
+          description: not_in_catalog.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [not_in_catalog] }
+        "429": { description: rate_limited }
+        "503": { description: observatory_unavailable }
+
   /api/v1/sellers/export.csv:
     get:
       operationId: exportSellersBase
@@ -2728,30 +2777,38 @@ paths:
     post:
       operationId: verifyVerdictReceipt
       tags: [Decision]
-      summary: Check an EIP-191 verdict receipt with no API key
+      summary: Check an EIP-191 verdict or seller record receipt with no API key
       description: |
-        Rebuilds the verdict receipt message and checks the EIP-191 signature
-        with verifyMessage. No API key. A match returns ok true. A changed
-        field returns ok false and error invalid_signature. A field vet402
-        cannot read returns 400 invalid_input. 30 requests per minute per IP.
-        The message and the canonical input are in the verdict receipt section
-        of the docs. When VET402_RECEIPT_SIGNER_KEY is unset, GET /api/v1/check
-        and GET /api/v1/resources/{resourceId}/decision omit receipt and the
-        rest of the body stays as it is.
+        Rebuilds the receipt message and checks the EIP-191 signature with
+        verifyMessage. No API key. Send verdict fields, or kind seller_record
+        with record_sha256 and host. A match returns ok true. A changed field
+        returns ok false and error invalid_signature. A field vet402 cannot
+        read returns 400 invalid_input. 30 requests per minute per IP. The
+        messages are in the verdict receipt section of the docs.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [input_sha256, verdict, as_of, signer, signature]
-              properties:
-                input_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
-                verdict: { type: string, enum: [ALLOW, WARN, BLOCK, NONE] }
-                as_of: { type: string, example: "2026-11-12T00:00:00.000Z" }
-                signer: { type: string }
-                signature: { type: string }
+              oneOf:
+                - type: object
+                  required: [input_sha256, verdict, as_of, signer, signature]
+                  properties:
+                    input_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                    verdict: { type: string, enum: [ALLOW, WARN, BLOCK, NONE] }
+                    as_of: { type: string, example: "2026-11-12T00:00:00.000Z" }
+                    signer: { type: string }
+                    signature: { type: string }
+                - type: object
+                  required: [kind, record_sha256, host, as_of, signer, signature]
+                  properties:
+                    kind: { type: string, enum: [seller_record] }
+                    record_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                    host: { type: string }
+                    as_of: { type: string, example: "2026-11-30T00:00:00.000Z" }
+                    signer: { type: string }
+                    signature: { type: string }
       responses:
         "200":
           description: The signature matches (ok true) or does not (ok false, error invalid_signature).
@@ -8231,6 +8288,8 @@ components:
             always use `invalid_request`.
           enum:
             - chain_unreadable
+            - invalid_host
+            - not_in_catalog
             - invalid_body
             - body_too_large
             - invalid_challenge

@@ -841,7 +841,10 @@ const VERIFIED_PAY_TO_SQL_LIMIT = VERIFIED_PAY_TO_MAX * 2;
  * verifiedTermsOf と同じ読み方: network は CAIP-2、EVM の受取先は小文字、欠けた列は捨てる、XRPL は載せない。
  * 寄せた後に同じ (network, pay_to) が残れば最新の 1 行だけ。新しい順で最大 VERIFIED_PAY_TO_MAX 件。
  */
-export function verifiedPayToByNetworkOf(rows: readonly Record<string, unknown>[]): VerifiedPayTo[] {
+export function verifiedPayToByNetworkOf(
+  rows: readonly Record<string, unknown>[],
+  max = VERIFIED_PAY_TO_MAX,
+): VerifiedPayTo[] {
   const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
   const byKey = new Map<string, VerifiedPayTo>();
   for (const r of rows) {
@@ -866,7 +869,7 @@ export function verifiedPayToByNetworkOf(rows: readonly Record<string, unknown>[
   }
   return [...byKey.values()]
     .sort((a, b) => Date.parse(b.verified_at) - Date.parse(a.verified_at))
-    .slice(0, VERIFIED_PAY_TO_MAX);
+    .slice(0, max);
 }
 
 /** endpoint uuid から 30 日分の事実を組む。無ければ null。 */

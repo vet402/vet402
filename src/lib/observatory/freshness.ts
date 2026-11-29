@@ -81,6 +81,11 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     "public, s-maxage=900, stale-while-revalidate=1800",
   ),
   cc(
+    "`GET /api/v1/kys`",
+    ["src/app/api/v1/kys/route.ts"],
+    "public, s-maxage=900, stale-while-revalidate=1800",
+  ),
+  cc(
     "`GET /api/v1/accuracy`",
     ["src/app/api/v1/accuracy/route.ts"],
     "public, s-maxage=600, stale-while-revalidate=1200",

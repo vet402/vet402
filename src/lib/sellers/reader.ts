@@ -351,6 +351,30 @@ export async function readSellerExport(db: Db): Promise<{ fetchedAt: string; row
   return { fetchedAt, rows: buildSellerExportRows(listings, latest, days, Date.parse(fetchedAt)) };
 }
 
+/** 1 ホストだけの sellers/export.csv 行（GET /api/v1/kys の outcomes・同じ分類）。 */
+export async function readSellerExportForHost(db: Db, host: string): Promise<SellerExportRow[]> {
+  const fetchedAt = new Date().toISOString();
+  const listingsRaw = await db.execute(sql`
+    SELECT e.id::text AS endpoint_id, e.resource_key, ${HOST_SQL} AS host
+    FROM x402_endpoints e
+    WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}::text`);
+  const latestRaw = await db.execute(
+    withExampleInput(sql`
+    SELECT DISTINCT ON (pu.endpoint_id) ${HOST_SQL} AS host, ${ROW_COLUMNS_BASE}, pu.id::text AS row_id
+    FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
+    WHERE ${BASE_LISTING} AND ${BASE_ROW} AND ${HOST_SQL} = ${host}::text
+    ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
+  );
+  const listings: SellerListingRef[] = rowsOf(listingsRaw).map((r) => ({
+    endpointId: String(r.endpoint_id),
+    resourceKey: String(r.resource_key),
+    host: String(r.host),
+  }));
+  const latest = rowsOf(latestRaw).map((r) => ({ ...toRowFacts(r), host: String(r.host), rowId: String(r.row_id) }));
+  const days = await readSellerFailureDays(db, latest.filter((r) => sellerCandidateDay(r) !== null).map((r) => r.endpointId));
+  return buildSellerExportRows(listings, latest, days, Date.parse(fetchedAt));
+}
+
 /**
  * Base の出品の購入行を全部（読み取りだけ・件数の見積もりと監査の道具用。公開頁からは呼ばない）。
  * 列は頁と同じ ROW_COLUMNS なので、分類は頁と同じになる。
