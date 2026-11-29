@@ -13,6 +13,12 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-29 examples/x402-before-pay（払う前の確認フックの例・WO-4）
+
+- **何を**: `@x402/fetch` の既存の `x402Client.onBeforePaymentCreation` に差す確認の例。業者に固定しない型 `CounterpartyCheck` と、その実装の1つ `vet402Check`（`vet402` の `check()`・鍵なし）。読むだけの `dry-run`、Base Sepolia の `testnet`、偽の scheme で「止めたら署名しない」を確かめる試験。
+- **なぜ**: WO-4（x402 公式文書 #4205 の行から例へリンクする）。MCP の接続の大半が巡回だったので 12/5 に前倒し。
+- **影響**: リポの他の部分は変えない。依存は例の中だけ（`@x402/fetch`・`@x402/core`・`@x402/evm` 2.32.0、`vet402` 0.1.6）。
+
 ## 2026-11-29 MCP の initialize を巡回と実行環境に分けて数える・いつ使うかの1文
 
 - **何を**: `mcp:initialize` の client を `mcpInitializeUsageLabel`（`src/lib/api/client-usage.ts`）で決める。clientInfo が表（cursor・claude・chatgpt・grok-bot・paybox）に当たらなければ UA も表に当て、clientInfo か UA が巡回の語（probe・indexer・liveness・registry・`+https://` の連絡先など）を含めば `crawler`。保存する値は今までの決まった名前だけ。`SERVER_INSTRUCTIONS` の先頭と `check_x402_seller` の description の先頭に、402 を受けた x402 URL について何を返すかの1文を足した。道具の名前・引数・出力の形は変えない。
