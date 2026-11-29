@@ -48,7 +48,7 @@ test("for page English avoids forbidden words", () => {
   ]);
   const english = [
     ...copy,
-    "Volume, speed, format and depth are on the",
+    "Score lookups per month, webhook endpoints, watchlist targets and score history by plan are on the",
     "pricing page",
     "Get API key",
   ].join("\n");
@@ -78,4 +78,18 @@ test("home links to the three /for routes in one row under the hero", () => {
 test("wallets snippet is GET /api/v1/check and operators snippet is sellers.json", () => {
   assert.match(FOR_TYPE_PAGES.wallets.code, /\/api\/v1\/check/);
   assert.match(FOR_TYPE_PAGES.operators.code, /\/api\/v1\/delivery\/sellers\.json/);
+});
+test("the /for pointer to pricing names only rows the pricing table has", () => {
+  const forSrc = readFileSync(join(process.cwd(), "src/components/for-types/ForAudiencePage.tsx"), "utf8");
+  const pricing = readFileSync(join(process.cwd(), "src/components/site/PricingSection.tsx"), "utf8");
+  assert.doesNotMatch(forSrc, /\b(speed|format|depth|volume)\b/i, "no plan attribute the pricing page does not list");
+  for (const [said, row] of [
+    ["Score lookups per month", "Score lookups / month"],
+    ["webhook endpoints", "Webhook endpoints / key"],
+    ["watchlist targets", "Watchlist targets / key"],
+    ["score history", "Score history API"],
+  ] as const) {
+    assert.ok(forSrc.includes(said), `/for says ${said}`);
+    assert.ok(pricing.includes(row), `pricing has the row ${row}`);
+  }
 });

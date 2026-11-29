@@ -231,6 +231,12 @@ test("the published schema advertises the live host and the whole product", () =
     /vercel\.app/,
     "no server entry may point at the retired deployment host",
   );
+  // 2026-11-29 U12: a published schema lists only the public host, not a developer's machine.
+  assert.doesNotMatch(
+    serverBlock.split("\n").filter((l) => l.trim().startsWith("- url:")).join("\n"),
+    /localhost|127\.0\.0\.1/,
+    "no server entry may point at a local development host",
+  );
 
   // Coverage: a generated client must be able to reach the whole public API.
   for (const path of [
