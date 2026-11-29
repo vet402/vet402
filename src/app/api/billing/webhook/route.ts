@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
+import { applyPrepaidCheckoutSession } from "@/lib/billing/prepaid-webhook";
 import { planFromStripePriceId } from "@/lib/billing/plans";
 import { resolveAccountPlanFromStripe } from "@/lib/billing/subscription-status";
 import { getStripe } from "@/lib/billing/stripe";
@@ -57,6 +58,12 @@ export async function POST(request: NextRequest) {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as Stripe.Checkout.Session;
+      if (session.mode === "payment") {
+        if (session.payment_status === "paid") {
+          await applyPrepaidCheckoutSession(session);
+        }
+        break;
+      }
       const accountId = session.metadata?.accountId;
       const customerId =
         typeof session.customer === "string" ? session.customer : session.customer?.id;
@@ -75,6 +82,13 @@ export async function POST(request: NextRequest) {
           const subscription = await getStripe().subscriptions.retrieve(subscriptionId);
           await applyPlanFromSubscription(subscription);
         }
+      }
+      break;
+    }
+    case "checkout.session.async_payment_succeeded": {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.mode === "payment") {
+        await applyPrepaidCheckoutSession(session);
       }
       break;
     }

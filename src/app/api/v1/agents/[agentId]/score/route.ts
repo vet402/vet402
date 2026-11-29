@@ -73,7 +73,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     // 2026-08-15 (audit): the reservation above already spent 1 unit; this
     // request never got an answer, so credit it back rather than charging
     // the caller for an outage on our end.
-    void refundRateLimitUnits(auth.ctx, 1);
+    void refundRateLimitUnits(auth.ctx, 1, limited.rateLimit);
     return NextResponse.json({ error: "scoring_unavailable" }, { status: 503 });
   }
 }

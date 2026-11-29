@@ -1,15 +1,22 @@
 import { and, eq, sql } from "drizzle-orm";
+import { prepaidConfigured } from "@/lib/billing/plans";
 import { isProduction } from "@/lib/config/env";
 import { getPlanLimit } from "./auth";
 import { getApiKeyById } from "@/lib/db/api-keys";
 import { getDb } from "@/lib/db/client";
+import { consumePrepaidCredits, refundPrepaidCredit } from "@/lib/db/prepaid";
 import { apiUsage, ownerUsage } from "@/lib/db/schema";
+
+export type RateLimitSource = "monthly" | "prepaid";
 
 export type RateLimitResult = {
   allowed: boolean;
   usage: number;
   limit: number;
   retryAfter?: number;
+  source?: RateLimitSource;
+  prepaidRemaining?: number;
+  prepaidCreditId?: string;
 };
 
 const memoryOwnerUsage = new Map<string, { period: string; count: number }>();
@@ -65,7 +72,31 @@ export async function consumeRateLimit(
 
   const ownerResult = await consumeOwnerRateLimitDb(userId, period, limit, units);
   if (!ownerResult.allowed) {
-    return ownerResult;
+    // Packs start only once the monthly quota is fully spent. A multi-unit call
+    // that would straddle the boundary is refused as before, so the monthly
+    // quota is always used first.
+    if (!prepaidConfigured() || ownerResult.usage < limit) {
+      return ownerResult;
+    }
+    const prepaid = await consumePrepaidCredits(userId, units);
+    if (!prepaid.allowed) {
+      return ownerResult;
+    }
+    await db
+      .insert(apiUsage)
+      .values({ apiKeyId, period, count: units })
+      .onConflictDoUpdate({
+        target: [apiUsage.apiKeyId, apiUsage.period],
+        set: { count: sql`${apiUsage.count} + ${units}` },
+      });
+    return {
+      allowed: true,
+      usage: ownerResult.usage,
+      limit,
+      source: "prepaid",
+      prepaidRemaining: prepaid.prepaidRemaining,
+      prepaidCreditId: prepaid.creditId,
+    };
   }
 
   await db
@@ -76,7 +107,7 @@ export async function consumeRateLimit(
       set: { count: sql`${apiUsage.count} + ${units}` },
     });
 
-  return ownerResult;
+  return { ...ownerResult, source: "monthly" };
 }
 
 async function consumeOwnerRateLimitDb(
@@ -149,7 +180,13 @@ function consumeMemoryOwnerRateLimit(
 // interleaving with a concurrent request can only under-refund (leave a
 // caller very slightly short), never push the counter negative or over
 // credit past what was actually reserved this period.
-export async function refundRateLimit(apiKeyId: string, plan: string, units = 1): Promise<void> {
+export async function refundRateLimit(
+  apiKeyId: string,
+  plan: string,
+  units = 1,
+  source?: RateLimitSource,
+  prepaidCreditId?: string,
+): Promise<void> {
   if (apiKeyId === "dev") return;
   const db = getDb();
   if (!db) return;
@@ -158,6 +195,15 @@ export async function refundRateLimit(apiKeyId: string, plan: string, units = 1)
   try {
     const key = await getApiKeyById(apiKeyId);
     const userId = key?.userId ?? apiKeyId;
+
+    if (source === "prepaid" && prepaidCreditId) {
+      await refundPrepaidCredit(prepaidCreditId, units);
+      await db
+        .update(apiUsage)
+        .set({ count: sql`greatest(${apiUsage.count} - ${units}, 0)` })
+        .where(and(eq(apiUsage.apiKeyId, apiKeyId), eq(apiUsage.period, period)));
+      return;
+    }
 
     await db
       .update(ownerUsage)
@@ -175,9 +221,13 @@ export async function refundRateLimit(apiKeyId: string, plan: string, units = 1)
 
 export function rateLimitHeaders(result: RateLimitResult): Record<string, string> {
   const remaining = Math.max(0, result.limit - result.usage);
-  return {
+  const headers: Record<string, string> = {
     "X-RateLimit-Limit": String(result.limit),
     "X-RateLimit-Used": String(result.usage),
     "X-RateLimit-Remaining": String(remaining),
   };
+  if (result.source === "prepaid" && result.prepaidRemaining !== undefined) {
+    headers["X-Prepaid-Remaining"] = String(result.prepaidRemaining);
+  }
+  return headers;
 }

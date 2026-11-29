@@ -98,7 +98,7 @@ async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller }
 }
 
 function refund(caller: Caller): void {
-  if (caller.kind === "keyed") void refundRateLimitUnits(caller.ctx, 1);
+  if (caller.kind === "keyed") void refundRateLimitUnits(caller.ctx, 1, caller.ctx.rateLimit);
   else void refundIpRateLimit(caller.bucketKey);
 }
 
