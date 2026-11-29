@@ -13,14 +13,12 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { SITE_URL } from "@/lib/site-url";
-import { getEndpointDetail } from "@/lib/observatory/reader";
+import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-reads";
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
 import { WideColumn } from "@/components/site/WideColumn";
-import { getDb } from "@/lib/db/client";
-import { readRecordSides } from "@/lib/sellers/reader";
-import { recordPageNoindex, recordRowKey, type RecordSides } from "@/lib/sellers/board";
+import { recordPageNoindex, recordRowKey } from "@/lib/sellers/board";
 import { HELD_GLOSS, STATUS_GLOSS } from "@/lib/sellers/fix-modes";
 import { DISPUTE_NO_PURCHASE, RECORD_DISPUTE_ANCHOR, UNDER_RECHECK, WhoseSide } from "@/components/site/sellers/SellersViews";
 import { formDisputeReprobeOf, recordPageDisputeText } from "@/lib/observatory/dispute-ack";
@@ -78,20 +76,6 @@ export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ purchase?: string | string[] }> };
 
-/**
- * 2026-09-29 第4巡: 行ごとの「どちらの側か」（売り手頁と同じ語・src/lib/sellers）。読めなければ null（表は側を書かず、
- * バッジは従来の数え方・頁は index のまま）。
- */
-async function recordSides(id: string): Promise<RecordSides | null> {
-  const db = getDb();
-  if (!db) return null;
-  try {
-    return await readRecordSides(db, id);
-  } catch {
-    return null;
-  }
-}
-
 /** 売り手頁の「Dispute this purchase」が渡す購入の時刻（?purchase=ISO8601 UTC 秒まで）。形が違えば null。 */
 function purchaseParam(v: string | string[] | undefined): string | null {
   const x = Array.isArray(v) ? v[0] : v;
@@ -114,7 +98,7 @@ const L2_GLOSS: Readonly<Record<string, string>> = {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
-  const detail = await getEndpointDetail(id);
+  const data = await getRecordPageDataCached(id);
   // 2026-08-26 (L2 UX監査 #7 ソフト404修正): 本体の修理は上のファイル先頭コメント
   // の通り loading.tsx を2箇所とも置かないこと（実測で必要十分と確認済み——
   // これ単独で HTTP 404 は直る）。ここで notFound() を早めに呼ぶのはその上の
@@ -122,7 +106,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 残っている状態で実測して確認済み）が、<head> がストリーミング開始前に
   // 確定する関数なので、ここで判定しておけば「存在しないIDにも関わらず
   // 見出しが "Endpoint" のまま」というメタデータのズレを避けられる。
-  if (!detail) notFound();
+  if (!data) notFound();
+  const { detail, sides } = data;
   const name = detail.endpoint.resourceKey;
   // 2026-09-29 第4巡: 表題は中身（L0 のプローブと L1 の購入）に合わせる。読めなければ noindex に倒す。
   // 2026-09-29 第5巡: 届かなかった L1 の行（vet402 の側・not sorted・照合待ち・not bought を含む）を載せる記録頁は、
@@ -130,7 +115,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // sitemap-observatory.xml も同じ条件で外す。L0 のプローブだけの頁・全部 delivered の頁は従来どおり。
   // 2026-09-29 第6巡（弁護士の条件 2）: 最新の公開 L0 判定が pass でない頁も noindex（個人名入りのホストの fail の
   // 記録頁を検索に出さない）。規則は board.ts の recordPageNoindex（sitemap は最新のプローブが pass の出品だけを載せる）。
-  const sides = await recordSides(id);
   return pageMetadata({
     title: `${name} — x402 purchase and probe record`,
     description: `Paid purchases and probe history for ${name}: what vet402 paid, what came back, whose side a failure was on, and the 402 measurements with timestamps and reason codes.`,
@@ -145,11 +129,11 @@ function fmt(d: Date | null): string {
 
 export default async function ObservatoryEndpointPage({ params, searchParams }: Props) {
   const { id } = await params;
-  const detail = await getEndpointDetail(id);
-  if (!detail) notFound();
+  const data = await getRecordPageDataCached(id);
+  if (!data) notFound();
 
+  const { detail, sides } = data;
   const { endpoint, probes, events, publishedVerdict, l1, purchases } = detail;
-  const sides = await recordSides(id);
   const disputePurchase = purchaseParam((await searchParams)?.purchase);
   // D-03: フォーム異議が L0 の優先の列に入る出品か（掲載中でパステンプレート以外）。入らない頁では「次の実行で」を言わない。
   const disputeReprobe = formDisputeReprobeOf({ status: endpoint.status, pathTemplate: isPathTemplate(endpoint.resourceUrl) });

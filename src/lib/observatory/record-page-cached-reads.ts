@@ -1,0 +1,42 @@
+// ============================================================
+// /observatory/e/[id] の DB 読み取りを1リクエストで1回にまとめる（2026-11-29・Vercel/Neon 費用）。
+//
+// 頁は force-dynamic のまま（CSP nonce）。generateMetadata と本体が同じ id を読むので、
+// React の cache() でリクエストの中だけ共有する。リクエストをまたいでは持たない
+// （unstable_cache は期限切れの値を返しながら裏で取り直すため、アクセスがまばらな id では
+// 前回の訪問時点の判定・購入表が出る。2026-11-29 点検で不合格）。
+// ============================================================
+import { cache } from "react";
+import { getDb } from "@/lib/db/client";
+import { getEndpointDetail, type EndpointDetail } from "@/lib/observatory/reader";
+import { readRecordSides } from "@/lib/sellers/reader";
+import type { RecordSides } from "@/lib/sellers/board";
+
+export type RecordPageData = {
+  detail: NonNullable<EndpointDetail>;
+  sides: RecordSides | null;
+};
+
+/**
+ * 2026-09-29 第4巡: 行ごとの「どちらの側か」（売り手頁と同じ語・src/lib/sellers）。読めなければ null（表は側を書かず、
+ * バッジは従来の数え方・頁は index のまま）。
+ */
+async function readRecordPageSides(id: string): Promise<RecordSides | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    return await readRecordSides(db, id);
+  } catch {
+    return null;
+  }
+}
+
+export async function readRecordPageData(id: string): Promise<RecordPageData | null> {
+  const detail = await getEndpointDetail(id);
+  if (!detail) return null;
+  const sides = await readRecordPageSides(id);
+  return { detail, sides };
+}
+
+/** 同じリクエストの generateMetadata と本体で共有する（React cache はリクエストごとに空になる）。 */
+export const getRecordPageDataCached = cache(readRecordPageData);
