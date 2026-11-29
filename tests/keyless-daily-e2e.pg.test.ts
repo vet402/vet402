@@ -170,6 +170,28 @@ if (!TEST_DB) {
       assert.equal(list.length, 1);
       assert.equal((list[0] as { route: string }).route, "overage:decision");
 
+      // The deadline clock starts at the route: an answer that ends 13 s after the
+      // route started means no settle (30 s route, 12 s deadline).
+      const slowIp = "198.51.100.52";
+      await burnFree(slowIp);
+      const realNow = Date.now;
+      const settlesBefore = settles;
+      const slow = await handleKeylessCheckRoute(
+        decisionReq(slowIp, { "PAYMENT-SIGNATURE": header }),
+        "rest:decision",
+        async () => {
+          const t = realNow();
+          Date.now = () => t + 13_000;
+          return verdict();
+        },
+      ).finally(() => {
+        Date.now = realNow;
+      });
+      const slowBody = await slow.clone().json();
+      assert.equal(slow.status, 503, String(slowBody.error));
+      assert.equal((await slow.json()).charged, false);
+      assert.equal(settles, settlesBefore, "no settle past the deadline");
+
       // HEAD with the same header never reaches the facilitator.
       const before = f.mock.callCount();
       await handleKeylessCheckRoute(decisionReq(ip, { "PAYMENT-SIGNATURE": header }, "HEAD"), "rest:decision", verdict);

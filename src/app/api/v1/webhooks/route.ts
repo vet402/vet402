@@ -30,10 +30,13 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  * a DNS change between registration and delivery.
  */
 
-const createSchema = z.object({
-  url: z.string().max(2048),
-  events: z.array(z.string()).min(1).max(20),
-});
+// The cap follows the events on offer: 5 with PAID_CHANGE_NOTIFY off (as before), 8 with it on.
+function createSchema() {
+  return z.object({
+    url: z.string().max(2048),
+    events: z.array(z.string()).min(1).max(listWebhookEvents().length),
+  });
+}
 
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
-  const parsed = createSchema.safeParse(json);
+  const parsed = createSchema().safeParse(json);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "invalid_request", details: parsed.error.flatten() },

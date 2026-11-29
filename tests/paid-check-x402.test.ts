@@ -397,3 +397,17 @@ test("Solana is not offered without an RPC to check payments", async () => {
   const res = await handlePaidCheck(new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`));
   assert.equal(res.status, 503);
 });
+
+test("MPP: a signature already used is refused before any RPC read", async () => {
+  let rpcReads = 0;
+  const rpc = rpcWith(SOL_RECIPIENT, "2000");
+  const counting = {
+    ...rpc,
+    getSignatureStatus: async (s: string) => (rpcReads++, rpc.getSignatureStatus(s)),
+    getTransaction: async (s: string, o: { maxSupportedTransactionVersion: 0 }) => (rpcReads++, rpc.getTransaction(s, o)),
+  } as SolanaVerifyRpc;
+  const m = mppDeps(counting);
+  const out = await verifyMppPushPayment(credential("sig-used-before"), { ...m.deps, isSignatureUsed: async () => true });
+  assert.deepEqual(out, { error: "signature_reused" });
+  assert.equal(rpcReads, 0);
+});
