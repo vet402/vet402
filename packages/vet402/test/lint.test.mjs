@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderLint, main } from "../dist/cli.js";
 import { lint, lintExitCode } from "../dist/lint.js";
+import { readFileSync } from "node:fs";
 
 const goodBody = JSON.stringify({
   x402Version: 1,
@@ -94,4 +95,15 @@ test("npx vet402 lint exits 2 when the URL cannot be reached", async () => {
   } finally {
     globalThis.fetch = orig;
   }
+});
+
+test("cli.js loads lint only inside the lint command, so check runs with an older @vet402/sdk", () => {
+  const src = readFileSync(new URL("../dist/cli.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /^import[^\n]*["']\.\/lint\.js["']/m);
+  assert.match(src, /await import\("\.\/lint\.js"\)/);
+});
+
+test("vet402 asks for an @vet402/sdk that has sellerLint (0.10.5 or later)", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.dependencies["@vet402/sdk"], "^0.10.5");
 });

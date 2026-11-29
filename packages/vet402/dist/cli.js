@@ -4,7 +4,6 @@
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
 //   check exit: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error
 import { check } from "./check.js";
-import { lint, lintExitCode } from "./lint.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE = "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
 export function exitCodeOf(r) {
@@ -106,6 +105,7 @@ async function runLint(argv, out, err, json) {
         err.write(`vet402: --method must be GET or POST\n${LINT_USAGE}\n`);
         return 3;
     }
+    const { lint, lintExitCode } = await import("./lint.js");
     let r;
     try {
         r = await lint({ url, declare: parseLintDeclare(argv) });

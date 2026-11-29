@@ -4,7 +4,8 @@
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
 //   check exit: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error
 import { check, type CheckResult } from "./check.js";
-import { lint, lintExitCode, type LintDeclaration, type LintResult } from "./lint.js";
+// lint is loaded only when the lint command runs, so `check` keeps working with an older @vet402/sdk.
+import type { LintDeclaration, LintResult } from "./lint.js";
 
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE =
@@ -105,6 +106,7 @@ async function runLint(argv: string[], out: NodeJS.WritableStream, err: NodeJS.W
     err.write(`vet402: --method must be GET or POST\n${LINT_USAGE}\n`);
     return 3;
   }
+  const { lint, lintExitCode } = await import("./lint.js");
   let r: LintResult;
   try {
     r = await lint({ url, declare: parseLintDeclare(argv) });
