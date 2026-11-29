@@ -45,6 +45,7 @@ export const ORG_SAME_AS = [
   "https://x.com/vet402_com",
   "https://github.com/vet402/vet402",
   "https://github.com/vet402/vet402-plugin",
+  // 2026-11-29: the snapshot repo moved to the vet402 org (the kzmttkc URL redirects there).
   "https://github.com/vet402/vet402-observatory-data",
   "https://doi.org/10.5281/zenodo.24195171",
   "https://hermes-agent.nousresearch.com/marketplace/vet402",
@@ -52,8 +53,6 @@ export const ORG_SAME_AS = [
   "https://www.npmjs.com/package/@vet402/sdk",
   "https://www.npmjs.com/package/@vet402/middleware",
   "https://www.npmjs.com/package/@vet402/mcp-server",
-  // 2026-11-29: the snapshot repo moved to the vet402 org (the kzmttkc URL redirects there), and the PyPI SDK names vet402.
-  "https://pypi.org/project/vet402-sdk/",
 ] as const;
 
 /** The domain as a second name, for the Organization and the home WebSite node (Google site names read alternateName). */

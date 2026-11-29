@@ -15,10 +15,11 @@ test("Organization carries vet402.com as alternateName and the full sameAs list"
   assert.deepEqual(org.sameAs, [...ORG_SAME_AS]);
 });
 
-test("sameAs points at the vet402 org, not the moved personal repo, and names PyPI", () => {
+test("sameAs points at the vet402 org, not the moved personal repo, and names no unpublished package", () => {
   assert.ok(!ORG_SAME_AS.some((u) => u.includes("github.com/kzmttkc/")));
   assert.ok(ORG_SAME_AS.includes("https://github.com/vet402/vet402-observatory-data"));
-  assert.ok(ORG_SAME_AS.includes("https://pypi.org/project/vet402-sdk/"));
+  // vet402-sdk is not on PyPI (pypi.org/pypi/vet402-sdk/json answered 404 on 2026-11-29).
+  assert.ok(!ORG_SAME_AS.some((u) => u.includes("pypi.org")));
   for (const u of ORG_SAME_AS) assert.match(u, /^https:\/\//);
 });
 
@@ -32,4 +33,8 @@ test("/about lists the sameAs identities as visible links and names the domain i
   assert.match(about, /ORG_SAME_AS\.map/);
   assert.match(about, /About vet402 \(vet402\.com\)/);
   assert.match(about, /vet402 is the service at vet402\.com\./);
+});
+
+test("llms.txt does not name a PyPI package that is not published", () => {
+  assert.doesNotMatch(read("public/llms.txt"), /PyPI: vet402-sdk/);
 });
