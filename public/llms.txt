@@ -44,6 +44,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [Monthly report: State of x402](https://vet402.com/x402/report/2026-11)
 - [Monthly ledger freezes](https://vet402.com/reports): one frozen purchase ledger per closed UTC month, from the 1st of the next month, with the CSV body and a SHA-256. Per month: https://vet402.com/reports/YYYY-MM, CSV at https://vet402.com/api/v1/reports/YYYY-MM.csv, summary at https://vet402.com/api/v1/reports/YYYY-MM.json
 - [Corrections log](https://vet402.com/corrections) and JSON: https://vet402.com/api/v1/observatory/corrections
+- [Purchase evidence pack](https://github.com/vet402/vet402/blob/main/docs/evidence-pack.md): `GET https://vet402.com/api/v1/evidence/{purchaseId}` returns signed JSON for one L1 purchase (the export.csv columns, pay_to, judgment, monthly freeze reference). `?format=kleros` (ERC-1497 evidence) or `?format=erc8183` (ERC-8183 attachment) return draft dispute shapes.
 
 ## Chains
 

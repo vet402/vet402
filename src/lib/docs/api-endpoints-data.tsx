@@ -638,6 +638,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/evidence/:purchaseId",
+    note: "Signed evidence pack for one vet402 L1 purchase. Default body is vet402.evidence-pack/0.1: the export.csv columns of that row (including response_sha256 and response_bytes), pay_to, judgment (purchase_stage, side_bucket, reason_codes), rules_version, monthly freeze reference, and links to the record page. format=kleros returns a draft ERC-1497 evidence object (name, description, fileURI, fileTypeExtension) for Kleros. format=erc8183 returns a draft ERC-8183 Agentic Commerce attachment (workEvidenceUri). Vet402-Signature when the signing key is set. Does not return the stored 402 challenge, the signed payment payload or auth_nonce. 404 when the purchase is absent or excluded from the public ledger. Key-less. 60/min per IP. Spec: docs/evidence-pack.md",
+    response: `{ "schema": "vet402.evidence-pack/0.1", "purchase_id": "…", "rules_version": "…", "ledger": { "attempted_at": "…", "response_sha256": "…" }, "judgment": { "purchase_stage": "not_delivered", "side_bucket": "seller" }, "monthly_freeze": { "month": "2026-10", "status": "frozen" } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/erc8004/feedback/:purchase_id",
     note: "Off-chain ERC-8004 feedback for one vet402 purchase whose payTo matched a registered agent. Carries proofOfPayment (the same tx_hash as export.csv), the delivery result, and a flag that a 4xx after payment is not counted against the seller. Format follows ars-evidence/0.1. 404 when the purchase has no matched agent.",
     response: `{ "schema": "ars-evidence/0.1", "agentId": "eip155:8453:94639", "proofOfPayment": { "txHash": "0x…", "chain": "eip155:8453" }, "result": { "status": "settled", "delivered": true }, "sha256": "…" }`,
