@@ -264,12 +264,14 @@ if (!TEST_DB) {
     assert.equal(isSafeWebhookUrl(publicUrl), true);
     const created = await createWebhook({
       apiKeyId: keyA.id,
+      plan: "pro",
       url: publicUrl,
       events: ["ops.digest"],
     });
     assert.ok("id" in created);
     const badHttp = await createWebhook({
       apiKeyId: keyA.id,
+      plan: "pro",
       url: "http://hooks.example.com/vet402",
       events: ["ops.digest"],
     });
@@ -298,6 +300,7 @@ if (!TEST_DB) {
 
     const privateHook = await createWebhook({
       apiKeyId: keyA.id,
+      plan: "pro",
       url: "https://private-hooks.example.com/vet402",
       events: ["ops.digest"],
     });

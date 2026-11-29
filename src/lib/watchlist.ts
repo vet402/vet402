@@ -6,6 +6,7 @@ import { scoreAgentById, scoreWallet } from "./scoring/engine";
 import { dispatchWebhookEvent } from "./webhooks";
 import { invalidatePayeeCacheForVerdictChange } from "./payee/cache-guard";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { watchlistLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 
 // ============================================================
 // Vouch — watchlist (N-15, 2026-08-05).
@@ -22,7 +23,10 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 // would have returned.
 // ============================================================
 
-export const MAX_WATCHLIST_PER_KEY = 50;
+/** True when another watchlist entry cannot be created without exceeding the plan cap. */
+export function watchlistCreateLimitReached(existingCount: number, plan: BillingPlanId): boolean {
+  return existingCount >= watchlistLimitFor(plan);
+}
 
 export interface WatchlistEntry {
   id: string;
@@ -61,6 +65,7 @@ export async function listWatchlist(apiKeyId: string): Promise<WatchlistEntry[]>
 
 export async function addWatch(params: {
   apiKeyId: string;
+  plan: BillingPlanId;
   targetType: "agent" | "wallet";
   target: string;
   chainId?: number;
@@ -72,7 +77,7 @@ export async function addWatch(params: {
       .select({ n: sql<number>`count(*)` })
       .from(watchlistEntries)
       .where(eq(watchlistEntries.apiKeyId, params.apiKeyId));
-    if (Number(count[0]?.n ?? 0) >= MAX_WATCHLIST_PER_KEY) {
+    if (watchlistCreateLimitReached(Number(count[0]?.n ?? 0), params.plan)) {
       return { error: "limit_reached" };
     }
     const inserted = await db

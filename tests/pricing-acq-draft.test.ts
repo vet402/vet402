@@ -7,11 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { getPlanLimit } from "@/lib/api/auth";
-import {
-  MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY,
-  MAX_WATCHLIST_PER_KEY,
-  MAX_WEBHOOKS_PER_KEY,
-} from "@/lib/billing/key-feature-limits";
+import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY, webhookLimitFor, watchlistLimitFor } from "@/lib/billing/key-feature-limits";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
@@ -26,8 +22,8 @@ test("P1: free monthly limit is 3,000 in BILLING_PLANS, auth, and openapi", () =
 test("pricing page details render per-key limits from shared constants", async () => {
   const { PricingPageDetails } = await import("@/components/site/PricingPageDetails");
   const html = renderToStaticMarkup(PricingPageDetails());
-  assert.match(html, new RegExp(`Webhook endpoints: ${MAX_WEBHOOKS_PER_KEY} per key`));
-  assert.match(html, new RegExp(`Watchlist targets: ${MAX_WATCHLIST_PER_KEY} per key`));
+  assert.match(html, new RegExp(`Free: ${webhookLimitFor("free").toLocaleString("en-US")} webhook`));
+  assert.match(html, new RegExp(`${watchlistLimitFor("scale").toLocaleString("en-US")} watchlist targets`));
   assert.match(
     html,
     new RegExp(`Observatory payee-wallet claims \\(delist alerts\\): ${MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY} wallets per key`),

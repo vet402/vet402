@@ -1,12 +1,9 @@
 import Link from "next/link";
 import { BILLING_PLANS } from "@/lib/billing/plans";
-import {
-  MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY,
-  MAX_WATCHLIST_PER_KEY,
-  MAX_WEBHOOKS_PER_KEY,
-} from "@/lib/billing/key-feature-limits";
+import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-limits";
 import { keylessDecisionPerMinute, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 
+const PLAN_ORDER = ["free", "pro", "scale"] as const;
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 export function PricingPageDetails() {
@@ -55,11 +52,17 @@ export function PricingPageDetails() {
           Per-key limits (today)
         </h2>
         <p className="doc-p">
-          Free, Pro, and Scale share the same per-key caps today. The API enforces these numbers.
+          Webhook and watchlist caps differ by plan. The numbers in the table above are what the API enforces when a key is created.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-brand-deep">
-          <li>Webhook endpoints: {MAX_WEBHOOKS_PER_KEY} per key</li>
-          <li>Watchlist targets: {MAX_WATCHLIST_PER_KEY} per key</li>
+          {PLAN_ORDER.map((id) => {
+            const plan = BILLING_PLANS[id];
+            return (
+              <li key={id}>
+                {plan.name}: {fmt(plan.webhookLimit)} webhook endpoints and {fmt(plan.watchlistLimit)} watchlist targets per key
+              </li>
+            );
+          })}
           <li>Observatory payee-wallet claims (delist alerts): {MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY} wallets per key</li>
         </ul>
       </section>
@@ -69,7 +72,7 @@ export function PricingPageDetails() {
           Measurement is not for sale
         </h2>
         <p className="doc-p">
-          Paid tiers raise the monthly lookup quota and add score history. They do not change how vet402 measures sellers, how often vet402 buys
+          Paid tiers raise the monthly lookup quota and the webhook and watchlist caps, and add score history. They do not change how vet402 measures sellers, how often vet402 buys
           on the public record, or how results are published or corrected. See the{" "}
           <Link href="/integrity" className="doc-link">
             Integrity Terms
@@ -78,20 +81,14 @@ export function PricingPageDetails() {
         </p>
       </section>
 
-      <section className="space-y-2" aria-labelledby="pricing-availability">
-        <h2 id="pricing-availability" className="sec-head">
-          Availability
+      <section className="space-y-2" aria-labelledby="pricing-billing">
+        <h2 id="pricing-billing" className="sec-head">
+          Billing, tax, and refunds
         </h2>
         <p className="doc-p">
           vet402 is in beta. API and dashboard access are best-effort; there is no uptime SLA or response-time commitment on support
           mail. See <Link href="/docs/api#availability" className="doc-link">Availability</Link> in the API docs.
         </p>
-      </section>
-
-      <section className="space-y-2" aria-labelledby="pricing-billing">
-        <h2 id="pricing-billing" className="sec-head">
-          Billing, tax, and refunds
-        </h2>
         <p className="doc-p">
           Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is
           the full charge; Japan consumption tax is not added on checkout. vet402 operates as a consumption-tax-exempt sole

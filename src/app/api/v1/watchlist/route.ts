@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { applyRateLimit, authenticateApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress, parseAgentId } from "@/lib/chain/client";
-import { MAX_WATCHLIST_PER_KEY, addWatch, listWatchlist } from "@/lib/watchlist";
+import { billingPlanIdFromAuth, watchlistLimitFor } from "@/lib/billing/plans";
+import { addWatch, listWatchlist } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -53,11 +54,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const result = await addWatch({ apiKeyId: auth.ctx.apiKeyId, targetType, target, chainId });
+    const plan = billingPlanIdFromAuth(auth.ctx.plan);
+    const result = await addWatch({
+      apiKeyId: auth.ctx.apiKeyId,
+      plan,
+      targetType,
+      target,
+      chainId,
+    });
     if ("error" in result) {
       return result.error === "limit_reached"
         ? NextResponse.json(
-            { error: "limit_reached", detail: `Max ${MAX_WATCHLIST_PER_KEY} watches per key.` },
+            { error: "limit_reached", detail: `Max ${watchlistLimitFor(plan)} watches per key.` },
             { status: 409 },
           )
         : NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
