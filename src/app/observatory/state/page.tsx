@@ -531,8 +531,15 @@ export default async function ObservatoryStatePage() {
         </h2>
         <p className="doc-p">
           L0 observation has always been chain-agnostic and costs nothing to run, so this table
-          covers every chain the public catalog lists an endpoint on — a wider set than the chains
-          L1 purchasing has reached, which are the rows of the by-chain table in §3. Mainnets
+          covers every chain the public catalog lists an endpoint on. That is a wider set than the chains
+          L1 purchasing has reached, which are the rows of the by-chain table in §3.
+        </p>
+        <details className="mt-2 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            Which chains and listings this table counts
+          </summary>
+        <p className="doc-p px-3">
+          Mainnets
           only: a row appears only for a network id vet402 knows to be a mainnet. Testnet listings
           (Base Sepolia, Solana devnet, Arc testnet, Celo Sepolia and the other testnets vet402 names)
           are excluded below, and so is a network id vet402 cannot name as either
@@ -563,9 +570,10 @@ export default async function ObservatoryStatePage() {
           {stats.operatorExclusionConfigured === undefined
             ? ""
             : stats.operatorExclusionConfigured
-              ? `As this page was rendered that exclusion was taking out ${(stats.operatorEndpointsExcluded ?? 0).toLocaleString()} of them — the count is printed rather than the rule, so a day when it removes nothing reads as nothing removed.`
+              ? `As this page was rendered that exclusion was taking out ${(stats.operatorEndpointsExcluded ?? 0).toLocaleString()} of them. The count is printed rather than the rule, so a day when it removes nothing reads as nothing removed.`
               : "As this page was rendered no such address was on file, so the exclusion is a no-op here: it takes out nothing because there is nothing to take out, which is a different state from having checked and found none."}
         </p>
+        </details>
         <p className="doc-p">This chain table was read at {chainReadAt}.</p>
         <p className="doc-p">{withdrawnChainNote()}</p>
         {chainStats.length === 0 ? (
@@ -1030,26 +1038,36 @@ export default async function ObservatoryStatePage() {
               daily hash chain over the full purchase ledger, latest root ({latestAnchor.day}):{" "}
               <code>{latestAnchor.rootHash.slice(0, 16)}…</code> over that day&apos;s{" "}
               {latestAnchor.entryCount.toLocaleString()} ledger entries (an anchor counts the rows it hashed, not
-              the L1 attempts above). A root covers that day&apos;s rows as they stood when it was
-              computed; rows are still updated afterwards by design (a settlement verified on-chain, a
-              correction), so an older root describes the ledger as it was then, not as it is. The
-              chain is kept by vet402 and not yet fixed anywhere outside it, so it shows whether a
-              root you saved was later changed &mdash; it does not by itself stop vet402 from editing
-              rows. Check the links yourself from{" "}
-              <code>/api/v1/observatory/anchors</code> alone: each day&apos;s <code>prevRoot</code> is
-              the previous day&apos;s root (<code>cli/verify-anchors.ts</code> checks that and that no
-              day is missing). Recomputing a root needs the raw purchase rows, which are not published
-              in full — the open-source projection hashes fields <code>export.csv</code> leaves out
-              (row id, payer, asset, sub-second time, and the statuses the export omits), so a root
-              cannot be rebuilt from the published files.
+              the L1 attempts above).
             </>
           ) : (
             <>
-              daily hash chain starts with the first anchored day —{" "}
+              daily hash chain starts with the first anchored day.{" "}
               <code>/api/v1/observatory/anchors</code>.
             </>
           )}
         </p>
+        {latestAnchor ? (
+          <details className="mt-2 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              What a root shows and how to check the chain
+            </summary>
+            <p className="doc-p px-3">
+              A root covers that day&apos;s rows as they stood when it was
+              computed. Rows are still updated afterwards by design (a settlement verified on-chain, a
+              correction), so an older root describes the ledger as it was then, not as it is. The
+              chain is kept by vet402 and not yet fixed anywhere outside it, so it shows whether a
+              root you saved was later changed. It does not by itself stop vet402 from editing
+              rows. Check the links yourself from{" "}
+              <code>/api/v1/observatory/anchors</code> alone: each day&apos;s <code>prevRoot</code> is
+              the previous day&apos;s root (<code>cli/verify-anchors.ts</code> checks that and that no
+              day is missing). Recomputing a root needs the raw purchase rows, which are not published
+              in full. The open-source projection hashes fields <code>export.csv</code> leaves out
+              (row id, payer, asset, sub-second time, and the statuses the export omits), so a root
+              cannot be rebuilt from the published files.
+            </p>
+          </details>
+        ) : null}
 
         <h2 className="sec-head">
           <span className="sec-no">6.</span>
