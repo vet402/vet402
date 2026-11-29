@@ -378,3 +378,55 @@ test("challenge_402 envelope: the recipe is read from document, as stored by pur
   // Without unwrapping, the envelope hides extensions and every row would be out of scope.
   assert.equal(verifyL2AnswerFromStoredPurchase(stored({ challengeDocument: envelope })).scope, "out_of_scope");
 });
+
+const challengeMulAB = (a: number, b: number) => ({
+  extensions: {
+    vet402: { answer: { kind: "mul", left: "a", right: "b", out: "p" } },
+    bazaar: { info: { input: { body: { a, b } } } },
+  },
+  accepts: [{}],
+});
+
+function mulStored(a: number, b: number, bodyHead: string, over: Partial<StoredAnswer> = {}): StoredAnswer {
+  return stored({
+    challengeDocument: challengeMulAB(a, b),
+    bodyHead,
+    bodyBytes: Buffer.byteLength(bodyHead, "utf8"),
+    requestBodySha256: createHash("sha256").update(JSON.stringify({ a, b }), "utf8").digest("hex"),
+    ...over,
+  });
+}
+
+test("rounding at a half: any common rounding rule is verified", () => {
+  // 2.5: Python round gives 2, half up gives 3. 1.005: toFixed gives 1.00, decimal half up gives 1.01.
+  for (const p of ["2", "3"]) assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(0.5, 5, `{"p":${p}}`)).outcome, "verified", p);
+  for (const p of ["1.00", "1.01", "1"]) assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(1.005, 1, `{"p":${p}}`)).outcome, "verified", p);
+  for (const p of ["-2", "-3"]) assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(-0.5, 5, `{"p":${p}}`)).outcome, "verified", p);
+  for (const p of ["1", "4"]) assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(0.5, 5, `{"p":${p}}`)).outcome, "mismatch", p);
+});
+
+test("bare JSON value: compared when the recipe has one answer", () => {
+  assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "6")).outcome, "verified");
+  assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "7")).outcome, "mismatch");
+  assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "[6]")).outcome, "not_checked");
+});
+
+test("body that is not JSON is not_checked, never mismatch", () => {
+  assert.equal(verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "six")).outcome, "not_checked");
+});
+
+test("unproven inputs win over a bad body: not_checked, not mismatch", () => {
+  const r = verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "not json", { requestBodySha256: "00" }));
+  assert.equal(r.outcome, "not_checked");
+  const r2 = verifyL2AnswerFromStoredPurchase(mulStored(2, 3, "7", { requestBodySha256: "00" }));
+  assert.equal(r2.outcome, "not_checked");
+});
+
+test("echo without named fields and a body that is not JSON: never mismatch", () => {
+  const challengeEchoAll = {
+    extensions: { vet402: { answer: { kind: "echo" } }, bazaar: { info: { input: { body: { miles: 2 } } } } },
+    accepts: [{}],
+  };
+  const r = verifyL2AnswerFromStoredPurchase(stored({ challengeDocument: challengeEchoAll, bodyHead: "oops", bodyBytes: 4 }));
+  assert.notEqual(r.outcome, "mismatch");
+});

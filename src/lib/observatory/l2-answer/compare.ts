@@ -11,7 +11,8 @@ function decimalsShown(text: string): number | null {
 
 /**
  * Numbers match when equal within a relative tolerance (float noise such as 0.1 * 3),
- * or when the seller rounded the exact answer to the number of decimals it printed (16.09 for 16.09344).
+ * or when the seller rounded the exact answer to the number of decimals it printed (16.09 for 16.09344),
+ * whatever rounding rule it used for a half.
  * A rounded integer (16 for 16.09344) also counts. vet402 does not call a rounded display a wrong answer.
  */
 function numbersMatch(expected: number, got: number, gotText: string): boolean {
@@ -20,8 +21,15 @@ function numbersMatch(expected: number, got: number, gotText: string): boolean {
   if (Math.abs(expected - got) <= REL_TOLERANCE * scale) return true;
   const d = decimalsShown(gotText);
   if (d === null || d > 15) return false;
-  const rounded = Number(expected.toFixed(d));
-  return Math.abs(rounded - got) <= REL_TOLERANCE * scale;
+  // Any rounding rule (half up, half even, toward zero at .5, toFixed) lands within half a unit
+  // of the last printed digit. 2.5 printed as 2 or 3, 1.005 printed as 1.00 or 1.01, all match.
+  const halfUnit = 0.5 * 10 ** -d;
+  return Math.abs(expected - got) <= halfUnit + REL_TOLERANCE * scale;
+}
+
+/** Compare one expected scalar to one value from the body (exported for bare JSON bodies). */
+export function scalarMatchesExpected(expected: string | number | boolean, got: unknown): boolean {
+  return valuesEqual(expected, got);
 }
 
 function valuesEqual(expected: string | number | boolean, got: unknown): boolean {

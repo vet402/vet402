@@ -1,7 +1,7 @@
 import { completeBodyOf } from "@/lib/observatory/answer-check/body";
 import { checkInputEcho } from "@/lib/observatory/answer-check/input-echo";
 import type { StoredAnswer } from "@/lib/observatory/answer-check/types";
-import { responseMatchesExpected } from "./compare";
+import { responseMatchesExpected, scalarMatchesExpected } from "./compare";
 import { expectedAnswerOf } from "./expect";
 import { l2AnswerRecipeOf } from "./recipe";
 import { sentScalarsOf } from "./sent-input";
@@ -21,20 +21,6 @@ export function verifyL2AnswerFromStoredPurchase(a: StoredAnswer): L2AnswerResul
   const recipe = l2AnswerRecipeOf(a.challengeDocument, a.catalogDeclaredSchema);
   if (!recipe) return OUT_OF_SCOPE;
 
-  const body = completeBodyOf(a);
-  if (body === null) return notChecked("incomplete_body", recipe.kind);
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(body);
-  } catch {
-    return { scope: "in_scope", outcome: "mismatch", kind: recipe.kind, detail: "unparseable_body" };
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    return { scope: "in_scope", outcome: "mismatch", kind: recipe.kind, detail: "not_object" };
-  }
-  const resp = parsed as Record<string, unknown>;
-
   if (recipe.kind === "echo" && !recipe.fields) {
     // No fields named: reuse the observatory echo check. A key that differs there is "not confirmed"
     // (the seller may normalize it), so it is never counted as a wrong answer here either.
@@ -49,14 +35,42 @@ export function verifyL2AnswerFromStoredPurchase(a: StoredAnswer): L2AnswerResul
     return notChecked(echo.reason ?? "echo_not_checked", "echo");
   }
 
+  // Prove the inputs first. Nothing is called wrong unless vet402 knows what it sent.
   const sent = sentScalarsOf(a);
   if (!sent.ok) return notChecked(sent.reason, recipe.kind);
 
   const expected = expectedAnswerOf(recipe, sent.scalars);
   if (expected === null) return notChecked("cannot_compute_expected", recipe.kind);
 
+  const body = completeBodyOf(a);
+  if (body === null) return notChecked("incomplete_body", recipe.kind);
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    // A body that is not JSON is the L2 schema check's finding, not a wrong answer.
+    return notChecked("not_json", recipe.kind);
+  }
+
   const outField = recipe.kind === "echo" ? undefined : recipe.out;
-  const ok = responseMatchesExpected(resp, expected, outField);
+  let ok: boolean;
+  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    ok = responseMatchesExpected(parsed as Record<string, unknown>, expected, outField);
+  } else if (typeof parsed === "string" || typeof parsed === "number" || typeof parsed === "boolean") {
+    // A bare value (6, or a digest string) is compared when the recipe has exactly one answer.
+    const single = singleExpectedOf(expected);
+    if (single === null) return notChecked("bare_value_for_many_fields", recipe.kind);
+    ok = scalarMatchesExpected(single, parsed);
+  } else {
+    return notChecked("not_object", recipe.kind);
+  }
   if (ok) return { scope: "in_scope", outcome: "verified", kind: recipe.kind, detail: "computed_match" };
   return { scope: "in_scope", outcome: "mismatch", kind: recipe.kind, detail: "computed_mismatch" };
+}
+
+function singleExpectedOf(expected: NonNullable<ReturnType<typeof expectedAnswerOf>>): string | number | boolean | null {
+  if (typeof expected !== "object") return expected;
+  const values = Object.values(expected);
+  return values.length === 1 ? values[0]! : null;
 }

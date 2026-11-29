@@ -32,7 +32,9 @@ Sent inputs must match the declaration vet402 recorded (`requestQuerySha256` / `
 
 - Fields are read by name, so key order in the body does not matter. Extra fields such as timestamps or request ids are ignored.
 - Numbers match within a relative tolerance of one part in a billion, so float noise such as 0.1 times 3 is not a mismatch.
-- A number the seller rounded is accepted. If the exact answer is 16.09344, then 16.09, 16.1 and 16 all match. 16.08 does not.
+- A number the seller rounded is accepted, whatever rule it uses for a half. A value matches when it is within half a unit of its last printed digit. If the exact answer is 16.09344, then 16.09, 16.1 and 16 all match. 16.08 does not. If the exact answer is 2.5, both 2 and 3 match.
+- Inputs are proven before the body is read. A body that is not JSON is left to the L2 schema check and is `not_checked` here.
+- A bare JSON value (such as `6`, or a digest string) is compared when the recipe has exactly one answer.
 - Strings are compared after trimming, without regard to case. A hex digest in upper case matches the same digest in lower case.
 
 ## Out of scope
