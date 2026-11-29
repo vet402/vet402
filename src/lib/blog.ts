@@ -19,9 +19,51 @@ export type BlogPost = {
   editorsNote?: string;
   /** Plain paragraphs, rendered in order. Keep server-renderable (no client-only content). */
   body: string[];
+  /**
+   * 記事が数えた一次データ（2026-11-29 SEO）。あれば BlogPosting の isBasedOn に Dataset として載せ、
+   * 本文の下に「Data」の行で同じ URL へのリンクを出す。AI の答えが記事と元の台帳の両方を引けるようにする。
+   */
+  dataset?: { name: string; url: string; retrievedAt: string };
+  /** 記事ごとの関連頁。無ければ既定の4頁を出す。 */
+  related?: { href: string; label: string }[];
 };
 
 export const BLOG_POSTS: BlogPost[] = [
+  {
+    slug: "do-x402-sellers-deliver-after-payment-2026-11",
+    title: "Do x402 sellers deliver after they are paid? What the November 2026 ledger shows",
+    description: "vet402 paid x402 sellers with its own wallets in November 2026 and recorded what came back. 98.2 percent of counted settled payments delivered. Where the misses sat, and how to repeat the count from the public CSV.",
+    seoTitle: "Do x402 sellers deliver after payment? November 2026 data",
+    seoDescription: "98.2 percent of counted settled x402 payments vet402 made from 2026-11-01 to 2026-11-28 delivered. Where the misses sat, and how to repeat the count.",
+    publishedAt: "2026-11-29",
+    updatedAt: "2026-11-29",
+    // 2026-11-29 SEO: 数字は公開の export.csv（x-vet402-retrieved-at 2026-11-29T13:47:16.887Z）から数え、
+    // 同じ数を台帳の DB に読み取り専用の SQL で当てて一致を確かめた（遅れて結ばれた決済で後から少し動く）。
+    // 届かなかった売り手の名前は出さない。
+    dataset: {
+      name: "vet402 purchase ledger CSV",
+      url: "https://vet402.com/api/v1/observatory/export.csv?days=366",
+      retrievedAt: "2026-11-29T13:47Z",
+    },
+    related: [
+      { href: "/x402/check-a-seller", label: "how to check an x402 seller before paying" },
+      { href: "/x402/refunds", label: "x402 refunds by payment scheme" },
+      { href: "/x402/report/2026-11", label: "the State of x402 report" },
+      { href: "/observatory/methodology", label: "how vet402 counts a delivery" },
+    ],
+    body: [
+      "An AI agent can pay for an API call with x402 inside a single HTTP request. The payment settles on chain, and the agent has proof that the money moved. That proof says nothing about what comes back. Anyone building an agent has to ask: after the payment settles, does the seller deliver?",
+      "vet402 answers it by buying. It pays public x402 sellers with its own wallets, re-reads each payment on chain, and records what the paid request returned. Each paid attempt is a row in a public ledger. This post reads the rows with attempted_at on or after 2026-11-01 and before 2026-11-29 (UTC), from the ledger CSV retrieved at 2026-11-29 13:47 UTC.",
+      "In that window, 3,617 payments settled on chain. 80 of them came back with a 4xx and held_reason settled_4xx. vet402 holds those out of its delivered rates, because its request may differ from what the seller expects. That leaves 3,537 counted settled payments. 3,472 of them delivered, which is 98.2 percent. Delivered means http_status_paid is a 2xx other than 202 Accepted and response_bytes is not 0.",
+      "Seven chains had at least 100 counted settled payments in the window: Base, Solana, Celo, Stellar, Arbitrum One, Arc and XRPL. On each chain, at least 95 percent of its counted settled payments delivered.",
+      "The other 65 counted settled payments did not deliver. 45 have no HTTP status on record, 13 came back with a 5xx, and 7 came back with 202 Accepted.",
+      "These 65 are not spread evenly. 55 of them came from 50 endpoints that did not deliver on any counted settled payment in the window. Of the 2,925 endpoints with a counted settled payment, 2,865 delivered every time. Of the 429 endpoints vet402 paid at least twice, 416 delivered every time. A payment that did not deliver usually sits with a specific endpoint. A record of past purchases can show that before the next payment.",
+      "Delivered is one question. The shape of the answer is another. When a seller declares the shape of its output, vet402 compares the paid body with that declaration. Among the 3,472 delivered rows, 1,853 matched the declaration and 40 did not match. The other rows had no declaration or were not checked. Neither check says whether the content is correct.",
+      "For an agent, two habits follow. Before signing, read what vet402 recorded when it paid that URL. After settlement, read the HTTP status and the body before marking the task done.",
+      "To check a seller before paying, see vet402.com/x402/check-a-seller. When a seller does not deliver after settlement, vet402.com/x402/refunds explains how recovery depends on the scheme in the 402. The State of x402 report, a snapshot as of 2026-11-09 UTC, is at vet402.com/x402/report/2026-11.",
+      "To repeat the count, download vet402.com/api/v1/observatory/export.csv?days=366 and keep the rows with attempted_at on or after 2026-11-01 and before 2026-11-29 (UTC). Take status settled, set aside held_reason settled_4xx, and count a row as delivered when http_status_paid is a 2xx other than 202 and response_bytes is not 0. The 98.2 percent is the delivered rows divided by the counted rows that remain. The data is under CC BY 4.0. A count can move when a payment is re-read. Corrections are listed at vet402.com/corrections.",
+    ],
+  },
   {
     slug: "what-is-x402",
     title: "What is x402? The HTTP status code that waited 28 years for a job",

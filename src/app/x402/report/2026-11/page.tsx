@@ -123,6 +123,18 @@ export default async function StateOfX402ReportPage() {
         </p>
 
         <ReportMarkdownBody doc={doc} />
+
+        <p className="doc-p mt-8">
+          Delivery after payment from 2026-11-01 to 2026-11-28 (UTC), counted from the same ledger:{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            Do x402 sellers deliver after they are paid? (November 2026)
+          </Link>
+          . Frozen rows for the whole month, published on or after 2026-12-01 00:00 UTC:{" "}
+          <Link href="/reports/2026-11" className="doc-link">
+            monthly ledger freeze 2026-11
+          </Link>
+          .
+        </p>
       </article>
     </main>
   );

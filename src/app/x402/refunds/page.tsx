@@ -232,6 +232,13 @@ export default async function RefundsPage() {
           .
         </p>
         <p className="doc-p">vet402 does not hold customer funds or refund payments. It records purchases and publishes them.</p>
+        <p className="doc-p">
+          How often a settled payment came back with no usable content, counted from the public ledger:{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            Do x402 sellers deliver after they are paid? (November 2026)
+          </Link>
+          .
+        </p>
 
         <h2 className="sec-head">
           <span className="sec-no">6.</span>
