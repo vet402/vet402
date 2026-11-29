@@ -13,6 +13,8 @@ export function freezeMonthPath(month: string): string {
 /** Dataset JSON-LD for one frozen month. Every value comes from the stored summary. */
 export function frozenMonthDatasetJsonLd(summary: MonthlyFreezeSummary) {
   const month = summary.month;
+  // frozenAt in summary_json is added by a DB trigger. If it is ever missing, leave the dates out instead of failing the page.
+  const frozenDay = typeof summary.frozenAt === "string" && summary.frozenAt.length >= 10 ? summary.frozenAt.slice(0, 10) : undefined;
   return datasetJsonLd({
     name: `vet402 purchase ledger, ${month} (frozen)`,
     citeName: `monthly ledger freeze ${month}`,
@@ -20,8 +22,8 @@ export function frozenMonthDatasetJsonLd(summary: MonthlyFreezeSummary) {
     path: freezeMonthPath(month),
     citeUrl: `${SITE_URL}/api/v1/reports/${month}.csv`,
     temporalCoverage: `${summary.periodStart}/${summary.periodEndExclusive}`,
-    dateModified: summary.frozenAt.slice(0, 10),
-    retrievedAt: summary.frozenAt.slice(0, 10),
+    dateModified: frozenDay,
+    retrievedAt: frozenDay,
     measurementTechnique:
       "vet402 buys from public x402 catalogs with its own wallets, records what came back over HTTP, then re-reads the settlement on chain. On the 1st of the next month the rows of the closed UTC month are frozen and hashed.",
     variableMeasured: ["paid call attempts", "settlement transaction", "HTTP status", "delivery outcome", "chain"],

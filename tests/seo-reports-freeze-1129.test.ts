@@ -36,6 +36,12 @@ test("Dataset for a frozen month takes every value from the stored summary", () 
   assert.doesNotMatch(ds.creditText, /vet402 vet402/);
 });
 
+test("Dataset leaves the dates out instead of throwing when frozenAt is missing", () => {
+  const ds = frozenMonthDatasetJsonLd({ ...SUMMARY, frozenAt: undefined as unknown as string });
+  assert.equal("dateModified" in ds, false);
+  assert.equal(ds.url, `${SITE_URL}/reports/2026-11`);
+});
+
 test("sitemap rows: none before any freeze, then /reports plus each frozen month", () => {
   assert.deepEqual(frozenMonthSitemapRows([]), []);
   const rows = frozenMonthSitemapRows([
