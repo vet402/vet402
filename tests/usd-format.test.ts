@@ -24,7 +24,7 @@ test("1 セント未満は小数 4 桁（0 と区別できるように）", () =
 test("0 と不正入力", () => {
   assert.equal(formatUsdcUnits("0"), "$0.00");
   assert.equal(formatUsdcUnits(0), "$0.00");
-  assert.equal(formatUsdcUnits("abc"), "—");
-  assert.equal(formatUsdcUnits(null), "—");
-  assert.equal(formatUsdcUnits(undefined), "—");
+  assert.equal(formatUsdcUnits("abc"), "-");
+  assert.equal(formatUsdcUnits(null), "-");
+  assert.equal(formatUsdcUnits(undefined), "-");
 });
