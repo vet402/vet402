@@ -571,7 +571,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                             ? `${p.amountUnits} units${usd(p.amountUnits) ? ` (≈ ${usd(p.amountUnits)} USDC)` : ""}`
                             : "amount -"}
                           {/* 2026-09-29 監査 7 周目: 判定・export.csv の l2_reading と同じ読み直しの値。記録した値が違えば添える。 */}
-                          {" · "}L2 {p.l2ReadingLabel ?? p.l2Reading ?? p.l2Schema ?? "-"}
+                          {" · "}L2 {p.l2ReadingLabel ?? p.l2Reading ?? p.l2Schema ?? "—"}
                           {p.l2Reading && p.l2Schema && p.l2Reading !== p.l2Schema ? ` (recorded ${p.l2Schema})` : ""}
                           {/* 2026-09-29 第4巡: 売り手頁と同じ語で「どちらの側か」。 */}
                           {shownSides[i] && (
