@@ -23,6 +23,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict, type ProbeResult } from "./l0-probe";
 import { updateWithCorrection } from "./corrections";
+import { getDb } from "@/lib/db/client";
+import { afterRuleChangeProbeInsert } from "./probe-transition";
 
 /** 旧規則の fail 行の種類。 */
 export const LEGACY_RULE_FAIL_KINDS = [
@@ -232,6 +234,8 @@ export async function insertRuleChangeReprobe(
   const correction = ruleChangeCorrection({ endpointId, before, after, kinds, newFailReason: result.failReason });
   if (!correction) {
     await db.execute(insert);
+    const appDb = getDb();
+    if (appDb) await afterRuleChangeProbeInsert(appDb, endpointId, priorVerdicts, result.verdict);
     return { before, after, corrected: false };
   }
   const rows = await updateWithCorrection(db, {
@@ -243,6 +247,8 @@ export async function insertRuleChangeReprobe(
     after: { json: correction.after },
   });
   if (rows.length !== 1) throw new Error(`rule-change reprobe: expected 1 probe row for ${endpointId}, wrote ${rows.length}`);
+  const appDb = getDb();
+  if (appDb) await afterRuleChangeProbeInsert(appDb, endpointId, priorVerdicts, result.verdict);
   return { before, after, corrected: true };
 }
 

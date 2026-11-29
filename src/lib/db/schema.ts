@@ -844,7 +844,7 @@ export const x402DelistingEvents = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     endpointId: uuid("endpoint_id").notNull(),
-    /** delisted | relisted | probe_pass_to_fail | settle_drop */
+    /** delisted | relisted | settle_drop | verdict_changed (with PAID_CHANGE_NOTIFY) */
     eventType: text("event_type").notNull(),
     /** 'YYYY-MM-DD' */
     detectedOn: text("detected_on").notNull(),

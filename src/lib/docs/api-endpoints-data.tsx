@@ -859,6 +859,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/observatory/changes",
+    note: "Catalog listing, settle-drop, and public L0 word changes already shown on endpoint record pages, as JSON. Query since (change id), host (seller host), limit 1–100 (default 50). Key-less. 30 requests per minute per IP.",
+    response: `HTTP 200. changes: [{ changeId, type, sellerHost, endpointId, resourceKey, before, after, detectedOn, publishedAt, recordUrl, changesUrl }]`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/state",
     note: "Aggregate L0 and L1 measurements, from the same readers as /observatory/state. On each byChain row, chain stays the join key. label is the public chain name and network is the CAIP-2 id. withdrawnFail counts catalog-delisted endpoints whose newest probes would publish as fail, and those endpoints are left out of publishedFail. Key-less. 30 requests per minute per IP.",
     response: `HTTP 200. publishedPass, publishedFail, withdrawnFail, publishedUnverified, and l1.byChain with chain, label, and network.`,

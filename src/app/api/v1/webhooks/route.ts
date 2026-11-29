@@ -7,12 +7,16 @@ import {
 } from "@/lib/api/guard";
 import { billingPlanIdFromAuth, webhookLimitFor } from "@/lib/billing/plans";
 import {
-  WEBHOOK_EVENTS,
   createWebhook,
   isSafeWebhookUrl,
+  isSellerChangeWebhookEvent,
   isWebhookEvent,
+  listWebhookEvents,
   listWebhooks,
 } from "@/lib/webhooks";
+import { PRO_PLANS } from "@/lib/billing/plans";
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
+import { paidNotifyBlockedForOwner } from "@/lib/observatory/seller-self-exclusion";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -28,7 +32,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 
 const createSchema = z.object({
   url: z.string().max(2048),
-  events: z.array(z.string()).min(1).max(WEBHOOK_EVENTS.length),
+  events: z.array(z.string()).min(1).max(20),
 });
 
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
@@ -40,7 +44,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const rows = await listWebhooks(auth.ctx.apiKeyId);
-    return NextResponse.json({ webhooks: rows, events: WEBHOOK_EVENTS });
+    return NextResponse.json({ webhooks: rows, events: listWebhookEvents() });
   } catch (error) {
     logServerErrorSafe("webhooks_list", error);
     return NextResponse.json({ error: "webhooks_unavailable" }, { status: 503 });
@@ -81,9 +85,22 @@ export async function POST(request: NextRequest) {
   const badEvent = events.find((e) => !isWebhookEvent(e));
   if (badEvent) {
     return NextResponse.json(
-      { error: "unknown_event", detail: `"${badEvent}" — valid: ${WEBHOOK_EVENTS.join(", ")}` },
+      { error: "unknown_event", detail: `"${badEvent}" — valid: ${listWebhookEvents().join(", ")}` },
       { status: 400 },
     );
+  }
+
+  const sellerEvents = events.filter(isSellerChangeWebhookEvent);
+  if (sellerEvents.length > 0) {
+    if (!paidChangeNotifyEnabled()) {
+      return NextResponse.json({ error: "unknown_event", detail: "seller change events are not enabled" }, { status: 400 });
+    }
+    if (!PRO_PLANS.has(auth.ctx.plan as "pro" | "scale")) {
+      return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
+    }
+    if (auth.ctx.ownerId && (await paidNotifyBlockedForOwner(auth.ctx.ownerId))) {
+      return NextResponse.json({ error: "seller_self_watch" }, { status: 409 });
+    }
   }
 
   try {

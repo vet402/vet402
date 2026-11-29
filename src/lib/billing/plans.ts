@@ -46,6 +46,11 @@ export function watchlistLimitFor(plan: BillingPlanId): number {
   return BILLING_PLANS[plan].watchlistLimit;
 }
 
+/** Seller change alerts (WO-5) are counted separately from the agent/wallet watchlist. */
+export function sellerChangeAlertsLimitFor(plan: BillingPlanId): number {
+  return BILLING_PLANS[plan].sellerChangeAlertsLimit;
+}
+
 export function historyApiAllowed(plan: BillingPlanId): boolean {
   return BILLING_PLANS[plan].historyApi;
 }
@@ -55,6 +60,8 @@ export function billingPlanIdFromAuth(plan: string): BillingPlanId {
   if (plan === "pro" || plan === "scale") return plan;
   return "free";
 }
+
+export const PRO_PLANS = new Set<PaidPlan>(["pro", "scale"]);
 
 export function planFromStripePriceId(priceId: string): PaidPlan | null {
   if (priceId === process.env.STRIPE_PRICE_PRO) return "pro";

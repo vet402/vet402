@@ -1,0 +1,175 @@
+import { and, eq, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { PRO_PLANS } from "@/lib/billing/plans";
+import {
+  apiKeys,
+  indexerCheckpoints,
+  watchlistEntries,
+  x402DelistingEvents,
+  x402Endpoints,
+} from "@/lib/db/schema";
+import { sellerHostOfResourceKey } from "@/lib/sellers/host";
+import {
+  dispatchWebhookEvent,
+  webhookTypeForDelistingEvent,
+  type WebhookEvent,
+} from "@/lib/webhooks";
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
+import { toPublicChange, type DelistingEventRow } from "@/lib/observatory/public-change";
+import { paidNotifyBlockedForOwner, sellerSelfExclusionForOwner } from "@/lib/observatory/seller-self-exclusion";
+
+const CHECKPOINT_SCOPE = "allowlist-notify";
+const MAX_EVENTS_PER_RUN = 500;
+const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
+/** created_at as text with microseconds (a JS Date would cut it to milliseconds). */
+const US_TEXT = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
+
+/** Checkpoint is "<created_at, microseconds, UTC>|<id>": the row order, valid even if that row is gone. */
+export function formatCursor(atText: string, id: string): string {
+  return `${atText}|${id}`;
+}
+
+export function parseCursor(raw: string | null): { at: string; id: string } | null {
+  if (!raw) return null;
+  const [at, id] = raw.split("|");
+  if (!at || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(at)) return null;
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  return { at, id };
+}
+
+export type AllowlistNotifySummary = {
+  processed: number;
+  dispatched: number;
+  cursor: string | null;
+};
+
+type DispatchFn = (apiKeyId: string, eventType: WebhookEvent, payload: unknown) => Promise<void>;
+
+async function readCheckpoint(): Promise<string | null> {
+  const db = getDb();
+  if (!db) return null;
+  const [row] = await db
+    .select({ lastCursor: indexerCheckpoints.lastCursor })
+    .from(indexerCheckpoints)
+    .where(eq(indexerCheckpoints.scope, CHECKPOINT_SCOPE))
+    .limit(1);
+  return row?.lastCursor ?? null;
+}
+
+async function writeCheckpoint(cursor: string): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  await db
+    .insert(indexerCheckpoints)
+    .values({ scope: CHECKPOINT_SCOPE, lastBlock: 0n, lastCursor: cursor })
+    .onConflictDoUpdate({
+      target: indexerCheckpoints.scope,
+      set: { lastCursor: cursor, updatedAt: sql`now()` },
+    });
+}
+
+export async function notifyAllowlistChanges(
+  options: { dispatch?: DispatchFn } = {},
+): Promise<AllowlistNotifySummary> {
+  if (!paidChangeNotifyEnabled()) return { processed: 0, dispatched: 0, cursor: null };
+  const dispatch = options.dispatch ?? dispatchWebhookEvent;
+  const db = getDb();
+  if (!db) return { processed: 0, dispatched: 0, cursor: null };
+
+  try {
+    const since = parseCursor(await readCheckpoint());
+    if (!since) {
+      // First run after the flag is turned on: start from now, so past changes
+      // are never sent as if they were new.
+      // The database clock, the same clock that stamps created_at, at full precision.
+      const nowRows = (await db.execute(
+        sql`SELECT to_char(now() AT TIME ZONE 'UTC', ${sql.raw(US_TEXT)}) AS t`,
+      )) as unknown;
+      const nowRow = (Array.isArray(nowRows) ? nowRows[0] : (nowRows as { rows?: unknown[] }).rows?.[0]) as
+        | { t: string }
+        | undefined;
+      if (!nowRow?.t) return { processed: 0, dispatched: 0, cursor: null };
+      const start = formatCursor(nowRow.t, ZERO_UUID);
+      await writeCheckpoint(start);
+      return { processed: 0, dispatched: 0, cursor: start };
+    }
+    const events = await db
+      .select({
+        id: x402DelistingEvents.id,
+        endpointId: x402DelistingEvents.endpointId,
+        eventType: x402DelistingEvents.eventType,
+        detectedOn: x402DelistingEvents.detectedOn,
+        prevValue: x402DelistingEvents.prevValue,
+        newValue: x402DelistingEvents.newValue,
+        createdAt: x402DelistingEvents.createdAt,
+        createdAtText: sql<string>`to_char(${x402DelistingEvents.createdAt} AT TIME ZONE 'UTC', ${sql.raw(US_TEXT)})`,
+        resourceKey: x402Endpoints.resourceKey,
+        endpointStatus: x402Endpoints.status,
+      })
+      .from(x402DelistingEvents)
+      .innerJoin(x402Endpoints, eq(x402DelistingEvents.endpointId, x402Endpoints.id))
+      .where(
+        sql`(${x402DelistingEvents.createdAt}, ${x402DelistingEvents.id}) > (${since.at}::timestamptz, ${since.id}::uuid)`,
+      )
+      .orderBy(x402DelistingEvents.createdAt, x402DelistingEvents.id)
+      .limit(MAX_EVENTS_PER_RUN);
+
+    const committed = events.filter((e) => e.createdAt && e.createdAt <= new Date());
+    if (committed.length === 0) return { processed: 0, dispatched: 0, cursor: formatCursor(since.at, since.id) };
+
+    let dispatched = 0;
+    for (const ev of committed) {
+      const hookType = webhookTypeForDelistingEvent(ev.eventType);
+      if (!hookType) continue;
+      const row: DelistingEventRow = {
+        id: ev.id,
+        endpointId: ev.endpointId,
+        eventType: ev.eventType,
+        detectedOn: ev.detectedOn,
+        prevValue: ev.prevValue,
+        newValue: ev.newValue,
+        createdAt: ev.createdAt,
+        resourceKey: ev.resourceKey,
+        endpointStatus: ev.endpointStatus,
+      };
+      const payload = toPublicChange(row);
+      if (!payload) continue;
+      const sellerHost = sellerHostOfResourceKey(ev.resourceKey);
+
+      const watches = await db
+        .select({
+          apiKeyId: watchlistEntries.apiKeyId,
+          userId: apiKeys.userId,
+          keyId: apiKeys.id,
+          plan: apiKeys.plan,
+        })
+        .from(watchlistEntries)
+        .innerJoin(apiKeys, eq(watchlistEntries.apiKeyId, apiKeys.id))
+        .where(
+          and(
+            eq(watchlistEntries.targetType, "seller"),
+            eq(watchlistEntries.target, sellerHost),
+            eq(watchlistEntries.active, true),
+          ),
+        );
+
+      for (const w of watches) {
+        const ownerId = w.userId ?? w.keyId;
+        if (!PRO_PLANS.has(w.plan as "pro" | "scale")) continue;
+        if (await paidNotifyBlockedForOwner(ownerId)) continue;
+        if (await sellerSelfExclusionForOwner(ownerId, sellerHost)) continue;
+        await dispatch(w.apiKeyId, hookType, payload);
+        dispatched++;
+      }
+    }
+
+    const last = committed[committed.length - 1]!;
+    const next = formatCursor(last.createdAtText, last.id);
+    await writeCheckpoint(next);
+    return { processed: committed.length, dispatched, cursor: next };
+  } catch (error) {
+    if (isMissingSchemaError(error)) return { processed: 0, dispatched: 0, cursor: null };
+    throw error;
+  }
+}

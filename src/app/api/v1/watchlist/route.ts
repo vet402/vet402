@@ -2,20 +2,23 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { applyRateLimit, authenticateApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress, parseAgentId } from "@/lib/chain/client";
-import { billingPlanIdFromAuth, watchlistLimitFor } from "@/lib/billing/plans";
+import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor, watchlistLimitFor } from "@/lib/billing/plans";
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { addWatch, listWatchlist } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
-// N-15 — GET lists this key's watches; POST adds one. Verdict changes arrive
-// via the `watch.verdict_changed` webhook (register one at /api/v1/webhooks).
-const schema = z.object({
-  targetType: z.enum(["agent", "wallet"]),
-  target: z.string().min(1).max(80),
-  chainId: z.number().int().optional(),
-});
+const baseTypes = ["agent", "wallet"] as const;
+const allTypes = ["agent", "wallet", "seller"] as const;
 
-// 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
+function watchlistCreateSchema() {
+  return z.object({
+    targetType: z.enum(paidChangeNotifyEnabled() ? allTypes : baseTypes),
+    target: z.string().min(1).max(80),
+    chainId: z.number().int().optional(),
+  });
+}
+
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
@@ -41,7 +44,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
-  const parsed = schema.safeParse(json);
+  const parsed = watchlistCreateSchema().safeParse(json);
   if (!parsed.success) {
     return NextResponse.json({ error: "invalid_request", details: parsed.error.flatten() }, { status: 400 });
   }
@@ -57,18 +60,34 @@ export async function POST(request: NextRequest) {
     const plan = billingPlanIdFromAuth(auth.ctx.plan);
     const result = await addWatch({
       apiKeyId: auth.ctx.apiKeyId,
+      ownerId: auth.ctx.ownerId,
       plan,
       targetType,
       target,
       chainId,
     });
     if ("error" in result) {
-      return result.error === "limit_reached"
-        ? NextResponse.json(
-            { error: "limit_reached", detail: `Max ${watchlistLimitFor(plan)} watches per key.` },
-            { status: 409 },
-          )
-        : NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
+      if (result.error === "limit_reached") {
+        return NextResponse.json(
+          { error: "limit_reached", detail: targetType === "seller"
+              ? `Max ${sellerChangeAlertsLimitFor(plan)} seller change alerts per key.`
+              : `Max ${watchlistLimitFor(plan)} watches per key.` },
+          { status: 409 },
+        );
+      }
+      if (result.error === "plan_upgrade_required") {
+        return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
+      }
+      if (result.error === "seller_self_watch") {
+        return NextResponse.json({ error: "seller_self_watch" }, { status: 409 });
+      }
+      if (result.error === "seller_not_found") {
+        return NextResponse.json({ error: "seller_not_found" }, { status: 404 });
+      }
+      if (result.error === "unsupported_target_type") {
+        return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+      }
+      return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
     }
     return withRateLimitHeaders(NextResponse.json({ ok: true, id: result.id }, { status: 201 }), limited.rateLimit);
   } catch (error) {

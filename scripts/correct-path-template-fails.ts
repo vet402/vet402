@@ -28,6 +28,7 @@ import {
   type CorrectionCandidate,
 } from "@/lib/observatory/path-template-correction";
 import { recordCorrection } from "@/lib/observatory/corrections";
+import { insertProbeWithTransition } from "@/lib/observatory/probe-transition";
 
 async function main() {
   const apply = process.argv.includes("--apply");
@@ -75,15 +76,18 @@ async function main() {
     const payload = correctionPayload(t);
     const method = (methodOf.get(t.id) ?? "GET").toUpperCase();
     // (a) probe 行。外向き要求は出していない（http_status NULL・latency NULL）。
-    await db.execute(sql`
-      INSERT INTO x402_l0_probes
-        (endpoint_id, method, verdict, dialect, http_status, has_402_challenge, accepts_valid,
-         price_consistent, metadata_consistent, latency_ms, fail_reason, raw_response_meta)
-      VALUES
-        (${t.id}::uuid, ${method}, 'unverified', NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-         ${PATH_TEMPLATE_REASON},
-         ${JSON.stringify({ error: PATH_TEMPLATE_REASON, trigger: "correction", script: "correct-path-template-fails", method })}::jsonb)
-    `);
+    await insertProbeWithTransition(db, {
+      endpointId: t.id,
+      method,
+      verdict: "unverified",
+      failReason: PATH_TEMPLATE_REASON,
+      rawResponseMeta: {
+        error: PATH_TEMPLATE_REASON,
+        trigger: "correction",
+        script: "correct-path-template-fails",
+        method,
+      },
+    });
     // (b) 訂正ログ。
     const id = await recordCorrection(payload);
     if (!id) throw new Error(`correction_log insert returned no id for ${t.id}`);

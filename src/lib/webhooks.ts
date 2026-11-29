@@ -49,14 +49,34 @@ import { webhookLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 // subscriber has claim-proved (x402_payee_watchers) vanished from the public
 // discovery catalog on a complete fetch. Facts only — payload carries the
 // resource, the detection date, and the before/after evidence.
-export const WEBHOOK_EVENTS = [
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
+
+export const CORE_WEBHOOK_EVENTS = [
   "list.changed",
   "outcome.recorded",
   "watch.verdict_changed",
   "endpoint.delisted",
   "ops.digest",
 ] as const;
-export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
+export const SELLER_CHANGE_WEBHOOK_EVENTS = [
+  "seller.listing_changed",
+  "seller.settle_drop",
+  "seller.verdict_changed",
+] as const;
+
+/** Base events always advertised when the webhooks API lists event types. */
+export const WEBHOOK_EVENTS = CORE_WEBHOOK_EVENTS;
+
+export type CoreWebhookEvent = (typeof CORE_WEBHOOK_EVENTS)[number];
+export type SellerChangeWebhookEvent = (typeof SELLER_CHANGE_WEBHOOK_EVENTS)[number];
+export type WebhookEvent = CoreWebhookEvent | SellerChangeWebhookEvent;
+
+export function listWebhookEvents(): readonly string[] {
+  return paidChangeNotifyEnabled()
+    ? [...CORE_WEBHOOK_EVENTS, ...SELLER_CHANGE_WEBHOOK_EVENTS]
+    : [...CORE_WEBHOOK_EVENTS];
+}
 
 /** True when another webhook cannot be created without exceeding the plan cap. */
 export function webhookCreateLimitReached(existingCount: number, plan: BillingPlanId): boolean {
@@ -68,7 +88,20 @@ const DELIVERY_TIMEOUT_MS = 5_000;
 // ---- pure helpers (unit-tested without a database) -------------------------
 
 export function isWebhookEvent(v: string): v is WebhookEvent {
-  return (WEBHOOK_EVENTS as readonly string[]).includes(v);
+  return (listWebhookEvents() as readonly string[]).includes(v);
+}
+
+export function isSellerChangeWebhookEvent(v: string): v is SellerChangeWebhookEvent {
+  return (SELLER_CHANGE_WEBHOOK_EVENTS as readonly string[]).includes(v);
+}
+
+export function webhookTypeForDelistingEvent(
+  eventType: string,
+): SellerChangeWebhookEvent | null {
+  if (eventType === "delisted" || eventType === "relisted") return "seller.listing_changed";
+  if (eventType === "settle_drop") return "seller.settle_drop";
+  if (eventType === "verdict_changed") return "seller.verdict_changed";
+  return null;
 }
 
 /**

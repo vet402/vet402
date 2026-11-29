@@ -11,7 +11,7 @@ import { sql } from "drizzle-orm";
 import { payeeId } from "@/lib/ids/canonical";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { x402L0Probes } from "@/lib/db/schema";
+import { insertProbeWithTransition } from "./probe-transition";
 import { probeEndpoint, type ProbeResult } from "./l0-probe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { withDailyFallback } from "@/lib/settlements/rollup";
@@ -410,7 +410,7 @@ export async function runL0ProbeBatch(
         summary.ruleChangeReprobed++;
         if (written.corrected) summary.ruleChangeCorrected++;
       } else {
-        await db!.insert(x402L0Probes).values({
+        await insertProbeWithTransition(db!, {
           endpointId: c.id,
           method: result.method,
           verdict: result.verdict,
