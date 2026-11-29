@@ -52,3 +52,11 @@ test("GET without a database answers a urlset or a 503, never a 500", async () =
     }
   }
 });
+
+test("a failed seller board read is not cached as an empty roster", () => {
+  const src = read("src/lib/sellers/chain-roster.ts");
+  const fn = src.slice(src.indexOf("async function collectChainSellerRoster"));
+  const body = fn.slice(0, fn.indexOf("\n}\n"));
+  assert.match(body, /\(await getSellerBoardCached\(\)\)\.sellers/);
+  assert.doesNotMatch(body, /\.catch\(/);
+});

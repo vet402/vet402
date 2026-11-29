@@ -72,9 +72,10 @@ export async function readChainSellerRoster(db: Db, networkFilter: string, board
 async function collectChainSellerRoster(networkFilter: string): Promise<ChainSellerRoster> {
   const db = getDb();
   if (!db) return { fetchedAt: new Date().toISOString(), networkFilter, rows: [] };
-  const boardHosts = await getSellerBoardCached()
-    .then((b) => b.sellers.map((s) => s.host))
-    .catch(() => [] as string[]);
+  // 2026-11-29: a failed board read throws instead of becoming an empty roster. An empty roster would be
+  // cached for the revalidate window and would read as "no sellers" (sitemap-chains.xml answered 200 with
+  // no URLs). Every caller already catches: the pages answer 404 and the sitemaps leave the lane out or 503.
+  const boardHosts = (await getSellerBoardCached()).sellers.map((s) => s.host);
   return readChainSellerRoster(db, networkFilter, boardHosts);
 }
 
