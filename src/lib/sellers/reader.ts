@@ -4,7 +4,8 @@
 // 1 回の頁の描画で走る問い合わせは軽いものに限る（鍵なしの公開面・Vercel に支出上限を置いていない）:
 //   readSellerBoard   2 本。本番 READ ONLY の EXPLAIN ANALYZE（2026-09-28）で 37 ms と 88 ms。
 //   readSellerDetail  3 本。1 ホストの出品と、その Base の購入行（出品ごとに新しい 5 行まで）と、
-//                     Base 以外の最新の購入行（「未購入」と書かないため）。
+//                     Base 以外の最新の購入行（「未購入」と書かないため）。cached.ts が listings を切り詰める。
+//   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の 50 件の詳細）。
 //   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。
@@ -29,6 +30,7 @@ import {
   type SellerBoard,
   type SellerDetail,
   type SellerEndpointFacts,
+  type SellerListing,
   type SellerOtherChains,
   buildRecordSides,
   type RecordSides,
@@ -462,6 +464,119 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
     otherAttempts,
     await readWithdrawnRoutes(db, host),
   );
+}
+
+/**
+ * One page of listings for /sellers/[host] pagination when the Data Cache holds fewer
+ * than all listings. The order is computed in JS with the same keys and comparison as
+ * buildSellerDetail (compareListings: second-precision UTC strings, localeCompare on
+ * resource_key), so the cached prefix and the DB pages never overlap or skip a listing.
+ * 5 queries: the sort keys of every listing of the host, then the details of the page's listings only.
+ */
+export async function readSellerDetailListingsSlice(
+  db: Db,
+  host: string,
+  offset: number,
+  limit: number,
+  fetchedAt: string,
+): Promise<SellerListing[]> {
+  if (limit <= 0 || offset < 0) return [];
+  const keysRaw = await db.execute(sql`
+    WITH eps AS (
+      SELECT e.id, e.resource_key FROM x402_endpoints e
+      WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}
+    ),
+    b AS (
+      SELECT pu.endpoint_id, max(pu.attempted_at) AS m
+      FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
+      WHERE ${BASE_ROW}
+      GROUP BY pu.endpoint_id
+    ),
+    o AS (
+      SELECT pu.endpoint_id, max(pu.attempted_at) AS m
+      FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
+      WHERE coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
+        AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+      GROUP BY pu.endpoint_id
+    )
+    SELECT eps.id::text AS endpoint_id, eps.resource_key,
+           to_char(b.m AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS base_at,
+           to_char(o.m AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS other_at
+    FROM eps LEFT JOIN b ON b.endpoint_id = eps.id LEFT JOIN o ON o.endpoint_id = eps.id`);
+  const keys = rowsOf(keysRaw).map((r) => {
+    const base = str(r.base_at);
+    const other = str(r.other_at);
+    const at = base && other ? (base > other ? base : other) : (base ?? other);
+    return { endpointId: String(r.endpoint_id), resourceKey: String(r.resource_key), at };
+  });
+  keys.sort((x, y) => {
+    if (x.at && y.at) return y.at.localeCompare(x.at) || x.resourceKey.localeCompare(y.resourceKey);
+    if (x.at) return -1;
+    if (y.at) return 1;
+    return x.resourceKey.localeCompare(y.resourceKey);
+  });
+  const pageIds = keys.slice(offset, offset + limit).map((k) => k.endpointId);
+  if (pageIds.length === 0) return [];
+  const epRaw = await db.execute(sql`
+    SELECT e.id::text AS endpoint_id, e.resource_key, e.resource_url, e.method, e.price_amount,
+           CASE WHEN e.resource_id ~ '^[0-9a-f]{64}$' THEN e.resource_id END AS resource_id,
+           ${NEXT_BUY_COLUMNS}
+    FROM x402_endpoints e
+    WHERE e.id IN (SELECT (jsonb_array_elements_text(${JSON.stringify(pageIds)}::jsonb))::uuid)`);
+  const endpoints: SellerEndpointFacts[] = rowsOf(epRaw).map((r) => ({
+    endpointId: String(r.endpoint_id),
+    resourceKey: String(r.resource_key),
+    resourceUrl: String(r.resource_url),
+    method: str(r.method),
+    priceAmount: str(r.price_amount),
+    resourceId: str(r.resource_id),
+    nextBuyFacts: nextBuyFactsOf(r),
+  }));
+  if (endpoints.length === 0) return [];
+  const ids = JSON.stringify(endpoints.map((e) => e.endpointId));
+  const rowsRaw = await db.execute(
+    withExampleInput(sql`
+    SELECT * FROM (
+      SELECT ${ROW_COLUMNS_BASE},
+             row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
+      FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
+      WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+    ) t
+    WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
+  );
+  const rows = rowsOf(rowsRaw).map(toRowFacts);
+  const days = await readSellerFailureDays(db, rows.filter((r) => sellerCandidateDay(r) !== null).map((r) => r.endpointId));
+  const otherRaw = await db.execute(sql`
+    SELECT DISTINCT ON (pu.endpoint_id)
+      pu.endpoint_id::text AS endpoint_id,
+      pu.network,
+      pu.status,
+      to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
+      pu.http_status_paid,
+      pu.tx_hash,
+      pu.payload_non_empty
+    FROM x402_l1_purchases pu
+    WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
+      AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
+      AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+    ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
+  const otherAttempts: OtherChainAttempt[] = [];
+  for (const r of rowsOf(otherRaw)) {
+    const network = str(r.network);
+    const status = str(r.status);
+    const attemptedAt = str(r.attempted_at);
+    if (!network || !status || !attemptedAt) continue;
+    otherAttempts.push({
+      endpointId: String(r.endpoint_id),
+      network,
+      status,
+      attemptedAt,
+      httpStatusPaid: toInt(r.http_status_paid),
+      txHash: str(r.tx_hash),
+      payloadNonEmpty: typeof r.payload_non_empty === "boolean" ? r.payload_non_empty : null,
+    });
+  }
+  return buildSellerDetail(host, endpoints, rows, fetchedAt, days, otherAttempts).listings;
 }
 
 function withdrawnRoutesOf(raw: Record<string, unknown>[]): NonNullable<SellerDetail["withdrawnRoutes"]> {

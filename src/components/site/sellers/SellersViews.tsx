@@ -19,6 +19,7 @@ import {
   type SellerSummary,
   type ShownRow,
 } from "@/lib/sellers/board";
+import { otherChainSummaryLine, sellerDetailListingsTotal } from "@/lib/sellers/detail-cache";
 import {
   ATTRIBUTION_REVIEW_NOTE,
   ATTRIBUTION_UNDER_REVIEW,
@@ -1242,24 +1243,6 @@ function latestFailedOnOurSide(d: SellerDetail): boolean {
   return first?.latest?.mode?.side === "vet402";
 }
 
-/** 先頭の件数の下の 1 文。他チェーンの最新購入がある出品を、鎖の公開名で数える。 */
-function otherChainSummaryLine(listings: readonly SellerListing[]): string | null {
-  const counts = new Map<string, number>();
-  let nListings = 0;
-  for (const l of listings) {
-    if (!l.otherChain) continue;
-    nListings += 1;
-    const chain = paymentChainLabel(l.otherChain.network);
-    counts.set(chain, (counts.get(chain) ?? 0) + 1);
-  }
-  if (nListings === 0) return null;
-  const parts = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([chain, count]) => `${chain} ${count}`);
-  const word = nListings === 1 ? "listing" : "listings";
-  return `Also bought on other chains: ${n(nListings)} ${word} (${parts.join(", ")}). Each card lists them under Other chains.`;
-}
-
 /** カードの Other chains。Base の Result とは別の欄。 */
 function OtherChainFacts({ a }: { a: OtherChainAttempt }) {
   const http = a.httpStatusPaid !== null ? `, HTTP ${a.httpStatusPaid}` : "";
@@ -1289,7 +1272,7 @@ function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateS
   const s = d.summary;
   const v = d.sellerView;
   const head = sellerHeadline(d);
-  const otherLine = otherChainSummaryLine(d.listings);
+  const otherLine = d.cacheView?.otherChainSummary ?? otherChainSummaryLine(d.listings);
   return (
     <>
       <p className="doc-p">
@@ -1318,10 +1301,19 @@ function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateS
 }
 
 /** 売り手頁のその頁に出す出品（頁番号は 1 から・範囲外は端に寄せる）。 */
-export function sellerListingsOnPage(detail: Pick<SellerDetail, "listings">, page: number): { page: number; totalPages: number; listings: SellerListing[] } {
-  const totalPages = Math.max(1, Math.ceil(detail.listings.length / SELLER_LISTINGS_PAGE_SIZE));
+export function sellerListingsOnPage(
+  detail: Pick<SellerDetail, "listings" | "summary" | "cacheView">,
+  page: number,
+  pageListings?: SellerListing[] | null,
+): { page: number; totalPages: number; listings: SellerListing[] } {
+  const total = sellerDetailListingsTotal(detail as SellerDetail);
+  const totalPages = Math.max(1, Math.ceil(total / SELLER_LISTINGS_PAGE_SIZE));
   const p = Math.min(Math.max(1, page), totalPages);
-  return { page: p, totalPages, listings: detail.listings.slice((p - 1) * SELLER_LISTINGS_PAGE_SIZE, p * SELLER_LISTINGS_PAGE_SIZE) };
+  const offset = (p - 1) * SELLER_LISTINGS_PAGE_SIZE;
+  if (pageListings) {
+    return { page: p, totalPages, listings: pageListings };
+  }
+  return { page: p, totalPages, listings: detail.listings.slice(offset, offset + SELLER_LISTINGS_PAGE_SIZE) };
 }
 
 export function SellerDetailView({
@@ -1330,6 +1322,7 @@ export function SellerDetailView({
   now,
   revalidateSec,
   afterSummary,
+  pageListings,
 }: {
   detail: SellerDetail;
   page: number;
@@ -1337,9 +1330,11 @@ export function SellerDetailView({
   revalidateSec: number;
   /** Shown right after the summary block (e.g. host badge embed on the seller page). */
   afterSummary?: ReactNode;
+  /** When pagination is past cached listings, the slice from readSellerDetailListingsPageSlice. */
+  pageListings?: SellerListing[] | null;
 }) {
   const s = detail.summary;
-  const { page: p, totalPages, listings: shown } = sellerListingsOnPage(detail, page);
+  const { page: p, totalPages, listings: shown } = sellerListingsOnPage(detail, page, pageListings);
   const autoIds = new Set(
     shown
       .filter((l) => l.resourceId)

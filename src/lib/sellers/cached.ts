@@ -13,6 +13,7 @@
 // 2026-10-21: 出品に otherChain（Base 以外の最新購入）を足したので detail は v4。
 // 2026-10-21: otherChain に payloadNonEmpty を足したので detail は v5（空の本文を届いたに数えない）。
 // 2026-10-21: 他チェーンは Base の件数に混ぜず、txHash を欄のリンクに使うので detail は v6。
+// 2026-11-29: 大きな売り手向けに listings を Data Cache の上限以下に切り詰める（detail は v7）。
 // 2026-11-03: 一覧の totals に sellerRequestListings を足したので board は v4。
 // ============================================================
 import { unstable_cache } from "next/cache";
@@ -24,6 +25,9 @@ import { readPurchasedHosts, readSellerBoard, readSellerDetail, readSellerOtherC
 import { readSellerErc8004Binding, type SellerErc8004Binding } from "./erc8004-binding";
 import { readSellerRefundStats } from "./refund-reader";
 import type { RefundStats } from "./refunds";
+import { SELLER_DETAIL_LISTINGS_PAGE_SIZE, trimSellerDetailForDataCache } from "./detail-cache";
+import { readSellerDetailListingsSlice } from "./reader";
+import type { SellerListing } from "./board";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export class SellersUnavailable extends Error {}
@@ -42,11 +46,35 @@ export const getSellerDetailCached: (host: string) => Promise<SellerDetail | nul
   async (host: string) => {
     const db = getDb();
     if (!db) throw new SellersUnavailable("database not configured");
-    return readSellerDetail(db, host);
+    const full = await readSellerDetail(db, host);
+    if (!full) return null;
+    const { buildSellerDetailCacheViewWithReputation } = await import("./seller-detail-cache-view");
+    return trimSellerDetailForDataCache(full, buildSellerDetailCacheViewWithReputation(full));
   },
-  ["sellers:detail:v6"],
+  ["sellers:detail:v7"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
+
+/**
+ * Listings for one seller page when pagination goes past what the Data Cache holds.
+ * Returns null when the cached detail holds the whole page (every untrimmed detail does).
+ */
+export async function readSellerDetailListingsPageSlice(
+  detail: SellerDetail,
+  page: number,
+): Promise<SellerListing[] | null> {
+  if (!detail.cacheView || detail.listings.length >= detail.cacheView.listingsTotal) return null;
+  const total = detail.cacheView.listingsTotal;
+  // Same clamp as sellerListingsOnPage: a page past the end shows the last page.
+  const totalPages = Math.max(1, Math.ceil(total / SELLER_DETAIL_LISTINGS_PAGE_SIZE));
+  const p = Math.min(Math.max(1, Math.trunc(page) || 1), totalPages);
+  const offset = (p - 1) * SELLER_DETAIL_LISTINGS_PAGE_SIZE;
+  if (offset + SELLER_DETAIL_LISTINGS_PAGE_SIZE <= detail.listings.length) return null;
+  const db = getDb();
+  if (!db) return null;
+  const limit = SELLER_DETAIL_LISTINGS_PAGE_SIZE;
+  return readSellerDetailListingsSlice(db, detail.host, offset, limit, detail.fetchedAt);
+}
 
 /** 購入行のある host の集合（Base の出品が無い売り手の頁の関門・1 本でキャッシュ）。 */
 export const getPurchasedHostsCached: () => Promise<string[]> = unstable_cache(
