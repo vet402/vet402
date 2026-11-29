@@ -5,8 +5,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 
-const PRIVACY_PAGE = join(process.cwd(), "src/app/legal/privacy/page.tsx");
-
 const BANNED_IN_SRC = [
   "clarity.ms",
   "window.clarity",
@@ -30,9 +28,14 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-test("src: no third-party analytics wiring (privacy page copy excluded until owner approval)", () => {
+const CLARITY_REMOVAL_REVISION = /Microsoft Clarity removed/i;
+
+function clarityAllowedLine(line: string): boolean {
+  return CLARITY_REMOVAL_REVISION.test(line);
+}
+
+test("src: no third-party analytics wiring", () => {
   for (const file of walkTsFiles(join(process.cwd(), "src"))) {
-    if (file === PRIVACY_PAGE) continue;
     const text = readFileSync(file, "utf8");
     for (const needle of BANNED_IN_SRC) {
       assert.doesNotMatch(text, new RegExp(escapeRe(needle)), `${needle} in ${file}`);
@@ -42,6 +45,20 @@ test("src: no third-party analytics wiring (privacy page copy excluded until own
   assert.throws(() => readFileSync(join(process.cwd(), "src/lib/clarity.ts")), /ENOENT/);
   for (const rel of ["src/components/site/ClarityTag.tsx", "src/components/site/ClarityConsent.tsx"]) {
     assert.throws(() => readFileSync(join(process.cwd(), rel)), /ENOENT/, rel);
+  }
+});
+
+test("src: no clarity mentions except optional revision-history line", () => {
+  for (const file of walkTsFiles(join(process.cwd(), "src"))) {
+    const text = readFileSync(file, "utf8");
+    const re = /clarity/gi;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const lineStart = text.lastIndexOf("\n", m.index) + 1;
+      const lineEnd = text.indexOf("\n", m.index);
+      const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+      assert.ok(clarityAllowedLine(line), `clarity in ${file}: ${line.trim()}`);
+    }
   }
 });
 

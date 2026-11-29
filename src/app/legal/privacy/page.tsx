@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { LEGAL_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -35,18 +36,18 @@ export default async function PrivacyPage() {
             <span>Instrument: privacy policy</span>
             <span>
               {/* この頁のシアン1点。改訂日という事実。 */}
-              Revision: <span className="text-signal">November 26, 2026</span>
+              Revision: <span className="text-signal">{LEGAL_PRIVACY_DISPLAY}</span>
             </span>
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
             <span>x402 Economy</span>
-            <span>November 26, 2026</span>
+            <span>{LEGAL_PRIVACY_DISPLAY}</span>
           </div>
         </div>
         <h1 className="doc-title mt-8">Privacy Policy</h1>
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-        <p className="doc-note text-center">Last updated: November 26, 2026</p>
+        <p className="doc-note text-center">Last updated: {LEGAL_PRIVACY_DISPLAY}</p>
 
         {/* 2026-09-29 監査 4 周目: GDPR 13 条 1 項 (a) の管理者の身元と連絡先を明記。 */}
         <section className="space-y-2">
@@ -218,15 +219,6 @@ export default async function PrivacyPage() {
               signature that prove control of it. This table holds no email address; if you write to
               support instead, that correspondence lives in the support inbox
             </li>
-            {/* 2026-10-31: Microsoft Clarity。中身は #session-analytics。 */}
-            <li>
-              <strong>Session analytics</strong> (Microsoft Clarity; details under{" "}
-              <a className="doc-link" href="#session-analytics">
-                session analytics
-              </a>
-              ): how pages are used, such as clicks, scrolling and page layout, with page text,
-              images and form fields masked (the page address and title are not masked)
-            </li>
           </ul>
         </section>
 
@@ -276,16 +268,6 @@ export default async function PrivacyPage() {
             <li>
               <strong>Legal obligation</strong> (Art. 6(1)(c)) — keeping billing and tax records for
               the period the law requires.
-            </li>
-            {/* 2026-10-31: Microsoft Clarity を入れたので「同意に頼る処理は無い」は偽になる。EEA・UK・スイスの同意を書く。 */}
-            <li>
-              <strong>Consent</strong> (Art. 6(1)(a)): session analytics with Microsoft Clarity for
-              visitors in the EEA, the UK and Switzerland. vet402 asks for it on a banner at the bottom of the page,
-              and you can withdraw it at any time (see{" "}
-              <a className="doc-link" href="#session-analytics">
-                session analytics
-              </a>
-              ). Site usage counts are kept on vet402.com without cookies or identifiers and need no consent.
             </li>
           </ul>
         </section>
@@ -380,12 +362,7 @@ export default async function PrivacyPage() {
           <p>
             vet402 uses the providers below to run the service. Each processes only the data its function
             needs, under its own data-processing terms. vet402 does not sell personal
-            data and does not share it with anyone for their own marketing. For Clarity, Microsoft is also an
-            independent controller of the data it receives. See{" "}
-            <a className="doc-link" href="#session-analytics">
-              session analytics
-            </a>
-            .
+            data and does not share it with anyone for their own marketing.
           </p>
           <ul className="list-disc space-y-1 pl-5">
             <li>
@@ -494,16 +471,6 @@ export default async function PrivacyPage() {
               ); receives the recipient email address and the body of that message. vet402 does not use it for
               marketing email and sends no newsletter.
             </li>
-            {/* 2026-10-31 オーナー承認: Microsoft Clarity（NEXT_PUBLIC_CLARITY_PROJECT_ID）。中身は #session-analytics。 */}
-            <li>
-              <strong>Microsoft Clarity</strong> (Microsoft Corporation, United States). Session
-              recordings and heatmaps of how pages are used, with page text masked. It receives the data
-              described under{" "}
-              <a className="doc-link" href="#session-analytics">
-                session analytics
-              </a>
-              . Visitors in the EEA, the UK and Switzerland are recorded only after they accept.
-            </li>
             <li>
               <strong>GitHub</strong> (United States) — hosts vet402&apos;s public source code and
               issue tracker. If you open an issue or pull request there, it is published under your
@@ -523,8 +490,6 @@ export default async function PrivacyPage() {
             It is strictly necessary for authentication, so under the ePrivacy
             Directive it needs no consent banner; analytics is cookieless. This
             section states that plainly rather than leaving it implied. */}
-        {/* 2026-10-31: Clarity の _clck / _clsk と、選択を覚える vet402_analytics_consent を足した。
-            ログインの cookie の記述は変えていない。 */}
         <section className="space-y-2">
           <h2 className="sec-head">Cookies</h2>
           <p>
@@ -536,14 +501,8 @@ export default async function PrivacyPage() {
             authentication. Because it is strictly necessary, it needs no consent.
           </p>
           <p>
-            vet402 also sets <code className="text-brand-deep">vet402_analytics_consent</code> to
-            remember your answer under Privacy choices, and Microsoft Clarity sets{" "}
-            <code className="text-brand-deep">_clck</code> and{" "}
-            <code className="text-brand-deep">_clsk</code> when it runs. These are described under{" "}
-            <a className="doc-link" href="#session-analytics">
-              session analytics
-            </a>
-            . vet402 sets no advertising cookies and tells Clarity that advertising storage is denied.
+            Site usage counts on vet402.com use no cookies. vet402 sets no analytics cookies and no
+            advertising cookies.
           </p>
         </section>
 
@@ -564,11 +523,6 @@ export default async function PrivacyPage() {
               region), the application servers (Vercel, Washington, D.C. region; pages are also
               cached on Vercel&apos;s worldwide edge network), email delivery (Resend), billing
               (Stripe), and source code hosting (GitHub).
-            </li>
-            <li>
-              <strong>United States and other countries where Microsoft runs Azure</strong>: session
-              analytics (Microsoft Clarity). Microsoft does not publish a single storage region for
-              Clarity.
             </li>
             <li>
               <strong>Japan</strong> — the support inbox is read, and the service is operated, from
@@ -616,114 +570,42 @@ export default async function PrivacyPage() {
         </section>
 
         {/* 2026-09-29 監査 4 周目: 電気通信事業法 27 条の 12（外部送信規律）。
-            2026-11-09: サイト利用件数は first-party の POST のみ。Clarity は Project ID がある時だけ。 */}
+            2026-11-29 U2: 第三者アナリティクスなし。first-party の site-events のみ。 */}
         <section id="external-transmission" className="scroll-mt-24 space-y-2">
           <h2 className="sec-head">Information your browser sends to a third party</h2>
           <p>
-            When session analytics runs, your browser sends information to Microsoft Clarity, as
-            described under{" "}
+            vet402&apos;s pages load scripts from vet402.com itself and not from other hosts. Site usage
+            counts go to <code>/api/v1/site-events</code> on vet402.com. The browser sends the event name,
+            the page path, and a short source label, as described under{" "}
+            <strong>Site usage counts</strong> above and{" "}
             <a className="doc-link" href="#session-analytics">
-              session analytics
+              site usage on vet402.com
             </a>{" "}
-            below. Site usage counts go to vet402.com itself and are described under{" "}
-            <strong>Site usage counts</strong> above. While Clarity runs, the browser may also connect
-            to <code>c.bing.com</code>, a Microsoft domain used in Clarity&apos;s operation. Microsoft
-            Clarity is the only third party vet402&apos;s pages send information to from your browser,
-            except when you open Stripe&apos;s own checkout or portal pages.
+            below.
+          </p>
+          <p>
+            When you open Stripe&apos;s checkout or customer portal from vet402, your browser loads
+            Stripe&apos;s own pages and Stripe receives what you enter there. vet402 does not control
+            that page.
+          </p>
+          <p>
+            Apart from those Stripe pages, vet402&apos;s pages do not make your browser send information to
+            any third party.
           </p>
         </section>
 
-        {/* 2026-10-31 オーナー承認: Microsoft Clarity。取るものは Microsoft の公式の説明
-            （learn.microsoft.com/clarity: clarity-data・clarity-cookies・faq・consent-mode）に沿う。
-            同意の扱いは src/lib/clarity.ts（EEA・UK・スイス・国不明は Accept まで読み込まない）。
-            マスクは Strict（Clarity の Settings > Masking）と data-clarity-mask。 */}
         <section id="session-analytics" className="scroll-mt-24 space-y-2">
-          <h2 className="sec-head">Session analytics (Microsoft Clarity)</h2>
+          <h2 className="sec-head">Site usage on vet402.com</h2>
           <p>
-            vet402 uses Microsoft Clarity, a service of Microsoft Corporation, to see where pages are
-            hard to use: which links are clicked, how far a page is scrolled, and where people stop.
-            When it runs, your browser loads Clarity&apos;s scripts from <code>clarity.ms</code> and
-            sends Clarity what Microsoft describes as the interactions on the page (mouse movements,
-            clicks, scrolling, window resizing, text selection and input events), how the page is
-            rendered (the layout and structure of its elements), page events such as page size and
-            visibility, script errors and performance measures, the address and title of the page and
-            the referring page, and your device type, browser, operating system and screen size.
-            Microsoft also receives your IP address with each request and uses it to estimate your
-            country. Clarity turns this into session replays and heatmaps that vet402 reads in the
-            Clarity dashboard.
-          </p>
-          <p>
-            While Clarity runs, the browser may also connect to <code>c.bing.com</code>, a Microsoft
-            domain that Clarity uses during operation.
-          </p>
-          <p>
-            <strong>Masking.</strong> vet402 runs Clarity in its Strict masking mode, so the text and
-            images on the page are replaced with placeholders before they leave your browser. The
-            page address and title are not masked. Clarity always masks what you type into input
-            boxes and dropdowns. On top of that, vet402 marks the whole dashboard, the API key shown
-            at sign-up, and the sign-up, login, search, lookup and notification fields with
-            Clarity&apos;s <code>data-clarity-mask</code> attribute. Clarity does not run on the two
-            pages that notification emails link to, because their addresses carry a token. vet402 does not send Clarity
-            your email address, your API key or your account ID.
-          </p>
-          <p>
-            <strong>Cookies.</strong> When Clarity runs, it sets two first-party cookies on
-            vet402.com: <code>_clck</code>, which keeps a pseudonymous Clarity user ID for up to one year,
-            and <code>_clsk</code>, which joins the pages of one visit into one recording and lasts
-            one day. Microsoft
-            lists further cookies on its own domains (CLID, MUID, MR, SM and ANONCHK), some of which
-            Microsoft uses for advertising. vet402 tells Clarity that advertising storage is denied
-            for every visitor. vet402 also sets <code>vet402_analytics_consent</code>, a first-party
-            cookie that remembers your answer (granted or denied) for 180 days and holds nothing
-            else.
-          </p>
-          <p>
-            <strong>Visitors in the European Economic Area, the United Kingdom and
-            Switzerland.</strong> If your request appears to come from one of these places, or if
-            vet402 cannot tell where it comes from, Clarity is not loaded and nothing is recorded
-            until you choose Accept on the banner at the bottom of the page. If you choose Decline,
-            Clarity stays off. vet402 relies on your consent for this (Art. 6(1)(a) of the GDPR
-            and the UK GDPR, and consent under Swiss data protection law). You can withdraw it at any time
-            under Privacy choices below. Withdrawing does not affect recording made before you
-            withdrew.
-          </p>
-          <p>
-            <strong>Visitors everywhere else.</strong> Clarity runs by default, because session
-            analytics is how vet402 finds and fixes what is hard to use. You can turn it off at any
-            time under Privacy choices below. If your browser sends a Global Privacy Control signal,
-            vet402 does not load Clarity, wherever you are and whatever you choose. Microsoft also offers its own
-            opt-out for Clarity through the Digital Advertising Alliance at{" "}
-            <a className="doc-link" href="https://optout.aboutads.info/">
-              optout.aboutads.info
-            </a>
-            .
-          </p>
-          <p>
-            <strong>Retention and Microsoft&apos;s own use.</strong> Clarity keeps recordings for 30
-            days, and keeps favorited recordings, a random sample of recordings and heatmaps for up to
-            9 months. vet402 cannot tell which recordings are yours, and
-            Clarity can delete recordings only by deleting the whole project, so recordings expire on
-            this schedule rather than on request. Microsoft stores Clarity data in its Azure cloud and
-            is an independent controller of the data it receives, which it handles under the{" "}
-            <a className="doc-link" href="https://www.microsoft.com/privacy/privacystatement">
-              Microsoft Privacy Statement
-            </a>
-            . Choosing Decline after you accepted deletes the <code>_clck</code> and{" "}
-            <code>_clsk</code> cookies on vet402.com and stops recording. Cookies that Microsoft set
-            on its own domains stay until they expire or you clear them.
+            vet402 does not load third-party analytics. Page views are counted by vet402 itself without
+            cookies. The browser sends the event name, the page path, and a short source label to{" "}
+            <code>/api/v1/site-events</code> on vet402.com. vet402 does not use that signal to identify
+            you.
           </p>
           <div id="privacy-choices" className="scroll-mt-24 space-y-2">
             <p>
-              <strong>Privacy choices.</strong> Open the banner again to accept or decline session
-              analytics. Your answer applies to this browser.
-            </p>
-            <p>
-              How the choice and Clarity fit together: in the EEA, the UK, Switzerland, or when vet402
-              cannot tell your country, Clarity does not load until you choose Accept. Elsewhere it loads
-              by default, and choosing Decline here stops it. If your browser sends a Global Privacy
-              Control signal, Clarity does not load and the banner is not shown. Your answer is kept in a
-              cookie for 180 days. Clarity never runs on the pages that carry a token from an email link
-              (<code>/observatory/confirm</code> and <code>/observatory/unsubscribe</code>).
+              <strong>Privacy choices.</strong> vet402 does not run third-party session analytics and
+              shows no analytics consent banner. This anchor is kept for older links that pointed here.
             </p>
           </div>
         </section>
