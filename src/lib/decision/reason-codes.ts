@@ -380,5 +380,6 @@ export const EFFECT_LABEL: Record<ReasonEffect, string> = {
   BLOCK: "BLOCK",
   WARN: "WARN",
   WARN_OR_BLOCK: "WARN or BLOCK",
-  none: "none",
+  // "—" は記号（散文ではない）。src/lib/surface-canary/compare.ts が「判定なし」の印としてこの文字を読む。
+  none: "—",
 };

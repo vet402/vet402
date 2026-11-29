@@ -501,7 +501,7 @@ app.use("/api/paid", createExpressGate({
           Reason codes (rules {DECISION_RULES_VERSION})
         </h3>
         <p className="text-[0.84375rem] text-brand-lift">
-          &ldquo;Verdict&rdquo; is what the code causes on its own; &ldquo;none&rdquo; means it explains without
+          &ldquo;Verdict&rdquo; is what the code causes on its own; a dash means it explains without
           changing the verdict. Codes in angle brackets stand for a family.
         </p>
         <p className="text-[0.84375rem] text-brand-lift">
