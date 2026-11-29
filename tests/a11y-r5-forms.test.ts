@@ -71,5 +71,6 @@ test("SiteHeader: モバイルはボタンと aria-expanded で開き、5 項目
   assert.match(src, /href: "\/#lp-paste-url"/);
   assert.match(src, /href: "\/observatory"/);
   assert.match(src, /href: "\/docs\/api"/);
+  assert.match(src, /href: "\/pricing"/);
   assert.match(src, /ariaCurrent=\{currentNav/);
 });

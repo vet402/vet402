@@ -64,10 +64,11 @@ test("G1-004: verdict next step is plain English", () => {
   }
 });
 
-test("G1-005: keyless doc paths relabel signup CTA in SiteHeader", () => {
+test("G1-005: SiteHeader signup CTA stays Get API key on every path", () => {
   const src = read("src/components/site/SiteHeader.tsx");
-  assert.match(src, /Free key \(extra scores\)/);
-  assert.match(src, /KEYLESS_DOC_PATHS/);
+  assert.doesNotMatch(src, /Free key \(extra scores\)/);
+  assert.doesNotMatch(src, /KEYLESS_DOC_PATHS/);
+  assert.match(src, /label: "Get API key", href: "\/signup"/);
 });
 
 test("C4-002: key-less rate limit docs name RateLimit-* for IP window", () => {

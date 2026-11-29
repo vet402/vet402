@@ -226,14 +226,15 @@ test("code samples keep a copy button with an accessible name and a polite live 
   assert.match(src, /navigator\.clipboard/);
 });
 
-test("/connect is in the sitemap, the footer, and not in the five-item header, and the home page is untouched", () => {
+test("/connect is in the sitemap, the footer, and not in the fixed header, and the home page has no local nav bar", () => {
   assert.ok(read("src/app/sitemap.ts").includes("${SITE_URL}/connect"));
   assert.ok(read("src/components/site/SiteFooter.tsx").includes('href: "/connect"'));
   const header = read("src/components/site/SiteHeader.tsx");
-  const nav = header.slice(header.indexOf("const NAV_ITEMS"), header.indexOf("];", header.indexOf("const NAV_ITEMS")) + 2);
+  const nav = header.slice(header.indexOf("SITE_HEADER_NAV_ITEMS"), header.indexOf("];", header.indexOf("SITE_HEADER_NAV_ITEMS")) + 2);
   assert.ok(!nav.includes('href: "/connect"'));
-  assert.ok(read("src/app/page.tsx").includes('href="/connect"'), "home local bar links to /connect");
-  assert.match(read("src/components/site/SiteChrome.tsx"), /isHome \? null : <SiteHeader/);
+  assert.ok(read("src/app/page.tsx").includes('href="/connect"'), "home body still links to /connect");
+  assert.match(read("src/components/site/SiteChrome.tsx"), /<SiteHeader \/>/);
+  assert.doesNotMatch(read("src/app/page.tsx"), /<nav aria-label="Main navigation"/);
 });
 
 test("llms.txt points to /connect and to the vet402 package on npm", () => {

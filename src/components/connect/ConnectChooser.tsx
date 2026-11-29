@@ -71,7 +71,7 @@ export default function ConnectChooser({ choices, signupHref }: { choices: Conne
                 <>
                   {" "}
                   <Link href={signupHref} className={styles.link}>
-                    Get a key
+                    Get API key
                   </Link>
                 </>
               ) : null}

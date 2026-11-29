@@ -40,9 +40,8 @@ test("observatory state loading streams with an h1", () => {
   assert.match(skel, /<h1 id="doc-loading-title"/);
 });
 
-test("home LP bar links sit outside the default tab order", () => {
+test("home uses shared SiteHeader instead of a page-local bar", () => {
   const page = read("src/app/page.tsx");
-  const header = page.slice(page.indexOf("<header className={s.wrap}>"), page.indexOf("</header>") + 10);
-  // Nav links stay keyboard reachable. The skip link to #lp-paste-url comes first in tab order instead.
-  assert.doesNotMatch(header, /tabIndex=\{-1\}/);
+  assert.doesNotMatch(page, /<header className=\{s\.wrap\}/);
+  assert.match(read("src/components/site/SiteChrome.tsx"), /<SiteHeader \/>/);
 });

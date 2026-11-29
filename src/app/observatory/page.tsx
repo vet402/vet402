@@ -556,7 +556,7 @@ export default async function ObservatoryPage({
             ·
           </span>
           <Link href="/signup" className="underline">
-            Get an API key
+            Get API key
           </Link>
         </p>
       </article>

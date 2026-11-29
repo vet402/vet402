@@ -115,13 +115,14 @@ test("C-1: hero text column has no marketing link before PasteCheck", () => {
   assert.doesNotMatch(hero, /<Link href=/);
 });
 
-test("E-1: SiteHeader has five entries, full-width mobile panel, and menu a11y hooks", () => {
+test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a11y hooks", () => {
   const header = read("src/components/site/SiteHeader.tsx");
-  assert.match(header, /Check a seller/);
-  assert.match(header, /Observatory/);
-  assert.match(header, /Docs/);
-  assert.match(header, /Dashboard/);
-  assert.match(header, /Get API key/);
+  assert.match(header, /label: "Check"/);
+  assert.match(header, /label: "Records"/);
+  assert.match(header, /label: "Docs"/);
+  assert.match(header, /label: "Pricing"/);
+  assert.match(header, /label: "Dashboard"/);
+  assert.match(header, /label: "Get API key"/);
   assert.match(header, /aria-expanded=\{mobileOpen\}/);
   assert.match(header, /aria-label="Site menu"/);
   assert.match(header, /aria-hidden="true"[^>]*>Close</);
@@ -129,8 +130,8 @@ test("E-1: SiteHeader has five entries, full-width mobile panel, and menu a11y h
   assert.match(header, /relative px-4/);
   assert.match(header, /onKeyDown=\{onEscape\}/);
   assert.match(header, /firstLink\?\.focus\(\)/);
-  assert.match(read("src/components/site/SiteChrome.tsx"), /isHome \? null : <SiteHeader/);
-  assert.match(read("src/app/page.tsx"), /<header className=\{s\.wrap\}/);
+  assert.match(read("src/components/site/SiteChrome.tsx"), /<SiteHeader \/>/);
+  assert.doesNotMatch(read("src/app/page.tsx"), /<nav aria-label="Main navigation"/);
 });
 
 test("E-1b: 375px width uses late hero rules so H1, primary button, and URL field stay reachable", () => {

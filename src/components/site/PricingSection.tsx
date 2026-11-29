@@ -138,7 +138,7 @@ export function PricingSection({
           props={{ plan: "free" }}
           className={buttonClass({ size: "md" })}
         >
-          Get a free API key
+          Get API key
         </TrackedLink>
         <p className="doc-note mt-4">
           Paid tiers are upgraded from Billing once a key exists. No card is required to start.
