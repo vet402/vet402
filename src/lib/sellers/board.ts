@@ -20,6 +20,8 @@ import {
   type MoneyMoved,
   type SellerRowFacts,
 } from "./fix-modes";
+import type { EvidenceAge } from "@/lib/decision/reason-explain";
+import type { DeliveryCalendar } from "./delivery-calendar";
 import { nextBuyOf, type NextBuy, type NextBuyFacts } from "./next-buy";
 
 /**
@@ -380,11 +382,26 @@ export interface OtherChainAttempt {
   payloadNonEmpty?: boolean | null;
 }
 
+/** Precomputed from the full host read when listings are trimmed for Data Cache. */
+export type SellerDetailCacheView = {
+  listingsTotal: number;
+  headline: { at: string | null; chain: string | null };
+  otherChainSummary: string | null;
+  deliveryCalendar: DeliveryCalendar | null;
+  reputation?: {
+    hostEvidence: EvidenceAge & { allListingsStale: boolean };
+    deliveredListings: SellerListing[];
+    latestRecordId: string | null;
+  };
+};
+
 export interface SellerDetail {
   fetchedAt: string;
   host: string;
   summary: SellerSummary;
   listings: SellerListing[];
+  /** Set when listings[] is shorter than summary.listings for cache size. */
+  cacheView?: SellerDetailCacheView;
   /** 表示した行の中で census / retest で選ばれた行の数。 */
   selectedBy: { census: number; retest: number };
   /** 表示した行に seller の側（確定）がある（頁の冒頭の「見直し中」の帯はこの時だけ）。 */
@@ -434,7 +451,11 @@ function listingSortAt(l: SellerListing): string | null {
  * 題と dateModified の時刻。Base の lastAttemptAt と otherChain.attemptedAt の新しい方。
  * 新しい方が Base 以外なら、その鎖の公開名。
  */
-export function sellerHeadline(detail: Pick<SellerDetail, "summary" | "listings">): { at: string | null; chain: string | null } {
+export function sellerHeadline(detail: Pick<SellerDetail, "summary" | "listings" | "cacheView">): {
+  at: string | null;
+  chain: string | null;
+} {
+  if (detail.cacheView) return detail.cacheView.headline;
   let at = detail.summary.lastAttemptAt;
   let chain: string | null = null;
   for (const l of detail.listings) {

@@ -12,6 +12,7 @@ import {
   getSellerBoardCached,
   getSellerDetailCached,
   getSellerOtherChainsCached,
+  readSellerDetailListingsPageSlice,
 } from "@/lib/sellers/cached";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { loadSellerPageReputationCrossLink } from "@/lib/sellers/reputation";
@@ -134,6 +135,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
   const { page: rawPage } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(rawPage ?? "1")) || 1);
+  const pageListings = await readSellerDetailListingsPageSlice(detail, page).catch(() => null);
   // 構造化データ: I4 で索引対象のときだけ ItemPage + Dataset + BreadcrumbList（2026-11-28）。
   // （CSP の nonce 付き・safeJsonLd で "<" を逃がす）。ホスト名は DB 由来なので関門を必ず通す。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -180,6 +182,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
       <SellerDetailView
         detail={detail}
         page={page}
+        pageListings={pageListings}
         now={Date.parse(detail.fetchedAt)}
         revalidateSec={PUBLIC_READ_REVALIDATE}
         afterSummary={
