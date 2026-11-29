@@ -140,21 +140,27 @@ function HistoryChart({ rows, lastRollupAt }: { rows: DailyMetricsRow[]; lastRol
 }
 
 export default async function ObservatoryStatePage() {
-  const [stats, spendingHalted] = await Promise.all([getObservatoryStatsCached(), isSpendingHalted()]);
-  const chainRead = await getObservatoryStatsByChainCached();
+  // 2026-11-29 U10: the reads do not depend on each other, so they run together. With no loading.tsx the
+  // first byte waits for them, and the slowest one sets that time instead of their sum.
+  // 2026-09-29 監査 5 周目: 表は「mainnet と分かっている」network だけ。外した testnet と、名前で分からない id の件数。
+  const [stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, anchors] = await Promise.all([
+    getObservatoryStatsCached(),
+    isSpendingHalted(),
+    getObservatoryStatsByChainCached(),
+    getChainScopeCached().catch(() => null),
+    getDailyMetricsHistory(HISTORY_DAYS),
+    getDailyMetricsCoverage(),
+    getCoverageShareCached(),
+    getAnchors(1),
+  ]);
   const chainStats = chainRead.rows;
   const chainReadAt = chainRead.readAt;
-  // 2026-09-29 監査 5 周目: 表は「mainnet と分かっている」network だけ。外した testnet と、名前で分からない id の件数。
-  const chainScope = await getChainScopeCached().catch(() => null);
-  const history = await getDailyMetricsHistory(HISTORY_DAYS);
-  const historyCoverage = await getDailyMetricsCoverage();
   // 2026-09-29 監査: 注記が history.length（チェーン×日の行数、当時 293）を「日数」と
   // 書いていた。日数は行の day の異なり数で数え、範囲は実データの最初と最後の日から出す。
   const historyDays = [...new Set(history.map((r) => r.day))].sort();
   const historyFirstDay = historyDays[0] ?? "";
   const historyLastDay = historyDays[historyDays.length - 1] ?? "";
-  const coverage = await getCoverageShareCached();
-  const [latestAnchor] = await getAnchors(1);
+  const [latestAnchor] = anchors;
   const denom = stats.totalEndpoints;
   const snap = stats.latestSnapshot;
   // 2026-09-19 レビュー W2: `?? []` を外さない。getObservatoryStatsCached は固定キーの
