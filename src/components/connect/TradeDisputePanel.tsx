@@ -44,7 +44,7 @@ export function TradeDisputePanel() {
           onChange={(e) => setTradeId(e.target.value)}
           placeholder="0x…"
           spellCheck={false}
-          data-clarity-mask="true"
+
         />
       </label>
       <button type="button" onClick={() => void load()}>

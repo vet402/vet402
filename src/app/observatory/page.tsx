@@ -203,7 +203,7 @@ export default async function ObservatoryPage({
             <label className="block min-w-0 basis-full text-[0.84375rem] sm:basis-auto sm:flex-1">
               <span className="doc-caption block">Contains</span>
               <input
-                data-clarity-mask="true"
+
                 name="q"
                 type="search"
                 defaultValue={query.q ?? ""}
@@ -213,7 +213,7 @@ export default async function ObservatoryPage({
             <label className="block text-[0.84375rem]">
               <span className="doc-caption block">L0</span>
               <select
-                data-clarity-mask="true"
+
                 name="verdict"
                 defaultValue={query.verdict ?? ""}
                 className="doc-input mt-1 max-sm:text-[1.0625rem]"
@@ -228,7 +228,7 @@ export default async function ObservatoryPage({
             <label className="block basis-full text-[0.84375rem] sm:basis-auto sm:min-w-[16ch] sm:flex-none">
               <span className="doc-caption block">Network</span>
               <select
-                data-clarity-mask="true"
+
                 name="network"
                 defaultValue={observatoryNetworkSelectValue(query.network)}
                 className="doc-input mt-1 w-full max-sm:text-[1.0625rem] sm:min-w-[13ch]"

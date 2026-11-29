@@ -232,7 +232,7 @@ export function SellerOpsClient() {
           </p>
           <label className="block text-[0.84375rem]">
             <span className="dash-caption">Wallet</span>
-            <input data-clarity-mask="true"
+            <input
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm"
               value={wallet}
               onChange={(e) => {
@@ -245,7 +245,7 @@ export function SellerOpsClient() {
           </label>
           <label className="block text-[0.84375rem]">
             <span className="dash-caption">Issued (ISO timestamp signed)</span>
-            <input data-clarity-mask="true"
+            <input
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm font-mono"
               value={issued}
               onChange={(e) => setIssued(e.target.value)}
@@ -260,7 +260,7 @@ export function SellerOpsClient() {
           )}
           <label className="block text-[0.84375rem]">
             <span className="dash-caption">Signature</span>
-            <textarea data-clarity-mask="true"
+            <textarea
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm font-mono"
               value={signature}
               onChange={(e) => setSignature(e.target.value)}
