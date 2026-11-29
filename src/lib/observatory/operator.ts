@@ -59,12 +59,26 @@ export function resetDerivedOperatorAddresses(): void {
   derived.clear();
 }
 
+function paidCheckOperatorPayTos(): string[] {
+  const out: string[] = [];
+  const base = process.env.PAID_CHECK_BASE_PAYTO?.trim();
+  if (base) {
+    out.push(base.toLowerCase());
+  }
+  const sol = process.env.PAID_CHECK_SOLANA_RECIPIENT?.trim();
+  if (sol) {
+    out.push(sol);
+    out.push(sol.toLowerCase());
+  }
+  return out;
+}
+
 export function operatorPayToDenylist(): string[] {
   const fromEnv = (process.env.VET402_OPERATOR_PAYTO ?? "")
     .split(",")
     .map((a) => a.trim().toLowerCase())
     .filter((a) => a.length > 0);
-  return [...new Set([...fromEnv, ...derived])];
+  return [...new Set([...fromEnv, ...derived, ...paidCheckOperatorPayTos()])];
 }
 
 /** True iff `payTo` is an operator-controlled (vet402's own) receiving address. */

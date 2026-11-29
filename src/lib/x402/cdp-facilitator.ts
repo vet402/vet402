@@ -1,6 +1,11 @@
 import { isAddress, getAddress } from "viem";
 import { cdpJwt } from "./cdp-jwt";
-import { paymentRequired, paymentRequirements, type BasePaymentPayload } from "./base-usdc";
+import {
+  paymentRequired,
+  paymentRequirements,
+  type BasePaymentPayload,
+  type BaseUsdcPaymentRequirements,
+} from "./base-usdc";
 
 const CDP_BASE = "https://api.cdp.coinbase.com/platform/v2/x402";
 const FACILITATOR_TIMEOUT_MS = 15_000;
@@ -30,9 +35,21 @@ function bearer(path: "/platform/v2/x402/verify" | "/platform/v2/x402/settle"): 
   });
 }
 
-function mergePayload(payment: BasePaymentPayload, resourceUrl: string): BasePaymentPayload {
-  const doc = paymentRequired(resourceUrl);
+type MergeOptions = { bazaar?: boolean };
+
+function mergePayload(payment: BasePaymentPayload, resourceUrl: string, options: MergeOptions = {}): BasePaymentPayload {
+  const attachBazaar = options.bazaar !== false;
   const out: BasePaymentPayload = { ...payment };
+  // Only the RWA route fills in its own resource and Bazaar metadata. Other paid
+  // routes pass bazaar: false and forward the payer's payload as sent.
+  if (!attachBazaar) {
+    // Drop any Bazaar extension a payer adds, so a payment cannot list this route.
+    const { bazaar: _dropped, ...rest } = (out.extensions ?? {}) as Record<string, unknown>;
+    void _dropped;
+    out.extensions = rest as BasePaymentPayload["extensions"];
+    return out;
+  }
+  const doc = paymentRequired(resourceUrl);
   if (!out.resource) out.resource = doc.resource;
   const ext = (out.extensions ?? {}) as Record<string, unknown>;
   if (!ext.bazaar) {
@@ -56,14 +73,16 @@ async function cdpPost<T>(
   payment: BasePaymentPayload,
   resourceUrl: string,
   fetchImpl: typeof fetch,
+  requirements: BaseUsdcPaymentRequirements,
+  merge: MergeOptions = {},
 ): Promise<FacilitatorReply<T>> {
   const jwtPath = path === "verify" ? "/platform/v2/x402/verify" : "/platform/v2/x402/settle";
   const token = bearer(jwtPath);
-  const merged = mergePayload(payment, resourceUrl);
+  const merged = mergePayload(payment, resourceUrl, merge);
   const res = await fetchImpl(`${CDP_BASE}/${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ x402Version: 2, paymentPayload: merged, paymentRequirements: paymentRequirements() }),
+    body: JSON.stringify({ x402Version: 2, paymentPayload: merged, paymentRequirements: requirements }),
     signal: AbortSignal.timeout(FACILITATOR_TIMEOUT_MS),
   });
   const text = await res.text();
@@ -80,8 +99,10 @@ export async function verifyPayment(
   payment: BasePaymentPayload,
   resourceUrl: string,
   fetchImpl: typeof fetch = fetch,
+  requirements: BaseUsdcPaymentRequirements = paymentRequirements(),
+  merge: MergeOptions = {},
 ): Promise<VerifyResult> {
-  const r = await cdpPost<VerifyResult>("verify", payment, resourceUrl, fetchImpl);
+  const r = await cdpPost<VerifyResult>("verify", payment, resourceUrl, fetchImpl, requirements, merge);
   if (!r.body || typeof r.body.isValid !== "boolean") throw new Error(`facilitator /verify ${r.status}`);
   return { ...r.body, isValid: r.ok && r.body.isValid === true };
 }
@@ -90,10 +111,12 @@ export async function settlePayment(
   payment: BasePaymentPayload,
   resourceUrl: string,
   fetchImpl: typeof fetch = fetch,
+  requirements: BaseUsdcPaymentRequirements = paymentRequirements(),
+  merge: MergeOptions = {},
 ): Promise<SettleOutcome> {
   let r: FacilitatorReply<SettleResult>;
   try {
-    r = await cdpPost<SettleResult>("settle", payment, resourceUrl, fetchImpl);
+    r = await cdpPost<SettleResult>("settle", payment, resourceUrl, fetchImpl, requirements, merge);
   } catch (err) {
     return { kind: "unknown", detail: err instanceof Error ? err.name : "error" };
   }

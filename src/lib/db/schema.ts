@@ -1561,6 +1561,28 @@ export const runtimeFlags = pgTable("runtime_flags", {
   updatedBy: text("updated_by"),
 });
 
+/** MPP Solana replay guard for GET /api/v1/paid/check (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql */
+export const mppUsedSignatures = pgTable("mpp_used_signatures", {
+  signature: text("signature").primaryKey(),
+  usedAt: timestamp("used_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Paid routes and future anonymous overage revenue (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql */
+export const x402OveragePayments = pgTable(
+  "x402_overage_payments",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    settledAt: timestamp("settled_at", { withTimezone: true }).notNull().defaultNow(),
+    network: text("network").notNull(),
+    rail: text("rail").notNull(),
+    payer: text("payer"),
+    amountAtomic: text("amount_atomic").notNull(),
+    tx: text("tx").notNull().unique(),
+    route: text("route").notNull(),
+    isOwnWallet: boolean("is_own_wallet").notNull().default(false),
+  },
+);
+
 /**
  * decision_idempotency — /decision の Idempotency-Key（§9.3）で保存した応答（2026-09-04 監査 B・P2）。
  * 再送には**保存した応答をそのまま返す**（再計算しない）。key_hash は

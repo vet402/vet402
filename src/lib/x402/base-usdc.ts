@@ -23,13 +23,27 @@ export type BaseUsdcPaymentRequirements = {
   extra: { name: string; version: string };
 };
 
-export function paymentRequirements(): BaseUsdcPaymentRequirements {
+export type PaymentRequirementsOverrides = { amount?: string; payTo?: string };
+
+export function paymentRequirements(overrides?: PaymentRequirementsOverrides): BaseUsdcPaymentRequirements {
+  let amount = PRICE_ATOMIC;
+  let payTo = PAY_TO;
+  if (overrides?.amount !== undefined) {
+    if (typeof overrides.amount !== "string" || !/^[1-9]\d*$/.test(overrides.amount)) {
+      throw new Error("paymentRequirements: amount must be a positive integer string");
+    }
+    amount = overrides.amount;
+  }
+  if (overrides?.payTo !== undefined) {
+    if (!isAddress(overrides.payTo)) throw new Error("paymentRequirements: payTo must be an EVM address");
+    payTo = getAddress(overrides.payTo);
+  }
   return {
     scheme: "exact",
     network: X402_NETWORK,
-    amount: PRICE_ATOMIC,
+    amount,
     asset: USDC,
-    payTo: PAY_TO,
+    payTo,
     maxTimeoutSeconds: MAX_TIMEOUT_SECONDS,
     extra: { name: "USD Coin", version: "2" },
   };
@@ -143,7 +157,11 @@ const same = (x: unknown, y: string) => typeof x === "string" && x.toLowerCase()
 const isUint = (x: unknown): x is string => typeof x === "string" && /^\d+$/.test(x);
 const isNonce32 = (x: unknown) => typeof x === "string" && /^0x[0-9a-fA-F]{64}$/.test(x);
 
-export function parsePaymentHeader(header: string, nowSec: number = Math.floor(Date.now() / 1000)): BasePaymentPayload {
+export function parsePaymentHeader(
+  header: string,
+  nowSec: number = Math.floor(Date.now() / 1000),
+  want: BaseUsdcPaymentRequirements = paymentRequirements(),
+): BasePaymentPayload {
   let p: BasePaymentPayload;
   try {
     p = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
@@ -154,7 +172,6 @@ export function parsePaymentHeader(header: string, nowSec: number = Math.floor(D
     throw new BadPayment("payment_header_shape");
   }
   const a = p.accepted as Record<string, unknown>;
-  const want = paymentRequirements();
   if (a.scheme !== want.scheme || a.network !== want.network) throw new BadPayment("wrong_scheme_or_network");
   if (!same(a.asset, want.asset)) throw new BadPayment("wrong_asset");
   if (!same(a.payTo, want.payTo)) throw new BadPayment("wrong_pay_to");
