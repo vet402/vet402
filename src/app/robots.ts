@@ -91,6 +91,10 @@ export default function robots(): MetadataRoute.Robots {
       `${SITE_URL}/sitemap-sellers.xml`,
       // 2026-11-24: ERC-8004 agent record pages (settled purchases only).
       `${SITE_URL}/sitemap-erc8004.xml`,
+      // 2026-11-29: chain seller rosters and reputation pages, rendered per request. In sitemap.xml
+      // (prerendered) these sections came back empty after read timeouts at build.
+      `${SITE_URL}/sitemap-chains.xml`,
+      `${SITE_URL}/sitemap-reputation.xml`,
     ],
     host: SITE_URL,
   };
