@@ -15,8 +15,8 @@ export const REPLAY_METHOD =
   "(per resource_key, without emitting resource_key). " +
   "Settled rows with blank delivery are counted as unknownDelivery, not paid undelivered. " +
   "This does not distinguish seller-side confirmed rows from not-sorted rows on the public ledger. " +
-  "The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months, " +
-  "and the counter does not carry undelivered rows over from a month that was not read.";
+  "The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months. " +
+  "The counter starts at zero in each month, so undelivered rows are not carried over from the month before, even when that month was read.";
 
 export type LedgerReplayRow = {
   attempted_at: string;

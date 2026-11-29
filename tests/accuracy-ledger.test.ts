@@ -352,3 +352,49 @@ test("freezes with delivery columns do not read delivery.csv", async () => {
   assert.equal(seen.some((u) => u.includes("delivery.csv")), false);
   assert.equal(doc.months["2026-11"]!.unknownDelivery, 0);
 });
+
+// WO-12 publication: the committed public/data/accuracy-ledger.json is the CLI output, names no seller,
+// and its counts add up. A change to the method text without rebuilding the file fails here.
+test("public/data/accuracy-ledger.json matches the current method and definitions, adds up, and names no seller", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { ACCURACY_LEDGER_DEFINITIONS } = await import("@/lib/accuracy-ledger/build");
+  const { REPLAY_METHOD } = await import("@/lib/accuracy-ledger/replay");
+  const text = readFileSync("public/data/accuracy-ledger.json", "utf8");
+  const doc = JSON.parse(text) as {
+    schema: string;
+    method: string;
+    definitions: Record<string, string>;
+    minSample: number;
+    months: Record<string, { blockEpisodes: number; confirmedNext: number; deliveredNext: number; noNextYet: number; nextUndeliveredRate: number | null }>;
+    total: { blockEpisodes: number; confirmedNext: number; deliveredNext: number; noNextYet: number };
+    sources: { url: string; sha256: string }[];
+  };
+  assert.equal(doc.schema, "vet402.accuracy-ledger/1");
+  assert.equal(doc.method, REPLAY_METHOD, "rebuild the file when the method text changes");
+  assert.deepEqual(doc.definitions, ACCURACY_LEDGER_DEFINITIONS, "rebuild the file when the definitions change");
+  assert.equal(doc.minSample, ACCURACY_LEDGER_MIN_SAMPLE);
+  const months = Object.keys(doc.months);
+  assert.ok(months.length >= 1 && months.every((m) => /^\d{4}-\d{2}$/.test(m)));
+  const sum = { blockEpisodes: 0, confirmedNext: 0, deliveredNext: 0, noNextYet: 0 };
+  for (const m of months) {
+    const c = doc.months[m]!;
+    assert.equal(c.confirmedNext + c.deliveredNext + c.noNextYet, c.blockEpisodes, `${m}: outcomes add up to BLOCK points`);
+    sum.blockEpisodes += c.blockEpisodes;
+    sum.confirmedNext += c.confirmedNext;
+    sum.deliveredNext += c.deliveredNext;
+    sum.noNextYet += c.noNextYet;
+  }
+  assert.deepEqual(
+    { blockEpisodes: doc.total.blockEpisodes, confirmedNext: doc.total.confirmedNext, deliveredNext: doc.total.deliveredNext, noNextYet: doc.total.noNextYet },
+    sum,
+  );
+  // Only vet402's own public URLs, each with a sha256, and no seller host anywhere in the text.
+  assert.ok(doc.sources.length > 0);
+  for (const s of doc.sources) {
+    assert.equal(new URL(s.url).host, "vet402.com", s.url);
+    assert.match(s.sha256, /^[0-9a-f]{64}$/);
+  }
+  const hosts = new Set([...text.matchAll(/https?:\/\/([^/"\s]+)/g)].map((m) => m[1]));
+  assert.deepEqual([...hosts], ["vet402.com"]);
+  assert.doesNotMatch(text, /resource_key"\s*:/, "no resource_key field");
+});
