@@ -183,7 +183,10 @@ export async function readSellerRefundStats(
       return await statsForPayTos(db, [filter.payTo], read_through);
     }
     const host = filter.host.toLowerCase();
-    const [read_through, payTos] = await Promise.all([readThrough(), discoverSellerRefundPayTos(db, host)]);
+    // Sequential on purpose: run in parallel on neon-http, discover took 137 ms p50 instead of 96 ms
+    // (production probe, Nov 29), which cost more than the 17 ms read_through it overlapped.
+    const read_through = await readThrough();
+    const payTos = await discoverSellerRefundPayTos(db, host);
     return await statsForPayTos(db, payTos, read_through);
   } catch (error) {
     if (isMissingSchemaError(error)) return null;
