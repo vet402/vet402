@@ -257,6 +257,46 @@ test("F17: the URL sent to vet402 for an http:// call is its https twin", () => 
   assert.equal(urlForVet402Lookup("http://seller.test:80/paid"), "https://seller.test/paid");
 });
 
+test("F17: a redirect onto a signed storage URL never sends its credentials to vet402", async () => {
+  assert.equal(
+    urlForVet402Lookup(
+      "https://bucket.s3.test/f?X-Amz-Algorithm=A&X-Amz-Credential=C&X-Amz-Security-Token=T&X-Amz-Signature=S&x-goog-signature=G&GoogleAccessId=g&AWSAccessKeyId=a&part=1",
+    ),
+    "https://bucket.s3.test/f?part=1",
+  );
+  const signed = "https://bucket.s3.test/f?X-Amz-Security-Token=SESSIONTOKEN&X-Amz-Signature=deadbeef";
+  const keys = ["VET402_GUARD", "VET402_GUARD_MODE", "VET402_API_URL"];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  for (const k of keys) delete process.env[k];
+  Object.assign(process.env, { VET402_API_URL: API, VET402_GUARD: "true" });
+  guard.__vet402GuardTestReset();
+  globalThis.fetch = async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    calls.push(url);
+    if (url.startsWith(API)) return Response.json({ resource: null });
+    const res = new Response("file", { status: 200 });
+    Object.defineProperty(res, "url", { value: signed });
+    Object.defineProperty(res, "redirected", { value: true });
+    return res;
+  };
+  try {
+    guard.installVet402Guard();
+    await globalThis.fetch("https://api.seller.test/download");
+    const sent = calls.filter((u) => u.startsWith(API)).join(" ");
+    assert.equal(calls.filter((u) => u.startsWith(`${API}/resolve`)).length, 2);
+    assert.ok(!sent.includes("SESSIONTOKEN") && !sent.includes("deadbeef"), sent);
+  } finally {
+    guard.__vet402GuardTestReset();
+    globalThis.fetch = origFetch;
+    for (const k of keys) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
+  }
+});
+
 test("F17: block mode refuses a redirect from an unlisted URL onto a BLOCK listing", async () => {
   await withListing({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, async (net) => {
     await assert.rejects(globalThis.fetch("https://alias.test/go"), (err) => {

@@ -78,7 +78,18 @@ const SECRET_QUERY_KEYS: ReadonlySet<string> = new Set([
   "password",
   "auth",
   "authorization",
+  "awsaccesskeyid",
+  "googleaccessid",
 ]);
+
+// Signed storage URLs (S3, GCS) put their credentials in X-Amz-* and X-Goog-* names. A redirect
+// often lands on one, and the guard checks the landing URL, so these are dropped as a family.
+const SECRET_QUERY_PREFIXES: readonly string[] = ["x-amz-", "x-goog-"];
+
+function isSecretQueryKey(name: string): boolean {
+  const k = name.toLowerCase();
+  return SECRET_QUERY_KEYS.has(k) || SECRET_QUERY_PREFIXES.some((p) => k.startsWith(p));
+}
 
 /**
  * The URL as it is sent to vet402: no user:password, no fragment, no credential-like query names.
@@ -95,7 +106,7 @@ export function urlForVet402Lookup(resourceUrl: string): string {
     u.password = "";
     u.hash = "";
     for (const k of [...u.searchParams.keys()]) {
-      if (SECRET_QUERY_KEYS.has(k.toLowerCase())) u.searchParams.delete(k);
+      if (isSecretQueryKey(k)) u.searchParams.delete(k);
     }
     return u.href;
   } catch {
