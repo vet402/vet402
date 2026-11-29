@@ -45,14 +45,19 @@ export const ORG_SAME_AS = [
   "https://x.com/vet402_com",
   "https://github.com/vet402/vet402",
   "https://github.com/vet402/vet402-plugin",
-  "https://github.com/kzmttkc/vet402-observatory-data",
+  "https://github.com/vet402/vet402-observatory-data",
   "https://doi.org/10.5281/zenodo.24195171",
   "https://hermes-agent.nousresearch.com/marketplace/vet402",
   "https://www.npmjs.com/package/vet402",
   "https://www.npmjs.com/package/@vet402/sdk",
   "https://www.npmjs.com/package/@vet402/middleware",
   "https://www.npmjs.com/package/@vet402/mcp-server",
+  // 2026-11-29: the snapshot repo moved to the vet402 org (the kzmttkc URL redirects there), and the PyPI SDK names vet402.
+  "https://pypi.org/project/vet402-sdk/",
 ] as const;
+
+/** The domain as a second name, for the Organization and the home WebSite node (Google site names read alternateName). */
+export const ORG_ALTERNATE_NAME = "vet402.com";
 
 /** Tells search engines which "vet402" this is. Facts only: what the service does, and what it is not. */
 export const ORG_DISAMBIGUATING_DESCRIPTION =
@@ -84,6 +89,7 @@ export function organizationJsonLd(description: string) {
     "@type": "Organization",
     "@id": ORGANIZATION_ID,
     name: "vet402",
+    alternateName: ORG_ALTERNATE_NAME,
     url: SITE_URL,
     description,
     email: SUPPORT_EMAIL,
@@ -209,10 +215,10 @@ export const DATA_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
 
 /**
  * 観測所データの固定スナップショット（Zenodo）。概念 DOI は常に最新版へ解決する。
- * 版ごとの DOI は github.com/kzmttkc/vet402-observatory-data の README と CITATION.cff。
+ * 版ごとの DOI は github.com/vet402/vet402-observatory-data の README と CITATION.cff。
  */
 export const OBSERVATORY_SNAPSHOT_CONCEPT_DOI_URL = "https://doi.org/10.5281/zenodo.24195171";
-export const OBSERVATORY_SNAPSHOT_REPO_URL = "https://github.com/kzmttkc/vet402-observatory-data";
+export const OBSERVATORY_SNAPSHOT_REPO_URL = "https://github.com/vet402/vet402-observatory-data";
 
 /**
  * 推奨引用文。第3引数を省いた形が public/llms.txt の "Cite as:" の型

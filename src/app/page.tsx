@@ -10,7 +10,7 @@ import { HomeLivenessNote } from "@/components/site/StatusBanner";
 import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
-import { organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
+import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
@@ -129,6 +129,7 @@ export default async function Home() {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: "vet402",
+    alternateName: ORG_ALTERNATE_NAME,
     url: SITE_URL,
     description: "Independent verification of x402 payments for AI agents.",
     publisher: publisherOrg(),

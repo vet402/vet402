@@ -1477,7 +1477,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           Dated copies of the purchase ledger, the aggregate JSON and the daily series are kept at{" "}
           <a href={OBSERVATORY_SNAPSHOT_REPO_URL} className="underline" rel="noopener noreferrer" target="_blank">
-            github.com/kzmttkc/vet402-observatory-data
+            github.com/vet402/vet402-observatory-data
           </a>{" "}
           and archived on Zenodo, so a figure can be checked against the file it came from. The DOI{" "}
           <a href={OBSERVATORY_SNAPSHOT_CONCEPT_DOI_URL} className="underline" rel="noopener noreferrer" target="_blank">

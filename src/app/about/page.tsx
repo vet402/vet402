@@ -7,10 +7,10 @@ import { fetchSdkDownloads } from "@/lib/about/npm-downloads";
 import { readAdoption } from "@/lib/observatory/adoption";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
-import { pageMetadata, breadcrumbJsonLd, organizationJsonLd } from "@/lib/seo";
+import { pageMetadata, breadcrumbJsonLd, organizationJsonLd, ORG_SAME_AS } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
-const ABOUT_DESCRIPTION = "Who builds vet402, what it does, and the prizes and grants behind it.";
+const ABOUT_DESCRIPTION = "About vet402 (vet402.com): who builds it, what it does, and the prizes and grants behind it.";
 
 export const metadata: Metadata = pageMetadata({
   title: "Who builds vet402: prizes, grants, measurements",
@@ -114,6 +114,21 @@ export default async function AboutPage() {
             </Link>{" "}
             before it pays.
           </p>
+        </section>
+
+        {/* 2026-11-29: the same identities as Organization sameAs, as visible links, so the name vet402 reads as this service. */}
+        <section className="space-y-2">
+          <h2 className="sec-head">Where vet402 is published</h2>
+          <p>vet402 is the service at vet402.com. These pages are its code, packages, data, X account and plugin listing.</p>
+          <ul className="space-y-1">
+            {ORG_SAME_AS.map((url) => (
+              <li key={url}>
+                <a href={url} className="doc-link" rel="noopener">
+                  {url.replace(/^https:\/\//, "")}
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className="space-y-3">
