@@ -104,8 +104,6 @@ servers:
     # site origin rather than `…/api/v1`, so the key-less paths that live
     # outside the v1 prefix (/api/demo/score, /api/badge/…, /api/health) can be
     # described here too; every path below is written in full from the root.
-  - url: http://localhost:3000
-    description: Local development
 
 security:
   - bearerAuth: []

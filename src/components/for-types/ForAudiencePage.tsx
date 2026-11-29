@@ -49,7 +49,7 @@ export default async function ForAudiencePage({ page, children }: { page: ForTyp
         {children}
 
         <p className="text-brand">
-          Volume, speed, format and depth are on the{" "}
+          Score lookups per month, webhook endpoints, watchlist targets and score history by plan are on the{" "}
           <Link href="/pricing" className="doc-link">
             pricing page
           </Link>

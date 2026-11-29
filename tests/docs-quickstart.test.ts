@@ -78,3 +78,13 @@ test("QuickStart public prose avoids forbidden wording", () => {
     assertPublicProse(label, label);
   }
 });
+test("U12: Quickstart snippets wrap inside their box (no line cut at 1280 wide), copy text unchanged", () => {
+  const qs = read("src/components/docs/QuickStart.tsx");
+  const blocks = qs.match(/<CodeBlock[\s\S]*?\/>/g) ?? [];
+  assert.equal(blocks.length, 3);
+  for (const b of blocks) assert.match(b, /\bwrap\b/, b);
+  const cb = read("src/components/docs/CodeBlock.tsx");
+  assert.match(cb, /wrap \? "whitespace-pre-wrap \[overflow-wrap:anywhere\]" : ""/);
+  assert.match(cb, /wrap = false/, "other code blocks keep sideways scroll by default");
+  assert.match(cb, /writeText\(code\)/, "the copied text is the code itself");
+});
