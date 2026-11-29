@@ -50,4 +50,4 @@ process.exit(sellerLintExitCode(result));
 
 ## Availability
 
-`lint` needs `@vet402/sdk` 0.10.5 or later and reaches npm with the next `vet402` release after 0.1.6. Until then, build both packages from this repo and run `node packages/vet402/dist/cli.js lint <url>`.
+`lint` ships in `vet402` 0.1.7 and later on npm, so `npx vet402 lint <url>` works without a local build. The library call above needs `@vet402/sdk` 0.10.5 or later.

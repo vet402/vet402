@@ -51,6 +51,6 @@ const r = await sellerLint({ url: "https://staging.example.com/v1/x" });
 process.exit(sellerLintExitCode(r));
 ```
 
-The `lint` command needs `@vet402/sdk` 0.10.5 or later and reaches npm with the next `vet402` release after 0.1.6. Until then, build `packages/sdk` and `packages/vet402` from this repo and run `node packages/vet402/dist/cli.js lint <url>`.
+The `lint` command ships in `vet402` 0.1.7 and later on npm, so `npx vet402 lint <url>` works without a local build. Code that imports `sellerLint` needs `@vet402/sdk` 0.10.5 or later.
 
 Full spec: [docs/seller-ci.md](../../docs/seller-ci.md).

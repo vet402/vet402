@@ -8,8 +8,8 @@ Sources: unauthenticated `https://api.github.com`, `https://registry.npmjs.org`,
 | Area | Still on personal accounts | Already on `vet402` org |
 | --- | --- | --- |
 | GitHub (vet402 product) | 9 named repos under `kzmttkc` (see below); registry still cites old URLs for some MCP rows | `vet402/vet402` monorepo + 6 sibling repos |
-| npm `@vet402/*` | Metadata still points at `github.com/kzmttkc/vet402` for sdk / middleware / mcp-server | Package scope is org-neutral; republish after repo URL change |
-| npm `vet402` | Publisher `vouchscore`, repo `kzmttkc/vet402` | - |
+| npm `@vet402/*` | Metadata still points at `github.com/kzmttkc/vet402` for middleware / mcp-server | `@vet402/sdk` 0.10.5 points at `vet402/vet402`. Republish the others after the repo URL change |
+| npm `vet402` | Publisher `vouchscore` | 0.1.7 points at `vet402/vet402` |
 | PyPI `vet402-sdk` | **could not read** (HTTP 404 on `pypi.org/pypi/vet402-sdk/json`) | - |
 | MCP Registry `com.vet402` | `repository.url` = `https://github.com/kzmttkc/vet402-plugin` on published rows | Draft in repo uses `vet402/vet402` |
 
@@ -51,13 +51,15 @@ No repository name matched `vet402` or `vouch` in the public list at `retrievedA
 
 ## npm (registry.npmjs.org)
 
+The `@vet402/sdk` and `vet402` rows were re-read on 2026-11-30T06:52+09:00 (JST) with `npm view`. The other rows are from the first pass.
+
 | Package | Latest (search) | `_npmUser` | `repository.url` in metadata |
 | --- | --- | --- | --- |
-| @vet402/sdk | 0.10.4 | vouchscore | git+https://github.com/kzmttkc/vet402.git |
+| @vet402/sdk | 0.10.5 | vouchscore | git+https://github.com/vet402/vet402.git |
 | @vet402/middleware | 0.5.1 | vouchscore | git+https://github.com/kzmttkc/vet402.git |
 | @vet402/mcp-server | 0.3.3 | vouchscore | git+https://github.com/kzmttkc/vet402.git |
 | @vet402/check | 0.2.0 | *(not re-read on this run)* | git+https://github.com/kzmttkc/vet402-delivery.git |
-| vet402 | 0.1.6 | *(search only)* | git+https://github.com/kzmttkc/vet402.git |
+| vet402 | 0.1.7 | vouchscore | git+https://github.com/vet402/vet402.git |
 
 `@vet402/vet402` - **could not read** (404 on `/-/v1/search` and no `latest` document in this pass).
 
