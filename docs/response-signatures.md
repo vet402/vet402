@@ -12,6 +12,7 @@ These paths attach a `Vet402-Signature` response header when `VET402_RESPONSE_SI
 - `GET /api/v1/observatory/state`
 - `GET /api/v1/observatory/anchors`
 - `GET /api/v1/delivery/sellers.json`
+- `GET /api/v1/policy/intent.json`
 
 When the key is unset or invalid, responses are unchanged and no header is sent.
 

@@ -50,6 +50,8 @@ test("feed public row carries the rate and exactly the public keys", () => {
     last_delivered_at_30d: null,
     record_url: "https://vet402.com/observatory/e/e1",
     window_purchase_networks: ["eip155:8453"],
+    host: "a.example",
+    policy_allows: [],
   });
   assert.equal(row.delivery_rate_lower_bps_30d, wilsonLowerBps(2, 3));
   assert.equal(row.delivery_rate_band_30d, "insufficient");

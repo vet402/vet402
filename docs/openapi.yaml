@@ -1535,6 +1535,118 @@ paths:
         "503":
           description: Store unavailable
 
+  /api/v1/policy/pay-permissions.yml:
+    get:
+      operationId: getPayPermissionsPolicy
+      tags: [Observatory]
+      summary: Delivery-derived pay-permissions YAML for agents (draft)
+      description: |
+        Key-less YAML allowlist from the same in-memory snapshot as `GET /api/v1/delivery/sellers.json`
+        (process cache 300 seconds). Only listings with at least one delivered purchase in the window
+        appear. Revenue and delivery-rate fields are omitted. Maps to solana-foundation/pay
+        `pay-permissions.yml` fields plus a draft `allow` list. Spec:
+        https://github.com/vet402/vet402/blob/main/docs/pay-permissions-policy.md
+        Filters: `network` (same rules as the delivery feed), `min_delivered` (0 to 100000, the export
+        still requires at least one delivery), `max_amount_usd` (positive decimal, caps each
+        `max_amount`). Any other query returns 400. 30 requests per minute per IP.
+        CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.
+      security: []
+      parameters:
+        - in: query
+          name: network
+          schema: { type: string }
+          description: CAIP-2 chain id (same matching rules as the delivery feed).
+        - in: query
+          name: min_delivered
+          schema: { type: integer, minimum: 0, maximum: 100000 }
+        - in: query
+          name: max_amount_usd
+          schema: { type: string, pattern: '^\\d+(\\.\\d{1,6})?$' }
+          description: Positive USD decimal. Caps each allow row `max_amount` (6-decimal USDC assumption).
+      responses:
+        "200":
+          description: YAML document
+          content:
+            text/yaml:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: Rate limited
+        "503":
+          description: Store unavailable, or another export is running (`export_busy`, with `Retry-After`)
+
+  /api/v1/policy/intent.json:
+    get:
+      operationId: getPayPolicyIntent
+      tags: [Observatory]
+      summary: Delivery-derived intent review JSON for agents (draft)
+      description: |
+        Key-less JSON from the same snapshot and filters as `GET /api/v1/policy/pay-permissions.yml`.
+        Shaped for human intent review flows (draft, not a FluxA API contract). Schema:
+        https://github.com/vet402/vet402/blob/main/docs/schemas/policy-intent.schema.json
+        30 requests per minute per IP. CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.
+      security: []
+      parameters:
+        - in: query
+          name: network
+          schema: { type: string }
+        - in: query
+          name: min_delivered
+          schema: { type: integer, minimum: 0, maximum: 100000 }
+        - in: query
+          name: max_amount_usd
+          schema: { type: string, pattern: '^\\d+(\\.\\d{1,6})?$' }
+      responses:
+        "200":
+          description: Intent policy envelope
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [spec, spec_version, as_of, window_days, method_url, license, license_url, allow_count, intent_review, allow]
+                properties:
+                  spec: { type: string, const: vet402-intent-policy }
+                  spec_version: { type: string }
+                  as_of: { type: string, format: date-time }
+                  window_days: { type: integer }
+                  method_url: { type: string, format: uri }
+                  license: { type: string }
+                  license_url: { type: string, format: uri }
+                  allow_count: { type: integer }
+                  intent_review:
+                    type: object
+                    required: [naturalLanguage, currency, category, hostAllowlist]
+                    properties:
+                      naturalLanguage: { type: string }
+                      currency: { type: string, const: USDC }
+                      category: { type: string, const: x402-delivery-allowlist }
+                      hostAllowlist:
+                        type: array
+                        items: { type: string }
+                  allow:
+                    type: array
+                    items:
+                      type: object
+                      required: [host, pay_to, network, max_amount, record_url]
+                      properties:
+                        host: { type: string }
+                        pay_to: { type: string }
+                        network: { type: string }
+                        max_amount: { type: string }
+                        asset: { type: string, nullable: true }
+                        record_url: { type: string, format: uri }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: Rate limited
+        "503":
+          description: Store unavailable
+
   /api/v1/delivery/by-resource:
     get:
       operationId: getBazaarDeliveryByResource

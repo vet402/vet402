@@ -19,6 +19,7 @@ import { feedPriceUsd } from "./feed-price";
 import type { DeliverySellersQuery } from "./sellers-feed-query";
 import { compareFeedRows, decodeFeedCursor, encodeFeedCursor } from "./sellers-feed-query";
 import { DELIVERY_RATE_FORMULA, deliveryRate, type DeliveryRateBand } from "./delivery-rate";
+import { hostFromListingUrl, isDeliveredPurchaseRow, policyAllowsFromDeliveredRows } from "./pay-policy-hints";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -62,9 +63,12 @@ export type DeliveryFeedRow = {
   record_url: string;
   /** 絞り込み用。公開 JSON には出さない。 */
   window_purchase_networks: string[];
+  /** policy 書き出し用。公開 JSON には出さない。 */
+  host: string;
+  policy_allows: { pay_to: string; network: string; max_amount_units: string; asset: string | null }[];
 };
 
-export type DeliveryFeedPublicRow = Omit<DeliveryFeedRow, "endpoint_id" | "window_purchase_networks"> & {
+export type DeliveryFeedPublicRow = Omit<DeliveryFeedRow, "endpoint_id" | "window_purchase_networks" | "host" | "policy_allows"> & {
   /** 95% Wilson 下限（bps）。settled（delivered + settled_not_delivered）が 0 なら null。式は rate_formula。 */
   delivery_rate_lower_bps_30d: number | null;
   delivery_rate_band_30d: DeliveryRateBand;
@@ -269,9 +273,14 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
     const bazaarPayers =
       listed === "bazaar" ? (quality == null || quality === "" ? null : Number(quality)) : null;
     const netRaw = str(meta.network);
+    const resourceUrl = String(meta.resource_url);
+    const purchaseNetwork = (r: Record<string, unknown>) => {
+      const raw = str(r.purchase_network) ?? str(r.network);
+      return raw === null ? null : (toCaip2(raw) ?? raw);
+    };
     rows.push({
       endpoint_id: endpointId,
-      url: String(meta.resource_url),
+      url: resourceUrl,
       method: String(meta.method),
       network: netRaw === null ? null : (toCaip2(netRaw) ?? netRaw),
       price_usd: feedPriceUsd(str(meta.price_amount), str(meta.price_asset), str(meta.network)),
@@ -284,6 +293,8 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
       last_delivered_at_30d: counts.last_delivered_at,
       record_url: `https://vet402.com/observatory/e/${endpointId}`,
       window_purchase_networks: windowSignedPurchaseNetworks(pRows),
+      host: hostFromListingUrl(resourceUrl),
+      policy_allows: policyAllowsFromDeliveredRows(pRows, isDeliveredPurchaseRow, purchaseNetwork),
     });
   }
 
@@ -334,7 +345,14 @@ function feedRowAfterCursor(r: DeliveryFeedRow, cursor: { url: string; method: s
 }
 
 export function deliveryFeedPublicRow(row: DeliveryFeedRow): DeliveryFeedPublicRow {
-  const { endpoint_id: _id, window_purchase_networks: _purchaseNets, record_url, ...rest } = row;
+  const {
+    endpoint_id: _id,
+    window_purchase_networks: _purchaseNets,
+    host: _host,
+    policy_allows: _policy,
+    record_url,
+    ...rest
+  } = row;
   const rate = deliveryRate(row.delivered_30d, row.settled_not_delivered_30d);
   return {
     ...rest,

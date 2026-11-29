@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/policy-intent.schema.json",
+  "title": "vet402 policy intent export (draft)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "spec",
+    "spec_version",
+    "as_of",
+    "window_days",
+    "method_url",
+    "license",
+    "license_url",
+    "allow_count",
+    "intent_review",
+    "allow"
+  ],
+  "properties": {
+    "spec": { "const": "vet402-intent-policy" },
+    "spec_version": { "type": "string", "pattern": "^draft-vet402-" },
+    "as_of": { "type": "string", "format": "date-time" },
+    "window_days": { "type": "integer", "minimum": 1 },
+    "method_url": { "type": "string", "format": "uri" },
+    "license": { "type": "string" },
+    "license_url": { "type": "string", "format": "uri" },
+    "allow_count": { "type": "integer", "minimum": 0 },
+    "intent_review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["naturalLanguage", "currency", "category", "hostAllowlist"],
+      "properties": {
+        "naturalLanguage": { "type": "string" },
+        "currency": { "const": "USDC" },
+        "category": { "const": "x402-delivery-allowlist" },
+        "hostAllowlist": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "allow": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["host", "pay_to", "network", "max_amount", "record_url"],
+        "properties": {
+          "host": { "type": "string", "minLength": 1 },
+          "pay_to": { "type": "string", "minLength": 1 },
+          "network": { "type": "string", "minLength": 1 },
+          "max_amount": { "type": "string", "pattern": "^[0-9]{1,30}$" },
+          "asset": { "type": ["string", "null"] },
+          "record_url": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  }
+}
