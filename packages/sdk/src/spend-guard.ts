@@ -1,4 +1,5 @@
 import type { PayeeScoreResult } from "./index.js";
+import { primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 // 判定語と「測れたか」の欄の読み方。`payOrRefuse` と同じ規則を共有する（`./verdict-shape.js`）。
 import { isBlockVerdict, scoreQualityDefect } from "./verdict-shape.js";
 import {
@@ -578,6 +579,7 @@ export class SpendGuard {
       throw new Error("invalid_amount_usd");
     }
 
+    const evaluateStarted = performance.now();
     this.rollDayIfNeeded();
 
     const reasons: SpendDenyReason[] = [];
@@ -768,6 +770,22 @@ export class SpendGuard {
 
     const allow = reasons.length === 0 && spendRulesRefusedBy === null;
     if (!allow) releaseReservation();
+
+    void recordVet402SpanAttributes({
+      // A refusal never reads as ALLOW on the span, even when the payee score itself was ALLOW
+      // (budget, spend rules, or a human denial refused it).
+      verdict: allow
+        ? "ALLOW"
+        : payeeScore && typeof payeeScore.recommendation === "string" && payeeScore.recommendation !== "ALLOW"
+          ? payeeScore.recommendation
+          : "DENY",
+      host: input.host ?? "",
+      reasonCode: primaryReasonCode(
+        reasons,
+        spendRulesRefusedBy !== null ? String(spendRulesRefusedBy) : "none",
+      ),
+      latencyMs: Math.round(performance.now() - evaluateStarted),
+    });
 
     return {
       allow,

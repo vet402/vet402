@@ -49,6 +49,7 @@
  * 叩いていた。その形のまま 09-08 に実支払いをすれば、金は動かず理由も残らなかった。
  */
 import { DEFAULT_API_URL } from "./index.js";
+import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 // 証拠源2つ目。**支払いモジュールではない**ので静的 import でよい（第3層の証明は
 // `x402-pay.js` にだけ掛かる。`test/no-static-payment-import.test.mjs`）。
 import { readSubgraphReceipts, X402_BASE_SUBGRAPH_ID } from "./subgraph-evidence.js";
@@ -731,6 +732,7 @@ async function decideAndPay(input, facts) {
     }
     const urlQuery = typeof input.resource === "string" ? `&url=${encodeURIComponent(input.resource)}` : "";
     const decisionUrl = `${apiUrl}/resources/${resourceId}/decision?${decisionQuery.toString()}${urlQuery}`;
+    const decisionFetchStarted = performance.now();
     let decision = null;
     let uncatalogued = false;
     // G5: vet402 に届かなかった（トランスポートの throw・HTTP 5xx）うえで、呼び手の ENS の床が免除した経路の印。
@@ -815,6 +817,15 @@ async function decideAndPay(input, facts) {
             return refuse(["decision_stale"], "decision");
         }
     }
+    const resourceHost = typeof input.resource === "string" ? hostFromUrl(input.resource) : "";
+    void recordVet402SpanAttributes({
+        verdict: decision?.recommendation ??
+            (unreachable ? "unreachable" : uncatalogued ? "uncatalogued" : "unavailable"),
+        host: resourceHost,
+        reasonCode: primaryReasonCode(decision?.reason_codes, unreachable ? "vet402_unreachable" : uncatalogued ? "resource_uncatalogued" : "evidence_unavailable"),
+        formulaVersion: typeof decision?.rules_version === "string" ? decision.rules_version : undefined,
+        latencyMs: Math.round(performance.now() - decisionFetchStarted),
+    });
     // G9: 届かなかったなら vet402 の台帳は読めていない。その台帳に依存する床（minL1Deliveries）を宣言していれば、
     // 0 件と読まずに「読めなかった」と言う。評価できるのは ENS・chain・subgraph の床だけ。
     if (unreachable && input.policy?.evidence?.minL1Deliveries !== undefined) {
