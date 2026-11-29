@@ -15,7 +15,11 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 test("the delivery post exists with a short search title and a dataset", () => {
   const post = getPostBySlug(SLUG);
   assert.ok(post);
-  assert.ok((post!.seoTitle ?? post!.title).length <= 60);
+  // The layout template adds " | vet402". The rendered <title> is what has to fit 60.
+  const template = read("src/app/layout.tsx").match(/template: "(%s[^"]*)"/)?.[1];
+  assert.ok(template, "layout title template");
+  const rendered = template!.replace("%s", post!.seoTitle ?? post!.title);
+  assert.ok(rendered.length <= 60, `${rendered.length}: ${rendered}`);
   assert.ok((post!.seoDescription ?? post!.description).length <= 160);
   assert.equal(
     post!.dataset?.url,
