@@ -1,4 +1,4 @@
-// 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy (published copy still mentions Clarity until U2 legal PR), survival §12, dates, weekly key-less counts.
+// 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy (no third-party analytics as of 2026-11-29 U2), survival §12, dates, weekly key-less counts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -47,7 +47,7 @@ const NEW_SNIPPETS = [
     "To exercise any of these, email",
   ),
   sliceBetween(privacySrc, 'id="session-analytics"', 'id="privacy-choices"'),
-  sliceBetween(privacySrc, "While Clarity runs, the browser may also connect", "<strong>Masking.</strong>"),
+  sliceBetween(privacySrc, 'id="external-transmission"', 'id="session-analytics"'),
 ];
 
 test("terms §0: no consumer marketing denial; carries the PMF85 verbatim pair", () => {
@@ -81,13 +81,15 @@ test("src: application code does not load Microsoft Clarity", () => {
   }
 });
 
-test("privacy: c.bing.com in external transmission and session analytics", () => {
+test("privacy: external transmission is first-party scripts and Stripe checkout only", () => {
   const privacy = read("src/app/legal/privacy/page.tsx");
   const ext = sliceBetween(privacySrc, 'id="external-transmission"', 'id="session-analytics"');
-  assert.ok(ext.includes("c.bing.com"), "external-transmission paragraph");
-  assert.ok(privacy.includes("c.bing.com"));
-  const matches = privacy.match(/c\.bing\.com/g);
-  assert.ok(matches && matches.length >= 2, "c.bing.com appears at least twice");
+  assert.doesNotMatch(ext, /clarity/i);
+  assert.doesNotMatch(ext, /c\.bing\.com/);
+  assert.match(ext, /vet402\.com/);
+  assert.match(ext, /\/api\/v1\/site-events/);
+  assert.match(ext, /Stripe/);
+  assert.doesNotMatch(privacy, /clarity/i);
 });
 
 test("terms §12: survival includes sections 13 through 16", () => {
@@ -102,16 +104,11 @@ test("terms and privacy: revision and last-updated dates match the November 2026
   } = await import("@/lib/legal/document-dates");
   for (const [f, display, dateConst] of [
     ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY"],
-    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, null],
+    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY"],
   ] as const) {
     const src = read(f);
-    if (dateConst) {
-      assert.match(src, new RegExp(`\\{${dateConst}\\}`));
-    } else {
-      assert.match(src, new RegExp(`Revision: <span className="text-signal">${display}<\\/span>`));
-      assert.match(src, new RegExp(`Last updated: ${display}`));
-    }
-    assert.equal(display, f.includes("terms") ? "November 28, 2026" : "November 26, 2026");
+    assert.match(src, new RegExp(`\\{${dateConst}\\}`));
+    assert.equal(display, f.includes("terms") ? "November 28, 2026" : "November 29, 2026");
     for (const stale of [
       "September 29, 2026",
       "November 2, 2026",

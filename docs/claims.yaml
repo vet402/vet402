@@ -2165,18 +2165,11 @@ claims:
     verified_at: 2026-09-29
   - id: legal_r4_privacy_clarity_third_party_browser
     surface: src/app/legal/privacy/page.tsx
-    quote: "Microsoft Clarity is the only third party vet402&apos;s pages send information to from your browser, except when you open Stripe&apos;s own checkout or portal pages."
-    means: "ブラウザから第三者へ送る先は（Project ID がある時の）Microsoft Clarity と、利用者が開いた Stripe の決済頁だけ（電気通信事業法の外部送信の表示）。サイト利用件数は first-party"
+    quote: "vet402&apos;s pages load scripts from vet402.com itself and not from other hosts."
+    means: "ブラウザが vet402 の HTML 頁から読む script は vet402.com だけ（CSP）。サイト利用件数は first-party の POST /api/v1/site-events。利用者が開いた Stripe の決済・ポータルは Stripe の頁（電気通信事業法の外部送信）"
     check: null
-    why_unverifiable: "ブラウザの挙動の記述。根拠は src/proxy.ts の CSP（2026-11-29 U2 で Clarity を外し、script-src・connect-src・img-src は自分だけ）と tests/no-third-party-analytics.test.ts・tests/site-events.test.ts。privacy の文は承認待ちで旧のまま（docs/drafts/privacy-u2-2026-11-29.md）。第三者の送信先を足すなら CSP とこの文を同時に直す。2026-11-09 Plausible 削除"
-    verified_at: 2026-11-09
-  - id: privacy_clarity_never_on_token_pages
-    surface: src/app/legal/privacy/page.tsx
-    quote: "Clarity never runs on the pages that carry a token from an email link"
-    means: "メールのリンクのトークンを # に載せる頁（/observatory/confirm・/observatory/unsubscribe）では Clarity の帯もタグも出さず、別の頁で動き出した Clarity のまま来たら読み直して止める"
-    check: null
-    why_unverifiable: "ブラウザの挙動の記述。2026-11-29 U2 で Clarity を全頁から外したので、どの頁でも動かない。根拠は tests/no-third-party-analytics.test.ts（src に Clarity の読み込みが無く、CSP に外部の元が無い）"
-    verified_at: 2026-11-16
+    why_unverifiable: "ブラウザの挙動の記述。根拠は src/proxy.ts の CSP（script-src・connect-src・img-src は自分だけ）と tests/no-third-party-analytics.test.ts・tests/site-events.test.ts"
+    verified_at: 2026-11-29
   - id: privacy_site_events_no_identifiers
     surface: src/app/legal/privacy/page.tsx
     quote: "vet402 reads the User-Agent and origin headers only to skip bots and requests from other sites, and stores no IP address, User-Agent text, full URL, query, cookie or identifier with these counts, so a count cannot be tied to a person"
@@ -2184,20 +2177,6 @@ claims:
     check: null
     why_unverifiable: "実装の記述。根拠は src/lib/site-events.ts の shouldCount と upsert、tests/site-events.test.ts"
     verified_at: 2026-11-09
-  - id: privacy_clarity_inputs_always_masked
-    surface: src/app/legal/privacy/page.tsx
-    quote: "Clarity always masks what you type into input boxes and dropdowns"
-    means: "Clarity は入力欄とドロップダウンの中身をどの masking mode でも伏せる（Microsoft の公式の説明）"
-    check: null
-    why_unverifiable: "第三者のスクリプトの挙動。根拠は learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-masking の「Content in the input boxes is masked in all modes」。2026-11-29 U2 で Clarity を外した（tests/no-third-party-analytics.test.ts）。privacy の文は承認待ちで旧のまま"
-    verified_at: 2026-10-31
-  - id: privacy_clarity_delete_only_whole_project
-    surface: src/app/legal/privacy/page.tsx
-    quote: "Clarity can delete recordings only by deleting the whole project"
-    means: "Clarity で 1 人の訪問者の録画だけを消す手段は無く、消すにはプロジェクトごと消す（Microsoft の公式の説明）"
-    check: null
-    why_unverifiable: "第三者のサービスの仕様。根拠は learn.microsoft.com/en-us/clarity/faq の「Can I delete data for a specific user? You need to delete the entire project to delete user's data.」（2026-10-31 に読んだ）"
-    verified_at: 2026-10-31
   - id: legal_r4_terms_l1_dispute_l0_only
     surface: src/app/legal/terms/page.tsx
     quote: "the signed route re-runs the L0 probe only"
