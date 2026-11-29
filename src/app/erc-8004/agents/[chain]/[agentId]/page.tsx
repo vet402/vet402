@@ -16,6 +16,7 @@ import {
   ERC8004_CHAIN_NAMES,
   ERC8004_CHAIN_SLUGS,
   agentPageIndexable,
+  agentPayToRows,
   parseAgentIdParam,
   type Erc8004ChainSlug,
 } from "@/lib/erc8004-pages/agents";
@@ -60,8 +61,7 @@ export default async function Erc8004AgentPage({ params }: Props) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const chainName = ERC8004_CHAIN_NAMES[d.slug];
   const path = `/erc-8004/agents/${d.slug}/${d.agentId}`;
-  const purchases = d.rows.reduce((a, r) => a + r.purchases, 0);
-  const settled = d.rows.reduce((a, r) => a + r.settled, 0);
+  const { rows: payToRows, purchases, settled } = agentPayToRows(d.rows);
 
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -113,14 +113,14 @@ export default async function Erc8004AgentPage({ params }: Props) {
               </tr>
             </thead>
             <tbody>
-              {d.rows.map((r) => (
-                <tr key={`${r.payTo}-${r.matchKind}`}>
+              {payToRows.map((r) => (
+                <tr key={r.payTo}>
                   <td>
                     <Link href={`/payee/${r.payTo}`} className="doc-link" prefetch={false}>
                       <code>{r.payTo}</code>
                     </Link>
                   </td>
-                  <td>{r.matchKind === "owner" ? "owner" : "agentWallet"}</td>
+                  <td>{r.matchedAs.join(" and ")}</td>
                   <td className="num">{r.purchases.toLocaleString("en-US")}</td>
                   <td className="num">{r.settled.toLocaleString("en-US")}</td>
                 </tr>

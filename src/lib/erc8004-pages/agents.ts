@@ -42,3 +42,45 @@ export function parseAgentIdParam(raw: string): string | null {
 export function agentPageIndexable(rows: Pick<Erc8004Match, "settled">[]): boolean {
   return rows.some((r) => r.settled > 0);
 }
+
+export type AgentPayToRow = {
+  payTo: string;
+  /** "owner", "agentWallet", or both when the same address is the owner and the agentWallet. */
+  matchedAs: ("owner" | "agentWallet")[];
+  purchases: number;
+  settled: number;
+};
+
+/**
+ * Purchases belong to a payTo, not to a match kind. When the agent's owner and its agentWallet are the
+ * same address, the match read returns two rows with the same purchase rows behind them. Count each
+ * payTo once (2026-11-30: /erc-8004/agents/base/94639 showed 1,124 attempts for 562 purchases).
+ */
+export function agentPayToRows(
+  rows: Pick<Erc8004Match, "payTo" | "matchKind" | "purchases" | "settled">[],
+): { rows: AgentPayToRow[]; purchases: number; settled: number } {
+  const byPayTo = new Map<string, AgentPayToRow>();
+  for (const r of rows) {
+    const key = r.payTo.toLowerCase();
+    const kind = r.matchKind === "owner" ? "owner" : "agentWallet";
+    const cur = byPayTo.get(key);
+    if (!cur) {
+      byPayTo.set(key, { payTo: key, matchedAs: [kind], purchases: r.purchases, settled: r.settled });
+      continue;
+    }
+    if (!cur.matchedAs.includes(kind)) cur.matchedAs.push(kind);
+    // Same payTo, same purchase rows. Keep the larger read if two reads ever disagree, never the sum.
+    cur.purchases = Math.max(cur.purchases, r.purchases);
+    cur.settled = Math.max(cur.settled, r.settled);
+  }
+  const out = [...byPayTo.values()].map((r) => ({
+    ...r,
+    matchedAs: r.matchedAs.sort((a, b) => (a === "owner" ? -1 : b === "owner" ? 1 : 0)),
+  }));
+  out.sort((a, b) => b.purchases - a.purchases || (a.payTo < b.payTo ? -1 : a.payTo > b.payTo ? 1 : 0));
+  return {
+    rows: out,
+    purchases: out.reduce((a, r) => a + r.purchases, 0),
+    settled: out.reduce((a, r) => a + r.settled, 0),
+  };
+}
