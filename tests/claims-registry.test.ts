@@ -408,11 +408,21 @@ test("a claim without a check must say why it is unverifiable", () => {
   }
 });
 
+function quoteOnSurface(surface: string, quote: string): boolean {
+  const needle = squash(quote);
+  const src = read(surface);
+  if (squash(src).includes(needle)) return true;
+  for (const m of src.matchAll(/from "@\/lib\/og\/([^"]+)"/g)) {
+    const copyPath = `src/lib/og/${m[1]}.ts`;
+    if (existsSync(join(ROOT, copyPath)) && squash(read(copyPath)).includes(needle)) return true;
+  }
+  return false;
+}
+
 test("every registered quote actually appears in the surface it names", () => {
   for (const c of registry.claims) {
-    const src = squash(read(c.surface));
     assert.ok(
-      src.includes(squash(c.quote)),
+      quoteOnSurface(c.surface, c.quote),
       `${c.id}: quote not found in ${c.surface}: ${JSON.stringify(c.quote)}`,
     );
   }
@@ -566,7 +576,8 @@ const DETECTION_FLOOR: Record<string, number> = {
   "src/app/api/v1/accuracy/route.ts": 5,
   // 2026-11-02: 資産の列挙を表から差し込み、説明文が 3 片に分かれて検出が 6 になった。文言監査 M1。
   "src/app/api/v1/observatory/state/route.ts": 6,
-  "src/app/decisions/page.tsx": 5,
+  // 2026-11-29 U8c: meta description は decisions-copy に寄せ、page.tsx から引用が消えた。
+  "src/app/decisions/page.tsx": 3,
   "src/app/corrections/page.tsx": 21,
   "src/app/docs/api/page.tsx": 0,
   "src/components/docs/ApiDocsRest.tsx": 37,

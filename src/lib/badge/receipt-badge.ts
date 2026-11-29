@@ -69,6 +69,7 @@ export type ReceiptBadge = {
 // Neutral greys only (2026-11-11 host-badge alignment). The number carries meaning, not hue.
 const MEASURED = "#555555";
 const GREY = "#555555";
+export const MEASUREMENT_FOOTER = "measurement, not a guarantee";
 
 /** 第二行。**主体と日付が両方欠けたときだけ空**（作らない）。 */
 function provenanceLine(subject?: string | null, measuredOn?: string | null): string {
@@ -116,7 +117,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
       label: `no result yet${oursLabel}`,
       sublabel,
       color: GREY,
-      aria: `vet402: every paid attempt at this endpoint so far failed on vet402's side, so there is no result about the endpoint yet.${oursAria}${sublabel ? ` (${sublabel})` : ""}`,
+      aria: `vet402: every paid attempt at this endpoint so far failed on vet402's side, so there is no result about the endpoint yet.${oursAria} ${MEASUREMENT_FOOTER}.${sublabel ? ` (${sublabel})` : ""}`,
     };
   }
 
@@ -125,7 +126,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
       label: "not yet measured",
       sublabel,
       color: GREY,
-      aria: `vet402: this endpoint has no recorded paid attempts yet. A fact about our coverage, not about the endpoint.${sublabel ? ` (${sublabel})` : ""}`,
+      aria: `vet402: this endpoint has no recorded paid attempts yet. A fact about vet402 coverage, not about the endpoint. ${MEASUREMENT_FOOTER}.${sublabel ? ` (${sublabel})` : ""}`,
     };
   }
 
@@ -160,7 +161,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
         `came while vet402's own payer wallet was out of USDC.`
       : "") +
     oursAria +
-    ` A measurement of what happened when vet402 paid this endpoint, not a recommendation.` +
+    ` A measurement of what happened when vet402 paid this endpoint, not a recommendation. ${MEASUREMENT_FOOTER}.` +
     (sublabel ? ` (${sublabel})` : "");
 
   return { label, sublabel, color: MEASURED, aria };
@@ -216,7 +217,9 @@ export function renderReceiptBadgeSvg(badge: ReceiptBadge): string {
   const aria = xmlEscape(badge.aria);
   const label = xmlEscape(badge.label);
   const sub = xmlEscape(badge.sublabel);
-  const total = receiptBadgeWidth(badge.label, badge.sublabel);
+  const footer = xmlEscape(MEASUREMENT_FOOTER);
+  const line2 = badge.sublabel ? `${sub} · ${footer}` : footer;
+  const total = receiptBadgeWidth(badge.label, line2);
   const rightW = total - MARK_W;
   const h = RECEIPT_BADGE_HEIGHT;
   const cx = MARK_W + rightW / 2;
@@ -227,6 +230,6 @@ export function renderReceiptBadgeSvg(badge: ReceiptBadge): string {
   <rect x="${MARK_W}" width="6" height="${h}" fill="${badge.color}"/>
   <text x="29" y="23" text-anchor="middle" font-family="Verdana,sans-serif" font-size="11" fill="#ffffff">vet402</text>
   <text x="${cx}" y="16" text-anchor="middle" font-family="Verdana,sans-serif" font-size="10" fill="#ffffff">${label}</text>
-  <text x="${cx}" y="30" text-anchor="middle" font-family="Verdana,sans-serif" font-size="9" fill="#eeeeee">${sub}</text>
+  <text x="${cx}" y="30" text-anchor="middle" font-family="Verdana,sans-serif" font-size="9" fill="#eeeeee">${line2}</text>
 </svg>`;
 }

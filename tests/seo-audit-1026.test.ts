@@ -20,18 +20,35 @@ import {
   measuredChainsSentence,
 } from "@/components/site/x402-answers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
+import { DOCS_API_OG_DESCRIPTION } from "@/lib/og/docs-copy";
+import {
+  OBSERVATORY_OG_DESCRIPTION,
+  OBSERVATORY_STATE_OG_DESCRIPTION,
+} from "@/lib/og/observatory-copy";
+import { HOME_OG_DESCRIPTION } from "@/lib/og/home-copy";
 import { OG_IMAGE_ALT, pageMetadata, webApiJsonLd } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
+const OG_PAGE_DESCRIPTION: Record<string, string> = {
+  HOME_OG_DESCRIPTION,
+  OBSERVATORY_OG_DESCRIPTION,
+  OBSERVATORY_STATE_OG_DESCRIPTION,
+};
+
 function quotedDescription(file: string): string {
   const start = read(file).indexOf("export const metadata");
   assert.ok(start >= 0, file);
-  const matched = read(file).slice(start, start + 900).match(/description:\s*\n?\s*"([^"]*)"/);
-  assert.ok(matched, `${file} description`);
-  return matched[1];
+  const slice = read(file).slice(start, start + 900);
+  const matched = slice.match(/description:\s*\n?\s*"([^"]*)"/);
+  if (matched) return matched[1];
+  const ident = slice.match(/description:\s*([A-Z][A-Z0-9_]*)/);
+  assert.ok(ident, `${file} description`);
+  const resolved = OG_PAGE_DESCRIPTION[ident[1]];
+  assert.ok(resolved, `${file} unknown description ${ident[1]}`);
+  return resolved;
 }
 
 test("開けた 6 本の読み取りは応答に X-Robots-Tag: noindex を付ける", async () => {
@@ -126,10 +143,7 @@ test("history の days は DB を読む前に正規化し、無指定は 30 の�
 
 test("公開の meta description は 160 字以内で、トップは USDC だけとは読まない", () => {
   const api = `Decision API for x402 agent payments. ${keylessRatesSentence()}`;
-  assert.match(
-    apiDocsPageText(),
-    /const API_BLURB = `Decision API for x402 agent payments\. \$\{keylessRatesSentence\(\)\}`;/,
-  );
+  assert.equal(api, DOCS_API_OG_DESCRIPTION);
   const siteDescription = read("src/app/layout.tsx").match(/const SITE_DESCRIPTION =\s*"([^"]*)"/);
   assert.ok(siteDescription, "layout SITE_DESCRIPTION");
   const pages: Array<[string, string]> = [

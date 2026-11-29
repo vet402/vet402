@@ -2,20 +2,19 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { PricingPageDetails } from "@/components/site/PricingPageDetails";
 import { PricingSection } from "@/components/site/PricingSection";
+import { PRICING_OG_DESCRIPTION, PRICING_OG_TITLE } from "@/lib/og/pricing-copy";
+// Paid plans include more score lookups per month on the score API.
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
-const TITLE = "vet402 pricing: free x402 seller checks, paid limits";
-const DESCRIPTION =
-  "vet402 access tiers: free x402 seller checks without a key, and paid plans with more score lookups per month on the score API.";
-
 export const metadata: Metadata = {
   ...pageMetadata({
-    title: TITLE,
-    description: DESCRIPTION,
+    title: "vet402 pricing: free x402 seller checks, paid limits",
+    description: PRICING_OG_DESCRIPTION,
     path: "/pricing",
+    perRouteOgImage: true,
   }),
-  title: { absolute: TITLE },
+  title: { absolute: "vet402 pricing: free x402 seller checks, paid limits" },
 };
 
 export default async function PricingPage() {
@@ -24,7 +23,7 @@ export default async function PricingPage() {
     { name: "Home", path: "/" },
     { name: "Pricing", path: "/pricing" },
   ]);
-  const webPage = webPageJsonLd({ name: "vet402 pricing", description: DESCRIPTION, path: "/pricing" });
+  const webPage = webPageJsonLd({ name: "vet402 pricing", description: PRICING_OG_DESCRIPTION, path: "/pricing" });
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">

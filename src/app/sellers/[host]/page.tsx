@@ -80,6 +80,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       description: `Listings of ${host} that vet402 bought over x402, each linked to its record page.`,
       path: `/sellers/${host}`,
       noindex: true,
+      perRouteOgImage: true,
     });
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
@@ -99,6 +100,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     description: sellerDescription(host, head.chain),
     path: `/sellers/${host}`,
     noindex: !indexable,
+    perRouteOgImage: true,
   });
   // 2026-09-28 SEO 監査: layout の template（"%s | vet402"）を通さず、長さを見て接尾辞を
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。

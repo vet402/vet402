@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { GLOSSARY_OG_DESCRIPTION, GLOSSARY_OG_TITLE } from "@/lib/og/glossary-copy";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -20,10 +21,11 @@ import {
 } from "@/lib/observatory/metrics-glossary";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Observatory metrics glossary",
+  title: GLOSSARY_OG_TITLE,
   description:
     "One name per published number from vet402's observatory state: definitions, counting rules, API fields, and current values.",
   path: "/observatory/glossary",
+  perRouteOgImage: true,
 });
 
 export const revalidate = 600;

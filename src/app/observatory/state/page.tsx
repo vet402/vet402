@@ -2,6 +2,7 @@ import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-ass
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { OBSERVATORY_STATE_OG_DESCRIPTION, OBSERVATORY_STATE_OG_TITLE } from "@/lib/og/observatory-copy";
 import {
   pageMetadata,
   breadcrumbJsonLd,
@@ -45,10 +46,10 @@ import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink"
  */
 
 export const metadata: Metadata = pageMetadata({
-  title: "State of x402: delivery rates and payments by chain",
-  description:
-    "Headline numbers for the public x402 catalog: valid 402 answers, delistings, and how much is machine-verifiable, with purchase counts by chain.",
+  title: OBSERVATORY_STATE_OG_TITLE,
+  description: OBSERVATORY_STATE_OG_DESCRIPTION,
   path: "/observatory/state",
+  perRouteOgImage: true,
 });
 
 export const revalidate = 600;
