@@ -136,6 +136,9 @@ test("public src/app and src/components avoid Tailwind chroma utility classes (d
 
 test("/decisions caps the register table on first paint", () => {
   const page = readFileSync("src/app/decisions/page.tsx", "utf8");
+  const fold = readFileSync("src/lib/public-page-fold.ts", "utf8");
+  const initialRows = Number(fold.match(/DECISIONS_TABLE_INITIAL_ROWS\s*=\s*(\d+)/)?.[1]);
+  assert.ok(Number.isFinite(initialRows) && initialRows > 0 && initialRows <= 40, "initial rows must be ≤ 40 for 390px fold");
   assert.match(page, /DECISIONS_TABLE_INITIAL_ROWS/);
   assert.match(page, /slice\(0,\s*DECISIONS_TABLE_INITIAL_ROWS\)/);
   assert.match(page, /<details[\s\S]*more rows/);
@@ -147,4 +150,14 @@ test("/observatory/state folds catalog sources before the title", () => {
   const h1 = page.indexOf('<h1 className="doc-title');
   assert.ok(sources >= 0 && h1 >= 0 && sources < h1);
   assert.match(page, /<details[\s\S]*Sources and read times/);
+});
+
+test("/observatory/state folds long section tables behind details", () => {
+  const page = readFileSync("src/app/observatory/state/page.tsx", "utf8");
+  assert.match(page, /OBSERVATORY_STATE_L1_TABLE_INITIAL_ROWS/);
+  assert.match(page, /<details[\s\S]*By chain table/);
+  assert.match(page, /<details[\s\S]*Listing-change event counts/);
+  assert.match(page, /<details[\s\S]*More L1 measurements/);
+  assert.match(page, /<details[\s\S]*L1 purchases by chain/);
+  assert.match(page, /<details[\s\S]*L0 probe time series/);
 });

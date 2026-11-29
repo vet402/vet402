@@ -73,8 +73,12 @@ export default async function DecisionsPage() {
   const renderDecisionRow = (r: (typeof feed.rows)[number], i: number) => (
     <tr key={`${r.at}-${i}`}>
       <td className="whitespace-nowrap text-brand-lift">{r.at.slice(0, 16).replace("T", " ")}</td>
-      <td className="break-all text-brand">
-        <Link href={`/observatory/e/${r.endpointId}`} className="underline">
+      <td className="max-w-[12rem] text-brand sm:max-w-[18rem]">
+        <Link
+          href={`/observatory/e/${r.endpointId}`}
+          className="block truncate underline"
+          title={r.resourceKey}
+        >
           {r.resourceKey}
         </Link>
       </td>
