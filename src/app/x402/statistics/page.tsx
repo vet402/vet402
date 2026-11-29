@@ -296,6 +296,14 @@ export default async function X402StatisticsPage() {
           <Link href="/x402/chains" className="doc-link">
             x402 and MPP payments by chain
           </Link>
+          . Monthly report:{" "}
+          <Link href="/x402/report/2026-11" className="doc-link">
+            State of x402
+          </Link>
+          . Delivery after payment in November 2026:{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            Do x402 sellers deliver after they are paid?
+          </Link>
           .{" "}
           {live && readAt
             ? citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, readAt)

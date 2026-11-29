@@ -11,7 +11,7 @@ import { headers } from "next/headers";
 import { pageMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
-import { frozenMonthDatasetJsonLd } from "@/lib/reports/freeze-seo";
+import { MONTH_READING, frozenMonthDatasetJsonLd } from "@/lib/reports/freeze-seo";
 
 export const dynamic = "force-dynamic";
 
@@ -130,6 +130,19 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
           {" "}
           · <Link href="/reports">Month index</Link>
         </p>
+        {MONTH_READING[parsed.month] ? (
+          <p className="doc-p">
+            Read with this month:{" "}
+            {MONTH_READING[parsed.month].map((r, i) => (
+              <span key={r.href}>
+                {i > 0 ? " · " : null}
+                <Link href={r.href} className="doc-link">
+                  {r.label}
+                </Link>
+              </span>
+            ))}
+          </p>
+        ) : null}
       </article>
     </main>
   );

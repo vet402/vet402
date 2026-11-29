@@ -57,6 +57,17 @@ export default async function BlogPostPage({
     mainEntityOfPage: { "@type": "WebPage", "@id": `${SITE_URL}/blog/${post.slug}` },
     publisher: publisherOrg(),
     url: `${SITE_URL}/blog/${post.slug}`,
+    ...(post.dataset
+      ? {
+          isBasedOn: {
+            "@type": "Dataset",
+            name: post.dataset.name,
+            url: post.dataset.url,
+            license: "https://creativecommons.org/licenses/by/4.0/",
+            creator: publisherOrg(),
+          },
+        }
+      : {}),
   };
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -115,25 +126,50 @@ export default async function BlogPostPage({
           ))}
         </div>
 
-        <p className="doc-p mt-8">
-          Related reading:{" "}
-          <Link href="/faq" className="doc-link">
-            questions about x402 payments
-          </Link>
-          ,{" "}
-          <Link href="/x402/stablecoin-payments" className="doc-link">
-            how AI agents pay with stablecoins
-          </Link>
-          ,{" "}
-          <Link href="/x402/check-a-seller" className="doc-link">
-            how to check an x402 seller before paying
-          </Link>
-          , and{" "}
-          <Link href="/x402/chains" className="doc-link">
-            x402 and MPP payments by chain
-          </Link>
-          .
-        </p>
+        {post.dataset ? (
+          <p className="doc-p mt-8">
+            Data:{" "}
+            <a href={post.dataset.url} className="doc-link">
+              {post.dataset.name}
+            </a>{" "}
+            (retrieved {post.dataset.retrievedAt}, CC BY 4.0).
+          </p>
+        ) : null}
+
+        {post.related ? (
+          <p className="doc-p mt-8">
+            Related reading:{" "}
+            {post.related.map((r, i, all) => (
+              <span key={r.href}>
+                {i === 0 ? null : i === all.length - 1 ? ", and " : ", "}
+                <Link href={r.href} className="doc-link">
+                  {r.label}
+                </Link>
+              </span>
+            ))}
+            .
+          </p>
+        ) : (
+          <p className="doc-p mt-8">
+            Related reading:{" "}
+            <Link href="/faq" className="doc-link">
+              questions about x402 payments
+            </Link>
+            ,{" "}
+            <Link href="/x402/stablecoin-payments" className="doc-link">
+              how AI agents pay with stablecoins
+            </Link>
+            ,{" "}
+            <Link href="/x402/check-a-seller" className="doc-link">
+              how to check an x402 seller before paying
+            </Link>
+            , and{" "}
+            <Link href="/x402/chains" className="doc-link">
+              x402 and MPP payments by chain
+            </Link>
+            .
+          </p>
+        )}
 
         <p className="mt-10 text-[0.84375rem]">
           <Link href="/blog" className="doc-link">

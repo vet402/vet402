@@ -6,6 +6,20 @@ import { SITE_URL } from "@/lib/site-url";
 // 2026-11-29 SEO: monthly ledger freezes were noindex everywhere. A frozen month is a fixed, hashed file,
 // so its page is indexable with a Dataset node. A month that is not frozen (or not readable) stays noindex.
 
+/**
+ * 2026-11-29 SEO: written pieces that read one month. The month page links to them, so the frozen rows,
+ * the report and the post point at each other once the month is frozen (12/1 for 2026-11).
+ */
+export const MONTH_READING: Readonly<Record<string, readonly { href: string; label: string }[]>> = {
+  "2026-11": [
+    { href: "/x402/report/2026-11", label: "State of x402: November 2026" },
+    {
+      href: "/blog/do-x402-sellers-deliver-after-payment-2026-11",
+      label: "Do x402 sellers deliver after they are paid? (November 2026)",
+    },
+  ],
+};
+
 export function freezeMonthPath(month: string): string {
   return `/reports/${month}`;
 }
