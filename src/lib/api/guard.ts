@@ -7,6 +7,7 @@ import {
   type RateLimitResult,
 } from "./rate-limit";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { quotaExceededNextStep } from "./next-step";
 
 const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC = 30;
 
@@ -71,6 +72,8 @@ export async function applyRateLimit(
           retryAfter: rateLimit.retryAfter,
           usage: rateLimit.usage,
           limit: rateLimit.limit,
+          // 2026-11-29: 行き止まりにしない。語と既存の欄は変えずに、次の一手と URL を足す。
+          ...quotaExceededNextStep(rateLimit.limit, ctx.plan),
         },
         { status: 429, headers },
       ),

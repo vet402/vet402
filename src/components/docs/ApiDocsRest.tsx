@@ -751,7 +751,9 @@ app.use("/api/paid", createExpressGate({
                 <td className="text-brand-deep">Monthly quota spent (authenticated)</td>
                 <td className="break-all text-brand">
                   <code>error: &quot;rate_limit_exceeded&quot;</code> with{" "}
-                  <code>retryAfter</code>, <code>usage</code>, <code>limit</code>
+                  <code>retryAfter</code>, <code>usage</code>, <code>limit</code>, plus{" "}
+                  <code>message</code>, <code>upgrade_url</code> and <code>pricing_url</code> (Scale has no
+                  higher plan, so its body leaves out <code>upgrade_url</code>)
                 </td>
                 <td className="break-all text-brand">
                   <code>X-RateLimit-*</code> and <code>Retry-After</code> (seconds to the start of
@@ -765,7 +767,9 @@ app.use("/api/paid", createExpressGate({
               <tr>
                 <td className="text-brand-deep">IP throttle (key-less / pre-auth paths)</td>
                 <td className="break-all text-brand">
-                  <code>error: &quot;rate_limited&quot;</code>
+                  <code>error: &quot;rate_limited&quot;</code>. On a keyless resource decision it also
+                  carries <code>message</code> and <code>get_key_url</code>, since a keyed call uses the
+                  monthly quota instead
                 </td>
                 <td className="break-all text-brand">
                   <code>RateLimit-Limit</code> / <code>-Remaining</code> / <code>-Reset</code> and{" "}

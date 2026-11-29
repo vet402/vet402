@@ -12,6 +12,7 @@
 // だけを持つフェイクを差す。判定本体は decisionCache に種を撒いて decide() のキャッシュ
 // ヒットで返す——ここで検査したいのは認可と枠であって判定規則ではない。
 // ============================================================
+import { SITE_URL } from "@/lib/site-url";
 import { test, afterEach, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -173,7 +174,11 @@ test(`(b) 同一 IP の ${DECISION_KEYLESS_LIMIT + 1} 回目は 429・Retry-Afte
   assert.equal(eleventh.status, 429);
   assert.ok(eleventh.headers.get("Retry-After"), "いつ戻ればよいかを言う");
   assert.equal(eleventh.headers.get("RateLimit-Remaining"), "0");
-  assert.deepEqual(await eleventh.json(), { error: "rate_limited" });
+  const body = await eleventh.json();
+  assert.equal(body.error, "rate_limited", "語は変えない（SDK が読む）");
+  assert.deepEqual(Object.keys(body).sort(), ["error", "get_key_url", "message"]);
+  assert.equal(body.get_key_url, `${SITE_URL}/signup`);
+  assert.match(body.message, new RegExp(`${DECISION_KEYLESS_LIMIT} a minute per IP`));
 });
 
 test("(c) 別 IP のバケツは独立（全員同じバケツにしない）", async () => {
