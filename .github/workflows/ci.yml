@@ -217,6 +217,11 @@ jobs:
         run: npm test --prefix examples/cloudflare-worker
       - name: Cloudflare Worker example typecheck
         run: npm run typecheck --prefix examples/cloudflare-worker
+      - name: Wallet presign example
+        run: |
+          npm ci --prefix examples/wallet-presign
+          npm test --prefix examples/wallet-presign
+          npm run typecheck --prefix examples/wallet-presign
 
   # 2026-09-07. 今日、緑のまま戻ってくる穴が2つ見つかった。
   #   (1) SDK の 27 変異（packages/sdk/test-mutations.mjs）は `npm run mutations` を人が打ったときしか
