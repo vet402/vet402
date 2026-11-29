@@ -7,7 +7,6 @@ import {
   buildEvidencePack,
   buildErc8183Evaluation,
   buildKlerosEvidence,
-  collectForbiddenKeys,
   klerosDescriptionForPack,
   parseEvidencePurchaseId,
 } from "@/lib/observatory/evidence-pack";
@@ -18,6 +17,23 @@ import {
   signedJson,
   verifyResponseSignature,
 } from "@/lib/signing/response-signature";
+
+
+// Raw payment material that must never appear in any evidence body (kept here, not in src: the
+// L1 evidence test allows only the writer files in src to name those columns).
+const FORBIDDEN_EVIDENCE_KEYS = ["challenge_402", "payment_payload", "paymentPayload", "raw_response_meta", "raw_settlement", "auth_nonce", "l2_body_head", "payer"];
+function collectForbiddenKeys(value: unknown, found = new Set<string>()): Set<string> {
+  if (value === null || typeof value !== "object") return found;
+  if (Array.isArray(value)) {
+    for (const v of value) collectForbiddenKeys(v, found);
+    return found;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_EVIDENCE_KEYS.includes(k)) found.add(k);
+    collectForbiddenKeys(v, found);
+  }
+  return found;
+}
 
 const SIGNING_ENV = "VET402_RESPONSE_SIGNING_KEY";
 
@@ -98,7 +114,7 @@ test("buildEvidencePack: judgment and ledger fields without forbidden keys", () 
       csv_url: "https://vet402.com/api/v1/reports/2026-11.csv",
     },
   });
-  assert.equal(pack.schema, "vet402-evidence-pack/0.1");
+  assert.equal(pack.schema, "vet402.evidence-pack/0.1");
   assert.equal(pack.host, "seller.example/api");
   assert.equal(pack.ledger.response_sha256, "ccc");
   assert.ok(pack.judgment.reason_codes.length >= 1);
@@ -256,7 +272,7 @@ test("evidence pack body is signed with Vet402-Signature when key is set", async
     const hdr = res.headers.get("Vet402-Signature");
     assert.ok(hdr);
     const body = JSON.parse(await res.text());
-    assert.equal(body.schema, "vet402-evidence-pack/0.1");
+    assert.equal(body.schema, "vet402.evidence-pack/0.1");
     assert.ok(verifyResponseSignature(hdr, `/api/v1/evidence/${id}`, body, getResponseSigningJwks()));
   } finally {
     delete process.env[SIGNING_ENV];

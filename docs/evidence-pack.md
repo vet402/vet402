@@ -2,7 +2,7 @@
 
 `GET /api/v1/evidence/{purchaseId}` returns a signed JSON document for one vet402 L1 purchase that vet402 already publishes in the observatory ledger. It is meant for third-party dispute workflows. It is not legal advice and does not promise an outcome.
 
-## Default JSON (`vet402-evidence-pack/0.1`)
+## Default JSON (`vet402.evidence-pack/0.1`)
 
 - **Purchase facts** (`ledger`): exactly the columns of one row of `GET /api/v1/observatory/export.csv`, in CSV order, including `response_sha256` and `response_bytes`. Nothing else the server reads for classification is returned.
 - **Payee** (`pay_to`): the recipient vet402 paid. The record page already shows it, and the transaction carries it on-chain. This is the only field beyond the CSV.
@@ -17,7 +17,7 @@ The pack never contains `challenge_402`, `payment_payload`, `auth_nonce`, respon
 
 | `format` | Shape | Spec basis |
 |---|---|---|
-| (default) | `vet402-evidence-pack/0.1` | This document |
+| (default) | `vet402.evidence-pack/0.1` | This document |
 | `kleros` | `{ name, description, fileURI, fileTypeExtension }` plus `draft` and `spec_url` | [ERC-1497 Evidence Standard](https://github.com/ethereum/EIPs/issues/1497), the evidence JSON Kleros reads. **Draft** mapping. `fileHash` is not set because each pack carries its own `issued_at`. Hash the file you upload. |
 | `erc8183` | `{ workEvidenceUri, purchase_id, attempted_at, network, tx_hash, vet402 }` plus `draft` and `spec_url` | [ERC-8183 Agentic Commerce](https://eips.ethereum.org/EIPS/eip-8183) (Draft ERC). The standard defines no off-chain JSON. `deliverable` and the evaluator's `reason` are `bytes32` hashes, so the whole object is a **draft** vet402 attachment an evaluator can hash and cite. |
 

@@ -1008,7 +1008,7 @@ paths:
       tags: [Observatory]
       summary: Signed evidence pack for one L1 purchase
       description: >-
-        Returns vet402-evidence-pack/0.1 JSON for dispute workflows: the export.csv
+        Returns vet402.evidence-pack/0.1 JSON for dispute workflows: the export.csv
         columns of one ledger row (including response_sha256 and response_bytes), pay_to,
         vet402 judgment and rules_version, monthly freeze reference, and Vet402-Signature.
         Optional format=kleros (ERC-1497 evidence) or format=erc8183 (ERC-8183 attachment)

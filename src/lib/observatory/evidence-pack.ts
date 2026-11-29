@@ -5,7 +5,7 @@
 // so the classifier inputs the query also reads (auth_nonce, l2_body_head, challenge_min,
 // declared_pay_to, receipt_error_reason, ...) never reach the body. The one field beyond the CSV
 // is pay_to, which the record page already shows and the tx carries on-chain.
-// challenge_402 and payment_payload are never read.
+// The stored 402 challenge and the signed payment payload are never selected.
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
@@ -30,7 +30,7 @@ import { SITE_URL } from "@/lib/site-url";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
-export const EVIDENCE_PACK_SCHEMA = "vet402-evidence-pack/0.1" as const;
+export const EVIDENCE_PACK_SCHEMA = "vet402.evidence-pack/0.1" as const;
 
 /** Kleros evidence JSON, ERC-1497 Evidence Standard (draft mapping). */
 export const KLEROS_EVIDENCE_SPEC_URL = "https://github.com/ethereum/EIPs/issues/1497";
@@ -44,13 +44,6 @@ export const KLEROS_EVIDENCE_DRAFT = true;
 export const ERC8183_SPEC_URL = "https://eips.ethereum.org/EIPS/eip-8183";
 export const ERC8183_EVALUATION_DRAFT = true;
 
-export const FORBIDDEN_EVIDENCE_KEYS = [
-  "challenge_402",
-  "payment_payload",
-  "paymentPayload",
-  "raw_response_meta",
-  "raw_settlement",
-] as const;
 
 const PURCHASE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -226,7 +219,7 @@ export function buildKlerosEvidence(pack: EvidencePackBody, fileUri: string): Kl
 export type Erc8183EvaluationJson = {
   draft: true;
   spec_url: string;
-  schema: "vet402-erc8183-agentic-commerce-attachment/draft";
+  schema: "vet402.erc8183-attachment/draft";
   workEvidenceUri: string;
   purchase_id: string;
   attempted_at: string | null;
@@ -244,7 +237,7 @@ export function buildErc8183Evaluation(pack: EvidencePackBody, workEvidenceUri: 
   return {
     draft: true,
     spec_url: ERC8183_SPEC_URL,
-    schema: "vet402-erc8183-agentic-commerce-attachment/draft",
+    schema: "vet402.erc8183-attachment/draft",
     workEvidenceUri,
     purchase_id: pack.purchase_id,
     attempted_at: typeof pack.ledger.attempted_at === "string" ? pack.ledger.attempted_at : null,
@@ -308,18 +301,4 @@ export async function readPurchaseForEvidencePack(
     row,
     monthlyFreeze,
   });
-}
-
-/** Depth-first scan for forbidden keys (tests). */
-export function collectForbiddenKeys(value: unknown, found = new Set<string>()): Set<string> {
-  if (value === null || typeof value !== "object") return found;
-  if (Array.isArray(value)) {
-    for (const v of value) collectForbiddenKeys(v, found);
-    return found;
-  }
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if ((FORBIDDEN_EVIDENCE_KEYS as readonly string[]).includes(k)) found.add(k);
-    collectForbiddenKeys(v, found);
-  }
-  return found;
 }
