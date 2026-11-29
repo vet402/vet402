@@ -33,6 +33,7 @@ import { OPERATOR_SOURCE } from "@/lib/observatory/operator-listings";
 import { WideColumn } from "@/components/site/WideColumn";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { OBSERVATORY_STATE_L1_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
 
 /**
  * /observatory/state — the State of x402 headline numbers (design §7).
@@ -569,55 +570,60 @@ export default async function ObservatoryStatePage() {
         {chainStats.length === 0 ? (
           <p className="doc-p text-brand-lift">No chain data yet.</p>
         ) : (
-          <TableScroll label="State of x402 by chain">
-            {/* 2026-09-02 デザイン監査 P1: 390px で数値列が 1 つも見えなかった。先頭列は
-                TableScroll が sticky にする。ここでは列間を 0.75rem に詰め、見出しを
-                短くして、Chain + Endpoints + Listed が 358px の紙面に入るようにする。 */}
-            <table className="fact-table [&_td]:pr-3 [&_th]:pr-3">
-              <caption className="sr-only">State of x402 by chain</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Chain</th>
-                  <th scope="col" className="num">
-                    <abbr title="Endpoints on record" className="no-underline">n</abbr>
-                  </th>
-                  <th scope="col" className="num">
-                    Listed
-                  </th>
-                  <th scope="col" className="num">
-                    Pass
-                  </th>
-                  <th scope="col" className="num">
-                    Fail
-                  </th>
-                  <th scope="col" className="num">
-                    <abbr title={withdrawnAbbrTitle()} className="no-underline">Wdn</abbr>
-                  </th>
-                  <th scope="col" className="num">
-                    Unverified
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {chainStats.map((c) => (
-                  <tr key={c.chain}>
-                    {/* 生の CAIP-2 id（solana:EtWT… 44 字）が 600px の列を作っていた。390px では 9rem で切る（title に全文）。 */}
-                    <td className="text-brand">
-                      <span className="block max-w-[9rem] truncate sm:max-w-none" title={c.network || c.chain}>
-                        {c.label || publicChainLabel(c.chain)}
-                      </span>
-                    </td>
-                    <td className="num">{c.totalEndpoints.toLocaleString()}</td>
-                    <td className="num">{pct(c.activeEndpoints, c.totalEndpoints)}</td>
-                    <td className="num">{pct(c.publishedPass, c.totalEndpoints)}</td>
-                    <td className="num">{pct(c.publishedFail, c.totalEndpoints)}</td>
-                    <td className="num">{pct(c.withdrawnFail ?? 0, c.totalEndpoints)}</td>
-                    <td className="num">{pct(c.publishedUnverified, c.totalEndpoints)}</td>
+          <details className="mt-2 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              By chain table ({chainStats.length} mainnets)
+            </summary>
+            <TableScroll label="State of x402 by chain">
+              {/* 2026-09-02 デザイン監査 P1: 390px で数値列が 1 つも見えなかった。先頭列は
+                  TableScroll が sticky にする。ここでは列間を 0.75rem に詰め、見出しを
+                  短くして、Chain + Endpoints + Listed が 358px の紙面に入るようにする。 */}
+              <table className="fact-table [&_td]:pr-3 [&_th]:pr-3">
+                <caption className="sr-only">State of x402 by chain</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Chain</th>
+                    <th scope="col" className="num">
+                      <abbr title="Endpoints on record" className="no-underline">n</abbr>
+                    </th>
+                    <th scope="col" className="num">
+                      Listed
+                    </th>
+                    <th scope="col" className="num">
+                      Pass
+                    </th>
+                    <th scope="col" className="num">
+                      Fail
+                    </th>
+                    <th scope="col" className="num">
+                      <abbr title={withdrawnAbbrTitle()} className="no-underline">Wdn</abbr>
+                    </th>
+                    <th scope="col" className="num">
+                      Unverified
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
+                </thead>
+                <tbody>
+                  {chainStats.map((c) => (
+                    <tr key={c.chain}>
+                      {/* 生の CAIP-2 id（solana:EtWT… 44 字）が 600px の列を作っていた。390px では 9rem で切る（title に全文）。 */}
+                      <td className="text-brand">
+                        <span className="block max-w-[9rem] truncate sm:max-w-none" title={c.network || c.chain}>
+                          {c.label || publicChainLabel(c.chain)}
+                        </span>
+                      </td>
+                      <td className="num">{c.totalEndpoints.toLocaleString()}</td>
+                      <td className="num">{pct(c.activeEndpoints, c.totalEndpoints)}</td>
+                      <td className="num">{pct(c.publishedPass, c.totalEndpoints)}</td>
+                      <td className="num">{pct(c.publishedFail, c.totalEndpoints)}</td>
+                      <td className="num">{pct(c.withdrawnFail ?? 0, c.totalEndpoints)}</td>
+                      <td className="num">{pct(c.publishedUnverified, c.totalEndpoints)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableScroll>
+          </details>
         )}
 
         <h2 className="sec-head">
@@ -632,6 +638,10 @@ export default async function ObservatoryStatePage() {
           </p>
         ) : (
           <>
+          <details className="mt-2 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              Primary L1 measurements ({OBSERVATORY_STATE_L1_TABLE_INITIAL_ROWS} headline rows)
+            </summary>
           <TableScroll label="L1 real-purchase measurements">
             <table className="fact-table">
               <caption className="sr-only">L1 real-purchase measurements</caption>
@@ -733,6 +743,7 @@ export default async function ObservatoryStatePage() {
               </tbody>
             </table>
           </TableScroll>
+          </details>
           <details className="mt-2 border border-hair bg-paper">
             <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               More L1 measurements (held, inconclusive, and per-endpoint breakdown)
@@ -961,35 +972,40 @@ export default async function ObservatoryStatePage() {
           <span className="sec-no">4.</span>
           <span>Listing-change events observed</span>
         </h2>
-        <TableScroll label="Catalog listing-change events observed to date">
-          <table className="fact-table">
-            <caption className="sr-only">Catalog listing-change events observed to date</caption>
-            <thead>
-              <tr>
-                <th scope="col">Event</th>
-                <th scope="col" className="num">
-                  Count
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="text-brand">delisted (vanished from a complete fetch)</td>
-                <td className="num">{stats.eventCounts.delisted.toLocaleString()}</td>
-              </tr>
-              <tr>
-                <td className="text-brand">relisted (returned after a delisting)</td>
-                <td className="num">{stats.eventCounts.relisted.toLocaleString()}</td>
-              </tr>
-              <tr>
-                <td className="text-brand">
-                  settle_drop (catalog-reported 30-day calls fell ≥70% from a ≥100 base)
-                </td>
-                <td className="num">{stats.eventCounts.settleDrop.toLocaleString()}</td>
-              </tr>
-            </tbody>
-          </table>
-        </TableScroll>
+        <details className="mt-2 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            Listing-change event counts
+          </summary>
+          <TableScroll label="Catalog listing-change events observed to date">
+            <table className="fact-table">
+              <caption className="sr-only">Catalog listing-change events observed to date</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Event</th>
+                  <th scope="col" className="num">
+                    Count
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td className="text-brand">delisted (vanished from a complete fetch)</td>
+                  <td className="num">{stats.eventCounts.delisted.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td className="text-brand">relisted (returned after a delisting)</td>
+                  <td className="num">{stats.eventCounts.relisted.toLocaleString()}</td>
+                </tr>
+                <tr>
+                  <td className="text-brand">
+                    settle_drop (catalog-reported 30-day calls fell ≥70% from a ≥100 base)
+                  </td>
+                  <td className="num">{stats.eventCounts.settleDrop.toLocaleString()}</td>
+                </tr>
+              </tbody>
+            </table>
+          </TableScroll>
+        </details>
 
         <h2 className="sec-head">
           <span className="sec-no">5.</span>
@@ -1058,7 +1074,12 @@ export default async function ObservatoryStatePage() {
               </a>
               .
             </p>
-            <HistoryChart rows={history} lastRollupAt={historyCoverage.lastRollupAt} />
+            <details className="mt-2 border border-hair bg-paper">
+              <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+                L0 probe time series ({historyDays.length} {historyDays.length === 1 ? "UTC day" : "UTC days"})
+              </summary>
+              <HistoryChart rows={history} lastRollupAt={historyCoverage.lastRollupAt} />
+            </details>
           </>
         )}
 
