@@ -33,7 +33,18 @@ const U8_ROUTES: { path: string; opengraphRel: string; title: string; descriptio
   { path: "/about", opengraphRel: "src/app/about/opengraph-image.tsx", title: "", description: "" },
   { path: "/blog/[slug]", opengraphRel: "src/app/blog/[slug]/opengraph-image.tsx", title: "", description: "" },
   { path: "/sellers/[host]", opengraphRel: "src/app/sellers/[host]/opengraph-image.tsx", title: "", description: "" },
+  { path: "/trust", opengraphRel: "src/app/trust/opengraph-image.tsx", title: "", description: "" },
+  { path: "/for/agent-developers", opengraphRel: "src/app/for/agent-developers/opengraph-image.tsx", title: "", description: "" },
+  { path: "/for/wallets", opengraphRel: "src/app/for/wallets/opengraph-image.tsx", title: "", description: "" },
+  { path: "/for/operators", opengraphRel: "src/app/for/operators/opengraph-image.tsx", title: "", description: "" },
 ];
+
+test("U12: /trust and /for/* page metadata defer to their own route image", () => {
+  for (const rel of ["src/app/trust/page.tsx", "src/app/for/agent-developers/page.tsx", "src/app/for/wallets/page.tsx", "src/app/for/operators/page.tsx"]) {
+    const src = readFileSync(join(ROOT, rel), "utf8");
+    assert.match(src, /perRouteOgImage: true/, `${rel} must not pin the shared png`);
+  }
+});
 
 test("U8a pages use per-route OG and distinct metadata image paths", () => {
   for (const row of U8_ROUTES) {

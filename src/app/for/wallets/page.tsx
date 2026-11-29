@@ -10,6 +10,7 @@ export const metadata: Metadata = pageMetadata({
   title: page.title,
   description: page.description,
   path: page.path,
+  perRouteOgImage: true,
 });
 
 export default function ForWalletsPage() {
