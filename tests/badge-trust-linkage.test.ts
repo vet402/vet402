@@ -132,6 +132,8 @@ test("rendered SVG is well-formed and stays 156px wide", () => {
   assert.match(svg, /^<svg xmlns=/);
   assert.match(svg, /width="156"/);
   assert.match(svg, /<title>/);
+  assert.match(svg, /<desc>measurement, not a guarantee<\/desc>/);
+  assert.doesNotMatch(svg, /<text[^>]*>[^<]*measurement, not a guarantee/);
 });
 
 // ============================================================

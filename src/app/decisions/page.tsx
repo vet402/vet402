@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { DECISIONS_OG_DESCRIPTION, DECISIONS_OG_TITLE } from "@/lib/og/decisions-copy";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { formatUsdcUnits } from "@/lib/util/usd";
@@ -19,13 +20,11 @@ import { DECISIONS_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
  * （export.csv に tx_hash が無い）ので、額は「賭けた額」であって失った額ではない。
  */
 
-const DECISIONS_DESCRIPTION =
-  "Every decision the daily verifier actually made with its own funds: refusals before signing and outcomes after paying, settled receipts and attempts that did not settle alike.";
-
 export const metadata: Metadata = pageMetadata({
-  title: "Decisions — pay or refuse, with real money",
-  description: DECISIONS_DESCRIPTION,
+  title: DECISIONS_OG_TITLE,
+  description: DECISIONS_OG_DESCRIPTION,
   path: "/decisions",
+  perRouteOgImage: true,
 });
 
 // NOT CACHED, ON PURPOSE (2026-10-31). This used to be `revalidate = 600`. The root layout reads headers()
@@ -58,7 +57,7 @@ export default async function DecisionsPage() {
     { name: "Home", path: "/" },
     { name: "Decisions", path: "/decisions" },
   ]);
-  const webPage = webPageJsonLd({ name: "Decisions", description: DECISIONS_DESCRIPTION, path: "/decisions" });
+  const webPage = webPageJsonLd({ name: "Decisions", description: DECISIONS_OG_DESCRIPTION, path: "/decisions" });
   const feedRead = await getDecisionFeed30Cached();
   const feed = withoutReadAt(feedRead);
   const asOf = feedRead.readAt.slice(0, 16).replace("T", " ") + " UTC";

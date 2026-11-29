@@ -163,10 +163,7 @@ test("OG 画像が在る（pageMetadata 経由の頁）", () => {
 
 test("home metadata title matches H1 job statement", () => {
   const src = read("src/app/page.tsx");
-  assert.match(
-    src,
-    /title:\s*"Know if an x402 seller delivers before your agent pays \| vet402"/,
-  );
+  assert.match(src, /title:\s*HOME_OG_TITLE/);
   assert.doesNotMatch(src, /verify x402 payments for AI agents/);
 });
 

@@ -15,6 +15,7 @@ export const metadata: Metadata = pageMetadata({
   description: PAGE.description,
   path: PAGE.path,
   markdown: true,
+  perRouteOgImage: true,
 });
 
 export default async function CheckSellerPage() {

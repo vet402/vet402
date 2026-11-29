@@ -35,19 +35,18 @@ import { TOOL_TEXT } from "@/lib/mcp/text";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
+import { DOCS_MCP_OG_DESCRIPTION, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
+// Page title: x402 MCP server: check a seller before paying
 import { pageMetadata, breadcrumbJsonLd, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import QuickStart from "@/components/docs/QuickStart";
 
-const MCP_PAGE_TITLE = "x402 MCP server: check a seller before paying";
-const MCP_DOCS_BLURB =
-  "Streamable HTTP at https://vet402.com/mcp. Tool check_x402_seller reads what vet402 recorded when it paid an x402 listing. Keyless reads.";
-
 export const metadata: Metadata = pageMetadata({
-  title: MCP_PAGE_TITLE,
-  description: MCP_DOCS_BLURB,
+  title: DOCS_MCP_OG_TITLE,
+  description: DOCS_MCP_OG_DESCRIPTION,
   path: "/docs/mcp",
+  perRouteOgImage: true,
 });
 
 const TOC: TocItem[] = [
@@ -74,7 +73,7 @@ export default async function McpDocsPage() {
   // No documentation: the only reference is this page, which is already url.
   const webApi = webApiJsonLd({
     name: "vet402 hosted MCP server",
-    description: MCP_DOCS_BLURB,
+    description: DOCS_MCP_OG_DESCRIPTION,
     path: "/docs/mcp",
     documentation: null,
   });
@@ -113,7 +112,7 @@ export default async function McpDocsPage() {
               <span>{buildMonth()}</span>
             </div>
           </div>
-          <h1 className="doc-title mt-8">{MCP_PAGE_TITLE}</h1>
+          <h1 className="doc-title mt-8">{DOCS_MCP_OG_TITLE}</h1>
           <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
           <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
