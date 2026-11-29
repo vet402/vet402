@@ -1373,9 +1373,9 @@
           "l2_undeclared",
           "l2_not_checked",
           "l2_mismatch",
-          "l2_mismatch_unexplained",
           "l2_answer_verified",
           "l2_answer_mismatch",
+          "l2_mismatch_unexplained",
           "offer_drifting",
           "wash_dominated",
           "dialect_mismatch",
@@ -1530,6 +1530,48 @@
               "days_since_last_attempt",
               "days_since_last_delivery"
             ],
+            "type": "object"
+          },
+          "l2_answer": {
+            "description": "Since 2026-11-29 (F16). Offline deterministic check on the latest delivered purchase when the listing carries `extensions.vet402.answer`. Omitted when out of scope. Does not change recommendation while `L2_ANSWER_AFFECTS_RECOMMENDATION` is false.",
+            "nullable": true,
+            "properties": {
+              "detail": {
+                "nullable": true,
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "echo",
+                  "sha256_hex",
+                  "mul",
+                  "scale",
+                  null
+                ],
+                "nullable": true,
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "verified",
+                  "mismatch",
+                  "not_checked"
+                ],
+                "type": "string"
+              },
+              "response_hash": {
+                "description": "SHA-256 of the stored paid body when recorded on the purchase row.",
+                "nullable": true,
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "in_scope",
+                  "out_of_scope"
+                ],
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "not_attempted_reason": {
@@ -6564,6 +6606,58 @@
         ]
       }
     },
+    "/api/v1/evidence/{purchaseId}": {
+      "get": {
+        "description": "Returns vet402.evidence-pack/0.1 JSON for dispute workflows: the export.csv columns of one ledger row (including response_sha256 and response_bytes), pay_to, vet402 judgment and rules_version, monthly freeze reference, and Vet402-Signature. Optional format=kleros (ERC-1497 evidence) or format=erc8183 (ERC-8183 attachment) returns draft third-party shapes. See docs/evidence-pack.md. Does not return challenge_402, payment_payload or auth_nonce.",
+        "operationId": "getPurchaseEvidencePack",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchaseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "default",
+                "kleros",
+                "erc8183"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evidence JSON (signed when signing key is configured)"
+          },
+          "400": {
+            "description": "invalid_purchase_id or invalid_query"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Signed evidence pack for one L1 purchase",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/find": {
       "get": {
         "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a short query string. Returns up to three sellers that passed the delivery rule,\nranked by Wilson 95% lower bound. One find-only store read per request aggregates paid\nattempts, applies the 80% delivered cutoff, matches the term on those listings, orders by\nWilson lower bound, then LIMITs before the handler ranks up to three. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
@@ -9365,7 +9459,7 @@
                       "type": "boolean"
                     },
                     "publicApiUsage": {
-                      "description": "Call counts per UTC day from client_usage_daily, for calls made without an API key. Rows from vet402's own monitors and observatory clients are left out. decision counts GET /api/v1/resources/{id}/decision. check counts GET /api/v1/check, a separate entry point, so it is not part of decision. sdk counts every route called by a client that names itself vet402-sdk/<semver>, and those calls are not counted again under decision or check. mcp counts rows whose client is vet402-mcp/<semver>. mcp:* routes from any other client are counted in otherRoutes. Current SDK and MCP releases may not send that User-Agent and then appear as other. These counts are not added to l1.attempts.",
+                      "description": "Call counts per UTC day from client_usage_daily, for calls made without an API key. Rows from vet402's own monitors and observatory clients are left out. decision counts GET /api/v1/resources/{id}/decision. check counts GET /api/v1/check, a separate entry point, so it is not part of decision. sdk counts every route called by a client that names itself vet402-sdk/<semver>, and those calls are not counted again under decision or check. mcp counts MCP tool calls (mcp:* routes other than mcp:initialize) from any client. mcpHandshakes counts MCP connections that called no tool (mcp:initialize). Current SDK and MCP releases may not send that User-Agent and then appear as other. These counts are not added to l1.attempts.",
                       "properties": {
                         "byDay": {
                           "items": {
@@ -9384,11 +9478,15 @@
                                 "type": "integer"
                               },
                               "mcp": {
-                                "description": "Rows whose client is vet402-mcp/<semver>.",
+                                "description": "MCP tool calls (mcp:* routes other than mcp:initialize) from any client.",
+                                "type": "integer"
+                              },
+                              "mcpHandshakes": {
+                                "description": "MCP connections that called no tool (mcp:initialize).",
                                 "type": "integer"
                               },
                               "otherRoutes": {
-                                "description": "Other clients, including mcp:* routes from unnamed clients.",
+                                "description": "Routes other than decision, check, resolve and MCP.",
                                 "type": "integer"
                               },
                               "resolve": {
@@ -9405,6 +9503,7 @@
                               "check",
                               "resolve",
                               "mcp",
+                              "mcpHandshakes",
                               "sdk",
                               "otherRoutes"
                             ],
@@ -9417,6 +9516,48 @@
                         },
                         "retrievedAt": {
                           "format": "date-time",
+                          "type": "string"
+                        },
+                        "weeklyCallers": {
+                          "description": "weeklyCallers counts distinct callers per UTC week starting Monday. keylessCallers counts keyless calls that got an answer on GET /api/v1/check, GET /api/v1/decision, GET /api/v1/resources/{id}/decision and MCP tool calls, as a sha256 of IP and User-Agent with a salt that changes every week. The raw IP and User-Agent are not stored, and the salt and rows are deleted when the week closes. keyedCallers counts API keys with a resource decision in the week, leaving out vet402's own keys. callers adds the two, so one person who calls both with and without a key counts twice. vet402's own monitors, observatory clients, site and crawlers are left out. top1Share is the share of keyless calls that came from the single busiest keyless caller, and is null when per-caller counts were not kept for that week. No caller is named.",
+                          "items": {
+                            "properties": {
+                              "callers": {
+                                "type": "integer"
+                              },
+                              "inProgress": {
+                                "description": "true while the week is still counting.",
+                                "type": "boolean"
+                              },
+                              "keyedCallers": {
+                                "type": "integer"
+                              },
+                              "keylessCallers": {
+                                "type": "integer"
+                              },
+                              "top1Share": {
+                                "description": "Share of keyless calls from the busiest keyless caller, 0 to 1.",
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "weekStart": {
+                                "format": "date",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "weekStart",
+                              "keylessCallers",
+                              "keyedCallers",
+                              "callers",
+                              "top1Share"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "weeklyCallersNote": {
+                          "description": "How weeklyCallers counts callers.",
                           "type": "string"
                         },
                         "weeklyExternal": {
