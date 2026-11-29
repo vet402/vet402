@@ -41,7 +41,7 @@ export default async function ResearchIntakePage({
         </p>
         <p className="doc-p">
           Answers are stored without a name, email, IP address or account. Please do not write your name or your
-          company&apos;s name in them. Everyone who answers can read the anonymous summary when it is published.
+          company&apos;s name in them. The anonymous summary will be published on this page, so anyone who answers can read it here.
           Nothing here is for sale.
         </p>
         {message ? (
