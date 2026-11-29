@@ -89,9 +89,14 @@ function headlineOf(row: LaneChain, publicName: string): string {
 // 2026-10-31 SEO: the description was the headline plus CAIP-2 (45 to 100 characters, measured on production).
 // It now says what vet402 measures on that chain and the asset it settles in, from the page's own lead
 // sentences and the lane's asset. A lead that names who settles (XRPL: the t54 facilitator) keeps that fact.
+// 2026-11-29 SEO: production descriptions were 76 to 120 characters and did not say what the page holds.
+// They now name it (purchase counts, sellers that delivered, an FAQ) when that still fits in 160.
+const DESCRIPTION_CONTENTS = ": purchase counts, sellers that delivered, and an FAQ";
 function descriptionOf(lead: readonly [string, string], asset: string, caip2: string): string {
   const via = lead[1].match(/settlement goes through (.+)\.$/)?.[1];
-  const text = `${lead[0].replace(/\.$/, "")}, settled in ${asset}${via ? ` through ${via}` : ""} (CAIP-2 ${caip2}).`;
+  const head = `${lead[0].replace(/\.$/, "")}, settled in ${asset}${via ? ` through ${via}` : ""}`;
+  const withContents = `${head}${DESCRIPTION_CONTENTS} (CAIP-2 ${caip2}).`;
+  const text = withContents.length <= 160 ? withContents : `${head} (CAIP-2 ${caip2}).`;
   if (text.length > 160) throw new Error(`x402 guide description is ${text.length} characters for ${caip2}`);
   return text;
 }

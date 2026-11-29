@@ -192,6 +192,11 @@ test("chain guide descriptions say what vet402 measures there and the asset it s
   assert.match(xrpl.description, /t54 facilitator/);
   assert.equal(
     GUIDE_CHAINS.find((c) => c.slug === "base")!.description,
-    "vet402 measures x402 payments on Base, settled in USDC (CAIP-2 eip155:8453).",
+    "vet402 measures x402 payments on Base, settled in USDC: purchase counts, sellers that delivered, and an FAQ (CAIP-2 eip155:8453).",
+  );
+  // 2026-11-29: a lead too long for the contents clause keeps the short form (Tempo).
+  assert.equal(
+    GUIDE_CHAINS.find((c) => c.slug === "tempo")!.description,
+    "vet402 measures agent payments on Tempo over MPP (Machine Payments Protocol), settled in USDC.e (CAIP-2 eip155:4217).",
   );
 });
