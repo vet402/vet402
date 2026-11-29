@@ -1583,6 +1583,17 @@ export const x402OveragePayments = pgTable(
   },
 );
 
+/** Keyless decision free tier per IP per UTC day (2026-12-01). SQL: scripts/sql/2026-12-01-keyless-daily-usage.sql */
+export const keylessDailyUsage = pgTable(
+  "keyless_daily_usage",
+  {
+    ipHash: text("ip_hash").notNull(),
+    day: date("day", { mode: "string" }).notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.ipHash, t.day] })],
+);
+
 /**
  * decision_idempotency — /decision の Idempotency-Key（§9.3）で保存した応答（2026-09-04 監査 B・P2）。
  * 再送には**保存した応答をそのまま返す**（再計算しない）。key_hash は

@@ -24,6 +24,9 @@ import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { attachVerdictReceipt, decisionReceiptSignInput } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
+import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -77,7 +80,9 @@ function hasAuthorizationHeader(request: NextRequest): boolean {
 }
 
 async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller } | { ok: false; error: NextResponse }> {
-  if (isDecisionKeylessReadEnabled() && !hasAuthorizationHeader(request)) {
+  // With the daily cap on, an MPP credential (`Authorization: Payment …`) is a payment, not a key.
+  const mppPayment = keylessDailyEnabled() && isPaymentAuthorization(request);
+  if (isDecisionKeylessReadEnabled() && (!hasAuthorizationHeader(request) || mppPayment)) {
     const gate = await publicRateLimit(request, "decision", DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS);
     if (!gate.ok) {
       // 2026-11-29: 毎分の枠の 429 は、鍵ありなら掛からない枠。語は rate_limited のまま、鍵の取り方を足す。
@@ -165,10 +170,34 @@ function normalizePayer(raw: string): string | null {
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  const startedAtMs = Date.now();
   const t0 = performance.now();
   const admitted = await admit(request);
   if (!admitted.ok) return admitted.error;
   const { caller } = admitted;
+  if (caller.kind === "keyless") {
+    const gated = await keylessDailyHttpGate(
+      request,
+      caller.headers,
+      OVERAGE_ROUTE_RESOURCE_DECISION,
+      () => executeResourceDecisionGet(request, context, caller, t0),
+      { startedAtMs },
+    );
+    if (gated) {
+      const headers = new Headers(gated.headers);
+      for (const [k, v] of Object.entries(caller.headers)) headers.set(k, v);
+      return finish(caller, new NextResponse(gated.body, { status: gated.status, headers }));
+    }
+  }
+  return executeResourceDecisionGet(request, context, caller, t0);
+}
+
+async function executeResourceDecisionGet(
+  request: NextRequest,
+  context: RouteContext,
+  caller: Caller,
+  t0: number,
+): Promise<NextResponse> {
   const apiKeyId = caller.kind === "keyed" ? caller.ctx.apiKeyId : undefined;
 
   const { resourceId } = await context.params;

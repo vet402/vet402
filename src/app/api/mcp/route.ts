@@ -34,6 +34,8 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
+import { keylessDailyMcpGate, requestHasValidApiKey } from "@/lib/keyless-daily/gate";
+import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 export { MCP_SERVER_INFO };
 
@@ -220,6 +222,18 @@ async function handlePost(request: NextRequest): Promise<Response> {
   if (extra) {
     const more = await publicRateLimit(request, extra.bucket, extra.limit, 60_000);
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id);
+  }
+
+  if (typeof tool === "string" && keylessDailyEnabled()) {
+    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: await requestHasValidApiKey(request) });
+    if (dailyBlocked) {
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
+      return NextResponse.json(
+        { jsonrpc: "2.0", id: id ?? null, result: dailyBlocked },
+        { status: 200, headers: { ...NO_STORE, ...headers } },
+      );
+    }
   }
 
   const state: McpRequestState = { unavailable: false };

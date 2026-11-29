@@ -155,6 +155,19 @@ export async function recordKeylessCallerVisit(
   }
 }
 
+/** UTC-day bucket: salted IP hash (empty UA — per-IP, not per-UA). Same digest as weekly caller metrics. */
+export async function keylessDailyIpHash(ip: string, at = new Date()): Promise<string | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const salt = await ensureWeekSalt(db, utcWeekStart(at));
+    if (!salt) return null;
+    return callerHashHex(salt, ip, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Schedule a keyless check/decision visit count (no IP/UA stored). */
 export function scheduleKeylessCallerRecord(headers: Headers): void {
   try {
