@@ -91,7 +91,11 @@ export function isExcludedPayTo(payTo: string): boolean {
   return BASE_PAYERS.has(p) || isOperatorPayTo(p);
 }
 
-export function isBadPaid(p: RefundPurchase): boolean {
+/**
+ * isBadPaid の、売り手側かどうか（sellerSide）より前の条件だけ。false の行は sellerSide を読まれないので、
+ * 返金集計はこれが true の行にだけ重い分類（classifySellerRow）をかける。
+ */
+export function refundRowNeedsSellerSide(p: Omit<RefundPurchase, "sellerSide">): boolean {
   if (p.status !== "settled") return false;
   if (isDelivered(p)) return false;
   if (
@@ -106,7 +110,11 @@ export function isBadPaid(p: RefundPurchase): boolean {
     return false;
   if (p.httpStatusPaid === ACCEPTED_NOT_DONE_HTTP) return false;
   if (!BASE_PAYERS.has(p.payer.toLowerCase())) return false;
-  return p.sellerSide === true;
+  return true;
+}
+
+export function isBadPaid(p: RefundPurchase): boolean {
+  return refundRowNeedsSellerSide(p) && p.sellerSide === true;
 }
 
 function windowEndMs(attemptedAt: string): number {

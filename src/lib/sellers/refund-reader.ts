@@ -6,7 +6,14 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { getIndexerCheckpoint } from "@/lib/db/owner-index";
 import { classifySellerRow } from "@/lib/sellers/fix-modes";
 import { sellerHostResourceKeyWhere, sellerHostSql } from "@/lib/sellers/host";
-import { isExcludedPayTo, refundStats, type RefundPurchase, type RefundStats, type RefundTransfer } from "@/lib/sellers/refunds";
+import {
+  isExcludedPayTo,
+  refundRowNeedsSellerSide,
+  refundStats,
+  type RefundPurchase,
+  type RefundStats,
+  type RefundTransfer,
+} from "@/lib/sellers/refunds";
 import {
   getCachedDiscoverRefundPayTos,
   setCachedDiscoverRefundPayTos,
@@ -86,6 +93,20 @@ export async function discoverSellerRefundPayTos(
   }
 }
 
+/**
+ * 返金集計に要る軽い列だけ（sellerRowColumnsSql と同じ式）。重い分類の列（jsonb の要約）は、isBadPaid が
+ * sellerSide を読む行にだけ後で読む。本番 2026-11-29: payTo 1つの 526 行で 309〜641 ms → 13 ms、分類が要るのは 1 行。
+ */
+const REFUND_LIGHT_COLUMNS = sql`
+  pu.endpoint_id::text AS endpoint_id,
+  pu.status,
+  pu.http_status_paid,
+  pu.tx_hash,
+  to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
+  pu.network,
+  pu.amount_units, pu.pay_to, pu.payer,
+  pu.payload_non_empty`;
+
 async function queryRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<Record<string, unknown>[]> {
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
@@ -93,7 +114,7 @@ async function queryRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>):
     return rowsOf(
       await timedDbExecute(() =>
         db.execute(sql`
-          SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${sellerRowColumnsSql}
+          SELECT pu.id::text AS id, ${sellerHostSql(sql`e.resource_key`)} AS host, ${REFUND_LIGHT_COLUMNS}
           FROM x402_l1_purchases pu
           JOIN x402_endpoints e ON e.id = pu.endpoint_id
           WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
@@ -106,29 +127,28 @@ async function queryRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>):
   }
 }
 
+/** 分類に要る全列（売り手ページと同じ）を、購入 id を指して読む。 */
+async function readClassifyRows(db: Db, purchaseIds: readonly string[]): Promise<Map<string, Record<string, unknown>>> {
+  const ids = JSON.stringify([...new Set(purchaseIds)]);
+  const rows = rowsOf(
+    await db.execute(sql`
+      SELECT pu.id::text AS id, ${sellerRowColumnsSql}
+      FROM x402_l1_purchases pu
+      JOIN x402_endpoints e ON e.id = pu.endpoint_id
+      WHERE pu.id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
+    `),
+  );
+  return new Map(rows.map((r) => [String(r.id), r]));
+}
+
 async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<RefundPurchase[]> {
   const purchaseRows = await queryRefundPurchases(db, extraWhere);
-  const endpointIds = [...new Set(purchaseRows.map((r) => String(r.endpoint_id)))];
-  const sub = refundsSubTimingSink();
-  const tFailure = performance.now();
-  let failureDays: Map<string, Set<string>>;
-  try {
-    failureDays =
-      endpointIds.length === 0
-        ? new Map<string, Set<string>>()
-        : ((await timedDbExecute(() => readSellerFailureDays(db, endpointIds))) as Map<string, Set<string>>);
-  } finally {
-    if (sub) sub.stats_failure_days = performance.now() - tFailure;
-  }
 
   const out: RefundPurchase[] = [];
   for (const row of purchaseRows) {
     const payTo = String(row.pay_to ?? "").toLowerCase();
     if (!payTo || isExcludedPayTo(payTo)) continue;
     const facts = toRowFacts(row);
-    const days = failureDays.get(facts.endpointId);
-    const classified = classifySellerRow(facts, { sellerFailureDays: days ? [...days] : [] });
-    const sellerSide = classified.bucket === "seller";
     out.push({
       id: String(row.id),
       endpointId: facts.endpointId,
@@ -144,9 +164,40 @@ async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): 
         row.payload_non_empty === null || row.payload_non_empty === undefined
           ? undefined
           : Boolean(row.payload_non_empty),
-      sellerSide,
+      // isBadPaid reads sellerSide only when refundRowNeedsSellerSide is true. Those rows are classified below.
+      sellerSide: false,
       txHash: facts.txHash,
     });
+  }
+
+  const needs = out.filter((p) => refundRowNeedsSellerSide(p));
+  const sub = refundsSubTimingSink();
+  if (needs.length === 0) {
+    if (sub) sub.stats_failure_days = 0;
+    return out;
+  }
+
+  const endpointIds = [...new Set(needs.map((p) => p.endpointId))];
+  const tFailure = performance.now();
+  let classifyRows: Map<string, Record<string, unknown>>;
+  let failureDays: Map<string, Set<string>>;
+  try {
+    [classifyRows, failureDays] = await Promise.all([
+      timedDbExecute(() => readClassifyRows(db, needs.map((p) => p.id))) as Promise<Map<string, Record<string, unknown>>>,
+      timedDbExecute(() => readSellerFailureDays(db, endpointIds)) as Promise<Map<string, Set<string>>>,
+    ]);
+  } finally {
+    // Wall time of the classify read and the failure-day read, which now run together.
+    if (sub) sub.stats_failure_days = performance.now() - tFailure;
+  }
+
+  for (const p of needs) {
+    const row = classifyRows.get(p.id);
+    if (!row) continue;
+    const facts = toRowFacts(row);
+    const days = failureDays.get(facts.endpointId);
+    const classified = classifySellerRow(facts, { sellerFailureDays: days ? [...days] : [] });
+    p.sellerSide = classified.bucket === "seller";
   }
   return out;
 }
