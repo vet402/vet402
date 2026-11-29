@@ -149,23 +149,21 @@ export default function SignupPage() {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <article className="sheet">
-          <div className="doc-head doc-head-compact">
-            <div className="doc-head-col">
+          <div className="page-meta">
+            <div className="page-meta-col">
               <span>Access granted</span>
               <span>
                 {/* この頁のシアン1点。1回しか出ないという事実。 */}
                 Secret: <span className="text-signal">shown once</span>
               </span>
             </div>
-            <div className="doc-head-col">
+            <div className="page-meta-col">
               <span>vet402</span>
               <span>Signed in</span>
             </div>
           </div>
 
-          <h1 className="doc-title mt-8">Your API key</h1>
-          <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
+          <h1 className="page-title mt-8">Your API key</h1>
           <p className="doc-p mt-8">
             Copy this key now. <strong>It will not be shown again.</strong> You are signed in to the
             dashboard.
@@ -235,8 +233,8 @@ export default function SignupPage() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Free API key</span>
             <span>
               {/* この頁のシアン1点。無料枠という事実。 */}
@@ -246,7 +244,7 @@ export default function SignupPage() {
               </span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>No card required</span>
           </div>
@@ -255,7 +253,7 @@ export default function SignupPage() {
         {/* 2026-07-27 growth施策(週次)の見出しはスコアだけを入口にしていた。
             2026-10-21 A-07: 無料鍵は受取人スコア、リソース判定は鍵なし、の2文。
             ダッシュは使わない。eyebrow の "Vouch" は削除済み。 */}
-        <h1 className="doc-title mt-8 max-w-[42ch]">
+        <h1 className="page-title mt-8 max-w-[42ch]">
           A free API key adds score lookups for your agent. Seller checks need no key.
         </h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
@@ -273,8 +271,6 @@ export default function SignupPage() {
             Terms of Service
           </Link>
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
       {/* 2026-08-06 (UX audit item 7): this form now submits with or without
           JavaScript. The Server Action is the form's action, the inputs carry
           name attributes, and the email travels in the POST body (never a query

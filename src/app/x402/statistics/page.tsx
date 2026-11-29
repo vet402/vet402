@@ -18,7 +18,6 @@ import { GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-assets";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { faqPageJsonLd, statisticsFaq } from "@/lib/x402/aeo-faqs";
 import {
   STATISTICS_DEFINITIONS,
@@ -147,9 +146,8 @@ export default async function X402StatisticsPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>L1 ledger</span>
             {live && readAt ? (
               <X402LedgerReadLabel readAt={readAt} />
@@ -157,11 +155,9 @@ export default async function X402StatisticsPage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
-              {X402_ECONOMY_SERIES}
-              {" · "}
               <Link href="/observatory/state" className="underline">
                 State of x402
               </Link>
@@ -172,7 +168,7 @@ export default async function X402StatisticsPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">x402 purchase statistics</h1>
+        <h1 className="page-title mt-8">x402 purchase statistics</h1>
         {answerLead ? (
           <p className="doc-p text-brand-deep font-medium">{answerLead}</p>
         ) : (
@@ -186,8 +182,6 @@ export default async function X402StatisticsPage() {
           </Link>
           .
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Headline counts</span>

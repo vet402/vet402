@@ -120,9 +120,8 @@ export default async function ObservatoryPage({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Register: x402 endpoints, L0 · L1</span>
             <span className="doc-asof">
               {overview.latestSnapshot ? (
@@ -152,7 +151,7 @@ export default async function ObservatoryPage({
               )}
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory/state" className="underline">
@@ -171,7 +170,7 @@ export default async function ObservatoryPage({
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">The x402 Observatory</h1>
+        <h1 className="page-title mt-8">The x402 Observatory</h1>
         {/* 2026-08-23 UX: 表が何であるかを、Abstract を読む前に1行で言う。
             RFC の版面を壊さないよう新しい枠は足さず、表題直下の弱いインクの
             1行として置く。 */}
@@ -193,8 +192,6 @@ export default async function ObservatoryPage({
           </Link>
           .
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         {/* 2026-09-02 デザイン監査 P1: 1280×800 で最初の画面に操作対象が無かった（検索 y=831・
             図 y=1046・表 y=1177、Abstract 11 行が y=766–1140）。rule-double の直下を
             検索 → Figure 1 → §1 表にし、Abstract は §2「Reading this table」の冒頭へ移す（文は同じ）。 */}

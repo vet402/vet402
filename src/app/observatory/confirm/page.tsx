@@ -24,12 +24,12 @@ export default function Page() {
       <TokenStashScript />
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <article className="sheet">
-          <div className="doc-head">
-            <div className="doc-head-col">
+          <div className="page-meta">
+            <div className="page-meta-col">
               <span>Endpoint record emails</span>
               <span>Double opt-in</span>
             </div>
-            <div className="doc-head-col">
+            <div className="page-meta-col">
               <span>vet402</span>
               <span>
                 <Link href="/observatory" className="underline">
@@ -38,8 +38,7 @@ export default function Page() {
               </span>
             </div>
           </div>
-          <h1 className="doc-title mt-8">Confirm your email</h1>
-          <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+          <h1 className="page-title mt-8">Confirm your email</h1>
           <div className="mt-8">
             <SubscriptionAction mode="confirm" />
           </div>

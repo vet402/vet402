@@ -13,23 +13,19 @@ export default function NotFound() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <div className="doc-head">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Not found</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">404 Not Found</h1>
+        <h1 className="page-title mt-8">404 Not Found</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
           To check a seller, paste a URL on the home page.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <p className="mt-8 text-center text-[0.84375rem]">
           <Link href="/#lp-paste-url" className="doc-link">
             Check

@@ -5,7 +5,6 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import {
   AEO_CHECK_CURL_GEDX402,
   AEO_CHECK_RESPONSE_EXAMPLE,
@@ -56,9 +55,8 @@ export default async function TrustScorePage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Instead of 0 to 100</span>
             {live && readAt ? (
               <X402LedgerReadLabel readAt={readAt} />
@@ -66,23 +64,20 @@ export default async function TrustScorePage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>{X402_ECONOMY_SERIES}</span>
             <span>
               Page published <time dateTime={TRUST_SCORE_PUBLISHED}>{TRUST_SCORE_PUBLISHED}</time>
             </span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">x402 trust score</h1>
+        <h1 className="page-title mt-8">x402 trust score</h1>
         {PAGE.lead.map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
         ))}
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>{PAGE.sections.discontinued.title}</span>

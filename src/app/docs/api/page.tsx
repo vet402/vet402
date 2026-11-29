@@ -121,23 +121,21 @@ export default async function ApiDocsPage() {
       <WideColumn />
       <article className="sheet sheet-wide mt-6 space-y-10">
         <div>
-          <div className="doc-head doc-head-compact">
-            <div className="doc-head-col">
-              <span>Independent Measurement</span>
+          <div className="page-meta">
+            <div className="page-meta-col">
               <span>Interface: REST v1</span>
               <span>
                 {/* この頁のシアン1点。認証の形という事実。2026-09-29.3（監査 6 周目）: 判定と resolve は鍵不要。 */}
                 Auth: <span className="text-signal">none for decision &amp; resolve</span>
               </span>
             </div>
-            <div className="doc-head-col">
+            <div className="page-meta-col">
               <span>vet402</span>
-              <span>x402 Economy</span>
               <span>{buildMonth()}</span>
             </div>
           </div>
 
-          <h1 className="doc-title mt-8">API reference</h1>
+          <h1 className="page-title mt-8">API reference</h1>
           <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">
             Decision API for x402 agent payments.{" "}
@@ -146,7 +144,6 @@ export default async function ApiDocsPage() {
             </Link>
             .
           </p>
-          <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
         </div>
 
         <div className="space-y-3">

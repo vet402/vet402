@@ -102,19 +102,18 @@ export default async function StateOfX402ReportPage() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(dataset) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>x402 Economy</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Dated snapshot</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>Observatory</span>
             <span>{PUBLISHED}</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{doc.title}</h1>
+        <h1 className="page-title mt-8">{doc.title}</h1>
         <p className="doc-caption mt-2">
           Snapshot as of {SNAPSHOT_DATE} (UTC). Live figures:{" "}
           <Link href="/x402" className="doc-link">

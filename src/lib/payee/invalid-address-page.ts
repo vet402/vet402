@@ -51,8 +51,7 @@ export function invalidPayeeAddressHtml(): string {
 <main>
 <article>
 <div class="cols">
-<div><span>Independent Measurement</span><span>Status report</span></div>
-<div><span>vet402</span><span>x402 Economy</span></div>
+<div><span>vet402</span><span>Status report</span></div>
 </div>
 <h1>${INVALID_PAYEE_H1}</h1>
 <p class="detail">${INVALID_PAYEE_DETAIL.replace("0x", "<code>0x</code>")}</p>

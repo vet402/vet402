@@ -44,24 +44,20 @@ export default async function WaysToCheckSellerPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(article) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Before an agent pays</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>2026-11-16</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{H1}</h1>
+        <h1 className="page-title mt-8">{H1}</h1>
         <p className="doc-p">
           Each option below states what to look at, when to look at it, and where the description comes from.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Pay and read the response</span>

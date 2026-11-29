@@ -131,13 +131,12 @@ function FetchedAt({ at }: { at: string }) {
 
 function DocHead({ title, fetched }: { title: string; fetched: ReactNode }) {
   return (
-    <div className="doc-head doc-head-compact">
-      <div className="doc-head-col">
-        <span>Independent Measurement</span>
+    <div className="page-meta">
+      <div className="page-meta-col">
         <span>{title}</span>
         {fetched}
       </div>
-      <div className="doc-head-col">
+      <div className="page-meta-col">
         <span>vet402</span>
         <span className="doc-head-links">
           <Link href="/sellers" className="underline">
@@ -463,8 +462,7 @@ export function SellersIndexView({
     <article className="sheet sheet-wide">
       <WideColumn />
       <DocHead title="Sellers on Base: purchase results" fetched={<FetchedAt at={board.fetchedAt} />} />
-      <h1 className="doc-title mt-8">{sellersIndexHeading(boardAsOfDay(board))}</h1>
-      <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+      <h1 className="page-title mt-8">{sellersIndexHeading(boardAsOfDay(board))}</h1>
       <p className="doc-p">
         vet402 buys x402 listings with real USDC on Base and publishes what happened. Type your domain to see each
         of your Base listings: when vet402 last bought it, what it saw, what to fix, and whether a failure was on your
@@ -1353,9 +1351,8 @@ export function SellerDetailView({
       <WideColumn />
       <DocHead title="Seller: purchase results on Base" fetched={<FetchedAt at={detail.fetchedAt} />} />
       {/* 2026-09-29: 表題は最新の購入日つきの事実の言い方（sellerHeading）。ホスト名は長いのでどこででも折り返す。 */}
-      <h1 className="doc-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, head.at, head.chain)}</h1>
+      <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, head.at, head.chain)}</h1>
       {afterTitle}
-      <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
       <SellerSummaryLines d={detail} revalidateSec={revalidateSec} />
       {afterSummary}
       {(detail.withdrawnRoutes ?? []).length > 0 && (
@@ -1529,10 +1526,9 @@ export function SellerOtherChainsView({ other }: { other: SellerOtherChains }) {
     <article className="sheet sheet-wide">
       <WideColumn />
       <DocHead title="Seller: purchase records" fetched={<FetchedAt at={other.fetchedAt} />} />
-      <h1 className="doc-title mt-8 break-words">
+      <h1 className="page-title mt-8 break-words">
         Purchase records for <span className="[overflow-wrap:anywhere]">{other.host}</span>
       </h1>
-      <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
       <p className="doc-p">
         {other.host} has no active Base listing. Purchase records on {chainPhrase(other.listings.map((l) => l.chain))} are
         on this page. The host is absent from the{" "}
@@ -1667,8 +1663,7 @@ export function FixFirstView({ board }: { board: Pick<SellerBoard, "fetchedAt" |
     <article className="sheet sheet-wide">
       <WideColumn />
       <DocHead title="What to fix first (Base)" fetched={<FetchedAt at={board.fetchedAt} />} />
-      <h1 className="doc-title mt-8">{fixFirstHeading(boardAsOfDay(board))}</h1>
-      <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+      <h1 className="page-title mt-8">{fixFirstHeading(boardAsOfDay(board))}</h1>
       <p className="doc-p">
         The Base listings whose latest purchase did not deliver ({n(failed)} of {n(paid)} that vet402 paid for),
         grouped by what went wrong.
@@ -1748,7 +1743,7 @@ export function SellersNotice({ title, children }: { title: string; children: Re
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
-      <h1 className="doc-title mt-4">{title}</h1>
+      <h1 className="page-title mt-4">{title}</h1>
       <p className="doc-p">{children}</p>
     </article>
   );

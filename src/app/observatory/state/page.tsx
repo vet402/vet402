@@ -258,12 +258,11 @@ export default async function ObservatoryStatePage() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Report: State of x402 (L0 aggregate)</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory" className="underline">
@@ -325,7 +324,7 @@ export default async function ObservatoryStatePage() {
           </div>
         </details>
 
-        <h1 className="doc-title mt-8">State of x402</h1>
+        <h1 className="page-title mt-8">State of x402</h1>
         <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-brand-deep">
@@ -417,8 +416,6 @@ export default async function ObservatoryStatePage() {
             </p>
           </div>
         </details>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">

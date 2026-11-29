@@ -105,9 +105,8 @@ export default async function RefundsPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faq) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>After an agent pays</span>
             {live && readAt ? (
               <span>
@@ -117,14 +116,13 @@ export default async function RefundsPage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>{REFUNDS_UPDATED}</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{REFUNDS_TITLE}</h1>
+        <h1 className="page-title mt-8">{REFUNDS_TITLE}</h1>
         <p className="doc-p">
           When an x402 payment fails or the seller does not deliver after settlement, recovery depends on the payment
           scheme the seller offered in its 402.
@@ -134,8 +132,6 @@ export default async function RefundsPage() {
           charged. The auth-capture scheme adds void and refund for the seller, and reclaim for the buyer once the
           capture deadline passes. Before paying, a buyer can read what vet402 recorded when it paid the same seller.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>The exact scheme</span>

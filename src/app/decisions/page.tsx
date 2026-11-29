@@ -113,9 +113,8 @@ export default async function DecisionsPage() {
       <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(webPage) }} />
       <article className="sheet sheet-wide">
         <WideColumn />
-        <div className="doc-head">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Register: pay-or-refuse decisions (last {DECISION_WINDOW_DAYS} days)</span>
             {/* 2026-09-04 外部監査 E・P0-4: この 3 つの数は "last 30 days" と名乗りながら
                 LIMIT 200 で切ったあとの行を数えていた。合計は窓全体を SQL で数える。 */}
@@ -128,7 +127,7 @@ export default async function DecisionsPage() {
               <span className="text-signal">{feed.totals.paidNoSettlement.toLocaleString()}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory" className="underline">
@@ -143,10 +142,8 @@ export default async function DecisionsPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Decisions</h1>
+        <h1 className="page-title mt-8">Decisions</h1>
         <p className="doc-p text-brand-lift">as of {asOf}</p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">

@@ -67,23 +67,20 @@ export default async function AboutPage() {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd({ ...organizationJsonLd(ABOUT_OG_DESCRIPTION), award: credentialAwards() }) }}
         />
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Page: about</span>
             <span>
               Revision: <span className="text-signal">{revisionLong}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>{revisionMonth}</span>
           </div>
         </div>
         <div>
-          <h1 className="doc-title mt-8">About vet402</h1>
-          <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+          <h1 className="page-title mt-8">About vet402</h1>
         </div>
 
         <p>

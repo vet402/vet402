@@ -10,7 +10,6 @@ import { headers } from "next/headers";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { formatPct1 } from "@/lib/util/pct";
-import { buildMonth } from "@/lib/build-month";
 import {
   getCoverageShareCached,
   getObservatoryStatsCached,
@@ -19,11 +18,11 @@ import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate
 import { FunnelFigure } from "@/components/site/Figures";
 import { SettledChainsSection, homeLedgerOf } from "@/components/site/HomeLedger";
 import { HomeIntro } from "@/components/site/home/HomeIntro";
+import { MemoPageMeta } from "@/components/site/home/MemoPageMeta";
 import { WideColumn } from "@/components/site/WideColumn";
 import { getHomeExampleCached } from "@/lib/observatory/home-example";
 import { formDisputeQueueSummary } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
-import { liveStatusLabel } from "@/lib/about/live-status-label";
 
 const MEMO_DESCRIPTION =
   "The full vet402 memo: verification levels, what a verdict carries, what is live, the public ledger by chain, access tiers and references. Settlement assets include USDC.";
@@ -53,32 +52,6 @@ export const metadata = pageMetadata({
  * from the same cached ledger read as Fig. 1. The chain table replaced the memo's former §5
  * "Chains" and keeps its anchor `#chains`; the old §6 "Status of this work" is §5 now.
  */
-
-type HeadLeftRow = { label: string; value: string | null; signal?: boolean };
-
-const HEAD_LEFT: HeadLeftRow[] = [
-  { label: "Network Working Group", value: null },
-  { label: "Request for Verification", value: "402" },
-  { label: "Category", value: "Independent Measurement" },
-];
-
-// 2026-08-13 UX監査R1 [D4]: 4ペルソナが独立に「ヘッダは trust scores を
-// obsoletes と言っているのに §2.1 は今日返るのが trust score だと言っている」
-// と矛盾を報告した。当時はヘッダ文言を据え置き、その行から §2.1 へ飛べるようにした。
-// 2026-09-02 敵対的監査: 今日返るのがまだ trust score である以上、書誌欄は
-// 「Obsoletes（廃止した）」ではなく「Updates（更新する）」が事実。RFC の書誌欄の
-// 語彙のまま、主張を実態に合わせる。§2.1 へのリンクはそのまま。
-const HEAD_RIGHT: { value: string; href?: string; title?: string }[] = [
-  { value: "vet402" },
-  { value: "x402 Economy" },
-  { value: buildMonth() },
-  {
-    // 2026-09-29 ペルソナ監査: 「Updates: trust scores」は先頭画面で score を信頼の保証と読ませた。
-    value: "How the older score relates to L0–L2",
-    href: "#methodology",
-    title: "The 0–100 score is an older opinion signal, not a measurement or a guarantee — see section 2.1",
-  },
-];
 
 const CONTENTS = [
   { no: "1.", title: "The problem this memo addresses", href: "#gap", kind: "background" },
@@ -139,8 +112,7 @@ export default async function Memo() {
   ]);
   const ledger = homeLedgerOf(stats);
   const latestPurchaseAt = example?.latest[0]?.attemptedAt ?? null;
-  const statusValue = liveStatusLabel(latestPurchaseAt, stats?.readAt ?? null);
-  const headLeft: HeadLeftRow[] = [...HEAD_LEFT, { label: "Status", value: statusValue, signal: true }];
+  const readAt = stats?.readAt ?? null;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -185,10 +157,10 @@ export default async function Memo() {
             書誌欄・Abstract・#gap 以降は下に残す。ETHOnline の導線も書誌欄に残る。 */}
         <HomeIntro
           ledger={ledger}
-          readAt={stats?.readAt ?? null}
+          readAt={readAt}
           settled4xx={ledger ? (stats?.l1.inconclusiveSettled ?? null) : null}
           example={example}
-          statusLabel={statusValue}
+          latestPurchaseAt={latestPurchaseAt}
         />
 
         {/* 2026-09-29 ペルソナ監査: 初見が掴む 3 点。文言は据え置き。2 列の直下。 */}
@@ -200,8 +172,6 @@ export default async function Memo() {
           <dt className="font-semibold">What vet402 does not do</dt>
           <dd>Guarantee a seller, refund, handle chargebacks, check identity (KYC), or hold your funds. A spending cap you set runs in your own process, in the SDK.</dd>
         </dl>
-
-        <div className="rule-double mt-16" />
         <p className="doc-note mt-4">
           Customer count and revenue: not published. Counts on this page are read from{" "}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -227,56 +197,11 @@ export default async function Memo() {
             media query）。line-height 1.7 のままだと、この1ブロックだけで
             198px — モバイルの fold の約1/4 を、まだ何も言っていない書誌情報が
             占めていた。行間と2列間の空きだけを詰める（文字サイズも行数も同じ）。 */}
-        <div className="doc-head mt-8 max-sm:gap-2 max-sm:leading-[1.3] sm:mt-10">
-          <div className="doc-head-col">
-            {headLeft.map((row) => (
-              <span key={row.label}>
-                {row.label}
-                {row.value ? ": " : ""}
-                {row.value ? (
-                  // シアンは1画面1箇所。この Status 値がその1点で、装飾ではなく
-                  // 「いまどの段階にあるか」という事実に充てている。
-                  // 色は #0e7490（白地 5.36:1）。ブランドシートの #0891b2 は
-                  // 白地 3.68:1 で本文サイズの文字には AA が足りない。
-                  <span className={row.signal ? "text-signal" : undefined}>{row.value}</span>
-                ) : null}
-              </span>
-            ))}
-            {/* 2026-09-09: ETHOnline の提出フォームは Demo URL に vet402.com を指す。判定者が
-                この頁に着いたとき /ethonline へ 1 クリックで行ける導線を Status 行の直下に置く
-                （これが /ethonline への唯一の内部リンク。sitemap.ts の規則の根拠でもある）。 */}
-            <span>
-              <Link
-                href="/ethonline"
-                className="doc-link"
-                title="payOrRefuse, built on vet402, won the Bazantic prize at ETHOnline 2026. The submission page: one command, the documents in reading order, the disclosure"
-              >
-                {/* 2026-10-15: judging is over and the prize is paid. The link stays (sitemap rule), the label says the result. */}
-                ETHOnline 2026: payOrRefuse won Bazantic →
-              </Link>
-            </span>
-          </div>
-          <div className="doc-head-col">
-            {HEAD_RIGHT.map((row) =>
-              row.href ? (
-                <span key={row.value}>
-                  <Link href={row.href} className="doc-link" title={row.title}>
-                    {row.value}
-                  </Link>
-                </span>
-              ) : (
-                <span key={row.value}>{row.value}</span>
-              ),
-            )}
-          </div>
-        </div>
+        <MemoPageMeta latestPurchaseAt={latestPurchaseAt} readAt={readAt} />
 
         <p className="mx-auto mt-4 max-w-[52ch] text-center text-brand-lift sm:mt-6">
           vet402 buys. vet402 settles. vet402 publishes the measurements.
         </p>
-
-        <div className="rule-double mx-auto mt-2 w-full max-w-[34ch] sm:mt-4" />
-
         {/* マークは 132 → 104px（モバイルと同寸）。[M8] の 123px のうち 28px を
             ここから出している。紙面の中央・ダブルルールの直下という位置は同じ。
             2026-08-13 再監査: 640px 未満では 72px。[M8] で desktop の寸法を

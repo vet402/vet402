@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { AEO_CHECK_CURL_GEDX402 } from "@/lib/x402/aeo-check-example";
 import { agentPaymentSafetyFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -50,28 +49,25 @@ export default async function AgentPaymentSafetyPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Before The Signature</span>
             <span>For agent builders</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>{X402_ECONOMY_SERIES}</span>
             <span>
               Page published <time dateTime={AGENT_PAYMENT_SAFETY_PUBLISHED}>{AGENT_PAYMENT_SAFETY_PUBLISHED}</time>
             </span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{PAGE.h1}</h1>
+        <h1 className="page-title mt-8">{PAGE.h1}</h1>
         {PAGE.lead.map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
         ))}
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>{s.local.title}</span>

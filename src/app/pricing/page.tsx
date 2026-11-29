@@ -40,8 +40,7 @@ export default async function PricingPage() {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(webPage) }}
         />
-        <h1 className="doc-title mt-8">vet402 pricing</h1>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+        <h1 className="page-title mt-8">vet402 pricing</h1>
         <PricingSection className="mt-8" titleId="pricing-standalone-title" />
         <PricingPageDetails />
       </article>

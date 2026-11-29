@@ -90,12 +90,11 @@ export default async function ImpactPage() {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Public-good contribution, verifiable</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory/state" className="underline">
@@ -110,7 +109,7 @@ export default async function ImpactPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Impact</h1>
+        <h1 className="page-title mt-8">Impact</h1>
         <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">
           x402 agent payment measurements, each figure linked to its API. Chain counts are on{" "}
           <Link href="/x402/chains" className="doc-link">
@@ -119,8 +118,6 @@ export default async function ImpactPage() {
           .
         </p>
         <p className="doc-p">{citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, retrievedOn)}</p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">

@@ -106,9 +106,8 @@ export default async function X402PillarPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>x402 reference</span>
             {live && stats ? (
               <span>
@@ -118,22 +117,19 @@ export default async function X402PillarPage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>2026-11-10</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{headline}</h1>
+        <h1 className="page-title mt-8">{headline}</h1>
         <p className="doc-p">
           x402 is an open payment standard that lets a client, often an AI agent, pay for an HTTP request. The server
           answers 402 Payment Required with its terms, the client signs a payment, often in USDC, and sends the same
           request again with the payment attached. vet402 buys from x402 sellers and publishes what each purchase
           delivered, so this page pairs the explanation with live numbers from those purchases.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head mt-8">
           <span>How an x402 payment works</span>
         </h2>

@@ -126,14 +126,14 @@ export default async function PayeeIndexPage({
         dangerouslySetInnerHTML={{ __html: safeJsonLd(howTo) }}
       />
       <article className="sheet">
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Address control verified</span>
             {/* 2026-08-13 [M5]: "Level: L0 identity claim" をやめた。LP §2 の
                 L0 は Liveness で、同じ記号が別の意味で2箇所にあった。 */}
             <span>Claim: wallet control by signature</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               {/* この頁のシアン1点。鍵が要らないという事実。 */}
@@ -142,12 +142,10 @@ export default async function PayeeIndexPage({
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Verify a payee</h1>
+        <h1 className="page-title mt-8">Verify a payee</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
           Who controls this wallet, and what did the record say the last time we looked?
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <form method="get" action="/payee" className="mt-10">
           <label htmlFor="address" className="doc-caption block">
             Base wallet address

@@ -184,8 +184,8 @@ export default async function AgentPage({
         />
         <TrackView event="passport_view" props={{ band, verified: Boolean(entry) }} withReferrerType />
 
-        <div className="doc-head">
-          <div className="doc-head-col">
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>{entry ? "Verified agent" : "Agent passport"}</span>
             <span>Subject: ERC-8004 agent id</span>
             <span>
@@ -193,16 +193,14 @@ export default async function AgentPage({
               <span className="text-signal">{entry ? "claimed and proven" : "unclaimed"}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>Claim: wallet control by signature</span>
             <span>Engine: agent/wallet, computed on request</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Agent #{agentId.toString()}</h1>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
+        <h1 className="page-title mt-8">Agent #{agentId.toString()}</h1>
         {entry ? (
           <div className="mt-8 border-l-[3px] border-brand-deep bg-ground px-5 py-4">
             <p className="text-brand-deep">{entry.name}</p>

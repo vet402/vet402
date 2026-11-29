@@ -21,6 +21,7 @@
 import Link from "next/link";
 import OutboundAnchor from "@/components/site/OutboundAnchor";
 import { Wordmark } from "@/components/site/Wordmark";
+import { isPaperRoute } from "@/lib/design/paper-routes";
 // 2026-09-02 Takeshi「フッターのバランスが悪い。本当に必要なものだけ残し、配置と内容を最適化」。
 // それまでは Index 11 / Operator 6 / Cite 2 の 3 列で、左だけが長い索引だった。
 // 3 列を「測定の記録 / 使う / 会社」に組み直して 5 / 4 / 4 に揃え、法務と機械向けは
@@ -105,23 +106,32 @@ const SMALL_PRINT_LINKS = [
   { label: "llms.txt", href: "/llms.txt" },
 ];
 
-export function SiteFooter({ pathname: _pathname = "" }: { pathname?: string }) {
+export function SiteFooter({ pathname = "" }: { pathname?: string }) {
   const year = new Date().getFullYear();
   const smallPrint = SMALL_PRINT_LINKS;
+  const paper = isPaperRoute(pathname);
 
   return (
     // ヘッダと同じ式で紙面の本文列に揃える（外は main と同じ余白、内は .sheet と
     // 同じ余白）。奥付が本文と同じ走り出しに乗る。
     <footer className="mt-16 bg-ground px-4 pb-12 sm:px-6 md:px-8">
       <div className="mx-auto w-full max-w-[var(--column)] px-[var(--sheet-pad)] pt-1 lg:max-w-[1200px]">
-        <div className="rule-double" />
+        {paper ? (
+          <>
+            <div className="rule-double" />
 
-        {/* RFC page foot — three parts, left / centre / right. */}
-        <div className="flex items-baseline justify-between gap-3 pt-3 text-[0.84375rem] text-brand-lift">
-          <Wordmark className="text-[0.84375rem]" />
-          <span className="hidden sm:inline">Independent Measurement</span>
-          <span>[Page 1]</span>
-        </div>
+            {/* RFC page foot — three parts, left / centre / right. */}
+            <div className="flex items-baseline justify-between gap-3 pt-3 text-[0.84375rem] text-brand-lift">
+              <Wordmark className="text-[0.84375rem]" />
+              <span className="hidden sm:inline">Independent Measurement</span>
+              <span>[Page 1]</span>
+            </div>
+          </>
+        ) : (
+          <div className="border-t border-hair pt-6">
+            <Wordmark className="text-[0.84375rem] text-brand-lift" />
+          </div>
+        )}
 
         {/* 4 列。640px 未満は 1 列に積む（2 列だと末尾が孤立して段が崩れる）。 */}
         <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">

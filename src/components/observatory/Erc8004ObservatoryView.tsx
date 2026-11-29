@@ -19,7 +19,7 @@ export function Erc8004ObservatoryView({ data }: { data: Erc8004MatchRead }) {
 
   return (
     <>
-      <h1 className="doc-title mt-8">ERC-8004 agents matched to vet402 payTo addresses</h1>
+      <h1 className="page-title mt-8">ERC-8004 agents matched to vet402 payTo addresses</h1>
       <p className="doc-p mt-4 text-brand">
         Read at <span className="text-signal">{readAt}</span>. These figures come from the same database
         read as the <code>erc8004</code> object in{" "}

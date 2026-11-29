@@ -11,7 +11,6 @@ import { publicChainLabel } from "@/lib/observatory/chains";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { TableScroll } from "@/components/site/TableScroll";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { chainsHubFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 
 const PAGE = CHAINS_HUB;
@@ -64,9 +63,8 @@ export default async function ChainsHubPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Purchase lanes</span>
             {readable && stats ? (
               <X402LedgerReadLabel readAt={stats.readAt} />
@@ -74,11 +72,9 @@ export default async function ChainsHubPage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
-              {X402_ECONOMY_SERIES}
-              {" · "}
               <Link href="/observatory/state" className="underline">
                 State of x402
               </Link>
@@ -89,14 +85,12 @@ export default async function ChainsHubPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{PAGE.h1}</h1>
+        <h1 className="page-title mt-8">{PAGE.h1}</h1>
         {PAGE.lead.map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
         ))}
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Purchase lanes</span>

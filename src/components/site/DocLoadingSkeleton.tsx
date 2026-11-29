@@ -21,7 +21,7 @@ export function DocLoadingSkeleton({
       aria-labelledby={pageTitle ? "doc-loading-title" : undefined}
     >
       {pageTitle ? (
-        <h1 id="doc-loading-title" className="doc-title mt-8">
+        <h1 id="doc-loading-title" className="page-title mt-8">
           {pageTitle}
         </h1>
       ) : null}
@@ -33,7 +33,6 @@ export function DocLoadingSkeleton({
           <div className="doc-skel h-6 w-3/4 max-w-[42ch]" />
           <div className="doc-skel h-6 w-1/2 max-w-[30ch]" />
         </div>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
         <div className="mt-8 space-y-3">
           {Array.from({ length: rows }).map((_, i) => (
             <div key={i} className="doc-skel" style={{ width: `${85 - (i % 3) * 12}%` }} />

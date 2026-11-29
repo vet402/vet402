@@ -127,7 +127,7 @@ export default async function UsageMonthlyPage({
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <h1 className="doc-title mt-8">Decision call counts</h1>
+        <h1 className="page-title mt-8">Decision call counts</h1>
         <p className="doc-p">
           This page sums decision API answers made with a key, for one published chain and one closed UTC month. The
           figures are stored on the first read after 00:00 UTC on the 3rd day of the next month, and later reads return

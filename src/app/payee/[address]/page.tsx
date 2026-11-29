@@ -241,8 +241,8 @@ export default async function PayeePage({
           <TrackView event="payee_scored" props={{ band, verified: Boolean(entry) }} />
         ) : null}
 
-        <div className="doc-head">
-          <div className="doc-head-col">
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Address control verified</span>
             <span>Subject: Base wallet</span>
             <span>
@@ -251,7 +251,7 @@ export default async function PayeePage({
               <span className="text-signal">{entry ? "claimed and proven" : "unclaimed"}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             {/* 2026-08-13 UX監査2巡目 [M5]: ここは "Level: L0 identity claim" と
                 書いていた。LP §2 の L0 は Liveness（エンドポイントが正しく答えるか）
@@ -290,8 +290,6 @@ export default async function PayeePage({
           <span className="sr-only">Payee verification result for wallet </span>
           {checksummed}
         </h1>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         {/* 2026-08-14 UX: 買い手の一語の答えを頁の頭・最大字級で。ALLOW/WARN/BLOCK
             と Go/Caution/Stop を並べ、判定バッジ（同製品唯一の判定表示体）を添える。
             数値・データの厚み・二エンジン差は下の枠へ降ろす。 */}

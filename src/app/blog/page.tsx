@@ -49,22 +49,20 @@ export default async function BlogIndexPage() {
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Notes</span>
             <span>
               Entries: <span className="text-signal">{posts.length}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>{buildMonth()}</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Notes on x402 agent payments</h1>
+        <h1 className="page-title mt-8">Notes on x402 agent payments</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
           Notes on x402 agent payments, stablecoin payments, and what a buyer can check before paying.{" "}
           <Link href="/x402/stablecoin-payments" className="doc-link">
@@ -72,8 +70,6 @@ export default async function BlogIndexPage() {
           </Link>
           .
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <ul className="mt-10 border-t border-brand-deep">
           {posts.map((post) => (
             <li key={post.slug} className="border-b border-hair py-6">

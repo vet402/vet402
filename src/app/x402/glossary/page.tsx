@@ -168,7 +168,7 @@ export default async function GlossaryPage() {
             dangerouslySetInnerHTML={{ __html: safeJsonLd(doc) }}
           />
         ))}
-        <h1 className="doc-title mt-8">x402 and ERC-8004 glossary</h1>
+        <h1 className="page-title mt-8">x402 and ERC-8004 glossary</h1>
         <p className="doc-p">
           Protocol terms, one line each, with the primary source. Words vet402 uses for its own measurements (L0, L1,
           L2, delivered, inconclusive) are defined in the{" "}
