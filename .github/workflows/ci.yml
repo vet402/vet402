@@ -211,6 +211,12 @@ jobs:
         run: npm ci --prefix examples/stripe-mpp
       - name: stripe-mpp example tests
         run: npm test --prefix examples/stripe-mpp
+      - name: Install Cloudflare Worker example deps
+        run: npm ci --prefix examples/cloudflare-worker
+      - name: Cloudflare Worker example tests
+        run: npm test --prefix examples/cloudflare-worker
+      - name: Cloudflare Worker example typecheck
+        run: npm run typecheck --prefix examples/cloudflare-worker
 
   # 2026-09-07. 今日、緑のまま戻ってくる穴が2つ見つかった。
   #   (1) SDK の 27 変異（packages/sdk/test-mutations.mjs）は `npm run mutations` を人が打ったときしか
