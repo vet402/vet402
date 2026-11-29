@@ -677,6 +677,9 @@ export const x402Endpoints = pgTable(
       .on(t.resourceKey)
       .where(sql`${t.source} in ('cdp_bazaar', 'circle_discovery')`),
     index("x402_endpoints_payto_idx").on(t.payTo),
+    // 2026-11-29: seller pages and the refund reader match lower(resource_key) = host or LIKE 'host/%' / 'host:%'.
+    // Applied on production with scripts/sql/2026-11-29-endpoints-lower-resource-key-idx.sql.
+    index("x402_endpoints_lower_resource_key_pattern_idx").using("btree", sql`lower(${t.resourceKey}) text_pattern_ops`),
     index("x402_endpoints_status_idx").on(t.status),
     index("x402_endpoints_resource_id_idx").on(t.resourceId),
     index("x402_endpoints_endpoint_hash_idx").on(t.endpointHash),
