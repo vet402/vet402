@@ -19,6 +19,7 @@ export type HostBadge = {
 };
 
 export const HOST_BADGE_HEIGHT = 38;
+export const MEASUREMENT_FOOTER = "measurement, not a guarantee";
 const MARK_W = 58;
 const LEFT = "#111111";
 const RIGHT = "#555555";
@@ -26,26 +27,51 @@ const CHAR_W = 6.2;
 const SUB_CHAR_W = 5.4;
 const PAD = 16;
 
+function legacyLine2BudgetWidth(line1: string, host: string, date: string): number {
+  return hostBadgeWidth(line1, `${host} · vet402.com/sellers · ${date}`);
+}
+
+/** Keeps line2 within the width budget of the pre-U8 line2 shape (host · sellers · date). */
+function hostForLine2(line1: string, host: string, date: string): string {
+  const budget = legacyLine2BudgetWidth(line1, host, date);
+  let display = host;
+  const line2 = () => `${display} · ${date} · ${MEASUREMENT_FOOTER}`;
+  while (display.length > 1 && hostBadgeWidth(line1, line2()) > budget) {
+    if (display.endsWith("…")) {
+      display = display.slice(0, -2);
+      continue;
+    }
+    display = `${display.slice(0, -1)}…`;
+  }
+  return display;
+}
+
 export function hostBadgeCopy(input: HostBadgeInput): HostBadge {
   const host = input.host.trim();
   const settled = Math.max(0, Math.trunc(input.settled));
   const answered = Math.max(0, Math.min(settled, Math.trunc(input.answered)));
   const date = input.asOfDate.trim();
-  const line2 = `${host} · vet402.com/sellers · ${date}`;
+  const line1 =
+    settled === 0
+      ? "no paid calls in 30 days"
+      : `${answered} of ${settled} paid calls by vet402 answered with 2xx · 30 days`;
+  const displayHost = hostForLine2(line1, host, date);
+  const line2 = `${displayHost} · ${date} · ${MEASUREMENT_FOOTER}`;
   const detail = `Details at vet402.com/sellers/${host}`;
+  const measureNote = MEASUREMENT_FOOTER;
   if (settled === 0) {
     return {
-      line1: "no paid calls in 30 days",
+      line1,
       line2,
-      aria: `vet402 made no paid calls to ${host} in the 30 days to ${date}. ${detail}`,
+      aria: `vet402 made no paid calls to ${host} in the 30 days to ${date}. ${measureNote}. ${detail}`,
     };
   }
   return {
-    line1: `${answered} of ${settled} paid calls by vet402 answered with 2xx · 30 days`,
+    line1,
     line2,
     aria:
       `vet402 measured ${host}: of the ${settled} paid calls vet402 made in the 30 days to ${date}, ` +
-      `${answered} were answered with a 2xx other than 202. ${detail}`,
+      `${answered} were answered with a 2xx other than 202. ${measureNote}. ${detail}`,
   };
 }
 

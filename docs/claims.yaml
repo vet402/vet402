@@ -281,7 +281,7 @@ claims:
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
   - id: decisions_every_decision_the_daily_verifier
-    surface: src/app/decisions/page.tsx
+    surface: src/lib/og/decisions-copy.ts
     quote: "Every decision the daily verifier actually made with its own funds: refusals before"
     means: "自己資金で行った決定（署名前の拒否と支払後の結果）を全部出す"
     check:
@@ -540,7 +540,7 @@ claims:
       assert: "indexed_since.window_covered_days <= 30"
     verified_at: 2026-09-05
   - id: impact_and_a_hash_chained_ledger
-    surface: src/app/impact/page.tsx
+    surface: src/lib/og/impact-copy.ts
     # 2026-09-28: メタ説明を 160 字に収めた際に文言を詰めた（意味は同じ）。
     quote: "a hash-chained ledger. Every figure links to its API."
     means: "各数字が、それを出す API へ 1 対 1 でリンクしている（メタ説明）"

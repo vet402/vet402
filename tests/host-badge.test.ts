@@ -66,5 +66,15 @@ test("receipt badge output has only grey fills", () => {
 test("width grows with longer line1", () => {
   const short = hostBadgeCopy({ host: "a.example", settled: 1, answered: 1, asOfDate: "2026-11-11" });
   const long = hostBadgeCopy({ host: "a.example", settled: 9999, answered: 9998, asOfDate: "2026-11-11" });
+  assert.ok(long.line1.length > short.line1.length);
   assert.ok(hostBadgeWidth(long.line1, long.line2) > hostBadgeWidth(short.line1, short.line2));
+});
+
+test("long host line2 stays within legacy width budget", () => {
+  const host = "very-long-hostname-for-badge-width.example.com";
+  const date = "2026-11-11";
+  const b = hostBadgeCopy({ host, settled: 1, answered: 1, asOfDate: date });
+  const legacyW = hostBadgeWidth(b.line1, `${host} · vet402.com/sellers · ${date}`);
+  assert.ok(hostBadgeWidth(b.line1, b.line2) <= legacyW);
+  assert.match(b.line2, /measurement, not a guarantee$/);
 });

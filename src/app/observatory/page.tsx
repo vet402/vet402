@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { OBSERVATORY_OG_DESCRIPTION, OBSERVATORY_OG_TITLE } from "@/lib/og/observatory-copy";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
@@ -47,10 +48,10 @@ import { glossaryHref, metricNameById } from "@/lib/observatory/metrics-glossary
 export const metadata: Metadata = pageMetadata({
   // 2026-11-29 SEO: 3 weeks at position 3.9 with no clicks (GSC). The title says what a searcher gets
   // (which endpoints deliver when paid) and the description names the two checks and the chain filter.
-  title: "x402 Observatory: which endpoints deliver when paid",
-  description:
-    "The x402 catalog, measured: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid with its own money. Filter by chain.",
+  title: OBSERVATORY_OG_TITLE,
+  description: OBSERVATORY_OG_DESCRIPTION,
   path: "/observatory",
+  perRouteOgImage: true,
 });
 
 export const revalidate = 600;

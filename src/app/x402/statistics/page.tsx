@@ -37,6 +37,7 @@ export const metadata: Metadata = pageMetadata({
   description: STATISTICS_PAGE_DESCRIPTION,
   path: PATH,
   markdown: true,
+  perRouteOgImage: true,
 });
 
 export const revalidate = 300;

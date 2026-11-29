@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { FAQ_OG_DESCRIPTION, FAQ_OG_TITLE } from "@/lib/og/faq-copy";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { buildMonth } from "@/lib/build-month";
 // 2026-08-13 UX監査R1 [C1]: 設問は src/components/site/faq-data.ts へ移した。
@@ -12,10 +13,10 @@ import { WHAT_IS_X402_LEAD } from "@/components/site/x402-answers";
 import TrackView from "@/components/site/TrackView";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Questions and answers on x402 payments",
-  description:
-    "x402 is an HTTP 402 payment protocol for AI agents. Answers on how a caller pays, often in USDC, and how vet402 measures delivery.",
+  title: FAQ_OG_TITLE,
+  description: FAQ_OG_DESCRIPTION,
   path: "/faq",
+  perRouteOgImage: true,
 });
 
 export default async function FaqPage() {

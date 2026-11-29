@@ -10,6 +10,7 @@ import { HomeLivenessNote } from "@/components/site/StatusBanner";
 import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { HOME_OG_DESCRIPTION, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -23,10 +24,10 @@ import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/me
 import s from "./home.module.css";
 
 export const metadata = pageMetadata({
-  title: "Know if an x402 seller delivers before your agent pays | vet402",
-  description:
-    "vet402 pays x402 sellers with its own money and publishes what came back. Paste a URL to see the record. Settlement assets include USDC.",
+  title: HOME_OG_TITLE,
+  description: HOME_OG_DESCRIPTION,
   path: "/",
+  perRouteOgImage: true,
 });
 
 export const viewport: Viewport = {

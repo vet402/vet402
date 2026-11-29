@@ -62,7 +62,7 @@ test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", 
   assert.doesNotMatch(read("src/app/signup/layout.tsx"), SAFE_RE);
   assert.doesNotMatch(read("src/lib/seo.ts"), SAFE_RE);
   assert.doesNotMatch(read("src/app/layout.tsx"), SAFE_RE);
-  assert.doesNotMatch(read("src/app/opengraph-image.alt.txt"), SAFE_RE);
+  assert.doesNotMatch(read("src/lib/og/home-copy.ts"), SAFE_RE);
   assert.doesNotMatch(read("src/lib/connect/snippets.ts"), SAFE_RE);
   assert.doesNotMatch(read("src/app/connect/page.tsx"), SAFE_RE);
   for (const f of HOME_RENDERED) {

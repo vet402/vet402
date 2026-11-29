@@ -82,7 +82,6 @@ test("自己参照 canonical はルート layout に在る", () => {
 });
 
 test("OG 画像は実在する（HTML だけ正しく見える状態を作らない）", () => {
-  // ファイル規約（src/app/opengraph-image.png）で配信されるので、実体はそこ。
   const candidates = [
     join(ROOT, "src/app", OG_IMAGE_PATH.replace(/^\//, "")),
     join(ROOT, "public", OG_IMAGE_PATH.replace(/^\//, "")),
@@ -91,8 +90,9 @@ test("OG 画像は実在する（HTML だけ正しく見える状態を作らな
     candidates.some((p) => existsSync(p)),
     `${OG_IMAGE_PATH} の実体が無い: ${candidates.join(" / ")}`,
   );
-  const alt = join(ROOT, "src/app/opengraph-image.alt.txt");
-  assert.ok(existsSync(alt), "opengraph-image.alt.txt が無い");
+  const homeOg = join(ROOT, "src/app/opengraph-image.tsx");
+  assert.ok(existsSync(homeOg), "home opengraph-image.tsx が無い");
+  assert.ok(!existsSync(join(ROOT, "src/app/opengraph-image.png")), "home ルートの png 重複は無い");
 });
 
 test("sitemap の全エントリが lastmod を持ち、未来日付が無い", async () => {

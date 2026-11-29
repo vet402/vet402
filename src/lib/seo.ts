@@ -29,8 +29,8 @@ export const TWITTER_SITE = "@vet402_com";
 /**
  * src/app/opengraph-image.png（1200×630）。
  * 2026-11-09 にオーナーが承認した白黒の共有画像。
- * alt は画像に書いてある2行。openGraph を自分で持たない経路
- * （/rwa と /tokyo）は opengraph-image.alt.txt から同じ文を受け継ぐ。
+ * alt は画像に書いてある2行。openGraph を自分で持たない経路（/rwa と /tokyo）は
+ * OG_IMAGE_ALT と同じ文。
  * /ethonline も同じ画像なので、同じ文。
  */
 export const OG_IMAGE_PATH = "/opengraph-image.png";
@@ -122,6 +122,11 @@ type PageMetaInput = {
   noindex?: boolean;
   /** When true, adds `<link rel="alternate" type="text/markdown">` for `{path}.md`. */
   markdown?: boolean;
+  /**
+   * When true, omit openGraph.images and twitter.images so the colocated
+   * opengraph-image.tsx for this path wins (2026-11-29 U8a).
+   */
+  perRouteOgImage?: boolean;
 };
 
 // BreadcrumbList の JSON-LD を組む（2026-08-14 AEO）。回答エンジン・検索が
@@ -150,9 +155,15 @@ export function pageMetadata({
   noindex = false,
   imageAlt,
   markdown = false,
+  perRouteOgImage = false,
 }: PageMetaInput): Metadata {
   const url = path === "/" ? SITE_URL : `${SITE_URL}${path}`;
   const alt = imageAlt ?? OG_IMAGE_ALT;
+  const imagePath = perRouteOgImage ? (path === "/" ? "/opengraph-image" : `${path}/opengraph-image`) : OG_IMAGE_PATH;
+  const shareImages = perRouteOgImage
+    ? undefined
+    : [{ url: `${SITE_URL}${imagePath}`, width: 1200, height: 630, alt }];
+  const twitterImages = perRouteOgImage ? undefined : [`${SITE_URL}${imagePath}`];
   const alternateTypes: Record<string, string> = {
     "application/rss+xml": `${SITE_URL}/blog/rss.xml`,
   };
@@ -174,7 +185,7 @@ export function pageMetadata({
       type: ogType,
       siteName: "vet402",
       locale: "en_US",
-      images: [{ url: `${SITE_URL}${OG_IMAGE_PATH}`, width: 1200, height: 630, alt }],
+      ...(shareImages ? { images: shareImages } : {}),
       ...(ogType === "article" && publishedTime
         ? { publishedTime, modifiedTime: modifiedTime ?? publishedTime }
         : {}),
@@ -184,7 +195,7 @@ export function pageMetadata({
       title,
       description,
       site: TWITTER_SITE,
-      images: [`${SITE_URL}${OG_IMAGE_PATH}`],
+      ...(twitterImages ? { images: twitterImages } : {}),
     },
   };
 }
