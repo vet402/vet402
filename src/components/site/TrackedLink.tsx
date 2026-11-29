@@ -22,6 +22,7 @@ export default function TrackedLink({
   onClick: after,
   ariaCurrent,
   tabIndex,
+  prefetch,
 }: {
   href: string;
   event: string;
@@ -31,6 +32,8 @@ export default function TrackedLink({
   onClick?: () => void;
   ariaCurrent?: "page";
   tabIndex?: number;
+  /** false for links to large non-page files (for example /openapi.yaml), so viewport prefetch does not download them. */
+  prefetch?: boolean;
 }) {
   const onClick = () => {
     track(event, props);
@@ -61,6 +64,7 @@ export default function TrackedLink({
       className={className}
       aria-current={ariaCurrent}
       tabIndex={tabIndex}
+      prefetch={prefetch}
     >
       {children}
     </Link>

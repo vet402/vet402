@@ -169,11 +169,12 @@ export default async function ApiDocsPage() {
             href="/openapi.yaml"
             event="openapi_click"
             className="underline"
+            prefetch={false}
           >
             <code className="text-brand-deep">/openapi.yaml</code>
           </TrackedLink>
           ,{" "}
-          <TrackedLink href="/openapi.json" event="openapi_click" className="underline">
+          <TrackedLink href="/openapi.json" event="openapi_click" className="underline" prefetch={false}>
             <code className="text-brand-deep">/openapi.json</code>
           </TrackedLink>{" "}
           (also on{" "}
