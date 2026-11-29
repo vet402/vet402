@@ -30,6 +30,8 @@ export type ApiDocEndpoint = {
   path: string;
   // 2026-09-07 ETHOnline (F13): a note may carry a link. Only /decision uses it, once.
   note: ReactNode;
+  /** Override the default curl built from method and path. */
+  curl?: string;
   request?: string;
   response: string;
   /** Visible heading above the response frame. Defaults to "Response". */
