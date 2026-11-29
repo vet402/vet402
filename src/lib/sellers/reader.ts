@@ -5,7 +5,7 @@
 //   readSellerBoard   2 本。本番 READ ONLY の EXPLAIN ANALYZE（2026-09-28）で 37 ms と 88 ms。
 //   readSellerDetail  3 本。1 ホストの出品と、その Base の購入行（出品ごとに新しい 5 行まで）と、
 //                     Base 以外の最新の購入行（「未購入」と書かないため）。cached.ts が listings を切り詰める。
-//   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 3 本（同じ出品の並び）。
+//   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の 50 件の詳細）。
 //   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。
@@ -468,7 +468,10 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
 
 /**
  * One page of listings for /sellers/[host] pagination when the Data Cache holds fewer
- * than summary.listings. Sort matches buildSellerDetail (listingSortAt desc, resource_key asc).
+ * than all listings. The order is computed in JS with the same keys and comparison as
+ * buildSellerDetail (compareListings: second-precision UTC strings, localeCompare on
+ * resource_key), so the cached prefix and the DB pages never overlap or skip a listing.
+ * 5 queries: the sort keys of every listing of the host, then the details of the page's listings only.
  */
 export async function readSellerDetailListingsSlice(
   db: Db,
@@ -478,45 +481,48 @@ export async function readSellerDetailListingsSlice(
   fetchedAt: string,
 ): Promise<SellerListing[]> {
   if (limit <= 0 || offset < 0) return [];
-  const epRaw = await db.execute(sql`
+  const keysRaw = await db.execute(sql`
     WITH eps AS (
-      SELECT e.id::text AS endpoint_id, e.resource_key, e.resource_url, e.method, e.price_amount,
-             CASE WHEN e.resource_id ~ '^[0-9a-f]{64}$' THEN e.resource_id END AS resource_id,
-             ${NEXT_BUY_COLUMNS}
-      FROM x402_endpoints e
+      SELECT e.id, e.resource_key FROM x402_endpoints e
       WHERE ${BASE_LISTING} AND ${HOST_SQL} = ${host}
     ),
-    base_latest AS (
-      SELECT DISTINCT ON (pu.endpoint_id)
-        pu.endpoint_id::text AS endpoint_id,
-        pu.attempted_at AS attempted_at
-      FROM x402_l1_purchases pu
-      INNER JOIN eps ON eps.endpoint_id = pu.endpoint_id::text
+    b AS (
+      SELECT pu.endpoint_id, max(pu.attempted_at) AS m
+      FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
       WHERE ${BASE_ROW}
-      ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
+      GROUP BY pu.endpoint_id
     ),
-    other_latest AS (
-      SELECT DISTINCT ON (pu.endpoint_id)
-        pu.endpoint_id::text AS endpoint_id,
-        pu.attempted_at AS attempted_at
-      FROM x402_l1_purchases pu
-      INNER JOIN eps ON eps.endpoint_id = pu.endpoint_id::text
+    o AS (
+      SELECT pu.endpoint_id, max(pu.attempted_at) AS m
+      FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
       WHERE coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
         AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
-      ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
+      GROUP BY pu.endpoint_id
     )
-    SELECT eps.endpoint_id, eps.resource_key, eps.resource_url, eps.method, eps.price_amount, eps.resource_id,
-           eps.nb_cooldown, eps.nb_last_attempt, eps.nb_settled, eps.nb_l0, eps.nb_l0_at, eps.nb_l0_reason
-    FROM eps
-    LEFT JOIN base_latest b ON b.endpoint_id = eps.endpoint_id
-    LEFT JOIN other_latest o ON o.endpoint_id = eps.endpoint_id
-    ORDER BY
-      CASE
-        WHEN b.attempted_at IS NOT NULL AND o.attempted_at IS NOT NULL THEN GREATEST(b.attempted_at, o.attempted_at)
-        ELSE COALESCE(b.attempted_at, o.attempted_at)
-      END DESC NULLS LAST,
-      eps.resource_key ASC
-    LIMIT ${limit} OFFSET ${offset}`);
+    SELECT eps.id::text AS endpoint_id, eps.resource_key,
+           to_char(b.m AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS base_at,
+           to_char(o.m AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS other_at
+    FROM eps LEFT JOIN b ON b.endpoint_id = eps.id LEFT JOIN o ON o.endpoint_id = eps.id`);
+  const keys = rowsOf(keysRaw).map((r) => {
+    const base = str(r.base_at);
+    const other = str(r.other_at);
+    const at = base && other ? (base > other ? base : other) : (base ?? other);
+    return { endpointId: String(r.endpoint_id), resourceKey: String(r.resource_key), at };
+  });
+  keys.sort((x, y) => {
+    if (x.at && y.at) return y.at.localeCompare(x.at) || x.resourceKey.localeCompare(y.resourceKey);
+    if (x.at) return -1;
+    if (y.at) return 1;
+    return x.resourceKey.localeCompare(y.resourceKey);
+  });
+  const pageIds = keys.slice(offset, offset + limit).map((k) => k.endpointId);
+  if (pageIds.length === 0) return [];
+  const epRaw = await db.execute(sql`
+    SELECT e.id::text AS endpoint_id, e.resource_key, e.resource_url, e.method, e.price_amount,
+           CASE WHEN e.resource_id ~ '^[0-9a-f]{64}$' THEN e.resource_id END AS resource_id,
+           ${NEXT_BUY_COLUMNS}
+    FROM x402_endpoints e
+    WHERE e.id IN (SELECT (jsonb_array_elements_text(${JSON.stringify(pageIds)}::jsonb))::uuid)`);
   const endpoints: SellerEndpointFacts[] = rowsOf(epRaw).map((r) => ({
     endpointId: String(r.endpoint_id),
     resourceKey: String(r.resource_key),

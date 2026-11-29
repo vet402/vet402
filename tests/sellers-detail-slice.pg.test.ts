@@ -63,17 +63,33 @@ if (!TEST_DB) {
     await buy(ids[3], "2026-11-24T10:00:00Z", "eip155:42220"); // other chain only
     await buy(ids[4], "2026-11-18T10:00:00Z");
     // ids[5..11] never bought (resource_key order)
+    // Keys whose SQL collation order differs from JS localeCompare, and purchases in the same second
+    // (microseconds apart, newer microseconds on the keys that sort later in JS).
+    const odd = ["slice.example/Zed", "slice.example/a-b", "slice.example/b", "slice.example/B", "slice.example/a_c", "slice.example/A", "slice.example/Zz", "slice.example/b0"];
+    for (const k of odd) ids.push(await mk(k));
+    await buy(ids[12], "2026-11-25T10:00:00.900Z"); // Zed: newest microseconds, last in JS
+    await buy(ids[13], "2026-11-25T10:00:00.100Z"); // a-b: oldest microseconds, first in JS
+    await buy(ids[14], "2026-11-25T10:00:00.200Z"); // b
+    await buy(ids[15], "2026-11-25T10:00:00.500Z"); // B
+    // never bought: Zz sorts before b0 bytewise, after b0 in localeCompare
 
     const full = await readSellerDetail(db, "slice.example");
     assert.ok(full);
     const order = full.listings.map((l) => l.endpointId);
-    assert.equal(order.length, 12);
+    assert.equal(order.length, 20);
     for (const [offset, limit] of [
       [0, 5],
       [3, 4],
       [5, 50],
       [11, 5],
       [12, 5],
+      [1, 3],
+      [2, 2],
+      [7, 6],
+      [13, 5],
+      [18, 5],
+      [15, 3],
+      [20, 5],
     ] as const) {
       const slice = await readSellerDetailListingsSlice(db, "slice.example", offset, limit, full.fetchedAt);
       const want = full.listings.slice(offset, offset + limit);
