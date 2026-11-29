@@ -311,6 +311,13 @@ claims:
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
+  - id: api_delivery_by_protocol_windows
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "for the last 30 days and all time"
+    means: "GET /api/v1/observatory/delivery-by-protocol が返す2つの窓（直近30日と全期間）の契約"
+    check: null
+    why_unverifiable: "窓は応答の鍵の名前（last30d・allTime）で決まる契約で、数値の主張ではない。tests/delivery-by-protocol.pg.test.ts が2つの窓の値を確かめる"
+    verified_at: 2026-11-30
   - id: api_my_agent_pay_this_wallet
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "my agent pay this wallet? Never 404s for an unfamiliar wallet: a wallet with no"
