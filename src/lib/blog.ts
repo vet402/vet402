@@ -33,7 +33,7 @@ export const BLOG_POSTS: BlogPost[] = [
     slug: "do-x402-sellers-deliver-after-payment-2026-11",
     title: "Do x402 sellers deliver after they are paid? What the November 2026 ledger shows",
     description: "vet402 paid x402 sellers with its own wallets in November 2026 and recorded what came back. 98.2 percent of counted settled payments delivered. Where the misses sat, and how to repeat the count from the public CSV.",
-    seoTitle: "Do x402 sellers deliver after payment? November 2026 data",
+    seoTitle: "Do x402 sellers deliver after payment? Nov 2026",
     seoDescription: "98.2 percent of counted settled x402 payments vet402 made from 2026-11-01 to 2026-11-28 delivered. Where the misses sat, and how to repeat the count.",
     publishedAt: "2026-11-29",
     updatedAt: "2026-11-29",
