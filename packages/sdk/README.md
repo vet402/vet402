@@ -150,6 +150,19 @@ which the fast body can supply. It is a pre-check, not a replacement for
 > fail-closed `trustPolicy` default (see SpendGuard below). Everything else
 > below is the same on both.
 
+## Seller CI (`sellerLint`)
+
+Unpaid L0 lint of your own x402 URL. No call to vet402.com, no payment, no ledger write.
+
+```typescript
+import { sellerLint, sellerLintExitCode } from "@vet402/sdk";
+
+const r = await sellerLint({ url: "https://staging.example.com/v1/x" });
+process.exit(sellerLintExitCode(r)); // 0 pass, 1 fail, 2 unverified
+```
+
+See [docs/seller-ci.md](https://github.com/vet402/vet402/blob/main/docs/seller-ci.md) and `npx vet402 lint` in the `vet402` package.
+
 ## Check, then pay
 
 `pay` reads the seller's 402, checks the URL with vet402 and pays only when the checks pass.

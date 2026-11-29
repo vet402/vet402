@@ -1,0 +1,20 @@
+# Example: unpaid L0 lint on each push. Does not affect the public score or ledger.
+name: x402 seller lint
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint staging endpoint
+        env:
+          STAGING_URL: ${{ secrets.X402_STAGING_URL }}
+        run: |
+          if [ -z "${STAGING_URL:-}" ]; then
+            echo "Set repository secret X402_STAGING_URL to your staging https URL"
+            exit 1
+          fi
+          npx --yes vet402@latest lint "$STAGING_URL"

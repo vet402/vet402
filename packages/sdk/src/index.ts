@@ -78,6 +78,17 @@ export {
   type Vet402AbortError,
 } from "./vet402-fetch.js";
 
+export {
+  sellerLint,
+  sellerLintExitCode,
+  sellerLintReasonCodes,
+  SELLER_LINT_BODY_CAP_BYTES,
+  SELLER_LINT_TIMEOUT_MS,
+  type SellerLintOptions,
+  type SellerLintDeclaration,
+  type SellerLintResult,
+  type SellerLintDialect,
+} from "./seller-lint.js";
 
 // x402 auth-capture（E4・2026-11-11）。届かなかった hold を期限後に**買い手の財布が**取り戻す関数と、エスクローの状態の読み。
 // このモジュールは実行時の import を持たない（署名と @x402/evm は payOrRefuse の ALLOW ブランチでだけ読む）。
