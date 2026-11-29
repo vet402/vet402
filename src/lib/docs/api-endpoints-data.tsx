@@ -667,6 +667,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/observatory/delivery-feed",
+    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query. Key-less. 30 requests per minute per IP, counted apart from delivery.csv. One export slot across CSV exports. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
+    response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/graph/payto/:address",
     note: "Endpoints one payTo wallet receives on, and other payTo values receiving on the same hosts. Adjacency facts. Bearer key. 1 unit.",
     response: `HTTP 200. Graph with definition in the body.`,
