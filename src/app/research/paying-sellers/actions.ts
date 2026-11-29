@@ -3,7 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
-import { intakeRateLimitKey } from "@/lib/research/intake";
+import { intakeLimitStatus, intakeRateLimitKey } from "@/lib/research/intake";
 import {
   INTAKE_PATH,
   INTAKE_PER_MINUTE_PER_IP,
@@ -18,7 +18,8 @@ export async function submitIntake(formData: FormData): Promise<void> {
   const requestHeaders = await headers();
   const ip = getClientIp(new Request("http://internal", { headers: requestHeaders }));
   const limited = await consumeIpRateLimit(intakeRateLimitKey(ip), INTAKE_PER_MINUTE_PER_IP, 60_000);
-  if (!limited.allowed) redirect(`${INTAKE_PATH}?status=rate_limited`);
+  const limitStatus = intakeLimitStatus(limited);
+  if (limitStatus) redirect(`${INTAKE_PATH}?status=${limitStatus}`);
 
   const parsed = parseIntakeForm((name) => formData.get(name));
   if (!parsed.ok) redirect(`${INTAKE_PATH}?status=${parsed.error}`);

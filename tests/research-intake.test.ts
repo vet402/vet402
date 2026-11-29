@@ -45,3 +45,11 @@ test("flag off: the page is a 404 and the privacy policy does not mention the fo
   const privacy = readFileSync("src/app/legal/privacy/page.tsx", "utf8");
   assert.match(privacy, /researchIntakeEnabled\(\) \? \(/);
 });
+
+// 2026-11-30: DB 不通で制限が読めないときは「送信が多すぎる」と出さない。
+import { intakeLimitStatus } from "@/lib/research/intake";
+test("intake limit status: unavailable store is not reported as too many submissions", () => {
+  assert.equal(intakeLimitStatus({ allowed: true }), null);
+  assert.equal(intakeLimitStatus({ allowed: false }), "rate_limited");
+  assert.equal(intakeLimitStatus({ allowed: false, unavailable: true }), "unavailable");
+});

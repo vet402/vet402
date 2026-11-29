@@ -75,3 +75,12 @@ export async function storeIntakeAnswers(answers: IntakeAnswers, quoteOk: boolea
 export function intakeRateLimitKey(ip: string): string {
   return `research_intake:${hashIp(ipCounterKey(ip))}`;
 }
+
+/**
+ * 2026-11-30: 制限の結果から、断るときの status を決める。制限の表が読めない（DB 不通）ときは
+ * 「送信が多すぎる」ではなく unavailable。通してよいときは null。
+ */
+export function intakeLimitStatus(limited: { allowed: boolean; unavailable?: true }): "unavailable" | "rate_limited" | null {
+  if (limited.allowed) return null;
+  return limited.unavailable ? "unavailable" : "rate_limited";
+}
