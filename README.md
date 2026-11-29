@@ -8,25 +8,58 @@
 
 An x402 seller can take the payment and return nothing. vet402 pays sellers with its own funds, records whether the paid response came back, and answers one question before your agent signs: did this seller deliver when vet402 paid? Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
 
-**Try it, no key:**
+## Try in 30 seconds
+
+No API key. No wallet. Nothing is paid.
+
+```bash
+npx vet402 check https://llm.gedx402.com/v1/chat/code
+```
+
+Any x402 URL works. The one above is a listed seller, used only as an example.
+
+Example output (measured 2026-11-29, abridged). The verdict changes as the record ages:
+
+```
+ALLOW  https://llm.gedx402.com/v1/chat/code
+  reasons: l0_pass, l1_delivered, l2_conform, l2_conform_no_required_keys
+  record: https://vet402.com/observatory/e/473bbe6b-a442-44d2-ae7c-64d6e28160f0
+```
+
+```bash
+curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
+```
+
+The JSON includes `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and `delivery` (paid attempts, delivered, and settled-but-not-delivered for the last 30 days) when vet402 has a record. `npx vet402 check` prints the same verdict in plain text. Exit code 0 is ALLOW, 1 is BLOCK, 2 is WARN or UNKNOWN.
+
+A URL vet402 has never listed answers `UNKNOWN` with `not_in_catalog` from the CLI, or `recommendation: null` and `not_in_catalog: true` from curl:
 
 ```bash
 npx vet402 check https://seller.example/api/endpoint
-```
-
-or
-
-```bash
 curl -sL "https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint"
 ```
 
-`recommendation` is `ALLOW`, `WARN` or `BLOCK`; `delivery` shows paid attempts, delivered and settled-but-not-delivered for the last 30 days.
-
-**Add it to your agent as an MCP server** (Claude, Cursor, any MCP client; hosted, no key, CORS open):
+**Add it to your agent as an MCP server** (Claude, Cursor, any MCP client. Hosted, no key, CORS open):
 
 ```json
 { "mcpServers": { "vet402": { "url": "https://vet402.com/mcp" } } }
 ```
+
+See [examples/mcp/README.md](./examples/mcp/README.md) for setup links.
+
+## Buyer integration examples
+
+Planned demos by buyer stack. Each folder has a README with scope and status.
+
+| Stack | Folder |
+| --- | --- |
+| Coinbase AgentKit | [examples/coinbase-agentkit/](./examples/coinbase-agentkit/) |
+| Cloudflare Worker | [examples/cloudflare-worker/](./examples/cloudflare-worker/) |
+| Wallet presign | [examples/wallet-presign/](./examples/wallet-presign/) |
+| Solana Pay | [examples/solana-pay/](./examples/solana-pay/) |
+| Circle USDC x402 | [examples/circle-usdc/](./examples/circle-usdc/) |
+| Stripe MPP | [examples/stripe-mpp/](./examples/stripe-mpp/) |
+| MCP | [examples/mcp/](./examples/mcp/) |
 
 **Check from code before paying:**
 
