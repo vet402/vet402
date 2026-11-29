@@ -1,0 +1,43 @@
+{
+  "resource_url": "https://shop.example.com/api/item",
+  "resource_url_source": "challenge",
+  "canonical_url": "https://shop.example.com/api/item",
+  "method": "GET",
+  "not_in_catalog": false,
+  "recommendation": "WARN",
+  "reason_codes": [
+    "l1_stale"
+  ],
+  "truncated": false,
+  "spending_halted": false,
+  "verified_terms": {
+    "network": "eip155:42161",
+    "amount": "7000"
+  },
+  "verified_pay_to_by_network": [
+    {
+      "network": "eip155:42161",
+      "pay_to": "0x0000000000000000000000000000000000000b02"
+    }
+  ],
+  "x402_version": 2,
+  "accepts": [
+    {
+      "index": 0,
+      "readable": true,
+      "scheme": "exact",
+      "network": "eip155:42161",
+      "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+      "amount": "7000",
+      "pay_to": "0x0000000000000000000000000000000000000b02",
+      "terms_match": true,
+      "reason_codes": []
+    }
+  ],
+  "matching_accepts": [
+    0
+  ],
+  "rules_version": "2026-11-13.1",
+  "as_of": "2026-11-30T00:00:00.000Z",
+  "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fshop.example.com%2Fapi%2Fitem"
+}

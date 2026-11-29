@@ -1,0 +1,36 @@
+{
+  "resource_url": "https://api.example.com/v1/paid/resource",
+  "resource_url_source": "body",
+  "canonical_url": "https://api.example.com/v1/paid/resource",
+  "method": "GET",
+  "not_in_catalog": false,
+  "recommendation": "BLOCK",
+  "reason_codes": [
+    "l1_paid_not_delivered",
+    "l1_never_delivered"
+  ],
+  "truncated": false,
+  "spending_halted": false,
+  "verified_terms": null,
+  "verified_pay_to_by_network": [],
+  "x402_version": 2,
+  "accepts": [
+    {
+      "index": 0,
+      "readable": true,
+      "scheme": "exact",
+      "network": "eip155:8453",
+      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "amount": "5000",
+      "pay_to": "0x0000000000000000000000000000000000000a01",
+      "terms_match": false,
+      "reason_codes": [
+        "payee_mismatch"
+      ]
+    }
+  ],
+  "matching_accepts": [],
+  "rules_version": "2026-11-13.1",
+  "as_of": "2026-11-30T00:00:00.000Z",
+  "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fpaid%2Fresource"
+}
