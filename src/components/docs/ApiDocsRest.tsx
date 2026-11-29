@@ -29,7 +29,7 @@ import {
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 import DocBodySection from "@/components/docs/DocBodySection";
 
-const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "—" };
+const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
 const errorCodes = [
   { status: "400", meaning: "Bad request", detail: "Malformed body/params (e.g. invalid wallet format, empty batch)." },
@@ -47,7 +47,7 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
     <>
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            2 &mdash; Connect hosted MCP in your agent (no key)
+            2. Connect hosted MCP in your agent (no key)
           </p>
           <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
           <p className="mt-1 text-[0.84375rem] text-brand-lift">
@@ -94,7 +94,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             <a href="#reason-codes" className="doc-link">
               the reason-code table
             </a>
-            ) and the L0&ndash;L2 facts behind them. Without a key,{" "}
+            ) and the L0-L2 facts behind them. Without a key,{" "}
             <code className="text-brand-deep">/decision</code> answers {keylessDecisionPerMinute()} requests per minute per IP
             and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}. Past that you get 429{" "}
             <code>rate_limited</code> with a <code>Retry-After</code> under 60 seconds. A URL that
@@ -119,7 +119,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            3 &mdash; What happened when vet402 actually paid an endpoint (no key)
+            3. What happened when vet402 actually paid an endpoint (no key)
           </p>
           <CodeBlock
             label="curl: read an endpoint's real purchase receipts"
@@ -144,7 +144,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            4 &mdash; The public accuracy ledger (no key)
+            4. The public accuracy ledger (no key)
           </p>
           <CodeBlock
             label="curl: read the public accuracy ledger"
@@ -162,7 +162,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            5 &mdash; The exact message a payee has to sign (no key)
+            5. The exact message a payee has to sign (no key)
           </p>
           <CodeBlock
             label="curl: preview the canonical payee-verify message"
@@ -174,7 +174,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           />
           <p className="mt-1 text-[0.84375rem] text-brand-lift">
             Returns{" "}
-            <code className="text-brand-deep">{`{ "message": "…" }`}</code> &mdash; sign it with
+            <code className="text-brand-deep">{`{ "message": "…" }`}</code>, sign it with
             that wallet and POST it back to the same path to publish a verified-payee page and a
             badge. Read-only; nothing is written.
           </p>
@@ -182,7 +182,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            6 &mdash; Score a payee before paying it (key required)
+            6. Score a payee before paying it (key required)
           </p>
           <CodeBlock
             label="curl: score a payee wallet"
@@ -204,7 +204,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
               この例の直後へ移した。事実は変えていない。 */}
           <p className="mt-1 text-[0.84375rem] text-brand">
             Keys look like{" "}
-            <code className="text-brand-deep">vouch_live_…</code> — send them
+            <code className="text-brand-deep">vouch_live_…</code>: send them
             as{" "}
             <code className="text-brand-deep">
               Authorization: Bearer vouch_live_…
@@ -233,13 +233,13 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             1文で示して誤解を消す。 */}
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            Note &mdash; the key-less demo scorer
+            Note: the key-less demo scorer
           </p>
           <TryItPanel path="/api/demo/score" label="GET /api/demo/score" />
           <p className="mt-2 text-[0.84375rem] text-brand-lift">
             <code className="text-brand-deep">GET /api/demo/score</code> scores one fixed demo
             agent chosen server-side, so anyone can watch a real verdict get computed without a
-            key. Nothing in the request selects what it scores &mdash; it is a demo, not a free
+            key. Nothing in the request selects what it scores: it is a demo, not a free
             lookup, so it returns the same agent whatever you pass it. To score an address{" "}
             <em>you</em> choose, open{" "}
             <Link href="/payee" className="doc-link">
@@ -312,11 +312,11 @@ npm i @vet402/mcp-server   # local MCP tool (hosted entry: https://vet402.com/mc
 
 const vouch = createVouchClient({ apiKey: process.env.VOUCH_API_KEY });
 
-// Seller side — "should I accept payment from this wallet?"
+// Seller side: "should I accept payment from this wallet?"
 const seller = await vouch.getWalletScore("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 console.log(seller.trustScore, seller.recommendation); // 0-100 and ALLOW | WARN | BLOCK (deprecated)
 
-// Buyer side — "should my agent pay this wallet?"
+// Buyer side: "should my agent pay this wallet?"
 const payee = await vouch.getPayeeScore("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 console.log(payee.score, payee.recommendation, payee.dataDepth);`}
         />
@@ -411,7 +411,7 @@ app.use("/api/paid", createExpressGate({
           <strong>Both the SDK and the middleware default to allow-only.</strong> Only an{" "}
           <code>ALLOW</code> passes; a <code>WARN</code>, a <code>BLOCK</code>, a degraded verdict
           and a partially measured one are all denied unless the caller explicitly opts out. That
-          default is fail-closed on purpose &mdash; see{" "}
+          default is fail-closed on purpose: see{" "}
           <a href="#verdicts" className="doc-link">
             Decision verdicts &amp; reason codes
           </a>{" "}
@@ -483,9 +483,9 @@ app.use("/api/paid", createExpressGate({
       <DocBodySection id="verdicts" title="Decision verdicts & reason codes" className="space-y-3">
         <p className="text-[0.84375rem] text-brand">
           <code className="text-brand-deep">GET /api/v1/resources/&#123;id&#125;/decision</code> answers{" "}
-          <code>ALLOW</code>, <code>WARN</code> or <code>BLOCK</code> from vet402&rsquo;s own L0&ndash;L2
+          <code>ALLOW</code>, <code>WARN</code> or <code>BLOCK</code> from vet402&rsquo;s own L0-L2
           records, and lists the reasons in <code>reason_codes</code>. There is no score behind it: the
-          transitional 0&ndash;100 payee score is left out of the response unless you ask for it with{" "}
+          transitional 0-100 payee score is left out of the response unless you ask for it with{" "}
           <code>include_score=1</code>, and even then it is marked{" "}
           <code>superseded_by: &quot;recommendation&quot;</code> and is not used for the decision.
         </p>
@@ -501,7 +501,7 @@ app.use("/api/paid", createExpressGate({
           Reason codes (rules {DECISION_RULES_VERSION})
         </h3>
         <p className="text-[0.84375rem] text-brand-lift">
-          &ldquo;Verdict&rdquo; is what the code causes on its own; &mdash; means it explains without
+          &ldquo;Verdict&rdquo; is what the code causes on its own; &ldquo;none&rdquo; means it explains without
           changing the verdict. Codes in angle brackets stand for a family.
         </p>
         <p className="text-[0.84375rem] text-brand-lift">
@@ -584,7 +584,7 @@ app.use("/api/paid", createExpressGate({
             <tbody>
               <tr>
                 <td className="text-brand-deep">ALLOW</td>
-                <td className="num whitespace-nowrap text-brand-deep">70 &ndash; 100</td>
+                <td className="num whitespace-nowrap text-brand-deep">70 - 100</td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
                   Every check completed and nothing adverse was found.
                 </td>
@@ -594,9 +594,9 @@ app.use("/api/paid", createExpressGate({
               </tr>
               <tr>
                 <td className="text-brand-deep">WARN</td>
-                <td className="num whitespace-nowrap text-brand-deep">40 &ndash; 69</td>
+                <td className="num whitespace-nowrap text-brand-deep">40 - 69</td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Not cleared. Something is thin, unusual, or only partially measured &mdash; not
+                  Not cleared. Something is thin, unusual, or only partially measured, not
                   enough to condemn the address, not enough to pass it either.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
@@ -606,13 +606,13 @@ app.use("/api/paid", createExpressGate({
               </tr>
               <tr>
                 <td className="text-brand-deep">BLOCK</td>
-                <td className="num whitespace-nowrap text-brand-deep">0 &ndash; 39</td>
+                <td className="num whitespace-nowrap text-brand-deep">0 - 39</td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
                   Adverse signals, a blacklist hit, or a check that could not be completed at all
                   (<code>degraded: true</code>).
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Do not pay. A degraded BLOCK is a refusal to answer, not a finding &mdash; retry
+                  Do not pay. A degraded BLOCK is a refusal to answer, not a finding; retry
                   once the upstream recovers.
                 </td>
               </tr>
@@ -637,7 +637,7 @@ app.use("/api/paid", createExpressGate({
           <li>
             <strong>WARN is where your policy lives, not vet402&apos;s.</strong> vet402 publishes the band and the
             raw signals behind it; what an acceptable risk is at your transaction size is yours to
-            set. The one handling vet402 argues against is treating WARN as a quiet ALLOW &mdash; vet402&apos;s{" "}
+            set. The one handling vet402 argues against is treating WARN as a quiet ALLOW: vet402&apos;s{" "}
             <Link href="/accuracy" className="doc-link">
               operator benchmark
             </Link>{" "}
@@ -708,8 +708,8 @@ app.use("/api/paid", createExpressGate({
           </li>
           <li>
             <strong>No per-second burst throttle on authenticated calls today.</strong>{" "}
-            Authenticated requests are governed by the monthly quota only — you
-            may spend it as fast as you like — so pace client-side if you must
+            Authenticated requests are governed by the monthly quota only. You
+            may spend it as fast as you like, so pace client-side if you must
             not exhaust the month in one run.
           </li>
           {/* 2026-08-13 UX監査2巡目 [m1]: ここの数字が実測と合っていなかった。
@@ -758,7 +758,7 @@ app.use("/api/paid", createExpressGate({
                   next month, UTC)
                 </td>
                 <td className="text-brand">
-                  Stop. Retrying inside the month cannot succeed — raise the plan or wait for the
+                  Stop. Retrying inside the month cannot succeed: raise the plan or wait for the
                   reset.
                 </td>
               </tr>
@@ -809,30 +809,30 @@ app.use("/api/paid", createExpressGate({
         </p>
         <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
           <li>
-            <strong>components</strong> — each of <code>identity</code>,{" "}
+            <strong>components</strong>: each of <code>identity</code>,{" "}
             <code>reputation</code>, <code>wallet</code>, <code>x402</code> reports
-            its 0–100 <code>score</code>, its <code>weight</code>, and its{" "}
+            its 0-100 <code>score</code>, its <code>weight</code>, and its{" "}
             <code>contribution</code> (<code>score × weight ÷ 0.8</code>; the four
             contributions sum to <code>weightedSubtotal</code>). Weights are
-            identity&nbsp;0.05, reputation&nbsp;0.10, wallet&nbsp;0.25, x402&nbsp;0.40
-            — divided by 0.8 because the customer whitelist/blacklist is a policy
+            identity&nbsp;0.05, reputation&nbsp;0.10, wallet&nbsp;0.25, x402&nbsp;0.40,
+            divided by 0.8 because the customer whitelist/blacklist is a policy
             layer, not a signal. Weighted toward the signals that are hardest to
             fake: a real settled x402 payment history counts most, self-asserted
             identity and reputation least. ALLOW additionally requires verifiable
-            on-chain evidence — self-assertion alone is capped below ALLOW.
+            on-chain evidence: self-assertion alone is capped below ALLOW.
           </li>
           <li>
-            <strong>weightedSubtotal</strong> — the weighted average of the four
+            <strong>weightedSubtotal</strong>: the weighted average of the four
             components, before any sybil adjustment.
           </li>
           <li>
-            <strong>sybilPenalty</strong> — points removed by sybil / data-
+            <strong>sybilPenalty</strong>: points removed by sybil / data-
             availability flags (always ≤ 0). The specific flags are in{" "}
             <code>signals.sybil.flags</code>.
           </li>
           <li>
-            <strong>prePolicyScore</strong> —{" "}
-            <code>weightedSubtotal + sybilPenalty</code>, clamped to 0–100. This
+            <strong>prePolicyScore</strong>:{" "}
+            <code>weightedSubtotal + sybilPenalty</code>, clamped to 0-100. This
             equals <code>trustScore</code> unless a manual list moved it, in which
             case <code>manualOverride</code> is <code>true</code>. The manual
             layer is deliberately kept out of the breakdown so the chain-derived
@@ -841,8 +841,8 @@ app.use("/api/paid", createExpressGate({
         </ul>
         <p className="text-[0.84375rem] text-brand">
           Hard-blocked verdicts (wallet mismatch, unregistered agent) omit{" "}
-          <code className="text-brand-deep">breakdown</code> — no weighting
-          ran — and carry a <code className="text-brand-deep">blockReason</code>{" "}
+          <code className="text-brand-deep">breakdown</code> (no weighting
+          ran) and carry a <code className="text-brand-deep">blockReason</code>{" "}
           instead. Treat the field as optional.
         </p>
 
@@ -857,8 +857,8 @@ app.use("/api/paid", createExpressGate({
             <code className="break-all text-brand-deep">
               GET /api/v1/payees/:address/score
             </code>{" "}
-            — and the public page at{" "}
-            <code className="break-all text-brand-deep">/payee/:address</code> — runs a different
+            (and the public page at{" "}
+            <code className="break-all text-brand-deep">/payee/:address</code>) runs a different
             engine from the agent/wallet endpoints above and carries no{" "}
             <code>breakdown</code> object. It weighs three tracks, and the weights shift with how
             much receiving history the wallet actually has, because a cold wallet cannot be judged
@@ -890,7 +890,7 @@ app.use("/api/paid", createExpressGate({
                 <tr>
                   <td className="text-brand-deep">thin</td>
                   <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                    under 3 payments received, or from under 2 distinct payers — and under 3
+                    under 3 payments received, or from under 2 distinct payers, and under 3
                     vet402-verified deliveries over 2+ days
                   </td>
                   <td className="num text-brand-deep">15%</td>
@@ -928,7 +928,7 @@ app.use("/api/paid", createExpressGate({
               funding sources are independent (a cluster funded by one address counts as one
               payer). And vet402&rsquo;s own L1 purchases in which the observatory paid the
               address, confirmed the settlement on chain and confirmed the purchased resource was
-              delivered — counted by deliveries and by distinct days, because the buyer is always
+              delivered: counted by deliveries and by distinct days, because the buyer is always
               vet402 itself and a seller cannot forge or schedule those purchases. Until one of
               those facts exists, the score is capped one point under ALLOW no matter how healthy
               the wallet looks. A payment vet402 made that never settled, or settled without
@@ -941,8 +941,8 @@ app.use("/api/paid", createExpressGate({
               <code>paymentCount / uniqueDays / distinctPayers</code>,{" "}
               <code>signals.walletHealth</code> reports{" "}
               <code>ageDays / txCount / isBurner</code>, and{" "}
-              <code>signals.drainPattern</code> reports the in/out counts and ratio — each with
-              its own 0–100 <code>score</code>, so the weighted arithmetic above can be re-run
+              <code>signals.drainPattern</code> reports the in/out counts and ratio: each with
+              its own 0-100 <code>score</code>, so the weighted arithmetic above can be re-run
               from the payload.
             </li>
             <li>
@@ -953,7 +953,7 @@ app.use("/api/paid", createExpressGate({
               <code>BLOCK</code>; the public page prints{" "}
               <em>&ldquo;Not verifiable right now&rdquo;</em> rather than a number, because a
               specific accusation against a named wallet must not rest on an upstream outage.
-              <code>dataDepth</code> answers a different question — how much history exists — and
+              <code>dataDepth</code> answers a different question (how much history exists) and
               a data-poor wallet read completely is not the same thing.
             </li>
             <li>
@@ -978,7 +978,7 @@ app.use("/api/paid", createExpressGate({
         <p className="text-[0.84375rem] text-brand">
           vet402 is otherwise a pull API. Webhooks turn it into a monitoring
           service: register an endpoint once and vet402 POSTs you a signed event when
-          something you care about changes — most importantly a watched target
+          something you care about changes: most importantly a watched target
           whose verdict moved (e.g. an <code>ALLOW</code> you gated a payment on
           becoming a <code>BLOCK</code>). Register with{" "}
           <code className="text-brand-deep">POST /api/v1/webhooks</code>{" "}
@@ -1000,7 +1000,7 @@ app.use("/api/paid", createExpressGate({
               <tbody>
                 <tr>
                   <td className="text-brand-deep">watch.verdict_changed</td>
-                  <td className="text-brand">A watchlist target&apos;s recommendation changes on a re-scan (daily cron). Verdict changes only — not score jitter.</td>
+                  <td className="text-brand">A watchlist target&apos;s recommendation changes on a re-scan (daily cron). Verdict changes only: not score jitter.</td>
                   <td className="break-all text-[0.75rem] text-brand">watchId, targetType, target, chainId, previous&#123;score,recommendation&#125;, current&#123;score,recommendation&#125;</td>
                 </tr>
                 <tr>
@@ -1010,7 +1010,7 @@ app.use("/api/paid", createExpressGate({
                 </tr>
                 <tr>
                   <td className="text-brand-deep">list.changed</td>
-                  <td className="text-brand">Your own manual whitelist/blacklist changes (also on import) — a team audit trail.</td>
+                  <td className="text-brand">Your own manual whitelist/blacklist changes (also on import): a team audit trail.</td>
                   <td className="break-all text-[0.75rem] text-brand">action, wallet, listType</td>
                 </tr>
                 <tr>
@@ -1022,7 +1022,7 @@ app.use("/api/paid", createExpressGate({
             </table>
           </TableScroll>
           <p className="mt-2 text-[0.84375rem] text-brand">
-            A score is never pushed — scores are computed on demand and pushing a
+            A score is never pushed: scores are computed on demand and pushing a
             cached one would invite treating a stale number as fresh.
           </p>
         </div>
@@ -1031,7 +1031,7 @@ app.use("/api/paid", createExpressGate({
           <h3 className="sub-head">Delivery payload</h3>
           <p className="mt-1 text-[0.84375rem] text-brand">
             Every delivery is a JSON POST with this envelope. <code>id</code> is
-            unique per event — dedupe on it (see idempotency below).
+            unique per event: dedupe on it (see idempotency below).
           </p>
           <CodeBlock
             className="mt-2"
@@ -1063,10 +1063,10 @@ User-Agent: vouch-webhooks/1
             The <code>Vouch-Signature</code> header is{" "}
             <code>t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>, where{" "}
             <code>v1</code> is <code>HMAC-SHA256(secret, `${"{"}t{"}"}.${"{"}rawBody{"}"}`)</code>{" "}
-            — the timestamp, a literal dot, then the <strong>raw</strong> request
-            body. Recompute it with your <code>whsec_…</code> secret, compare in
+            (the timestamp, a literal dot, then the <strong>raw</strong> request
+            body). Recompute it with your <code>whsec_…</code> secret, compare in
             constant time, and reject if the timestamp is more than 5 minutes from
-            now (replay guard). The reference implementation is below — copy it
+            now (replay guard). The reference implementation is below: copy it
             as-is.
           </p>
           <CodeBlock
@@ -1095,14 +1095,14 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
             <li>
               <strong>At-most-once, no retry.</strong> Each event is delivered
               once with a 5-second timeout. A non-2xx response or timeout is not
-              re-delivered — it increments a failure counter instead. A 2xx resets
+              re-delivered: it increments a failure counter instead. A 2xx resets
               that counter to zero. (Design your handler to catch up by polling
               the watchlist / outcome endpoints, not by relying on redelivery.)
             </li>
             <li>
               <strong>Auto-disable.</strong> After 20 consecutive failed
               deliveries the endpoint is disabled to stop wasting egress on a dead
-              URL. Re-create it (<code>POST /api/v1/webhooks</code>) to re-enable —
+              URL. Re-create it (<code>POST /api/v1/webhooks</code>) to re-enable;
               a new secret is issued.
             </li>
             <li>
@@ -1163,7 +1163,7 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
             <strong>Fail-closed, not fail-wrong.</strong> When an upstream (RPC,
             indexer, settlement store) is unavailable, the affected signal is
             marked with an <code>*_unavailable</code> flag and penalized rather
-            than guessed — a degraded lookup returns a more cautious verdict, not
+            than guessed: a degraded lookup returns a more cautious verdict, not
             a confidently wrong one. Each response&apos;s <code>dataCoverage</code>{" "}
             reports indexer and settlement freshness so you can see what the score
             could draw on.
@@ -1171,8 +1171,8 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
           <li>
             <strong>Monitoring.</strong> A public health endpoint,{" "}
             <code>GET /api/health</code>, returns <code>200</code>/<code>503</code>{" "}
-            for uptime pollers. It probes both scoring engines &mdash; seller-side
-            and buyer-side &mdash; and reports the worse of the two.{" "}
+            for uptime pollers. It probes both scoring engines (seller-side
+            and buyer-side) and reports the worse of the two.{" "}
             <code>200</code> means both answered from complete inputs; anything
             else is <code>503</code>, including a <code>degraded</code> verdict
             where the engine still answers but could not read everything (that is

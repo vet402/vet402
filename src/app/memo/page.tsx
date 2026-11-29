@@ -385,7 +385,7 @@ export default async function Memo() {
         <p className="doc-p">
           Four levels, in order of what they cost vet402 to run and what they prove. A result never
           moves up a level: an L0 probe cannot report settlement, and an L3 opinion is never
-          folded into an L0&ndash;L2 fact.
+          folded into an L0-L2 fact.
         </p>
 
         {/* 表は md 以上。768px 未満では同じ配列を定義リストで積む（4列の散文表を
@@ -494,13 +494,13 @@ export default async function Memo() {
         <div className="mt-8 flex gap-4">
           <span className="w-[4ch] shrink-0 text-brand-lift">2.1</span>
           <p className="min-w-0 max-w-[64ch] text-brand">
-            The 0&ndash;100 payee, wallet, and agent score APIs (banded{" "}
+            The 0-100 payee, wallet, and agent score APIs (banded{" "}
             <span className="whitespace-nowrap">ALLOW / WARN / BLOCK</span>) were deprecated in
-            2026-09. They are not these L0&ndash;L2 levels. The resource decision reads
-            L0&ndash;L2 today and returns ALLOW, WARN, or BLOCK from those records. For integration,
+            2026-09. They are not these L0-L2 levels. The resource decision reads
+            L0-L2 today and returns ALLOW, WARN, or BLOCK from those records. For integration,
             use <code>GET /api/v1/check?url=</code> or{" "}
             <code>GET /api/v1/resources/&#123;resourceId&#125;/decision</code>. A score is never
-            reported as an L0&ndash;L2 result.{" "}
+            reported as an L0-L2 result.{" "}
             <Link href="/docs/api#score-breakdown" className="doc-link">
               How the score is composed
             </Link>
@@ -563,7 +563,7 @@ export default async function Memo() {
               <Link href="/legal/terms#corrections" className="doc-link">
                 How to dispute a result
               </Link>
-              . Corrections are logged publicly &mdash;{" "}
+              . Corrections are logged publicly in{" "}
               <Link href="/corrections" className="doc-link">
                 the corrections log
               </Link>
@@ -619,7 +619,7 @@ export default async function Memo() {
                 {/* 2026-09-19 監査 C1: 棒は先頭行に比例するが、L1 行の分母は先頭行ではない。
                     L1 が買いに行けたのは endpointsAttempted 件で、その率をここに書く。 */}{" "}
                 Their own denominator is the {stats.l1.endpointsAttempted.toLocaleString()} endpoints L1 has
-                attempted a paid purchase against, not the first row — read as a share of those, the two L1 rows together are{" "}
+                attempted a paid purchase against, not the first row: read as a share of those, the two L1 rows together are{" "}
                 {formatPct1(stats.l1.endpointsSettled, stats.l1.endpointsAttempted)}
                 .
               </>
@@ -716,7 +716,7 @@ export default async function Memo() {
               <>
                 The misfire rates vet402 already has a sample for are published: the L0 false-fail
                 and false-pass rates against re-measurement ship as <code>l0</code> on{" "}
-                <code>/api/v1/accuracy</code>. The verdict-outcome rates wait for a sample &mdash;
+                <code>/api/v1/accuracy</code>. The verdict-outcome rates wait for a sample:
                 until enough issued verdicts have resolved, the page below says so instead of
                 printing a number. What is printed goes up whether or not the numbers flatter vet402.
               </>
@@ -732,8 +732,8 @@ export default async function Memo() {
             title="Impact ledger"
             body={
               <>
-                Real purchases made and published with evidence &mdash; settled and failed alike
-                &mdash; plus catalog coverage and a hash-anchored ledger (daily prev-hash chain;
+                Real purchases made and published with evidence, settled and failed alike,
+                plus catalog coverage and a hash-anchored ledger (daily prev-hash chain;
                 on-chain anchoring ships behind a flag, OFF by default), synthesized from the
                 sections above into one page for grant reviewers and integrators.
               </>
@@ -768,7 +768,7 @@ export default async function Memo() {
                   Why it has not happened yet, stated plainly: the registry is written in one
                   direction only. An agent&rsquo;s owner names a validator and opens the request;
                   the validator answers it. A validator cannot open a request about someone
-                  else&rsquo;s agent &mdash; <code>validationRequest</code> reverts with{" "}
+                  else&rsquo;s agent: <code>validationRequest</code> reverts with{" "}
                   <em>Not authorized</em>, which is what vet402&apos;s fourteen attempts between 2026-08-21
                   and 2026-09-03 did. So this is not a build problem. In the 750,000 blocks of Base vet402
                   read on 2026-09-03 (roughly 17 days) the whole registry received{" "}

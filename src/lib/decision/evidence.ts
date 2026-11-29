@@ -58,14 +58,14 @@ export function assertEvidenceContract(rows: readonly Evidence[]): void {
     }
     if (!isEvidenceSource(source)) {
       throw new Error(
-        `evidence_row_unknown_source: ${JSON.stringify(source)} — a row is one source's observation; ` +
+        `evidence_row_unknown_source: ${JSON.stringify(source)}: a row is one source's observation; ` +
           `"both" says which sources to read, it is never where an observation came from`,
       );
     }
     const foreign = source === "vet402" ? SUBGRAPH_ONLY : VET402_ONLY;
     for (const key of foreign) {
       if (has(row, key)) {
-        throw new Error(`evidence_row_mixes_sources: a ${source} row carries ${key} — one row, one ledger (D16)`);
+        throw new Error(`evidence_row_mixes_sources: a ${source} row carries ${key}: one row, one ledger (D16)`);
       }
     }
     if (source !== "subgraph") continue;
@@ -79,7 +79,7 @@ export function assertEvidenceContract(rows: readonly Evidence[]): void {
       typeof row.block?.number === "number";
     if (!live) {
       throw new Error(
-        `evidence_row_not_live: a subgraph row needs subgraphId, block.number, deployment and queriedAt — ` +
+        `evidence_row_not_live: a subgraph row needs subgraphId, block.number, deployment and queriedAt; ` +
           `without them nobody can tell it apart from static data: ${JSON.stringify(row)}`,
       );
     }

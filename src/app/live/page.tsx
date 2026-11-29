@@ -9,9 +9,9 @@ import LiveClient from "./live-client";
  */
 
 export const metadata: Metadata = pageMetadata({
-  title: "Live — the ledger as it happens",
+  title: "Live: the ledger as it happens",
   description:
-    "New L0 probes and real L1 purchases, streamed as they are written. No simulation — quiet periods look quiet.",
+    "New L0 probes and real L1 purchases, streamed as they are written. No simulation: quiet periods look quiet.",
   path: "/live",
 });
 
@@ -43,7 +43,7 @@ export default function LivePage() {
           <p className="min-w-0 max-w-[62ch] text-brand">
             Every row below is a fact the moment it is written: an L0 probe answering whether a
             payment wall responded correctly, or an L1 <strong>real purchase</strong> with its
-            settlement outcome. Nothing here is simulated, smoothed, or replayed — when the daily
+            settlement outcome. Nothing here is simulated, smoothed, or replayed: when the daily
             runs are idle, the feed is idle. Definitions:{" "}
             <Link href="/observatory/methodology" className="underline">
               methodology

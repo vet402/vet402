@@ -125,7 +125,7 @@ export default function CodeBlock({
         )}
       </button>
       <span aria-live="polite" className="sr-only">
-        {state === "copied" ? "Copied to clipboard" : state === "selected" ? "Selected — press Cmd or Ctrl + C to copy" : ""}
+        {state === "copied" ? "Copied to clipboard" : state === "selected" ? "Selected: press Cmd or Ctrl + C to copy" : ""}
       </span>
     </div>
   );

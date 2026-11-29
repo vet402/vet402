@@ -380,5 +380,5 @@ export const EFFECT_LABEL: Record<ReasonEffect, string> = {
   BLOCK: "BLOCK",
   WARN: "WARN",
   WARN_OR_BLOCK: "WARN or BLOCK",
-  none: "—",
+  none: "none",
 };

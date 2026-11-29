@@ -25,7 +25,7 @@ export const revalidate = 600;
 
 // Short 0x… form for wallet-keyed rows (benchmark seeds have no agent id).
 function shortWallet(wallet: string | null): string {
-  if (!wallet) return "—";
+  if (!wallet) return "-";
   return wallet.length > 12 ? `${wallet.slice(0, 6)}…${wallet.slice(-4)}` : wallet;
 }
 
@@ -105,7 +105,7 @@ export default async function LeaderboardPage({
   // 隠れている行の判定内訳。件数だけ書くと「下位が切れている」としか読めず、
   // それが良い側への偏りだと分からない。
   const hiddenByVerdict = hidden.reduce<Record<string, number>>((acc, r) => {
-    const key = r.recommendation || "—";
+    const key = r.recommendation || "-";
     acc[key] = (acc[key] ?? 0) + 1;
     return acc;
   }, {});
@@ -115,7 +115,7 @@ export default async function LeaderboardPage({
   const itemListJsonLd = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    name: "vet402 — recently verified subjects",
+    name: "vet402: recently verified subjects",
     numberOfItems: total,
     itemListElement: rows
       .filter((r) => r.agentId || r.wallet)
@@ -327,7 +327,7 @@ export default async function LeaderboardPage({
               .sort((a, b) => b[1] - a[1])
               .map(([verdict, count]) => `${count} ${verdict}`)
               .join(", ")}
-            ) &mdash; they score below the top {rows.length}, so what is visible here is the
+            ) because they score below the top {rows.length}, so what is visible here is the
             flattering end of the register.{" "}
             <Link href="/leaderboard?all=1" className="doc-link">
               Show all {total}

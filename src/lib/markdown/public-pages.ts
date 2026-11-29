@@ -364,7 +364,7 @@ export async function renderErc8004Markdown(): Promise<string> {
     for (const chain of ERC8004_OBSERVATORY_CHAINS) {
       const frac = erc8004MatchedFraction(chain, match);
       if ("unavailable" in frac) {
-        lines.push(`| ${erc8004HeadlineChainLabel(chain)} | — | Index not readable (${frac.reason}) |`);
+        lines.push(`| ${erc8004HeadlineChainLabel(chain)} | n/a | Index not readable (${frac.reason}) |`);
       } else {
         lines.push(`| ${erc8004HeadlineChainLabel(chain)} | ${fmt(frac.scanned)} | ${fmt(frac.matched)} |`);
       }

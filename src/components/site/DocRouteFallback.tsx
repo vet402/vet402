@@ -19,7 +19,7 @@ export function DocErrorPanel({
         <div className="doc-error-panel" role="alert">
           <p className="page-title !text-[1.0625rem]">Could not load {title}</p>
           <p className="mt-3 text-[0.84375rem]">
-            This is a fault on our side, not with your input or connection.
+            This is a fault on vet402&apos;s side, not with your input or connection.
           </p>
           {error.digest ? (
             <p className="mt-2 font-mono text-xs text-brand-lift">Ref: {error.digest}</p>

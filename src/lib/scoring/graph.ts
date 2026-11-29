@@ -26,7 +26,7 @@ export type PayToGraph = {
 };
 
 export const GRAPH_DEFINITION =
-  "operates: catalog endpoints whose payTo equals the queried wallet, with vet402's own paid-attempt tallies. sharesHostWith: other payTo values receiving on the same host(s). Adjacency facts only — no inference is made here.";
+  "operates: catalog endpoints whose payTo equals the queried wallet, with vet402's own paid-attempt tallies. sharesHostWith: other payTo values receiving on the same host(s). Adjacency facts only; no inference is made here.";
 
 export async function computePayToGraph(payTo: string): Promise<PayToGraph | null> {
   const db = getDb();

@@ -898,7 +898,7 @@ export async function scorePayeeWallet(address: string): Promise<PayeeScoreResul
     disclaimer:
       "Scores are informational only and do not constitute a guarantee, credit assessment, or investment advice. " +
       "This score reflects a wallet's history as a payment recipient (settlement track record, wallet health, and " +
-      "outflow pattern) — it is not an identity or legal-standing check.",
+      "outflow pattern). It is not an identity or legal-standing check.",
   };
 
   // A verdict the engine is not confident enough to cache is one nobody

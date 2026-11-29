@@ -431,13 +431,13 @@ export function compareListing(x: ListingInput, reg: Registry): { checks: Check[
     // （2026-10-31 402.com.tr: 09:32 の購入の後、頁は「not tried on Base yet」。頁頭の時刻はログに無く、読み置きは推定）。
     // 読んだ時刻が取れない頁と、行と同じ分以降に読んだ頁は従来どおり比べる。
     const pageStale = !!page && pageMin0 == null && csvMin != null && page.ledgerReadAt != null && page.ledgerReadAt < csvMin;
-    if (pageStale) skip("side", "seller_page_stale", `seller page read the ledger at ${page.ledgerReadAt}, before the latest row ${csvMin} — left out of the latest-row comparison`);
+    if (pageStale) skip("side", "seller_page_stale", `seller page read the ledger at ${page.ledgerReadAt}, before the latest row ${csvMin}: left out of the latest-row comparison`);
     const pg = pageStale ? null : page;
     const pageMin = pageStale ? null : pageMin0;
     const recRow = rec?.rows[0] ?? null;
     const aligned = [pageMin, recRow?.attemptedMinute].filter((m): m is string => m != null).every((m) => m === csvMin);
     if (!aligned) {
-      skip("side", "latest_row_side", `latest row differs between surfaces (sellers ${csvMin}, seller_page ${pageMin}, record ${recRow?.attemptedMinute}) — cache ages`);
+      skip("side", "latest_row_side", `latest row differs between surfaces (sellers ${csvMin}, seller_page ${pageMin}, record ${recRow?.attemptedMinute}): cache ages`);
     } else {
       const vals: SurfaceValue[] = [{ surface: "sellers", value: `${sellers.outcome}${sellers.side_label ? ` (${sellers.side_label})` : ""}` }];
       const sides: Side[] = [sideFromOutcome(sellers.outcome)].filter((s): s is Side => s !== null);

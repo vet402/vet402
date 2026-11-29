@@ -34,9 +34,9 @@ export function MemoPageMeta({
           <Link
             href="#methodology"
             className="doc-link"
-            title="The 0–100 score is an older opinion signal, not a measurement or a guarantee — see section 2.1"
+            title="The 0-100 score is an older opinion signal, not a measurement or a guarantee: see section 2.1"
           >
-            How the older score relates to L0–L2
+            How the older score relates to L0-L2
           </Link>
         </span>
       </div>

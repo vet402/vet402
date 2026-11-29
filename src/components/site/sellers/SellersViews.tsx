@@ -51,7 +51,7 @@ import { SELLER_DETAIL_LISTINGS_PAGE_SIZE as SELLER_LISTINGS_PAGE_SIZE } from "@
 export { SELLER_LISTINGS_PAGE_SIZE };
 
 function fmtUtc(iso: string | null): string {
-  return iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "—";
+  return iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "-";
 }
 
 function n(v: number): string {
@@ -508,8 +508,8 @@ export function SellersIndexView({
             <p className="doc-p">
               <Link href={sellerPath(search.exact.host)} rel={sellerLinkRel(search.exact.host, linkHosts)} className="underline">
                 {search.exact.host}
-              </Link>{" "}
-              — {n(search.exact.listings)} Base {search.exact.listings === 1 ? "listing" : "listings"}.
+              </Link>
+              : {n(search.exact.listings)} Base {search.exact.listings === 1 ? "listing" : "listings"}.
             </p>
           ) : search.matches.length === 0 ? (
             purchasedLookupFailed ? (
@@ -625,7 +625,7 @@ function pendingLine(r: ShownRow): string {
     r.facts.status === "settle_claimed"
       ? "The seller returned a settlement receipt, and vet402 has not confirmed that transaction on-chain yet. Until it is confirmed or refuted, this purchase is neither delivered nor failed."
       : isAnsweredWithNamedTx(r.facts)
-        ? `The paid request answered HTTP ${r.facts.httpStatusPaid ?? "—"} and the seller named a settlement transaction, although its receipt did not say success. vet402 has not confirmed that transaction on-chain yet. Until it is confirmed or refuted, this purchase is neither delivered nor failed.`
+        ? `The paid request answered HTTP ${r.facts.httpStatusPaid ?? "-"} and the seller named a settlement transaction, although its receipt did not say success. vet402 has not confirmed that transaction on-chain yet. Until it is confirmed or refuted, this purchase is neither delivered nor failed.`
         : // 2026-10-21 A-16: 5xx の行を「失敗ではない」と読ませない。HTTP の値を先に言い、数え方だけを保留と書く。
           `${paidAnswerSentence(r)} vet402 signed this payment less than ${LATE_LINK_PENDING_MINUTES} minutes before this read and is still looking for the transfer on-chain (late linking), so this row is not counted as delivered or failed yet. Until then it is not known whether money moved.`;
   const reason = r.facts.verifyReason;
@@ -635,7 +635,7 @@ function pendingLine(r: ShownRow): string {
 function seenLine(r: ShownRow): string {
   if (r.bucket === "pending") return pendingLine(r);
   if (r.bucket === "delivered") {
-    return `The payment settled on-chain and vet402 confirmed it. The paid request answered HTTP ${r.facts.httpStatusPaid ?? "—"}.`;
+    return `The payment settled on-chain and vet402 confirmed it. The paid request answered HTTP ${r.facts.httpStatusPaid ?? "-"}.`;
   }
   return r.mode?.what ?? "";
 }
@@ -692,7 +692,7 @@ function sideWord(r: ShownRow): string {
       ? `not sorted yet: HTTP ${r.facts.httpStatusPaid}, vet402 is still checking the chain`
       : "not sorted yet: no HTTP answer, vet402 is still checking the chain";
   }
-  return r.mode ? sideLabelOf(r.mode) : "—";
+  return r.mode ? sideLabelOf(r.mode) : "-";
 }
 
 /**
@@ -753,7 +753,7 @@ function RecordedFacts({ r }: { r: ShownRow }) {
   const short = f.txHash ? `${f.txHash.slice(0, 10)}…${f.txHash.slice(-4)}` : null;
   return (
     <>
-      <StatusWord status={f.status} /> · HTTP {f.httpStatusPaid ?? "—"}
+      <StatusWord status={f.status} /> · HTTP {f.httpStatusPaid ?? "-"}
       {f.status === "no_402" && f.unpaidStatus !== null && <> (unpaid answer {f.unpaidStatus})</>}
       {" · "}
       {short ? (

@@ -256,12 +256,12 @@ export default async function AccuracyPage() {
             matters is what happened <em>after</em> the verdict. Agent and wallet scores requested
             with an API key are recorded as watched events (payee scores and key-less reads are
             not): an on-chain detector and partner reports label what the wallet actually did next,
-            and the aggregate is published here &mdash;{" "}
+            and the aggregate is published here:{" "}
             <strong>including the number that flatters vet402 least.</strong> In the current 90-day
             window {report.observedVerdicts.toLocaleString("en-US")}{" "}
             {report.observedVerdicts === 1 ? "verdict has" : "verdicts have"} a recorded outcome
             (<code>observedVerdicts</code> in the JSON). This ledger is for
-            score verdicts (ALLOW / WARN / BLOCK), not observatory L0–L2 facts —{" "}
+            score verdicts (ALLOW / WARN / BLOCK), not observatory L0-L2 facts;{" "}
             <Link href="/observatory" className="doc-link">
               those live on the observatory
             </Link>
@@ -312,7 +312,7 @@ export default async function AccuracyPage() {
                       Pass probes in the last 7 days whose next probe of the same endpoint returned no
                       402 (false pass;{" "}
                       {l0.false_pass.toLocaleString("en-US")} of{" "}
-                      {l0.published_pass.toLocaleString("en-US")} pass probes — a count of probes, not of
+                      {l0.published_pass.toLocaleString("en-US")} pass probes: a count of probes, not of
                       endpoints, so it is not the published-pass endpoint count on the home page)
                     </td>
                     <td className="num whitespace-nowrap">
@@ -330,7 +330,7 @@ export default async function AccuracyPage() {
               {l0.slo.false_fail_ok === false || l0.slo.false_pass_ok === false ? (
                 <>
                   At least one of these rates is above its target in the past 168 hours to {l0At}.
-                  We print it here rather than leave it in the JSON.{" "}
+                  vet402 prints it here rather than leave it in the JSON.{" "}
                 </>
               ) : null}
               Same figures as <code className="text-brand-deep">l0</code> in{" "}
@@ -369,7 +369,7 @@ export default async function AccuracyPage() {
                           ? ` (${slo.l1_7d.request_errors.toLocaleString("en-US")} of ${slo.l1_7d.attempts.toLocaleString("en-US")})`
                           : null}
                       </td>
-                      <td className="num whitespace-nowrap">{row.value === null ? "—" : `${row.value}%`}</td>
+                      <td className="num whitespace-nowrap">{row.value === null ? "-" : `${row.value}%`}</td>
                       <td className="num whitespace-nowrap">
                         {row.direction === "max" ? `under ${row.target}%` : `${row.target}%`}
                       </td>
@@ -385,7 +385,7 @@ export default async function AccuracyPage() {
               {sloMisses.length > 0 ? (
                 <>
                   {sloMisses.length} of these {sloMisses.length === 1 ? "misses its" : "miss their"}{" "}
-                  target right now. We print {sloMisses.length === 1 ? "it" : "them"} here rather
+                  target right now. vet402 prints {sloMisses.length === 1 ? "it" : "them"} here rather
                   than leave {sloMisses.length === 1 ? "it" : "them"} in the JSON.{" "}
                 </>
               ) : null}
@@ -419,8 +419,8 @@ export default async function AccuracyPage() {
             {slo.l1_7d.signed.toLocaleString("en-US")} attempts in the same 168 hours where vet402 signed a payment,{" "}
             {slo.l1_7d.held.toLocaleString("en-US")} (
             {formatPct1(slo.l1_7d.held, slo.l1_7d.signed)}) carry a{" "}
-            <code>held_reason</code> in <code>/api/v1/observatory/export.csv</code> &mdash; a 4xx that the request
-            vet402 formed could explain, or a window when its payer wallet was short &mdash; and are not counted
+            <code>held_reason</code> in <code>/api/v1/observatory/export.csv</code> (a 4xx that the request
+            vet402 formed could explain, or a window when its payer wallet was short) and are not counted
             against the seller. (3) The &ldquo;vet402&apos;s side&rdquo; column on{" "}
             <Link href="/sellers" className="doc-link">
               /sellers
@@ -488,7 +488,7 @@ export default async function AccuracyPage() {
               </tr>
               <tr>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  BLOCK verdicts later confirmed legitimate (our false positives)
+                  BLOCK verdicts later confirmed legitimate (vet402 false positives)
                 </td>
                 <td className="num whitespace-nowrap">
                   <Rate value={report.blockFalsePositiveRate} />
@@ -552,8 +552,8 @@ export default async function AccuracyPage() {
             </>
           ) : (
             <>
-              No resolved outcomes in the current window yet. The collection pipeline is live —
-              this page fills in as verdicts age and outcomes land. We publish the methodology first
+              No resolved outcomes in the current window yet. The collection pipeline is live:
+              this page fills in as verdicts age and outcomes land. vet402 publishes the methodology first
               and the numbers when the sample is real, because an accuracy page that appears only
               once the numbers look good would defeat its own point.
             </>
@@ -568,9 +568,9 @@ export default async function AccuracyPage() {
             keeps the page honest without weakening it. Mirrors ToS section 5. */}
         <p className="doc-note mt-4 max-w-[70ch]">
           These figures are historical: they describe verdicts vet402 has already issued and
-          outcomes we have already observed, over a rolling 90-day window. They are not a forecast,
+          outcomes vet402 has already observed, over a rolling 90-day window. They are not a forecast,
           a service-level commitment, or a warranty of the accuracy of any future score. Past rates
-          can and will move as the sample grows and as the behavior we score changes. See the{" "}
+          can and will move as the sample grows and as the behavior vet402 scores changes. See the{" "}
           <Link href="/legal/terms" className="doc-link">
             Terms of Service
           </Link>{" "}
@@ -586,10 +586,10 @@ export default async function AccuracyPage() {
           <span>Operator benchmark (labeled addresses)</span>
         </h2>
         <p className="doc-p">
-          These scans are run by us, not by customers &mdash; a controlled test, published
+          These scans are run by vet402, not by customers: a controlled test, published
           separately so it can never be mistaken for (or padded into) external usage. On a weekly
-          schedule &mdash; Wednesdays at 09:30 UTC, and the operator can also run the same pass by
-          hand, so a scan date need not fall on a Wednesday &mdash; the engine scores a fixed, versioned set of addresses whose real-world outcome is already
+          schedule (Wednesdays at 09:30 UTC, and the operator can also run the same pass by
+          hand, so a scan date need not fall on a Wednesday) the engine scores a fixed, versioned set of addresses whose real-world outcome is already
           public knowledge: &ldquo;known bad&rdquo; addresses from the US OFAC sanctions (SDN) list,
           and &ldquo;known good&rdquo; addresses of long-operating, publicly identified
           organizations and individuals. The engine should refuse the former and pass the latter;
@@ -636,7 +636,7 @@ export default async function AccuracyPage() {
                   </tr>
                   <tr>
                     <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                      Known-good addresses wrongly blocked (our false positives)
+                      Known-good addresses wrongly blocked (vet402 false positives)
                     </td>
                     <td className="num whitespace-nowrap">
                       <Rate value={benchmark.knownGood.falsePositiveRate} />
@@ -676,7 +676,7 @@ export default async function AccuracyPage() {
               <p className="doc-note mt-5 max-w-[70ch]">
                 On that 0%: a false positive here counts only a BLOCK on a known-good address.
                 None of the {benchmark.knownGood.total} known-good addresses currently scores
-                ALLOW &mdash; {benchmark.knownGood.warned} of them score WARN &mdash; so 0% means
+                ALLOW; {benchmark.knownGood.warned} of them score WARN. So 0% means
                 &ldquo;none were blocked&rdquo;, not &ldquo;all were passed&rdquo;. The engine is
                 cautious on this set, not accurate on it.
               </p>
@@ -703,7 +703,7 @@ export default async function AccuracyPage() {
           </>
         ) : (
           <p className="doc-note mt-5 max-w-[70ch]">
-            No benchmark scans in the current window yet &mdash; the next scheduled weekly pass
+            No benchmark scans in the current window yet. The next scheduled weekly pass
             publishes here automatically.
           </p>
         )}
@@ -729,20 +729,20 @@ export default async function AccuracyPage() {
           <MethodItem no="3.2" title="Classification">
             Rug-pull outflow, negative feedback, confirmed fraud and chargebacks count as{" "}
             <em>bad</em>. Sustained healthy activity and confirmed-legitimate count as <em>good</em>.
-            Dormancy and ownership changes are <em>neutral</em> &mdash; silence is not vindication,
+            Dormancy and ownership changes are <em>neutral</em>: silence is not vindication,
             so neutral outcomes never move a rate in either direction.
           </MethodItem>
           <MethodItem no="3.3" title="Conflicts">
             When one verdict accumulates conflicting outcomes, a partner confirmation beats auto
-            detection; within the same tier, <em>bad beats good</em> &mdash; ties count against us,
-            not for us.
+            detection; within the same tier, <em>bad beats good</em>: ties count against vet402,
+            not for vet402.
           </MethodItem>
           <MethodItem no="3.4" title="Minimum sample">
             A rate is published only at {report.minSample}+ resolved verdicts for that bucket; below
             that the page says &ldquo;insufficient data&rdquo; rather than printing noise.
           </MethodItem>
           <MethodItem no="3.5" title="Window">
-            Rolling 90 days, aggregate counts only &mdash; no wallet addresses, no agent ids, no
+            Rolling 90 days, aggregate counts only: no wallet addresses, no agent ids, no
             per-customer data on this page or in the API response.
           </MethodItem>
           <MethodItem no="3.6" title="Operator benchmark">
@@ -757,7 +757,7 @@ export default async function AccuracyPage() {
             </code>
             ). Known-good = long-operating addresses publicly attributed via official publications,
             on-chain ENS names, or public label consensus, with no adverse reports at assembly and
-            verified activity on Base &mdash; the chain the engine scores &mdash; so the test
+            verified activity on Base, the chain the engine scores, so the test
             measures discrimination, not chain coverage. Scoring uses the same engine and
             fail-closed rules as a live lookup, with no customer list attached. Judgment: flagging
             (BLOCK/WARN) a known-bad address is a detection and allowing it is a miss; allowing a
@@ -783,10 +783,10 @@ export default async function AccuracyPage() {
 
         <div className="mt-6 space-y-5">
           <MethodItem no="4.1" title="You may cite this">
-            The content on this site &mdash; front page, API docs, FAQ, this accuracy ledger, the
-            blog &mdash; may be quoted and cited, by people and by machines, as long as the source
+            The content on this site (front page, API docs, FAQ, this accuracy ledger, the
+            blog) may be quoted and cited, by people and by machines, as long as the source
             is credited with the corresponding vet402.com URL. No permission request is needed and
-            nothing has to be asked of us first.
+            nothing has to be asked of vet402 first.
           </MethodItem>
           <MethodItem no="4.2" title="Cite the numbers with their window">
             Every figure on this page is a rolling 90-day aggregate that moves as the sample grows.
@@ -796,11 +796,11 @@ export default async function AccuracyPage() {
             <code className="text-brand-deep">generatedAt</code> timestamp to quote.
           </MethodItem>
           <MethodItem no="4.3" title="If a figure about you is wrong">
-            There is a free, key-less correction route open to anyone, customer or not &mdash; see{" "}
+            There is a free, key-less correction route open to anyone, customer or not: see{" "}
             <Link href="/legal/terms#corrections" className="doc-link">
               section 8 of the Terms of Service
             </Link>
-            . Corrections we issue are published in the{" "}
+            . Corrections vet402 issues are published in the{" "}
             <Link href="/corrections" className="doc-link">
               corrections log
             </Link>
@@ -823,7 +823,7 @@ export default async function AccuracyPage() {
             <Link href="/signup" className="doc-link">
               Get API key
             </Link>{" "}
-            and report them &mdash; partner-confirmed outcomes take precedence over our
+            and report them; partner-confirmed outcomes take precedence over vet402&apos;s
             auto-detection.
           </p>
         </div>

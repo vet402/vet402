@@ -110,7 +110,7 @@ export default function DocsToc({ items }: { items: TocItem[] }) {
             On this page
             {activeLabel ? (
               <>
-                {" — "}
+                {": "}
                 <span className="font-semibold text-brand-deep">{activeLabel}</span>
               </>
             ) : null}

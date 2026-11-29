@@ -29,7 +29,7 @@ import { PUBLIC_SCORE_DEPRECATED_NOTE } from "@/lib/scoring/public-score-ui-copy
  * （買い手は常に vet402 なので「distinct payers」の条件は掛からない）。
  */
 const DATA_DEPTH_NOTE: Record<string, string> = {
-  thin: "fewer than 3 payments received, or from fewer than 2 distinct payers — and fewer than 3 vet402-verified deliveries over 2 or more days. Receiving history carries 15% of this score; wallet health and drain patterns carry the rest.",
+  thin: "fewer than 3 payments received, or from fewer than 2 distinct payers, and fewer than 3 vet402-verified deliveries over 2 or more days. Receiving history carries 15% of this score; wallet health and drain patterns carry the rest.",
   moderate:
     "at least 3 payments received from at least 2 distinct payers, or at least 3 vet402-verified deliveries over 2 or more days. Receiving history carries 35% of this score.",
   rich: "at least 10 payments received across 7 or more days from at least 3 distinct payers, or at least 10 vet402-verified deliveries across 7 or more days. Receiving history carries 50% of this score.",
@@ -329,7 +329,7 @@ export default async function PayeePage({
               ) : null}
             </p>
             <p className="mt-2 text-xs text-brand-lift">
-              Verification proves wallet control only — it is not an endorsement, and the score
+              Verification proves wallet control only: it is not an endorsement, and the score
               below is computed independently of it.
             </p>
           </div>
@@ -337,7 +337,7 @@ export default async function PayeePage({
           <p className="doc-p mt-8">
             This wallet has not registered a verified-payee profile.{" "}
             <span className="text-brand-lift">
-              Own it? Claiming a payee is API-only — there is no in-browser form. POST a signed
+              Own it? Claiming a payee is API-only: there is no in-browser form. POST a signed
               claim to{" "}
               <code className="break-all text-brand-deep">/api/v1/payees/verify</code> (free, no
               API key, signature required). See the{" "}
@@ -416,7 +416,7 @@ export default async function PayeePage({
                 エンジン側の determineDataDepth と同じものを写している。 */}
             <p className="mt-3 text-[0.84375rem] text-brand-lift">
               <span className="text-brand-deep">data: {score.dataDepth}</span>
-              {DATA_DEPTH_NOTE[score.dataDepth] ? ` — ${DATA_DEPTH_NOTE[score.dataDepth]}` : null}{" "}
+              {DATA_DEPTH_NOTE[score.dataDepth] ? `: ${DATA_DEPTH_NOTE[score.dataDepth]}` : null}{" "}
               <Link href="/docs/api#payee-score" className="doc-link">
                 Score breakdown
               </Link>
@@ -427,7 +427,7 @@ export default async function PayeePage({
               // above is backed by the legs that DID answer, and is capped
               // below ALLOW precisely because this line is here.
               <p className="mt-2 border-l-[3px] border-brand-deep bg-ground px-3 py-2 text-[0.84375rem] text-brand">
-                Partial measurement — {unmeasuredNote} (upstream outage). The score above reflects
+                Partial measurement: {unmeasuredNote} (upstream outage). The score above reflects
                 only the checks that completed and is capped below ALLOW until the rest can be
                 read.
               </p>
@@ -461,7 +461,7 @@ export default async function PayeePage({
                   /leaderboard
                 </Link>{" "}
                 runs the agent/wallet engine, so it can carry a different number for the same
-                address. Neither is stale &mdash; they answer different questions.
+                address. Neither is stale: they answer different questions.
               </p>
             </details>
           ) : null}
@@ -481,7 +481,7 @@ export default async function PayeePage({
             <Link href="/legal/terms#corrections" className="doc-link">
               Think this score is wrong?
             </Link>{" "}
-            Two free routes, no account needed. Corrections we issue are listed in the{" "}
+            Two free routes, no account needed. Corrections vet402 issues are listed in the{" "}
             <Link href="/corrections" className="doc-link">
               corrections log
             </Link>
@@ -499,8 +499,8 @@ export default async function PayeePage({
         <div className="dashbox mt-8">
           <p className="doc-caption">Badge for your site</p>
           <p className="mt-3 text-[0.84375rem] text-brand-lift">
-            The badge reports whether a signed claim exists for this wallet. It carries no score
-            &mdash; a cached number on someone else&apos;s page would outlive its freshness window.
+            The badge reports whether a signed claim exists for this wallet. It carries no score:
+            a cached number on someone else&apos;s page would outlive its freshness window.
           </p>
           <CodeBlock
             className="mt-3"

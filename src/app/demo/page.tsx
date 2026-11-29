@@ -5,16 +5,16 @@ export const metadata: Metadata = {
   // layout の template "%s | vet402" が接尾辞を付ける。ここに書くと二重になる（2026-09-02 監査）。
   title: "60-second demo",
   description:
-    "One minute: we buy from an x402 endpoint with real USDC on Base, publish the receipt, and publish the failures with the same weight.",
+    "One minute: vet402 buys from an x402 endpoint with real USDC on Base, publishes the receipt, and publishes the failures with the same weight.",
 };
 
 const SHOTS = [
   ["0:05", "The public x402 catalog vet402 tracks"],
-  ["0:13", "One endpoint we bought from — the receipt is on the page"],
+  ["0:13", "One endpoint vet402 bought from: the receipt is on the page"],
   ["0:23", "The same payment on-chain, on Base"],
-  ["0:32", "Failures carry the same weight — paid, and nothing settled"],
-  ["0:40", "We publish our own corrections too"],
-  ["0:47", "Every aggregate is public JSON — no API key needed"],
+  ["0:32", "Failures carry the same weight: paid, and nothing settled"],
+  ["0:40", "vet402 publishes its own corrections too"],
+  ["0:47", "Every aggregate is public JSON: no API key needed"],
 ];
 
 export default function DemoPage() {
@@ -22,7 +22,7 @@ export default function DemoPage() {
     <main className="mx-auto max-w-3xl px-6 py-16">
       <h1 className="text-[1.75rem] font-semibold tracking-tight">vet402 in 60 seconds</h1>
       <p className="mt-3 text-[0.84375rem] leading-relaxed opacity-80">
-        No narration, no slides — every frame is a live page you can open yourself. Recorded 2026-09-03.
+        No narration, no slides: every frame is a live page you can open yourself. Recorded 2026-09-03.
       </p>
       <video
         className="mt-8 w-full rounded-lg border"
@@ -40,7 +40,7 @@ export default function DemoPage() {
         ))}
       </ul>
       <p className="mt-8 text-[0.84375rem] opacity-80">
-        Check it without us:{" "}
+        Check it yourself:{" "}
         {/* 2026-08-26: API のパスは Link ではなく a のままにする（ページではなく
             JSON の実物を開かせたい導線なので、クライアント遷移は誤り）。
             eslint の no-html-link-for-pages はルート判定で誤検知するため、

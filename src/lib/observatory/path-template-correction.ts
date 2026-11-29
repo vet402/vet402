@@ -48,7 +48,7 @@ export function correctionPayload(row: CorrectionCandidate): CorrectionPayload {
     after: {
       publishedVerdict: "unverified",
       failReason: PATH_TEMPLATE_REASON,
-      note: `2026-09-02 audit A1: ${row.resourceUrl} contains an unfilled path parameter; the probes that produced the published fail were requests we could not have formed correctly. Re-published as unverified.`,
+      note: `2026-09-02 audit A1: ${row.resourceUrl} contains an unfilled path parameter; the probes that produced the published fail were requests vet402 could not have formed correctly. Re-published as unverified.`,
     },
     reason: PATH_TEMPLATE_REASON,
   };

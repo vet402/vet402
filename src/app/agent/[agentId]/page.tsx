@@ -53,7 +53,7 @@ export async function generateMetadata({
   // HTTP ステータスは直らない。直るのは同梱の loading.tsx 削除の方）。
   if (parseAgentId(agentId) === null) notFound();
   return pageMetadata({
-    title: `Agent ${agentId} — trust passport`,
+    title: `Agent ${agentId}: trust passport`,
     description: "Verified AI agent: signature-proven identity claim plus a live trust score and x402 payment record.",
     path: `/agent/${agentId}`,
     noindex: !(await agentHasRegisteredIdentity(agentId)),
@@ -218,7 +218,7 @@ export default async function AgentPage({
               </p>
             ) : null}
             <p className="mt-2 text-xs text-brand-lift">
-              Verification proves wallet control only — it is not an endorsement, and the score below is
+              Verification proves wallet control only: it is not an endorsement, and the score below is
               computed independently of it.
             </p>
           </div>
@@ -226,7 +226,7 @@ export default async function AgentPage({
           <p className="doc-p mt-8">
             This agent has not registered a trust passport.{" "}
             <span className="text-brand-lift">
-              Own it? Claiming a passport is API-only — there is no in-browser form. POST a signed
+              Own it? Claiming a passport is API-only: there is no in-browser form. POST a signed
               claim to{" "}
               <code className="break-all text-brand-deep">/api/v1/agents/verify</code> (free, no API
               key, signature required). See the{" "}

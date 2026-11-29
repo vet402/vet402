@@ -57,7 +57,7 @@ export const metadata: Metadata = pageMetadata({
 export const revalidate = 600;
 
 function fmtDate(d: Date | null): string {
-  return d ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—";
+  return d ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "-";
 }
 
 export default async function ObservatoryPage({
@@ -88,7 +88,7 @@ export default async function ObservatoryPage({
   const itemListJsonLd = {
     "@context": "https://schema.org",
     "@type": "ItemList",
-    name: "x402 Observatory — observed endpoints",
+    name: "x402 Observatory: observed endpoints",
     numberOfItems: overview.totalEndpoints,
     itemListElement: overview.rows.map((row, i) => ({
       "@type": "ListItem",
@@ -459,7 +459,7 @@ export default async function ObservatoryPage({
                     <td>{row.method ?? "undeclared"}</td>
                     <td>{row.status}</td>
                     <td className="num">
-                      {row.qualityCalls30d === null ? "—" : row.qualityCalls30d.toLocaleString()}
+                      {row.qualityCalls30d === null ? "-" : row.qualityCalls30d.toLocaleString()}
                     </td>
                   </tr>
                 ))}
@@ -529,10 +529,10 @@ export default async function ObservatoryPage({
           <strong>Order.</strong> Endpoints with at least one settled L1 purchase first, then measured
           endpoints (pass / fail), then by observed call volume (catalog-reported, last 30 days).{" "}
           <strong>L1</strong> is shown as <code>delivered · settled / attempts</code> for that endpoint;{" "}
-          <code>—</code> means no purchase was attempted. <strong>settled</strong> is the transfer vet402
+          <code>-</code> means no purchase was attempted. <strong>settled</strong> is the transfer vet402
           re-read on-chain; <strong>delivered</strong> is a settled attempt whose paid request also
-          answered HTTP <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body. A paid attempt that answered <code>4xx</code> — settled, or
-          refused with no settlement receipt — is published as <code>inconclusive</code> and is not
+          answered HTTP <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body. A paid attempt that answered <code>4xx</code> (settled, or
+          refused with no settlement receipt) is published as <code>inconclusive</code> and is not
           counted against the seller: vet402 buys with no API key of the seller&apos;s and sends a
           POST body only when the seller declares one, so a <code>4xx</code> can be vet402&apos;s own
           request being malformed. So is a <code>402</code> or <code>5xx</code> from 2026-09-13 00:00 to 2026-09-15 23:49
@@ -565,7 +565,7 @@ export default async function ObservatoryPage({
         <p className="doc-p">
           <strong>Catalog</strong> is presence in the public discovery catalog: <code>active</code>{" "}
           means vet402 has not closed this record, and a Bazaar record stays active after it leaves the catalog (read last seen on the record page); <code>delisted</code> means the entry was present
-          on an earlier day and absent on a complete fetch — with the before/after recorded on the
+          on an earlier day and absent on a complete fetch: with the before/after recorded on the
           endpoint&apos;s page. <strong>L0</strong> is the payment-wall measurement.{" "}
           <code>pass</code> means a probe received HTTP 402 with a parseable{" "}
           <code>accepts</code> array consistent with the catalog declaration. The probe uses the HTTP method the listing declares when that method is GET, POST, HEAD, or DELETE, and GET when the listing declares no method or a method outside that set.{" "}

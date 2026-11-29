@@ -15,7 +15,7 @@ const OPERATIONS_DESCRIPTION =
   "vet402 is operated day-to-day by an AI under human approval gates for money and external actions. This page states how, with the means to verify each claim.";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Operations — an AI-operated verifier, verifiably",
+  title: "Operations: an AI-operated verifier, verifiably",
   description: OPERATIONS_DESCRIPTION,
   path: "/operations",
 });
@@ -57,8 +57,8 @@ export default async function OperationsPage() {
           <p className="min-w-0 max-w-[62ch] text-brand">
             vet402 is operated day-to-day by an AI, directed by a human owner who holds the
             approval gates that matter: money leaving a wallet, anything sent or published
-            outside, and new financial commitments. We state this openly because a verifier&apos;s
-            own operations should survive the same scrutiny it applies to others — every claim
+            outside, and new financial commitments. vet402 states this openly because a verifier&apos;s
+            own operations should survive the same scrutiny it applies to others: every claim
             below names the way to check it.
           </p>
         </div>
@@ -70,7 +70,7 @@ export default async function OperationsPage() {
         <p className="doc-p">
           Catalog sync (runs roughly two hours apart), L0 probes, budget-capped L1 purchases, metrics rollup, and the
           ledger hash chain run on schedule with no human in the loop.{" "}
-          <strong>Verify:</strong> the cadence is visible in the data itself —{" "}
+          <strong>Verify:</strong> the cadence is visible in the data itself:{" "}
           <code>/api/v1/observatory/history</code> shows daily rows;{" "}
           <code>/api/v1/observatory/anchors</code> chains each day&apos;s ledger; the code that
           does it is open source (MIT), commit history included.

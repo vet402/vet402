@@ -38,7 +38,7 @@ export const BACKTEST_STATUSES = [
 ] as const;
 
 export const BACKTEST_DEFINITION =
-  "prior signal = at attempt time, (a) the two most recent L0 probes of the endpoint were both fail (two consecutive fails — the same threshold the public register uses), or (b) an earlier settle_failed purchase existed on the same endpoint. avoided = signalled attempts that did not settle; forgone = signalled attempts that settled anyway. Denominator: signed attempts whose outcome is settled in the ledger (" +
+  "prior signal = at attempt time, (a) the two most recent L0 probes of the endpoint were both fail (two consecutive fails, the same threshold the public register uses), or (b) an earlier settle_failed purchase existed on the same endpoint. avoided = signalled attempts that did not settle; forgone = signalled attempts that settled anyway. Denominator: signed attempts whose outcome is settled in the ledger (" +
   BACKTEST_STATUSES.join(" / ") +
   "). settle_claimed rows (the seller named a transaction that vet402 has not yet re-read on-chain) are left out until the re-read turns them into settled or settle_claim_refuted, so a pending row is never counted as avoided. payer_unfunded rows (a settle_failed answered 402 or 5xx on Base between 2026-09-13T00:00Z and 2026-09-15T23:49Z, while vet402's own payer wallet was out of USDC) are neither attempts nor prior signals, since 2026-09-17. spentUnits is the USDC amount vet402 signed on those attempts (what it put at stake), not money shown to have moved: an avoided attempt has no confirmed on-chain transfer, so its spentUnits is exposure that honoring the signal would not have taken, not a loss.";
 

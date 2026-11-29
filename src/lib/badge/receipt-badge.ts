@@ -156,7 +156,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
     (inconclusive > 0
       ? ` ${inconclusive} paid attempt${inconclusive === 1 ? " is" : "s are"} held as inconclusive ` +
         `rather than counted against the seller: a paid request that answered 4xx, settled or not, ` +
-        `can be our own request being malformed, because vet402 buys with no API key and sends a ` +
+        `can be vet402's own request being malformed, because vet402 buys with no API key and sends a ` +
         `request body only when the seller declares one; and a 402 or 5xx from 2026-09-13 to 2026-09-15 ` +
         `came while vet402's own payer wallet was out of USDC.`
       : "") +

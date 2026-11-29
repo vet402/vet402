@@ -144,7 +144,7 @@ export default async function PayeeIndexPage({
 
         <h1 className="page-title mt-8">Verify a payee</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
-          Who controls this wallet, and what did the record say the last time we looked?
+          Who controls this wallet, and what did the record say the last time vet402 looked?
         </p>
         <form method="get" action="/payee" className="mt-10">
           <label htmlFor="address" className="doc-caption block">
@@ -187,14 +187,14 @@ export default async function PayeeIndexPage({
 
           {empty ? (
             <p id="address-error" role="alert" className="field-error">
-              Nothing was submitted &mdash; the address field was empty. Enter a Base address:{" "}
+              Nothing was submitted: the address field was empty. Enter a Base address:{" "}
               <code>0x</code> followed by 40 hexadecimal characters, 42 characters in total. The
               field is focused, or pick one of the examples below.
             </p>
           ) : invalid ? (
             <p id="address-error" role="alert" className="field-error">
               That is not a Base address. An address is <code>0x</code> followed by 40 hexadecimal
-              characters &mdash; 42 characters in total. You entered {submitted.length}.
+              characters, 42 characters in total. You entered {submitted.length}.
             </p>
           ) : (
             <p id="address-hint" className="doc-note mt-3">
@@ -224,12 +224,12 @@ export default async function PayeeIndexPage({
             ))}
           </ul>
           <p className="doc-note mt-4">
-            These are publicly attributed addresses from our own benchmark set, not customer
+            These are publicly attributed addresses from vet402&apos;s own benchmark set, not customer
             traffic.{" "}
             <Link href="/leaderboard" className="doc-link">
               The register of recently verified subjects
             </Link>{" "}
-            lists every address we have scored in the last 30 days.
+            lists every address vet402 has scored in the last 30 days.
           </p>
         </div>
 
@@ -242,7 +242,7 @@ export default async function PayeeIndexPage({
             <span className="w-[4ch] shrink-0 text-brand-lift">1.1</span>
             <p className="min-w-0 max-w-[64ch] text-brand">
               <strong>The identity claim, if one exists.</strong> A payee proves control of the
-              wallet by signing a message. Verification proves control and nothing else &mdash; it
+              wallet by signing a message. Verification proves control and nothing else; it
               is not an endorsement.
             </p>
           </div>

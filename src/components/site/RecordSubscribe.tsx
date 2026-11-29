@@ -123,9 +123,9 @@ export default function RecordSubscribe({
     <form onSubmit={submit} onFocus={markDisputeStart} className="mt-4 flex max-w-[62ch] flex-col gap-3" noValidate>
       {kind === "notify" ? (
         <p className="doc-p max-w-[62ch]">
-          Get one email when this record&apos;s verdict changes. No digest, no marketing — one
-          message per change, and only for this endpoint. We first send one confirmation email;
-          nothing else goes out until you confirm.
+          Get one email when this record&apos;s verdict changes. No digest, no marketing: one
+          message per change, and only for this endpoint. vet402 first sends one confirmation email.
+          Nothing else goes out until you confirm.
         </p>
       ) : null}
       <div className="text-[0.84375rem]">
@@ -183,7 +183,7 @@ export default function RecordSubscribe({
           ) : null}
           {/* 文字数カウンタは label の外（名前に数が混ざらないように）。欄の説明として aria-describedby で結ぶ。 */}
           <span id={reasonCountId} className="doc-note mt-1 block">
-            20–2,000 characters · {reasonLength.toLocaleString()} so far
+            20-2,000 characters · {reasonLength.toLocaleString()} so far
           </span>
         </div>
       ) : null}

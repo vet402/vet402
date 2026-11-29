@@ -36,7 +36,7 @@ export function TryItPanel({ path, label }: { path: string; label: string }) {
       try {
         body = JSON.stringify(JSON.parse(text), null, 2);
       } catch {
-        // Not JSON (e.g. a 404 HTML page from a misconfigured proxy) — show raw text as-is.
+        // Not JSON (e.g. a 404 HTML page from a misconfigured proxy): show raw text as-is.
       }
       setState({
         status: "done",
@@ -45,7 +45,7 @@ export function TryItPanel({ path, label }: { path: string; label: string }) {
         body,
       });
     } catch {
-      setState({ status: "error", message: "Request failed — check your connection and retry." });
+      setState({ status: "error", message: "Request failed: check your connection and retry." });
     }
   }
 

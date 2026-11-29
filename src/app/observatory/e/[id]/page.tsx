@@ -117,7 +117,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 2026-09-29 第6巡（弁護士の条件 2）: 最新の公開 L0 判定が pass でない頁も noindex（個人名入りのホストの fail の
   // 記録頁を検索に出さない）。規則は board.ts の recordPageNoindex（sitemap は最新のプローブが pass の出品だけを載せる）。
   return pageMetadata({
-    title: `${name} — x402 purchase and probe record`,
+    title: `${name}: x402 purchase and probe record`,
     description: `Paid purchases and probe history for ${name}: what vet402 paid, what came back, whose side a failure was on, and the 402 measurements with timestamps and reason codes.`,
     path: `/observatory/e/${id}`,
     ...(recordPageNoindex(detail.publishedVerdict, sides) ? { noindex: true } : {}),
@@ -125,7 +125,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 function fmt(d: Date | null): string {
-  return d ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "—";
+  return d ? d.toISOString().slice(0, 16).replace("T", " ") + " UTC" : "-";
 }
 
 export default async function ObservatoryEndpointPage({ params, searchParams }: Props) {
@@ -225,7 +225,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
         {endpoint.isOperatorEndpoint && (
           <p className="mt-4 border border-brand-line bg-brand-wash px-4 py-3 text-[0.84375rem] text-brand-lift">
             This is vet402&rsquo;s own endpoint. It is shown here for
-            transparency but is <strong>excluded from the network measurements</strong> — a
+            transparency but is <strong>excluded from the network measurements</strong>: a
             measurer is not a neutral third party in its own numbers, and the L1 buyer never
             purchases from it.
           </p>
@@ -264,15 +264,15 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               </tr>
               <tr>
                 <td>Catalog network</td>
-                <td>{endpoint.network ?? "—"}</td>
+                <td>{endpoint.network ?? "-"}</td>
               </tr>
               <tr>
                 <td>Receiving address</td>
-                <td className="break-all">{endpoint.payTo ?? "—"}</td>
+                <td className="break-all">{endpoint.payTo ?? "-"}</td>
               </tr>
               <tr>
                 <td>Declared price (base units)</td>
-                <td>{endpoint.priceAmount ?? "—"}</td>
+                <td>{endpoint.priceAmount ?? "-"}</td>
               </tr>
               <tr>
                 <td>Catalog status</td>
@@ -290,8 +290,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               <tr>
                 <td>Catalog-reported calls / payers (30d)</td>
                 <td>
-                  {endpoint.qualityCalls30d?.toLocaleString() ?? "—"} /{" "}
-                  {endpoint.qualityPayers30d?.toLocaleString() ?? "—"}
+                  {endpoint.qualityCalls30d?.toLocaleString() ?? "-"} /{" "}
+                  {endpoint.qualityPayers30d?.toLocaleString() ?? "-"}
                 </td>
               </tr>
             </tbody>
@@ -349,10 +349,10 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                         p.verdict
                       )}
                     </td>
-                    <td className="num">{p.httpStatus ?? "—"}</td>
-                    <td className="num">{p.latencyMs === null ? "—" : `${p.latencyMs} ms`}</td>
+                    <td className="num">{p.httpStatus ?? "-"}</td>
+                    <td className="num">{p.latencyMs === null ? "-" : `${p.latencyMs} ms`}</td>
                     <td>
-                      {p.failReason ?? "—"}
+                      {p.failReason ?? "-"}
                       {/* 2026-09-29 監査 5 周目: 何が不正だったか（記録済みの範囲）を 1 行で。定義は方法論の表。 */}
                       {p.reasonDetail && <span className="block text-xs text-brand-lift">{p.reasonDetail}</span>}
                     </td>
@@ -366,7 +366,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
 
         <h2 className="sec-head">
           <span className="sec-no">3.</span>
-          <span>L1 — real purchases</span>
+          <span>L1: real purchases</span>
         </h2>
         {purchases.length === 0 ? (
           <p className="doc-p text-brand-lift">
@@ -423,8 +423,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             {purchases.some((p) => p.settlementSource === "vet402_index") && (
               <p className="doc-p">
                 A row marked <strong>tx from vet402&apos;s index</strong> came back with no settlement receipt
-                from the seller. Our own index of on-chain settlements found the transfer afterwards
-                — our payer, this endpoint&apos;s payee, the exact amount, inside the time window —
+                from the seller. vet402&apos;s own index of on-chain settlements found the transfer afterwards
+                (vet402&apos;s payer, this endpoint&apos;s payee, the exact amount, inside the time window)
                 and the row goes through the same on-chain re-read as any other before it reads{" "}
                 <code>settled</code>. The seller did not name that transaction. vet402 did (
                 <Link href="/observatory/methodology" className="underline">
@@ -439,13 +439,13 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 <code>inconclusive</code> rather than counted against this seller</strong>
                 {" "}({l1.inconclusiveByReason.settled4xx} settled and answered 4xx,{" "}
                 {l1.inconclusiveByReason.unsettled4xx} answered 4xx with no settlement receipt,{" "}
-                {l1.inconclusiveByReason.payerUnfunded} answered 402 or 5xx while our own payer wallet was
+                {l1.inconclusiveByReason.payerUnfunded} answered 402 or 5xx while vet402&apos;s own payer wallet was
                 out of USDC, 2026-09-13 00:00 to 2026-09-15 23:49 UTC). A 4xx says the request was
-                not one the server would accept, and we cannot rule out that the request was ours to
-                get wrong: vet402 buys with no API key of the seller&apos;s, and sends a POST body only
+                not one the server would accept, and vet402 cannot rule out that the request was vet402&apos;s to
+                get wrong. vet402 buys with no API key of the seller&apos;s, and sends a POST body only
                 when the seller declares one. This is the same principle the methodology already
                 applied to <code>path_template</code> URLs, applied to the body and the
-                authentication header as well. The rows are not deleted and not hidden — they are
+                authentication header as well. The rows are not deleted and not hidden: they are
                 below, with their status and HTTP code, and they are out of the denominator for{" "}
                 <strong>delivered</strong> (
                 <Link href="/corrections" className="underline">
@@ -456,7 +456,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             )}
             {sides && sides.vet402Side > 0 && (
               <p className="doc-p">
-                {sides.vet402Side} of the paid attempts failed on vet402&apos;s side (for example our wallet was out of
+                {sides.vet402Side} of the paid attempts failed on vet402&apos;s side (for example vet402&apos;s wallet was out of
                 USDC, or vet402 did not send the input the listing declares). The rows stay in the table
                 {l1.settled > 0 ? (
                   <>; the embeddable badge below leaves them out of its count and names them as &ldquo;vet402 side&rdquo;.</>
@@ -540,7 +540,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                         <td
                           className={`num border-b-0 pb-0.5 ${!shownWithdrawn && typeof p.httpStatusPaid === "number" && p.httpStatusPaid >= 400 ? "text-block-ink font-semibold" : ""}`}
                         >
-                          {p.httpStatusPaid ?? "—"}
+                          {p.httpStatusPaid ?? "-"}
                         </td>
                         <td className="whitespace-nowrap border-b-0 pb-0.5">
                           {/* 2026-09-02 監査: basescan 固定で Solana の受領証が壊れたリンクだった。
@@ -559,19 +559,19 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                               );
                             })()
                           ) : (
-                            "—"
+                            "-"
                           )}
                         </td>
-                        <td className="whitespace-nowrap border-b-0 pb-0.5">{paidOn ? paymentChainLabel(paidOn) : "—"}</td>
-                        <td className="num border-b-0 pb-0.5">{p.latencyMs === null ? "—" : `${p.latencyMs} ms`}</td>
+                        <td className="whitespace-nowrap border-b-0 pb-0.5">{paidOn ? paymentChainLabel(paidOn) : "-"}</td>
+                        <td className="num border-b-0 pb-0.5">{p.latencyMs === null ? "-" : `${p.latencyMs} ms`}</td>
                       </tr>
                       <tr className="fact-subrow">
                         <td colSpan={6} className="pt-0 font-[family-name:var(--font-mono)] text-xs font-normal text-brand-lift">
                           {p.amountUnits
                             ? `${p.amountUnits} units${usd(p.amountUnits) ? ` (≈ ${usd(p.amountUnits)} USDC)` : ""}`
-                            : "amount —"}
+                            : "amount -"}
                           {/* 2026-09-29 監査 7 周目: 判定・export.csv の l2_reading と同じ読み直しの値。記録した値が違えば添える。 */}
-                          {" · "}L2 {p.l2ReadingLabel ?? p.l2Reading ?? p.l2Schema ?? "—"}
+                          {" · "}L2 {p.l2ReadingLabel ?? p.l2Reading ?? p.l2Schema ?? "-"}
                           {p.l2Reading && p.l2Schema && p.l2Reading !== p.l2Schema ? ` (recorded ${p.l2Schema})` : ""}
                           {/* 2026-09-29 第4巡: 売り手頁と同じ語で「どちらの側か」。 */}
                           {shownSides[i] && (
@@ -600,7 +600,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               <div className="mt-6">
                 <p className="doc-caption">Add this badge to your docs</p>
                 <p className="doc-p mt-2 text-brand-lift">
-                  Run this endpoint? Show the settle-through record vet402 measured — the badge
+                  Run this endpoint? Show the settle-through record vet402 measured: the badge
                   reads{" "}
                   <span className="whitespace-nowrap">{badge.label}</span>{" "}
                   and updates as the record grows. It carries the host it is about and the date it

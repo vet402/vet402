@@ -830,7 +830,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           <strong>Endpoints already proved, and the daily intake limit.</strong> Once an endpoint
           has {MATURE_SETTLED_MIN} purchases vet402 re-reads on-chain and confirmed (<code>settled</code>
-          {" "}— a seller claim vet402 has not verified does not count), its window widens from{" "}
+          {" "}- a seller claim vet402 has not verified does not count), its window widens from{" "}
           {SWEEP_WINDOW_DAYS} days to {MATURE_SWEEP_WINDOW_DAYS}. A fourth confirmed row on the same
           endpoint does not change what this site says about it, and the budget it would have taken
           goes to endpoints nobody has measured yet. The priority hosts above are exempt and stay on

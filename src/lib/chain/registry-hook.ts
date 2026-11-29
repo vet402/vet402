@@ -176,7 +176,7 @@ async function publishOutcome(
   if (balanceWei < minWei) {
     logServerErrorSafe(
       "registry.hook.balance_low",
-      `operator=${walletClient.account.address} balance_wei=${balanceWei} min_wei=${minWei} — fund the REGISTRY_OPERATOR key or lower REGISTRY_MIN_BALANCE_WEI`,
+      `operator=${walletClient.account.address} balance_wei=${balanceWei} min_wei=${minWei}. Fund the REGISTRY_OPERATOR key or lower REGISTRY_MIN_BALANCE_WEI`,
     );
     return { status: "balance_low", balanceWei: balanceWei.toString(), minWei: minWei.toString() };
   }

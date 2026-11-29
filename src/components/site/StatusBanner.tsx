@@ -47,7 +47,7 @@ function writeCache(message: string | null): void {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), message }));
   } catch {
-    // Private mode / quota — the next page view will refetch.
+    // Private mode / quota: the next page view will refetch.
   }
 }
 

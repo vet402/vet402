@@ -26,7 +26,7 @@ export default function PartnersClient() {
   if (state === "done") {
     return (
       <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
-        Recorded. No automated emails follow — a human reads this list.
+        Recorded. No automated emails follow: a human reads this list.
       </p>
     );
   }
@@ -72,7 +72,7 @@ export default function PartnersClient() {
       </button>
       {state === "error" && (
         <p className="text-[0.84375rem] font-semibold text-brand-deep" aria-live="polite">
-          Could not record that — check the email format and retry.
+          Could not record that: check the email format and retry.
         </p>
       )}
     </div>

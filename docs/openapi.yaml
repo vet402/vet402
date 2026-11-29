@@ -4811,7 +4811,7 @@ paths:
                           When vet402 last attempted an L1 purchase against any endpoint
                           (ISO 8601 UTC; null before the first attempt). Not filtered by
                           status — an attempt that ended before the signature still says
-                          when we last looked. Read it with `spendingHalted`: while the
+                          when vet402 last looked. Read it with `spendingHalted`: while the
                           spend is halted these counts do not move, and a quiet day and a
                           halted day are otherwise indistinguishable.
                       answerCheck:
@@ -7123,7 +7123,7 @@ components:
             **Read this before you act on `recommendation`.** True when at
             least one input could not be read at all, so this body is a
             fail-closed refusal, not a measurement. `dataDepth` answers "how
-            much history does this wallet have?"; this answers "did we manage
+            much history does this wallet have?"; this answers "did vet402 manage
             to look?".
 
             A client MUST NOT treat a `degraded: true` body as ALLOW, whatever
@@ -7448,7 +7448,7 @@ components:
                 n_attempts − l1_basis.n_not_counted (n_not_counted includes these
                 rows and, since 2026-09-29, the attempts named by the
                 l1_not_counted_* reason codes); when that is 0 the reason code is
-                l1_inconclusive (a gap in our measurement, not evidence against
+                l1_inconclusive (a gap in vet402's measurement, not evidence against
                 the seller), so l1_inconclusive can appear with n_inconclusive 0.
             n_probe_error:
               type: integer
@@ -7469,7 +7469,7 @@ components:
               description: >-
                 When vet402 last attempted an L1 purchase against this resource
                 (ISO 8601 UTC; null before the first attempt). Distinct from
-                observed_at, which is when we last *paid*: an attempt that ended
+                observed_at, which is when vet402 last *paid*: an attempt that ended
                 before the signature (no eligible accept, over cap, spending
                 halted) still sets this. Over the full history, not the 30-day
                 window, so an older attempt does not read as "never attempted".
@@ -7567,7 +7567,7 @@ components:
           type: string
           enum: [vet402, subgraph]
           description: >-
-            Which ledger this row was observed in. `vet402` is our own L0-L2
+            Which ledger this row was observed in. `vet402` is vet402's own L0-L2
             measurement record; `subgraph` is The Graph's x402 subgraph, read by the
             caller. The SDK's `policy.evidence.source` accepts a third value, `both`,
             but that says which sources to READ - it is never the source of a row,
