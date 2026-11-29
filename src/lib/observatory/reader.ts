@@ -1921,9 +1921,18 @@ export const SITEMAP_MEASURED_WITHIN_DAYS = 7;
 
 export type SitemapEndpoint = { id: string; lastMeasuredAt: Date };
 
-export async function getSitemapEndpoints(): Promise<SitemapEndpoint[]> {
+/**
+ * opts.withL1Purchase (2026-11-29 SEO): keep only endpoints with at least one L1 purchase row before LIMIT.
+ * sitemap-observatory.xml lists only endpoints with a delivered L1 purchase, but the limit used to cut the
+ * pass-probed list first (production: 4,768 listed, 20,232 excluded, 25,000 read, truncated true), so
+ * delivered endpoints probed earlier in the window could fall past the limit and never reach the sitemap.
+ */
+export async function getSitemapEndpoints(opts: { withL1Purchase?: boolean } = {}): Promise<SitemapEndpoint[]> {
   const db = getDb();
   if (!db) return [];
+  const purchased = opts.withL1Purchase
+    ? sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id)`
+    : sql``;
   try {
     const raw = await db.execute(sql`
       SELECT e.id::text AS id, lp.last_probed_at AS last_probed_at
@@ -1940,6 +1949,7 @@ export async function getSitemapEndpoints(): Promise<SitemapEndpoint[]> {
       WHERE e.status = 'active'
         AND (lp.verdicts)[1] = 'pass'
         AND lp.last_probed_at >= now() - (${SITEMAP_MEASURED_WITHIN_DAYS} * interval '1 day')
+        ${purchased}
       ORDER BY lp.last_probed_at DESC
       LIMIT ${SITEMAP_ENDPOINT_LIMIT}
     `);

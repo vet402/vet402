@@ -10,6 +10,7 @@ import {
 import { fetchLeaderboard } from "@/lib/db/leaderboard";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 // 2026-11-27 I4: without this the sitemap was rendered once at build and kept until the next deploy
 // (production showed last-modified = build time). The /sellers/{host} and /x402/sellers/{host} entries
@@ -238,7 +239,8 @@ async function reputationSitemapEntries(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "daily" as const,
       priority: 0.5,
     }));
-  } catch {
+  } catch (error) {
+    logServerErrorSafe("sitemap.xml reputation entries", error);
     return [];
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -269,7 +271,8 @@ async function sellerIndexSitemapEntries(): Promise<MetadataRoute.Sitemap> {
         priority: 0.45,
       };
     });
-  } catch {
+  } catch (error) {
+    logServerErrorSafe("sitemap.xml seller index entries", error);
     return [];
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -305,18 +308,25 @@ async function chainSellerSitemapEntries(): Promise<MetadataRoute.Sitemap> {
       }),
     ]);
     return entries;
-  } catch {
+  } catch (error) {
+    logServerErrorSafe("sitemap.xml chain seller entries", error);
     return [];
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
+// 2026-11-29 SEO: production sitemap.xml (regenerated at runtime) carried none of the three data-backed
+// sections below while /sitemap-sellers.xml, which reads the same index gate, listed its hosts. The sections
+// used to run one after another, so one slow read (the reputation host list reads seller details one host at
+// a time) used up the time of the reads after it. They now run side by side with their own time limit, and a
+// section that comes back empty because its read failed says so in the server log.
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  return [
-    ...(await coreStaticSitemap()),
-    ...(await reputationSitemapEntries()),
-    ...(await sellerIndexSitemapEntries()),
-    ...(await chainSellerSitemapEntries()),
-  ];
+  const [core, reputation, sellerIndex, chainSellers] = await Promise.all([
+    coreStaticSitemap(),
+    reputationSitemapEntries(),
+    sellerIndexSitemapEntries(),
+    chainSellerSitemapEntries(),
+  ]);
+  return [...core, ...reputation, ...sellerIndex, ...chainSellers];
 }

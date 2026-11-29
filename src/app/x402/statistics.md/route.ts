@@ -4,5 +4,5 @@ import { markdownResponse } from "@/lib/markdown/response";
 export const revalidate = 300;
 
 export async function GET() {
-  return markdownResponse(await renderStatisticsMarkdown(), 300);
+  return markdownResponse(await renderStatisticsMarkdown(), 300, "/x402/statistics");
 }
