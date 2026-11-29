@@ -74,6 +74,11 @@ export function bazaarSchema() {
         properties: {
           type: { const: "http" },
           method: { enum: ["GET"] },
+          pathParams: {
+            type: "object",
+            properties: { address: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$" } },
+            required: ["address"],
+          },
           queryParams: {
             type: "object",
             properties: { chain: { type: "string" } },
@@ -97,7 +102,15 @@ export function bazaarSchema() {
 
 export function bazaarInfo() {
   return {
-    input: { type: "http" as const, method: "GET" as const, queryParams: { chain: "4663" } },
+    // A wallet that returns 200 on the free route: the demo subject anchored on chain
+    // in fixtures/rwa/anchors/rwa-recon-0.3-76177721.json. A wallet with no Stock Token
+    // activity answers 404 and the paid route does not settle it.
+    input: {
+      type: "http" as const,
+      method: "GET" as const,
+      pathParams: { address: "0xE9B08727131E34010b34006c660D4c1B436EC25f" },
+      queryParams: { chain: "4663" },
+    },
     output: { type: "json" as const, example: FACTS_OUTPUT_EXAMPLE },
   };
 }
@@ -109,10 +122,12 @@ export function paymentRequired(resourceUrl: string, error?: string) {
     resource: {
       url: resourceUrl,
       description:
-        "vet402 RWA facts JSON for one wallet on Robinhood Chain (eip155:4663). Same JSON as the free route. Payment settles in USDC on Base (eip155:8453) via the CDP x402 facilitator.",
+        "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator.",
       mimeType: "application/json",
       serviceName: "vet402 RWA facts",
-      tags: ["rwa", "facts", "base", "usdc", "x402"],
+      // Bazaar keeps at most 5 tags of 32 ASCII chars. Tags name the content, not the payment rail.
+      tags: ["rwa", "stock-tokens", "robinhood-chain", "wallet-facts", "x402"],
+      iconUrl: "https://vet402.com/icon.png",
     },
     accepts: [paymentRequirements()],
     extensions: { bazaar: { info: bazaarInfo(), schema: bazaarSchema() } },
