@@ -7,6 +7,10 @@ import {
   parseSitemap,
   selectUrls,
   buildPayload,
+  EXTRA_SINCE_DAYS,
+  EXTRA_SITEMAPS,
+  mergeUrlLists,
+  readExtraSitemap,
 } from "../scripts/indexnow-lib.mjs";
 
 const SAMPLE_WITH_LASTMOD = `<?xml version="1.0" encoding="UTF-8"?>
@@ -86,4 +90,49 @@ test("public key file matches INDEXNOW_KEY", () => {
   const keyPath = path.join(process.cwd(), "public", `${INDEXNOW_KEY}.txt`);
   const body = fs.readFileSync(keyPath, "utf8").trim();
   assert.equal(body, INDEXNOW_KEY);
+});
+
+test("extra sitemaps are the seller and ERC-8004 ones, never the observatory", () => {
+  assert.deepEqual(EXTRA_SITEMAPS, ["sitemap-sellers.xml", "sitemap-erc8004.xml"]);
+  assert.ok(!EXTRA_SITEMAPS.some((s) => s.includes("observatory")));
+  assert.equal(EXTRA_SINCE_DAYS, 1);
+  const robots = fs.readFileSync(path.join(process.cwd(), "src/app/robots.ts"), "utf8");
+  for (const name of EXTRA_SITEMAPS) assert.ok(robots.includes(name), `robots must list ${name}`);
+});
+
+test("mergeUrlLists keeps order, drops repeats, caps at 10,000", () => {
+  assert.deepEqual(
+    mergeUrlLists(["https://vet402.com/", "https://vet402.com/a"], ["https://vet402.com/", "https://vet402.com/b"]),
+    ["https://vet402.com/", "https://vet402.com/a", "https://vet402.com/b"],
+  );
+  const many = Array.from({ length: 10_005 }, (_, i) => `https://vet402.com/p${i}`);
+  assert.equal(mergeUrlLists(many).length, 10_000);
+});
+
+test("a one-day window on an extra sitemap drops rows older than a day", () => {
+  const xml = `<urlset><url><loc>https://vet402.com/sellers/a.example</loc><lastmod>2026-11-29</lastmod></url><url><loc>https://vet402.com/sellers/b.example</loc><lastmod>2026-11-25</lastmod></url></urlset>`;
+  const urls = selectUrls(parseSitemap(xml), {
+    sinceDays: EXTRA_SINCE_DAYS,
+    now: new Date("2026-11-29T12:00:00Z"),
+    host: "vet402.com",
+  });
+  assert.ok(urls.includes("https://vet402.com/sellers/a.example"));
+  assert.ok(!urls.includes("https://vet402.com/sellers/b.example"));
+});
+
+test("readExtraSitemap answers null and logs on HTTP error, network error, or body error", async () => {
+  const logs: string[] = [];
+  const log = (m: string) => logs.push(m);
+  const url = "https://vet402.com/sitemap-sellers.xml";
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => new Response("", { status: 503 })) as typeof fetch, log }), null);
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => { throw new Error("ENOTFOUND"); }) as typeof fetch, log }), null);
+  const badBody = { ok: true, status: 200, text: async () => { throw new Error("body aborted"); } } as unknown as Response;
+  assert.equal(await readExtraSitemap(url, { fetch: (async () => badBody) as typeof fetch, log }), null);
+  assert.equal(logs.length, 3);
+  assert.ok(logs.every((m) => m.startsWith(`Skipped ${url}`)));
+  const ok = await readExtraSitemap(url, {
+    fetch: (async () => new Response("<urlset><url><loc>https://vet402.com/sellers/a.example</loc></url></urlset>")) as typeof fetch,
+    log,
+  });
+  assert.deepEqual(ok, [{ loc: "https://vet402.com/sellers/a.example", lastmod: null }]);
 });
