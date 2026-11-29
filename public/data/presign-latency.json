@@ -1,23 +1,28 @@
 {
   "endpoint": "POST /api/v1/check/presign",
-  "measured_at": "2026-11-27T23:03:16.286Z",
+  "measured_at": "2026-11-29T14:16:15.708Z",
   "measured_by": "vet402-presign-latency-probe/2",
-  "definition": "server_ms is the Server-Timing presign;dur value of each 200 response: the time from the start of the route handler to the response, rate limit and lookup included, network and platform routing not included. wall_ms is the round trip measured by the probe, network included. cold_start_server_ms and cold_start_wall_ms are from the first 200 of the run (cold check cache and instance warmup on the probe's seller URL). p50 and p99 are nearest-rank over the remaining 199 responses with status 200 (all but the first), counted in warmup_samples. The probe sends the calls one after another with the same 402 to seller_url, so later calls can hit the 60-second check cache: server_ms is the speed of checking the same seller again, not of a first check. target_met judges server_ms of this same-seller series only: true when warmup_samples is 20 or more and server_ms.p99 is at or under target_p99_server_ms (300). It does not judge cold_start_server_ms or distinct_sellers. This file counts the calls of this probe run only, not other callers.",
+  "definition": "server_ms is the Server-Timing presign;dur value of each 200 response: the time from the start of the route handler to the response, rate limit and lookup included, network and platform routing not included. wall_ms is the round trip measured by the probe, network included. cold_start_server_ms and cold_start_wall_ms are from the first 200 of the run (cold check cache and instance warmup on the probe's seller URL). p50, p90, p95 and p99 are nearest-rank over the remaining 199 responses with status 200 (all but the first), counted in warmup_samples. The probe sends the calls one after another with the same 402 to seller_url, so later calls can hit the 60-second check cache: server_ms is the speed of checking the same seller again, not of a first check. target_met judges server_ms of this same-seller series only: true when warmup_samples is 20 or more and server_ms.p99 is at or under target_p99_server_ms (300). It does not judge cold_start_server_ms or distinct_sellers. This file counts the calls of this probe run only, not other callers.",
   "seller_url": "https://1gateway.dev/v1/news/brief",
   "requests": 200,
   "samples": 200,
   "warmup_samples": 199,
   "non_200": 0,
-  "cold_start_server_ms": 716.3,
-  "cold_start_wall_ms": 1286.8,
+  "cold_start_server_ms": 266.5,
+  "cold_start_wall_ms": 762.2,
   "server_ms": {
-    "p50": 23.7,
-    "p99": 117.6,
-    "max": 408
+    "p50": 20.5,
+    "p90": 23.3,
+    "p95": 30.1,
+    "p99": 95.4,
+    "max": 144.9
   },
   "wall_ms": {
-    "p50": 264.9,
-    "p99": 631.2
+    "p50": 253.2,
+    "p90": 400.2,
+    "p95": 440.4,
+    "p99": 526.8,
+    "max": 572.7
   },
   "target_p99_server_ms": 300,
   "target_met": true,
@@ -28,27 +33,40 @@
       3
     ]
   },
-  "distinct_sellers_definition": "distinct_sellers is a separate run for the first check of a seller: the probe picks sellers that delivered in the last 30 days from GET /api/v1/delivery/sellers.json?min_delivered=1 (one GET URL per host, most deliveries first, the same-seller probe's host left out), fetches each seller's real 402 without paying, and sends it to presign once. No URL is sent twice. URLs that did not answer 402 are skipped and counted, not sent. server_ms and wall_ms are defined as above; p50 and p99 are nearest-rank over the responses with status 200 of that run, and max is the slowest. cache_path counts the Server-Timing cache desc of those responses (none when the desc was missing): direct and coalesced read the seller in the request; fresh is a value the 60-second check cache returned, which on a first check is either the read made in this request (nothing was cached) or a value another caller left in the last 60 seconds; prefetch is a value read ahead in the background.",
+  "distinct_sellers_definition": "distinct_sellers is a separate run for the first check of a seller: the probe picks sellers that delivered in the last 30 days from GET /api/v1/delivery/sellers.json?min_delivered=1 (one GET URL per host, most deliveries first, the same-seller probe's host left out), fetches each seller's real 402 without paying, and sends it to presign once. No URL is sent twice. URLs that did not answer 402 are skipped and counted, not sent. server_ms and wall_ms are defined as above; p50, p90, p95 and p99 are nearest-rank over the responses with status 200 of that run, and max is the slowest. decide_ms is the Server-Timing db_decide value of those responses: the time spent building the seller decision inside the handler, a part of server_ms. decide_samples counts the responses that carried it. target_p95_decide_ms (300) is a target for decide_ms.p95 of this series only. It is not a target for server_ms or wall_ms, and target_p99_server_ms and target_met above do not judge this series. cache_path counts the Server-Timing cache desc of those responses (none when the desc was missing): direct and coalesced read the seller in the request; fresh is a value the 60-second check cache returned, which on a first check is either the read made in this request (nothing was cached) or a value another caller left in the last 60 seconds; prefetch is a value read ahead in the background.",
   "distinct_sellers": {
-    "measured_at": "2026-11-28T15:22:05.013Z",
+    "measured_at": "2026-11-29T14:21:11.146Z",
     "requested_sellers": 100,
     "requests": 100,
     "samples": 99,
     "non_200": 1,
-    "skipped_not_402": 8,
+    "skipped_not_402": 7,
     "skipped_fetch_error": 3,
     "cache_path": {
       "coalesced": 99
     },
     "server_ms": {
-      "p50": 263.1,
-      "p99": 819,
-      "max": 819
+      "p50": 165.5,
+      "p90": 259.6,
+      "p95": 283,
+      "p99": 350.6,
+      "max": 350.6
     },
     "wall_ms": {
-      "p50": 541,
-      "p99": 2284.6,
-      "max": 2284.6
-    }
+      "p50": 401.6,
+      "p90": 579.6,
+      "p95": 625.5,
+      "p99": 918.4,
+      "max": 918.4
+    },
+    "decide_samples": 99,
+    "decide_ms": {
+      "p50": 63,
+      "p90": 134,
+      "p95": 180.4,
+      "p99": 247.4,
+      "max": 247.4
+    },
+    "target_p95_decide_ms": 300
   }
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -7,7 +8,7 @@ import { breadcrumbJsonLd, webPageJsonLd } from "@/lib/seo";
 import type { ForTypePage } from "@/lib/for-types/content";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
-export default async function ForAudiencePage({ page }: { page: ForTypePage }) {
+export default async function ForAudiencePage({ page, children }: { page: ForTypePage; children?: ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -44,6 +45,8 @@ export default async function ForAudiencePage({ page }: { page: ForTypePage }) {
         </header>
 
         <CodeBlock label={page.codeLabel} code={page.code} />
+
+        {children}
 
         <p className="text-brand">
           Volume, speed, format and depth are on the{" "}

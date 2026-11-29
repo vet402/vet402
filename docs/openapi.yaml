@@ -2351,7 +2351,7 @@ paths:
         same RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.
         `Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response
         (rate limit and lookup included, network and platform routing not included).
-        vet402 publishes the cold-start time, and the p50 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p99 and max of the first check of sellers that delivered, one URL each.
+        vet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.
         vet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).
       security: []
       parameters: []
