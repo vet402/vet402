@@ -1,0 +1,88 @@
+# Research and regression datasets (F20)
+
+vet402 publishes versioned datasets so researchers and evaluation teams can cite a fixed bundle instead of a moving live export. A DOI on Zenodo is a registration act and needs owner approval first. This document describes what the bundles contain and how to rebuild them from public endpoints.
+
+## Half-year research bundle
+
+### Purpose
+
+The half-year bundle joins six consecutive monthly ledger freezes into one CSV with shared metadata. It matches the monthly freeze withholding rule: `resource_key` is left empty on rows of a seller with no delivered row in that month. The bundle does not include revenue, MRR, subscriber counts, or other KPI fields.
+
+### Identifier
+
+Period ids use `YYYY-H1` (January through June, UTC) or `YYYY-H2` (July through December, UTC). Example: `2026-H2`.
+
+### Files in each bundle
+
+| File | Role |
+| --- | --- |
+| `vet402-research-ledger-{period}.csv` | Concatenated monthly rows with one header |
+| `summary.json` | Period bounds, row count, ledger sha256, per-month freeze digests, `formula_version` |
+| `data-dictionary.json` | Column name, meaning, and unit for every CSV column |
+| `methodology.json` | Public methodology URL and pinned `formula_version` |
+| `monthly-freezes.json` | Each month's `contentSha256`, `frozenAt`, and row count |
+| `README.md` | Citation and file index |
+| `REPRODUCE.md` | Rebuild steps |
+| `SHA256SUMS` | sha256 of every file above |
+| `retrieval.json` | Build time and `GET /api/v1/observatory/state` at that time. Not in `SHA256SUMS` |
+
+License: CC BY 4.0 (see `LICENSE-DATA` in the repository).
+
+### Build from public endpoints
+
+```bash
+npx tsx scripts/research/package-half-year.ts 2026-H2 --fetch
+```
+
+Options:
+
+- `--origin https://vet402.com` (default)
+- `--out dist/research-datasets`
+- `--months-dir path/to/months` loads local `{month}.json` fixtures instead of fetching (each file is `{ summary, csvBody, deliveredPurchaseIds }`).
+- `--trust-frozen` skips the UTC publication clock (tests only).
+
+The script never opens a database connection. It calls:
+
+- `GET /api/v1/reports/{month}.json`
+- `GET /api/v1/reports/{month}.csv`
+- `GET /api/v1/observatory/delivery.csv?days=366` (for delivery ids)
+- `GET /api/v1/observatory/state` (with `--fetch`, written to `retrieval.json`)
+
+If a month in the period is not past its publication time yet, the CLI prints `未凍結` and exits 0 without writing files. If a month is past its publication time and still has no public freeze, the CLI names that month and exits 1 without writing files. Freeze that month with `scripts/monthly-freeze.ts` first.
+
+### Verification
+
+1. Re-run the build command and compare printed `ledgerContentSha256` and `fileSha256` with the prior run. Both stay the same for the same frozen months. Only `retrieval.json` changes.
+
+Rebuild within 366 days of the period start. The public delivery feed covers 366 days, so a later rebuild leaves more `resource_key` cells empty and moves the ledger sha256. `REPRODUCE.md` in each bundle prints the date.
+2. Check `SHA256SUMS` against on-disk files.
+3. Confirm `data-dictionary.json` column names match the CSV header in order.
+4. Confirm each `contentSha256` in `monthly-freezes.json` matches `GET /api/v1/reports/{month}.json`.
+
+### Zenodo and DOI
+
+Nothing in this change uploads or registers anything. After owner approval, and only then, an operator may upload the bundle directory to Zenodo under the existing observatory concept or a new deposition. The repository does not store Zenodo tokens. Follow the same manual flow as monthly freezes in `docs/reports-publishing.md`, using files from `dist/research-datasets/{period}/` instead of `dist/reports/{month}/zenodo/`. No automated upload ships in this change.
+
+## Decision regression dataset
+
+### Purpose
+
+When `formula_version` (the published decision rules version) changes, reviewers need a fixed input set and expected recommendations to see what moved. The regression file lives at `tests/fixtures/decision-regression/v1.json`.
+
+### Schema
+
+- `schema`: `vet402.decision-regression/1`
+- `formula_version`: must match `DECISION_RULES_VERSION` in `src/lib/decision/rules.ts`
+- `cases[]`: each case has `id`, `input` (same shape as `scripts/decide-cli.ts` stdin), and `expected` (`recommendation`, sorted `reason_codes`, `formula_version`)
+
+### Use in tests
+
+`tests/decision-regression-dataset.test.ts` runs every case through `runDecisionRegressionInput` and compares to `expected`. When rules change on purpose, update `v1.json` and bump `formula_version` in the same commit as the rule change.
+
+### Extend
+
+Add cases with new seller or payee fact shapes. Do not put seller names that never delivered into case titles or descriptions. Inputs use the same public fact fields as production decisions, not live database rows.
+
+## Related monthly bundles
+
+Single-month Zenodo and Hugging Face bundles remain in `scripts/reports/package-month.ts` and `docs/reports-publishing.md`. Half-year bundles are a separate research product with a longer citation window.
