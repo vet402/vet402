@@ -1,4 +1,4 @@
-// F20: half-year research dataset determinism and dictionary parity.
+// F20: research dataset determinism and dictionary parity.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -13,12 +13,14 @@ import {
   dictionaryColumnNames,
 } from "@/lib/research-dataset/column-dictionary";
 import {
-  HALF_YEAR_STATUS_MISSING_FREEZE,
-  buildHalfYearResearchBundle,
-  fetchPublicHalfYearMonthInputs,
-  halfYearPublicationGuard,
+  RESEARCH_STATUS_MISSING_FREEZE,
+  buildResearchBundle,
+  fetchPublicResearchMonthInputs,
   parseHalfYearPeriod,
-} from "@/lib/research-dataset/package-half-year";
+  parseResearchPeriod,
+  researchPeriodFromMonths,
+  researchPublicationGuard,
+} from "@/lib/research-dataset/package-period";
 import type { MonthlyPackageInput } from "@/lib/reports/package-month";
 import { headerLineOfCsv } from "@/lib/reports/package-month";
 import { assertPublicEnglishSurface } from "@/lib/v4/public-english";
@@ -67,7 +69,25 @@ function h2MiniInputs(): MonthlyPackageInput[] {
   return ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"].map((m, i) => monthInput(m, String(i + 1)));
 }
 
-test("parseHalfYearPeriod accepts H1 and H2", () => {
+function q4MiniInputs(): MonthlyPackageInput[] {
+  return ["2026-10", "2026-11", "2026-12"].map((m, i) => monthInput(m, String(10 + i)));
+}
+
+test("parseResearchPeriod accepts quarters and ranges", () => {
+  const q4 = parseResearchPeriod("2026-Q4");
+  assert.equal(q4.ok, true);
+  if (q4.ok) assert.deepEqual(q4.period.months, ["2026-10", "2026-11", "2026-12"]);
+  const range = parseResearchPeriod("2026-10..2026-12");
+  assert.equal(range.ok, true);
+  if (range.ok) assert.deepEqual(range.period.months, q4.ok ? q4.period.months : []);
+  const fromTo = researchPeriodFromMonths("2026-10", "2026-12");
+  assert.equal(fromTo.ok, true);
+  if (fromTo.ok) assert.equal(fromTo.period.id, "2026-10..2026-12");
+  assert.equal(parseResearchPeriod("2026-Q5").ok, false);
+  assert.equal(parseResearchPeriod("2026-12..2026-10").ok, false);
+});
+
+test("parseHalfYearPeriod accepts H1 and H2 only", () => {
   const h2 = parseHalfYearPeriod("2026-H2");
   assert.equal(h2.ok, true);
   if (h2.ok) {
@@ -76,6 +96,7 @@ test("parseHalfYearPeriod accepts H1 and H2", () => {
   assert.equal(parseHalfYearPeriod("2025-H1").ok, false);
   assert.equal(parseHalfYearPeriod("2100-H2").ok, true);
   assert.equal(parseHalfYearPeriod("2101-H1").ok, false);
+  assert.equal(parseHalfYearPeriod("2026-Q4").ok, false);
 });
 
 test("data dictionary columns match EXPORT_CSV_COLUMNS", () => {
@@ -89,8 +110,8 @@ test("same inputs yield the same bundle sha256", () => {
   if (!period.ok) return;
   const builtAt = "2026-11-29T10:00:00.000Z";
   const inputs = h2MiniInputs();
-  const a = buildHalfYearResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
-  const b = buildHalfYearResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
+  const a = buildResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
+  const b = buildResearchBundle(period.period, inputs, { builtAt, retrievedAt: builtAt });
   assert.deepEqual(a.fileSha256, b.fileSha256);
   for (const key of Object.keys(a.files)) {
     assert.equal(a.files[key], b.files[key]);
@@ -101,7 +122,7 @@ test("CSV header matches data-dictionary.json", () => {
   const period = parseHalfYearPeriod("2026-H2");
   assert.equal(period.ok, true);
   if (!period.ok) return;
-  const bundle = buildHalfYearResearchBundle(period.period, h2MiniInputs(), {
+  const bundle = buildResearchBundle(period.period, h2MiniInputs(), {
     builtAt: "2026-11-29T10:00:00.000Z",
     retrievedAt: "2026-11-29T10:00:00.000Z",
   });
@@ -114,7 +135,7 @@ test("README and REPRODUCE prose follow public English rules", () => {
   const period = parseHalfYearPeriod("2026-H2");
   assert.equal(period.ok, true);
   if (!period.ok) return;
-  const bundle = buildHalfYearResearchBundle(period.period, h2MiniInputs(), {
+  const bundle = buildResearchBundle(period.period, h2MiniInputs(), {
     builtAt: "2026-11-29T10:00:00.000Z",
     retrievedAt: "2026-11-29T10:00:00.000Z",
   });
@@ -144,7 +165,7 @@ test("months-dir CLI writes a bundle with six monthly files merged", () => {
       [
         "--import",
         "tsx",
-        "scripts/research/package-half-year.ts",
+        "scripts/research/package-period.ts",
         "2026-H2",
         "--months-dir",
         monthsDir,
@@ -180,12 +201,14 @@ test("docs/research-dataset.md follows public English rules", () => {
   const text = readFileSync(join(process.cwd(), "docs/research-dataset.md"), "utf8");
   assert.doesNotThrow(() => assertPublicEnglishSurface(text));
   assert.match(text, /owner approval/);
+  assert.match(text, /2026-Q4/);
+  assert.match(text, /2026-10/);
 });
 
 test("SHA256SUMS digests match file bytes", () => {
   const period = parseHalfYearPeriod("2026-H2");
   if (!period.ok) return;
-  const bundle = buildHalfYearResearchBundle(period.period, h2MiniInputs(), {
+  const bundle = buildResearchBundle(period.period, h2MiniInputs(), {
     builtAt: "2026-11-29T10:00:00.000Z",
   });
   const sums = bundle.files["SHA256SUMS"]!;
@@ -204,12 +227,12 @@ test("a rebuild at another time keeps every hashed file and SHA256SUMS", () => {
   const period = parseHalfYearPeriod("2026-H2");
   if (!period.ok) throw new Error("period");
   const inputs = h2MiniInputs();
-  const a = buildHalfYearResearchBundle(period.period, inputs, {
+  const a = buildResearchBundle(period.period, inputs, {
     builtAt: "2027-01-02T00:00:00.000Z",
     retrievedAt: "2027-01-02T00:00:00.000Z",
     stateAtClose: { probes: 1 },
   });
-  const b = buildHalfYearResearchBundle(period.period, inputs, {
+  const b = buildResearchBundle(period.period, inputs, {
     builtAt: "2027-03-09T12:34:56.000Z",
     retrievedAt: "2027-03-09T12:34:56.000Z",
     stateAtClose: { probes: 2 },
@@ -229,7 +252,7 @@ test("withheld rows drop resource_key for a seller with no delivery", () => {
   const inputs = h2MiniInputs().map((input, i) =>
     i === 0 ? { ...input, deliveredPurchaseIds: new Set<string>() } : input,
   );
-  const bundle = buildHalfYearResearchBundle(period.period, inputs, { builtAt: "2027-01-02T00:00:00.000Z" });
+  const bundle = buildResearchBundle(period.period, inputs, { builtAt: "2027-01-02T00:00:00.000Z" });
   const csv = bundle.files["vet402-research-ledger-2026-H2.csv"]!;
   const lines = csv.trim().split("\n");
   const rkIdx = lines[0]!.split(",").indexOf("resource_key");
@@ -241,7 +264,7 @@ test("withheld rows drop resource_key for a seller with no delivery", () => {
 test("bundle carries no revenue or KPI fields", () => {
   const period = parseHalfYearPeriod("2026-H2");
   if (!period.ok) throw new Error("period");
-  const bundle = buildHalfYearResearchBundle(period.period, h2MiniInputs(), { builtAt: "2027-01-02T00:00:00.000Z" });
+  const bundle = buildResearchBundle(period.period, h2MiniInputs(), { builtAt: "2027-01-02T00:00:00.000Z" });
   for (const [rel, text] of Object.entries(bundle.files)) {
     if (rel === "README.md") continue;
     assert.doesNotMatch(text, /revenue|mrr|subscriber|arr_/i, rel);
@@ -252,17 +275,59 @@ test("--fetch stops on a month that is past due with no freeze, waits on one not
   const period = parseHalfYearPeriod("2026-H2");
   if (!period.ok) throw new Error("period");
   const notFound: typeof fetch = async () => new Response("not found", { status: 404 });
-  const pastDue = await fetchPublicHalfYearMonthInputs(period.period, "https://example.test", notFound, new Date("2027-03-01T00:00:00Z"));
-  assert.deepEqual(pastDue, { ok: false, status: HALF_YEAR_STATUS_MISSING_FREEZE, month: "2026-07" });
-  const early = await fetchPublicHalfYearMonthInputs(period.period, "https://example.test", notFound, new Date("2026-07-15T00:00:00Z"));
+  const pastDue = await fetchPublicResearchMonthInputs(period.period, "https://example.test", notFound, new Date("2027-03-01T00:00:00Z"));
+  assert.deepEqual(pastDue, { ok: false, status: RESEARCH_STATUS_MISSING_FREEZE, month: "2026-07" });
+  const early = await fetchPublicResearchMonthInputs(period.period, "https://example.test", notFound, new Date("2026-07-15T00:00:00Z"));
   assert.deepEqual(early, { ok: false, status: "not_frozen_yet", month: "2026-07" });
 });
 
 test("publication guard holds while any month is open or before its publication time", () => {
   const period = parseHalfYearPeriod("2026-H2");
   if (!period.ok) throw new Error("period");
-  assert.equal(halfYearPublicationGuard(period.period, new Date("2026-11-29T00:00:00Z")).ok, false);
-  assert.equal(halfYearPublicationGuard(period.period, new Date("2027-03-01T00:00:00Z")).ok, true);
+  assert.equal(researchPublicationGuard(period.period, new Date("2026-11-29T00:00:00Z")).ok, false);
+  assert.equal(researchPublicationGuard(period.period, new Date("2027-03-01T00:00:00Z")).ok, true);
+});
+
+test("Q4 bundle uses three months and package-period CLI", () => {
+  const monthsDir = mkdtempSync(join(tmpdir(), "research-q4-months-"));
+  const outRoot = mkdtempSync(join(tmpdir(), "research-q4-out-"));
+  try {
+    for (const input of q4MiniInputs()) {
+      writeFileSync(
+        join(monthsDir, `${input.summary.month}.json`),
+        JSON.stringify({
+          summary: input.summary,
+          csvBody: input.csvBody,
+          deliveredPurchaseIds: [...input.deliveredPurchaseIds],
+        }),
+      );
+    }
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--import",
+        "tsx",
+        "scripts/research/package-period.ts",
+        "2026-Q4",
+        "--months-dir",
+        monthsDir,
+        "--out",
+        outRoot,
+        "--trust-frozen",
+      ],
+      {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        env: { ...process.env, DATABASE_URL: undefined, POSTGRES_URL: undefined },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const summary = JSON.parse(readFileSync(join(outRoot, "2026-Q4", "summary.json"), "utf8")) as { rowCount: number };
+    assert.equal(summary.rowCount, 3);
+  } finally {
+    rmSync(monthsDir, { recursive: true, force: true });
+    rmSync(outRoot, { recursive: true, force: true });
+  }
 });
 
 test("CLI --fetch before the period closes writes nothing and exits 0", () => {
@@ -279,4 +344,30 @@ test("CLI --fetch before the period closes writes nothing and exits 0", () => {
   } finally {
     rmSync(outRoot, { recursive: true, force: true });
   }
+});
+
+test("--fetch names a past-due month with no freeze even while a later month is open", async () => {
+  const period = parseHalfYearPeriod("2026-H2");
+  if (!period.ok) throw new Error("period");
+  const requested: string[] = [];
+  const notFound: typeof fetch = async (input) => {
+    requested.push(String(input));
+    return new Response("not found", { status: 404 });
+  };
+  const result = await fetchPublicResearchMonthInputs(period.period, "https://example.test", notFound, new Date("2026-11-29T00:00:00Z"));
+  assert.deepEqual(result, { ok: false, status: RESEARCH_STATUS_MISSING_FREEZE, month: "2026-07" });
+  assert.deepEqual(requested, ["https://example.test/api/v1/reports/2026-07.json"]);
+});
+
+test("--fetch never requests a month before its publication time", async () => {
+  const period = parseResearchPeriod("2026-Q4");
+  if (!period.ok) throw new Error("period");
+  const requested: string[] = [];
+  const notFound: typeof fetch = async (input) => {
+    requested.push(String(input));
+    return new Response("not found", { status: 404 });
+  };
+  const result = await fetchPublicResearchMonthInputs(period.period, "https://example.test", notFound, new Date("2026-10-15T00:00:00Z"));
+  assert.deepEqual(result, { ok: false, status: "not_frozen_yet", month: "2026-10" });
+  assert.deepEqual(requested, []);
 });
