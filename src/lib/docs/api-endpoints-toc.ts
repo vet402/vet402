@@ -41,6 +41,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/observatory/corrections?endpoint=…&reason=…&limit=100&cursor=…" },
   { method: "GET", path: "/api/v1/observatory/l0/export.csv" },
   { method: "GET", path: "/api/v1/sellers/export.csv" },
+  { method: "GET", path: "/api/v1/kys?host=shop.example" },
   { method: "GET", path: "/api/v1/judgments/:file" },
   { method: "GET", path: "/api/v1/delivery/sellers.json" },
   { method: "GET", path: "/api/v1/policy/pay-permissions.yml" },

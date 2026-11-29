@@ -38,6 +38,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [Purchase ledger CSV](https://vet402.com/api/v1/observatory/export.csv?days=366): paid attempts in the chosen window (up to 366 days), with chain, outcome, and a transaction when one exists.
 - [L0 probe CSV](https://vet402.com/api/v1/observatory/l0/export.csv)
 - [Seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json)
+- [Know Your Seller JSON for one host](https://vet402.com/api/v1/kys?host=): public records vet402 already publishes for that host, in one JSON. It is not identity verification.
 - [Pre-payment allowlist YAML (draft)](https://vet402.com/api/v1/policy/pay-permissions.yml): delivery-derived `pay-permissions.yml` shape for agents, from the same snapshot and network rule as the seller delivery feed. Spec: https://github.com/vet402/vet402/blob/main/docs/pay-permissions-policy.md
 - [Pre-payment intent JSON (draft)](https://vet402.com/api/v1/policy/intent.json): same allowlist in JSON for intent-review UIs (draft).
 - [Bazaar delivery by resource URL](https://vet402.com/api/v1/delivery/by-resource): copy the matching row from the same snapshot as [seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json) onto a CDP Bazaar item `resource` (`GET ?url=` or `POST /api/v1/delivery/annotate` for up to 100 items). Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md
@@ -96,6 +97,7 @@ Every number on this site moves, so it is published with the schedule that moves
   - `GET /api/v1/observatory/decisions`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/observatory/l0/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/sellers/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
+  - `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/accuracy`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
-import { verifyVerdictReceipt } from "@/lib/receipts/verdict-receipt";
+import { verifySellerRecordReceipt, verifyVerdictReceipt } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 
 /**
@@ -33,13 +33,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }
   const record = body as Record<string, unknown>;
-  const result = await verifyVerdictReceipt({
-    input_sha256: record.input_sha256,
-    verdict: record.verdict,
-    as_of: record.as_of,
-    signer: record.signer,
-    signature: record.signature,
-  });
+  const result =
+    record.kind === "seller_record"
+      ? await verifySellerRecordReceipt({
+          record_sha256: record.record_sha256,
+          host: record.host,
+          as_of: record.as_of,
+          signer: record.signer,
+          signature: record.signature,
+        })
+      : await verifyVerdictReceipt({
+          input_sha256: record.input_sha256,
+          verdict: record.verdict,
+          as_of: record.as_of,
+          signer: record.signer,
+          signature: record.signature,
+        });
   if (!result.ok && result.error === "invalid_input") {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }

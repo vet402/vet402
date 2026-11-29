@@ -19,9 +19,24 @@ export type VerdictReceipt = {
   signature: `0x${string}`;
 };
 
+export type SellerRecordReceipt = {
+  kind: "seller_record";
+  record_sha256: string;
+  host: string;
+  as_of: string;
+  signer: `0x${string}`;
+  signature: `0x${string}`;
+};
+
 export type ReceiptSignInput = {
   canonicalInput: string;
   verdict: ReceiptVerdict;
+  asOf: string;
+};
+
+export type SellerRecordReceiptSignInput = {
+  recordSha256: string;
+  host: string;
   asOf: string;
 };
 
@@ -75,6 +90,18 @@ export function verdictReceiptMessage(fields: {
     `verdict: ${fields.verdict}`,
     `as_of: ${fields.as_of}`,
     "This signature attests the verdict above for the input with this sha256. It moves no funds.",
+  ].join("\n");
+}
+
+/** GET /api/v1/kys の seller record 受領証。 */
+export function sellerRecordReceiptMessage(fields: { record_sha256: string; host: string; as_of: string }): string {
+  return [
+    `${SIGNING_DOMAIN} seller record receipt`,
+    `domain: ${SIGNING_DOMAIN}`,
+    `record sha256: ${fields.record_sha256}`,
+    `host: ${fields.host}`,
+    `as_of: ${fields.as_of}`,
+    "This signature attests the seller record above for this host with this sha256. It moves no funds.",
   ].join("\n");
 }
 
@@ -140,6 +167,44 @@ export function decisionReceiptSignInput(
   };
 }
 
+export async function signSellerRecordReceipt(input: SellerRecordReceiptSignInput): Promise<SellerRecordReceipt | null> {
+  if (!isValidIssuedAt(input.asOf)) return null;
+  if (!/^[0-9a-f]{64}$/.test(input.recordSha256)) return null;
+  if (input.host.length === 0 || input.host.length > 253) return null;
+  const account = signerAccount();
+  if (!account) return null;
+  const message = sellerRecordReceiptMessage({
+    record_sha256: input.recordSha256,
+    host: input.host,
+    as_of: input.asOf,
+  });
+  try {
+    const signature = await account.signMessage({ message });
+    return {
+      kind: "seller_record",
+      record_sha256: input.recordSha256,
+      host: input.host,
+      as_of: input.asOf,
+      signer: account.address,
+      signature,
+    };
+  } catch {
+    logServerErrorSafe("verdict-receipt", new Error("seller record receipt signature failed"));
+    return null;
+  }
+}
+
+/** 鍵が無いときは同じオブジェクトを返す。 */
+export async function attachSellerRecordReceipt<T extends object>(
+  body: T,
+  input: SellerRecordReceiptSignInput | null,
+): Promise<T> {
+  if (!input) return body;
+  const receipt = await signSellerRecordReceipt(input);
+  if (!receipt) return body;
+  return { ...body, receipt };
+}
+
 export async function verifyVerdictReceipt(input: {
   input_sha256: unknown;
   verdict: unknown;
@@ -161,6 +226,40 @@ export async function verifyVerdictReceipt(input: {
   const message = verdictReceiptMessage({
     input_sha256: input.input_sha256,
     verdict: input.verdict,
+    as_of: input.as_of,
+  });
+  const { matched } = await matchSignatureForm({
+    address: input.signer,
+    signature: input.signature,
+    current: message,
+    legacy: message,
+  });
+  return matched === "current" ? { ok: true } : { ok: false, error: "invalid_signature" };
+}
+
+export async function verifySellerRecordReceipt(input: {
+  record_sha256: unknown;
+  host: unknown;
+  as_of: unknown;
+  signer: unknown;
+  signature: unknown;
+}): Promise<{ ok: true } | { ok: false; error: "invalid_input" | "invalid_signature" }> {
+  if (typeof input.record_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(input.record_sha256)) {
+    return { ok: false, error: "invalid_input" };
+  }
+  if (typeof input.host !== "string" || input.host.length === 0 || input.host.length > 253) {
+    return { ok: false, error: "invalid_input" };
+  }
+  if (typeof input.as_of !== "string" || !isValidIssuedAt(input.as_of)) return { ok: false, error: "invalid_input" };
+  if (typeof input.signer !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(input.signer)) {
+    return { ok: false, error: "invalid_input" };
+  }
+  if (typeof input.signature !== "string" || !/^0x[0-9a-fA-F]+$/.test(input.signature)) {
+    return { ok: false, error: "invalid_input" };
+  }
+  const message = sellerRecordReceiptMessage({
+    record_sha256: input.record_sha256,
+    host: input.host,
     as_of: input.as_of,
   });
   const { matched } = await matchSignatureForm({

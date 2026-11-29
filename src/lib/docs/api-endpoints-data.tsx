@@ -278,9 +278,15 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   {
     method: "POST",
     path: "/api/v1/receipts/verify",
-    note: "Check a verdict receipt from GET /api/v1/check or GET /api/v1/resources/:resourceId/decision. No API key. Send input_sha256, verdict, as_of, signer, and signature. vet402 rebuilds the EIP-191 message and checks it with verifyMessage. A match returns ok true. A changed field returns ok false and error invalid_signature. A field vet402 cannot read returns 400 invalid_input. The signed lines are vet402.com verdict receipt, domain: vet402.com, input sha256, verdict, as_of, and a closing line that the signature attests the verdict and moves no funds. input_sha256 is the sha256 of the canonical input in the verdict receipt section of the docs. When VET402_RECEIPT_SIGNER_KEY is unset, those routes omit receipt and the rest of the body stays as it is. 30 requests per minute per IP.",
+    note: "Check a verdict receipt from GET /api/v1/check or GET /api/v1/resources/:resourceId/decision, or a seller record receipt from GET /api/v1/kys. No API key. Verdict receipts send input_sha256, verdict, as_of, signer, and signature. Seller record receipts send kind seller_record, record_sha256, host, as_of, signer, and signature. vet402 rebuilds the EIP-191 message and checks it with verifyMessage. A match returns ok true. A changed field returns ok false and error invalid_signature. A field vet402 cannot read returns 400 invalid_input. When VET402_RECEIPT_SIGNER_KEY is unset, those routes omit receipt and the rest of the body stays as it is. 30 requests per minute per IP.",
     request: `{ "input_sha256": "<64 lowercase hex>", "verdict": "ALLOW", "as_of": "2026-11-12T00:00:00.000Z", "signer": "0x…", "signature": "0x…" }`,
     response: `{ "ok": true }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/kys?host=shop.example",
+    note: "Know Your Seller read for one host name. Key-less. vet402 returns a single JSON document of public records vet402 already publishes for that host. It is not identity verification. host must be a bare hostname (lowercase after normalization). Scheme, port, path, whitespace or an IP address return 400 invalid_host. Active listing count zero returns 404 not_in_catalog. Fields include listings, payTo, firstSeenAt, l1, outcomes, erc8004, corrections, as_of, record_url, method_url, record_sha256, and optionally receipt. 30 requests per minute per IP. Cache-Control public, s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.",
+    response: `{ "host": "shop.example", "listings": { "total": 2, "by_network": { "eip155:8453": 2 } }, "record_sha256": "…", "as_of": "…" }`,
   },
   {
     method: "GET",
