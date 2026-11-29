@@ -54,6 +54,9 @@
     "url": "git+https://github.com/vet402/vet402.git",
     "directory": "packages/sdk"
   },
+  "bugs": {
+    "url": "https://github.com/vet402/vet402/issues"
+  },
   "keywords": [
     "x402",
     "erc-8004",
@@ -64,7 +67,8 @@
     "base",
     "solana",
     "onchain",
-    "sdk"
+    "sdk",
+    "vet402"
   ],
   "files": [
     "dist",

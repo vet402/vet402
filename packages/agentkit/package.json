@@ -36,6 +36,9 @@
     "url": "git+https://github.com/vet402/vet402.git",
     "directory": "packages/agentkit"
   },
+  "bugs": {
+    "url": "https://github.com/vet402/vet402/issues"
+  },
   "keywords": [
     "x402",
     "agentkit",

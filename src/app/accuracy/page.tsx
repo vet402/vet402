@@ -46,7 +46,7 @@ import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
 export const metadata: Metadata = pageMetadata({
   title: "Measured accuracy of x402 seller verdicts",
   description:
-    "vet402 publishes what happened after its verdicts: the share of ALLOW verdicts that later showed adverse activity, and the share of BLOCK verdicts that turned out wrong.",
+    "What happened after vet402's x402 seller verdicts: the share of ALLOW verdicts that later showed adverse activity and of BLOCK verdicts that turned out wrong.",
   path: "/accuracy",
 });
 
