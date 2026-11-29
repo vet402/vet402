@@ -8,9 +8,11 @@ import { isDelivered } from "@/lib/observatory/delivery";
 import { paymentChainLabel } from "@/lib/observatory/chains";
 import { L1_FRESH_DAYS, L1_WINDOW_DAYS, type L1Basis } from "@/lib/decision/rules";
 import { EVIDENCE_FRESH_WITHIN_DAYS, evidenceAgeOf, formatDaysForText, type EvidenceAge } from "@/lib/decision/reason-explain";
-import type { SellerDetail, SellerListing, SellerSummary } from "./board";
-import { getSellerBoardCached, getSellerDetailCached } from "./cached";
+import type { SellerBoard, SellerDetail, SellerListing, SellerSummary } from "./board";
+import { getSellerBoardCached } from "./cached";
+import { getDb } from "@/lib/db/client";
 import { parseSellerHostParam } from "./host";
+import { readSellerDetailsBatch } from "./reader";
 
 const DAY_MS = 86_400_000;
 
@@ -267,8 +269,51 @@ export const REPUTATION_FORBIDDEN_WORDS = [
   ";",
 ] as const;
 
-async function collectReputationHosts(): Promise<string[]> {
-  const board = await getSellerBoardCached();
+/** Same walk order as collectReputationHostsReference; details come from a map (batch read or test fixtures). */
+export function pickReputationHosts(
+  candidates: readonly string[],
+  detailOf: (host: string) => SellerDetail | null | undefined,
+): string[] {
+  return pickReputationHostsFromEligibility(candidates, (host) => {
+    const detail = detailOf(host);
+    return detail !== null && detail !== undefined && reputationPageEligible(detail);
+  });
+}
+
+/** Batch reputation prefix index: only eligible hosts (sparse). JSON-safe for unstable_cache. */
+export type ReputationPrefixEligibility = Readonly<Record<string, true>>;
+
+export function reputationPrefixEligibilityFromDetails(
+  details: ReadonlyMap<string, SellerDetail | null>,
+): ReputationPrefixEligibility {
+  const out: Record<string, true> = {};
+  for (const [host, detail] of details) {
+    if (detail && reputationPageEligible(detail)) out[host] = true;
+  }
+  return out;
+}
+
+/** Same walk as pickReputationHosts when eligibility is already known (cached prefix batch). */
+export function pickReputationHostsFromEligibility(
+  candidates: readonly string[],
+  isEligible: (host: string) => boolean,
+): string[] {
+  const hosts: string[] = [];
+  let reads = 0;
+  for (const host of candidates) {
+    if (hosts.length >= REPUTATION_HOST_LIMIT) break;
+    if (reads >= REPUTATION_DETAIL_READ_LIMIT) break;
+    reads++;
+    if (isEligible(host)) hosts.push(host);
+  }
+  return hosts;
+}
+
+/** Pre-2026-11-29 per-host read loop; kept for equivalence tests against the batch path. */
+export async function collectReputationHostsReference(
+  board: SellerBoard,
+  readDetail: (host: string) => Promise<SellerDetail | null>,
+): Promise<string[]> {
   const candidates = selectReputationHosts(board.sellers, board.sellers.length);
   const hosts: string[] = [];
   let reads = 0;
@@ -276,14 +321,69 @@ async function collectReputationHosts(): Promise<string[]> {
     if (hosts.length >= REPUTATION_HOST_LIMIT) break;
     if (reads >= REPUTATION_DETAIL_READ_LIMIT) break;
     reads++;
-    const detail = await getSellerDetailCached(host).catch(() => null);
+    const detail = await readDetail(host).catch(() => null);
     if (detail && reputationPageEligible(detail)) hosts.push(host);
   }
   return hosts;
 }
 
-export const getReputationHostsCached: () => Promise<string[]> = unstable_cache(
-  collectReputationHosts,
-  ["sellers:reputation-hosts:v2"],
+/** /sellers/{host} cross-link using a JSON-safe cached prefix eligibility index. */
+export function sellerReputationCrossLinkHrefWithPrefix(
+  detail: SellerDetail,
+  board: SellerBoard,
+  prefixEligible: ReputationPrefixEligibility,
+): string | null {
+  if (!reputationPageEligible(detail)) return null;
+  const candidates = selectReputationHosts(board.sellers, board.sellers.length);
+  // Same gate as /x402/sellers/[host]: the host must be in the cached index (getReputationHostsCached).
+  const hosts = pickReputationHostsFromEligibility(candidates, (h) => prefixEligible[h] === true);
+  return hosts.includes(detail.host) ? reputationSellerPath(detail.host) : null;
+}
+
+/** /sellers/{host} cross-link: indexed reputation page exists and detail still passes the page gate. */
+export function sellerReputationCrossLinkHref(
+  detail: SellerDetail,
+  board: SellerBoard,
+  prefixDetails: ReadonlyMap<string, SellerDetail | null>,
+): string | null {
+  return sellerReputationCrossLinkHrefWithPrefix(detail, board, reputationPrefixEligibilityFromDetails(prefixDetails));
+}
+
+async function loadReputationPrefixEligibility(): Promise<ReputationPrefixEligibility> {
+  const db = getDb();
+  if (!db) return {};
+  const board = await getSellerBoardCached();
+  const candidates = selectReputationHosts(board.sellers, board.sellers.length);
+  const prefix = candidates.slice(0, REPUTATION_DETAIL_READ_LIMIT);
+  const details = await readSellerDetailsBatch(db, prefix);
+  return reputationPrefixEligibilityFromDetails(details);
+}
+
+const getReputationPrefixEligibilityCached: () => Promise<ReputationPrefixEligibility> = unstable_cache(
+  loadReputationPrefixEligibility,
+  ["sellers:reputation-prefix-details:v2"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
+
+async function collectReputationHosts(): Promise<string[]> {
+  const board = await getSellerBoardCached();
+  const candidates = selectReputationHosts(board.sellers, board.sellers.length);
+  const prefixEligible = await getReputationPrefixEligibilityCached();
+  return pickReputationHostsFromEligibility(candidates, (h) => prefixEligible[h] === true);
+}
+
+export const getReputationHostsCached: () => Promise<string[]> = unstable_cache(
+  collectReputationHosts,
+  ["sellers:reputation-hosts:v3"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+);
+
+/** Data for the /sellers/{host} cross-link (one cached batch per revalidate window, not the full host list per request). */
+export async function loadSellerPageReputationCrossLink(
+  detail: SellerDetail,
+): Promise<string | null> {
+  const board = await getSellerBoardCached().catch(() => null);
+  if (!board) return null;
+  const prefixEligible = await getReputationPrefixEligibilityCached().catch(() => ({} as ReputationPrefixEligibility));
+  return sellerReputationCrossLinkHrefWithPrefix(detail, board, prefixEligible);
+}

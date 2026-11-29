@@ -5,6 +5,7 @@
 //   readSellerBoard   2 本。本番 READ ONLY の EXPLAIN ANALYZE（2026-09-28）で 37 ms と 88 ms。
 //   readSellerDetail  3 本。1 ホストの出品と、その Base の購入行（出品ごとに新しい 5 行まで）と、
 //                     Base 以外の最新の購入行（「未購入」と書かないため）。
+//   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。
 //   readSellerFailureDays   1 本（2026-09-29 第4巡）。seller の側の候補が最新・表示中にある出品だけ、その出品の
@@ -463,34 +464,9 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
   );
 }
 
-/** Delisted routes of this host whose public L0 word is withdrawn, or that have a non-settled paid attempt. */
-async function readWithdrawnRoutes(db: Db, host: string): Promise<NonNullable<SellerDetail["withdrawnRoutes"]>> {
-  const paid = sql.join(
-    NONSETTLED_PAID_ATTEMPT_STATUSES.map((s) => sql`${s}`),
-    sql`, `,
-  );
-  const raw = await db.execute(sql`
-    SELECT e.id::text AS endpoint_id, e.resource_key, e.status,
-           lp.verdicts,
-           EXISTS (
-             SELECT 1 FROM x402_l1_purchases pu
-             WHERE pu.endpoint_id = e.id
-               AND pu.status IN (${paid})
-           ) AS l1_open
-    FROM x402_endpoints e
-    LEFT JOIN LATERAL (
-      SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts
-      FROM (
-        SELECT verdict, probed_at FROM x402_l0_probes p
-        WHERE p.endpoint_id = e.id
-        ORDER BY probed_at DESC
-        LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
-      ) v
-    ) lp ON true
-    WHERE e.status = 'delisted' AND ${HOST_SQL} = ${host}
-  `);
+function withdrawnRoutesOf(raw: Record<string, unknown>[]): NonNullable<SellerDetail["withdrawnRoutes"]> {
   const out: NonNullable<SellerDetail["withdrawnRoutes"]> = [];
-  for (const r of rowsOf(raw)) {
+  for (const r of raw) {
     const word = publicProbeWord(String(r.status), parseProbeVerdicts(r.verdicts as string[] | string | null));
     const open = r.l1_open === true || r.l1_open === "t" || r.l1_open === "true";
     if (word !== "withdrawn" && !open) continue;
@@ -498,6 +474,175 @@ async function readWithdrawnRoutes(db: Db, host: string): Promise<NonNullable<Se
   }
   out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
   return out;
+}
+
+const WITHDRAWN_ROUTES_SELECT = sql`
+  SELECT ${HOST_SQL} AS host, e.id::text AS endpoint_id, e.resource_key, e.status,
+         lp.verdicts,
+         EXISTS (
+           SELECT 1 FROM x402_l1_purchases pu
+           WHERE pu.endpoint_id = e.id
+             AND pu.status IN (${sql.join(
+               NONSETTLED_PAID_ATTEMPT_STATUSES.map((s) => sql`${s}`),
+               sql`, `,
+             )})
+         ) AS l1_open
+  FROM x402_endpoints e
+  LEFT JOIN LATERAL (
+    SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts
+    FROM (
+      SELECT verdict, probed_at FROM x402_l0_probes p
+      WHERE p.endpoint_id = e.id
+      ORDER BY probed_at DESC
+      LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
+    ) v
+  ) lp ON true
+  WHERE e.status = 'delisted'`;
+
+/**
+ * Up to REPUTATION_DETAIL_READ_LIMIT hosts in a fixed number of DB round-trips (not one call per host).
+ * Hosts with no Base listing map to null, matching repeated readSellerDetail.
+ */
+export async function readSellerDetailsBatch(
+  db: Db,
+  hosts: readonly string[],
+): Promise<Map<string, SellerDetail | null>> {
+  const out = new Map<string, SellerDetail | null>();
+  const unique = [...new Set(hosts)];
+  for (const h of unique) out.set(h, null);
+  if (unique.length === 0) return out;
+
+  const fetchedAt = new Date().toISOString();
+  const hostsJson = JSON.stringify(unique);
+
+  const epRaw = await db.execute(sql`
+    SELECT ${HOST_SQL} AS host, e.id::text AS endpoint_id, e.resource_key, e.resource_url, e.method, e.price_amount,
+           CASE WHEN e.resource_id ~ '^[0-9a-f]{64}$' THEN e.resource_id END AS resource_id,
+           ${NEXT_BUY_COLUMNS}
+    FROM x402_endpoints e
+    WHERE ${BASE_LISTING} AND ${HOST_SQL} IN (SELECT jsonb_array_elements_text(${hostsJson}::jsonb))`);
+
+  const endpointsByHost = new Map<string, SellerEndpointFacts[]>();
+  const allEndpointIds: string[] = [];
+  for (const r of rowsOf(epRaw)) {
+    const host = String(r.host);
+    const ep: SellerEndpointFacts = {
+      endpointId: String(r.endpoint_id),
+      resourceKey: String(r.resource_key),
+      resourceUrl: String(r.resource_url),
+      method: str(r.method),
+      priceAmount: str(r.price_amount),
+      resourceId: str(r.resource_id),
+      nextBuyFacts: nextBuyFactsOf(r),
+    };
+    const list = endpointsByHost.get(host) ?? [];
+    list.push(ep);
+    endpointsByHost.set(host, list);
+    allEndpointIds.push(ep.endpointId);
+  }
+  if (allEndpointIds.length === 0) return out;
+
+  const ids = JSON.stringify(allEndpointIds);
+  const rowsRaw = await db.execute(
+    withExampleInput(sql`
+    SELECT * FROM (
+      SELECT ${ROW_COLUMNS_BASE},
+             row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
+      FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
+      WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+    ) t
+    WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
+  );
+  const rows = rowsOf(rowsRaw).map(toRowFacts);
+  const rowsByHost = new Map<string, SellerRowFacts[]>();
+  const endpointHost = new Map<string, string>();
+  for (const [host, eps] of endpointsByHost) {
+    for (const e of eps) endpointHost.set(e.endpointId, host);
+  }
+  for (const r of rows) {
+    const host = endpointHost.get(r.endpointId);
+    if (!host) continue;
+    const list = rowsByHost.get(host) ?? [];
+    list.push(r);
+    rowsByHost.set(host, list);
+  }
+
+  const days = await readSellerFailureDays(
+    db,
+    rows.filter((r) => sellerCandidateDay(r) !== null).map((r) => r.endpointId),
+  );
+
+  const otherRaw = await db.execute(sql`
+    SELECT DISTINCT ON (pu.endpoint_id)
+      pu.endpoint_id::text AS endpoint_id,
+      pu.network,
+      pu.status,
+      to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
+      pu.http_status_paid,
+      pu.tx_hash,
+      pu.payload_non_empty
+    FROM x402_l1_purchases pu
+    WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
+      AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
+      AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+    ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
+  const otherByHost = new Map<string, OtherChainAttempt[]>();
+  for (const r of rowsOf(otherRaw)) {
+    const network = str(r.network);
+    const status = str(r.status);
+    const attemptedAt = str(r.attempted_at);
+    if (!network || !status || !attemptedAt) continue;
+    const endpointId = String(r.endpoint_id);
+    const host = endpointHost.get(endpointId);
+    if (!host) continue;
+    const list = otherByHost.get(host) ?? [];
+    list.push({
+      endpointId,
+      network,
+      status,
+      attemptedAt,
+      httpStatusPaid: toInt(r.http_status_paid),
+      txHash: str(r.tx_hash),
+      payloadNonEmpty: typeof r.payload_non_empty === "boolean" ? r.payload_non_empty : null,
+    });
+    otherByHost.set(host, list);
+  }
+
+  const withdrawnRaw = await db.execute(sql`
+    ${WITHDRAWN_ROUTES_SELECT} AND ${HOST_SQL} IN (SELECT jsonb_array_elements_text(${hostsJson}::jsonb))`);
+  const withdrawnByHost = new Map<string, NonNullable<SellerDetail["withdrawnRoutes"]>>();
+  const groupedWithdrawn = new Map<string, Record<string, unknown>[]>();
+  for (const r of rowsOf(withdrawnRaw)) {
+    const host = String(r.host);
+    const list = groupedWithdrawn.get(host) ?? [];
+    list.push(r);
+    groupedWithdrawn.set(host, list);
+  }
+  for (const [host, rs] of groupedWithdrawn) withdrawnByHost.set(host, withdrawnRoutesOf(rs));
+
+  for (const host of unique) {
+    const endpoints = endpointsByHost.get(host);
+    if (!endpoints?.length) continue;
+    out.set(
+      host,
+      buildSellerDetail(
+        host,
+        endpoints,
+        rowsByHost.get(host) ?? [],
+        fetchedAt,
+        days,
+        otherByHost.get(host) ?? [],
+        withdrawnByHost.get(host) ?? [],
+      ),
+    );
+  }
+  return out;
+}
+
+/** Delisted routes of this host whose public L0 word is withdrawn, or that have a non-settled paid attempt. */
+async function readWithdrawnRoutes(db: Db, host: string): Promise<NonNullable<SellerDetail["withdrawnRoutes"]>> {
+  const raw = await db.execute(sql`${WITHDRAWN_ROUTES_SELECT} AND ${HOST_SQL} = ${host}`);
+  return withdrawnRoutesOf(rowsOf(raw));
 }
 
 const SIGNED_LIST = [...SIGNED_ROW_STATUSES];
