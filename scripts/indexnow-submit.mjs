@@ -2,14 +2,23 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { buildPayload, INDEXNOW_KEY, parseSitemap, selectUrls } from "./indexnow-lib.mjs";
+import {
+  buildPayload,
+  EXTRA_SINCE_DAYS,
+  EXTRA_SITEMAPS,
+  INDEXNOW_KEY,
+  mergeUrlLists,
+  parseSitemap,
+  selectUrls,
+} from "./indexnow-lib.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 function usage() {
   console.error(`Usage: node scripts/indexnow-submit.mjs [options]
-  --all              submit every on-host URL from the sitemap
+  --all              submit every on-host URL from the sitemaps
+  --no-extra         read /sitemap.xml only (skip ${EXTRA_SITEMAPS.join(", ")})
   --since-days N     include URLs whose lastmod is within N days (default 3)
   --urls a,b,c       explicit URL list (skips sitemap fetch)
   --dry-run          print payload, do not POST
@@ -24,11 +33,13 @@ function parseArgs(argv) {
     urls: null,
     dryRun: false,
     host: "vet402.com",
+    extra: true,
   };
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--all") opts.all = true;
     else if (arg === "--dry-run") opts.dryRun = true;
+    else if (arg === "--no-extra") opts.extra = false;
     else if (arg === "--since-days") {
       const n = Number(argv[++i]);
       if (!Number.isFinite(n) || n < 0) usage();
@@ -86,12 +97,32 @@ async function main() {
     }
     const xml = await res.text();
     const entries = parseSitemap(xml);
+    const now = new Date();
     urls = selectUrls(entries, {
       all: opts.all,
       sinceDays: opts.sinceDays,
-      now: new Date(),
+      now,
       host: opts.host,
     });
+    if (opts.extra) {
+      for (const name of EXTRA_SITEMAPS) {
+        const extraUrl = `https://${opts.host}/${name}`;
+        const extraRes = await fetch(extraUrl);
+        if (!extraRes.ok) {
+          // Loud in the log, but the main sitemap is still submitted.
+          console.error(`Skipped ${extraUrl}: HTTP ${extraRes.status}`);
+          continue;
+        }
+        const picked = selectUrls(parseSitemap(await extraRes.text()), {
+          all: opts.all,
+          sinceDays: EXTRA_SINCE_DAYS,
+          now,
+          host: opts.host,
+        });
+        console.log(`${name}: ${picked.length} URLs (home included)`);
+        urls = mergeUrlLists(urls, picked);
+      }
+    }
   }
 
   if (urls.length === 0) {
