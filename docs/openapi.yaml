@@ -4541,6 +4541,8 @@ paths:
         this API can never disagree. Facts with denominators, no composite
         score, no evaluative language. IP-throttled to 30/min; CDN-cached for
         15 minutes (the catalog, probe and purchase runs move the figures several times a day).
+        `measurementAge` publishes how old the latest L0 probe is on each active record in the
+        coverage7d population and how long since the latest paid attempt per resource key.
       security: []
       responses:
         "200":
@@ -4560,6 +4562,32 @@ paths:
                       activeEndpoints: { type: integer }
                       measuredLast7d: { type: integer }
                       pct: { type: number, nullable: true, description: Null when activeEndpoints is 0. }
+                  measurementAge:
+                    type: object
+                    description: Time since the latest L0 probe on active catalog records and time since the latest paid purchase per resource key.
+                    properties:
+                      retrievedAt: { type: string, format: date-time }
+                      l0:
+                        type: object
+                        properties:
+                          activeEndpoints: { type: integer }
+                          within24h: { type: integer }
+                          within7d: { type: integer }
+                          within30d: { type: integer }
+                          older: { type: integer }
+                          never: { type: integer }
+                          p50Hours: { type: number, nullable: true }
+                          p90Hours: { type: number, nullable: true }
+                      l1:
+                        type: object
+                        properties:
+                          resourceKeysWithPurchase: { type: integer }
+                          purchasedWithin30d: { type: integer }
+                          p50Days: { type: number, nullable: true }
+                          p90Days: { type: number, nullable: true }
+                  measurementAgeDefinition:
+                    type: string
+                    description: How measurementAge is counted, in the same population rules as coverage7d for L0.
                   cdpBazaarIngestStale: { type: boolean, description: "True when the last closed strong pass of the CDP Bazaar read is older than 36 hours." }
                   cdpBazaarLastStrongPassAt: { type: string, format: date-time, nullable: true, description: When that pass closed. Null when none has. }
                   retrievedAt: { type: string, format: date-time }

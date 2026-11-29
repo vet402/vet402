@@ -48,10 +48,12 @@ import {
   type ObservatoryStats,
   type UnverifiedBreakdown,
 } from "@/lib/observatory/reader";
+import { getMeasurementAge, type MeasurementAge } from "@/lib/observatory/measurement-age";
 
 /** 頁が描いた集計の読んだ時刻。キャッシュが埋まった時刻で、描画のたびに進まない。 */
 export type ObservatoryStatsRead = ObservatoryStats & { readAt: string };
 export type CoverageShareRead = CoverageShare & { readAt: string };
+export type MeasurementAgeRead = MeasurementAge & { readAt: string };
 
 /** 窓の値と理由は public-read-revalidate.ts（/sellers が reader.ts の依存を読まずに同じ値を使うため・2026-09-28）。 */
 export { PUBLIC_READ_REVALIDATE };
@@ -70,6 +72,16 @@ export const getObservatoryStatsCached: () => Promise<ObservatoryStatsRead> = un
 export const getCoverageShareCached: () => Promise<CoverageShareRead> = unstable_cache(
   async () => ({ ...(await getCoverageShare()), readAt: new Date().toISOString() }),
   ["observatory:coverage-share:readAt"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+);
+
+export const getMeasurementAgeCached: () => Promise<MeasurementAgeRead> = unstable_cache(
+  async () => {
+    const readAt = new Date().toISOString();
+    const age = await getMeasurementAge();
+    return { ...age, retrievedAt: readAt, readAt };
+  },
+  ["observatory:measurement-age:readAt"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

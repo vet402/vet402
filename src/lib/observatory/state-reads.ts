@@ -11,10 +11,12 @@
 import {
   getChainScopeCached,
   getCoverageShareCached,
+  getMeasurementAgeCached,
   getObservatoryStatsByChainCached,
   getObservatoryStatsCached,
 } from "@/lib/observatory/cached-reads";
 import { getChainScope, getCoverageShare, getObservatoryStats, getObservatoryStatsByChain } from "@/lib/observatory/reader";
+import { getMeasurementAge } from "@/lib/observatory/measurement-age";
 
 export function isNoDataCacheError(error: unknown): boolean {
   return error instanceof Error && /incrementalCache missing/i.test(error.message);
@@ -22,25 +24,28 @@ export function isNoDataCacheError(error: unknown): boolean {
 
 export async function readStateAggregates() {
   try {
-    const [statsRead, byChainRead, chainScope, coverageRead] = await Promise.all([
+    const [statsRead, byChainRead, chainScope, coverageRead, measurementAgeRead] = await Promise.all([
       getObservatoryStatsCached(),
       getObservatoryStatsByChainCached(),
       getChainScopeCached(),
       getCoverageShareCached(),
+      getMeasurementAgeCached(),
     ]);
     const { readAt: statsReadAt, ...stats } = statsRead;
     const { readAt: coverageReadAt, ...coverage } = coverageRead;
+    const { readAt: measurementAgeReadAt, ...measurementAge } = measurementAgeRead;
     // The oldest of the cached reads, so the body never looks fresher than its numbers.
-    const retrievedAt = [statsReadAt, coverageReadAt, byChainRead.readAt].sort()[0]!;
-    return { stats, byChain: byChainRead.rows, chainScope, coverage, retrievedAt };
+    const retrievedAt = [statsReadAt, coverageReadAt, measurementAgeReadAt, byChainRead.readAt].sort()[0]!;
+    return { stats, byChain: byChainRead.rows, chainScope, coverage, measurementAge, retrievedAt };
   } catch (error) {
     if (!isNoDataCacheError(error)) throw error;
-    const [stats, byChain, chainScope, coverage] = await Promise.all([
+    const [stats, byChain, chainScope, coverage, measurementAge] = await Promise.all([
       getObservatoryStats(),
       getObservatoryStatsByChain(),
       getChainScope(),
       getCoverageShare(),
+      getMeasurementAge(),
     ]);
-    return { stats, byChain, chainScope, coverage, retrievedAt: new Date().toISOString() };
+    return { stats, byChain, chainScope, coverage, measurementAge, retrievedAt: new Date().toISOString() };
   }
 }
