@@ -62,6 +62,8 @@ export type BadgeState = {
   aria: string;
 };
 
+export const MEASUREMENT_FOOTER = "measurement, not a guarantee";
+
 // R=G=B greys only (2026-11-11). Labels distinguish states; hue does not signal trust.
 const VERIFIED_GREY = "#666666";
 const CAUTION_GREY = "#777777";
@@ -82,7 +84,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "unverified",
       label: "Unverified",
       color: UNVERIFIED_GREY,
-      aria: `vet402: Unverified — this ${noun} has not signed a vet402 ownership attestation. Not a trust guarantee.`,
+      aria: `vet402: Unverified — this ${noun} has not signed a vet402 ownership attestation. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -95,7 +97,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "flagged",
       label: "Flagged",
       color: FLAGGED_GREY,
-      aria: `vet402: Flagged — ownership is signed but the live vet402 score for this ${noun} is BLOCK. Do not treat as safe.`,
+      aria: `vet402: Flagged — ownership is signed but the live vet402 score for this ${noun} is BLOCK. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -105,7 +107,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
       state: "verified",
       label,
       color: VERIFIED_GREY,
-      aria: `vet402: ${label} — wallet ownership is signed AND the live vet402 trust score is ALLOW.`,
+      aria: `vet402: ${label} — wallet ownership is signed AND the live vet402 trust score is ALLOW. ${MEASUREMENT_FOOTER}.`,
     };
   }
 
@@ -115,7 +117,7 @@ export function resolveBadgeState(input: BadgeStateInput): BadgeState {
     state: "caution",
     label: "Caution",
     color: CAUTION_GREY,
-    aria: `vet402: Caution — ownership is signed but trust is not established (the live vet402 score is not a clean ALLOW). Ownership only; not a trust guarantee.`,
+    aria: `vet402: Caution — ownership is signed but trust is not established (the live vet402 score is not a clean ALLOW). Ownership only. ${MEASUREMENT_FOOTER}.`,
   };
 }
 
@@ -206,8 +208,10 @@ function xmlEscape(value: string): string {
 export function renderBadgeSvg(state: BadgeState): string {
   const aria = xmlEscape(state.aria);
   const label = xmlEscape(state.label);
+  const desc = xmlEscape(MEASUREMENT_FOOTER);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="156" height="24" role="img" aria-label="${aria}">
   <title>${aria}</title>
+  <desc>${desc}</desc>
   <rect width="58" height="24" rx="4" fill="#111111"/>
   <rect x="58" width="98" height="24" rx="4" fill="${state.color}"/>
   <rect x="58" width="6" height="24" fill="${state.color}"/>

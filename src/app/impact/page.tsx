@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { IMPACT_OG_DESCRIPTION, IMPACT_OG_TITLE } from "@/lib/og/impact-copy";
 import { pageMetadata, breadcrumbJsonLd, citeAs, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
@@ -26,13 +27,11 @@ import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink"
  * リンク付きで読めるようにするだけ。主張は分母付きの事実に限る。
  */
 
-const IMPACT_DESCRIPTION =
-  "Public x402 payment measurements: coverage, purchases with evidence, and a hash-chained ledger. Every figure links to its API.";
-
 export const metadata: Metadata = pageMetadata({
-  title: "Impact of public x402 payment measurements",
-  description: IMPACT_DESCRIPTION,
+  title: IMPACT_OG_TITLE,
+  description: IMPACT_OG_DESCRIPTION,
   path: "/impact",
+  perRouteOgImage: true,
 });
 
 export const revalidate = 900;
@@ -66,7 +65,7 @@ export default async function ImpactPage() {
   const retrievedOn = headline.readAt.slice(0, 10);
   const webPage = webPageJsonLd({
     name: "Impact",
-    description: IMPACT_DESCRIPTION,
+    description: IMPACT_OG_DESCRIPTION,
     path: "/impact",
     isBasedOn: `${SITE_URL}/observatory/state`,
   });

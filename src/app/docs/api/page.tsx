@@ -11,6 +11,7 @@ import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
 import { SITE_URL } from "@/lib/site-url";
 import { KEYLESS_READ_STOP, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
 import { pageMetadata, breadcrumbJsonLd, publisherOrg, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
@@ -22,12 +23,11 @@ import QuickStart from "@/components/docs/QuickStart";
 // default（LP と同じ長い表題）をそのまま名乗っていた。template "%s | vet402"
 // が効くので、ここは接尾辞なしの固有名だけを書く。
 // 2026-08-14: openGraph/twitter/canonical を pageMetadata で個別化。
-const API_BLURB = `Decision API for x402 agent payments. ${keylessRatesSentence()}`;
-
 export const metadata: Metadata = pageMetadata({
-  title: "Decision API for x402 agent payments",
-  description: API_BLURB,
+  title: DOCS_API_OG_TITLE,
+  description: DOCS_API_OG_DESCRIPTION,
   path: "/docs/api",
+  perRouteOgImage: true,
 });
 
 // 2026-08-12 FIX-6: 各エンドポイントを目次から直接指せるようにする。
@@ -68,7 +68,7 @@ export default async function ApiDocsPage() {
     "@context": "https://schema.org",
     "@type": "TechArticle",
     headline: "API reference",
-    description: API_BLURB,
+    description: DOCS_API_OG_DESCRIPTION,
     url: `${SITE_URL}/docs/api`,
     author: publisherOrg(),
     publisher: publisherOrg(),
@@ -76,7 +76,7 @@ export default async function ApiDocsPage() {
   };
   const webApi = webApiJsonLd({
     name: "vet402 Decision API",
-    description: API_BLURB,
+    description: DOCS_API_OG_DESCRIPTION,
   });
 
   return (

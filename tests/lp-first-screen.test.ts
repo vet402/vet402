@@ -161,10 +161,7 @@ test("a transaction link is https on a known explorer host", () => {
 
 test("the machine-readable description matches the page metadata, and paid prices are visible when offered", () => {
   assert.match(page, /description: String\(metadata\.description\)/);
-  assert.match(
-    page,
-    /description:\n {4}"vet402 pays x402 sellers with its own money and publishes what came back\. Paste a URL to see the record\. Settlement assets include USDC\.",/,
-  );
+  assert.match(page, /description:\s*HOME_OG_DESCRIPTION/);
   assert.doesNotMatch(page, /Pro is \$\{BILLING_PLANS\.pro\.monthlyUsd\} a month/);
   assert.doesNotMatch(page, /<PricingSection/);
   assert.match(page, /isStripeConfigured\(\)/);

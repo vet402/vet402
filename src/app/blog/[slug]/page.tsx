@@ -28,6 +28,7 @@ export async function generateMetadata({
     ogType: "article",
     publishedTime: post.publishedAt,
     modifiedTime: post.updatedAt,
+    perRouteOgImage: true,
   });
 }
 

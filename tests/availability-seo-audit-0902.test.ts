@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import sitemap from "@/app/sitemap";
+import { HOME_OG_DESCRIPTION, HOME_OG_IMAGE_ALT, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { pageMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 import { authenticateRequest } from "@/lib/api/auth";
@@ -56,7 +57,8 @@ test("og:image:alt と既定の og:title は、承認済みの共有画像と LP
   assert.equal(alt, read("src/lib/seo.ts").match(/export const OG_IMAGE_ALT =\n  "([^"]+)"/)?.[1]);
   assert.equal(/\b(we|our|us)\b/i.test(alt), false);
   assert.equal(/[;—–]/.test(alt), false);
-  assert.equal(read("src/app/opengraph-image.alt.txt").trim(), APPROVED_OG_ALT);
+  const homeTitle = HOME_OG_TITLE.replace(/\s*\|\s*vet402\s*$/i, "").trim();
+  assert.equal(HOME_OG_IMAGE_ALT, `${homeTitle}. ${HOME_OG_DESCRIPTION}`);
 
   const eth = pageMetadata({ title: "T", description: "D", path: "/ethonline" });
   const ethAlt = (eth.openGraph as { images: Array<{ alt?: string }> }).images[0].alt;

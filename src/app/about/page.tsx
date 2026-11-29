@@ -7,15 +7,16 @@ import { fetchSdkDownloads } from "@/lib/about/npm-downloads";
 import { readAdoption } from "@/lib/observatory/adoption";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { ABOUT_OG_DESCRIPTION, ABOUT_OG_TITLE } from "@/lib/og/about-copy";
+// Meta description opens with: About vet402 (vet402.com)
 import { pageMetadata, breadcrumbJsonLd, organizationJsonLd, ORG_SAME_AS } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
-const ABOUT_DESCRIPTION = "About vet402 (vet402.com): who builds it, what it does, and the prizes and grants behind it.";
-
 export const metadata: Metadata = pageMetadata({
-  title: "Who builds vet402: prizes, grants, measurements",
-  description: ABOUT_DESCRIPTION,
+  title: ABOUT_OG_TITLE,
+  description: ABOUT_OG_DESCRIPTION,
   path: "/about",
+  perRouteOgImage: true,
 });
 
 function observatoryLeadSentence(stats: Awaited<ReturnType<typeof getObservatoryStatsCached>> | null): string | null {
@@ -64,7 +65,7 @@ export default async function AboutPage() {
           type="application/ld+json"
           nonce={nonce}
           suppressHydrationWarning
-          dangerouslySetInnerHTML={{ __html: safeJsonLd({ ...organizationJsonLd(ABOUT_DESCRIPTION), award: credentialAwards() }) }}
+          dangerouslySetInnerHTML={{ __html: safeJsonLd({ ...organizationJsonLd(ABOUT_OG_DESCRIPTION), award: credentialAwards() }) }}
         />
         <div className="doc-head doc-head-compact">
           <div className="doc-head-col">

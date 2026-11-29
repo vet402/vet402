@@ -408,11 +408,15 @@ test("a claim without a check must say why it is unverifiable", () => {
   }
 });
 
+function quoteOnSurface(surface: string, quote: string): boolean {
+  const needle = squash(quote);
+  return squash(read(surface)).includes(needle);
+}
+
 test("every registered quote actually appears in the surface it names", () => {
   for (const c of registry.claims) {
-    const src = squash(read(c.surface));
     assert.ok(
-      src.includes(squash(c.quote)),
+      quoteOnSurface(c.surface, c.quote),
       `${c.id}: quote not found in ${c.surface}: ${JSON.stringify(c.quote)}`,
     );
   }
@@ -511,6 +515,9 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/observatory/listing-sources.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/observatory/chain-page-words.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/sellers/called-vs-delivered.ts")));
+  // 2026-11-29 U8d: 頁 OG の title / description を src/lib/og/*-copy.ts へ分離した。
+  // 同種のモジュールを作ったらここに足す。
+  walk(join(ROOT, "src/lib/og"), (p) => /-copy\.ts$/.test(p));
   return out.sort();
 }
 
@@ -566,13 +573,17 @@ const DETECTION_FLOOR: Record<string, number> = {
   "src/app/api/v1/accuracy/route.ts": 5,
   // 2026-11-02: 資産の列挙を表から差し込み、説明文が 3 片に分かれて検出が 6 になった。文言監査 M1。
   "src/app/api/v1/observatory/state/route.ts": 6,
-  "src/app/decisions/page.tsx": 5,
+  // 2026-11-29 U8d: OG 文は decisions-copy へ。床 5 は page 3 + copy 2 で元の検出数と同じ。
+  "src/app/decisions/page.tsx": 3,
+  "src/lib/og/decisions-copy.ts": 2,
+  "src/lib/og/impact-copy.ts": 1,
   "src/app/corrections/page.tsx": 21,
   "src/app/docs/api/page.tsx": 0,
   "src/components/docs/ApiDocsRest.tsx": 37,
   "src/lib/docs/api-endpoints-data.tsx": 24,
   "src/lib/mcp/text.ts": 5,
-  "src/app/impact/page.tsx": 8, // 2026-09-29: 「Rewriting any past row breaks every later root」を実装に合わせて外した
+  // 2026-11-29 U8d: OG 説明文は impact-copy へ。床 8 は page 7 + copy 1。
+  "src/app/impact/page.tsx": 7,
   "src/app/leaderboard/page.tsx": 5,
   // 2026-10-26: 床は 8 のまま。月次表の文（持ち主の人数、締まった月の固定、未分類は件数を出さない、鍵なしはチェーンごとに数えない）に断定語は無い。
   "src/app/legal/privacy/page.tsx": 8,

@@ -10,7 +10,11 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { endpointReceiptBadge, renderReceiptBadgeSvg } from "@/lib/badge/receipt-badge";
+import {
+  endpointReceiptBadge,
+  RECEIPT_BADGE_HEIGHT,
+  renderReceiptBadgeSvg,
+} from "@/lib/badge/receipt-badge";
 
 test("a measured endpoint shows the settled/attempts ratio", () => {
   const b = endpointReceiptBadge({ attemptCount: 5, settledCount: 3, deliveredCount: 3 });
@@ -220,6 +224,32 @@ test("receipt badge SVG uses only R=G=B fill colours", () => {
     assert.equal(r, g, hex);
     assert.equal(g, b2, hex);
   }
+});
+
+test("measurement footer is in desc and aria, not a visible second-line footnote", () => {
+  const b = endpointReceiptBadge({ attemptCount: 0, settledCount: 0 });
+  const svg = renderReceiptBadgeSvg(b);
+  assert.match(svg, /<desc>measurement, not a guarantee<\/desc>/);
+  assert.doesNotMatch(svg, /<text[^>]*>[^<]*measurement, not a guarantee/);
+  assert.match(b.aria, /measurement, not a guarantee/);
+});
+
+test("receipt badge SVG keeps main-era dimensions (274x38 measured, 188x38 unmeasured)", () => {
+  const measured = endpointReceiptBadge({
+    attemptCount: 5,
+    settledCount: 3,
+    deliveredCount: 3,
+    subject: "api.example.com",
+    measuredOn: "2026-09-05",
+  });
+  const measuredSvg = renderReceiptBadgeSvg(measured);
+  assert.equal(Number(/width="(\d+)"/.exec(measuredSvg)?.[1]), 274);
+  assert.equal(Number(/height="(\d+)"/.exec(measuredSvg)?.[1]), RECEIPT_BADGE_HEIGHT);
+  assert.equal(RECEIPT_BADGE_HEIGHT, 38);
+  const unmeasured = endpointReceiptBadge({ attemptCount: 0, settledCount: 0 });
+  const unmeasuredSvg = renderReceiptBadgeSvg(unmeasured);
+  assert.equal(Number(/width="(\d+)"/.exec(unmeasuredSvg)?.[1]), 188);
+  assert.equal(Number(/height="(\d+)"/.exec(unmeasuredSvg)?.[1]), 38);
 });
 
 test("第二行が長くてもバッジの幅に収まる", () => {
