@@ -4442,6 +4442,57 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/observatory/delivery-by-protocol:
+    get:
+      operationId: getObservatoryDeliveryByProtocol
+      tags: [Observatory]
+      summary: Delivery counts and rates by payment protocol
+      description: |
+        Settled and delivered counts for vet402's own purchases, grouped by
+        payment protocol (x402 v1, x402 v2, MPP, unknown), for the
+        last 30 days and all time. A purchase on a Tempo network is MPP.
+        Other purchases take the dialect of the listing's latest L0 probe at
+        or before the purchase, or the first one after it when none is kept
+        from before (v1, v2, both as v2, mpp, else unknown).
+        Listing counts use the latest L0 probe dialect per catalog endpoint.
+        delivered follows delivery.ts isDelivered.
+        deliveryRate is null when settled in a bucket is below minSample (20).
+        Key-less. 12 requests per minute. Cached up to 3 hours. CC BY 4.0.
+      security: []
+      responses:
+        "200":
+          description: Protocol buckets with embedded definition
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [retrievedAt, definition, minSample, windows, license, cite]
+                properties:
+                  retrievedAt: { type: string, format: date-time }
+                  definition: { type: string }
+                  minSample: { type: integer }
+                  windows:
+                    type: object
+                    properties:
+                      last30d:
+                        type: object
+                        properties:
+                          since: { type: string, format: date-time }
+                          protocols:
+                            type: array
+                            items: { $ref: "#/components/schemas/DeliveryByProtocolBucket" }
+                      allTime:
+                        type: object
+                        properties:
+                          protocols:
+                            type: array
+                            items: { $ref: "#/components/schemas/DeliveryByProtocolBucket" }
+                  license: { type: string, enum: [CC-BY-4.0] }
+                  licenseUrl: { type: string, format: uri }
+                  cite: { type: string }
+        "429": { description: Rate limited }
+        "503": { description: Store unavailable }
+
   /api/v1/v4/delivery-hit-rate-yardstick:
     get:
       operationId: getDeliveryHitRateYardstick
@@ -6245,6 +6296,15 @@ components:
         pattern: "^0x[a-fA-F0-9]{40}$"
 
   schemas:
+    DeliveryByProtocolBucket:
+      type: object
+      required: [protocol, settled, delivered, deliveryRate, listings]
+      properties:
+        protocol: { type: string, enum: [x402_v1, x402_v2, mpp, unknown] }
+        settled: { type: integer, minimum: 0 }
+        delivered: { type: integer, minimum: 0 }
+        deliveryRate: { type: number, nullable: true, description: Null below minSample settled rows in the bucket. }
+        listings: { type: integer, minimum: 0 }
     TradeDisputeChainFactsNamedTx:
       type: object
       required: [hash, match]
