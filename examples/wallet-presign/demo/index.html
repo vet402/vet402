@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>vet402 wallet presign warning (demo)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        --stop: #b42318;
+        --caution: #b54708;
+        --go: #027a48;
+        --border: #98a2b3;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 40rem;
+        padding: 1.5rem;
+        line-height: 1.45;
+      }
+      h1 {
+        font-size: 1.25rem;
+        font-weight: 600;
+      }
+      label {
+        display: block;
+        margin: 1rem 0 0.5rem;
+        font-size: 0.875rem;
+      }
+      select {
+        width: 100%;
+        padding: 0.5rem;
+        font: inherit;
+      }
+      .panel {
+        margin-top: 1rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 1rem;
+      }
+      .panel[data-level="stop"] {
+        border-color: var(--stop);
+      }
+      .panel[data-level="caution"] {
+        border-color: var(--caution);
+      }
+      .panel[data-level="go"] {
+        border-color: var(--go);
+      }
+      .badge {
+        display: inline-block;
+        font-size: 0.75rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        padding: 0.2rem 0.5rem;
+        border-radius: 4px;
+        margin-bottom: 0.5rem;
+      }
+      .panel[data-level="stop"] .badge {
+        background: var(--stop);
+        color: #fff;
+      }
+      .panel[data-level="caution"] .badge {
+        background: var(--caution);
+        color: #fff;
+      }
+      .panel[data-level="go"] .badge {
+        background: var(--go);
+        color: #fff;
+      }
+      .title {
+        font-size: 1.1rem;
+        font-weight: 600;
+        margin: 0 0 0.75rem;
+      }
+      ul {
+        margin: 0;
+        padding-left: 1.2rem;
+      }
+      .accept {
+        margin-top: 1rem;
+        padding-top: 0.75rem;
+        border-top: 1px dashed var(--border);
+      }
+      .accept h3 {
+        font-size: 0.9rem;
+        margin: 0 0 0.35rem;
+      }
+      footer {
+        margin-top: 1.5rem;
+        font-size: 0.8rem;
+        color: #667085;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Wallet presign warning screen (demo)</h1>
+    <p>
+      vet402 posts the seller 402 to <code>POST /api/v1/check/presign</code> before the wallet signs. This page shows
+      sample JSON only. It does not sign or pay.
+    </p>
+    <label for="sample">Sample presign response</label>
+    <select id="sample" aria-label="Sample presign response">
+      <option value="block.json">BLOCK (stop)</option>
+      <option value="warn.json">WARN (caution)</option>
+      <option value="allow.json">ALLOW (go)</option>
+    </select>
+    <div id="screen" class="panel" data-level="caution" aria-live="polite"></div>
+    <footer>Latency figures: see https://vet402.com/data/presign-latency.json (not copied here).</footer>
+    <script type="module">
+      import { warningFor } from "./warning.mjs";
+
+      const screen = document.getElementById("screen");
+      const select = document.getElementById("sample");
+
+      async function render(name) {
+        const res = await fetch(`./sample-responses/${name}`);
+        const json = await res.json();
+        const model = warningFor(json);
+        screen.dataset.level = model.level;
+        const parts = [
+          `<span class="badge">${model.level}</span>`,
+          `<p class="title">${escapeHtml(model.title)}</p>`,
+          "<ul>",
+          ...model.lines.map((line) => `<li>${escapeHtml(line)}</li>`),
+          "</ul>",
+        ];
+        for (const block of model.perAccept) {
+          parts.push(`<section class="accept"><h3>Accept ${block.index}</h3><ul>`);
+          for (const line of block.lines) {
+            parts.push(`<li>${escapeHtml(line)}</li>`);
+          }
+          parts.push("</ul></section>");
+        }
+        screen.innerHTML = parts.join("");
+      }
+
+      function escapeHtml(s) {
+        return s
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      select.addEventListener("change", () => render(select.value));
+      render(select.value);
+    </script>
+  </body>
+</html>
