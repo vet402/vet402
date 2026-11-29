@@ -39,6 +39,8 @@ function mockFeedRow(partial: Partial<DeliveryFeedRow> & Pick<DeliveryFeedRow, "
     last_delivered_at_30d: "2026-11-19T10:00:00Z",
     record_url: `https://vet402.com/observatory/e/${partial.endpoint_id}`,
     window_purchase_networks: ["eip155:8453"],
+    host: "example.com",
+    policy_allows: [],
     ...partial,
   };
 }

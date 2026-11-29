@@ -2,8 +2,10 @@
 // 配達フィードの route 用キャッシュ（2026-10-28 点検 H3）。
 // ============================================================
 import { getDb } from "@/lib/db/client";
+import { buildPayPolicyIntent, buildPayPolicyYamlModel, serializePayPermissionsYaml } from "./pay-policy";
 import { buildDeliveryFeedPayload, type DeliveryFeedPayload } from "./sellers-feed";
 import { getDeliveryFeedSnapshotCached } from "./sellers-feed-cache";
+import type { PayPolicyQuery } from "./pay-policy-query";
 import type { DeliverySellersQuery } from "./sellers-feed-query";
 
 function db() {
@@ -22,4 +24,26 @@ export function setDeliveryFeedCachedForTest(loader: typeof feedCachedForTest): 
 export function getDeliverySellersFeedCached(query: DeliverySellersQuery): Promise<DeliveryFeedPayload> {
   if (feedCachedForTest) return feedCachedForTest(query);
   return getDeliveryFeedSnapshotCached(db()).then((snapshot) => buildDeliveryFeedPayload(snapshot, query));
+}
+
+let policyCachedForTest:
+  | ((query: PayPolicyQuery) => Promise<{ yaml: string; intent: ReturnType<typeof buildPayPolicyIntent>; as_of: string }>)
+  | null = null;
+
+export function setPayPolicyCachedForTest(loader: typeof policyCachedForTest): void {
+  policyCachedForTest = loader;
+}
+
+export function getPayPolicyCached(
+  query: PayPolicyQuery,
+): Promise<{ yaml: string; intent: ReturnType<typeof buildPayPolicyIntent>; as_of: string }> {
+  if (policyCachedForTest) return policyCachedForTest(query);
+  return getDeliveryFeedSnapshotCached(db()).then((snapshot) => {
+    const model = buildPayPolicyYamlModel(snapshot, query);
+    return {
+      yaml: serializePayPermissionsYaml(model),
+      intent: buildPayPolicyIntent(snapshot, query),
+      as_of: snapshot.as_of,
+    };
+  });
 }

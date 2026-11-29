@@ -28,7 +28,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [x402 refunds: failed payment and non-delivery](https://vet402.com/x402/refunds): what happens when an x402 payment fails or the seller does not deliver. Counts from GET /api/v1/observatory/state (`retrievedAt`).
 - [Check by URL, no key](https://vet402.com/docs/api): `GET https://vet402.com/api/v1/check?url=` followed by the URL-encoded x402 URL
 - [Scan a 402 before signing, no key](https://vet402.com/docs/api): `POST https://vet402.com/api/v1/check/presign` with the 402 body the seller returned. Probe latency for one seller checked again and for the first check of distinct sellers (p50, p99, run time): https://vet402.com/data/presign-latency.json
-- [Response signatures](https://github.com/vet402/vet402/blob/main/docs/response-signatures.md): Ed25519 over JCS on check, check/presign, find, observatory state, anchors, and delivery sellers JSON. Response header carries the signature. Public keys live at https://vet402.com/.well-known/vet402-keys.json
+- [Response signatures](https://github.com/vet402/vet402/blob/main/docs/response-signatures.md): Ed25519 over JCS on check, check/presign, find, observatory state, anchors, delivery sellers JSON, and policy intent JSON. Response header carries the signature. Public keys live at https://vet402.com/.well-known/vet402-keys.json
 - [Hosted MCP server](https://vet402.com/docs/mcp): `https://vet402.com/mcp` (streamable HTTP). Tools: check_x402_seller, check_my_x402_endpoint, find_x402_sellers, check_payment_proof, check_8004_agent.
 - [Check an ERC-8004 feedback](https://vet402.com/docs/api): `GET https://vet402.com/api/v1/erc8004/check`
 
@@ -37,6 +37,8 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [Purchase ledger CSV](https://vet402.com/api/v1/observatory/export.csv?days=366): paid attempts in the chosen window (up to 366 days), with chain, outcome, and a transaction when one exists.
 - [L0 probe CSV](https://vet402.com/api/v1/observatory/l0/export.csv)
 - [Seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json)
+- [Pre-payment allowlist YAML (draft)](https://vet402.com/api/v1/policy/pay-permissions.yml): delivery-derived `pay-permissions.yml` shape for agents, from the same snapshot and network rule as the seller delivery feed. Spec: https://github.com/vet402/vet402/blob/main/docs/pay-permissions-policy.md
+- [Pre-payment intent JSON (draft)](https://vet402.com/api/v1/policy/intent.json): same allowlist in JSON for intent-review UIs (draft).
 - [Bazaar delivery by resource URL](https://vet402.com/api/v1/delivery/by-resource): copy the matching row from the same snapshot as [seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json) onto a CDP Bazaar item `resource` (`GET ?url=` or `POST /api/v1/delivery/annotate` for up to 100 items). Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md
 - [Fixed snapshots with DOI](https://doi.org/10.5281/zenodo.24195171) and [snapshot repository](https://github.com/vet402/vet402-observatory-data)
 - [Monthly report: State of x402](https://vet402.com/x402/report/2026-11)

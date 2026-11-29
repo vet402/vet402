@@ -515,6 +515,43 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   },
   {
     method: "GET",
+    path: "/api/v1/policy/pay-permissions.yml",
+    note: "Delivery-derived pay allowlist as YAML (draft). Key-less, 30/min, process cache 300 s. Same snapshot as sellers.json. Rows with no delivery in the window are left out. Filters: network, min_delivered, max_amount_usd. Spec: /docs/pay-permissions-policy.md.",
+    response: `# vet402 delivery-derived pay permissions (draft)
+spec: pay-permissions
+allow_any_asset: false
+allow:
+  - host: api.example.com
+    pay_to: "0x0000000000000000000000000000000000000001"
+    network: eip155:8453
+    max_amount: "1000000"
+    record_url: https://vet402.com/observatory/e/00000000-0000-0000-0000-000000000001`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/policy/intent.json",
+    note: "Same allowlist as pay-permissions.yml in JSON for intent review UIs (draft). Key-less, 30/min, CDN cache 300 s. Signed JSON when VET402_RESPONSE_SIGNING_KEY is set.",
+    response: `{
+  "spec": "vet402-intent-policy",
+  "spec_version": "draft-vet402-1",
+  "allow_count": 1,
+  "intent_review": {
+    "naturalLanguage": "draft: Allow x402 payments to hosts and pay_to addresses where vet402 recorded delivery in the published window.",
+    "currency": "USDC",
+    "category": "x402-delivery-allowlist",
+    "hostAllowlist": ["api.example.com"]
+  },
+  "allow": [{
+    "host": "api.example.com",
+    "pay_to": "0x0000000000000000000000000000000000000001",
+    "network": "eip155:8453",
+    "max_amount": "1000000",
+    "record_url": "https://vet402.com/observatory/e/00000000-0000-0000-0000-000000000001"
+  }]
+}`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/delivery/by-resource?url=",
     note: "Bazaar delivery field for one resource URL (canonicalUrl rules). Key-less, 30/min. Values match one row from the same snapshot as sellers.json. `delivery` is null when no feed row matches. Optional `method`. Spec: /docs/bazaar-delivery-field.md.",
     response: `{
