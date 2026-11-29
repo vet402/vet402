@@ -201,6 +201,68 @@ if (!TEST_DB) {
     }
   });
 
+  test("x402 overage: not_in_catalog through decision route — no settle, charged false", async () => {
+    await setup();
+    const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
+    const { b64json, paymentRequirements, USDC } = await import("@/lib/x402/base-usdc");
+    const { privateKeyToAccount } = await import("viem/accounts");
+    const payer = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const req = paymentRequirements({ amount: "2000", payTo: BASE_PAYTO });
+    const authz = {
+      from: payer.address,
+      to: BASE_PAYTO as `0x${string}`,
+      value: "2000",
+      validAfter: (now - 60n).toString(),
+      validBefore: (now + 120n).toString(),
+      nonce: `0x${"44".repeat(32)}` as `0x${string}`,
+    };
+    const signature = await payer.signTypedData({
+      domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC as `0x${string}` },
+      types: {
+        TransferWithAuthorization: [
+          { name: "from", type: "address" },
+          { name: "to", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "validAfter", type: "uint256" },
+          { name: "validBefore", type: "uint256" },
+          { name: "nonce", type: "bytes32" },
+        ],
+      },
+      primaryType: "TransferWithAuthorization",
+      message: { ...authz, value: 2000n, validAfter: BigInt(authz.validAfter), validBefore: BigInt(authz.validBefore) },
+    });
+    const header = b64json({ x402Version: 2, accepted: req, payload: { signature, authorization: authz } });
+    const noRecordVerdict = async () =>
+      new Response(JSON.stringify({ not_in_catalog: true, recommendation: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    let settles = 0;
+    const f = mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+      const u = new URL(typeof url === "string" ? url : url instanceof Request ? url.url : url.toString());
+      if (u.pathname.endsWith("/verify")) return new Response(JSON.stringify({ isValid: true, payer: payer.address }), { status: 200 });
+      settles++;
+      return new Response(JSON.stringify({ success: true, transaction: "0x" + "ab".repeat(32) }), { status: 200 });
+    });
+    try {
+      const ip = "198.51.100.55";
+      await burnFree(ip);
+      const res = await handleKeylessCheckRoute(
+        decisionReq(ip, { "PAYMENT-SIGNATURE": header }),
+        "rest:decision",
+        noRecordVerdict,
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.not_in_catalog, true);
+      assert.equal(body.charged, false);
+      assert.equal(settles, 0, "not_in_catalog must not settle");
+    } finally {
+      f.mock.restore();
+    }
+  });
+
   test("MCP: a payment header does not skip the cap", async () => {
     await setup();
     const { keylessDailyMcpGate } = await import("@/lib/keyless-daily/gate");
