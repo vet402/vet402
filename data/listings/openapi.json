@@ -1374,6 +1374,8 @@
           "l2_not_checked",
           "l2_mismatch",
           "l2_mismatch_unexplained",
+          "l2_answer_verified",
+          "l2_answer_mismatch",
           "offer_drifting",
           "wash_dominated",
           "dialect_mismatch",

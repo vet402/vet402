@@ -360,7 +360,7 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
   // 表の payer の語は、どれも実際に出る（死んだ行を載せない）。パターンは代表で確かめる。
   const payerFixed = REASON_CODES.filter((r) => !r.pattern && r.role !== "payee").map((r) => r.code);
   // J4 (2026-11-17): seller_refunded_failures は decide.ts の返金読み取りが付ける（rules.ts 外）。
-  const rulesExternalPayer = new Set(["seller_refunded_failures"]);
+  const rulesExternalPayer = new Set(["seller_refunded_failures", "l2_answer_verified", "l2_answer_mismatch"]);
   const neverSeen = payerFixed.filter((c) => !seen.has(c) && !rulesExternalPayer.has(c));
   assert.deepEqual(neverSeen, [], `表にあるが出ない語: ${neverSeen.join(", ")}`);
 });

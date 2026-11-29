@@ -32,6 +32,7 @@ import {
   sellerHostOfCanonicalUrl,
   type DecisionHostRefunds,
 } from "./seller-refunds";
+import { attachL2AnswerToDecision } from "./l2-answer-attach";
 import type { RefundStats } from "@/lib/sellers/refunds";
 import { evidenceAgeOf, explainReasons, type EvidenceAge, type ReasonExplanation } from "./reason-explain";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
@@ -117,6 +118,11 @@ export type DecisionResult = {
    * 読めなければ null（判定は変えない）。payee ロールは常に null。
    */
   refunds?: DecisionHostRefunds | null;
+  /**
+   * F16: offline answer check on the latest delivered purchase (`extensions.vet402.answer`).
+   * Informational while `L2_ANSWER_AFFECTS_RECOMMENDATION` is false. Omitted when out of scope.
+   */
+  l2_answer?: import("./l2-answer-attach").DecisionL2Answer | null;
   rules_version: string;
   registry: RegistryStatus;
   scoredAt: string;
@@ -495,7 +501,8 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         await refundsP;
         req.missTiming.db_decide_refunds_wait = performance.now() - tRefundsWait;
       }
-      return attachSellerRefundsToDecision(built, loaded.endpoint.canonicalUrl, undefined, refundsP);
+      const withRefunds = await attachSellerRefundsToDecision(built, loaded.endpoint.canonicalUrl, undefined, refundsP);
+      return attachL2AnswerToDecision(withRefunds, loaded.l2AnswerPurchaseRow);
     }
     const facts = await loadBuyerFacts(req.payerId);
     const registry = await waitRegistryOf();
