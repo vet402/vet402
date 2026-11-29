@@ -135,7 +135,7 @@ type FeedEndpointBucket = {
   facts: ReturnType<typeof toRowFacts>[];
 };
 
-async function loadFeedWindowRows(db: Db): Promise<{ flat: Record<string, unknown>[]; windowSqlMs: number }> {
+export async function loadFeedWindowRows(db: Db): Promise<{ flat: Record<string, unknown>[]; windowSqlMs: number }> {
   const activeEp = sql`
     SELECT e.id, e.resource_url, coalesce(e.method, 'GET') AS method, e.network, e.price_amount, e.price_asset, e.source,
            e.quality_payers_30d, ${listingDeclaredSchemaMinSql} AS declared_schema_min, e.declared_input, e.id::text AS endpoint_id
@@ -168,7 +168,7 @@ async function loadFeedWindowRows(db: Db): Promise<{ flat: Record<string, unknow
   return { flat: rowsOf(raw), windowSqlMs: performance.now() - t0 };
 }
 
-function groupFeedWindowRows(flat: Record<string, unknown>[]): {
+export function groupFeedWindowRows(flat: Record<string, unknown>[]): {
   byEp: Map<string, FeedEndpointBucket>;
   sidesMap: Map<string, ReturnType<typeof buildRecordSides>>;
 } {

@@ -8,6 +8,11 @@ import { isDecisionKeylessReadEnabled } from "@/lib/config/env";
 import { getIdempotentResponse, idempotencyKeyHash, saveIdempotentResponse } from "@/lib/api/idempotency";
 import { lookupManualList } from "@/lib/db/customer-lists";
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
+import type { SellerFacts } from "@/lib/decision/types";
+import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
+import { verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { productionAlternativeGate } from "@/lib/alternatives/confirm";
+import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
 import { getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
@@ -192,14 +197,39 @@ export async function GET(request: NextRequest, context: RouteContext) {
     presentDecision(callerPolicy ? { ...result, caller_policy: evaluateCallerPolicy(result, callerPolicy) } : result, { includeScore });
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
-  const jsonDecision = async (result: DecisionResult): Promise<NextResponse> =>
-    NextResponse.json(await attachVerdictReceipt(withCallerPolicy(result), decisionReceiptSignInput(result, {
-      resourceId,
-      role: roleRaw,
-      payer: payerId,
-      callerDialect: dialectRaw,
-      allowWithoutL1,
-    })));
+  const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
+    // F19: alternatives never break or slow the decision. Memory only, and any failure answers [].
+    let alternatives: DecisionResult["alternatives"] = [];
+    if (roleRaw === "payer" && wantsVerdictAlternatives(result.recommendation)) {
+      try {
+        const facts = result.facts as SellerFacts | undefined;
+        const index = await getVerdictAlternativesIndexCached(getDb());
+        alternatives = verdictAlternativesOf(
+          {
+            recommendation: result.recommendation,
+            observatoryId: result.subject?.observatory_id ?? null,
+            resourceUrl: result.subject?.canonical_url ?? "",
+            declarationHash: facts?.l2?.declaration_hash ?? null,
+          },
+          index,
+          productionAlternativeGate,
+        );
+      } catch (error) {
+        logServerErrorSafe("decision.alternatives", error);
+        alternatives = [];
+      }
+    }
+    const body: DecisionResult = { ...result, alternatives };
+    return NextResponse.json(
+      await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
+        resourceId,
+        role: roleRaw,
+        payer: payerId,
+        callerDialect: dialectRaw,
+        allowWithoutL1,
+      })),
+    );
+  };
 
   const idemKey = request.headers.get("idempotency-key");
   const idemHash =

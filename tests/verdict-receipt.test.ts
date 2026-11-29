@@ -29,6 +29,8 @@ const SEEDED = {
   reason_codes: ["l0_pass"],
   facts: { l0: { status: "pass" } },
   evidence: [] as unknown[],
+  // F19: decide() results always carry alternatives ([] unless WARN/BLOCK with confirmed rows).
+  alternatives: [] as unknown[],
 };
 
 const savedEnv: Record<string, string | undefined> = {};

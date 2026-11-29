@@ -139,6 +139,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         truncated: false,
         next_action: null,
         rules_version: DECISION_RULES_VERSION,
+        alternatives: [],
       });
       return { out: payload, cacheReadAt: staleReadAt };
     };
@@ -264,6 +265,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
       rules_version: DECISION_RULES_VERSION,
+      alternatives: [],
     }),
     cacheReadAt: new Date(Date.now() - (CHECK_SELLER_CACHE_SECONDS + 30) * 1000).toISOString(),
   };
@@ -317,6 +319,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           truncated: false,
           next_action: verdictNextStep("ALLOW"),
           rules_version: DECISION_RULES_VERSION,
+          alternatives: [],
         }),
         cacheReadAt: staleAt,
       };
@@ -590,7 +593,7 @@ test("cached wrapper matches CHECK_SELLER_CACHE_SECONDS and has no catch inside 
   const src = readFileSync("src/lib/api/check-seller-cache.ts", "utf8");
   const inner = src.slice(src.indexOf("const read = cache("), src.indexOf("try {", src.indexOf("const read = cache(")));
   assert.match(src, new RegExp(`revalidate: CHECK_SELLER_CACHE_SECONDS`));
-  assert.match(src, /\["check-seller:v2", urlKey, methodKey\]/);
+  assert.match(src, /\["check-seller:v3", urlKey, methodKey\]/);
   assert.doesNotMatch(src, /`\$\{c\.url\}\|\$\{m\}`/);
   assert.equal(CHECK_SELLER_CACHE_SECONDS, 60);
   assert.doesNotMatch(inner, /\bcatch\b/, "no catch inside unstable_cache");
@@ -623,6 +626,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     truncated: false,
     next_action: verdictNextStep("ALLOW"),
     rules_version: DECISION_RULES_VERSION,
+    alternatives: [],
   };
   const frozen = checkSellerFreezeForCache(sample);
   assert.deepEqual(frozen, sample);
@@ -702,6 +706,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
       rules_version: DECISION_RULES_VERSION,
+      alternatives: [],
     }),
     cacheReadAt: prefetchedAt,
   });
@@ -733,6 +738,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
       rules_version: DECISION_RULES_VERSION,
+      alternatives: [],
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
   })) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
@@ -833,6 +839,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
       rules_version: DECISION_RULES_VERSION,
+      alternatives: [],
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
   })) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
@@ -870,6 +877,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
       rules_version: DECISION_RULES_VERSION,
+      alternatives: [],
     }),
     cacheReadAt: asOf,
   });

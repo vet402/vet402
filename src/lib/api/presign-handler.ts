@@ -274,6 +274,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       check_url: `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${parsed.method ? `&method=${parsed.method}` : ""}`,
       rules_version: out.rules_version,
       as_of: out.as_of,
+      alternatives: out.alternatives,
     };
     const signStart = performance.now();
     return respond(request, 200, body, signStart, innerTiming);

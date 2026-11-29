@@ -980,6 +980,13 @@
       "CheckSellerDocument": {
         "description": "Structured content of MCP `check_x402_seller` and key-less GET `/api/v1/check`. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.",
         "properties": {
+          "alternatives": {
+            "description": "Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet (a new server instance fills the list within a few minutes).",
+            "items": {
+              "$ref": "#/components/schemas/VerdictAlternative"
+            },
+            "type": "array"
+          },
           "as_of": {
             "format": "date-time",
             "type": "string"
@@ -1389,6 +1396,13 @@
       "DecisionResult": {
         "description": "Product spec §9.1. A pre-payment (role=payer) or pre-service (role=payee) decision. `facts` and `recommendation` always travel in the same document; there is no facts-less mode. `score` is the transitional 0–100 opinion, present only with `include_score=1` (since 2026-09-29.3), and is never the basis of `recommendation`.",
         "properties": {
+          "alternatives": {
+            "description": "Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee role, or when no confirmed match exists yet.",
+            "items": {
+              "$ref": "#/components/schemas/VerdictAlternative"
+            },
+            "type": "array"
+          },
           "cacheExpiresAt": {
             "format": "date-time",
             "type": "string"
@@ -3979,6 +3993,41 @@
         ],
         "type": "object"
       },
+      "VerdictAlternative": {
+        "description": "A listing from another seller for the same use. The full payer decision said ALLOW for it in the last 5 minutes, and vet402 bought from it with delivery in the last 30 days. One listing per seller host, and the checked seller's host is never listed. Ranked by delivered count, then last delivery time, then URL. No facilitator, chain, wallet or price term goes into the order.",
+        "properties": {
+          "deliveredCount": {
+            "description": "Delivered vet402 purchases in the rolling 30-day window.",
+            "type": "integer"
+          },
+          "host": {
+            "description": "Seller host (same rule as /sellers).",
+            "type": "string"
+          },
+          "lastDeliveredAt": {
+            "description": "Timestamp of the latest delivered purchase in the window (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "Primary catalog network (CAIP-2 when known).",
+            "nullable": true,
+            "type": "string"
+          },
+          "resourceUrl": {
+            "description": "https catalog URL of the listing.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "resourceUrl",
+          "network",
+          "deliveredCount",
+          "lastDeliveredAt"
+        ],
+        "type": "object"
+      },
       "VerifiedPayTo": {
         "description": "Since 2026-11-22. One recipient vet402 paid and confirmed delivery to on one chain (the latest delivered purchase for this network and pay_to).",
         "properties": {
@@ -5332,6 +5381,13 @@
                           }
                         },
                         "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "alternatives": {
+                      "description": "Since 2026-11-29. The same list as GET /api/v1/check. Up to three alternatives when recommendation is WARN or BLOCK, otherwise empty.",
+                      "items": {
+                        "$ref": "#/components/schemas/VerdictAlternative"
                       },
                       "type": "array"
                     },
@@ -10334,6 +10390,234 @@
         "summary": "Attest an x402 payment settlement",
         "tags": [
           "Settlements"
+        ]
+      }
+    },
+    "/api/v1/policy/intent.json": {
+      "get": {
+        "description": "Key-less JSON from the same snapshot and filters as `GET /api/v1/policy/pay-permissions.yml`.\nShaped for human intent review flows (draft, not a FluxA API contract). Schema:\nhttps://github.com/vet402/vet402/blob/main/docs/schemas/policy-intent.schema.json\n30 requests per minute per IP. CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n",
+        "operationId": "getPayPolicyIntent",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "network",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_delivered",
+            "schema": {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_amount_usd",
+            "schema": {
+              "pattern": "^\\\\d+(\\\\.\\\\d{1,6})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "allow": {
+                      "items": {
+                        "properties": {
+                          "asset": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "max_amount": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "pay_to": {
+                            "type": "string"
+                          },
+                          "record_url": {
+                            "format": "uri",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "pay_to",
+                          "network",
+                          "max_amount",
+                          "record_url"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "allow_count": {
+                      "type": "integer"
+                    },
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "intent_review": {
+                      "properties": {
+                        "category": {
+                          "const": "x402-delivery-allowlist",
+                          "type": "string"
+                        },
+                        "currency": {
+                          "const": "USDC",
+                          "type": "string"
+                        },
+                        "hostAllowlist": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "naturalLanguage": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "naturalLanguage",
+                        "currency",
+                        "category",
+                        "hostAllowlist"
+                      ],
+                      "type": "object"
+                    },
+                    "license": {
+                      "type": "string"
+                    },
+                    "license_url": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "method_url": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "spec": {
+                      "const": "vet402-intent-policy",
+                      "type": "string"
+                    },
+                    "spec_version": {
+                      "type": "string"
+                    },
+                    "window_days": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "spec",
+                    "spec_version",
+                    "as_of",
+                    "window_days",
+                    "method_url",
+                    "license",
+                    "license_url",
+                    "allow_count",
+                    "intent_review",
+                    "allow"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Intent policy envelope",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Store unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Delivery-derived intent review JSON for agents (draft)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/policy/pay-permissions.yml": {
+      "get": {
+        "description": "Key-less YAML allowlist from the same in-memory snapshot as `GET /api/v1/delivery/sellers.json`\n(process cache 300 seconds). Only listings with at least one delivered purchase in the window\nappear. Revenue and delivery-rate fields are omitted. Maps to solana-foundation/pay\n`pay-permissions.yml` fields plus a draft `allow` list. Spec:\nhttps://github.com/vet402/vet402/blob/main/docs/pay-permissions-policy.md\nFilters: `network` (same rules as the delivery feed), `min_delivered` (0 to 100000, the export\nstill requires at least one delivery), `max_amount_usd` (positive decimal, caps each\n`max_amount`). Any other query returns 400. 30 requests per minute per IP.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n",
+        "operationId": "getPayPermissionsPolicy",
+        "parameters": [
+          {
+            "description": "CAIP-2 chain id (same matching rules as the delivery feed).",
+            "in": "query",
+            "name": "network",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_delivered",
+            "schema": {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Positive USD decimal. Caps each allow row `max_amount` (6-decimal USDC assumption).",
+            "in": "query",
+            "name": "max_amount_usd",
+            "schema": {
+              "pattern": "^\\\\d+(\\\\.\\\\d{1,6})?$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/yaml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "YAML document"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Store unavailable, or another export is running (`export_busy`, with `Retry-After`)"
+          }
+        },
+        "security": [],
+        "summary": "Delivery-derived pay-permissions YAML for agents (draft)",
+        "tags": [
+          "Observatory"
         ]
       }
     },

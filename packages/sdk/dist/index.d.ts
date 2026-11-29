@@ -483,6 +483,14 @@ export type DecisionResult = {
     scoredAt: string;
     cacheExpiresAt: string;
     disclaimer: string;
+    /** ALLOW listings from other sellers for the same use when recommendation is WARN or BLOCK (since 2026-11-29). */
+    alternatives: {
+        host: string;
+        resourceUrl: string;
+        network: string | null;
+        deliveredCount: number;
+        lastDeliveredAt: string;
+    }[];
 };
 /**
  * `/decision` がサーバ側で当てた呼び手の policy。`applied` は何を当てたか、`verdict` と
