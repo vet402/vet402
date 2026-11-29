@@ -27,7 +27,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
-import { mcpClientUsageLabel, isKeylessRequest, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
+import { mcpClientUsageLabel, mcpInitializeUsageLabel, isKeylessRequest, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { mcpDeps } from "@/lib/mcp/deps";
@@ -156,7 +156,7 @@ function hasRpcResult(contentType: string, text: string): boolean {
 }
 
 /**
- * 数える（§2.4）: HTTP 200・result のある応答だけ。initialize は clientInfo、tools/call は UA から client を決める。
+ * 数える（§2.4）: HTTP 200・result のある応答だけ。initialize は clientInfo と UA（mcpInitializeUsageLabel）、tools/call は UA から client を決める。
  * 自己申告の値なので、利用者数や採用の証拠として外に出さない。
  */
 function countUsage(request: Request, rpc: Rpc, contentType: string, text: string, state: McpRequestState): void {
@@ -165,7 +165,11 @@ function countUsage(request: Request, rpc: Rpc, contentType: string, text: strin
     const info = rpc.params?.clientInfo;
     const name = typeof info?.name === "string" ? info.name.slice(0, 200) : "";
     const version = typeof info?.version === "string" ? info.version.slice(0, 40) : "";
-    recordMcpUsage(mcpClientUsageLabel(name ? (version ? `${name}/${version}` : name) : null), "mcp:initialize");
+    // 2026-11-29: clientInfo だけでは 96% が other だった。UA も読み、巡回（crawler）と実行環境を分ける（値は決まった名前だけ）。
+    recordMcpUsage(
+      mcpInitializeUsageLabel(name ? (version ? `${name}/${version}` : name) : null, request.headers.get("user-agent")),
+      "mcp:initialize",
+    );
     return;
   }
   if (rpc.method === "tools/call" && typeof rpc.params?.name === "string") {

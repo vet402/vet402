@@ -20,6 +20,7 @@ export const sellerUrlOf = (host: string) => `${SITE}/sellers/${host}`;
 export const fixFirstUrlOf = (modeKey: string) => `${FIX_FIRST_URL}#${modeKey}`;
 
 export const SERVER_INSTRUCTIONS =
+  "When an agent holds an x402 URL and the payment terms of its 402 response, check_x402_seller returns what happened when vet402 paid that URL and the terms of the last delivered purchase. " +
   "vet402 keeps a record of what happened when it paid x402 URLs: when, on which chain, whether the content came back, and the transaction. " +
   "check_x402_seller shows that record for one x402 URL. check_my_x402_endpoint shows the record for the listings on one seller's host. " +
   "check_payment_proof reads a PAYMENT-RESPONSE header on its chain and returns the asset movement. " +
@@ -44,6 +45,7 @@ export const TOOL_TEXT = {
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:
+      "For an x402 URL whose 402 response an agent holds, this returns what happened when vet402 paid that URL. " +
       "Look up vet402's published purchase record for one x402 URL. Read-only. It does not pay. " +
       "Pass url: the absolute https x402 URL. " +
       "check_x402_seller shows what happened when vet402 paid an x402 URL: whether the payment settled, whether content came back, and the transaction where vet402 recorded one. " +
