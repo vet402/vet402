@@ -38,6 +38,7 @@ import { TryInChat } from "@/components/docs/TryInChat";
 import { pageMetadata, breadcrumbJsonLd, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
+import QuickStart from "@/components/docs/QuickStart";
 
 const MCP_PAGE_TITLE = "x402 MCP server: check a seller before paying";
 const MCP_DOCS_BLURB =
@@ -113,6 +114,7 @@ export default async function McpDocsPage() {
             </div>
           </div>
           <h1 className="doc-title mt-8">{MCP_PAGE_TITLE}</h1>
+          <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
           <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
         </div>

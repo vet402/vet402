@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = process.cwd();
-const LAZY = ["src/components/docs/ApiDocsRestLazy.tsx", "src/components/docs/ApiEndpointsSectionLazy.tsx"];
+const LAZY = ["src/components/docs/ApiEndpointsSectionLazy.tsx"];
 
 for (const rel of LAZY) {
   test(`${rel} は server render を外さない（ssr:false を持たない）`, () => {
@@ -18,10 +18,12 @@ for (const rel of LAZY) {
   });
 }
 
-test("/docs/api の page は遅延読み込みの部品を通して本体を描く（経路が変わったらこの試験も直す）", () => {
+test("/docs/api の page は ApiDocsRest を server component として直接描く（2026-11-29 U9 で Lazy を外した）", () => {
   const page = readFileSync(join(ROOT, "src/app/docs/api/page.tsx"), "utf8");
-  assert.match(page, /ApiDocsRestLazy/);
+  assert.match(page, /from "@\/components\/docs\/ApiDocsRest"/);
+  assert.doesNotMatch(page, /ApiDocsRestLazy/);
   const rest = readFileSync(join(ROOT, "src/components/docs/ApiDocsRest.tsx"), "utf8");
+  assert.doesNotMatch(rest, /^\s*["']use client["']/m, "ApiDocsRest は server component のまま");
   assert.match(rest, /ApiEndpointsSectionLazy/);
   assert.match(rest, /id=\{`reason-/);
 });

@@ -1,5 +1,3 @@
-"use client";
-
 import CodeBlock from "@/components/docs/CodeBlock";
 import DocBodySection from "@/components/docs/DocBodySection";
 import { API_DOC_ENDPOINTS, apiEndpointId } from "@/lib/docs/api-endpoints-data";

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import ApiDocsRest from "@/components/docs/ApiDocsRestLazy";
+import ApiDocsRest from "@/components/docs/ApiDocsRest";
 import Link from "next/link";
 import { API_ENDPOINT_TOC } from "@/lib/docs/api-endpoints-toc";
 import { headers } from "next/headers";
@@ -16,6 +16,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import { API_DOCS_ANSWER } from "@/lib/docs/api-page-text";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
+import QuickStart from "@/components/docs/QuickStart";
 
 // 2026-08-13 UX監査2巡目 [m2]: このページには metadata が無く、layout の
 // default（LP と同じ長い表題）をそのまま名乗っていた。template "%s | vet402"
@@ -137,6 +138,7 @@ export default async function ApiDocsPage() {
           </div>
 
           <h1 className="doc-title mt-8">API reference</h1>
+          <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">
             Decision API for x402 agent payments.{" "}
             <Link href="/x402/check-a-seller" className="doc-link">
