@@ -737,3 +737,6 @@ export declare class VouchClient {
 }
 export declare function createVouchClient(options: VouchClientOptions): VouchClient;
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, type Vet402ReadHookOptions, type Vet402ReadSnapshot, type Vet402LocalRecord, type Vet402ReadStatus, } from "./vet402-read-hook.js";
+export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, type Vet402SpanRecord, } from "./vet402-otel.js";
+export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402ResourceCheckResult, } from "./vet402-resource-check.js";
+export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";

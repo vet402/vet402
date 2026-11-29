@@ -43,6 +43,30 @@ Methods: `getAgentScore`, `getWalletScore`, `getPayeeScore`,
 `getPayeeVerdictFast`, `batchScore`, `attestX402Payment`, `createSpendGuard`,
 and — since 0.5.0 — `getDecision` and `resolve`.
 
+### OpenTelemetry and `VET402_GUARD` (30 seconds)
+
+Install the optional peer so judgment fields flow into Langfuse, LangSmith, or
+any OTLP backend that reads span attributes:
+
+```bash
+npm install @opentelemetry/api
+export VET402_GUARD=true
+node --import @vet402/sdk/register app.mjs
+```
+
+With an active span, vet402 sets `vet402.verdict`, `vet402.host`,
+`vet402.reason_code`, optional `vet402.formula_version`, and `vet402.latency_ms`
+on `getDecision`, `payOrRefuse`, and `SpendGuard.evaluate`. Without
+`@opentelemetry/api`, those calls are unchanged.
+
+By default the guard only records. Set `VET402_GUARD_MODE=block` to throw
+`Vet402GuardBlockedError` before a listed resource with a non-`ALLOW` decision,
+or an unreadable check, reaches your `fetch`. URLs vet402 has no listing for
+are recorded and never blocked.
+The URL sent to vet402 drops credentials and secret-like query names, and calls
+to `localhost` or private hosts are never checked.
+See [sdk-observability.md](../../docs/sdk-observability.md).
+
 ### `getDecision` / `resolve` (0.5.0)
 
 Product spec §7.3 / §9.1: the canonical integration is one call that returns the

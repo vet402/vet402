@@ -1,0 +1,254 @@
+/**
+ * Read-only resource judgment (resolve + payer decision) for the zero-code guard.
+ * Uses an unpatchable fetch; never signs or pays.
+ */
+import { clientIdentityHeaders } from "./user-agent.js";
+import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
+const DEFAULT_API = "https://vet402.com/api/v1";
+const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
+function apiRoot(base) {
+    const raw = base ?? (typeof process !== "undefined" ? process.env?.VET402_API_URL : undefined) ?? DEFAULT_API;
+    const trimmed = raw.replace(/\/$/, "");
+    return trimmed.endsWith("/api/v1") ? trimmed : `${trimmed.replace(/\/api\/v1$/, "")}/api/v1`;
+}
+function isPlainObject(v) {
+    return v !== null && typeof v === "object" && !Array.isArray(v);
+}
+async function readJson(response) {
+    try {
+        return await response.json();
+    }
+    catch {
+        return null;
+    }
+}
+function resourceIdOf(resolved) {
+    if (!isPlainObject(resolved))
+        return null;
+    const resource = resolved.resource;
+    if (!isPlainObject(resource))
+        return null;
+    const id = resource.resource_id;
+    return typeof id === "string" && RESOURCE_ID_RE.test(id) ? id : null;
+}
+function vet402ApiHost(apiRootUrl) {
+    try {
+        return new URL(apiRootUrl).hostname;
+    }
+    catch {
+        return "vet402.com";
+    }
+}
+// Query names that carry credentials or signatures. The guard drops them before the URL
+// leaves the process. The first 11 are the server's `VOLATILE_QUERY_KEYS`
+// (src/lib/ids/canonical.ts), which it already ignores when it builds a resource id, so dropping
+// them never changes the match. The rest are dropped for privacy only. A listing whose URL needs
+// one of them resolves as unlisted, which the guard records and never blocks.
+const SECRET_QUERY_KEYS = new Set([
+    "sig",
+    "signature",
+    "ts",
+    "timestamp",
+    "nonce",
+    "token",
+    "apikey",
+    "api_key",
+    "key",
+    "expires",
+    "exp",
+    "access_token",
+    "client_secret",
+    "secret",
+    "password",
+    "auth",
+    "authorization",
+]);
+/**
+ * The URL as it is sent to vet402: no user:password, no fragment, no credential-like query names.
+ * Exported for tests.
+ */
+export function urlForVet402Lookup(resourceUrl) {
+    try {
+        const u = new URL(resourceUrl);
+        u.username = "";
+        u.password = "";
+        u.hash = "";
+        for (const k of [...u.searchParams.keys()]) {
+            if (SECRET_QUERY_KEYS.has(k.toLowerCase()))
+                u.searchParams.delete(k);
+        }
+        return u.href;
+    }
+    catch {
+        return "";
+    }
+}
+/** Loopback, private-range and local names. Calls to them (for example an OTLP collector) are never sent to vet402. */
+function isLocalHost(hostname) {
+    const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal"))
+        return true;
+    if (h.includes(":"))
+        return h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd");
+    const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+    if (!m)
+        return false;
+    const [a, b] = [Number(m[1]), Number(m[2])];
+    return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+function shouldSkipUrl(resourceUrl, apiRootUrl) {
+    try {
+        const u = new URL(resourceUrl);
+        if (u.protocol !== "http:" && u.protocol !== "https:")
+            return true;
+        if (isLocalHost(u.hostname))
+            return true;
+        const apiHost = vet402ApiHost(apiRootUrl);
+        return u.hostname === apiHost || u.hostname.endsWith(`.${apiHost}`);
+    }
+    catch {
+        return true;
+    }
+}
+export function vet402GuardWouldBlock(result) {
+    // Not checked on purpose (vet402's own API, loopback / private hosts, non-HTTP schemes) or not
+    // listed on vet402: never blocked.
+    if (result.verdict === "skip" || result.verdict === "unlisted")
+        return false;
+    if (result.blockedByPolicy)
+        return true;
+    if (result.degraded)
+        return true;
+    if (result.recommendation === null)
+        return true;
+    return result.recommendation !== "ALLOW";
+}
+/**
+ * Resolve a resource URL and read the payer decision; returns span-oriented fields.
+ */
+export async function checkVet402Resource(resourceUrl, options = {}) {
+    const started = performance.now();
+    const host = hostFromUrl(resourceUrl);
+    const root = apiRoot(options.apiBase);
+    const fetchImpl = options.fetch ?? globalThis.fetch;
+    const method = options.method ?? "GET";
+    if (shouldSkipUrl(resourceUrl, root)) {
+        const record = {
+            verdict: "skip",
+            host,
+            reasonCode: "skip",
+            latencyMs: Math.round(performance.now() - started),
+            recommendation: null,
+            degraded: false,
+            blockedByPolicy: false,
+        };
+        if (options.recordSpan !== false)
+            await recordVet402SpanAttributes(record);
+        return record;
+    }
+    // vet402 lists https URLs of at most 2048 characters only (src/lib/resolve/classify.ts). Anything
+    // else is unlisted by definition: recorded, never sent, never blocked.
+    const lookupUrl = urlForVet402Lookup(resourceUrl);
+    if (!lookupUrl.startsWith("https://") || lookupUrl.length > 2048) {
+        const record = {
+            verdict: "unlisted",
+            host,
+            reasonCode: "resource_unlisted",
+            latencyMs: Math.round(performance.now() - started),
+            recommendation: null,
+            degraded: false,
+            blockedByPolicy: false,
+        };
+        if (options.recordSpan !== false)
+            await recordVet402SpanAttributes(record);
+        return record;
+    }
+    const headers = { accept: "application/json", ...clientIdentityHeaders() };
+    let recommendation = null;
+    let degraded = false;
+    let reasonCodes = [];
+    let formulaVersion;
+    try {
+        const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
+        const resolveRes = await fetchImpl(resolveUrl, { headers });
+        const resolved = await readJson(resolveRes);
+        const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
+        if (!resourceId) {
+            // resolve answered but vet402 has no listing for this URL (an LLM API, a trace exporter, any
+            // non-x402 call): recorded, never blocked. A resolve that did not answer (429, 5xx, bad body)
+            // is unreadable, and block mode refuses it.
+            // 400 is the server saying the URL can never be a listing (not https, over 2048 characters).
+            const unlisted = (resolveRes.ok && isPlainObject(resolved)) || resolveRes.status === 400;
+            const latencyMs = Math.round(performance.now() - started);
+            const record = {
+                verdict: unlisted ? "unlisted" : "unavailable",
+                host,
+                reasonCode: unlisted ? "resource_unlisted" : "evidence_unavailable",
+                latencyMs,
+                recommendation: null,
+                degraded: false,
+                blockedByPolicy: !unlisted,
+            };
+            if (options.recordSpan !== false)
+                await recordVet402SpanAttributes(record);
+            return record;
+        }
+        const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
+        const decisionRes = await fetchImpl(decisionUrl, { headers });
+        const body = await readJson(decisionRes);
+        if (!decisionRes.ok || !isPlainObject(body)) {
+            const latencyMs = Math.round(performance.now() - started);
+            const record = {
+                verdict: "unavailable",
+                host,
+                reasonCode: "evidence_unavailable",
+                latencyMs,
+                recommendation: null,
+                degraded: false,
+                blockedByPolicy: true,
+            };
+            if (options.recordSpan !== false)
+                await recordVet402SpanAttributes(record);
+            return record;
+        }
+        const rec = body.recommendation;
+        recommendation = typeof rec === "string" ? rec : null;
+        degraded = body.degraded === true;
+        reasonCodes = Array.isArray(body.reason_codes)
+            ? body.reason_codes.filter((r) => typeof r === "string")
+            : [];
+        if (typeof body.rules_version === "string")
+            formulaVersion = body.rules_version;
+    }
+    catch {
+        const latencyMs = Math.round(performance.now() - started);
+        const record = {
+            verdict: "unavailable",
+            host,
+            reasonCode: "evidence_unavailable",
+            latencyMs,
+            recommendation: null,
+            degraded: false,
+            blockedByPolicy: true,
+        };
+        if (options.recordSpan !== false)
+            await recordVet402SpanAttributes(record);
+        return record;
+    }
+    const latencyMs = Math.round(performance.now() - started);
+    const verdict = recommendation ?? "unavailable";
+    const blockedByPolicy = vet402GuardWouldBlock({ recommendation, degraded, blockedByPolicy: false });
+    const record = {
+        verdict,
+        host,
+        reasonCode: primaryReasonCode(reasonCodes, degraded ? "degraded" : verdict),
+        formulaVersion,
+        latencyMs,
+        recommendation,
+        degraded,
+        blockedByPolicy,
+    };
+    if (options.recordSpan !== false)
+        await recordVet402SpanAttributes(record);
+    return record;
+}
