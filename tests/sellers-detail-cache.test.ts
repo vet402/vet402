@@ -9,7 +9,11 @@ import {
   trimSellerDetailForDataCache,
 } from "@/lib/sellers/detail-cache";
 import { buildSellerDetailCacheViewWithReputation } from "@/lib/sellers/seller-detail-cache-view";
-import { sellerDetailIsTrimmed, sellerDetailListingsTotal } from "@/lib/sellers/detail-cache";
+import {
+  SELLER_DETAIL_LISTINGS_PAGE_SIZE,
+  sellerDetailIsTrimmed,
+  sellerDetailListingsTotal,
+} from "@/lib/sellers/detail-cache";
 import {
   deliveredListings,
   latestDeliveredRecordId,
@@ -71,7 +75,7 @@ test("88,000-listing seller (production scale) trims under the limit in linear t
   assert.ok(ms < 10_000, `trim took ${ms} ms`);
   const bytes = sellerDetailSerializedBytes(trimmed);
   assert.ok(bytes <= SELLER_DETAIL_CACHE_BYTE_LIMIT, `${bytes} bytes`);
-  assert.ok(trimmed.listings.length >= 50, "page 1 still comes from the cache");
+  assert.ok(trimmed.listings.length >= SELLER_DETAIL_LISTINGS_PAGE_SIZE, "page 1 still comes from the cache");
   // the fitted prefix is maximal: one more listing would cross the limit
   const plusOne = { ...trimmed, listings: full.listings.slice(0, trimmed.listings.length + 1) };
   assert.ok(sellerDetailSerializedBytes(plusOne) > SELLER_DETAIL_CACHE_BYTE_LIMIT);
