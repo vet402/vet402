@@ -204,22 +204,22 @@ export default async function AgentPage({
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
 
         {entry ? (
-          <div className="mt-8 border-l-[3px] border-emerald-700 bg-emerald-50 px-5 py-4">
-            <p className="text-emerald-900">{entry.name}</p>
-            <p className="mt-2 text-[0.84375rem] text-emerald-800">
+          <div className="mt-8 border-l-[3px] border-brand-deep bg-ground px-5 py-4">
+            <p className="text-brand-deep">{entry.name}</p>
+            <p className="mt-2 text-[0.84375rem] text-brand">
               Control of this agent was proven by a signature from its on-chain wallet
               {entry.verifiedAt ? ` on ${entry.verifiedAt.toISOString().slice(0, 10)}` : ""}.
             </p>
-            <p className="mt-1 break-all font-mono text-xs text-emerald-800">{entry.wallet}</p>
+            <p className="mt-1 break-all font-mono text-xs text-brand">{entry.wallet}</p>
             {entry.url ? (
-              <p className="mt-2 text-[0.84375rem] text-emerald-800">
+              <p className="mt-2 text-[0.84375rem] text-brand">
                 Site:{" "}
                 <a href={entry.url} rel="noopener noreferrer nofollow" target="_blank" className="underline">
                   {entry.url}
                 </a>
               </p>
             ) : null}
-            <p className="mt-2 text-xs text-emerald-800">
+            <p className="mt-2 text-xs text-brand-lift">
               Verification proves wallet control only — it is not an endorsement, and the score below is
               computed independently of it.
             </p>

@@ -254,46 +254,6 @@ export default async function ObservatoryStatePage() {
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>Report: State of x402 (L0 aggregate)</span>
-            {/* 2026-09-19: 取得時点はカタログごとに出す。1 本にまとめていたころは、
-                Tempo の MPP ディレクトリ側の「取得が不完全」が Bazaar 由来の件数にも
-                付いていた（source のタイブレーク無しで LIMIT 1 していたため）。 */}
-            {catalogSnapshots.length === 0 ? (
-              <span className="doc-asof">No catalog snapshot yet</span>
-            ) : (
-              catalogSnapshots.map((s) => (
-                <span key={s.source} className="doc-asof">
-                  {catalogSourceLabel(s.source)}
-                  {s.status === "fetch_failed" ? (
-                    <>
-                      {" "}
-                      read failed on <span className="text-signal">{s.snapshotDate}</span>
-                    </>
-                  ) : s.snapshotDate ? (
-                    <>
-                      {" "}
-                      as of <span className="text-signal">{s.snapshotDate}</span>
-                    </>
-                  ) : (
-                    " (not yet read)"
-                  )}
-                  {s.snapshotOnly ? " (counted for comparison, not measured)" : ""}
-                  {/* 2026-10-30（設計 v5）: Bazaar の snapshot はカーソルの周回で書く。fetchedCount はその周回で見えた行の数
-                      （重複を畳んだ後）なので強い周回でも総数を下回りうる。完全さは件数ではなく周回の強弱で出す。 */}
-                  {s.status !== "fetch_failed" &&
-                    (s.source === "cdp_bazaar" && s.cursorPassCompleted === false
-                      ? " (first pass in progress — this snapshot is from the reader used before the cursor)"
-                      : s.source === "cdp_bazaar" && s.complete === true
-                        ? " (strong pass)"
-                        : s.source === "cdp_bazaar" && s.complete === false
-                          ? " (weak pass: more than 5% of pages unreadable — this catalog's figures provisional)"
-                          : s.complete === false || (s.complete === null && s.fetchedCount < s.totalCount)
-                            ? " (incomplete fetch: this catalog's figures provisional)"
-                            : s.fetchedCount < s.totalCount
-                              ? " (duplicate keys counted once)"
-                              : "")}
-                </span>
-              ))
-            )}
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
@@ -313,6 +273,49 @@ export default async function ObservatoryStatePage() {
             </span>
           </div>
         </div>
+
+        <details className="mt-6 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] font-medium text-brand-deep [&::-webkit-details-marker]:hidden">
+            Sources and read times
+          </summary>
+          <div className="space-y-1 border-t border-hair px-3 py-2 text-[0.84375rem] text-brand-lift">
+            {catalogSnapshots.length === 0 ? (
+              <p className="m-0">No catalog snapshot yet</p>
+            ) : (
+              catalogSnapshots.map((s) => (
+                <p key={s.source} className="m-0">
+                  {catalogSourceLabel(s.source)}
+                  {s.status === "fetch_failed" ? (
+                    <>
+                      {" "}
+                      read failed on <span className="text-signal">{s.snapshotDate}</span>
+                    </>
+                  ) : s.snapshotDate ? (
+                    <>
+                      {" "}
+                      as of <span className="text-signal">{s.snapshotDate}</span>
+                    </>
+                  ) : (
+                    " (not yet read)"
+                  )}
+                  {s.snapshotOnly ? " (counted for comparison, not measured)" : ""}
+                  {s.status !== "fetch_failed" &&
+                    (s.source === "cdp_bazaar" && s.cursorPassCompleted === false
+                      ? " (first pass in progress — this snapshot is from the reader used before the cursor)"
+                      : s.source === "cdp_bazaar" && s.complete === true
+                        ? " (strong pass)"
+                        : s.source === "cdp_bazaar" && s.complete === false
+                          ? " (weak pass: more than 5% of pages unreadable — this catalog's figures provisional)"
+                          : s.complete === false || (s.complete === null && s.fetchedCount < s.totalCount)
+                            ? " (incomplete fetch: this catalog's figures provisional)"
+                            : s.fetchedCount < s.totalCount
+                              ? " (duplicate keys counted once)"
+                              : "")}
+                </p>
+              ))
+            )}
+          </div>
+        </details>
 
         <h1 className="doc-title mt-8">State of x402</h1>
         <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
@@ -379,27 +382,33 @@ export default async function ObservatoryStatePage() {
           </Link>
           .
         </p>
-        <p className="doc-p mt-6">
-          {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
-        </p>
-        <p className="doc-p">
-          This citation names the state aggregate, read at {stats.readAt}. It covers the headline
-          totals, the L1 purchase counts, and the listing-change counts. Those three come from that
-          read. It does not cover the chain table in section 2, the history graph, or the coverage
-          share. The history graph uses lastRollupAt from the history response
-          {historyCoverage.lastRollupAt ? ` (${historyCoverage.lastRollupAt})` : ""}. The coverage
-          share states its own read time in section 5.           The shared read behind the state aggregate is reused for up to {PUBLIC_READ_REVALIDATE}{" "}
-          seconds. The JSON at{" "}
-          {/* API route, not a page: a plain anchor avoids an RSC prefetch that answers 400. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-          <a href="/api/v1/observatory/state" className="doc-link">
-            /api/v1/observatory/state
-          </a>{" "}
-          can additionally sit on the CDN for up to{" "}
-          {humanDuration(maxStaleSecondsOf("public, s-maxage=900, stale-while-revalidate=1800"))} (s-maxage 900 plus
-          stale-while-revalidate 1800). A later API response can therefore carry a different retrievedAt and different
-          counts.
-        </p>
+        <details className="mt-4 border border-hair bg-paper">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            Dataset citation and cache behavior
+          </summary>
+          <div className="space-y-3 border-t border-hair px-3 py-3">
+            <p className="doc-p m-0">
+              {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
+            </p>
+            <p className="doc-p m-0">
+              This citation names the state aggregate, read at {stats.readAt}. It covers the headline totals, the L1
+              purchase counts, and the listing-change counts. Those three come from that read. It does not cover the
+              chain table in section 2, the history graph, or the coverage share. The history graph uses lastRollupAt
+              from the history response
+              {historyCoverage.lastRollupAt ? ` (${historyCoverage.lastRollupAt})` : ""}. The coverage share states its
+              own read time in section 5. The shared read behind the state aggregate is reused for up to{" "}
+              {PUBLIC_READ_REVALIDATE} seconds. The JSON at{" "}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+              <a href="/api/v1/observatory/state" className="doc-link">
+                /api/v1/observatory/state
+              </a>{" "}
+              can additionally sit on the CDN for up to{" "}
+              {humanDuration(maxStaleSecondsOf("public, s-maxage=900, stale-while-revalidate=1800"))} (s-maxage 900 plus
+              stale-while-revalidate 1800). A later API response can therefore carry a different retrievedAt and
+              different counts.
+            </p>
+          </div>
+        </details>
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
 
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
@@ -622,6 +631,7 @@ export default async function ObservatoryStatePage() {
             those settled attempts also returned the thing being sold.
           </p>
         ) : (
+          <>
           <TableScroll label="L1 real-purchase measurements">
             <table className="fact-table">
               <caption className="sr-only">L1 real-purchase measurements</caption>
@@ -720,6 +730,28 @@ export default async function ObservatoryStatePage() {
                     ({rates.denominators.finalOutcome.toLocaleString()}: attempts, less held and awaiting on-chain verification)
                   </td>
                 </tr>
+              </tbody>
+            </table>
+          </TableScroll>
+          <details className="mt-2 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              More L1 measurements (held, inconclusive, and per-endpoint breakdown)
+            </summary>
+            <TableScroll label="L1 real-purchase measurements, continued">
+              <table className="fact-table">
+                <caption className="sr-only">L1 real-purchase measurements, continued</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Measurement</th>
+                    <th scope="col" className="num">
+                      Count
+                    </th>
+                    <th scope="col" className="num">
+                      Share of its own denominator
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
                 <tr>
                   <td className="text-brand">
                     Awaiting on-chain verification (<code>settle_claimed</code>): the seller asserted a settlement
@@ -834,11 +866,17 @@ export default async function ObservatoryStatePage() {
                     {pct(stats.l1.endpointsDelivered, stats.l1.endpointsAttempted)} of endpoints purchased from
                   </td>
                 </tr>
-              </tbody>
-            </table>
-          </TableScroll>
+                </tbody>
+              </table>
+            </TableScroll>
+          </details>
+          </>
         )}
         {stats.l1.byChain.length > 0 && (
+          <details className="mt-4 border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              L1 purchases by chain ({stats.l1.byChain.length} chains)
+            </summary>
           <TableScroll label="L1 purchases by chain">
             <table className="fact-table">
               <caption className="sr-only">L1 purchases by chain</caption>
@@ -884,6 +922,7 @@ export default async function ObservatoryStatePage() {
               </tbody>
             </table>
           </TableScroll>
+          </details>
         )}
         <p className="doc-p">
           The two settled rows above split the same {stats.l1.settled.toLocaleString()} receipts by how

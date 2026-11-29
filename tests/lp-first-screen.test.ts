@@ -220,8 +220,11 @@ test("the home page sets Martian and Fragment next to Inter", () => {
   assert.match(fonts, /preload:\s*false/);
   assert.match(fonts, /adjustFontFallback:\s*false/);
   const layout = readFileSync("src/app/layout.tsx", "utf8");
+  assert.match(layout, /inter\.variable/);
   assert.match(layout, /martianMono\.variable/);
   assert.match(layout, /fragmentMono\.variable/);
+  assert.match(fonts, /export const inter/);
+  assert.match(fonts, /variable:\s*"--font-inter"/);
 });
 
 test("entry cards use the links grid and sections open with less padding", () => {

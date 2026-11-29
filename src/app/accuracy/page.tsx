@@ -213,7 +213,7 @@ export default async function AccuracyPage() {
   ]);
 
   return (
-    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+    <main className="rfc-doc px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet sheet-wide">
         <WideColumn />
         <script

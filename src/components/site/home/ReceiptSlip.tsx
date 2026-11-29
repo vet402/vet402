@@ -8,7 +8,7 @@ const DISPLAY = "font-[family-name:var(--font-display)]";
 function Corner({ className }: { className: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 12 12" className={`absolute h-3 w-3 ${className}`}>
-      <path d="M0 6H12M6 0V12" stroke="#233456" strokeWidth="1.25" />
+      <path d="M0 6H12M6 0V12" stroke="#000000" strokeWidth="1.25" />
     </svg>
   );
 }

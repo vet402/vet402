@@ -53,11 +53,11 @@ export function rateLimitPageHtml(opts: {
 <meta name="robots" content="noindex">
 <title>${title} · vet402</title>
 <style>
-body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#233456;background:#eef0f3}
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#000;background:#f7f7f7}
 main{max-width:36rem;margin:0 auto;padding:3rem 1rem}
 h1{font-size:1.5rem;margin:0 0 1rem}
-a{color:#233456;text-underline-offset:2px}
-a:focus-visible{outline:3px solid #233456;outline-offset:2px}
+a{color:#000;text-underline-offset:2px}
+a:focus-visible{outline:3px solid #000;outline-offset:2px}
 ul{padding-left:1.25rem}
 li{margin:.5rem 0}
 </style>
