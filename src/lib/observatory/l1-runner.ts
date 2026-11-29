@@ -109,6 +109,15 @@ import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
 import { paidResponseFingerprintRecord } from "./paid-response-fingerprint";
 import { requestBodyRecord } from "./request-body";
 import { deliveredPredicate, isDeliveryHttp } from "./delivery";
+import {
+  REFRESH_MIN_AGE_DAYS,
+  REFRESH_SELECTION,
+  refreshGate,
+  refreshLaneLimits,
+  refreshRemaining,
+  type L1RefreshSummary,
+  type RefreshUsage,
+} from "./l1-refresh";
 import { createPayerFunds, defaultPayerUsdcBalance, type PayerChain, type PayerFunds, type PayerUsdcBalanceReader } from "./payer-funds";
 // Hedera（2026-11-27）: この module は SDK を top-level で読まない（@x402/hedera は署名の中で動的に読む）。
 import {
@@ -363,6 +372,11 @@ export type L1BatchSummary = {
   arkivRulingUnread: number;
   /** 同じ関門が投げて（差し替え口・不具合）、その 1 件を払わずに飛ばした回数。 */
   arkivRulingThrew: number;
+  /**
+   * 買い直しの枠（l1-refresh.ts・2026-11-29）の内訳。枠が無効の回（L1_REFRESH_MAX_PER_DAY / L1_REFRESH_MAX_USD_PER_DAY が 0）は
+   * キーごと載せない（従来の応答と同じ形）。公開口には出さない。
+   */
+  refresh?: L1RefreshSummary;
 };
 
 /**
@@ -416,6 +430,7 @@ export type PublicL1BatchSummary = Omit<
   | "arkivRulingBlocked"
   | "arkivRulingUnread"
   | "arkivRulingThrew"
+  | "refresh"
 >;
 
 export function publicL1Summary(summary: L1BatchSummary): PublicL1BatchSummary {
@@ -466,6 +481,11 @@ type Candidate = {
    * （export の列は増やさない）。
    */
   selection: CensusSelection | null;
+  /**
+   * 買い直しの枠（selection = "refresh"・2026-11-29）の候補だけ: この回にこの枠で払ってよい残りの額（台帳の 6 桁）。
+   * purchaseOne が 402 の額をこれと比べ、超えれば署名せず行も書かない。それ以外の候補は undefined（従来どおり）。
+   */
+  refreshMaxUnits?: bigint;
   /** 売り手依頼の 1 回きり買い直し（2026-10-30）: 402 照合と sellerRequestId。 */
   sellerRequest?: SellerRequestGate;
   sellerRequestUnpaid?: SellerRequestUnpaid;
@@ -1432,7 +1452,8 @@ export function sellerDomainOf(resourceUrl: string): string {
 }
 
 /** census 系の候補の出どころ（raw_response_meta.selection の値）。 */
-export type CensusSelection = "census" | "retest" | "seller_request" | "pinned_purchase";
+/** "refresh"（2026-11-29・l1-refresh.ts）: 届いた日が 25 日以上前の host の買い直し。 */
+export type CensusSelection = "census" | "retest" | "seller_request" | "pinned_purchase" | typeof REFRESH_SELECTION;
 
 /** 宣言本文を送り始めた時刻（正典は request-body.ts・既存の呼び手のための再公開）。 */
 export { DECLARED_BODY_SENT_SINCE } from "./request-body";
@@ -2079,20 +2100,9 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
   // census（2026-09-28）: 同じ SELECT・同じ WHERE に census の条件だけを足し、並びと LIMIT は
   // censusTargetsSql（下）が包んで決める（1 ホスト 1 件・最安）。ここでは並びも LIMIT も付けない。
-  const targetsSql = (
-    daily: boolean,
-    lane?: { chain: CappedChain; networkLike: string; limit: number },
-    census?: CensusSelection,
-    retest?: RetestParams,
-    extraWhere: SQL = gatewayPrimaryExclusionSql(),
-    exclusions: SQL[] = laneExclusions,
-  ) => {
-    // Celo と Avalanche だけ、ORDER BY / LIMIT を外してホスト幅の包みに渡す。他レーンの並びの文は下のまま。
-    const celoLane = celoLaneUsesHostSpread(lane, census !== undefined);
-    const avalancheLane = avalancheLaneUsesHostSpread(lane, census !== undefined);
-    // 主候補（レーン枠でも census でもない文）だけ、重い判定を並びの順に必要な行まで遅らせる（lazyPrimaryTargetsSql）。
-    const lazyPrimary = primaryLazyWalk && lane === undefined && census === undefined;
-    const baseColumns = sql`e.id, e.resource_url, e.method, e.price_amount, e.pay_to, e.network, e.declared_schema, e.source,
+  // baseColumns・coreWhereOf は 2026-11-29 に targetsSql の中から出した（買い直しの枠 refreshTargetsSql と同じ列・同じ条件を使うため）。
+  // SQL の文字列は従来と 1 文字も変えていない（インデントもそのまま）。
+  const baseColumns = sql`e.id, e.resource_url, e.method, e.price_amount, e.pay_to, e.network, e.declared_schema, e.source,
            (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS is_priority,
            (${settledCountSql(sql`e.id`)} >= ${MATURE_SETTLED_MIN}) AS is_mature,
            -- レーンの accept 優先（2026-09-17）: このエンドポイントで決済済み／決済主張のある network と、
@@ -2141,7 +2151,13 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
               WHERE sa->>'network' = ${STELLAR_PUBNET_CAIP2}
                 AND (sa->>'asset' = ${STELLAR_USDC_CLASSIC} OR sa->>'asset' = ${STELLAR_USDC_SAC})
                 AND sa->>'payTo' IS NOT NULL) AS stellar_declared_pay_tos`;
-    const coreWhere = sql`e.status = 'active'
+  const coreWhereOf = (
+    lane: { chain: CappedChain; networkLike: string; limit: number } | undefined,
+    census: CensusSelection | undefined,
+    retest: RetestParams | undefined,
+    exclusions: SQL[],
+  ): SQL =>
+    sql`e.status = 'active'
       -- 2026-08-26 緊急修正（外部レビュー F-1）: resource_url に ':siren' のような
       -- **未置換のパスパラメータ**が残るエンドポイントを対象から外す。パラメータの
       -- 実値を知らない我々には正しいリクエストを作れず、実測で settle_failed の
@@ -2226,6 +2242,20 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${sellerCapExclusionSql()}
       -- 実績のない売り手の上限（budget.ts UNPROVEN_*）。締めるのは reserveSpend の同じ 1 文。
       ${unprovenExclusionSql(ctx.unprovenGate)}`;
+  const targetsSql = (
+    daily: boolean,
+    lane?: { chain: CappedChain; networkLike: string; limit: number },
+    census?: CensusSelection,
+    retest?: RetestParams,
+    extraWhere: SQL = gatewayPrimaryExclusionSql(),
+    exclusions: SQL[] = laneExclusions,
+  ) => {
+    // Celo と Avalanche だけ、ORDER BY / LIMIT を外してホスト幅の包みに渡す。他レーンの並びの文は下のまま。
+    const celoLane = celoLaneUsesHostSpread(lane, census !== undefined);
+    const avalancheLane = avalancheLaneUsesHostSpread(lane, census !== undefined);
+    // 主候補（レーン枠でも census でもない文）だけ、重い判定を並びの順に必要な行まで遅らせる（lazyPrimaryTargetsSql）。
+    const lazyPrimary = primaryLazyWalk && lane === undefined && census === undefined;
+    const coreWhere = coreWhereOf(lane, census, retest, exclusions);
     // 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補の文（lazyPrimaryTargetsSql）は、購入行の無い
     // エンドポイントではこの 3 つを評価しない（答えが決まっているので）ため、coreWhere と分けて渡す。
     const purchaseWhere = sql`
@@ -2388,7 +2418,44 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     LIMIT ${censusLimit}
   `;
   const primaryExtra = sql`${gatewayPrimaryExclusionSql()} ${nativeArcGatewayOnlyExclusionSql()}`;
-  return { targetsSql, censusTargetsSql, primaryExtra };
+  /**
+   * 買い直しの枠の候補（2026-11-29・l1-refresh.ts）。host ごとに最新の購入行（チェーン・出品・status を問わない）を 1 行取り、
+   * それが届いた行（deliveredPredicate・評判頁の索引の条件と同じ述語）で、REFRESH_MIN_AGE_DAYS 日以上前のものだけ。
+   * 買うのはその届いた行の出品。出品は Base の掲載（評判頁の板と同じ: active かつ network が Base）で、最新の L0 が pass、
+   * 主候補と同じ coreWhere（自己除外・https・payTo の宣言・売り手ごとの上限・実績のない売り手の上限・目録の鮮度・レーンの除外）と
+   * primaryExtra を通る物。並びは届いた日が古い順だけ（中立性: facilitator・チェーンで並べない）。
+   * purchaseWhere（窓・冷却・初回購入の枠）は掛けない: host の最新の行が REFRESH_MIN_AGE_DAYS 日以上前なので、その host の
+   * どの出品にもそれより新しい行は無く（in_flight も無い）、最新の行が届いた行なので冷却（3 回続けて非決済）にも当たらず、
+   * 購入行があるので初回購入でもない。予約（reserveSpend）は REFRESH_MIN_AGE_DAYS の窓で同じ出品の重複をもう一度締める。
+   */
+  const refreshTargetsSql = (refreshLimit: number) => sql`
+    WITH refresh_host_latest AS (
+      SELECT DISTINCT ON (x.host) x.host, x.endpoint_id, x.attempted_at, x.delivered
+      FROM (
+        SELECT ${censusHostSql(sql`re.resource_key`)} AS host, pu.endpoint_id, pu.attempted_at, pu.id,
+               ${sql.raw(deliveredPredicate("pu"))} AS delivered
+        FROM x402_l1_purchases pu
+        JOIN x402_endpoints re ON re.id = pu.endpoint_id
+      ) x
+      ORDER BY x.host, x.attempted_at DESC, x.id DESC
+    )
+    SELECT ${baseColumns}, hl.attempted_at AS refresh_delivered_at
+    FROM refresh_host_latest hl
+    JOIN x402_endpoints e ON e.id = hl.endpoint_id
+    JOIN LATERAL (
+      SELECT verdict FROM x402_l0_probes p
+      WHERE p.endpoint_id = e.id
+      ORDER BY probed_at DESC LIMIT 1
+    ) lp ON lp.verdict = 'pass'
+    WHERE hl.delivered
+      AND hl.attempted_at <= now() - make_interval(days => ${REFRESH_MIN_AGE_DAYS})
+      AND e.network IN (${BASE_CAIP2}, 'base')
+      AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+      ${primaryExtra}
+    ORDER BY hl.attempted_at ASC, e.id ASC
+    LIMIT ${refreshLimit}
+  `;
+  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql };
 }
 
 /** Gateway 専用・POST・目録本文不明の active 行数。DB 障害時は null。 */
@@ -2817,7 +2884,7 @@ export async function runL1Batch(
   // 2026-09-19 最終確認 Note: 読み取り経路の逐語コピーは operator-sql.ts へ寄せた。
   // 買い手側に残っていたこの 1 箇所も同じ述語を通す（denylist が空なら `AND true` で、
   // 以前の「句ごと空」と結果は同じ。違いは、空なら 1 回鳴ること）。
-  const { targetsSql, censusTargetsSql, primaryExtra } = l1TargetsSqlBuilders({
+  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql } = l1TargetsSqlBuilders({
     limit,
     onlyEndpointId,
     laneExclusions,
@@ -2934,18 +3001,77 @@ export async function runL1Batch(
   summary.retestCandidates = plan.retestCount;
   summary.censusCandidates = plan.censusCount;
   if (censusOn) summary.censusRemaining = await countCensusRemaining(db);
+
+  // 3.65 買い直しの枠（2026-11-29・l1-refresh.ts）。L1_REFRESH_MAX_PER_DAY と L1_REFRESH_MAX_USD_PER_DAY の両方が正の値の日だけ、
+  //      届いた日が REFRESH_MIN_AGE_DAYS 日以上前の host を古い順に候補へ足す。どちらかが 0（既定）なら問い合わせも出さず、
+  //      summary にもキーを足さない（従来と同じ回）。playground の 1 件指定では使わない。
+  //      件数と額は UTC 日ごとに台帳（raw_response_meta.selection = 'refresh'）から数える。読めなければこの回は枠を使わない。
+  //      払う経路は同じ purchaseOne → reserveSpend で、共有の日次枠・売り手ごとの上限・停止スイッチはそのまま効く。
+  const refreshLimits = onlyEndpointId ? null : refreshLaneLimits();
+  let refreshLeft: { count: number; units: bigint } | null = null;
+  const refreshUsed: RefreshUsage = { paid: 0, spentUnits: 0n };
+  let refreshClosed = false;
+  let refreshHead: Candidate[] = [];
+  if (refreshLimits) {
+    const refreshSummary: L1RefreshSummary = {
+      candidates: 0,
+      paid: 0,
+      spentUnits: "0",
+      capSkipped: 0,
+      usedTodayPaid: 0,
+      usedTodayUnits: "0",
+    };
+    summary.refresh = refreshSummary;
+    try {
+      const usedRaw = await db.execute(sql`
+        SELECT count(*) FILTER (WHERE spent_units::numeric > 0)::text AS paid,
+               coalesce(sum(spent_units::numeric), 0)::text AS spent
+        FROM x402_l1_purchases
+        WHERE attempted_at >= ${utcDayStart()}
+          AND jsonb_typeof(raw_response_meta) = 'object'
+          AND raw_response_meta->>'selection' = ${REFRESH_SELECTION}`);
+      const used = rowsOf(usedRaw)[0];
+      const paidRaw = used?.paid;
+      const spentRaw = used?.spent;
+      if (typeof paidRaw !== "string" || !/^[0-9]+$/.test(paidRaw) || typeof spentRaw !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(spentRaw)) {
+        throw new Error("l1 refresh usage query returned no total");
+      }
+      const usedToday: RefreshUsage = { paid: Number(paidRaw), spentUnits: BigInt(spentRaw.split(".")[0]) };
+      refreshSummary.usedTodayPaid = usedToday.paid;
+      refreshSummary.usedTodayUnits = String(usedToday.spentUnits);
+      const left = refreshRemaining(refreshLimits, usedToday);
+      if (left.count > 0 && left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n) {
+        const raw = await db.execute(refreshTargetsSql(Math.min(left.count, limit)));
+        refreshHead = rowsOf(raw).map((r) => ({ ...rowToCandidate(r), selection: REFRESH_SELECTION }));
+        refreshSummary.candidates = refreshHead.length;
+        refreshLeft = left;
+      }
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.refresh_read", redactedError(error));
+      refreshHead = [];
+      refreshLeft = null;
+    }
+  }
   // 並びは「レーン枠 → 優先ホスト → retest → census → 主候補の残り」（独立レビュー W1・2026-09-28）。方法論は
   // 優先ホスト（PRIORITY_SELLER_HOSTS）を「候補選択の先頭に固定」と書いているので、retest / census の最大 40 件を
   // その前に置かない。retest も census も 0 件の日（旗 OFF を含む）は従来の並びのまま（何も動かさない）。
   // census の最低枠（OBSERVATORY_L1_CENSUS_MIN_PER_RUN・2026-09-29）があれば、その分の census は retest より前
   // （planCensusAndRetest）。1 回のバッチが実際に回せるのは 50〜70 件なので、後ろに置くと枠があっても買われない。
   const fairHead = plan.head;
+  // 買い直しの枠（3.65）の候補は優先ホストの後ろ・retest / census の前。枠が無効の回は refreshHead が空で、並びは従来のまま。
   const priorityHead =
-    fairHead.length > 0
+    fairHead.length > 0 || refreshHead.length > 0
       ? candidates.filter((c) => c.isPriority && !laneIds.has(c.id))
       : [];
   const priorityIds = new Set(priorityHead.map((c) => c.id));
-  const head = [...laneHead.head, ...priorityHead, ...fairHead.filter((c) => !priorityIds.has(c.id))];
+  const refreshPicked = refreshHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const refreshIds = new Set(refreshPicked.map((c) => c.id));
+  const head = [
+    ...laneHead.head,
+    ...priorityHead,
+    ...refreshPicked,
+    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id)),
+  ];
   if (head.length > 0) {
     // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
     const headIds = new Set(head.map((c) => c.id));
@@ -3364,6 +3490,25 @@ export async function runL1Batch(
       summary.overDimeCapped++;
       continue;
     }
+    // 買い直しの枠（3.65）: この回の件数と額の残りに収まる候補だけ。402 を取りに行く前に、カタログの宣言額で見る。
+    // 実際の 402 の額は purchaseOne が refreshMaxUnits と比べて、署名の前に断る。見送った候補は行を書かない。
+    if (candidate.selection === REFRESH_SELECTION) {
+      const verdict =
+        refreshLeft === null
+          ? "closed"
+          : refreshGate({
+              remaining: refreshLeft,
+              usedInBatch: refreshUsed,
+              priceUnits: listingLedgerUnitsOf(candidate.network, candidate.priceAmount),
+              closed: refreshClosed,
+            });
+      if (verdict !== "ok" || refreshLeft === null) {
+        summary.skipped++;
+        if (summary.refresh) summary.refresh.capSkipped++;
+        continue;
+      }
+      candidate.refreshMaxUnits = refreshLeft.units - refreshUsed.spentUnits;
+    }
     try {
       // レーンの accept 優先（LANE_NETWORK・レビュー C2/C4）: レーン枠から来た候補にだけ、その
       // レーンがまだ開いていて（別枠が残る）、この endpoint にそのチェーンでの決済主張も非決済も
@@ -3437,6 +3582,14 @@ export async function runL1Batch(
         }
       }
       spentToday += outcome.spent;
+      if (candidate.selection === REFRESH_SELECTION) {
+        refreshUsed.spentUnits += outcome.spent;
+        if (outcome.spent > 0n) refreshUsed.paid++;
+        if (summary.refresh) {
+          summary.refresh.paid = refreshUsed.paid;
+          summary.refresh.spentUnits = String(refreshUsed.spentUnits);
+        }
+      }
       // バッチ内のレーン支出を加算する（署名した額。決済は非同期なので使ったとみなす）。
       const outcomeLane = outcome.capChain ?? (outcome.network ? cappedChainFor(outcome.network) : null);
       if (outcomeLane !== null && outcome.spent > 0n) laneSpent.set(outcomeLane, (laneSpent.get(outcomeLane) ?? 0n) + outcome.spent);
@@ -3528,6 +3681,8 @@ export async function runL1Batch(
     } catch (error) {
       logServerErrorSafe("observatory.l1.purchase", error);
       summary.skipped++;
+      // 買い直しの候補で落ちたら、払った額が分からないので、この回の残りの買い直しは止める（翌回は台帳から数え直す）。
+      if (candidate.selection === REFRESH_SELECTION) refreshClosed = true;
     }
   }
 
@@ -4572,6 +4727,12 @@ async function purchaseOne(input: {
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
 
+  // 買い直しの枠（2026-11-29・l1-refresh.ts）: 402 の額がこの回の枠の残りを超えるなら、署名しない・行も書かない。
+  // 共有の日次枠の内側のさらに狭い上限（下の checkL1Budget と reserveSpend はそのまま掛かる）。
+  if (candidate.refreshMaxUnits !== undefined && amount > candidate.refreshMaxUnits) {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "refresh_lane_cap" };
+  }
+
   // Budget gate — BEFORE signing. The ledger, not memory, is the truth.
   const budget = checkL1Budget({
     spentTodayUsd: unitsToUsd(spentToday),
@@ -4764,10 +4925,15 @@ async function purchaseOne(input: {
     asset: ledgerAsset,
     payTo: accept.payTo.startsWith("0x") ? accept.payTo.toLowerCase() : accept.payTo,
     amountUnits: String(amount),
-    windowDays: sweepWindowDaysFor({
-      isPriority: candidate.isPriority,
-      isMature: candidate.isMature,
-    }),
+    // 買い直しの枠の候補は REFRESH_MIN_AGE_DAYS（25 日）の窓で同じ出品の重複を締める。成熟した出品の 30 日より短く、
+    // 通常の 6 日・優先の 1 日より長い。それ以外の候補は従来どおり。
+    windowDays:
+      candidate.selection === REFRESH_SELECTION
+        ? REFRESH_MIN_AGE_DAYS
+        : sweepWindowDaysFor({
+            isPriority: candidate.isPriority,
+            isMature: candidate.isMature,
+          }),
     meta: isArcGateway
       ? { ...(selectionMeta ?? {}), circleGatewayRail: "true" }
       : hederaMeta
