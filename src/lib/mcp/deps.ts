@@ -17,6 +17,9 @@ import {
   getSellerDetailCached,
   getSellerOtherChainsCached,
 } from "@/lib/sellers/cached";
+import { sellerDetailIsTrimmed } from "@/lib/sellers/detail-cache";
+import { readSellerDetail } from "@/lib/sellers/reader";
+import type { SellerDetail } from "@/lib/sellers/board";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { readFindUntested, readHostExtras, readL1Purchases, type HostExtras } from "./reads";
@@ -25,6 +28,17 @@ import type { McpDeps } from "./tools";
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
 
 class McpDbUnavailable extends Error {}
+
+/**
+ * check_endpoint counts every listing (paid, delivered, L0) and lists them all. A detail trimmed for the
+ * Data Cache (very large hosts, 2026-11-29) holds only the first listings, so read the full host instead.
+ * Ordinary hosts are never trimmed and keep the cached read.
+ */
+async function sellerDetailForMcp(host: string): Promise<SellerDetail | null> {
+  const cached = await getSellerDetailCached(host);
+  if (!cached || !sellerDetailIsTrimmed(cached)) return cached;
+  return readSellerDetail(db(), host);
+}
 
 function db() {
   const d = getDb();
@@ -53,7 +67,7 @@ export function productionMcpDeps(): McpDeps {
     l1Purchases: (id) => readL1Purchases(db(), id),
     sellerPage: {
       board: getSellerBoardCached,
-      detail: getSellerDetailCached,
+      detail: sellerDetailForMcp,
       purchasedHosts: getPurchasedHostsCached,
       otherChains: getSellerOtherChainsCached,
     },

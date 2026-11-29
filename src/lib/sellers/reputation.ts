@@ -61,6 +61,7 @@ export function reputationListingAges(detail: SellerDetail): ReputationListingAg
 
 /** Host-level evidence_age using the same rules as /api/v1/check (newest delivered listing). */
 export function reputationHostEvidence(detail: SellerDetail): EvidenceAge & { allListingsStale: boolean } {
+  if (detail.cacheView?.reputation) return detail.cacheView.reputation.hostEvidence;
   const ages = reputationListingAges(detail);
   const allListingsStale = ages.length > 0 && ages.every((a) => a.stale);
   let newest: { at: string; days: number | null } | null = null;
@@ -136,6 +137,7 @@ export function purchasedListings(detail: SellerDetail): SellerListing[] {
 }
 
 export function deliveredListings(detail: SellerDetail): SellerListing[] {
+  if (detail.cacheView?.reputation) return detail.cacheView.reputation.deliveredListings;
   return purchasedListings(detail).filter((l) => l.latest?.bucket === "delivered");
 }
 
@@ -158,6 +160,7 @@ export function newestDeliveredPurchase(
 
 /** 評判頁の通知リンク先: 全出品のうち、いちばん新しい届いた購入の記録 endpoint id。 */
 export function latestDeliveredRecordId(detail: SellerDetail): string | null {
+  if (detail.cacheView?.reputation) return detail.cacheView.reputation.latestRecordId;
   let best: { attemptedAt: string; endpointId: string } | null = null;
   for (const l of deliveredListings(detail)) {
     const row = newestDeliveredPurchase(l);
@@ -199,6 +202,11 @@ export function reputationDetailEligible(detail: SellerDetail): boolean {
   }
   if (parseSellerHostParam(detail.host) !== detail.host) return false;
   if ((detail.withdrawnRoutes ?? []).length > 0) return false;
+  if (detail.cacheView?.reputation) {
+    const delivered = detail.cacheView.reputation.deliveredListings;
+    if (delivered.length < 2) return false;
+    return delivered.every(reputationListingEligible);
+  }
   const bought = purchasedListings(detail);
   if (bought.length < 2) return false;
   return bought.every(reputationListingEligible);
