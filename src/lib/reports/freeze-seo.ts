@@ -1,0 +1,51 @@
+import type { MetadataRoute } from "next";
+import type { MonthlyFreezeSummary } from "@/lib/observatory/monthly-freeze";
+import { datasetJsonLd } from "@/lib/seo";
+import { SITE_URL } from "@/lib/site-url";
+
+// 2026-11-29 SEO: monthly ledger freezes were noindex everywhere. A frozen month is a fixed, hashed file,
+// so its page is indexable with a Dataset node. A month that is not frozen (or not readable) stays noindex.
+
+export function freezeMonthPath(month: string): string {
+  return `/reports/${month}`;
+}
+
+/** Dataset JSON-LD for one frozen month. Every value comes from the stored summary. */
+export function frozenMonthDatasetJsonLd(summary: MonthlyFreezeSummary) {
+  const month = summary.month;
+  return datasetJsonLd({
+    name: `vet402 purchase ledger, ${month} (frozen)`,
+    citeName: `monthly ledger freeze ${month}`,
+    description: `Frozen purchase rows vet402 recorded in the UTC month ${month}: ${summary.rowCount} rows, SHA-256 ${summary.contentSha256} over the same columns as the public export.`,
+    path: freezeMonthPath(month),
+    citeUrl: `${SITE_URL}/api/v1/reports/${month}.csv`,
+    temporalCoverage: `${summary.periodStart}/${summary.periodEndExclusive}`,
+    dateModified: summary.frozenAt.slice(0, 10),
+    retrievedAt: summary.frozenAt.slice(0, 10),
+    measurementTechnique:
+      "vet402 buys from public x402 catalogs with its own wallets, records what came back over HTTP, then re-reads the settlement on chain. On the 1st of the next month the rows of the closed UTC month are frozen and hashed.",
+    variableMeasured: ["paid call attempts", "settlement transaction", "HTTP status", "delivery outcome", "chain"],
+    keywords: ["x402", "agent payments", "purchase ledger", "monthly snapshot", "SHA-256"],
+    distribution: [
+      { name: "Frozen CSV body", encodingFormat: "text/csv", contentUrl: `${SITE_URL}/api/v1/reports/${month}.csv` },
+      { name: "Freeze summary (JSON)", encodingFormat: "application/json", contentUrl: `${SITE_URL}/api/v1/reports/${month}.json` },
+    ],
+  });
+}
+
+/** Sitemap rows for frozen months, plus /reports when at least one month is frozen. */
+export function frozenMonthSitemapRows(
+  frozen: readonly { month: string; frozenAt: string }[],
+): MetadataRoute.Sitemap {
+  if (frozen.length === 0) return [];
+  const latest = frozen.reduce((max, r) => (r.frozenAt > max ? r.frozenAt : max), frozen[0]!.frozenAt);
+  return [
+    { url: `${SITE_URL}/reports`, lastModified: latest.slice(0, 10), changeFrequency: "monthly", priority: 0.6 },
+    ...frozen.map((r) => ({
+      url: `${SITE_URL}${freezeMonthPath(r.month)}`,
+      lastModified: r.frozenAt.slice(0, 10),
+      changeFrequency: "yearly" as const,
+      priority: 0.6,
+    })),
+  ];
+}

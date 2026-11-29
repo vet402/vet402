@@ -321,12 +321,37 @@ async function chainSellerSitemapEntries(): Promise<MetadataRoute.Sitemap> {
 // used to run one after another, so one slow read (the reputation host list reads seller details one host at
 // a time) used up the time of the reads after it. They now run side by side with their own time limit, and a
 // section that comes back empty because its read failed says so in the server log.
+/** 2026-11-29: /reports and each frozen month, only once a month is frozen (unfrozen pages are noindex). */
+async function frozenMonthSitemapEntries(): Promise<MetadataRoute.Sitemap> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const { getDb } = await import("@/lib/db/client");
+    const { listFrozenMonthlyLedger } = await import("@/lib/observatory/monthly-freeze");
+    const { frozenMonthSitemapRows } = await import("@/lib/reports/freeze-seo");
+    const db = getDb();
+    if (!db) return [];
+    const frozen = await Promise.race([
+      listFrozenMonthlyLedger(db),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("monthly freeze read timeout")), REPUTATION_SITEMAP_READ_MS);
+      }),
+    ]);
+    return frozenMonthSitemapRows(frozen);
+  } catch (error) {
+    logServerErrorSafe("sitemap.xml monthly freeze entries", error);
+    return [];
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const [core, reputation, sellerIndex, chainSellers] = await Promise.all([
+  const [core, reputation, sellerIndex, chainSellers, frozenMonths] = await Promise.all([
     coreStaticSitemap(),
     reputationSitemapEntries(),
     sellerIndexSitemapEntries(),
     chainSellerSitemapEntries(),
+    frozenMonthSitemapEntries(),
   ]);
-  return [...core, ...reputation, ...sellerIndex, ...chainSellers];
+  return [...core, ...reputation, ...sellerIndex, ...chainSellers, ...frozenMonths];
 }

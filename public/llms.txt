@@ -40,6 +40,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [Bazaar delivery by resource URL](https://vet402.com/api/v1/delivery/by-resource): copy the matching row from the same snapshot as [seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json) onto a CDP Bazaar item `resource` (`GET ?url=` or `POST /api/v1/delivery/annotate` for up to 100 items). Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md
 - [Fixed snapshots with DOI](https://doi.org/10.5281/zenodo.24195171) and [snapshot repository](https://github.com/vet402/vet402-observatory-data)
 - [Monthly report: State of x402](https://vet402.com/x402/report/2026-11)
+- [Monthly ledger freezes](https://vet402.com/reports): one frozen purchase ledger per closed UTC month, from the 1st of the next month, with the CSV body and a SHA-256. Per month: https://vet402.com/reports/YYYY-MM, CSV at https://vet402.com/api/v1/reports/YYYY-MM.csv, summary at https://vet402.com/api/v1/reports/YYYY-MM.json
 - [Corrections log](https://vet402.com/corrections) and JSON: https://vet402.com/api/v1/observatory/corrections
 
 ## Chains

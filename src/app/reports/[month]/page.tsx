@@ -7,8 +7,11 @@ import {
   parseMonthlyFreezeMonth,
   readMonthlyFreezePublic,
 } from "@/lib/observatory/monthly-freeze";
+import { headers } from "next/headers";
 import { pageMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
+import { safeJsonLd } from "@/lib/util/json-ld";
+import { frozenMonthDatasetJsonLd } from "@/lib/reports/freeze-seo";
 
 export const dynamic = "force-dynamic";
 
@@ -18,13 +21,27 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const month = (await params).month;
   const parsed = parseMonthlyFreezeMonth(month);
   const title = parsed.ok ? `Monthly ledger freeze: ${parsed.month}` : "Monthly ledger freeze";
+  // 2026-11-29: a frozen month is a fixed, hashed file, so its page is indexable. Anything else stays noindex.
+  const frozen = parsed.ok ? (await readFreezeState(parsed.month)).status === "frozen" : false;
   return pageMetadata({
     title,
     description:
       "A frozen monthly snapshot of vet402 purchase rows, with a SHA-256 over the same columns as the public export. Figures come from the frozen summary when one exists.",
     path: parsed.ok ? `/reports/${parsed.month}` : "/reports",
-    noindex: true,
+    noindex: !frozen,
   });
+}
+
+type FreezeState = { status: "unavailable"; month: string } | Awaited<ReturnType<typeof readMonthlyFreezePublic>>;
+
+async function readFreezeState(month: string): Promise<FreezeState> {
+  const db = getDb();
+  if (!db) return { status: "unavailable", month };
+  try {
+    return await readMonthlyFreezePublic(db, month);
+  } catch {
+    return { status: "unavailable", month };
+  }
 }
 
 export default async function MonthlyLedgerFreezePage({ params }: Props) {
@@ -41,17 +58,8 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
     );
   }
 
-  const db = getDb();
-  let state:
-    | { status: "unavailable"; month: string }
-    | Awaited<ReturnType<typeof readMonthlyFreezePublic>> = { status: "unavailable", month: parsed.month };
-  if (db) {
-    try {
-      state = await readMonthlyFreezePublic(db, parsed.month);
-    } catch {
-      state = { status: "unavailable", month: parsed.month };
-    }
-  }
+  const state = await readFreezeState(parsed.month);
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const jsonUrl = `${SITE_URL}/api/v1/reports/${parsed.month}.json`;
   const csvUrl = `${SITE_URL}/api/v1/reports/${parsed.month}.csv`;
@@ -59,6 +67,14 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
+        {state.status === "frozen" ? (
+          <script
+            type="application/ld+json"
+            nonce={nonce}
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{ __html: safeJsonLd(frozenMonthDatasetJsonLd(state.summary)) }}
+          />
+        ) : null}
         <h1 className="doc-title">Monthly ledger freeze: {parsed.month}</h1>
         <p className="doc-p">
           vet402 freezes one UTC month of purchase rows in the same column order as{" "}
