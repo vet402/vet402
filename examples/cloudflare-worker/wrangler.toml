@@ -1,0 +1,6 @@
+name = "vet402-check-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+VET402_ORIGIN = "https://vet402.com"
