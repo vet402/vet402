@@ -216,6 +216,30 @@
     font-size: 1.0625rem;
   }
 }
+.forTypeRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 20px 0 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.forTypeLink {
+  color: var(--lp-ink-3);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--lp-ink-4);
+  text-underline-offset: 3px;
+}
+.forTypeLink:hover {
+  color: var(--lp-ink);
+  text-decoration-color: currentColor;
+}
+.forTypeSep {
+  color: var(--lp-ink-4);
+  user-select: none;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;

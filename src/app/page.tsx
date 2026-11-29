@@ -218,6 +218,23 @@ export default async function Home() {
               These are measurements, not a guarantee.
             </p>
             <PasteCheck cls={s} />
+            <p className={s.forTypeRow}>
+              <Link href="/for/agent-developers" className={s.forTypeLink}>
+                For agent developers
+              </Link>
+              <span className={s.forTypeSep} aria-hidden="true">
+                ·
+              </span>
+              <Link href="/for/wallets" className={s.forTypeLink}>
+                For wallets
+              </Link>
+              <span className={s.forTypeSep} aria-hidden="true">
+                ·
+              </span>
+              <Link href="/for/operators" className={s.forTypeLink}>
+                For operators
+              </Link>
+            </p>
           </div>
 
           {receipt ? (

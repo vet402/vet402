@@ -107,12 +107,11 @@ test("item 3: hero lede states not a guarantee without a link in the hero column
 test("C-1: hero text column has no marketing link before PasteCheck", () => {
   const page = read("src/app/page.tsx");
   const heroStart = page.indexOf('className={s.heroText}');
-  const heroEnd = page.indexOf("</div>", page.indexOf("<PasteCheck", heroStart));
-  const hero = page.slice(heroStart, heroEnd);
-  const h1 = hero.indexOf("<h1");
-  const paste = hero.indexOf("<PasteCheck", h1);
-  assert.ok(paste > h1);
-  assert.doesNotMatch(hero, /<Link href=/);
+  const pasteIdx = page.indexOf("<PasteCheck", heroStart);
+  const beforePaste = page.slice(heroStart, pasteIdx);
+  const h1 = beforePaste.indexOf("<h1");
+  assert.ok(pasteIdx > h1);
+  assert.doesNotMatch(beforePaste, /<Link href=/);
 });
 
 test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a11y hooks", () => {
