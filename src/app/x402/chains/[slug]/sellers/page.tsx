@@ -7,7 +7,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
-import { reputationSellerPath } from "@/lib/sellers/reputation";
+import { sellerPath } from "@/components/site/sellers/SellersViews";
 import {
   chainSellersHeadline,
   chainSellersPath,
@@ -17,6 +17,10 @@ import {
 import { SELLER_INDEX_DELIVERY_WINDOW_DAYS } from "@/lib/sellers/seller-index";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
 
+// 2026-11-29 SEO: each row links to /sellers/{host}, the page that follows the same I4 gate as this roster.
+// /x402/sellers/{host} exists only for a small reputation subset and answers 307 to /sellers/{host} for
+// every other host, so linking there sent crawlers through a redirect on almost every row (production:
+// 12 of 12 sampled rows). /sellers/{host} links on to the reputation page when the host has one.
 export const dynamicParams = true;
 export const revalidate = 300;
 
@@ -87,7 +91,7 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
     itemListElement: roster.rows.map((row, i) => ({
       "@type": "ListItem",
       position: i + 1,
-      url: `${SITE_URL}${reputationSellerPath(row.host)}`,
+      url: `${SITE_URL}${sellerPath(row.host)}`,
       name: row.host,
     })),
   };
@@ -157,7 +161,7 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
                   </td>
                   <td className="num">{row.deliveredCount.toLocaleString("en-US")}</td>
                   <td>
-                    <Link href={reputationSellerPath(row.host)} className="doc-link">
+                    <Link href={sellerPath(row.host)} className="doc-link">
                       Purchase record
                     </Link>
                   </td>

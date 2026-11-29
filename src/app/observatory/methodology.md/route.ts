@@ -4,5 +4,5 @@ import { markdownResponse } from "@/lib/markdown/response";
 export const dynamic = "force-static";
 
 export function GET() {
-  return markdownResponse(renderMethodologyMarkdown());
+  return markdownResponse(renderMethodologyMarkdown(), undefined, "/observatory/methodology");
 }

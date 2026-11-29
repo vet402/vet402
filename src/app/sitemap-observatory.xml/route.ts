@@ -32,7 +32,9 @@ import { SITE_URL } from "@/lib/site-url";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const measured = await getSitemapEndpoints();
+  // 2026-11-29: narrow to endpoints with an L1 purchase before the limit, so the limit counts candidates
+  // for this sitemap and not every pass-probed endpoint (the delivered filter below stays as it was).
+  const measured = await getSitemapEndpoints({ withL1Purchase: true });
   let undelivered: Set<string>;
   let delivered: Set<string>;
   try {
