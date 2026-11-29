@@ -31,6 +31,8 @@ test("pathGroup: static routes and normalization", () => {
   assert.equal(pathGroup("/docs/api?utm=1"), "/docs/api");
   assert.equal(pathGroup("/memo"), "/memo");
   assert.equal(pathGroup("/dashboard/keys"), "/dashboard");
+  // 2026-11-29: 料金頁は other に落とさない（何人見たかを数える）。
+  assert.equal(pathGroup("/pricing"), "/pricing");
 });
 
 test("pathGroup: chain slug and blog", () => {

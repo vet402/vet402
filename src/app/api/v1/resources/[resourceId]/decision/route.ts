@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders, type AuthorizedContext } from "@/lib/api/guard";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { refundIpRateLimit } from "@/lib/api/ip-rate-limit";
-import { DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
+import { DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { keylessDecisionNextStep } from "@/lib/api/next-step";
 import { isDecisionKeylessReadEnabled } from "@/lib/config/env";
 import { getIdempotentResponse, idempotencyKeyHash, saveIdempotentResponse } from "@/lib/api/idempotency";
 import { lookupManualList } from "@/lib/db/customer-lists";
@@ -72,7 +73,17 @@ function hasAuthorizationHeader(request: NextRequest): boolean {
 async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller } | { ok: false; error: NextResponse }> {
   if (isDecisionKeylessReadEnabled() && !hasAuthorizationHeader(request)) {
     const gate = await publicRateLimit(request, "decision", DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS);
-    if (!gate.ok) return { ok: false, error: gate.response };
+    if (!gate.ok) {
+      // 2026-11-29: 毎分の枠の 429 は、鍵ありなら掛からない枠。語は rate_limited のまま、鍵の取り方を足す。
+      if (gate.response.status !== 429) return { ok: false, error: gate.response };
+      return {
+        ok: false,
+        error: NextResponse.json(
+          { error: "rate_limited", ...keylessDecisionNextStep(keylessDecisionPerMinute()) },
+          { status: 429, headers: gate.response.headers },
+        ),
+      };
+    }
     return { ok: true, caller: { kind: "keyless", headers: gate.headers, bucketKey: gate.bucketKey } };
   }
   const auth = await authorizeApiRequest(request, 1);

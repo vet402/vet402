@@ -116,6 +116,8 @@ const STATIC_SITE_PATHS: ReadonlySet<string> = new Set([
   "/ethonline",
   "/blog",
   "/signup",
+  // 2026-11-29: 料金頁が other に落ちて、何人見たか数えられなかった。
+  "/pricing",
   "/legal/terms",
   "/legal/privacy",
   "/legal/notice",

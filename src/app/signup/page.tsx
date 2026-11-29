@@ -10,6 +10,7 @@ import { buttonClass } from "@/components/ui/Button";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { SITE_URL } from "@/lib/site-url";
 import { BILLING_PLANS } from "@/lib/billing/plans";
+import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 
 const FREE_MONTHLY_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
 
@@ -178,8 +179,11 @@ export default function SignupPage() {
             <span>Read a resource decision</span>
           </h2>
           <p className="doc-p">
-            This call reads the decision for https://api.exa.ai/search. The same path answers
-            with no key. A payee score is a separate call and needs this key.
+            This call reads the decision for https://api.exa.ai/search. Run it now to confirm the key
+            works. While keyless reads are on, the same path answers up to{" "}
+            {keylessDecisionPerMinute()} calls a minute per IP without a key. With this key it draws on your monthly quota of{" "}
+            {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead. A payee score is a separate call and needs
+            this key.
           </p>
           {/* 2026-08-13 全盲ペルソナ監査 R2: ここは素の <pre className="overflow-x-auto">
               だった。サイト内の他 24 個のコードブロックには role="region" +
