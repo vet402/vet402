@@ -47,7 +47,7 @@ export const metadata: Metadata = pageMetadata({
   // (which endpoints deliver when paid) and the description names the two checks and the chain filter.
   title: "x402 Observatory: which endpoints deliver when paid",
   description:
-    "The public x402 catalog, measured: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid with its own money. Filter by chain.",
+    "The x402 catalog, measured: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid with its own money. Filter by chain.",
   path: "/observatory",
 });
 
