@@ -54,13 +54,13 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
   const raw = await db.execute(sql`
     WITH ranked AS (
       SELECT endpoint_id::text AS endpoint_id, verdict, probed_at, dialect, fail_reason,
-             price_amount, price_asset, pay_to,
+             price_consistent, metadata_consistent,
              row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC) AS rn
       FROM x402_l0_probes
       WHERE endpoint_id IN (${idList}) AND probed_at > now() - interval '30 days'
     )
     SELECT endpoint_id, verdict, to_char(probed_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS probed_at,
-           dialect, fail_reason, price_amount, price_asset, pay_to
+           dialect, fail_reason, price_consistent, metadata_consistent
     FROM ranked
     WHERE rn <= 2
     ORDER BY endpoint_id, probed_at DESC
@@ -72,9 +72,10 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
       verdict: String(r.verdict),
       dialect: str(r.dialect),
       failReason: str(r.fail_reason),
-      priceAmount: str(r.price_amount),
-      priceAsset: str(r.price_asset),
-      payTo: str(r.pay_to),
+      // Same mapping as loadSellerFacts (x402_l0_probes has no price or pay_to columns).
+      priceAmount: r.price_consistent === false ? "changed" : "declared",
+      priceAsset: null,
+      payTo: r.metadata_consistent === false ? "changed" : "declared",
     };
     const list = out.get(id) ?? [];
     list.push(probe);
