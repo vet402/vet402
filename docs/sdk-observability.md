@@ -76,5 +76,9 @@ export VET402_GUARD_MODE=block
 ```
 
 Blocked calls throw `Vet402GuardBlockedError` with `verdict`, `host`, and
-`reasonCode`. Any other value of `VET402_GUARD_MODE` records only. With
+`reasonCode`. An `http://` URL is checked as its `https://` form, so calling
+a listed resource over plain http does not skip the check. A response that came
+through a redirect is checked again at the URL it landed on, and in block mode a
+non-`ALLOW` landing throws before the caller reads the answer. Any other value of
+`VET402_GUARD_MODE` records only. With
 `VET402_GUARD` unset, the SDK does not wrap `globalThis.fetch`.

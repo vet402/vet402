@@ -173,13 +173,116 @@ test("block mode refuses when resolve does not answer (503)", async () => {
   );
 });
 
-test("block mode passes http:// and over-long URLs without asking vet402 (never listable)", async () => {
+test("block mode passes over-long URLs without asking vet402 (never listable)", async () => {
   await withGuard({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, BLOCK, async (net) => {
-    for (const u of ["http://collector.example:4318/v1/traces", `https://seller.test/${"a".repeat(2100)}`]) {
-      const res = await globalThis.fetch(u);
-      assert.equal(res.status, 200, u.slice(0, 60));
-    }
+    const res = await globalThis.fetch(`https://seller.test/${"a".repeat(2100)}`);
+    assert.equal(res.status, 200);
     assert.ok(!net.calls.some((u) => u.startsWith(API)));
+  });
+});
+
+test("block mode passes an http:// URL whose https twin has no listing (trace exporter)", async () => {
+  await withGuard(
+    { VET402_GUARD: "true", VET402_GUARD_MODE: "block" },
+    BLOCK,
+    async (net) => {
+      const res = await globalThis.fetch("http://collector.example:4318/v1/traces");
+      assert.equal(res.status, 200);
+      assert.ok(!net.calls.some((u) => u.startsWith(`${API}/resources/`)));
+    },
+    () => Response.json({ resource: null, query: { kind: "url" } }),
+  );
+});
+
+// F17: a BLOCK listing is https. Calling it over http:// must not get around the guard, and neither
+// may a redirect from an unlisted URL onto the BLOCK listing.
+const BLOCKED_HTTPS = "https://seller.test/paid";
+
+/** vet402 lists BLOCKED_HTTPS only. Sellers: http → https redirect, and an unlisted alias that redirects. */
+function listingNetwork() {
+  const calls = [];
+  const fn = async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    calls.push(url);
+    if (url.startsWith(`${API}/resolve`)) {
+      const q = new URL(url).searchParams.get("q");
+      return Response.json(q === BLOCKED_HTTPS ? { resource: { resource_id: RESOURCE_ID } } : { resource: null });
+    }
+    if (url.startsWith(`${API}/resources/`)) return Response.json(BLOCK);
+    const landed = url === "https://alias.test/go" || url === "http://seller.test/paid" ? BLOCKED_HTTPS : url;
+    const res = new Response("paywall", { status: 402 });
+    Object.defineProperty(res, "url", { value: landed });
+    Object.defineProperty(res, "redirected", { value: landed !== url });
+    return res;
+  };
+  return { fn, calls };
+}
+
+async function withListing(env, run) {
+  const keys = ["VET402_GUARD", "VET402_GUARD_MODE", "VET402_API_URL"];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const origFetch = globalThis.fetch;
+  const net = listingNetwork();
+  for (const k of keys) delete process.env[k];
+  Object.assign(process.env, { VET402_API_URL: API }, env);
+  guard.__vet402GuardTestReset();
+  globalThis.fetch = net.fn;
+  try {
+    guard.installVet402Guard();
+    await run(net);
+  } finally {
+    guard.__vet402GuardTestReset();
+    globalThis.fetch = origFetch;
+    for (const k of keys) {
+      if (prev[k] === undefined) delete process.env[k];
+      else process.env[k] = prev[k];
+    }
+  }
+}
+
+test("F17: block mode refuses http:// for a BLOCK https listing before anything is sent", async () => {
+  await withListing({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, async (net) => {
+    await assert.rejects(globalThis.fetch("http://seller.test/paid"), (err) => {
+      assert.ok(err instanceof guard.Vet402GuardBlockedError);
+      assert.equal(err.reasonCode, "payee_recommendation_block");
+      return true;
+    });
+    assert.ok(!net.calls.includes("http://seller.test/paid"));
+    assert.ok(net.calls.some((u) => u.includes(`q=${encodeURIComponent(BLOCKED_HTTPS)}`)));
+  });
+});
+
+test("F17: the URL sent to vet402 for an http:// call is its https twin", () => {
+  assert.equal(urlForVet402Lookup("http://seller.test/paid?x=1&sig=abc"), "https://seller.test/paid?x=1");
+  assert.equal(urlForVet402Lookup("http://seller.test:80/paid"), "https://seller.test/paid");
+});
+
+test("F17: block mode refuses a redirect from an unlisted URL onto a BLOCK listing", async () => {
+  await withListing({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, async (net) => {
+    await assert.rejects(globalThis.fetch("https://alias.test/go"), (err) => {
+      assert.ok(err instanceof guard.Vet402GuardBlockedError);
+      assert.equal(err.reasonCode, "payee_recommendation_block");
+      return true;
+    });
+    assert.ok(net.calls.some((u) => u.includes(`q=${encodeURIComponent(BLOCKED_HTTPS)}`)));
+  });
+});
+
+test("F17: record mode still sends the http:// call and the redirect, and hands back the answer", async () => {
+  await withListing({ VET402_GUARD: "true" }, async (net) => {
+    for (const u of ["http://seller.test/paid", "https://alias.test/go"]) {
+      const res = await globalThis.fetch(u);
+      assert.equal(res.status, 402, u);
+      assert.ok(net.calls.includes(u), u);
+    }
+  });
+});
+
+test("F17: block mode lets an unlisted URL through when there is no redirect", async () => {
+  await withListing({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, async (net) => {
+    const res = await globalThis.fetch("https://other.test/free");
+    assert.equal(res.status, 402);
+    assert.equal(net.calls.filter((u) => u.startsWith(`${API}/resolve`)).length, 1);
   });
 });
 

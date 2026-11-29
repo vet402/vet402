@@ -65,11 +65,16 @@ const SECRET_QUERY_KEYS = new Set([
 ]);
 /**
  * The URL as it is sent to vet402: no user:password, no fragment, no credential-like query names.
+ * An http:// URL is looked up as its https:// twin. vet402 lists https URLs only, so the http form
+ * can never be a listing itself, and a seller that redirects http to https would otherwise let a
+ * BLOCK listing through (F17). Looking up the https twin is the same as "either form is BLOCK".
  * Exported for tests.
  */
 export function urlForVet402Lookup(resourceUrl) {
     try {
         const u = new URL(resourceUrl);
+        if (u.protocol === "http:")
+            u.protocol = "https:";
         u.username = "";
         u.password = "";
         u.hash = "";
@@ -146,8 +151,9 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             await recordVet402SpanAttributes(record);
         return record;
     }
-    // vet402 lists https URLs of at most 2048 characters only (src/lib/resolve/classify.ts). Anything
-    // else is unlisted by definition: recorded, never sent, never blocked.
+    // vet402 lists https URLs of at most 2048 characters only (src/lib/resolve/classify.ts). An http
+    // URL is looked up as its https twin (see urlForVet402Lookup). Anything still not https or over
+    // the limit is unlisted by definition: recorded, never sent, never blocked.
     const lookupUrl = urlForVet402Lookup(resourceUrl);
     if (!lookupUrl.startsWith("https://") || lookupUrl.length > 2048) {
         const record = {
