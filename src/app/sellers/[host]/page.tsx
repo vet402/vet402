@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { sellerItemPageJsonLd, sellerPurchaseRecordDatasetJsonLd } from "@/lib/sellers/seller-json-ld";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { applySellerShareMeta } from "@/lib/og/seller-og";
+import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { resolveSellerPage, sellerHeadline, type SellerPageData } from "@/lib/sellers/board";
 import {
@@ -77,13 +79,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     .catch(() => true);
   if (!onBoard) {
     // Base の一覧と重複し、記録頁へ案内するだけの薄い頁なので noindex（2026-09-29）。
-    return pageMetadata({
-      title: sellerOtherChainsTitle(host),
-      description: `Listings of ${host} that vet402 bought over x402, each linked to its record page.`,
+    const title = sellerOtherChainsTitle(host);
+    const description = `Listings of ${host} that vet402 bought over x402, each linked to its record page.`;
+    const signal = await loadSellerOgSignal(host);
+    // 共有カードの文（og:*・twitter:*）は OGP 画像と同じ判定。配達ありでなければ名前の入らない共通の文（2026-11-29 U12）。
+    const thin = pageMetadata({
+      title,
+      description,
       path: `/sellers/${host}`,
       noindex: true,
       perRouteOgImage: true,
     });
+    return applySellerShareMeta(thin, { host, latestCountedDelivered: signal.latestCountedDelivered, title, description });
   }
   // 2026-11-27 I4: index only when delivered in the last 30 days or the payee wallet claimed.
   const indexable = await sellerIndexGateForHost(host);
@@ -97,13 +104,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
           .catch(() => null),
         chain: null,
       };
-  const meta = pageMetadata({
-    title: sellerHeading(host, head.at, head.chain),
-    description: sellerDescription(host, head.chain),
-    path: `/sellers/${host}`,
-    noindex: !indexable,
-    perRouteOgImage: true,
-  });
+  const title = sellerHeading(host, head.at, head.chain);
+  const description = sellerDescription(host, head.chain);
+  const signal = await loadSellerOgSignal(host);
+  // 共有カードの文（og:*・twitter:*）は OGP 画像と同じ判定。配達ありでなければ名前の入らない共通の文（2026-11-29 U12）。
+  // <title>・meta description・本文は noindex の規則のまま変えない。
+  const meta = applySellerShareMeta(
+    pageMetadata({ title, description, path: `/sellers/${host}`, noindex: !indexable, perRouteOgImage: true }),
+    { host, latestCountedDelivered: signal.latestCountedDelivered, title, description },
+  );
   // 2026-09-28 SEO 監査: layout の template（"%s | vet402"）を通さず、長さを見て接尾辞を
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。
   return { ...meta, title: { absolute: sellerPageTitle(host, head.at, head.chain) } };

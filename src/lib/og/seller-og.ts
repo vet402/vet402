@@ -86,3 +86,39 @@ export function buildSellerOgCopy(input: SellerOgInput): OgCardCopy {
 export function sellerOgVisibleText(copy: OgCardCopy): string {
   return `${copy.title} ${copy.description} vet402.com`;
 }
+/**
+ * Share-card text meta (og:title, og:description, twitter:title, twitter:description, image alt) for
+ * /sellers/[host]. Same rule as the image (buildSellerOgCopy): the host name goes on a link card only
+ * when the latest counted purchase was delivered. Otherwise the card carries the generic copy, so a
+ * seller that did not deliver is not spread by name through link previews (U12 midterm, 2026-11-29).
+ * The page <title>, meta description and body keep their own noindex rule and are not changed here.
+ */
+export type SellerShareMetaInput = {
+  host: string;
+  latestCountedDelivered: boolean;
+  /** Title and description the page uses for itself (they include the host). */
+  title: string;
+  description: string;
+};
+
+export function sellerShareText(input: SellerShareMetaInput): { title: string; description: string; includesHost: boolean } {
+  if (!input.latestCountedDelivered) {
+    return { title: SELLER_OG_GENERIC_TITLE, description: SELLER_OG_GENERIC_DESCRIPTION, includesHost: false };
+  }
+  return { title: input.title, description: input.description, includesHost: true };
+}
+
+type ShareMetaShape = {
+  openGraph?: Record<string, unknown> | null;
+  twitter?: Record<string, unknown> | null;
+};
+
+/** Overwrite only the share-card fields of a page's metadata. Everything else is returned as is. */
+export function applySellerShareMeta<M extends ShareMetaShape>(meta: M, input: SellerShareMetaInput): M {
+  const share = sellerShareText(input);
+  return {
+    ...meta,
+    openGraph: { ...(meta.openGraph ?? {}), title: share.title, description: share.description },
+    twitter: { ...(meta.twitter ?? {}), title: share.title, description: share.description },
+  };
+}
