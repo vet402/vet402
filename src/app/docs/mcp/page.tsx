@@ -157,20 +157,23 @@ export default async function McpDocsPage() {
         <section id="tools" className="scroll-mt-32 space-y-4">
           <h2 className="sec-head">Tools</h2>
           <p className="text-[0.84375rem] text-brand">
-            Production <code className="text-brand-deep">tools/list</code> returns five read-only tools (and{" "}
-            <code className="text-brand-deep">find_x402_sellers</code> when on). Titles and descriptions below come from the server catalog.
+            Hosted MCP exposes read-only checks: seller delivery history before you pay, optional seller search,
+            payment-proof and agent attestation reads, and a self-check for your own listing. Configure the endpoint in{" "}
+            <a href="#connect" className="doc-link">
+              Connect
+            </a>{" "}
+            above, then call <code className="text-brand-deep">check_x402_seller</code> from your client.
           </p>
           <p className="text-[0.84375rem] text-brand">
-            The same <code className="text-brand-deep">check_x402_seller</code> answer is also available over key-less REST at{" "}
+            Production <code className="text-brand-deep">tools/list</code> returns five read-only tools (and{" "}
+            <code className="text-brand-deep">find_x402_sellers</code> when on). The same{" "}
+            <code className="text-brand-deep">check_x402_seller</code> answer is available over key-less REST at{" "}
             <code className="text-brand-deep">GET /api/v1/check?url=</code> (see{" "}
             <a href="/docs/api" className="doc-link">
               /docs/api
             </a>
-            ).
-          </p>
-          <p className="text-[0.84375rem] text-brand">
-            check_x402_seller reads vet402 purchase records.{" "}
-            <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and reads the 402 response.
+            ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and reads the 402
+            response.
           </p>
           {(
             [
@@ -183,25 +186,31 @@ export default async function McpDocsPage() {
               ["check_nearai_attestation", TOOL_TEXT.check_nearai_attestation],
             ] as const
           ).map(([name, meta]) => (
-            <div key={name} className="space-y-2">
-              <h3 className="sub-head">
-                <code className="text-brand-deep">{name}</code>
-              </h3>
-              <p className="text-[0.84375rem] text-brand">
-                <strong className="text-brand-deep">{meta.title}</strong>. {meta.description}
-              </p>
-            </div>
+            <details key={name} className="border border-hair bg-paper">
+              <summary className="cursor-pointer list-none px-3 py-2 [&::-webkit-details-marker]:hidden">
+                <span className="sub-head">
+                  <code className="text-brand-deep">{name}</code>
+                  <span className="ml-2 text-[0.84375rem] font-normal text-brand-lift">: {meta.title}</span>
+                </span>
+              </summary>
+              <p className="border-t border-hair px-3 py-2 text-[0.84375rem] text-brand">{meta.description}</p>
+            </details>
           ))}
-          <CodeBlock
-            label="Example check_x402_seller input"
-            code={`{
+          <details className="border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              Example <code className="text-brand-deep">check_x402_seller</code> request and response
+            </summary>
+            <div className="space-y-3 border-t border-hair px-3 py-3">
+              <CodeBlock
+                label="Example check_x402_seller input"
+                code={`{
   "url": "https://api.exa.ai/search",
   "method": "POST"
 }`}
-          />
-          <CodeBlock
-            label="Example check_x402_seller output (abbreviated)"
-            code={`{
+              />
+              <CodeBlock
+                label="Example check_x402_seller output (abbreviated)"
+                code={`{
   "recommendation": "ALLOW",
   "delivery": { "delivered": 2, "paid_attempts": 3, "window_days": 30 },
   "l1_purchases": [{
@@ -214,13 +223,20 @@ export default async function McpDocsPage() {
   "record_url": "https://vet402.com/observatory/e/00000000-0000-0000-0000-000000000001",
   "method_url": "${DELIVERY_FEED_METHOD_URL}"
 }`}
-          />
+              />
+            </div>
+          </details>
         </section>
 
         <section id="feed" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Delivery feed</h2>
           <p className="text-[0.84375rem] text-brand">{MCP_DOCS_FEED_INTRO}</p>
           <p className="text-[0.84375rem] text-brand">{MCP_DOCS_FEED_STALENESS}</p>
+          <details className="border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              Delivery feed row fields and example curl
+            </summary>
+            <div className="space-y-3 border-t border-hair px-3 py-3">
           <TableScroll label="Delivery feed row fields">
             <table className="fact-table">
               <caption className="sr-only">Delivery feed columns</caption>
@@ -251,6 +267,8 @@ export default async function McpDocsPage() {
             label="Example curl"
             code={`curl -s '${SITE_URL}/api/v1/delivery/sellers.json?listed_in=bazaar&min_delivered=1'`}
           />
+            </div>
+          </details>
         </section>
 
         <section id="limits" className="scroll-mt-32 space-y-3">

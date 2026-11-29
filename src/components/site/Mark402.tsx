@@ -35,7 +35,7 @@ export function Mark402({
       aria-label="vet402"
       className={className}
     >
-      <g stroke="#233456" strokeWidth={13}>
+      <g stroke="#000000" strokeWidth={13}>
         {/* corner plus glyphs */}
         <path d="M34 64H94M64 34V94" />
         <path d="M418 64H478M448 34V94" />
@@ -58,7 +58,7 @@ export function Mark402({
         fontFamily="var(--font-martian)"
         fontWeight={700}
         fontSize={140}
-        fill="#233456"
+        fill="#000000"
       >
         402
       </text>

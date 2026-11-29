@@ -91,9 +91,15 @@ test("withdrawn 段は既存の霧色で、新しい色を足さない", () => {
   const band = l0BandFromVerdictCounts({ pass: 3, fail: 2, unverified: 2, withdrawn: 2 });
   const html = renderedBand(band, null);
   const fills = [...html.matchAll(/fill="([^"]+)"/g)].map((m) => m[1]!);
-  const allowed = new Set(["none", "#233456", "#9f0712", "#dfe3e9", "#8f9cb2"]);
+  const allowed = new Set([
+    "none",
+    "var(--color-brand-deep)",
+    "var(--color-block-ink)",
+    "var(--color-hair)",
+    "var(--color-brand-mist)",
+  ]);
   for (const fill of fills) {
     assert.ok(allowed.has(fill) || fill.startsWith("url(#"), fill);
   }
-  assert.ok(fills.includes("#8f9cb2"));
+  assert.ok(fills.includes("var(--color-brand-mist)"));
 });

@@ -566,6 +566,7 @@ const DETECTION_FLOOR: Record<string, number> = {
   "src/app/api/v1/accuracy/route.ts": 5,
   // 2026-11-02: 資産の列挙を表から差し込み、説明文が 3 片に分かれて検出が 6 になった。文言監査 M1。
   "src/app/api/v1/observatory/state/route.ts": 6,
+  "src/app/decisions/page.tsx": 5,
   "src/app/corrections/page.tsx": 21,
   "src/app/docs/api/page.tsx": 0,
   "src/components/docs/ApiDocsRest.tsx": 37,
