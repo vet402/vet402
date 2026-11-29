@@ -1,5 +1,29 @@
 import { l2ReadingOf } from "@/lib/observatory/l2-check";
+import { PURCHASE_EVIDENCE_VERSION } from "@/lib/observatory/purchase-evidence";
 import type { StoredAnswer } from "./types";
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/**
+ * 購入の行に残した 402 の記録（列名は購入記録の関門で書き手と cron だけに許す）を、答えチェック用の売り手 402 文書に直す。
+ * 2026-10-27 以降は purchase-evidence の封筒（document に本体）。それより前や手書きの行は accepts 等が最上位のまま。
+ */
+export function sellerDocumentFromChallenge402(challenge: unknown): unknown {
+  const rec = asRecord(challenge);
+  if (!rec) return challenge ?? {};
+  if (Array.isArray(rec.accepts)) return challenge;
+  const doc = rec.document;
+  if (doc === undefined) return challenge;
+  const v = rec.v;
+  const protocol = rec.protocol;
+  const looksLikeEvidenceEnvelope =
+    v === PURCHASE_EVIDENCE_VERSION &&
+    (protocol === "x402" || protocol === "mpp" || typeof rec.httpStatus === "number" || typeof rec.source === "string");
+  if (!looksLikeEvidenceEnvelope) return challenge;
+  return doc ?? {};
+}
 
 const BODY_INCOMPLETE_REASONS = new Set(["body_over_cap", "body_timeout", "body_read_error"]);
 
@@ -75,7 +99,7 @@ export function storedAnswerFromPurchaseRow(input: {
     bodyHead: metaString(meta, "bodyHead") ?? "",
     bodyBytes: metaNumber(meta, "bodyBytes"),
     resourceUrl: input.resourceUrl ?? null,
-    challengeDocument: input.challengeDocument ?? {},
+    challengeDocument: sellerDocumentFromChallenge402(input.challengeDocument),
     requestQuery: requestQueryOf(meta),
     requestQuerySha256: metaString(meta, "requestQuerySha256"),
     requestBody: requestBodyOf(meta),

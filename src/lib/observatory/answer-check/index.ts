@@ -24,7 +24,7 @@ export { checkInputEcho } from "./input-echo";
 export { checkBinaryKind } from "./binary-kind";
 export { checkedPurchaseShare } from "./checked-share";
 export { purchaseAnswerCheckOutcome, type PurchaseAnswerCheckResult } from "./outcome";
-export { storedAnswerFromPurchaseRow } from "./purchase-row";
+export { sellerDocumentFromChallenge402, storedAnswerFromPurchaseRow } from "./purchase-row";
 export { checkStoredPurchaseAnswer, type StoredPurchaseAnswerCheck } from "./run-one";
 export {
   ANSWER_CHECK_WINDOW_DAYS,
