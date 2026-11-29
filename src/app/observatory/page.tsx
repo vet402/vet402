@@ -43,9 +43,11 @@ import { WideColumn } from "@/components/site/WideColumn";
  */
 
 export const metadata: Metadata = pageMetadata({
-  title: "x402 Observatory of agent payments",
+  // 2026-11-29 SEO: 3 weeks at position 3.9 with no clicks (GSC). The title says what a searcher gets
+  // (which endpoints deliver when paid) and the description names the two checks and the chain filter.
+  title: "x402 Observatory: which endpoints deliver when paid",
   description:
-    "Measurements over the public x402 catalog: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid. Facts, no scores.",
+    "The public x402 catalog, measured: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid with its own money. Filter by chain.",
   path: "/observatory",
 });
 
