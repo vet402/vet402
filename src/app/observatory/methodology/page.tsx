@@ -34,6 +34,7 @@ import {
   getObservatoryStatsCached,
   getUnverifiedBreakdownCached,
 } from "@/lib/observatory/cached-reads";
+import { methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
 import { OBSERVATORY_VOCABULARY, vocabularyJsonLd } from "@/lib/observatory/vocabulary";
 import MethodologyVocabularyFold from "@/components/observatory/MethodologyVocabularyFold";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
@@ -158,7 +159,7 @@ export default async function ObservatoryMethodologyPage() {
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>Methodology: L0, L1, L2</span>
-            <span>Version 3 · last changed 2026-11-02</span>
+            <span>{methodologyVersionLine()}</span>
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
