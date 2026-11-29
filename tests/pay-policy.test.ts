@@ -220,6 +220,13 @@ test("route: invalid query → 400", async () => {
   assert.equal(res.status, 400);
 });
 
+test("route: unknown query key → 400 on both routes", async () => {
+  const { res } = await getYaml("?listed_in=bazaar");
+  assert.equal(res.status, 400);
+  const { res: resJ } = await getIntent("?cursor=abc");
+  assert.equal(resJ.status, 400);
+});
+
 function rateLimitFakeDb() {
   const buckets = new Map<string, { count: number; resetAt: Date }>();
   return {

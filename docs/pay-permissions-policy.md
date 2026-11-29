@@ -22,6 +22,7 @@ Those fields apply to Solana MPP and x402 signing in the Pay CLI. vet402 does no
 | `max_payment` | Query `max_amount_usd` when set, otherwise the largest capped per-entry USD equivalent vet402 observed on delivered purchases (**draft** USD string, 6-decimal USDC assumption) |
 | `allow_any_asset` | Always `false` in the export |
 | `allow` | **draft (vet402-only)**, see below |
+| `spec`, `spec_version`, `as_of`, `window_days`, `method_url` | **draft (vet402-only)** top-level metadata. The Pay README calls the file strict and does not say how unknown keys are handled, so strip these keys (and `allow`) before passing the file to `pay mcp --permissions` |
 
 ### draft `allow` entry (vet402)
 
