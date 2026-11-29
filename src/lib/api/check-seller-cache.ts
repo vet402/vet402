@@ -330,7 +330,7 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
         );
         return payloadFromFresh(fresh, startedAt);
       },
-      ["check-seller:v2", urlKey, methodKey],
+      ["check-seller:v3", urlKey, methodKey], // v3 (F19): payloads now carry alternatives
       { revalidate: CHECK_SELLER_CACHE_SECONDS, tags: ["check-seller"] },
     );
 

@@ -3,8 +3,8 @@
 // the delivery feed export slot: one heavy read per interval, not per check.
 //
 // The check / presign / decision paths never wait for the index. A cold or
-// stale cache starts one refresh after the response and the caller gets the
-// last good index (or null, which means []). The heavy window SQL therefore
+// stale cache starts one refresh in the background (kept alive until it ends)
+// and the caller gets the last good index (or null, which means []). The heavy window SQL therefore
 // never sits on the request path.
 // ============================================================
 import type { getDb } from "@/lib/db/client";
@@ -79,7 +79,7 @@ function startRefresh(db: Db): void {
 
 /**
  * Returns the cached index without waiting for the DB. A missing or stale
- * index starts one refresh after the response. null means the caller returns [].
+ * index starts one background refresh. null means the caller returns [].
  */
 export async function getVerdictAlternativesIndexCached(db: Db | null): Promise<VerdictAlternativesIndex | null> {
   if (!db) return null;
