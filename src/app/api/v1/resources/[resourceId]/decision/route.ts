@@ -197,7 +197,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
-    // F19: alternatives never break or slow the decision. Memory only; any failure answers [].
+    // F19: alternatives never break or slow the decision. Memory only, and any failure answers [].
     let alternatives: DecisionResult["alternatives"] = [];
     if (roleRaw === "payer" && wantsVerdictAlternatives(result.recommendation)) {
       try {

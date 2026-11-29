@@ -124,7 +124,7 @@ export type DecisionResult = {
   disclaimer: string;
   /**
    * Since 2026-11-29 (F19). Up to three ALLOW listings for the same use with delivery in the window.
-   * Filled on the HTTP route for role=payer when recommendation is WARN or BLOCK; otherwise [].
+   * Filled on the HTTP route for role=payer when recommendation is WARN or BLOCK. Otherwise [].
    */
   alternatives: VerdictAlternative[];
 };

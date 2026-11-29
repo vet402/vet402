@@ -143,3 +143,44 @@ test("stale cache is served while it refreshes, and not served past the stale li
     resetVerdictAlternativesCacheForTest();
   }
 });
+
+test("index schema hash equals facts.l2.declaration_hash of the checked listing (full declared_schema, not the summary)", async () => {
+  const { assembleSellerFacts } = await import("@/lib/decision/seller-facts");
+  const { declarationHashOfStored } = await import("@/lib/alternatives/match");
+  const full = {
+    type: "object",
+    properties: { input: { properties: { queryParams: { required: ["city"] } } }, output: { properties: { temp: { type: "number" } } } },
+  };
+  const facts = assembleSellerFacts({
+    probes: [],
+    l0VerdictsBeforeWindow: [],
+    purchases: [],
+    settlements30d: { raw: 0, real: 0, test: 0, uniquePayersReal: 0 },
+    payees: [],
+    declaredSchema: full,
+    method: "GET",
+    declaredInput: null,
+    lastAttemptAt: null,
+    lastSignedAttemptAt: null,
+    lastDeliveredAt: null,
+    lastDeliveryOutsideWindow: null,
+  });
+  assert.ok(facts.l2.declaration_hash);
+  assert.equal(declarationHashOfStored(full), facts.l2.declaration_hash);
+
+  // Different use terms in the URLs, so only the schema can match.
+  const candidate = { ...row("s1", "https://other.example/forecast-api", "other.example", 4), schemaHash: declarationHashOfStored(full) };
+  const alts = verdictAlternativesOf(
+    { recommendation: "BLOCK", observatoryId: "subject", resourceUrl: "https://bad.example/zzz-unrelated", declarationHash: facts.l2.declaration_hash },
+    index([candidate]),
+    ALL_CONFIRMED,
+  );
+  assert.deepEqual(
+    alts.map((a) => a.host),
+    ["other.example"],
+  );
+
+  // The lossy summary hash would not match the subject.
+  const summary = { properties: { input: { properties: { queryParams: { required: ["city"] } } } } };
+  assert.notEqual(declarationHashOfStored(summary), facts.l2.declaration_hash);
+});

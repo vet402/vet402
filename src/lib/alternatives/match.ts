@@ -11,6 +11,14 @@ export function declarationShapeHash(schema: unknown): string | null {
   }
 }
 
+/**
+ * The hash seller-facts.ts puts in facts.l2.declaration_hash for a listing with a stored
+ * declared_schema: sha256 of JSON.stringify of the value exactly as the DB driver returns it.
+ */
+export function declarationHashOfStored(declaredSchema: unknown): string {
+  return createHash("sha256").update(JSON.stringify(declaredSchema), "utf8").digest("hex");
+}
+
 /** Same use category as find: primary path/host term when no bazaar category is stored. */
 export function listingCategoryKey(url: string): string | null {
   const terms = termsOfUrl(url);

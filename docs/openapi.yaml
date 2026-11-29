@@ -2387,6 +2387,12 @@ paths:
                   check_url: { type: string }
                   rules_version: { type: string }
                   as_of: { type: string }
+                  alternatives:
+                    type: array
+                    items: { $ref: "#/components/schemas/VerdictAlternative" }
+                    description: >-
+                      Since 2026-11-29. The same list as GET /api/v1/check. Up to three
+                      alternatives when recommendation is WARN or BLOCK, otherwise empty.
         "400":
           description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method (with message).
         "413": { description: body_too_large (over 64 KB). }

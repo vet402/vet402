@@ -20,7 +20,7 @@ import { toCaip2 } from "@/lib/observatory/chains";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { groupFeedWindowRows, loadFeedWindowRows, type Db as FeedDb } from "@/lib/delivery/sellers-feed";
-import { keysForListing } from "./match";
+import { declarationHashOfStored, keysForListing } from "./match";
 import { VERDICT_ALTERNATIVES_WINDOW_DAYS, type VerdictAlternativesIndex, type VerdictAlternativesIndexRow } from "./types";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -79,6 +79,29 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
     const list = out.get(id) ?? [];
     list.push(probe);
     out.set(id, list);
+  }
+  return out;
+}
+
+/**
+ * Same hash as facts.l2.declaration_hash in seller-facts.ts: sha256 of JSON.stringify(declared_schema).
+ * Read only for indexed (ALLOW, delivered) rows. The schema itself is hashed and dropped, never cached.
+ */
+async function fullDeclarationHashes(db: Db, endpointIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (let i = 0; i < endpointIds.length; i += 500) {
+    const chunk = endpointIds.slice(i, i + 500);
+    if (chunk.length === 0) continue;
+    const idList = sql.join(chunk.map((id) => sql`${id}::uuid`), sql`, `);
+    const raw = await db.execute(sql`
+      SELECT id::text AS endpoint_id, declared_schema
+      FROM x402_endpoints
+      WHERE id IN (${idList}) AND declared_schema IS NOT NULL
+    `);
+    for (const r of rowsOf(raw)) {
+      if (r.declared_schema === null || r.declared_schema === undefined) continue;
+      out.set(String(r.endpoint_id), declarationHashOfStored(r.declared_schema));
+    }
   }
   return out;
 }
@@ -163,7 +186,10 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
     if (recommendation !== "ALLOW") continue;
 
     const netRaw = str(meta.network);
-    const { schemaHash, categoryKey } = keysForListing(resourceUrl, asRecord(declaredSchema));
+    // schemaHash is filled below from the full declared_schema (declared_schema_min is a lossy
+    // summary and would make unrelated listings look the same).
+    const { categoryKey } = keysForListing(resourceUrl, null);
+    const schemaHash: string | null = null;
     rows.push({
       endpointId,
       host: sellerHostOfResourceKey(normalizeResourceKey(resourceUrl)),
@@ -182,9 +208,16 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
     return a.resourceUrl.localeCompare(b.resourceUrl);
   });
 
+  const kept = rows.slice(0, MAX_INDEX_ROWS);
+  const fullHashes = await fullDeclarationHashes(
+    db,
+    kept.map((r) => r.endpointId),
+  );
+  for (const r of kept) r.schemaHash = fullHashes.get(r.endpointId) ?? null;
+
   return {
     asOf,
     windowDays: VERDICT_ALTERNATIVES_WINDOW_DAYS,
-    rows: rows.slice(0, MAX_INDEX_ROWS),
+    rows: kept,
   };
 }
