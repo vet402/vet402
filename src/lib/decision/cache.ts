@@ -12,6 +12,7 @@
 // 実効は「同一インスタンスの窓を閉じる」まで。横断させるには DB 側の
 // エポック列が要る（未実装・payee-cache と同じ制約）。
 // ============================================================
+import { invalidateDiscoverRefundPayTosCache } from "@/lib/sellers/discover-cache";
 import { LruCache } from "@/lib/util/lru-cache";
 
 export const DECISION_CACHE_TTL_MS = 5 * 60_000;
@@ -25,6 +26,7 @@ export const decisionCache = new LruCache<string, DecisionCacheEntry>(CACHE_MAX_
 export function invalidateDecisionCache(observatoryId?: string): void {
   if (!observatoryId) {
     decisionCache.clear();
+    invalidateDiscoverRefundPayTosCache();
     return;
   }
   // 全走査は LRU の規模（≤5,000）なら十分安い。

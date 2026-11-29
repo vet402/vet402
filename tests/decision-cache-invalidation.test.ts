@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decisionCache, invalidateDecisionCache } from "@/lib/decision/cache";
+import { discoverRefundPayTosCache } from "@/lib/sellers/discover-cache";
 
 const entry = (id: string) => ({ result: { id } as never, expiresAt: Date.now() + 60_000 });
 
@@ -27,8 +28,17 @@ test("observatoryId を渡すとその endpoint のキー（<uuid>|…）だけ�
 
 test("引数なしは全消去", () => {
   decisionCache.set("ccc|payer|v1", entry("c1"));
+  discoverRefundPayTosCache.set("host.example|eip155:8453|base|", {
+    payTos: ["0x1"],
+    expiresAt: Date.now() + 60_000,
+  });
   invalidateDecisionCache();
   assert.equal(decisionCache.get("ccc|payer|v1"), undefined);
+  assert.equal(
+    discoverRefundPayTosCache.get("host.example|eip155:8453|base|"),
+    undefined,
+    "discover キャッシュも全消去",
+  );
 });
 
 // 書き込み側の配線。各モジュールは DB 無しでは走らせられないので、呼び出しの
