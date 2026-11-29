@@ -21,8 +21,8 @@
    新しいファイルにはキャッシュ項目が存在しないので、この経路なら確実に配信される。 */
 .scroll {
   background-image:
-    linear-gradient(to right, #233456, rgba(35, 52, 86, 0)),
-    linear-gradient(to left, #233456, rgba(35, 52, 86, 0)),
+    linear-gradient(to right, #000000, rgba(0, 0, 0, 0)),
+    linear-gradient(to left, #000000, rgba(0, 0, 0, 0)),
     radial-gradient(farthest-side at 0 50%, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0)),
     radial-gradient(farthest-side at 100% 50%, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0));
   background-position: 0 0, 100% 0, 0 0, 100% 0;

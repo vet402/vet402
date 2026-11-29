@@ -133,7 +133,7 @@ export default async function ObservatoryMethodologyPage() {
   const vocabulary = vocabularyJsonLd(SITE_URL, { short: true });
 
   return (
-    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+    <main className="rfc-doc px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <TrackView event="methodology_view" />
       <article className="sheet">
         <script

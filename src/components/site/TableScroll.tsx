@@ -32,8 +32,8 @@ import { useEffect, useRef, useState } from "react";
  *     置く——表の下だと 40 行の先で、初期表示では見えない。
  */
 const STICKY_FIRST_COLUMN =
-  "[&_.fact-table_th:first-child]:sticky [&_.fact-table_th:first-child]:left-0 [&_.fact-table_th:first-child]:z-[1] [&_.fact-table_th:first-child]:bg-paper [&_.fact-table_th:first-child]:border-b-0 [&_.fact-table_th:first-child]:shadow-[inset_0_-1px_0_#233456] " +
-  "[&_.fact-table_td:first-child]:sticky [&_.fact-table_td:first-child]:left-0 [&_.fact-table_td:first-child]:z-[1] [&_.fact-table_td:first-child]:bg-paper [&_.fact-table_td:first-child]:border-b-0 [&_.fact-table_td:first-child]:shadow-[inset_0_-1px_0_#dfe3e9]";
+  "[&_.fact-table_th:first-child]:sticky [&_.fact-table_th:first-child]:left-0 [&_.fact-table_th:first-child]:z-[1] [&_.fact-table_th:first-child]:bg-paper [&_.fact-table_th:first-child]:border-b-0 [&_.fact-table_th:first-child]:shadow-[inset_0_-1px_0_#000000] " +
+  "[&_.fact-table_td:first-child]:sticky [&_.fact-table_td:first-child]:left-0 [&_.fact-table_td:first-child]:z-[1] [&_.fact-table_td:first-child]:bg-paper [&_.fact-table_td:first-child]:border-b-0 [&_.fact-table_td:first-child]:shadow-[inset_0_-1px_0_#dedede]";
 
 export function TableScroll({
   label,

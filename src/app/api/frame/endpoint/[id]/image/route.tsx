@@ -38,8 +38,8 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          backgroundColor: "#f4f2ec",
-          color: "#1e2a3a",
+          backgroundColor: "#f7f7f7",
+          color: "#000000",
           padding: 64,
           fontSize: 32,
         }}
@@ -55,12 +55,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
             <span>{`settled: ${settled}`}</span>
             <span>{rate === null || rate === undefined ? "settle rate: —" : `settle rate: ${rate}%`}</span>
           </div>
-          <div style={{ fontSize: 26, color: "#4a5568" }}>
+          <div style={{ fontSize: 26, color: "#333333" }}>
             Every receipt public, transaction hash included. Failures published with the same
             weight.
           </div>
         </div>
-        <div style={{ fontSize: 24, color: "#4a5568" }}>vet402.com/observatory — facts with denominators, not opinions</div>
+        <div style={{ fontSize: 24, color: "#5c5c5c" }}>vet402.com/observatory — facts with denominators, not opinions</div>
       </div>
     ),
     { width: 1200, height: 630, headers: gate.cacheHeaders },

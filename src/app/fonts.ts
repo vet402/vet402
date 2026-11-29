@@ -1,4 +1,12 @@
+import { Inter } from "next/font/google";
 import localFont from "next/font/local";
+
+/** Site-wide sans (public default). Home still loads Inter on `.lp` for isolation during rollout. */
+export const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+  display: "swap",
+});
 
 /* Self-hosted faces (OFL, approved 2026-08-13).
    adjustFontFallback is false so a blocked face falls back to ui-monospace,

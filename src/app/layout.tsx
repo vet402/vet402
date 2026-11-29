@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
-import { fragmentMono, martianMono } from "./fonts";
+import { fragmentMono, inter, martianMono } from "./fonts";
 import { SiteChrome } from "@/components/site/SiteChrome";
 import PageViewBeacon from "@/components/site/PageViewBeacon";
 import { SITE_URL } from "@/lib/site-url";
@@ -93,7 +93,7 @@ export const metadata: Metadata = {
 // ブラウザの強制ダーク（Chromium の自動ダーク・Brave の夜間モード）が地だけ暗くして紺の文字を残すと、
 // モバイルで価格表がほぼ見えなくなった（オーナーの実機・11/12）。"only light" は強制ダークを断る宣言。
 export const viewport: Viewport = {
-  themeColor: "#eef0f3",
+  themeColor: "#ffffff",
   colorScheme: "only light",
 };
 
@@ -112,7 +112,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${martianMono.variable} ${fragmentMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${martianMono.variable} ${fragmentMono.variable} h-full antialiased`}
     >
       <head />
       <body className="min-h-full flex flex-col bg-ground">

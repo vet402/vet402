@@ -16,10 +16,10 @@ import { shareSegments, gaugeCells, timelinePositions, funnelWidths, timelineLan
 
 export type L0Verdict = "pass" | "fail" | "unverified";
 
-const INK = "#233456";
-const INK_MIST = "#8f9cb2";
-const HAIR = "#dfe3e9";
-const BLOCK = "#9f0712";
+const INK = "var(--color-brand-deep)";
+const INK_MIST = "var(--color-brand-mist)";
+const HAIR = "var(--color-hair)";
+const BLOCK = "var(--color-block-ink)";
 
 /** 判定の記号。pass = 塗りつぶし、fail = × 入りの枠（block-ink）、unverified = 破線の枠。 */
 export function VerdictMark({ verdict, size = 16 }: { verdict: L0Verdict; size?: number }) {
@@ -49,7 +49,7 @@ export function VerdictMark({ verdict, size = 16 }: { verdict: L0Verdict; size?:
 
 /** 記号＋判定語。表のセルと doc-head で同じ形にする。 */
 export function VerdictWord({ verdict }: { verdict: L0Verdict }) {
-  const color = verdict === "pass" ? "text-brand-deep" : verdict === "fail" ? "text-[#9f0712]" : "text-brand-lift";
+  const color = verdict === "pass" ? "text-brand-deep" : verdict === "fail" ? "text-brand-deep" : "text-brand-lift";
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${color}`}>
       <VerdictMark verdict={verdict} />
@@ -209,7 +209,7 @@ export function SettleGauge({ n, settled, attempts, caption }: { n: number; sett
 export function L1Ratio({ settled, attempts, delivered }: { settled: number; attempts: number; delivered?: number }) {
   if (attempts === 0) return <>—</>;
   // Tailwind は文字列リテラルしか拾わない——BLOCK を補間しない。
-  const color = settled > 0 ? "text-brand-deep" : "text-[#9f0712]";
+  const color = settled > 0 ? "text-brand-deep" : "text-brand-deep";
   const title =
     delivered === undefined
       ? `${settled} settled on-chain of ${attempts} paid attempts`

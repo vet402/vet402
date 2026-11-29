@@ -310,9 +310,9 @@ export default async function PayeePage({
         </section>
 
         {entry ? (
-          <div className="mt-8 border-l-[3px] border-emerald-700 bg-emerald-50 px-5 py-4">
-            <p className="text-emerald-900">{entry.name}</p>
-            <p className="mt-2 text-[0.84375rem] text-emerald-800">
+          <div className="mt-8 border-l-[3px] border-brand-deep bg-ground px-5 py-4">
+            <p className="text-brand-deep">{entry.name}</p>
+            <p className="mt-2 text-[0.84375rem] text-brand">
               Control of this wallet was proven by signature
               {entry.verifiedAt ? ` on ${entry.verifiedAt.toISOString().slice(0, 10)}` : ""}.
               {entry.url ? (
@@ -330,7 +330,7 @@ export default async function PayeePage({
                 </>
               ) : null}
             </p>
-            <p className="mt-2 text-xs text-emerald-800">
+            <p className="mt-2 text-xs text-brand-lift">
               Verification proves wallet control only — it is not an endorsement, and the score
               below is computed independently of it.
             </p>
@@ -428,7 +428,7 @@ export default async function PayeePage({
               // Partial measurement, disclosed rather than absorbed. The score
               // above is backed by the legs that DID answer, and is capped
               // below ALLOW precisely because this line is here.
-              <p className="mt-2 border-l-[3px] border-amber-600 bg-amber-50 px-3 py-2 text-[0.84375rem] text-amber-900">
+              <p className="mt-2 border-l-[3px] border-brand-deep bg-ground px-3 py-2 text-[0.84375rem] text-brand">
                 Partial measurement — {unmeasuredNote} (upstream outage). The score above reflects
                 only the checks that completed and is capped below ALLOW until the rest can be
                 read.

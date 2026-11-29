@@ -708,7 +708,7 @@ export function WhoseSide({ r }: { r: ShownRow }) {
       {r.confirmedSeller && (
         <>
           {" "}
-          <span className="whitespace-nowrap border border-[#9f0712] px-1 text-xs font-semibold text-[#9f0712]">{UNDER_RECHECK}</span>
+          <span className="marker marker-verdict-block whitespace-nowrap px-1 text-xs font-semibold">{UNDER_RECHECK}</span>
         </>
       )}
     </>
@@ -1178,7 +1178,7 @@ function ListingCard({
         <dt className="text-brand-lift">{baseAttemptLabel}</dt>
         <dd className="m-0">{r ? fmtUtc(r.facts.attemptedAt) : "not tried on Base yet"}</dd>
         <dt className="text-brand-lift">Result</dt>
-        <dd className={`m-0 ${failed ? "text-[#9f0712]" : ""}`}>{r ? <ResultWord r={r} /> : "not tried on Base yet"}</dd>
+        <dd className={`m-0 ${failed ? "text-block-ink font-semibold" : ""}`}>{r ? <ResultWord r={r} /> : "not tried on Base yet"}</dd>
         <dt className="text-brand-lift">Whose side</dt>
         <dd className="m-0">{r ? <WhoseSide r={r} /> : "not tried on Base yet"}</dd>
         {l.otherChain ? (
@@ -1573,7 +1573,7 @@ export function SellerOtherChainsView({ other }: { other: SellerOtherChains }) {
                   ) : null}
                 </td>
                 <td className="whitespace-nowrap">{fmtUtc(l.latest.facts.attemptedAt)}</td>
-                <td className={!purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) && l.latest.bucket !== "delivered" ? "text-[#9f0712]" : ""}>
+                <td className={!purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) && l.latest.bucket !== "delivered" ? "text-block-ink font-semibold" : ""}>
                   {purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) ? (
                     <>
                       {WITHDRAWN_FROM_CATALOG}

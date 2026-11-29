@@ -536,7 +536,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                           )}
                         </td>
                         <td
-                          className={`num border-b-0 pb-0.5 ${!shownWithdrawn && typeof p.httpStatusPaid === "number" && p.httpStatusPaid >= 400 ? "text-[#9f0712]" : ""}`}
+                          className={`num border-b-0 pb-0.5 ${!shownWithdrawn && typeof p.httpStatusPaid === "number" && p.httpStatusPaid >= 400 ? "text-block-ink font-semibold" : ""}`}
                         >
                           {p.httpStatusPaid ?? "—"}
                         </td>
