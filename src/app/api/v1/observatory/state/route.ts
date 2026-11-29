@@ -9,6 +9,7 @@ import {
   sharedCacheRateLimitHeaders,
 } from "@/lib/api/ip-rate-limit";
 import { readStateAggregates } from "@/lib/observatory/state-reads";
+import { MEASUREMENT_AGE_DEFINITION } from "@/lib/observatory/measurement-age";
 import { validateL1SettledTwoTier } from "@/lib/observatory/settled-two-tier";
 import { readAdoption, type Adoption } from "@/lib/observatory/adoption";
 import { readPublicClientUsage } from "@/lib/api/client-usage-public";
@@ -67,7 +68,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // 2026-11-08: the same shared data cache the HTML pages read (state-reads.ts).
-    const [{ stats, byChain, chainScope, coverage, retrievedAt }, halt, erc8004, adoption, publicApiUsage, settlementIndex] =
+    const [{ stats, byChain, chainScope, coverage, measurementAge, retrievedAt }, halt, erc8004, adoption, publicApiUsage, settlementIndex] =
       await Promise.all([
       readStateAggregates(),
       // 集計とは別に、毎回読み直す。ObservatoryStats に入れると公開頁側の
@@ -119,6 +120,8 @@ export async function GET(request: NextRequest) {
         /** Share of active catalog endpoints with an L0 measurement in the last 7 days. */
         coverage7d: coverage,
         coverage7dDefinition: COVERAGE7D_DEFINITION,
+        measurementAge,
+        measurementAgeDefinition: MEASUREMENT_AGE_DEFINITION,
         // The top-level totals count every listing including testnets (Base
         // Sepolia); `byChain` is mainnet-only, matching the HTML page's
         // "Mainnets only" table. State this so a consumer summing byChain and

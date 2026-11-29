@@ -21,6 +21,7 @@ import {
   getChainScopeCached,
   getObservatoryStatsCached,
   getCoverageShareCached,
+  getMeasurementAgeCached,
 } from "@/lib/observatory/cached-reads";
 import { getDailyMetricsCoverage, getDailyMetricsHistory, type DailyMetricsRow } from "@/lib/observatory/metrics-rollup";
 import { humanDuration, maxStaleSecondsOf } from "@/lib/observatory/freshness";
@@ -143,7 +144,8 @@ export default async function ObservatoryStatePage() {
   // 2026-11-29 U10: the reads do not depend on each other, so they run together. With no loading.tsx the
   // first byte waits for them, and the slowest one sets that time instead of their sum.
   // 2026-09-29 監査 5 周目: 表は「mainnet と分かっている」network だけ。外した testnet と、名前で分からない id の件数。
-  const [stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, anchors] = await Promise.all([
+  const [stats, spendingHalted, chainRead, chainScope, history, historyCoverage, coverage, measurementAge, anchors] =
+    await Promise.all([
     getObservatoryStatsCached(),
     isSpendingHalted(),
     getObservatoryStatsByChainCached(),
@@ -151,6 +153,7 @@ export default async function ObservatoryStatePage() {
     getDailyMetricsHistory(HISTORY_DAYS),
     getDailyMetricsCoverage(),
     getCoverageShareCached(),
+    getMeasurementAgeCached(),
     getAnchors(1),
   ]);
   const chainStats = chainRead.rows;
@@ -1033,6 +1036,20 @@ export default async function ObservatoryStatePage() {
           that share at {coverage.readAt}. The response at {SITE_URL}/api/v1/observatory/state
           carries its own retrievedAt. This page reuses the shared read for up to{" "}
           {PUBLIC_READ_REVALIDATE} seconds.
+        </p>
+        <p className="doc-p">
+          <strong>Measurement age:</strong> among {measurementAge.l0.activeEndpoints.toLocaleString()} active records
+          in the same population,{" "}
+          {measurementAge.l0.within24h.toLocaleString()} were probed within 24 hours,{" "}
+          {measurementAge.l0.never.toLocaleString()} have no probe on record
+          {measurementAge.l0.p50Hours !== null
+            ? `, and the median age among probed records is ${measurementAge.l0.p50Hours} hours`
+            : ""}
+          . L1: {measurementAge.l1.resourceKeysWithPurchase.toLocaleString()} resource keys with at least one paid
+          attempt, {measurementAge.l1.purchasedWithin30d.toLocaleString()} bought within 30 days
+          {measurementAge.l1.p50Days !== null ? ` (median ${measurementAge.l1.p50Days} days since last purchase)` : ""}
+          . Read at {measurementAge.readAt}. Full buckets and percentiles are on{" "}
+          {SITE_URL}/api/v1/observatory/state under <code>measurementAge</code>.
         </p>
         <p className="doc-p">
           <strong>Ledger integrity:</strong>{" "}

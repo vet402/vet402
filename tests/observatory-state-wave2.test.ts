@@ -16,6 +16,11 @@ test("state API adds wave2 keys", async (t) => {
   assert.match(body.coverage7dDefinition, new RegExp(SELLER_RETEST_REQUEST_SOURCE));
   assert.match(body.coverage7dDefinition, new RegExp(EVM_LANE_ENDPOINT_SOURCE));
   assert.deepEqual(Object.keys(body.coverage7d ?? {}).sort(), ["activeEndpoints", "measuredLast7d", "pct"]);
+  assert.ok(body.measurementAgeDefinition);
+  assert.match(body.measurementAgeDefinition, new RegExp(SELLER_RETEST_REQUEST_SOURCE));
+  assert.ok(body.measurementAge?.l0);
+  assert.equal(typeof body.measurementAge.l0.activeEndpoints, "number");
+  assert.ok(body.measurementAge?.retrievedAt);
   assert.ok(body.settlementIndex?.status);
   assert.ok(body.catalogSourcesNotRead?.some((r: { source: string }) => r.source === "x402scan_resources"));
   assert.equal(body.catalogSourcesNotRead.find((r: { source: string }) => r.source === "x402scan_resources")?.reason, "paid_read");
