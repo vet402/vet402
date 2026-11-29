@@ -980,6 +980,13 @@
       "CheckSellerDocument": {
         "description": "Structured content of MCP `check_x402_seller` and key-less GET `/api/v1/check`. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.",
         "properties": {
+          "alternatives": {
+            "description": "Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet (a new server instance fills the list within a few minutes).",
+            "items": {
+              "$ref": "#/components/schemas/VerdictAlternative"
+            },
+            "type": "array"
+          },
           "as_of": {
             "format": "date-time",
             "type": "string"
@@ -1389,6 +1396,13 @@
       "DecisionResult": {
         "description": "Product spec §9.1. A pre-payment (role=payer) or pre-service (role=payee) decision. `facts` and `recommendation` always travel in the same document; there is no facts-less mode. `score` is the transitional 0–100 opinion, present only with `include_score=1` (since 2026-09-29.3), and is never the basis of `recommendation`.",
         "properties": {
+          "alternatives": {
+            "description": "Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee role, or when no confirmed match exists yet.",
+            "items": {
+              "$ref": "#/components/schemas/VerdictAlternative"
+            },
+            "type": "array"
+          },
           "cacheExpiresAt": {
             "format": "date-time",
             "type": "string"
@@ -3976,6 +3990,41 @@
           "x402",
           "sybil",
           "manual"
+        ],
+        "type": "object"
+      },
+      "VerdictAlternative": {
+        "description": "A listing from another seller for the same use. The full payer decision said ALLOW for it in the last 5 minutes, and vet402 bought from it with delivery in the last 30 days. One listing per seller host, and the checked seller's host is never listed. Ranked by delivered count, then last delivery time, then URL. No facilitator, chain, wallet or price term goes into the order.",
+        "properties": {
+          "deliveredCount": {
+            "description": "Delivered vet402 purchases in the rolling 30-day window.",
+            "type": "integer"
+          },
+          "host": {
+            "description": "Seller host (same rule as /sellers).",
+            "type": "string"
+          },
+          "lastDeliveredAt": {
+            "description": "Timestamp of the latest delivered purchase in the window (UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "network": {
+            "description": "Primary catalog network (CAIP-2 when known).",
+            "nullable": true,
+            "type": "string"
+          },
+          "resourceUrl": {
+            "description": "https catalog URL of the listing.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "resourceUrl",
+          "network",
+          "deliveredCount",
+          "lastDeliveredAt"
         ],
         "type": "object"
       },

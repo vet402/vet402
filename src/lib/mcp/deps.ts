@@ -17,6 +17,8 @@ import {
   getSellerDetailCached,
   getSellerOtherChainsCached,
 } from "@/lib/sellers/cached";
+import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
+import { productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { readFindUntested, readHostExtras, readL1Purchases, type HostExtras } from "./reads";
@@ -65,6 +67,8 @@ export function productionMcpDeps(): McpDeps {
         windowDays: FIND_WINDOW_DAYS,
       }),
     findUntested: (like) => readFindUntested(db(), like),
+    verdictAlternativesIndex: () => getVerdictAlternativesIndexCached(db()),
+    verdictAlternativesGate: productionAlternativeGate,
   };
 }
 

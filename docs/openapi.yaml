@@ -6467,6 +6467,27 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ReasonEvidenceRef" }
 
+    VerdictAlternative:
+      type: object
+      description: >-
+        A listing from another seller for the same use. The full payer decision said
+        ALLOW for it in the last 5 minutes, and vet402 bought from it with delivery in
+        the last 30 days. One listing per seller host, and the checked seller's host is
+        never listed. Ranked by delivered count, then last delivery time, then URL.
+        No facilitator, chain, wallet or price term goes into the order.
+      required: [host, resourceUrl, network, deliveredCount, lastDeliveredAt]
+      properties:
+        host: { type: string, description: Seller host (same rule as /sellers). }
+        resourceUrl: { type: string, description: https catalog URL of the listing. }
+        network: { type: string, nullable: true, description: Primary catalog network (CAIP-2 when known). }
+        deliveredCount:
+          type: integer
+          description: Delivered vet402 purchases in the rolling 30-day window.
+        lastDeliveredAt:
+          type: string
+          format: date-time
+          description: Timestamp of the latest delivered purchase in the window (UTC).
+
     CheckSellerDocument:
       type: object
       description: >-
@@ -6546,6 +6567,13 @@ components:
         rules_version:
           type: string
           description: Decision rules version (DECISION_RULES_VERSION) for recommendation.
+        alternatives:
+          type: array
+          items: { $ref: "#/components/schemas/VerdictAlternative" }
+          description: >-
+            Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK.
+            Empty for ALLOW, outside the catalog, or when no confirmed match exists yet
+            (a new server instance fills the list within a few minutes).
 
     VerifiedPayTo:
       type: object
@@ -6878,6 +6906,13 @@ components:
         scoredAt: { type: string, format: date-time }
         cacheExpiresAt: { type: string, format: date-time }
         disclaimer: { type: string }
+        alternatives:
+          type: array
+          items: { $ref: "#/components/schemas/VerdictAlternative" }
+          description: >-
+            Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers
+            for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee
+            role, or when no confirmed match exists yet.
     CallerPolicy:
       type: object
       description: >-

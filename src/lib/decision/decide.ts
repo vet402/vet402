@@ -38,6 +38,7 @@ import { isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { assertEvidenceContract, vet402Evidence } from "./evidence";
 import type { BuyerFacts, Evidence, Freshness, NotAttemptedReason, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import type { CallerPolicy } from "./caller-policy";
+import type { VerdictAlternative } from "@/lib/alternatives/types";
 
 export const DECISION_DISCLAIMER =
   "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.";
@@ -121,6 +122,11 @@ export type DecisionResult = {
   scoredAt: string;
   cacheExpiresAt: string;
   disclaimer: string;
+  /**
+   * Since 2026-11-29 (F19). Up to three ALLOW listings for the same use with delivery in the window.
+   * Filled on the HTTP route for role=payer when recommendation is WARN or BLOCK; otherwise [].
+   */
+  alternatives: VerdictAlternative[];
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";
@@ -258,6 +264,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       // 2026-09-29 監査 7 周目: L0 が unverified（未プローブ・測れていない）は WARN。測れていない入力なので degraded は立てる
       // （require_vet402_allow=false の呼び手も払わない）。売り手への判定ではない。
       degraded: f.l0.status === "unverified",
+      alternatives: [],
     };
   }
   const d = decidePayee(input.facts, { now, operatorBlacklist: input.operatorBlacklist });
@@ -288,6 +295,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     evidence: [],
     score: null,
     degraded: input.facts.sybil.unavailable.length > 0,
+    alternatives: [],
   };
 }
 

@@ -211,6 +211,16 @@ export const evidenceAgeSchema = z
   })
   .strict();
 
+export const verdictAlternativeSchema = z
+  .object({
+    host: z.string(),
+    resourceUrl: z.string(),
+    network: z.string().nullable(),
+    deliveredCount: z.number().int(),
+    lastDeliveredAt: z.string(),
+  })
+  .strict();
+
 export const decisionHostRefundsSchema = z
   .object({
     window_days: z.number().int(),
@@ -265,6 +275,11 @@ export const checkSellerOutput = z
     truncated: z.boolean(),
     next_action: z.string().nullable(),
     rules_version: z.string(),
+    alternatives: z
+      .array(verdictAlternativeSchema)
+      .describe(
+        "Since 2026-11-29. Up to three listings from other sellers for the same use, each with a full ALLOW decision and a delivery in the last 30 days. Empty when recommendation is ALLOW, the URL is not in the catalog, or no confirmed match exists yet.",
+      ),
   })
   .strict();
 
@@ -463,6 +478,7 @@ export const checkPaymentProofOutput = z
   })
   .strict();
 
+export type { VerdictAlternative } from "@/lib/alternatives/types";
 export type CheckSellerOutput = z.infer<typeof checkSellerOutput>;
 export type CheckEndpointOutput = z.infer<typeof checkEndpointOutput>;
 export type FindSellersOutput = z.infer<typeof findSellersOutput>;

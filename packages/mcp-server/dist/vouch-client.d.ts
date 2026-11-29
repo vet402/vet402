@@ -218,6 +218,13 @@ export type DecisionResult = {
     scoredAt: string;
     cacheExpiresAt: string;
     disclaimer: string;
+    alternatives: {
+        host: string;
+        resourceUrl: string;
+        network: string | null;
+        deliveredCount: number;
+        lastDeliveredAt: string;
+    }[];
 };
 /** Mirrors docs/openapi.yaml CallerPolicy (tests/openapi-schema-parity.test.ts). */
 export type CallerPolicy = {
