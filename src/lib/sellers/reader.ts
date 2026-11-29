@@ -5,7 +5,7 @@
 //   readSellerBoard   2 本。本番 READ ONLY の EXPLAIN ANALYZE（2026-09-28）で 37 ms と 88 ms。
 //   readSellerDetail  3 本。1 ホストの出品と、その Base の購入行（出品ごとに新しい 5 行まで）と、
 //                     Base 以外の最新の購入行（「未購入」と書かないため）。cached.ts が listings を切り詰める。
-//   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の 50 件の詳細）。
+//   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の出品詳細）。
 //   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。

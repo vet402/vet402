@@ -47,7 +47,8 @@ import type { OtherChainAttempt } from "@/lib/sellers/board";
  */
 
 export const SELLERS_PAGE_SIZE = 20;
-export const SELLER_LISTINGS_PAGE_SIZE = 50;
+import { SELLER_DETAIL_LISTINGS_PAGE_SIZE as SELLER_LISTINGS_PAGE_SIZE } from "@/lib/sellers/detail-cache";
+export { SELLER_LISTINGS_PAGE_SIZE };
 
 function fmtUtc(iso: string | null): string {
   return iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : "—";

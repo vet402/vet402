@@ -12,8 +12,8 @@ import {
   type SellerListing,
 } from "./board";
 import type { SellerDetailCacheView } from "./board";
-/** Same as SellersViews SELLER_LISTINGS_PAGE_SIZE (pagination on /sellers/[host]). */
-export const SELLER_DETAIL_LISTINGS_PAGE_SIZE = 50;
+/** Listings per page on /sellers/[host] (same as SellersViews SELLER_LISTINGS_PAGE_SIZE). */
+export const SELLER_DETAIL_LISTINGS_PAGE_SIZE = 5;
 
 /** Stay under Next.js unstable_cache entry limit (2 MB); leave margin for serialization overhead. */
 export const SELLER_DETAIL_CACHE_BYTE_LIMIT = 1_900_000;

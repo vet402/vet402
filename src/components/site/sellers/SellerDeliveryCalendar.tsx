@@ -1,3 +1,4 @@
+import { TableScroll } from "@/components/site/TableScroll";
 import type { SellerDetail } from "@/lib/sellers/board";
 import { buildDeliveryCalendar } from "@/lib/sellers/delivery-calendar";
 
@@ -32,7 +33,7 @@ export default function SellerDeliveryCalendar({ detail }: { detail: SellerDetai
         One cell per listing per UTC day. Filled square: delivered. Cross hatch: settled without delivery. Dashed:
         inconclusive or not sorted. Empty: no purchase that day. Shape only; no colour scale.
       </p>
-      <div className="mt-4 overflow-x-auto">
+      <TableScroll label="Purchases by listing and day" className="mt-4">
         <table className="fact-table text-[0.75rem]">
           <caption className="sr-only">Purchases by listing and day</caption>
           <thead>
@@ -68,7 +69,7 @@ export default function SellerDeliveryCalendar({ detail }: { detail: SellerDetai
             ))}
           </tbody>
         </table>
-      </div>
+      </TableScroll>
     </section>
   );
 }
