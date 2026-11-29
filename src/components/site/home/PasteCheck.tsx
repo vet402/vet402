@@ -463,7 +463,7 @@ export function PasteCheck({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            data-clarity-mask="true"
+
             placeholder={EXAMPLE_X402_URL}
             value={url}
             aria-invalid={inputInvalid ? true : undefined}

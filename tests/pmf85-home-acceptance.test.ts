@@ -173,23 +173,19 @@ test("G-2a: SiteFooter disclaimer is for agent and service operators, not B2B AP
   assert.match(footer, /for agent and service operators/);
 });
 
-test("G-2: SiteFooter offers Privacy choices with the privacy-choices anchor", async () => {
+test("G-2: SiteFooter and template carry no Microsoft Clarity or Privacy choices chrome", async () => {
   const footer = read("src/components/site/SiteFooter.tsx");
-  assert.match(footer, /Privacy choices/);
-  assert.match(footer, /\/legal\/privacy#privacy-choices/);
-  const prev = process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
-  delete process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
-  try {
-    const { createElement } = await import("react");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { SiteFooter } = await import("@/components/site/SiteFooter");
-    const html = renderToStaticMarkup(createElement(SiteFooter, { pathname: "/" }));
-    assert.match(html, />Privacy choices</);
-    assert.match(html, /\/legal\/privacy#privacy-choices/);
-  } finally {
-    if (prev === undefined) delete process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID;
-    else process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID = prev;
-  }
+  assert.doesNotMatch(footer, /Privacy choices/);
+  assert.doesNotMatch(footer, /privacy-choices/);
+  assert.doesNotMatch(footer, /clarity/i);
+  const template = read("src/app/template.tsx");
+  assert.doesNotMatch(template, /Clarity/);
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { SiteFooter } = await import("@/components/site/SiteFooter");
+  const html = renderToStaticMarkup(createElement(SiteFooter, { pathname: "/" }));
+  assert.doesNotMatch(html, /Privacy choices/);
+  assert.doesNotMatch(html, /clarity\.ms/i);
 });
 
 test("G6 and item 12: home, connect, and shared chrome follow public English rules, paste URL input remains", () => {

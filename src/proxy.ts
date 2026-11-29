@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { isSellersPath, sellersRateLimitResponse } from "@/lib/sellers/page-limit";
 import { isPublicScorePagePath, publicScoreRateLimitResponse } from "@/lib/scoring/public-page-limit";
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
-import { clarityCspApplies, clarityCspSources, clarityProjectId } from "@/lib/clarity";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -51,22 +50,14 @@ export async function proxy(request: NextRequest) {
   }
   const nonce = generateNonce();
 
-  // 2026-10-31 Microsoft Clarity: Project ID がある時の HTML 頁にだけ読み込み先を足す。
-  // API・CSV・MCP・ファイルの応答と、Clarity を動かさない頁（トークンを URL に載せる頁・凍結面）の
-  // CSP は今のまま（src/lib/clarity.ts の clarityCspApplies）。
-  const clarity =
-    clarityProjectId(process.env.NEXT_PUBLIC_CLARITY_PROJECT_ID) && clarityCspApplies(request.nextUrl.pathname)
-      ? clarityCspSources()
-      : null;
-
   const cspDirectives = [
     `default-src 'self'`,
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}${clarity ? ` ${clarity.script}` : ""}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""}`,
     `style-src 'self' 'unsafe-inline'`,
-    `img-src 'self' data:${clarity ? ` ${clarity.img}` : ""}`,
+    `img-src 'self' data:`,
     `font-src 'self' data:`,
     // connect-src 'self': サイト利用件数は first-party の POST /api/v1/site-events（2026-11-09）。
-    `connect-src 'self'${clarity ? ` ${clarity.connect}` : ""}${isDev ? " ws: wss:" : ""}`,
+    `connect-src 'self'${isDev ? " ws: wss:" : ""}`,
     `frame-src 'none'`,
     `frame-ancestors 'none'`,
     `form-action 'self'`,

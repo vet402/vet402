@@ -3,8 +3,6 @@ import { headers } from "next/headers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
-import { PrivacyChoices } from "@/components/site/ClarityConsent";
-
 // 2026-08-13 [m2] の続き: /legal/notice にだけ固有 title を付け、同じ legal/
 // 配下の terms と privacy を取り残していた。template が " | vet402" を付けるので、
 // ここではサフィックスを書かない。
@@ -727,7 +725,6 @@ export default async function PrivacyPage() {
               cookie for 180 days. Clarity never runs on the pages that carry a token from an email link
               (<code>/observatory/confirm</code> and <code>/observatory/unsubscribe</code>).
             </p>
-            <PrivacyChoices />
           </div>
         </section>
 

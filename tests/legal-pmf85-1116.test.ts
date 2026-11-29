@@ -1,4 +1,4 @@
-// 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy Clarity c.bing.com, survival §12, dates, weekly key-less counts.
+// 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy (published copy still mentions Clarity until U2 legal PR), survival §12, dates, weekly key-less counts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -63,6 +63,22 @@ test("terms §0: no consumer marketing denial; carries the PMF85 verbatim pair",
 test("signup: carries the PMF85 verbatim pair", () => {
   const signup = squash(read("src/app/signup/page.tsx"));
   assert.ok(signup.includes(PMF85_VERBATIM));
+});
+
+test("src: application code does not load Microsoft Clarity", () => {
+  const paths = [
+    "src/proxy.ts",
+    "src/app/template.tsx",
+    "src/lib/analytics.ts",
+    "src/components/site/SiteFooter.tsx",
+  ];
+  for (const p of paths) {
+    const src = read(p);
+    assert.doesNotMatch(src, /clarity\.ms/i, p);
+    assert.doesNotMatch(src, /window\.clarity/, p);
+    assert.doesNotMatch(src, /ClarityTag|ClarityConsent/, p);
+    assert.doesNotMatch(src, /@\/lib\/clarity/, p);
+  }
 });
 
 test("privacy: c.bing.com in external transmission and session analytics", () => {

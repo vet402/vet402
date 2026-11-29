@@ -154,7 +154,7 @@ export default function PlaygroundClient() {
         <label className="block min-w-0 flex-1 text-[0.84375rem]">
           <span className="doc-caption block">Endpoint (from the live catalog)</span>
           <select
-            data-clarity-mask="true"
+
             className="doc-input mt-1 w-full"
             value={selected}
             disabled={candidates.length === 0}

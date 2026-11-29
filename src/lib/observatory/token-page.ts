@@ -4,8 +4,7 @@
 // # はサーバには届かない。2026-11-09 以前は第三者の計装 script が location.href ごと送っていた。
 // 今は first-party の site_events だけ（パスは pathGroup、# は送らない）。トークンを URL に残さないため:
 //   1. TOKEN_STASH_SCRIPT: 頁の HTML の中の inline script。# を URL から消して sessionStorage へ移す
-//   2. Clarity もこの 2 頁では動かさない（src/lib/clarity.ts clarityTokenPath）
-// どの頁かの正典は src/lib/clarity.ts の clarityTokenPath（Clarity も同じ 2 頁で動かない）。
+// トークンを URL に載せる頁: /observatory/confirm と /observatory/unsubscribe（メールのリンク先）。
 // ============================================================
 
 const STASH_KEY_PREFIX = "vet402-link:";

@@ -45,7 +45,6 @@ export function track(
 ) {
   try {
     sendSiteEvent({ e: event, p: currentPathname(), r: referrerHostFromProp(props) });
-    (window as unknown as { clarity?: (cmd: string, name: string) => void }).clarity?.("event", event);
   } catch {
     /* analytics must never break the page */
   }
