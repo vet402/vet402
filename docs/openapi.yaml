@@ -15,7 +15,8 @@ info:
 
     **Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000
     / Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month
-    boundary. Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.
+    boundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key
+    watchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.
     Scored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and
     `X-RateLimit-Remaining`. There is no per-second burst throttle on
     authenticated calls — you may spend the quota as fast as you like; a `429`
@@ -647,7 +648,7 @@ paths:
     post:
       operationId: createWebhook
       tags: [Webhooks]
-      summary: Register a webhook endpoint (max 5 per key)
+      summary: Register a webhook endpoint (per-plan cap, Free 1, Pro 5, Scale 25)
       description: |
         The signing secret is returned ONCE in this response — store it; it is
         never retrievable again. `url` must be https to a public host and is
@@ -692,7 +693,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          description: Per-key webhook limit reached (max 5)
+          description: Per-key webhook limit reached for this plan
         "429":
           $ref: "#/components/responses/RateLimited"
 
@@ -744,7 +745,7 @@ paths:
     post:
       operationId: addWatch
       tags: [Watchlist]
-      summary: Watch an agent or wallet (max 50 per key)
+      summary: Watch an agent or wallet (per-plan cap, Free 10, Pro 50, Scale 500)
       description: |
         Register a target to re-scan. Register a webhook subscribed to
         `watch.verdict_changed` first, or the watch has nowhere to report to.
@@ -785,7 +786,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "409":
-          description: Per-key watch limit reached (max 50)
+          description: Per-key watch limit reached for this plan
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":

@@ -7,10 +7,9 @@ import {
 import { parseAgentId } from "@/lib/chain/client";
 import { getScoreHistory } from "@/lib/db/persistence";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { billingPlanIdFromAuth, historyApiAllowed } from "@/lib/billing/plans";
 
 type RouteContext = { params: Promise<{ agentId: string }> };
-
-const PRO_PLANS = new Set(["pro", "scale"]);
 
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
@@ -25,7 +24,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
 
-  if (!PRO_PLANS.has(auth.ctx.plan)) {
+  if (!historyApiAllowed(billingPlanIdFromAuth(auth.ctx.plan))) {
     return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
   }
 

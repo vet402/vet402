@@ -5,8 +5,8 @@ import {
   authenticateApiRequest,
   withRateLimitHeaders,
 } from "@/lib/api/guard";
+import { billingPlanIdFromAuth, webhookLimitFor } from "@/lib/billing/plans";
 import {
-  MAX_WEBHOOKS_PER_KEY,
   WEBHOOK_EVENTS,
   createWebhook,
   isSafeWebhookUrl,
@@ -87,15 +87,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    const plan = billingPlanIdFromAuth(auth.ctx.plan);
     const result = await createWebhook({
       apiKeyId: auth.ctx.apiKeyId,
+      plan,
       url,
       events: events.filter(isWebhookEvent),
     });
     if ("error" in result) {
       if (result.error === "limit_reached") {
+        const cap = webhookLimitFor(plan);
         return NextResponse.json(
-          { error: "limit_reached", detail: `Max ${MAX_WEBHOOKS_PER_KEY} webhooks per key.` },
+          { error: "limit_reached", detail: `Max ${cap} webhooks per key.` },
           { status: 409 },
         );
       }

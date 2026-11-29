@@ -11,6 +11,7 @@ import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
 import { webhooks } from "./db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { webhookLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 
 // ============================================================
 // Vouch — webhook notifications (2026-08-05 R&D, C-9).
@@ -57,7 +58,10 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
-export const MAX_WEBHOOKS_PER_KEY = 5;
+/** True when another webhook cannot be created without exceeding the plan cap. */
+export function webhookCreateLimitReached(existingCount: number, plan: BillingPlanId): boolean {
+  return existingCount >= webhookLimitFor(plan);
+}
 export const DISABLE_AFTER_FAILURES = 20;
 const DELIVERY_TIMEOUT_MS = 5_000;
 
@@ -301,6 +305,7 @@ export async function listWebhooks(apiKeyId: string): Promise<Omit<WebhookRow, "
 
 export async function createWebhook(params: {
   apiKeyId: string;
+  plan: BillingPlanId;
   url: string;
   events: WebhookEvent[];
 }): Promise<{ id: string; secret: string } | { error: "limit_reached" | "store_unavailable" | "unsafe_url" }> {
@@ -314,7 +319,7 @@ export async function createWebhook(params: {
       .select({ n: sql<number>`count(*)` })
       .from(webhooks)
       .where(eq(webhooks.apiKeyId, params.apiKeyId));
-    if (Number(existing[0]?.n ?? 0) >= MAX_WEBHOOKS_PER_KEY) {
+    if (webhookCreateLimitReached(Number(existing[0]?.n ?? 0), params.plan)) {
       return { error: "limit_reached" };
     }
     const secret = generateWebhookSecret();
