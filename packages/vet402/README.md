@@ -22,6 +22,14 @@ npx vet402 check https://api.example.com/v1/quote
 
 Prints `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN` with the reasons and the public record. Exit code 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error. `--json` prints the full result. No key, no wallet, nothing is paid.
 
+## Seller: lint your own URL in CI
+
+```bash
+npx vet402 lint https://staging.example.com/v1/quote
+```
+
+One unpaid L0 probe of **your** URL. Does not call vet402.com, does not pay, and does not write the public ledger or score. Exit code 0 pass, 1 fail, 2 unverified, 3 usage error. Optional flags `--pay-to`, `--network`, `--price-amount` and `--price-asset` cross-check the live 402 against your Bazaar listing. Example workflow: [seller-ci](https://github.com/vet402/vet402/tree/main/examples/seller-ci).
+
 ## Buyer: check a URL before paying
 
 ```typescript

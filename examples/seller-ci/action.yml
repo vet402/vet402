@@ -1,0 +1,51 @@
+name: vet402 seller lint
+description: Unpaid L0 lint of an x402 seller URL. No payment and no public ledger write.
+inputs:
+  url:
+    description: HTTPS (or localhost http) URL of the endpoint to probe
+    required: true
+  method:
+    description: HTTP method (GET or POST)
+    required: false
+    default: GET
+  pay-to:
+    description: Optional Bazaar payTo for metadata cross-check
+    required: false
+  network:
+    description: Optional Bazaar network for metadata cross-check
+    required: false
+  price-amount:
+    description: Optional Bazaar price amount (atomic string)
+    required: false
+  price-asset:
+    description: Optional Bazaar price asset address
+    required: false
+  vet402-version:
+    description: npm version of the vet402 package to run
+    required: false
+    default: latest
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+    - name: vet402 lint
+      shell: bash
+      # Inputs go through env, not into the script text, so a URL cannot inject shell.
+      env:
+        LINT_URL: ${{ inputs.url }}
+        LINT_METHOD: ${{ inputs.method }}
+        LINT_PAY_TO: ${{ inputs.pay-to }}
+        LINT_NETWORK: ${{ inputs.network }}
+        LINT_PRICE_AMOUNT: ${{ inputs.price-amount }}
+        LINT_PRICE_ASSET: ${{ inputs.price-asset }}
+        LINT_VERSION: ${{ inputs.vet402-version }}
+      run: |
+        set -euo pipefail
+        ARGS=(lint "$LINT_URL" --method "$LINT_METHOD")
+        if [ -n "$LINT_PAY_TO" ]; then ARGS+=(--pay-to "$LINT_PAY_TO"); fi
+        if [ -n "$LINT_NETWORK" ]; then ARGS+=(--network "$LINT_NETWORK"); fi
+        if [ -n "$LINT_PRICE_AMOUNT" ]; then ARGS+=(--price-amount "$LINT_PRICE_AMOUNT"); fi
+        if [ -n "$LINT_PRICE_ASSET" ]; then ARGS+=(--price-asset "$LINT_PRICE_ASSET"); fi
+        npx --yes "vet402@${LINT_VERSION}" "${ARGS[@]}"

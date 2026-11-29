@@ -1,9 +1,12 @@
 #!/usr/bin/env node
-// npx vet402 check <url> [--json]
-// Asks vet402 whether it has seen this x402 URL deliver when paid. No key, no wallet, no payment.
-// Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
+// npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
+// npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
+//   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
+//   check exit: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error
 import { check } from "./check.js";
-const USAGE = "usage: npx vet402 check <url> [--json]";
+import { lint, lintExitCode } from "./lint.js";
+const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
+const LINT_USAGE = "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
 export function exitCodeOf(r) {
     if (r.recommendation === "ALLOW")
         return 0;
@@ -11,7 +14,7 @@ export function exitCodeOf(r) {
         return 1;
     return 2;
 }
-export function render(url, r) {
+export function renderCheck(url, r) {
     if (r.recommendation === "UNKNOWN")
         return `UNKNOWN  ${url}\n  ${r.reason}`;
     const lines = [`${r.recommendation}  ${url}`];
@@ -24,19 +27,60 @@ export function render(url, r) {
     lines.push(`  record: ${r.evidenceUrl}`);
     return lines.join("\n");
 }
-export async function main(argv, out = process.stdout, err = process.stderr) {
-    const args = argv.filter((a) => a !== "--json");
-    const json = argv.includes("--json");
-    if (args[0] !== "check" || args.length !== 2) {
-        err.write(`${USAGE}\n`);
+export function renderLint(url, r) {
+    const lines = [`${r.verdict}  ${url}`];
+    if (r.reasonCodes.length > 0)
+        lines.push(`  reasons: ${r.reasonCodes.join(", ")}`);
+    if (r.failReason)
+        lines.push(`  detail: ${r.failReason}`);
+    if (r.httpStatus !== null)
+        lines.push(`  http: ${r.httpStatus}`);
+    return lines.join("\n");
+}
+function flagValue(argv, flag) {
+    const i = argv.indexOf(flag);
+    if (i === -1 || i + 1 >= argv.length)
+        return undefined;
+    return argv[i + 1];
+}
+function parseLintDeclare(argv) {
+    const payTo = flagValue(argv, "--pay-to");
+    const network = flagValue(argv, "--network");
+    const priceAmount = flagValue(argv, "--price-amount");
+    const priceAsset = flagValue(argv, "--price-asset");
+    const method = flagValue(argv, "--method");
+    if (!payTo && !network && !priceAmount && !priceAsset && !method)
+        return undefined;
+    return {
+        ...(method ? { method } : {}),
+        ...(payTo ? { payTo } : {}),
+        ...(network ? { network } : {}),
+        ...(priceAmount ? { priceAmount } : {}),
+        ...(priceAsset ? { priceAsset } : {}),
+    };
+}
+function lintFlags(argv) {
+    const skip = new Set();
+    for (const f of ["--method", "--pay-to", "--network", "--price-amount", "--price-asset"]) {
+        const i = argv.indexOf(f);
+        if (i !== -1 && i + 1 < argv.length) {
+            skip.add(f);
+            skip.add(argv[i + 1]);
+        }
+    }
+    return argv.filter((a) => a !== "--json" && !skip.has(a));
+}
+async function runCheck(argv, out, err, json) {
+    if (argv.length !== 2) {
+        err.write(`${CHECK_USAGE}\n`);
         return 3;
     }
-    const url = args[1];
+    const url = argv[1];
     try {
         new URL(url);
     }
     catch {
-        err.write(`vet402: not a URL: ${url}\n${USAGE}\n`);
+        err.write(`vet402: not a URL: ${url}\n${CHECK_USAGE}\n`);
         return 3;
     }
     let r;
@@ -47,8 +91,41 @@ export async function main(argv, out = process.stdout, err = process.stderr) {
         err.write(`${e instanceof Error ? e.message : String(e)}\n`);
         return 3;
     }
-    out.write(json ? `${JSON.stringify(r, null, 2)}\n` : `${render(url, r)}\n`);
+    out.write(json ? `${JSON.stringify(r, null, 2)}\n` : `${renderCheck(url, r)}\n`);
     return exitCodeOf(r);
+}
+async function runLint(argv, out, err, json) {
+    const args = lintFlags(argv);
+    if (args.length !== 2) {
+        err.write(`${LINT_USAGE}\n`);
+        return 3;
+    }
+    const url = args[1];
+    const method = flagValue(argv, "--method");
+    if (method && method.toUpperCase() !== "GET" && method.toUpperCase() !== "POST") {
+        err.write(`vet402: --method must be GET or POST\n${LINT_USAGE}\n`);
+        return 3;
+    }
+    let r;
+    try {
+        r = await lint({ url, declare: parseLintDeclare(argv) });
+    }
+    catch (e) {
+        err.write(`${e instanceof Error ? e.message : String(e)}\n${LINT_USAGE}\n`);
+        return 3;
+    }
+    out.write(json ? `${JSON.stringify(r, null, 2)}\n` : `${renderLint(url, r)}\n`);
+    return lintExitCode(r);
+}
+export async function main(argv, out = process.stdout, err = process.stderr) {
+    const json = argv.includes("--json");
+    const cmd = argv[0];
+    if (cmd === "check")
+        return runCheck(argv.filter((a) => a !== "--json"), out, err, json);
+    if (cmd === "lint")
+        return runLint(argv, out, err, json);
+    err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n`);
+    return 3;
 }
 const invokedDirectly = (() => {
     try {
