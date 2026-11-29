@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { declaredRequestBodyFromDoc, declaredRequestUrlFromDoc } from "@/lib/observatory/declared-input-rules";
+import { challengeEvidenceForRow, x402ChallengeEvidence } from "@/lib/observatory/purchase-evidence";
 import {
   checkBinaryKind,
   checkDeclaredType,
@@ -11,6 +12,8 @@ import {
   checkShapeDrift,
   completeBodyOf,
   runAnswerChecks,
+  sellerDocumentFromChallenge402,
+  storedAnswerFromPurchaseRow,
   type StoredAnswer,
 } from "@/lib/observatory/answer-check";
 
@@ -143,6 +146,134 @@ test("shape_drift: 基準・同一・キー消失・キー追加は pass/fail", 
   assert.equal(removed.get("b2")?.reason, "shape_changed");
   const declared = checkShapeDrift([mk("c1", "2026-11-01T00:00:00Z", '{"x":1}', 7, { properties: { output: { properties: { example: { required: ["x"] } } } } })]);
   assert.equal(declared.get("c1")?.reason, "declared");
+});
+
+test("challenge_402 封筒: 本体を取り出さないと input_echo は sent_values_unverified", () => {
+  const url = "https://example.com/path";
+  const sellerDoc = {
+    x402Version: 2,
+    accepts: [],
+    extensions: { bazaar: { info: { input: { queryParams: { domain: "github.com" } } } } },
+  };
+  const envelope = {
+    v: 1,
+    protocol: "x402",
+    httpStatus: 402,
+    source: "body",
+    x402Version: 2,
+    acceptsCount: 0,
+    selectedAccept: null,
+    document: sellerDoc,
+  };
+  const declared = declaredRequestUrlFromDoc({ resourceUrl: url, document: sellerDoc });
+  const sha = createHash("sha256").update(declared.query!, "utf8").digest("hex");
+  const broken = checkInputEcho(
+    base({
+      resourceUrl: url,
+      challengeDocument: envelope,
+      requestQuery: "declared",
+      requestQuerySha256: sha,
+      bodyHead: '{"domain":"github.com"}',
+      bodyBytes: 23,
+    }),
+  );
+  assert.equal(broken.result, "not_checked");
+  assert.equal(broken.reason, "sent_values_unverified");
+  const row = storedAnswerFromPurchaseRow({
+    purchaseId: "env1",
+    endpointKey: "ep1",
+    attemptedAt: "2026-11-10T00:00:00.000Z",
+    status: "settled",
+    httpStatusPaid: 200,
+    l2Schema: null,
+    rawResponseMeta: {
+      requestQuery: "declared",
+      requestQuerySha256: sha,
+      bodyHead: '{"domain":"github.com"}',
+      bodyBytes: 23,
+      contentType: "application/json",
+    },
+    challengeDocument: envelope,
+    catalogDeclaredSchema: null,
+    resourceUrl: url,
+  });
+  assert.deepEqual(sellerDocumentFromChallenge402(envelope), sellerDoc);
+  const fixed = checkInputEcho(row);
+  assert.equal(fixed.result, "pass");
+  assert.equal(fixed.reason, "echo_match");
+});
+
+test("challenge_402 封筒: 書き手（x402ChallengeEvidence → challengeEvidenceForRow）の実物で input_echo が pass", () => {
+  const url = "https://example.com/path";
+  const accept = {
+    scheme: "exact",
+    network: "eip155:8453",
+    amount: "1000",
+    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    payTo: "0x" + "11".repeat(20),
+    maxTimeoutSeconds: 60,
+  };
+  const sellerDoc = {
+    x402Version: 2,
+    accepts: [accept],
+    extensions: { bazaar: { info: { input: { queryParams: { domain: "github.com" } } } } },
+  };
+  const stored = challengeEvidenceForRow(
+    x402ChallengeEvidence({
+      httpStatus: 402,
+      headers: new Headers({ "content-type": "application/json" }),
+      bodyText: JSON.stringify(sellerDoc),
+      selectedAccept: accept,
+    }),
+  );
+  assert.ok(stored && typeof stored === "object" && !Array.isArray(stored));
+  assert.equal((stored as Record<string, unknown>).source, "body", "書き手が本文から読んだ封筒");
+  assert.deepEqual(sellerDocumentFromChallenge402(stored), sellerDoc);
+  const declared = declaredRequestUrlFromDoc({ resourceUrl: url, document: sellerDoc });
+  const sha = createHash("sha256").update(declared.query!, "utf8").digest("hex");
+  const meta = {
+    requestQuery: "declared",
+    requestQuerySha256: sha,
+    bodyHead: '{"domain":"github.com"}',
+    bodyBytes: 23,
+    contentType: "application/json",
+  };
+  const before = checkInputEcho(base({ resourceUrl: url, challengeDocument: stored, requestQuery: "declared", requestQuerySha256: sha }));
+  assert.equal(before.reason, "sent_values_unverified", "封筒のまま渡すと照合が働かない（直す前の形）");
+  const row = storedAnswerFromPurchaseRow({
+    purchaseId: "env-writer",
+    endpointKey: "ep1",
+    attemptedAt: "2026-11-10T00:00:00.000Z",
+    status: "settled",
+    httpStatusPaid: 200,
+    l2Schema: null,
+    rawResponseMeta: meta,
+    challengeDocument: stored,
+    catalogDeclaredSchema: null,
+    resourceUrl: url,
+  });
+  const after = checkInputEcho(row);
+  assert.equal(after.result, "pass");
+  assert.equal(after.reason, "echo_match");
+});
+
+test("challenge_402 封筒: document が切り詰め（文字列）や null でも落ちない", () => {
+  const nullDoc = { v: 1, protocol: "x402", httpStatus: 402, source: null, document: null };
+  assert.deepEqual(sellerDocumentFromChallenge402(nullDoc), {});
+  const cut = { v: 1, protocol: "x402", httpStatus: 402, source: "body", document: '{"x402Version":2,"acc', truncated: { field: "document" } };
+  const v = checkInputEcho(base({ challengeDocument: sellerDocumentFromChallenge402(cut), requestQuery: "declared", requestQuerySha256: "00" }));
+  assert.equal(v.result, "not_checked");
+  assert.equal(sellerDocumentFromChallenge402(null) && typeof sellerDocumentFromChallenge402(null), "object");
+});
+
+test("challenge_402: accepts が最上位の古い行は封筒展開しない", () => {
+  const sellerDoc = {
+    x402Version: 2,
+    accepts: [{ scheme: "exact" }],
+    extensions: { bazaar: { info: { input: { bodyFields: { q: "1" } } } } },
+  };
+  const legacy = { ...sellerDoc, document: { should: "not win" } };
+  assert.equal(sellerDocumentFromChallenge402(legacy), legacy);
 });
 
 test("input_echo: declared なのに resourceUrl が無いと sent_values_unverified", () => {
