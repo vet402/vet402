@@ -2105,7 +2105,12 @@
               "store_unavailable",
               "accuracy_unavailable",
               "watchlist_unavailable",
+              "seller_self_watch",
+              "seller_not_found",
               "limit_reached",
+              "invalid_limit",
+              "invalid_since",
+              "changes_unavailable",
               "rate_limited",
               "mcp_disabled",
               "not_found",
@@ -4186,7 +4191,7 @@
       "name": "vet402 API Support",
       "url": "https://vet402.com/docs/api"
     },
-    "description": "Independent verification for the x402 agent-payment economy. Scores payee\nwallets and ERC-8004 agents on Base, returns a 0-100 score with an\nALLOW/WARN/BLOCK recommendation, and publishes what happened after those\nverdicts.\n\n**Disclaimer:** Scores are informational only and do not constitute a guarantee,\ncredit assessment, or investment advice. Every response that carries a score or\na published rate carries its own `disclaimer` string in the payload, so the\ncaveat travels with the number.\n\n**Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000\n/ Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month\nboundary. Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.\nScored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and\n`X-RateLimit-Remaining`. There is no per-second burst throttle on\nauthenticated calls — you may spend the quota as fast as you like; a `429`\nwith `Retry-After` means the monthly quota is exhausted. Separate IP-based\nabuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt\nkey-guessing and scraping and are not hit by valid authenticated traffic.\n\nKey-less calls are throttled per IP instead. Every response on those paths\ncarries `RateLimit-Limit` — the ceiling for that path, true for every caller.\n`RateLimit-Remaining` and `RateLimit-Reset` (IETF draft names, distinct from\nthe `X-RateLimit-*` monthly quota above) are per-caller counters and are sent\nonly on responses a shared cache does not replay to a different caller —\nchiefly the `429`, which also carries `Retry-After`. A CDN-cached `200`\ndeliberately omits them: a counter belonging to whoever populated the cache\nwould be a number that means something other than what it appears to mean.\n\n**Unknown paths.** Any request under `/api/` that matches no route answers\n`404` with a JSON body (`{\"error\":\"not_found\",\"path\":…}`), never an HTML\npage — a mistyped path is safe to feed to the same parser as every other\nresponse.\n",
+    "description": "Independent verification for the x402 agent-payment economy. Scores payee\nwallets and ERC-8004 agents on Base, returns a 0-100 score with an\nALLOW/WARN/BLOCK recommendation, and publishes what happened after those\nverdicts.\n\n**Disclaimer:** Scores are informational only and do not constitute a guarantee,\ncredit assessment, or investment advice. Every response that carries a score or\na published rate carries its own `disclaimer` string in the payload, so the\ncaveat travels with the number.\n\n**Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000\n/ Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month\nboundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key\nwatchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.\nScored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and\n`X-RateLimit-Remaining`. There is no per-second burst throttle on\nauthenticated calls — you may spend the quota as fast as you like; a `429`\nwith `Retry-After` means the monthly quota is exhausted. Separate IP-based\nabuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt\nkey-guessing and scraping and are not hit by valid authenticated traffic.\n\nKey-less calls are throttled per IP instead. Every response on those paths\ncarries `RateLimit-Limit` — the ceiling for that path, true for every caller.\n`RateLimit-Remaining` and `RateLimit-Reset` (IETF draft names, distinct from\nthe `X-RateLimit-*` monthly quota above) are per-caller counters and are sent\nonly on responses a shared cache does not replay to a different caller —\nchiefly the `429`, which also carries `Retry-After`. A CDN-cached `200`\ndeliberately omits them: a counter belonging to whoever populated the cache\nwould be a number that means something other than what it appears to mean.\n\n**Unknown paths.** Any request under `/api/` that matches no route answers\n`404` with a JSON body (`{\"error\":\"not_found\",\"path\":…}`), never an HTML\npage — a mistyped path is safe to feed to the same parser as every other\nresponse.\n",
     "license": {
       "name": "Proprietary"
     },
@@ -6562,6 +6567,58 @@
         ]
       }
     },
+    "/api/v1/evidence/{purchaseId}": {
+      "get": {
+        "description": "Returns vet402.evidence-pack/0.1 JSON for dispute workflows: the export.csv columns of one ledger row (including response_sha256 and response_bytes), pay_to, vet402 judgment and rules_version, monthly freeze reference, and Vet402-Signature. Optional format=kleros (ERC-1497 evidence) or format=erc8183 (ERC-8183 attachment) returns draft third-party shapes. See docs/evidence-pack.md. Does not return challenge_402, payment_payload or auth_nonce.",
+        "operationId": "getPurchaseEvidencePack",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchaseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "default",
+                "kleros",
+                "erc8183"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Evidence JSON (signed when signing key is configured)"
+          },
+          "400": {
+            "description": "invalid_purchase_id or invalid_query"
+          },
+          "404": {
+            "description": "not_found"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Signed evidence pack for one L1 purchase",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/find": {
       "get": {
         "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a short query string. Returns up to three sellers that passed the delivery rule,\nranked by Wilson 95% lower bound. One find-only store read per request aggregates paid\nattempts, applies the 80% delivered cutoff, matches the term on those listings, orders by\nWilson lower bound, then LIMITs before the handler ranks up to three. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
@@ -7194,6 +7251,125 @@
         },
         "security": [],
         "summary": "\"Had you followed the signals\" — both sides, machine-defined",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/observatory/changes": {
+      "get": {
+        "description": "JSON view of the same delisting, relisting, settle-drop and public L0 word\ntransitions already listed on endpoint record pages. Each row matches the\nseller change payload shape. Key-less; IP-throttled to 30/min.\n",
+        "operationId": "getObservatoryChanges",
+        "parameters": [
+          {
+            "description": "Return changes with id strictly after this change id.",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Seller host to filter (census host rule, lowercase).",
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "changes": {
+                      "items": {
+                        "properties": {
+                          "after": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "before": {
+                            "additionalProperties": true,
+                            "type": "object"
+                          },
+                          "changeId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "changesUrl": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "detectedOn": {
+                            "type": "string"
+                          },
+                          "endpointId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "publishedAt": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "recordUrl": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "resourceKey": {
+                            "type": "string"
+                          },
+                          "sellerHost": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "enum": [
+                              "seller.listing_changed",
+                              "seller.settle_drop",
+                              "seller.verdict_changed"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public change rows, oldest first in this page"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory store unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Endpoint catalog and L0 word changes on record",
         "tags": [
           "Observatory"
         ]
@@ -9363,7 +9539,7 @@
                       "type": "boolean"
                     },
                     "publicApiUsage": {
-                      "description": "Call counts per UTC day from client_usage_daily, for calls made without an API key. Rows from vet402's own monitors and observatory clients are left out. decision counts GET /api/v1/resources/{id}/decision. check counts GET /api/v1/check, a separate entry point, so it is not part of decision. sdk counts every route called by a client that names itself vet402-sdk/<semver>, and those calls are not counted again under decision or check. mcp counts rows whose client is vet402-mcp/<semver>. mcp:* routes from any other client are counted in otherRoutes. Current SDK and MCP releases may not send that User-Agent and then appear as other. These counts are not added to l1.attempts.",
+                      "description": "Call counts per UTC day from client_usage_daily, for calls made without an API key. Rows from vet402's own monitors and observatory clients are left out. decision counts GET /api/v1/resources/{id}/decision. check counts GET /api/v1/check, a separate entry point, so it is not part of decision. sdk counts every route called by a client that names itself vet402-sdk/<semver>, and those calls are not counted again under decision or check. mcp counts MCP tool calls (mcp:* routes other than mcp:initialize) from any client. mcpHandshakes counts MCP connections that called no tool (mcp:initialize). Current SDK and MCP releases may not send that User-Agent and then appear as other. These counts are not added to l1.attempts.",
                       "properties": {
                         "byDay": {
                           "items": {
@@ -9382,11 +9558,15 @@
                                 "type": "integer"
                               },
                               "mcp": {
-                                "description": "Rows whose client is vet402-mcp/<semver>.",
+                                "description": "MCP tool calls (mcp:* routes other than mcp:initialize) from any client.",
+                                "type": "integer"
+                              },
+                              "mcpHandshakes": {
+                                "description": "MCP connections that called no tool (mcp:initialize).",
                                 "type": "integer"
                               },
                               "otherRoutes": {
-                                "description": "Other clients, including mcp:* routes from unnamed clients.",
+                                "description": "Routes other than decision, check, resolve and MCP.",
                                 "type": "integer"
                               },
                               "resolve": {
@@ -9403,6 +9583,7 @@
                               "check",
                               "resolve",
                               "mcp",
+                              "mcpHandshakes",
                               "sdk",
                               "otherRoutes"
                             ],
@@ -9415,6 +9596,48 @@
                         },
                         "retrievedAt": {
                           "format": "date-time",
+                          "type": "string"
+                        },
+                        "weeklyCallers": {
+                          "description": "weeklyCallers counts distinct callers per UTC week starting Monday. keylessCallers counts keyless calls that got an answer on GET /api/v1/check, GET /api/v1/decision, GET /api/v1/resources/{id}/decision and MCP tool calls, as a sha256 of IP and User-Agent with a salt that changes every week. The raw IP and User-Agent are not stored, and the salt and rows are deleted when the week closes. keyedCallers counts API keys with a resource decision in the week, leaving out vet402's own keys. callers adds the two, so one person who calls both with and without a key counts twice. vet402's own monitors, observatory clients, site and crawlers are left out. top1Share is the share of keyless calls that came from the single busiest keyless caller, and is null when per-caller counts were not kept for that week. No caller is named.",
+                          "items": {
+                            "properties": {
+                              "callers": {
+                                "type": "integer"
+                              },
+                              "inProgress": {
+                                "description": "true while the week is still counting.",
+                                "type": "boolean"
+                              },
+                              "keyedCallers": {
+                                "type": "integer"
+                              },
+                              "keylessCallers": {
+                                "type": "integer"
+                              },
+                              "top1Share": {
+                                "description": "Share of keyless calls from the busiest keyless caller, 0 to 1.",
+                                "nullable": true,
+                                "type": "number"
+                              },
+                              "weekStart": {
+                                "format": "date",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "weekStart",
+                              "keylessCallers",
+                              "keyedCallers",
+                              "callers",
+                              "top1Share"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "weeklyCallersNote": {
+                          "description": "How weeklyCallers counts callers.",
                           "type": "string"
                         },
                         "weeklyExternal": {
@@ -12706,7 +12929,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Per-key watch limit reached (max 50)"
+            "description": "Per-key watch limit reached for this plan"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -12715,7 +12938,7 @@
             "description": "Watchlist store unavailable"
           }
         },
-        "summary": "Watch an agent or wallet (max 50 per key)",
+        "summary": "Watch an agent or wallet (per-plan cap, Free 10, Pro 50, Scale 500)",
         "tags": [
           "Watchlist"
         ]
@@ -12884,13 +13107,13 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "409": {
-            "description": "Per-key webhook limit reached (max 5)"
+            "description": "Per-key webhook limit reached for this plan"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "summary": "Register a webhook endpoint (max 5 per key)",
+        "summary": "Register a webhook endpoint (per-plan cap, Free 1, Pro 5, Scale 25)",
         "tags": [
           "Webhooks"
         ]
@@ -12940,10 +13163,6 @@
     {
       "description": "Production",
       "url": "https://vet402.com"
-    },
-    {
-      "description": "Local development",
-      "url": "http://localhost:3000"
     }
   ],
   "tags": [

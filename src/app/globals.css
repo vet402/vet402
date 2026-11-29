@@ -136,7 +136,9 @@
   --font-display: var(--font-martian), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* 紙の枠（枠線と影）は方法論の文書頁だけ（D1・2026-11-30）。他の頁の .sheet は枠の無い白の列。 */
 .rfc-doc .sheet {
+  border: var(--rule) solid var(--color-hair);
   box-shadow: 0 2px 14px rgba(35, 52, 86, 0.1);
 }
 
@@ -295,16 +297,13 @@ a:hover {
    ============================================================================ */
 @layer components {
   /* ---- 紙 ------------------------------------------------------------
-     ground の上に浮く1枚のシート。影は offset + blur を持つ実体のある影で、
-     ゼロオフセットの色付きハローではない（craft-floor「Depth」）。 */
+     列の幅と余白。枠線と影は付けない（方法論の頁だけ .rfc-doc .sheet で付ける）。 */
   .sheet {
     width: 100%;
     max-width: var(--column);
     min-width: 0;
     margin-inline: auto;
     background: #ffffff;
-    border: var(--rule) solid var(--color-hair);
-    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.08);
     padding: 3rem var(--sheet-pad);
   }
 
