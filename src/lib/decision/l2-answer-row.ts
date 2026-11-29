@@ -55,10 +55,10 @@ export async function fetchL2AnswerPurchaseRow(
            CASE WHEN ${catalogHasRecipe}::boolean
                   OR (coalesce(challenge_402->'document', challenge_402) #> '{extensions,vet402,answer}') IS NOT NULL
                 THEN challenge_402 END AS challenge_402,
-           resource_url
-    FROM x402_l1_purchases
-    WHERE endpoint_id = ${endpointId}::uuid AND ${sql.raw(deliveredPredicate())}
-    ORDER BY attempted_at DESC, id DESC LIMIT 1
+           (SELECT e.resource_url FROM x402_endpoints e WHERE e.id = p.endpoint_id) AS resource_url
+    FROM x402_l1_purchases p
+    WHERE p.endpoint_id = ${endpointId}::uuid AND ${sql.raw(deliveredPredicate("p"))}
+    ORDER BY p.attempted_at DESC, p.id DESC LIMIT 1
   `);
   const r = rowsOf<Record<string, unknown>>(raw)[0];
   if (!r) return null;
