@@ -53,7 +53,7 @@ test("G2: headline names lag from readChainFreshness fields only", () => {
 
 test("G3-003: indexed hosts cross-link /sellers and /x402/sellers", () => {
   const sellers = read("src/app/sellers/[host]/page.tsx");
-  assert.match(sellers, /reputationSellerPath/);
+  assert.match(sellers, /loadSellerPageReputationCrossLink/);
   assert.match(sellers, /indexed reputation page/);
   const rep = read("src/app/x402/sellers/[host]/page.tsx");
   assert.match(rep, /Full purchase record for/);

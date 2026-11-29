@@ -14,11 +14,7 @@ import {
   getSellerOtherChainsCached,
 } from "@/lib/sellers/cached";
 import { parseSellerHostParam } from "@/lib/sellers/host";
-import {
-  getReputationHostsCached,
-  reputationPageEligible,
-  reputationSellerPath,
-} from "@/lib/sellers/reputation";
+import { loadSellerPageReputationCrossLink } from "@/lib/sellers/reputation";
 import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
 import {
   SellerDetailView,
@@ -135,13 +131,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   }
   const detail = data.detail;
   const indexable = await sellerIndexGateForHost(detail.host);
-  const reputationSummaryHref = await getReputationHostsCached()
-    .then((allowed) =>
-      allowed?.includes(detail.host) && reputationPageEligible(detail)
-        ? reputationSellerPath(detail.host)
-        : null,
-    )
-    .catch(() => null);
+  const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
   const { page: rawPage } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(rawPage ?? "1")) || 1);
   // 構造化データ: I4 で索引対象のときだけ ItemPage + Dataset + BreadcrumbList（2026-11-28）。
