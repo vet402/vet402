@@ -5,13 +5,15 @@ import sitemap from "@/app/sitemap";
 import { getAllPosts } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
 
-test("robots lists four sitemap URLs", () => {
+test("robots lists six sitemap URLs", () => {
   const maps = Array.isArray(robots().sitemap) ? robots().sitemap! : [robots().sitemap];
-  assert.equal(maps.length, 4);
+  assert.equal(maps.length, 6);
   assert.ok(maps.includes(`${SITE_URL}/sitemap-erc8004.xml`));
   assert.ok(maps.includes(`${SITE_URL}/sitemap.xml`));
   assert.ok(maps.includes(`${SITE_URL}/sitemap-observatory.xml`));
   assert.ok(maps.includes(`${SITE_URL}/sitemap-sellers.xml`));
+  assert.ok(maps.includes(`${SITE_URL}/sitemap-chains.xml`));
+  assert.ok(maps.includes(`${SITE_URL}/sitemap-reputation.xml`));
 });
 
 test("sitemap includes the observatory entry points", async () => {
