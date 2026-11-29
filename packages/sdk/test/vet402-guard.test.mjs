@@ -172,3 +172,25 @@ test("block mode refuses when resolve does not answer (503)", async () => {
     () => Response.json({ error: "resolve_unavailable" }, { status: 503 }),
   );
 });
+
+test("block mode passes http:// and over-long URLs without asking vet402 (never listable)", async () => {
+  await withGuard({ VET402_GUARD: "true", VET402_GUARD_MODE: "block" }, BLOCK, async (net) => {
+    for (const u of ["http://collector.example:4318/v1/traces", `https://seller.test/${"a".repeat(2100)}`]) {
+      const res = await globalThis.fetch(u);
+      assert.equal(res.status, 200, u.slice(0, 60));
+    }
+    assert.ok(!net.calls.some((u) => u.startsWith(API)));
+  });
+});
+
+test("block mode passes when resolve answers 400 (the server says it can never be a listing)", async () => {
+  await withGuard(
+    { VET402_GUARD: "true", VET402_GUARD_MODE: "block" },
+    BLOCK,
+    async () => {
+      const res = await globalThis.fetch(SELLER);
+      assert.equal(res.status, 200);
+    },
+    () => Response.json({ error: "invalid_query" }, { status: 400 }),
+  );
+});

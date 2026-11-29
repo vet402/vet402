@@ -59,7 +59,9 @@ What the guard sends and skips:
   `localhost` keeps working.
 
 - A URL vet402 has no listing for (an LLM API, a trace exporter, any call that
-  is not an x402 resource) is recorded as `unlisted` and never blocked.
+  is not an x402 resource) is recorded as `unlisted` and never blocked. vet402
+  lists only `https` URLs of at most 2048 characters, so `http://` and longer
+  URLs read as `unlisted` without a request to vet402.
 - The first 11 dropped query names are the ones the server already ignores
   when it builds a resource id. The others are dropped for privacy only, so a
   listing whose URL needs one of them reads as `unlisted`.

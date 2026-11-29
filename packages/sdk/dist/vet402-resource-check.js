@@ -146,13 +146,29 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             await recordVet402SpanAttributes(record);
         return record;
     }
+    // vet402 lists https URLs of at most 2048 characters only (src/lib/resolve/classify.ts). Anything
+    // else is unlisted by definition: recorded, never sent, never blocked.
+    const lookupUrl = urlForVet402Lookup(resourceUrl);
+    if (!lookupUrl.startsWith("https://") || lookupUrl.length > 2048) {
+        const record = {
+            verdict: "unlisted",
+            host,
+            reasonCode: "resource_unlisted",
+            latencyMs: Math.round(performance.now() - started),
+            recommendation: null,
+            degraded: false,
+            blockedByPolicy: false,
+        };
+        if (options.recordSpan !== false)
+            await recordVet402SpanAttributes(record);
+        return record;
+    }
     const headers = { accept: "application/json", ...clientIdentityHeaders() };
     let recommendation = null;
     let degraded = false;
     let reasonCodes = [];
     let formulaVersion;
     try {
-        const lookupUrl = urlForVet402Lookup(resourceUrl);
         const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
         const resolveRes = await fetchImpl(resolveUrl, { headers });
         const resolved = await readJson(resolveRes);
@@ -161,7 +177,8 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             // resolve answered but vet402 has no listing for this URL (an LLM API, a trace exporter, any
             // non-x402 call): recorded, never blocked. A resolve that did not answer (429, 5xx, bad body)
             // is unreadable, and block mode refuses it.
-            const unlisted = resolveRes.ok && isPlainObject(resolved);
+            // 400 is the server saying the URL can never be a listing (not https, over 2048 characters).
+            const unlisted = (resolveRes.ok && isPlainObject(resolved)) || resolveRes.status === 400;
             const latencyMs = Math.round(performance.now() - started);
             const record = {
                 verdict: unlisted ? "unlisted" : "unavailable",
