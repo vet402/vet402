@@ -11,6 +11,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  deliveredPurchaseIdsOfFreeze,
+  freezeCarriesDelivery,
   DEFAULT_REPORTS_ORIGIN,
   fetchPublicMonthlyFreeze,
   packageMonthFromInput,
@@ -47,6 +49,10 @@ function loadFixture(path: string): MonthlyPackageInput {
   };
   if (!raw.summary || typeof raw.csvBody !== "string") {
     throw new Error("fixture must be { summary, csvBody, deliveredPurchaseIds }");
+  }
+  // 配達の列を持つ凍結（2026-11-30 以降）は、凍結だけで配達が分かる。deliveredPurchaseIds が無ければ凍結から作る。
+  if (!Array.isArray(raw.deliveredPurchaseIds) && Array.isArray(raw.summary.columns) && freezeCarriesDelivery(raw.summary.columns)) {
+    return { summary: raw.summary, csvBody: raw.csvBody, deliveredPurchaseIds: deliveredPurchaseIdsOfFreeze(raw.csvBody, raw.summary.columns) };
   }
   if (!Array.isArray(raw.deliveredPurchaseIds)) {
     throw new Error("fixture must carry deliveredPurchaseIds (delivered purchase_id values from delivery.csv)");

@@ -5823,7 +5823,7 @@ paths:
       description: |
         Summary of a frozen UTC month of purchase rows. The content hash is SHA-256
         over the frozen CSV body (data rows only, no header): same columns as the
-        default export. Rows in the hash are sorted by attempted_at as a
+        default export. A freeze can carry three more columns at the end: delivery, delivery_reason and payload_non_empty. They hold the values of the same columns of /api/v1/observatory/delivery.csv when the month was frozen, so the delivered count of a month stays readable after it leaves the 366-day window of that file. The columns field of the summary lists the columns of each month. Rows in the hash are sorted by attempted_at as a
         second-precision ISO-8601 string, then purchase_id (the live export sorts by
         full attempted_at first, so sub-second ties can differ). GET /api/v1/reports/{month}.csv
         returns that body. Before
@@ -5860,7 +5860,9 @@ paths:
       description: |
         The stored frozen CSV body for one closed UTC month (data rows only, no
         header). The response bytes are what contentSha256 in the JSON summary
-        hashes. Same columns as the default export. Rows are sorted by attempted_at as a
+        hashes. Same columns as the default export, read the columns field of
+        the JSON summary for the columns of that month (newer freezes end with
+        delivery, delivery_reason and payload_non_empty). Rows are sorted by attempted_at as a
         second-precision ISO string, then purchase_id (the live export uses full
         attempted_at before purchase_id, so ties within one UTC second can differ). Before vet402 stores a
         freeze, 404 with not_frozen_yet. An open month answers 400 with

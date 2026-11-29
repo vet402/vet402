@@ -81,7 +81,13 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
           <a href="/api/v1/observatory/export.csv" className="underline">
             /api/v1/observatory/export.csv
           </a>
-          . Rows in the hash use the same columns as that export. vet402 sorts them by <code>attempted_at</code> as a
+          . Rows in the hash use the same columns as that export. A freeze can end with three more columns,{" "}
+          <code>delivery</code>, <code>delivery_reason</code> and <code>payload_non_empty</code>, copied from{" "}
+          <a href="/api/v1/observatory/delivery.csv" className="underline">
+            /api/v1/observatory/delivery.csv
+          </a>{" "}
+          when the month was frozen, so the delivered count stays readable after the month leaves that file&apos;s 366-day
+          window. The <code>columns</code> field of the summary lists the columns of each month. vet402 sorts them by <code>attempted_at</code> as a
           second-precision ISO string, then <code>purchase_id</code>. That export orders by full <code>attempted_at</code>{" "}
           full precision before <code>purchase_id</code>, so rows that share the same UTC second can appear in a different
           order than in the frozen body. Daily roots for UTC days on or after the <code>frozen_at</code> date append one{" "}

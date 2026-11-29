@@ -317,3 +317,106 @@ test("C1: Hugging Face と Dune の説明も contentSha256 が伏せる前の本
   assert.match(files["huggingface/README.md"]!, /before `resource_key` was left empty/);
   assert.match(files["dune/DESCRIPTION.md"]!, /before `resource_key` was left empty/);
 });
+
+// ---- 2026-11-30: 配達の 3 列を持つ凍結（delivery.csv の 366 日の窓に頼らない） ----
+import { MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY, monthlyFreezeColumnsKind } from "@/lib/observatory/monthly-freeze";
+import { deliveredPurchaseIdsOfFreeze, freezeCarriesDelivery } from "@/lib/reports/package-month";
+
+const deliveryRows = [
+  { ...sampleRows[0], delivery: "delivered", delivery_reason: "", payload_non_empty: "true" },
+  {
+    ...sampleRows[0],
+    attempted_at: "2026-11-02T12:00:00Z",
+    resource_key: "b.example/api",
+    tx_hash: "0xbb",
+    purchase_id: "00000000-0000-4000-8000-000000000002",
+    response_bytes: "5",
+    delivery: "not_established",
+    delivery_reason: "settled_4xx",
+    payload_non_empty: "true",
+  },
+  {
+    ...sampleRows[0],
+    attempted_at: "2026-11-03T12:00:00Z",
+    resource_key: "c.example/api",
+    status: "settle_failed",
+    tx_hash: "",
+    purchase_id: "00000000-0000-4000-8000-000000000003",
+    delivery: "",
+    delivery_reason: "",
+    payload_non_empty: "",
+  },
+];
+
+function deliveryFreezeInput(month = "2026-11") {
+  const rows = deliveryRows.map((r) => ({ ...r, attempted_at: r.attempted_at.replace("2026-10", "2026-11") }));
+  const summary = {
+    ...buildMonthlyFreezeSummary(month, rows, MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY),
+    frozenAt: "2026-12-01T10:30:00.000Z",
+  };
+  const csvBody = serializeMonthlyLedgerExportBody(rows, MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY);
+  return { summary, csvBody };
+}
+
+test("凍結の列の形: 既定の 21 列か、末尾に配達の 3 列を足した物だけ", () => {
+  assert.equal(monthlyFreezeColumnsKind(EXPORT_CSV_COLUMNS), "export");
+  assert.equal(monthlyFreezeColumnsKind(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY), "export_with_delivery");
+  assert.deepEqual(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY.slice(0, EXPORT_CSV_COLUMNS.length), [...EXPORT_CSV_COLUMNS]);
+  assert.deepEqual(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY.slice(EXPORT_CSV_COLUMNS.length), ["delivery", "delivery_reason", "payload_non_empty"]);
+  assert.equal(monthlyFreezeColumnsKind([...EXPORT_CSV_COLUMNS, "delivery"]), null);
+  assert.equal(monthlyFreezeColumnsKind([...MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY].reverse()), null);
+  assert.throws(() => assertMonthlyPackageColumns([...EXPORT_CSV_COLUMNS, "delivery"].join(",")));
+  assert.doesNotThrow(() => assertMonthlyPackageColumns(MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY.join(",")));
+  const bad = deliveryFreezeInput();
+  assert.throws(() => assertMonthlyPackageSummary({ ...bad.summary, columns: [...EXPORT_CSV_COLUMNS, "mrr"] }));
+});
+
+test("配達の列を持つ凍結: delivered の集合は凍結の delivery 列から作る", () => {
+  const { summary, csvBody } = deliveryFreezeInput();
+  assert.equal(freezeCarriesDelivery(summary.columns), true);
+  assert.deepEqual([...deliveredPurchaseIdsOfFreeze(csvBody, summary.columns)], ["00000000-0000-4000-8000-000000000001"]);
+  assert.throws(() => deliveredPurchaseIdsOfFreeze(csvBody, EXPORT_CSV_COLUMNS));
+});
+
+test("配達の列を持つ凍結: 伏せる規則は凍結の delivery を読み、外から渡した集合に左右されない", () => {
+  const { summary, csvBody } = deliveryFreezeInput();
+  // 外から全部の id を渡しても、凍結で delivered でない b は名指ししない。
+  const all = new Set(deliveryRows.map((r) => r.purchase_id));
+  const w = withholdUndeliveredSellers(csvBody, summary.columns, all);
+  const keys = splitCsvRecordsRaw(w.csvBody).map((c) => c[1]);
+  assert.deepEqual(keys, ["a.example/api", "", ""]);
+  assert.equal(w.namedSellers, 1);
+  assert.equal(w.withheldRows, 2);
+});
+
+test("配達の列を持つ凍結: --fetch は delivery.csv を読まずに束の入力を作る", async () => {
+  const { summary, csvBody } = deliveryFreezeInput();
+  const asked: string[] = [];
+  const fetchFn = (async (url: string) => {
+    asked.push(url);
+    if (url.endsWith("/api/v1/reports/2026-11.json")) return new Response(JSON.stringify(summary), { status: 200 });
+    if (url.endsWith("/api/v1/reports/2026-11.csv")) return new Response(csvBody, { status: 200 });
+    return new Response("gone", { status: 503 });
+  }) as typeof fetch;
+  const got = await fetchPublicMonthlyFreeze("2026-11", "https://vet402.test", fetchFn);
+  assert.equal(got.ok, true);
+  if (got.ok) assert.deepEqual([...got.input.deliveredPurchaseIds], ["00000000-0000-4000-8000-000000000001"]);
+  assert.equal(asked.some((u) => u.includes("delivery.csv")), false);
+});
+
+test("配達の列を持つ凍結: 束の CSV の見出しは凍結の列のまま・説明に 3 列を書く・英語の決まりを守る", () => {
+  const { summary, csvBody } = deliveryFreezeInput();
+  const input = { summary, csvBody, deliveredPurchaseIds: deliveredPurchaseIdsOfFreeze(csvBody, summary.columns) };
+  const files = buildMonthlyReportBundleFiles(input);
+  const header = headerLineOfCsv(files["zenodo/vet402-ledger-2026-11.csv"]!);
+  assert.deepEqual(header.split(","), [...MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY]);
+  for (const rel of ["zenodo/README.md", "zenodo/metadata.json", "huggingface/README.md"]) {
+    const text = files[rel]!;
+    assert.match(text, /delivery_reason/, `${rel} names the delivery columns`);
+    assert.doesNotMatch(text, /[—–;]/, `${rel} has a dash or semicolon`);
+    assert.doesNotMatch(text, /\b(we|our|us)\b/i, `${rel} uses first person plural`);
+  }
+  // 21 列の凍結の説明には 3 列の文を足さない。
+  const legacy = buildMonthlyReportBundleFiles(fixtureInput());
+  assert.doesNotMatch(legacy["zenodo/README.md"]!, /delivery_reason/);
+});

@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { MonthlyPackageInput } from "@/lib/reports/package-month";
+import { deliveredPurchaseIdsOfFreeze, freezeCarriesDelivery, type MonthlyPackageInput } from "@/lib/reports/package-month";
 import {
   DEFAULT_RESEARCH_ORIGIN,
   buildResearchBundle,
@@ -75,6 +75,10 @@ function loadMonthFixture(path: string): MonthlyPackageInput {
   };
   if (!raw.summary || typeof raw.csvBody !== "string") {
     throw new Error(`${path}: expected { summary, csvBody, deliveredPurchaseIds }`);
+  }
+  // 配達の列を持つ凍結（2026-11-30 以降）は、凍結だけで配達が分かる。deliveredPurchaseIds が無ければ凍結から作る。
+  if (!Array.isArray(raw.deliveredPurchaseIds) && Array.isArray(raw.summary.columns) && freezeCarriesDelivery(raw.summary.columns)) {
+    return { summary: raw.summary, csvBody: raw.csvBody, deliveredPurchaseIds: deliveredPurchaseIdsOfFreeze(raw.csvBody, raw.summary.columns) };
   }
   if (!Array.isArray(raw.deliveredPurchaseIds)) {
     throw new Error(`${path}: deliveredPurchaseIds must be an array`);

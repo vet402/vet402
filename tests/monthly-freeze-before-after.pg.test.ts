@@ -166,7 +166,10 @@ if (!TEST_DB) {
       const { hashMonthlyLedgerExportBody } = await import("@/lib/observatory/monthly-freeze");
       const { rows, columns } = await (
         await import("@/lib/observatory/ledger-export")
-      ).readLedgerExportRows(db, { kind: "utc_month", month: "2026-11" });
+      ).readLedgerExportRows(db, { kind: "utc_month", month: "2026-11" }, { includeDelivery: true });
+      // 2026-11-30: 新しい凍結は配達の 3 列を末尾に持つ。列の一覧は summary.columns が正。
+      assert.deepEqual([...frozen!.columns], [...mf.MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY]);
+      assert.deepEqual([...columns], [...frozen!.columns]);
       assert.equal(hashMonthlyLedgerExportBody(rows, columns), frozen!.contentSha256);
       void EXPORT_CSV_COLUMNS;
     });

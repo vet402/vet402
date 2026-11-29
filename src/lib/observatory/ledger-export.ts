@@ -6,6 +6,7 @@ import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
 import { heldReasonSql } from "@/lib/observatory/delivery";
+import { deliveryOutcomeOf } from "@/lib/observatory/delivery-values";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { ledgerExportCsvShape } from "@/lib/observatory/export-csv-ledger-shape";
 import { l2ReadingColumnsSql, l2ReadingOf } from "@/lib/observatory/l2-check";
@@ -43,6 +44,42 @@ function monthBounds(month: string): { start: string; endExclusive: string } {
   return { start, endExclusive };
 }
 
+/**
+ * 月次凍結だけが末尾に足す配達の 3 列（2026-11-30）。値は delivery.csv の同名の列と同じ関数（deliveryOutcomeOf）で作る。
+ * delivery.csv は直近 366 日の窓なので、凍結した月の「届いた」は約 1 年後に公開の面から読めなくなる。凍結に同じ値を
+ * 残し、凍結だけで再現できるようにする。export.csv の既定の列（EXPORT_CSV_COLUMNS）は変えない。
+ * settled でない行は 3 列とも空（delivery.csv に行が無いのと同じ意味）。
+ */
+export const LEDGER_FREEZE_DELIVERY_COLUMNS = ["delivery", "delivery_reason", "payload_non_empty"] as const;
+
+function payloadNonEmptyText(v: unknown): string | null {
+  if (v === true) return "true";
+  if (v === false) return "false";
+  return null;
+}
+
+function httpStatusNumber(v: unknown): number | null {
+  if (typeof v === "number" && Number.isInteger(v)) return v;
+  if (typeof v === "string" && /^[0-9]{1,4}$/.test(v)) return Number(v);
+  return null;
+}
+
+/** 1 行に配達の 3 列を足す（delivery.csv の deliveryCsvValuesFromRow と同じ規則）。 */
+export function withLedgerDeliveryColumns(r: Record<string, unknown>): Record<string, unknown> {
+  const payloadNonEmpty = r.payload_non_empty === true ? true : r.payload_non_empty === false ? false : null;
+  const outcome = deliveryOutcomeOf({
+    status: String(r.status ?? ""),
+    httpStatusPaid: httpStatusNumber(r.http_status_paid),
+    payloadNonEmpty,
+  });
+  return {
+    ...r,
+    delivery: outcome?.delivery ?? null,
+    delivery_reason: outcome?.reason ?? null,
+    payload_non_empty: outcome ? payloadNonEmptyText(payloadNonEmpty) : null,
+  };
+}
+
 /** export.csv と同じ l2_reading の読み直し。 */
 export function mapLedgerExportRow(r: Record<string, unknown>): Record<string, unknown> {
   const l2Schema = typeof r.l2_schema === "string" ? r.l2_schema : null;
@@ -66,10 +103,13 @@ export function mapLedgerExportRow(r: Record<string, unknown>): Record<string, u
 export async function readLedgerExportRows(
   db: Pick<AppDb, "execute">,
   window: LedgerExportWindow,
-  opts?: { limit?: number; includeErc8004Agent?: boolean },
+  opts?: { limit?: number; includeErc8004Agent?: boolean; includeDelivery?: boolean },
 ): Promise<ReadLedgerExportResult> {
   const limit = opts?.limit;
-  const { columns, extraSelectSql } = ledgerExportCsvShape(opts?.includeErc8004Agent === true);
+  const includeDelivery = opts?.includeDelivery === true;
+  const shape = ledgerExportCsvShape(opts?.includeErc8004Agent === true);
+  const columns: readonly string[] = includeDelivery ? [...shape.columns, ...LEDGER_FREEZE_DELIVERY_COLUMNS] : shape.columns;
+  const extraSelectSql = includeDelivery ? `${shape.extraSelectSql}, pu.payload_non_empty` : shape.extraSelectSql;
 
   let timeFilter: ReturnType<typeof sql>;
   if (window.kind === "rolling_days") {
@@ -110,7 +150,7 @@ export async function readLedgerExportRows(
   const emit = truncated && limit !== undefined ? rows.slice(0, limit - 1) : rows;
   return {
     columns,
-    rows: emit.map(mapLedgerExportRow),
+    rows: includeDelivery ? emit.map((r) => withLedgerDeliveryColumns(mapLedgerExportRow(r))) : emit.map(mapLedgerExportRow),
     truncated,
   };
 }
