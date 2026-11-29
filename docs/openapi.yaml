@@ -1356,6 +1356,62 @@ paths:
         "503":
           description: Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)
 
+  /api/v1/observatory/delivery-feed:
+    get:
+      operationId: exportObservatoryDeliveryFeed
+      tags: [Observatory]
+      summary: Settled rows with the three delivery values (JSON pages)
+      description: |
+        The same population and column meanings as
+        `/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.
+        Every row is `settled`. The rolling window is the last 366 days. The
+        window is fixed: there is no `days` query. Rows are read in
+        `attempted_at` ascending order with `purchase_id` as a tie-breaker.
+
+        Query `after` is an opaque cursor from the prior page `next` field. It
+        encodes the stored `attempted_at` time with microsecond precision and
+        the row `purchase_id`. When `after` points before the window start,
+        vet402 answers from the window start and sets `windowStart` in the
+        body. `limit` is a decimal integer from 1 to 1000, default 500.
+        `delivery` is an optional comma-separated list of `delivered`,
+        `no_body_observed`, and `not_established`. When omitted, all three are
+        returned. Any other query parameter, or a duplicate name, is 400
+        `invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is
+        400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.
+
+        The response body has `items` (objects whose keys are the delivery.csv
+        column names), `next` (cursor or null), `retrievedAt`, `definitions`
+        (the same text as `x-vet402-column-notes` on delivery.csv), and
+        `license` (`CC-BY-4.0`). IP-throttled to 30/min, counted apart from delivery.csv. Reads the store one
+        export at a time across all callers (503 `export_busy` with
+        `Retry-After`). Definitions:
+        `https://vet402.com/observatory/methodology#delivery-values`.
+      security: []
+      parameters:
+        - in: query
+          name: after
+          required: false
+          schema: { type: string }
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+        - in: query
+          name: delivery
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: JSON page, oldest row in the window first within the page order
+          content:
+            application/json: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: Rate limited
+        "503":
+          description: Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)
+
   /api/v1/observatory/l0/export.csv:
     get:
       operationId: exportObservatoryL0Latest
@@ -8290,6 +8346,8 @@ components:
             - chain_unreadable
             - invalid_host
             - not_in_catalog
+            - invalid_after
+            - invalid_delivery
             - invalid_body
             - body_too_large
             - invalid_challenge

@@ -59,6 +59,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/observatory/erc8004/feedback/:purchase_id" },
   { method: "GET", path: "/api/v1/observatory/erc8004/weekly/:agentId" },
   { method: "GET", path: "/api/v1/observatory/delivery.csv" },
+  { method: "GET", path: "/api/v1/observatory/delivery-feed" },
   { method: "GET", path: "/api/v1/graph/payto/:address" },
   { method: "GET", path: "/api/v1/observatory/anchors" },
   { method: "GET", path: "/api/v1/observatory/anchors/day" },
