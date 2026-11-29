@@ -1,0 +1,151 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "vet402 paid check",
+    "version": "1.0.0",
+    "description": "Paid twin of the free GET /api/v1/check. Same JSON, no per-minute cap after payment."
+  },
+  "servers": [
+    {
+      "url": "https://vet402.com"
+    }
+  ],
+  "x-service-info": {
+    "categories": [
+      "security",
+      "data"
+    ],
+    "docs": {
+      "homepage": "https://vet402.com",
+      "apiReference": "https://vet402.com/docs/api",
+      "llms": "https://vet402.com/llms.txt"
+    }
+  },
+  "paths": {
+    "/api/v1/paid/check": {
+      "get": {
+        "operationId": "paidCheckX402Seller",
+        "summary": "Check one x402 or MPP seller URL against vet402's purchase record",
+        "description": "Return vet402's purchase record for one x402 or MPP seller URL: recommendation, reason codes, delivery, the payTo, amount and network it paid, and the public record URL. Same JSON as the free GET /api/v1/check.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "description": "The absolute https URL the agent is about to pay.",
+            "example": "https://api.exa.ai/search"
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z]{1,10}$"
+            },
+            "description": "HTTP method of the paid call (default GET).",
+            "example": "POST"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Seller check document, identical to GET /api/v1/check. A URL with no record returns not_in_catalog true and charged false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "recommendation": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "ALLOW",
+                        "WARN",
+                        "BLOCK",
+                        null
+                      ]
+                    },
+                    "reason_codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "not_in_catalog": {
+                      "type": "boolean"
+                    },
+                    "verified_terms": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "verified_pay_to_by_network": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "record_url": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "as_of": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_query, invalid_url or invalid_method, returned with charged false."
+          },
+          "402": {
+            "description": "Payment Required. MPP Solana challenge in WWW-Authenticate and x402 Base challenge in PAYMENT-REQUIRED and the body."
+          },
+          "503": {
+            "description": "temporarily_unavailable or too_slow_retry, returned with charged false."
+          }
+        },
+        "x-payment-info": {
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.002000"
+          },
+          "protocols": [
+            {
+              "mpp": {
+                "method": "solana",
+                "intent": "charge",
+                "currency": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+              }
+            },
+            {
+              "x402": {
+                "accepts": [
+                  {
+                    "scheme": "exact",
+                    "network": "eip155:8453",
+                    "payTo": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986"
+                  }
+                ]
+              }
+            }
+          ],
+          "description": "Check one seller URL against vet402's purchase record"
+        }
+      }
+    }
+  }
+}

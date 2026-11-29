@@ -39,6 +39,15 @@ export function paidCheckRails(): PaidCheckRails {
   return { solana, base };
 }
 
+/**
+ * MPP pull mode (the payer signs, vet402 broadcasts). Off unless PAID_CHECK_MPP_PULL=1.
+ * The pay CLI (solana-foundation/pay) only sends pull credentials, so without this
+ * a pay user cannot buy the paid check on Solana.
+ */
+export function paidCheckMppPullEnabled(): boolean {
+  return process.env.PAID_CHECK_MPP_PULL?.trim() === "1";
+}
+
 export function paidCheckConfigured(rails: PaidCheckRails = paidCheckRails()): boolean {
   return rails.solana !== null || rails.base !== null;
 }

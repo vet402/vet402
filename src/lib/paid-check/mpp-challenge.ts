@@ -28,7 +28,12 @@ export function verifyMppChallengeId(secret: string, id: string, realm: string, 
   }
 }
 
-export function buildMppSolanaChallenge(rails: NonNullable<PaidCheckRails["solana"]>, amount: string, nowMs: number = Date.now()): {
+export function buildMppSolanaChallenge(
+  rails: NonNullable<PaidCheckRails["solana"]>,
+  amount: string,
+  nowMs: number = Date.now(),
+  supportedModes: readonly ("push" | "pull")[] = ["push"],
+): {
   wwwAuthenticate: string;
   request: MppSolanaRequest;
   requestB64: string;
@@ -39,7 +44,7 @@ export function buildMppSolanaChallenge(rails: NonNullable<PaidCheckRails["solan
     amount,
     currency: SOLANA_USDC_MINT,
     recipient: rails.recipient,
-    methodDetails: { supportedModes: ["push"] },
+    methodDetails: { supportedModes: [...supportedModes] },
   };
   const requestB64 = b64urlJson(request);
   const expires = new Date(nowMs + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();

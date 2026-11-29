@@ -13,10 +13,16 @@ import {
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
-import { verifyMppPushPayment, type MppVerifyDeps } from "./mpp-verify";
+import {
+  prepareMppPullPayment,
+  settleMppPullPayment,
+  verifyMppPushPayment,
+  type MppVerifyDeps,
+} from "./mpp-verify";
+import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimMppSignature } from "./ledger";
 import { recordOveragePayment } from "./ledger";
-import { paidCheckConfigured, paidCheckPriceAtomic, paidCheckRails } from "./config";
+import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 /**
@@ -25,6 +31,17 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
  * leaving a payment taken and no answer. So nothing is settled or claimed after it.
  */
 export const PAID_CHECK_SETTLE_START_BY_MS = 38_000;
+
+/**
+ * MPP pull: vet402 broadcasts the payer's signed tx. Past this point the tx is not
+ * sent at all, so a slow answer never leaves money moved without a reply.
+ */
+export const PAID_CHECK_PULL_BROADCAST_BY_MS = 15_000;
+/**
+ * MPP pull: every send, status and verify read stops here (route maxDuration is
+ * 60 s). The claim and the ledger write come after, well inside the limit.
+ */
+export const PAID_CHECK_PULL_SETTLE_BY_MS = 42_000;
 
 function tooSlow(): NextResponse {
   return NextResponse.json(
@@ -55,7 +72,8 @@ function payment402(
   const headers: Record<string, string> = { ...rateHeaders, ...exposeHeaders({}) };
 
   if (rails.solana) {
-    headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount).wwwAuthenticate;
+    const modes: ("push" | "pull")[] = paidCheckMppPullEnabled() ? ["push", "pull"] : ["push"];
+    headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount, Date.now(), modes).wwwAuthenticate;
   }
 
   if (rails.base) {
@@ -211,6 +229,11 @@ export async function handlePaidCheck(
         expectedRecipient: rails.solana.recipient,
       } satisfies MppVerifyDeps);
 
+    const parsed = parseMppCredentialHeader(authPayment!);
+    if (!("error" in parsed) && parsed.payload.type === "transaction" && paidCheckMppPullEnabled()) {
+      return handleMppPull(request, authPayment!, mppDeps, check, checkDeps, started, now, deps.recordOverage ?? recordOveragePayment);
+    }
+
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
@@ -260,4 +283,78 @@ export async function handlePaidCheck(
   const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
   const rh = gate.ok ? gate.headers : {};
   return payment402(request, rh, "payment_rail_mismatch");
+}
+/**
+ * MPP pull mode (2026-11-30). The order keeps the payer's money still until the
+ * answer is ready: check the credential, build the answer, broadcast, check the
+ * landed tx on chain, then claim the signature and answer. A URL with no record,
+ * or an error answer, sends nothing.
+ */
+async function handleMppPull(
+  request: NextRequest,
+  authPayment: string,
+  mppDeps: MppVerifyDeps,
+  check: typeof handleCheck,
+  checkDeps: ReturnType<typeof mcpDeps>,
+  started: number,
+  now: () => number,
+  record: typeof recordOveragePayment,
+): Promise<NextResponse> {
+  const prepared = await prepareMppPullPayment(authPayment, mppDeps);
+  if ("error" in prepared) {
+    const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
+    return payment402(request, gate.ok ? gate.headers : {}, prepared.error);
+  }
+
+  const answer = await check(request, checkDeps);
+  if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
+    return attachChargedFalse(answer) as Promise<NextResponse>;
+  }
+  if (now() - started > PAID_CHECK_PULL_BROADCAST_BY_MS) return tooSlow();
+
+  const settled = await settleMppPullPayment(prepared, { ...mppDeps, nowMs: now }, started + PAID_CHECK_PULL_SETTLE_BY_MS);
+  if ("error" in settled) {
+    if (settled.retryable) {
+      // Nothing was claimed. Sending the same credential again, before the challenge
+      // expires, finishes the payment once the tx shows up on chain.
+      logServerErrorSafe("paid_check_pull_pending", new Error(settled.error));
+      return NextResponse.json(
+        { error: "payment_pending", reason: settled.error, signature: prepared.signature, charged: "unknown" },
+        { status: 503, headers: exposeHeaders({ "Retry-After": "5" }) },
+      );
+    }
+    const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
+    return payment402(request, gate.ok ? gate.headers : {}, settled.error);
+  }
+
+  // One checked tx buys one answer: the claim is unique per signature, so of two
+  // requests carrying the same tx only the first to get here answers.
+  const claimed = await (mppDeps.claimSignature ?? claimMppSignature)(settled.signature);
+  if (!claimed) {
+    const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
+    return payment402(request, gate.ok ? gate.headers : {}, "signature_reused");
+  }
+
+  const receipt = {
+    method: "solana",
+    intent: "charge",
+    transaction: settled.signature,
+    payer: settled.payer,
+    amount: settled.amount,
+    recipient: settled.recipient,
+  };
+  await record({
+    network: settled.network,
+    rail: "mpp",
+    payer: settled.payer,
+    amountAtomic: settled.amount,
+    tx: settled.signature,
+  });
+  return new NextResponse(await answer.text(), {
+    status: 200,
+    headers: answerHeaders(answer, {
+      "X-Payment-Status": "settled",
+      "Payment-Receipt": Buffer.from(JSON.stringify(receipt)).toString("base64url"),
+    }),
+  });
 }
