@@ -31,7 +31,8 @@ import {
 import TrackView from "@/components/site/TrackView";
 import SellerCalledVsDeliveredSection from "@/components/site/sellers/SellerCalledVsDeliveredSection";
 import SellerDeliveryCalendar from "@/components/site/sellers/SellerDeliveryCalendar";
-import SellerHostBadgeSection from "@/components/site/sellers/SellerHostBadgeSection";
+import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
+import { primaryListingUrl } from "@/lib/verdict/card-data";
 import SellerRefundSection from "@/components/site/sellers/SellerRefundSection";
 import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section";
 
@@ -135,6 +136,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const detail = data.detail;
   const indexable = await sellerIndexGateForHost(detail.host);
   const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
+  const cardListingUrl = primaryListingUrl(detail);
   const { page: rawPage } = await searchParams;
   const page = Math.max(1, Math.trunc(Number(rawPage ?? "1")) || 1);
   const pageListings = await readSellerDetailListingsPageSlice(detail, page).catch(() => null);
@@ -187,6 +189,13 @@ export default async function SellerPage({ params, searchParams }: Props) {
         pageListings={pageListings}
         now={Date.parse(detail.fetchedAt)}
         revalidateSec={PUBLIC_READ_REVALIDATE}
+        afterTitle={
+          cardListingUrl ? (
+            <div className="mx-auto mt-6 w-full max-w-[34rem]">
+              <SellerVerdictCard host={detail.host} listingUrl={cardListingUrl} />
+            </div>
+          ) : null
+        }
         afterSummary={
           <>
             {reputationSummaryHref ? (
@@ -201,7 +210,6 @@ export default async function SellerPage({ params, searchParams }: Props) {
             <SellerCalledVsDeliveredSection host={detail.host} />
             <SellerRefundSection host={detail.host} />
             <SellerErc8004Section host={detail.host} />
-            <SellerHostBadgeSection host={detail.host} />
             <SellerDeliveryCalendar detail={detail} />
           </>
         }

@@ -1,3 +1,4 @@
+import "./helpers/css-module-stub";
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
