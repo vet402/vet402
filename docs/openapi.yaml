@@ -1002,6 +1002,42 @@ paths:
         "503":
           description: Store unavailable
 
+  /api/v1/evidence/{purchaseId}:
+    get:
+      operationId: getPurchaseEvidencePack
+      tags: [Observatory]
+      summary: Signed evidence pack for one L1 purchase
+      description: >-
+        Returns vet402-evidence-pack/0.1 JSON for dispute workflows: the export.csv
+        columns of one ledger row (including response_sha256 and response_bytes), pay_to,
+        vet402 judgment and rules_version, monthly freeze reference, and Vet402-Signature.
+        Optional format=kleros (ERC-1497 evidence) or format=erc8183 (ERC-8183 attachment)
+        returns draft third-party shapes. See docs/evidence-pack.md. Does not return
+        challenge_402, payment_payload or auth_nonce.
+      security: []
+      parameters:
+        - in: path
+          name: purchaseId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: format
+          required: false
+          schema:
+            type: string
+            enum: [default, kleros, erc8183]
+      responses:
+        "200":
+          description: Evidence JSON (signed when signing key is configured)
+        "400":
+          description: invalid_purchase_id or invalid_query
+        "404":
+          description: not_found
+        "429":
+          description: Rate limited
+        "503":
+          description: Observatory unavailable
+
   /api/v1/observatory/erc8004/feedback/{purchase_id}:
     get:
       operationId: getErc8004PurchaseFeedback
