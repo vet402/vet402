@@ -197,6 +197,39 @@ export function mcpClientUsageLabel(raw: string | null | undefined, ownPage = fa
 }
 
 /**
+ * 掲載サイトの巡回・死活監視・調査の道具が名乗る語（2026-11-29・WORK_ORDERS「つないだのに道具を呼ばない」）。
+ * 11/22〜11/28 の /mcp の要求の UA の 9 割近くが probe・indexer・liveness・registry などを名乗る巡回だった
+ * （Vercel の requests ログで数えた）。`+https://…` の連絡先を UA に書くのも巡回の慣習なので含める。
+ * MCP の initialize だけに使う。resolve・decision・tools/call の数え方は変えない。
+ * index は語として独立したときだけ（LlamaIndex を巡回にしない）。research・inspector は実行環境や開発の道具の名前に入るので使わない。
+ */
+const MCP_PROBE_RE =
+  /bot|crawl|spider|slurp|probe|prober|scan|\bindex\b|indexer|indexing|registry|directory|census|monitor|watch|liveness|uptime|health|check|observer|survey|verif|harvest|catalog|radar|archive|inventory|audit|sentinel|\+https?:\/\//i;
+
+/**
+ * mcp:initialize の client の値（2026-11-29）。clientInfo.name だけでは 11/22〜11/28 の 96% が other になり、
+ * 巡回と実行環境を分けられなかった。返す値は今までと同じ決まった名前の中だけ（新しい名前を保存しない）。
+ * 順:
+ *   1. UA が自社の確認 → self-monitor
+ *   2. clientInfo.name（`<name>/<version>`）を mcpClientUsageLabel に通し、MCP の表か配布物か self-monitor に当たればそれ
+ *   3. UA を MCP の表に当てる（Cursor・Claude-User など、clientInfo が汎用の名前の実行環境）
+ *   4. clientInfo.name か UA が巡回の語（MCP_PROBE_RE）を含む → crawler
+ *   5. 2 の値（other・crawler・browser）
+ * 生の値（clientInfo・UA）は返さない・保存しない。
+ */
+export function mcpInitializeUsageLabel(clientInfo: string | null | undefined, userAgent: string | null | undefined): string {
+  const ua = (userAgent ?? "").slice(0, UA_READ_CHARS);
+  if (ua && isSelfMonitorUa(ua)) return SELF_MONITOR_CLIENT;
+  const byInfo = mcpClientUsageLabel(clientInfo);
+  if (byInfo === SELF_MONITOR_CLIENT || MCP_CLIENTS.includes(byInfo) || byInfo.includes("/")) return byInfo;
+  const uaLower = ua.toLowerCase();
+  for (const rule of MCP_CLIENT_RULES) if (rule.test(uaLower)) return rule.client;
+  const info = (clientInfo ?? "").slice(0, UA_READ_CHARS);
+  if (MCP_PROBE_RE.test(info) || MCP_PROBE_RE.test(ua)) return CRAWLER_CLIENT;
+  return byInfo;
+}
+
+/**
  * その日の種類が上限に達した後、新しい client を寄せる先。配布物の版は `<名前>/other`。
  * 決まった名前は自分自身（上限に関係なく自分の行に足す）。
  */

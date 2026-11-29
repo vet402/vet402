@@ -13,6 +13,12 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-29 MCP の initialize を巡回と実行環境に分けて数える・いつ使うかの1文
+
+- **何を**: `mcp:initialize` の client を `mcpInitializeUsageLabel`（`src/lib/api/client-usage.ts`）で決める。clientInfo が表（cursor・claude・chatgpt・grok-bot・paybox）に当たらなければ UA も表に当て、clientInfo か UA が巡回の語（probe・indexer・liveness・registry・`+https://` の連絡先など）を含めば `crawler`。保存する値は今までの決まった名前だけ。`SERVER_INSTRUCTIONS` の先頭と `check_x402_seller` の description の先頭に、402 を受けた x402 URL について何を返すかの1文を足した。道具の名前・引数・出力の形は変えない。
+- **なぜ**: 11/22〜11/28 の initialize 4,857 件のうち 4,621 件が `other` で、巡回と実行環境を分けられなかった（WORK_ORDERS「つないだのに道具を呼ばない」）。
+- **影響**: 本番に出た後の `mcp:initialize` の `other` が減り `crawler` が増える。`publicApiUsage.byDay.mcpHandshakes` の合計は変わらない（client を問わず数える）。tools/call の数え方は変えない。
+
 ## 2026-11-27 L1 に Hedera のレーン（hedera network (pre-agenticmarkets, product work)）
 
 - **何を**: `hedera:mainnet` の x402 exact（`@x402/hedera` 2.31.0・HBAR だけ・facilitator は Blocky402 の fee payer だけ）を L1 のレーンに足した（`src/lib/observatory/hedera402-payer.ts`・`l1-runner.ts`）。Blocky402 の `/discovery/resources` を目録の同期に足した（本番は `source = blocky402_discovery` の出品、試験網は件数の写し `blocky402_testnet_discovery` だけ・aux の 01:30 UTC）。決済の読み直しは mirror node（`settlement-verify-hedera.ts`・取引 ID と tinybar の完全一致）。公開名 Hedera・HashScan のリンク・facilitator `blocky402`。

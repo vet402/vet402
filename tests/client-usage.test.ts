@@ -446,6 +446,42 @@ test("MCP の client: self-monitor → MCP の表（grok-bot・cursor・claude�
   ]);
 });
 
+test("mcp:initialize の client: clientInfo と UA から巡回と実行環境を分け、値は決まった名前だけ（2026-11-29）", async () => {
+  const { mcpInitializeUsageLabel, MCP_CLIENTS, FIXED_CLIENTS } = await import("@/lib/api/client-usage");
+  const cases: [string | null, string | null, string][] = [
+    // 実行環境: clientInfo が表に当たる
+    ["cursor-vscode/1.0.0", "Cursor/3.13.0", "cursor"],
+    ["claude-ai/0.1.0", "Claude-User", "claude"],
+    // 実行環境: clientInfo が汎用の名前でも UA が表に当たる
+    ["mcp/1.0.0", "Claude-User", "claude"],
+    ["mcp-client/1.0.0", "Mozilla/5.0 (compatible; grok-agent/1.0; +https://x.ai)", "grok-bot"],
+    // 巡回: UA の語か連絡先 URL
+    ["mcp/1.0.0", "SentinelOracle/1.0 (+https://example.com/opt-out; liveness-only, never invokes tools)", "crawler"],
+    ["histor/1.0", "histor/1.0 (+https://example.com/#crawler; read-only: discover + tools/list)", "crawler"],
+    ["x", "mcptry.com indexer (+https://example.com/about)", "crawler"],
+    ["x", "HostedMCPBot/1.0 (+https://example.org/bot)", "crawler"],
+    ["Toolquorum-observer/1.0", "node", "crawler"], // clientInfo の語でも当たる
+    // 不明: 汎用の HTTP 道具
+    ["mcp/1.0.0", "node", "other"],
+    ["LlamaIndex/0.12.0", "python-httpx/0.28.1", "other"], // 実行環境の名前の index は巡回にしない
+    ["mcp-inspector/0.17.0", "node", "other"],
+    ["Deep Research Agent/1.0", "node", "other"],
+    ["mcp-index/1.0", "node", "crawler"],
+    [null, "python-httpx/0.28.1", "other"],
+    [null, null, "other"],
+    ["x", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", "other"],
+    // 自社と配布物は今までどおり
+    ["mcp/1.0.0", "kizuna-scout/1.0", "self-monitor"],
+    ["vet402-mcp/0.9.0", "node", "vet402-mcp/0.9.0"],
+  ];
+  for (const [info, ua, want] of cases) assert.equal(mcpInitializeUsageLabel(info, ua), want, `${info} | ${ua}`);
+  // 返す値は決まった名前か配布物の版だけ（UA や clientInfo の文字列を返さない）
+  for (const [info, ua] of cases) {
+    const got = mcpInitializeUsageLabel(info, ua);
+    assert.ok(FIXED_CLIENTS.includes(got) || MCP_CLIENTS.includes(got) || /^vet402-(hermes|sdk|mcp)\//.test(got), got);
+  }
+});
+
 test("MCP の順は mcp:* だけ: resolve・decision の client は今までどおり（bot を含めば crawler）", async () => {
   const { clientUsageLabel, mcpClientUsageLabel } = await import("@/lib/api/client-usage");
   assert.equal(clientUsageLabel("grok-bot/1.0"), "crawler");
