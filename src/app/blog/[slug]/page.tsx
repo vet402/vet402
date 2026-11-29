@@ -94,26 +94,22 @@ export default async function BlogPostPage({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Note</span>
             <span>
               Published <span className="text-signal">{post.publishedAt}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>
               {post.updatedAt !== post.publishedAt ? `Updated ${post.updatedAt}` : buildMonth()}
             </span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{post.title}</h1>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
+        <h1 className="page-title mt-8">{post.title}</h1>
         {post.editorsNote ? (
           <p className="doc-note mt-8">{post.editorsNote}</p>
         ) : null}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { liveStatusLabel } from "@/lib/about/live-status-label";
 import type { HomeLedger } from "@/components/site/HomeLedger";
 import { ShareRule } from "@/components/site/Figures";
 import { fmt, lowestChainShareLine, type HomeExample } from "@/lib/observatory/home-example";
@@ -15,14 +16,15 @@ export function HomeIntro({
   readAt,
   settled4xx,
   example,
-  statusLabel,
+  latestPurchaseAt,
 }: {
   ledger: HomeLedger | null;
   readAt: string | null;
   settled4xx: number | null;
   example: HomeExample | null;
-  statusLabel: string;
+  latestPurchaseAt: string | null;
 }) {
+  const statusLabel = liveStatusLabel(latestPurchaseAt, readAt);
   const big = `${DISPLAY} font-bold tracking-[-0.03em] text-brand-deep`;
   const share = ledger ? lowestChainShareLine(ledger.chains) : "";
   const paidNotDelivered = ledger ? Math.max(0, ledger.settled - ledger.delivered) : 0;

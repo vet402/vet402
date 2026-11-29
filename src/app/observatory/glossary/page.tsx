@@ -79,13 +79,12 @@ export default async function ObservatoryGlossaryPage() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>One name per published number</span>
             <span className="doc-asof">Read at {formatReadAt(readAt)}</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory/state" className="underline">
@@ -100,7 +99,7 @@ export default async function ObservatoryGlossaryPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Observatory metrics glossary</h1>
+        <h1 className="page-title mt-8">Observatory metrics glossary</h1>
         <p className="doc-p mt-2 max-w-[62ch] text-brand">
           Each row is one public metric with a single display name. Other pages link here by id. Values come from the
           same cached reads as{" "}
@@ -115,9 +114,6 @@ export default async function ObservatoryGlossaryPage() {
             {formatEndpointSettledRelations(stats.l1)}
           </p>
         ) : null}
-
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head mt-6">
           <span className="sec-no">1.</span>
           <span>Metrics</span>

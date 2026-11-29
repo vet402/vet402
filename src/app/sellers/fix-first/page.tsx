@@ -37,7 +37,7 @@ export default async function FixFirstPage() {
         <FixFirstPreview board={board} />
       ) : (
         <article id="fix-first-ssr" className="sheet sheet-wide" aria-busy="true">
-          <h1 className="doc-title mt-8">What to fix first (Base)</h1>
+          <h1 className="page-title mt-8">What to fix first (Base)</h1>
           <p className="doc-p">
             The Base listings whose latest purchase did not deliver, grouped by what went wrong. The full board loads
             next.

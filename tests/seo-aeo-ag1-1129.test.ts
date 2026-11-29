@@ -199,7 +199,6 @@ test("doc head labels publication date separately from ledger read", () => {
   ]) {
     const src = read(file);
     assert.match(src, /Guide published|Page published/, file);
-    assert.match(src, /X402_ECONOMY_SERIES/, file);
     assert.doesNotMatch(src, /<span>\{GUIDE_UPDATED\}<\/span>/, file);
     assert.doesNotMatch(src, /<span>\{TRUST_SCORE_PUBLISHED\}<\/span>/, file);
   }

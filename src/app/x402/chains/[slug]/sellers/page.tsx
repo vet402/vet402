@@ -103,15 +103,14 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(itemListJsonLd) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>{chain.publicName}</span>
             <span>
               Ledger read <time dateTime={roster.fetchedAt}>{fmtUtc(roster.fetchedAt)} UTC</time>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href={`/x402/chains/${chain.slug}`} className="underline">
@@ -122,7 +121,7 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{headline}</h1>
+        <h1 className="page-title mt-8">{headline}</h1>
         <p className="doc-p">
           Each row is a host where vet402 recorded at least one delivered x402 purchase on {chain.publicName} in the last{" "}
           {SELLER_INDEX_DELIVERY_WINDOW_DAYS} days and the host passes the same index gate as{" "}
@@ -135,8 +134,6 @@ export default async function ChainSellersPage({ params }: { params: Promise<Par
         <p className="doc-p">
           CAIP-2 <code>{chain.caip2}</code>. Counts and dates come from the purchase ledger, not from listing price.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <TableScroll label={`x402 sellers on ${chain.publicName}`} className="mt-4">
           <table className="fact-table">
             <caption className="sr-only">

@@ -12,7 +12,6 @@ import {
 } from "@/lib/x402/seller-reputation-sections";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
-import { X402_ECONOMY_SERIES } from "@/lib/site/x402-doc-head";
 import { AEO_CHECK_CURL_EXAMPLE_COM, AEO_CHECK_RESPONSE_EXAMPLE } from "@/lib/x402/aeo-check-example";
 import { faqPageJsonLd, sellerReputationApiFaq } from "@/lib/x402/aeo-faqs";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -52,9 +51,8 @@ export default async function SellerReputationApiPage() {
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Before an agent pays</span>
             {readAt ? (
               <X402LedgerReadLabel readAt={readAt} />
@@ -62,23 +60,20 @@ export default async function SellerReputationApiPage() {
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>{X402_ECONOMY_SERIES}</span>
             <span>
               Page published <time dateTime={SELLER_REPUTATION_API_PUBLISHED}>{SELLER_REPUTATION_API_PUBLISHED}</time>
             </span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{PAGE.h1}</h1>
+        <h1 className="page-title mt-8">{PAGE.h1}</h1>
         {PAGE.lead.map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
         ))}
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>{PAGE.sections.curl.title}</span>

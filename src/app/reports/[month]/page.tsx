@@ -51,7 +51,7 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <article className="sheet">
-          <h1 className="doc-title">Monthly ledger freeze</h1>
+          <h1 className="page-title">Monthly ledger freeze</h1>
           <p className="doc-p">month must be YYYY-MM from 2026 through 2100.</p>
         </article>
       </main>
@@ -75,7 +75,7 @@ export default async function MonthlyLedgerFreezePage({ params }: Props) {
             dangerouslySetInnerHTML={{ __html: safeJsonLd(frozenMonthDatasetJsonLd(state.summary)) }}
           />
         ) : null}
-        <h1 className="doc-title">Monthly ledger freeze: {parsed.month}</h1>
+        <h1 className="page-title">Monthly ledger freeze: {parsed.month}</h1>
         <p className="doc-p">
           vet402 freezes one UTC month of purchase rows in the same column order as{" "}
           <a href="/api/v1/observatory/export.csv" className="underline">

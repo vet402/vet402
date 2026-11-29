@@ -25,8 +25,7 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
   const vet402Lines = previewSellers(vet402Groups, PREVIEW_LINES_PER_SECTION);
   return (
     <article id="fix-first-ssr" className="sheet sheet-wide" aria-busy="true">
-      <h1 className="doc-title mt-8">{fixFirstHeading(boardAsOfDay(board))}</h1>
-      <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
+      <h1 className="page-title mt-8">{fixFirstHeading(boardAsOfDay(board))}</h1>
       <p className="doc-p">
         The Base listings whose latest purchase did not deliver, grouped by what went wrong. vet402 reads the ledger on
         this page; the full board loads next.

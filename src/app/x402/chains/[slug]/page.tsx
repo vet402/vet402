@@ -79,9 +79,8 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>{chain.asset}</span>
             {readable && stats ? (
               <X402LedgerReadLabel readAt={stats.readAt} />
@@ -89,7 +88,7 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
               <span>Ledger unread</span>
             )}
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/x402/chains" className="underline">
@@ -102,11 +101,9 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">{chain.headline}</h1>
+        <h1 className="page-title mt-8">{chain.headline}</h1>
         <p className="doc-p">{chain.lead[0]}</p>
         <p className="doc-p">{chain.lead[1]}</p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>This read</span>

@@ -20,12 +20,11 @@ export default function PartnersPage() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Design partner program</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/playground" className="underline">
@@ -39,9 +38,7 @@ export default function PartnersPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Design Partners</h1>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
+        <h1 className="page-title mt-8">Design Partners</h1>
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">

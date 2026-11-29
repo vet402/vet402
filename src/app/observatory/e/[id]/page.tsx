@@ -190,9 +190,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Endpoint record (L0 · L1)</span>
             <span className="inline-flex items-center gap-1.5">
               Published state:{" "}
@@ -206,7 +205,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 doc-head で明示する。日付は UTC、日数は表示時点との差。 */}
             <span className="doc-asof">Last probed: {lastProbed}</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory" className="underline">
@@ -221,7 +220,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           </div>
         </div>
 
-        <h1 className="doc-title mt-8 break-words [overflow-wrap:anywhere]">{endpoint.resourceKey}</h1>
+        <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{endpoint.resourceKey}</h1>
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}
         {endpoint.isOperatorEndpoint && (
           <p className="mt-4 border border-brand-line bg-brand-wash px-4 py-3 text-[0.84375rem] text-brand-lift">
@@ -231,8 +230,6 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             purchases from it.
           </p>
         )}
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Catalog declaration</span>

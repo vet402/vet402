@@ -101,7 +101,7 @@ export function ReputationSellerArticle({
             <script key={i} type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(doc) }} />
           ))}
 
-        <h1 className="doc-title mt-8">{headline}</h1>
+        <h1 className="page-title mt-8">{headline}</h1>
         <p className="doc-p">
           <Link href={sellerPath(host)} className="underline">
             Full purchase record for {host}

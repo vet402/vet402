@@ -29,9 +29,9 @@ test("LP Fig.1: first stage is 'Endpoints on record' and the caption says it inc
   assert.match(fig, /activeEndpoints/, "caption prints the active count next to it");
 });
 
-test("observatory doc-head names fetched vs catalog total in words", () => {
+test("observatory page-meta names fetched vs catalog total in words", () => {
   const page = read("src/app/observatory/page.tsx");
-  const head = page.slice(page.indexOf('className="doc-head'), page.indexOf("doc-title"));
+  const head = page.slice(page.indexOf('className="page-meta'), page.indexOf("page-title"));
   assert.match(head, /fetched/, "the first number is called fetched");
   assert.match(head, /of catalog/, "the second number is called the catalog total");
   // 2026-10-30（設計 v5）: Bazaar の fetched はカーソルの周回で見えた行の数（重複を畳んだ後）に変わり、総数を下回りうる。

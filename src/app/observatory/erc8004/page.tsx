@@ -70,15 +70,14 @@ export default async function ObservatoryErc8004Page() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Report: ERC-8004 address match</span>
             <span className="doc-asof">
               Index read at <span className="text-signal">{data.readAt}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             <span>
               <Link href="/observatory/state" className="underline">

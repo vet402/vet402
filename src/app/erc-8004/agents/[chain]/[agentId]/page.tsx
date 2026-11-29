@@ -94,7 +94,7 @@ export default async function Erc8004AgentPage({ params }: Props) {
             dangerouslySetInnerHTML={{ __html: safeJsonLd(doc) }}
           />
         ))}
-        <h1 className="doc-title mt-8">
+        <h1 className="page-title mt-8">
           ERC-8004 agent {d.agentId} on {chainName}
         </h1>
         <p className="doc-p">

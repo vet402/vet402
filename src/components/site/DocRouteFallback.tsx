@@ -17,7 +17,7 @@ export function DocErrorPanel({
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <div className="sheet">
         <div className="doc-error-panel" role="alert">
-          <p className="doc-title !text-[1.0625rem]">Could not load {title}</p>
+          <p className="page-title !text-[1.0625rem]">Could not load {title}</p>
           <p className="mt-3 text-[0.84375rem]">
             This is a fault on our side, not with your input or connection.
           </p>

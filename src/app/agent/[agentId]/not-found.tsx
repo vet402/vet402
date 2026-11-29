@@ -16,24 +16,20 @@ export default function AgentNotFound() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <div className="doc-head">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Status report</span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">That is not a valid agent id</h1>
+        <h1 className="page-title mt-8">That is not a valid agent id</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
           An agent passport URL is an ERC-8004 agent id — a whole number, e.g.{" "}
           <code>/agent/42</code>.
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <p className="doc-p mt-8">
           Check the id for a typo, then try again. You can also{" "}
           <Link href="/leaderboard" className="doc-link">

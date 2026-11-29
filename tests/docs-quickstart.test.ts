@@ -43,8 +43,8 @@ function firstFence(after: string, lang: string): string {
 test("docs/api and /docs/mcp render QuickStart below H1", () => {
   const api = read("src/app/docs/api/page.tsx");
   const mcp = read("src/app/docs/mcp/page.tsx");
-  assert.match(api, /doc-title[\s\S]*<QuickStart/);
-  assert.match(mcp, /doc-title[\s\S]*<QuickStart/);
+  assert.match(api, /page-title[\s\S]*<QuickStart/);
+  assert.match(mcp, /page-title[\s\S]*<QuickStart/);
 });
 
 test("quickstart snippets match README.md", () => {

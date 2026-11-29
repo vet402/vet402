@@ -8,15 +8,9 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 
-const RFC_DOC_FILES = new Set([
-  "src/app/integrity/page.tsx",
-  "src/app/accuracy/page.tsx",
-  "src/app/corrections/page.tsx",
-  "src/app/observatory/methodology/page.tsx",
-  "src/app/legal/terms/page.tsx",
-  "src/app/legal/privacy/page.tsx",
-  "src/app/legal/notice/page.tsx",
-]);
+import { PAPER_APP_PAGE_PATHS } from "@/lib/design/paper-routes";
+
+const RFC_DOC_FILES = new Set<string>(PAPER_APP_PAGE_PATHS);
 
 function parseHexRgb(hex: string): [number, number, number] | null {
   const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
@@ -147,7 +141,7 @@ test("/decisions caps the register table on first paint", () => {
 test("/observatory/state folds catalog sources before the title", () => {
   const page = readFileSync("src/app/observatory/state/page.tsx", "utf8");
   const sources = page.indexOf("Sources and read times");
-  const h1 = page.indexOf('<h1 className="doc-title');
+  const h1 = page.indexOf('<h1 className="page-title');
   assert.ok(sources >= 0 && h1 >= 0 && sources < h1);
   assert.match(page, /<details[\s\S]*Sources and read times/);
 });

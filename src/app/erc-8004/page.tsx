@@ -149,7 +149,7 @@ export default async function Erc8004PillarPage() {
           />
         ))}
 
-        <h1 className="doc-title mt-8">ERC-8004: agent registries, explained with live payment data</h1>
+        <h1 className="page-title mt-8">ERC-8004: agent registries, explained with live payment data</h1>
         <p className="doc-p">{ERC8004_FAQ[0].answer}</p>
         <p className="doc-p">
           A registration shows that an agent exists. It does not show that the agent delivers when it is paid. vet402

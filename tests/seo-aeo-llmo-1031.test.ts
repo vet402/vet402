@@ -177,7 +177,7 @@ test("/docs/api opens with a plain answer: what vet402 is and how to check a sel
   const answerAt = src.indexOf("{API_DOCS_ANSWER}");
   assert.ok(answerAt > 0, "API_DOCS_ANSWER is not rendered");
   assert.ok(answerAt < src.indexOf('id="quickstart"'), "the answer must come before Quickstart");
-  assert.ok(answerAt > src.indexOf('<h1 className="doc-title'), "the answer comes after the title");
+  assert.ok(answerAt > src.indexOf('<h1 className="page-title'), "the answer comes after the title");
 });
 
 test("chain guide descriptions say what vet402 measures there and the asset it settles in", () => {

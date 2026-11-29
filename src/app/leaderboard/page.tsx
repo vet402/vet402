@@ -148,9 +148,8 @@ export default async function LeaderboardPage({
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Register of recently verified subjects</span>
             <span>
               {/* この頁のシアン1点。表に何行載っているかという事実。分母は
@@ -162,7 +161,7 @@ export default async function LeaderboardPage({
               </span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
             {/* 2026-08-13 UX監査R1 [A6]: 同じアドレスに2つの公開スコアが出る
                 （例: /payee は payee エンジン、この表は agent/wallet エンジン）。
@@ -177,10 +176,8 @@ export default async function LeaderboardPage({
 
         {/* 2026-09-02 監査: title / 見出し行 / H1 で呼称が 3 つあった。Register に統一。
             ヘッダーのナビ「Leaderboard」は SiteHeader.tsx 側（別系統）。 */}
-        <h1 className="doc-title mt-8">Register of recently verified subjects, ranked</h1>
+        <h1 className="page-title mt-8">Register of recently verified subjects, ranked</h1>
         <p className="doc-note mt-6 max-w-[70ch]">{PUBLIC_SCORE_DEPRECATED_NOTE}</p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">

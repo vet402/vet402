@@ -98,24 +98,22 @@ export default async function McpDocsPage() {
       <WideColumn />
       <article className="sheet sheet-wide mt-6 space-y-10">
         <div>
-          <div className="doc-head doc-head-compact">
-            <div className="doc-head-col">
+          <div className="page-meta">
+            <div className="page-meta-col">
               <span>Hosted MCP</span>
               <span>Streamable HTTP</span>
               <span>
                 Auth: <span className="text-signal">none</span>
               </span>
             </div>
-            <div className="doc-head-col">
+            <div className="page-meta-col">
               <span>vet402</span>
-              <span>x402 Economy</span>
               <span>{buildMonth()}</span>
             </div>
           </div>
-          <h1 className="doc-title mt-8">{DOCS_MCP_OG_TITLE}</h1>
+          <h1 className="page-title mt-8">{DOCS_MCP_OG_TITLE}</h1>
           <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
-          <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
         </div>
 
         <section id="connect" className="scroll-mt-32 space-y-3">

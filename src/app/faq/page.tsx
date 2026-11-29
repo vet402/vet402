@@ -58,23 +58,21 @@ export default async function FaqPage() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
 
-        <div className="doc-head doc-head-compact">
-          <div className="doc-head-col">
-            <span>Independent Measurement</span>
+        <div className="page-meta">
+          <div className="page-meta-col">
             <span>Questions and answers</span>
             <span>
               {/* この頁のシアン1点。設問数という事実。 */}
               Entries: <span className="text-signal">{FAQS.length}</span>
             </span>
           </div>
-          <div className="doc-head-col">
+          <div className="page-meta-col">
             <span>vet402</span>
-            <span>x402 Economy</span>
             <span>{buildMonth()}</span>
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Questions about x402 payments</h1>
+        <h1 className="page-title mt-8">Questions about x402 payments</h1>
         <p className="mx-auto mt-4 max-w-[62ch] text-center text-brand">
           {WHAT_IS_X402_LEAD[0]} {WHAT_IS_X402_LEAD[1]} The same answers are expanded in{" "}
           <Link href="/blog/what-is-x402" className="doc-link">
@@ -94,8 +92,6 @@ export default async function FaqPage() {
           </Link>
           .
         </p>
-        <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-
         {/* 2026-08-13: カードの積み重ねをやめ、番号付きの問答へ。同じ重さの箱を
             10個並べるのはこの分野の既定の型で、読む順序を何も伝えない。番号と
             ヘアラインなら、10件が1つの文書の中の連番として読める。 */}

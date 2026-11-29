@@ -87,7 +87,7 @@ test("the chain table sits under the new first screen and above the memo, behind
   const introAt = HOME.indexOf("<HomeIntro");
   const dlEnd = HOME.indexOf("</dl>");
   const chainsAt = HOME.indexOf("{ledger ? <SettledChainsSection ledger={ledger} /> : null}");
-  const rfcHead = HOME.indexOf('<div className="doc-head');
+  const rfcHead = HOME.indexOf("<MemoPageMeta");
   assert.ok(!HOME.includes("<LedgerSection"), "the two-count block is replaced by the sentence in HomeIntro");
   assert.ok(introAt > 0 && dlEnd > introAt && chainsAt > dlEnd && rfcHead > chainsAt, "order: intro, definitions, chains, memo");
 });

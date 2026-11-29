@@ -35,7 +35,7 @@ export default async function ReportsIndexPage() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <article className="sheet">
-        <h1 className="doc-title">Monthly ledger freezes</h1>
+        <h1 className="page-title">Monthly ledger freezes</h1>
         <p className="doc-p">
           vet402 stores one frozen purchase-ledger snapshot per closed UTC month. Each snapshot keeps the CSV body and a
           SHA-256 over that body. It uses the same columns as the default export, with rows sorted by{" "}
