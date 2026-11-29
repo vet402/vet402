@@ -194,7 +194,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           <p className="mt-1 text-[0.84375rem] text-brand-lift">
             The buyer-side question.{" "}
             <Link href="/signup" className="doc-link">
-              Get a key
+              Get API key
             </Link>
             . The free tier is {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.
           </p>

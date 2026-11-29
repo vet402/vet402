@@ -148,7 +148,7 @@ export default async function FaqPage() {
           </Link>
           <span aria-hidden="true" className="mx-2 text-brand-lift">·</span>
           <Link href="/signup" className="doc-link">
-            Get an API key
+            Get API key
           </Link>
         </p>
       </article>

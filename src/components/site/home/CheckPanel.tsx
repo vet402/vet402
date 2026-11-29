@@ -80,7 +80,7 @@ export function CheckPanel({ example }: { example: HomeExample | null }) {
             props={{ position: "hero_signup" }}
             className={buttonClass({ variant: "secondary", size: "md", className: "w-full sm:w-auto" })}
           >
-            Get a free API key
+            Get API key
           </TrackedLink>
           <TrackedLink
             href="/playground"

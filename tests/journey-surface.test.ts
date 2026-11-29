@@ -16,13 +16,15 @@ import { join } from "node:path";
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-test("desktop header names the observatory as a primary path", () => {
+test("desktop header names Records (observatory) as a primary path", () => {
   const header = read("src/components/site/SiteHeader.tsx");
-  const start = header.indexOf("const NAV_ITEMS");
+  const start = header.indexOf("SITE_HEADER_NAV_ITEMS");
   const itemsBlock = header.slice(start, header.indexOf("];", start) + 2);
-  assert.ok(itemsBlock.includes('href: "/observatory"'), "Observatory belongs in the 5-item header");
+  assert.ok(itemsBlock.includes('label: "Records"'), "Records belongs in the fixed header");
+  assert.ok(itemsBlock.includes('href: "/observatory"'));
   assert.ok(itemsBlock.includes('href: "/#lp-paste-url"'));
-  assert.ok(!itemsBlock.includes('href: "/accuracy"'), "Accuracy stays off the five-item header");
+  assert.ok(itemsBlock.includes('href: "/pricing"'));
+  assert.ok(!itemsBlock.includes('href: "/accuracy"'), "Accuracy stays off the header");
 });
 
 test("memo §4 lists the observatory as live and §5 does not call it unbuilt", () => {

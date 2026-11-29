@@ -18,26 +18,17 @@ import { buttonClass } from "@/components/ui/Button";
 import { Wordmark } from "@/components/site/Wordmark";
 import TrackedLink from "@/components/site/TrackedLink";
 
-type NavItem = { label: string; href: string };
+export type SiteHeaderNavItem = { label: string; href: string };
 
-const NAV_ITEMS: NavItem[] = [
-  { label: "Check a seller", href: "/#lp-paste-url" },
-  { label: "Observatory", href: "/observatory" },
+/** Fixed nav order on every marketing page (2026-11-29 owner D2). */
+export const SITE_HEADER_NAV_ITEMS: readonly SiteHeaderNavItem[] = [
+  { label: "Check", href: "/#lp-paste-url" },
+  { label: "Records", href: "/observatory" },
   { label: "Docs", href: "/docs/api" },
+  { label: "Pricing", href: "/pricing" },
   { label: "Dashboard", href: "/dashboard/login" },
   { label: "Get API key", href: "/signup" },
 ];
-
-/** Seller-check and MCP docs pages: body copy is keyless; signup is for extra score quota. */
-const KEYLESS_DOC_PATHS = ["/connect", "/x402/check-a-seller", "/docs/mcp", "/docs/api"] as const;
-
-function navItemsFor(pathname: string): NavItem[] {
-  const keylessFocus = KEYLESS_DOC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  if (!keylessFocus) return NAV_ITEMS;
-  return NAV_ITEMS.map((item) =>
-    item.href === "/signup" ? { label: "Free key (extra scores)", href: "/signup" } : item,
-  );
-}
 
 function currentNav(pathname: string, href: string): "page" | undefined {
   if (href.includes("#")) return undefined;
@@ -45,7 +36,7 @@ function currentNav(pathname: string, href: string): "page" | undefined {
   return undefined;
 }
 
-function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: NavItem[] }) {
+function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: readonly SiteHeaderNavItem[] }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const menuId = useId();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -74,7 +65,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: Na
       <button
         ref={menuButtonRef}
         type="button"
-        className="md:hidden -mr-2 flex h-11 w-16 items-center justify-end text-[0.84375rem] text-brand-deep"
+        className="site-header-menu-trigger md:hidden -mr-2 flex h-11 w-16 items-center justify-end text-[0.84375rem] text-brand-deep"
         aria-expanded={mobileOpen}
         aria-controls={menuId}
         aria-label="Site menu"
@@ -96,7 +87,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: Na
           onClick={(e) => {
             if ((e.target as HTMLElement).closest("a")) closeMenu();
           }}
-          className="absolute left-0 right-0 top-full z-40 flex max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto overscroll-contain border-b border-brand-deep bg-paper px-5 py-3 md:hidden"
+          className="site-header-mobile-nav absolute left-0 right-0 top-full z-40 flex max-h-[calc(100dvh-3.5rem)] flex-col overflow-y-auto overscroll-contain border-b border-brand-deep bg-paper px-5 py-3 md:hidden"
         >
           {items.map((item) =>
             item.href === "/signup" ? (
@@ -106,7 +97,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: Na
                 event="lp_cta_click"
                 props={{ position: "drawer_signup" }}
                 ariaCurrent={currentNav(pathname, item.href)}
-                className={buttonClass({ className: "mt-4 w-full" })}
+                className={`site-header-signup-cta ${buttonClass({ className: "mt-4 w-full" })}`}
               >
                 {item.label}
               </TrackedLink>
@@ -114,10 +105,14 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: Na
               <TrackedLink
                 key={item.href}
                 href={item.href}
-                event="nav_click"
-                props={{ label: item.label }}
+                event={item.label === "Check" ? "nav_check_click" : "nav_click"}
+                props={
+                  item.label === "Check"
+                    ? { href: item.href, label: item.label, position: "header" }
+                    : { label: item.label }
+                }
                 ariaCurrent={currentNav(pathname, item.href)}
-                className="min-h-11 border-b border-hair py-3 text-[0.84375rem] text-brand hover:text-brand-deep"
+                className="site-header-mobile-link min-h-11 border-b border-hair py-3 text-[0.84375rem] text-brand hover:text-brand-deep"
               >
                 {item.label}
               </TrackedLink>
@@ -131,7 +126,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: Na
 
 export function SiteHeader() {
   const pathname = usePathname() ?? "";
-  const items = navItemsFor(pathname);
+  const items = SITE_HEADER_NAV_ITEMS;
 
   const mainNav = items.filter((item) => item.href !== "/signup" && item.href !== "/dashboard/login");
   const dashboard = items.find((item) => item.href === "/dashboard/login")!;
@@ -155,10 +150,10 @@ export function SiteHeader() {
               <TrackedLink
                 key={item.href}
                 href={item.href}
-                event={item.label === "Check a seller" ? "nav_check_click" : "nav_click"}
+                event={item.label === "Check" ? "nav_check_click" : "nav_click"}
                 props={
-                  item.label === "Check a seller"
-                    ? { href: item.href, label: item.label }
+                  item.label === "Check"
+                    ? { href: item.href, label: item.label, position: "header" }
                     : { label: item.label }
                 }
                 ariaCurrent={currentNav(pathname, item.href)}
@@ -184,7 +179,7 @@ export function SiteHeader() {
               event="lp_cta_click"
               props={{ position: "header_signup" }}
               ariaCurrent={currentNav(pathname, signup.href)}
-              className={buttonClass()}
+              className={`site-header-signup-cta ${buttonClass()}`}
             >
               {signup.label}
             </TrackedLink>

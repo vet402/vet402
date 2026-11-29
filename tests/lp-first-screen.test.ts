@@ -114,7 +114,8 @@ test("the first screen defines the record and does not say 2xx or lookups", () =
   assert.match(page, /Paste a URL to see the record/);
   assert.match(page, /score lookups a month/);
   assert.match(page, /href="\/pricing"/);
-  assert.match(page, /href="#lp-paste-url"/);
+  assert.match(page, /href: "\/#lp-paste-url"/);
+  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
   assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
   assert.equal(cardDeliveredLabel({ held: true, delivered: false, httpStatus: 400 }), "held, inconclusive");
@@ -195,7 +196,7 @@ test("CC BY links to the license, and the home page uses its own footer", () => 
   assert.match(page, /href="https:\/\/creativecommons.org\/licenses\/by\/4.0\/"/);
   assert.match(page, /const FOOT_MAIN/);
   assert.match(chrome, /isHome \? null : <SiteFooter/);
-  assert.match(chrome, /isHome \? null : <SiteHeader/);
+  assert.match(chrome, /<SiteHeader \/>/);
 });
 
 test("footer type, link underlines, and the quiet button border stay grey", () => {

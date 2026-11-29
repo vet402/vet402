@@ -115,7 +115,7 @@ export default async function ConnectPage() {
           </p>
           <p className={styles.intro}>
             <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
-              Get a free API key
+              Get API key
             </Link>
           </p>
         </section>

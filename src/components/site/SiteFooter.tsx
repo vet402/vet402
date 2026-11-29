@@ -68,7 +68,7 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
     links: [
       { label: "Connect", href: "/connect" },
       { label: "API reference", href: "/docs/api" },
-      { label: "Get an API key", href: "/signup" },
+      { label: "Get API key", href: "/signup" },
       { label: "Dashboard", href: "/dashboard" },
       { label: "Verify a payee", href: "/payee" },
       { label: "Sellers", href: "/sellers" },

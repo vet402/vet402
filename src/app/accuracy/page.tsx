@@ -821,7 +821,7 @@ export default async function AccuracyPage() {
           <p className="mt-3 text-brand">
             Run a payment provider and want your outcomes counted?{" "}
             <Link href="/signup" className="doc-link">
-              Get an API key
+              Get API key
             </Link>{" "}
             and report them &mdash; partner-confirmed outcomes take precedence over our
             auto-detection.

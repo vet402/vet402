@@ -164,7 +164,7 @@ test("direction C keeps the seller search, the two entries, and the three defini
     'placeholder="api.example.com"',
     "Check a seller",
     'props={{ position: "hero_signup" }}',
-    "Get a free API key",
+    "Get API key",
     'props={{ position: "hero_playground" }}',
     "Try one check, no account",
   ]) {

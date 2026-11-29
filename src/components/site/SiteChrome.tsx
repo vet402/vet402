@@ -68,7 +68,7 @@ export function SiteChrome({
         </a>
       ) : null}
       <StatusBanner variant={isHome ? "quiet" : "strip"} />
-      {isHome ? null : <SiteHeader />}
+      <SiteHeader />
       <div id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1">
         {children}
       </div>

@@ -148,7 +148,7 @@ export default async function BlogPostPage({
             ·
           </span>
           <Link href="/signup" className="doc-link">
-            Get an API key
+            Get API key
           </Link>
         </p>
       </article>
