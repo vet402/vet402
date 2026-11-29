@@ -1,6 +1,6 @@
 import { claimMppSignature, isMppSignatureUsed, releaseMppSignature } from "./ledger";
-import { PublicKey } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
+import { PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import { SOLANA_MAINNET_CAIP2, SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import {
   createSolanaVerifyRpc,
@@ -17,6 +17,7 @@ const BLOCK_TIME_SLACK_MS = 60_000;
 export const SOLANA_RPC_TIMEOUT_MS = 8_000;
 
 function withTimeout<T>(p: Promise<T>, ms = SOLANA_RPC_TIMEOUT_MS): Promise<T> {
+  ms = Math.max(1, ms);
   return Promise.race([
     p,
     new Promise<T>((_, reject) => setTimeout(() => reject(new Error("solana_rpc_timeout")), ms).unref?.()),
@@ -91,7 +92,10 @@ export type MppVerifyDeps = {
   releaseSignature?: typeof releaseMppSignature;
 };
 
-export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps): Promise<MppVerifyOk | { error: string }> {
+type CheckedCredential = { cred: MppCredential; expiresMs: number };
+
+/** Challenge id, expiry and terms. Shared by push and pull. */
+function checkCredential(header: string, deps: MppVerifyDeps): CheckedCredential | { error: string } {
   const cred = parseMppCredentialHeader(header);
   if ("error" in cred) return cred;
 
@@ -123,34 +127,25 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
   if (req.amount !== deps.expectedAmount) return { error: "amount_mismatch" };
   if (req.recipient !== deps.expectedRecipient) return { error: "recipient_mismatch" };
 
-  if (cred.payload.type === "transaction") {
-    return { error: "push_only" };
-  }
-  if (cred.payload.type !== "signature" || typeof cred.payload.signature !== "string" || cred.payload.signature.length < 8) {
-    return { error: "signature_required" };
-  }
-
-  const signature = cred.payload.signature;
-  // A replayed signature is refused before two RPC reads and an answer are spent on it.
-  try {
-    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
-  } catch {
-    /* unreadable: fall through, the claim after the answer still refuses a reuse */
-  }
-
-  const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
-  if (!rpc) {
-    return { error: "solana_rpc_unconfigured" };
-  }
-
   try {
     getAssociatedTokenAddressSync(new PublicKey(SOLANA_USDC_MINT), new PublicKey(deps.expectedRecipient), true);
   } catch {
     return { error: "recipient_ata_invalid" };
   }
+  return { cred, expiresMs };
+}
 
+/** Read the landed tx and check amount, recipient and time. Shared by push and pull. */
+async function verifyOnChain(
+  signature: string,
+  expiresMs: number,
+  deps: MppVerifyDeps,
+  rpc: SolanaVerifyRpc,
+  commitment: "confirmed" | "finalized",
+  readTimeoutMs = SOLANA_RPC_TIMEOUT_MS,
+): Promise<MppVerifyOk | { error: string }> {
   try {
-    const status = await withTimeout(rpc.getSignatureStatus(signature));
+    const status = await withTimeout(rpc.getSignatureStatus(signature), readTimeoutMs);
     if (!status.value || status.value.err) {
         return { error: "tx_not_confirmed" };
     }
@@ -159,7 +154,13 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
         return { error: "tx_not_confirmed" };
     }
 
-    const tx = await withTimeout(rpc.getTransaction(signature, { maxSupportedTransactionVersion: 0 }));
+    const tx = await withTimeout(
+      rpc.getTransaction(
+        signature,
+        commitment === "finalized" ? { maxSupportedTransactionVersion: 0 } : { maxSupportedTransactionVersion: 0, commitment },
+      ),
+      readTimeoutMs,
+    );
     if (!tx?.meta || tx.meta.err) {
         return { error: "tx_not_found" };
     }
@@ -188,12 +189,6 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
     }
 
     let payer: string | null = null;
-    for (const t of transfers) {
-      if (t.mint === SOLANA_USDC_MINT && t.amount === deps.expectedAmount) {
-        payer = null;
-        break;
-      }
-    }
     for (const row of post) {
       if (row.mint === SOLANA_USDC_MINT && row.owner && row.owner !== deps.expectedRecipient) {
         const d = usdcOwnerDelta(pre, post, row.owner, SOLANA_USDC_MINT);
@@ -214,6 +209,163 @@ export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps):
     };
   } catch {
     return { error: "solana_verify_failed" };
+  }
+}
+
+export async function verifyMppPushPayment(header: string, deps: MppVerifyDeps): Promise<MppVerifyOk | { error: string }> {
+  const checked = checkCredential(header, deps);
+  if ("error" in checked) return checked;
+  const { cred, expiresMs } = checked;
+
+  if (cred.payload.type === "transaction") {
+    return { error: "push_only" };
+  }
+  if (cred.payload.type !== "signature" || typeof cred.payload.signature !== "string" || cred.payload.signature.length < 8) {
+    return { error: "signature_required" };
+  }
+
+  const signature = cred.payload.signature;
+  // A replayed signature is refused before two RPC reads and an answer are spent on it.
+  try {
+    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
+  } catch {
+    /* unreadable: fall through, the claim after the answer still refuses a reuse */
+  }
+
+  const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
+  if (!rpc) {
+    return { error: "solana_rpc_unconfigured" };
+  }
+  return verifyOnChain(signature, expiresMs, deps, rpc, "finalized");
+}
+
+/** A signed Solana tx is at most 1232 bytes, about 1644 base64 characters. */
+const MAX_PULL_TX_BASE64 = 2048;
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+export function base58Encode(bytes: Uint8Array): string {
+  let zeros = 0;
+  while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let out = "";
+  while (n > 0n) {
+    out = BASE58[Number(n % 58n)] + out;
+    n /= 58n;
+  }
+  return "1".repeat(zeros) + out;
+}
+
+export type MppPullPrepared = { signature: string; raw: Uint8Array; expiresMs: number };
+
+/**
+ * Pull mode (2026-11-30): the payer signed a transfer and vet402 broadcasts it.
+ * Nothing is sent here. The handler broadcasts only after the answer is ready,
+ * so a URL with no record never moves the payer's money.
+ */
+export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps): Promise<MppPullPrepared | { error: string }> {
+  const checked = checkCredential(header, deps);
+  if ("error" in checked) return checked;
+  const { cred, expiresMs } = checked;
+  if (cred.payload.type !== "transaction" || typeof cred.payload.transaction !== "string") {
+    return { error: "transaction_required" };
+  }
+  const b64 = cred.payload.transaction.trim();
+  if (b64.length === 0 || b64.length > MAX_PULL_TX_BASE64 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(b64)) {
+    return { error: "transaction_invalid" };
+  }
+  let tx: VersionedTransaction;
+  let raw: Uint8Array;
+  try {
+    raw = new Uint8Array(Buffer.from(b64.replace(/-/g, "+").replace(/_/g, "/"), "base64"));
+    tx = VersionedTransaction.deserialize(raw);
+  } catch {
+    return { error: "transaction_invalid" };
+  }
+  // vet402 does not pay fees or co-sign, so every required signature must be there.
+  const required = tx.message.header.numRequiredSignatures;
+  if (required < 1 || tx.signatures.length !== required || tx.signatures.some((sig) => sig.every((b) => b === 0))) {
+    return { error: "transaction_not_signed" };
+  }
+  // The tx must name the token program and the recipient's USDC account. The
+  // amount and recipient are read again from the chain after it lands.
+  const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+  const recipientAta = getAssociatedTokenAddressSync(
+    new PublicKey(SOLANA_USDC_MINT),
+    new PublicKey(deps.expectedRecipient),
+    true,
+  ).toBase58();
+  if (!keys.includes(TOKEN_PROGRAM_ID.toBase58()) || !keys.includes(recipientAta)) {
+    return { error: "transaction_not_a_usdc_transfer" };
+  }
+  const signature = base58Encode(tx.signatures[0]!);
+  try {
+    if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
+  } catch {
+    /* unreadable: the claim before the broadcast still refuses a reuse */
+  }
+  return { signature, raw, expiresMs };
+}
+
+/**
+ * How a pull settle ended without a checked payment. `retryable` means the same
+ * credential can be sent again: nothing was claimed, and the tx may still land.
+ */
+export type MppPullFailure = { error: string; retryable: boolean };
+
+/** On-chain results that will not change on a retry. */
+const FINAL_VERIFY_ERRORS = new Set(["amount_mismatch_on_chain", "transfer_checked_mismatch", "tx_before_challenge"]);
+
+/**
+ * Broadcast the prepared tx, wait for "confirmed", then run the same on-chain
+ * checks as push. Nothing is claimed here, so a retry with the same credential
+ * can finish a payment that landed after an earlier request gave up. A send
+ * error is not final by itself: a resent tx that already landed fails preflight
+ * as "already processed", and the status read below still finds it.
+ * `deadlineMs` is a wall-clock time from `deps.nowMs`. Every RPC read is cut to
+ * the time left.
+ */
+export async function settleMppPullPayment(
+  prepared: MppPullPrepared,
+  deps: MppVerifyDeps,
+  deadlineMs: number,
+  pollMs = 500,
+): Promise<MppVerifyOk | MppPullFailure> {
+  const now = () => deps.nowMs?.() ?? Date.now();
+  const left = () => Math.min(SOLANA_RPC_TIMEOUT_MS, deadlineMs - now());
+  const rpc = deps.rpc !== undefined ? deps.rpc : await createSolanaVerifyRpc();
+  if (!rpc?.sendRawTransaction) return { error: "solana_rpc_unconfigured", retryable: false };
+  // Only a refused send (preflight error) counts. A send that timed out may still land.
+  let sendFailed = false;
+  try {
+    await withTimeout(rpc.sendRawTransaction(prepared.raw), left());
+  } catch (err) {
+    sendFailed = !(err instanceof Error && err.message === "solana_rpc_timeout");
+  }
+  for (;;) {
+    let conf = "";
+    let seen = false;
+    try {
+      const status = await withTimeout(rpc.getSignatureStatus(prepared.signature), left());
+      if (status.value?.err) return { error: "tx_failed", retryable: false };
+      seen = status.value !== null;
+      conf = status.value?.confirmationStatus ?? "";
+    } catch {
+      /* keep polling until the deadline */
+    }
+    if (conf === "confirmed" || conf === "finalized") break;
+    // Preflight refused it (no funds, stale blockhash) and the chain has never seen it.
+    if (sendFailed && !seen) return { error: "broadcast_failed", retryable: false };
+    if (now() + pollMs >= deadlineMs) return { error: "tx_not_confirmed_yet", retryable: true };
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+  for (;;) {
+    const verified = await verifyOnChain(prepared.signature, prepared.expiresMs, deps, rpc, "confirmed", left());
+    if (!("error" in verified)) return verified;
+    if (FINAL_VERIFY_ERRORS.has(verified.error)) return { error: verified.error, retryable: false };
+    // A read right after "confirmed" can miss the tx on a lagging node. Try again while time is left.
+    if (now() + pollMs >= deadlineMs) return { error: verified.error, retryable: true };
+    await new Promise((r) => setTimeout(r, pollMs));
   }
 }
 

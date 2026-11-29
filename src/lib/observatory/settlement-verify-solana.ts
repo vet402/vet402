@@ -91,8 +91,13 @@ export type SolanaVerifyRpc = {
   }>;
   getTransaction(
     signature: string,
-    opts: { maxSupportedTransactionVersion: 0 },
+    opts: { maxSupportedTransactionVersion: 0; commitment?: "confirmed" | "finalized" },
   ): Promise<SolanaVerifyTransaction | null>;
+  /**
+   * Broadcast a transaction the payer already signed (MPP pull mode, 2026-11-30).
+   * Optional: only the paid check's pull path calls it.
+   */
+  sendRawTransaction?(raw: Uint8Array): Promise<string>;
 };
 
 /**
@@ -169,6 +174,8 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
   const conn = new Connection(url, "finalized");
   return {
     getGenesisHash: () => conn.getGenesisHash(),
+    sendRawTransaction: (raw) =>
+      conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 }),
     getSignatureStatus: async (signature) => {
       const res = await conn.getSignatureStatus(signature, { searchTransactionHistory: true });
       return {
@@ -189,7 +196,7 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
       // のどちらも読めない。どちらも金の経路の判定材料なので、命令を読む。
       const tx = await conn.getParsedTransaction(signature, {
         maxSupportedTransactionVersion: opts.maxSupportedTransactionVersion,
-        commitment: "finalized",
+        commitment: opts.commitment ?? "finalized",
       });
       if (!tx) return null;
       const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey.toBase58());
