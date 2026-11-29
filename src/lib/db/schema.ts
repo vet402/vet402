@@ -1382,6 +1382,18 @@ export const disputes = pgTable(
  * 課金は経済化設計書の関門（§5）を通るまで開始しない——ここは需要の実在を
  * 数えるためだけの保存で、メール送信もしない（外部送信は承認事項）。
  */
+/**
+ * WO-8 (2026-11-30): anonymous written answers to the demand interview, from
+ * /research/paying-sellers (RESEARCH_INTAKE=1). No name, email, IP or key is
+ * stored. `answers` holds only the known question ids (src/lib/research/intake.ts).
+ */
+export const researchIntakeAnswers = pgTable("research_intake_answers", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  answers: jsonb("answers").notNull(),
+  quoteOk: boolean("quote_ok").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const waitlistEntries = pgTable(
   "waitlist_entries",
   {
