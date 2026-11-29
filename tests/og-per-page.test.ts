@@ -127,3 +127,43 @@ test("OG source strings avoid forbidden guarantee vocabulary", () => {
     assert.doesNotMatch(`${title} ${desc}`, FORBIDDEN, `blog ${post.slug}`);
   }
 });
+test("seller share meta (og:*, twitter:*) hides the host unless the latest counted purchase was delivered", async () => {
+  const { applySellerShareMeta, SELLER_OG_GENERIC_DESCRIPTION: GENERIC_DESC } = await import("@/lib/og/seller-og");
+  const host = "agent.undelivered.example";
+  const title = `${host}: x402 purchase results on Base, latest attempt 2026-11-20`;
+  const description = `What happened when vet402 paid ${host} over x402 on Base: each purchase result.`;
+  const base = pageMetadata({ title, description, path: `/sellers/${host}`, noindex: true, perRouteOgImage: true });
+  const hidden = applySellerShareMeta(base, { host, latestCountedDelivered: false, title, description });
+  const og = hidden.openGraph as Record<string, unknown>;
+  const tw = hidden.twitter as Record<string, unknown>;
+  for (const [k, v] of [["og:title", og.title], ["og:description", og.description], ["twitter:title", tw.title], ["twitter:description", tw.description]] as const) {
+    assert.equal(typeof v, "string", k);
+    assert.ok(!String(v).includes(host), `${k} must not carry the host when not delivered`);
+  }
+  assert.equal(og.title, SELLER_OG_GENERIC_TITLE);
+  assert.equal(og.description, GENERIC_DESC);
+  assert.equal(tw.title, SELLER_OG_GENERIC_TITLE);
+  // The page's own <title>, meta description, canonical and robots stay as they were.
+  assert.deepEqual(hidden.title, base.title);
+  assert.equal(hidden.description, base.description);
+  assert.deepEqual(hidden.robots, base.robots);
+  assert.deepEqual(hidden.alternates, base.alternates);
+  assert.equal(og.url, (base.openGraph as Record<string, unknown>).url);
+  assert.equal(tw.card, "summary_large_image");
+
+  const shown = applySellerShareMeta(base, { host, latestCountedDelivered: true, title, description });
+  assert.equal((shown.openGraph as Record<string, unknown>).title, title);
+  assert.equal((shown.twitter as Record<string, unknown>).description, description);
+});
+
+test("seller page metadata routes every return through the share-meta rule and the same signal as the OG image", () => {
+  const page = readFileSync(join(ROOT, "src/app/sellers/[host]/page.tsx"), "utf8");
+  const gen = page.slice(page.indexOf("export async function generateMetadata"), page.indexOf("export default async function"));
+  const returns = gen.match(/\breturn\b/g) ?? [];
+  const guarded = gen.match(/return applySellerShareMeta\(|return \{ \.\.\.meta,/g) ?? [];
+  assert.equal(returns.length, guarded.length, "each generateMetadata return must go through applySellerShareMeta");
+  assert.equal((gen.match(/loadSellerOgSignal\(host\)/g) ?? []).length, 2, "both branches read the shared delivery signal");
+  assert.ok(/const meta = applySellerShareMeta\(/.test(gen), "the board branch wraps meta before spreading");
+  const og = readFileSync(join(ROOT, "src/app/sellers/[host]/opengraph-image.tsx"), "utf8");
+  assert.match(og, /loadSellerOgSignal\(host\)/, "the OG image uses the same signal");
+});

@@ -1,12 +1,6 @@
 import { ogRouteExports, renderOgImage } from "@/lib/og/og-card";
-import {
-  buildSellerOgCopy,
-  formatOgDeliveryDate,
-  SELLER_OG_GENERIC_DESCRIPTION,
-  SELLER_OG_GENERIC_TITLE,
-  sellerLatestCountedDelivered,
-} from "@/lib/og/seller-og";
-import { getSellerDetailCached } from "@/lib/sellers/cached";
+import { buildSellerOgCopy, SELLER_OG_GENERIC_DESCRIPTION, SELLER_OG_GENERIC_TITLE } from "@/lib/og/seller-og";
+import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 
 export const dynamic = "force-dynamic";
@@ -14,24 +8,11 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ host: string }> };
 
 async function sellerOgCard(host: string) {
-  let latestDelivered = false;
-  let lastDate: string | null = null;
-  try {
-    const detail = await getSellerDetailCached(host);
-    if (!detail) {
-      latestDelivered = false;
-    } else {
-      const latest = sellerLatestCountedDelivered(detail);
-      latestDelivered = latest.delivered;
-      lastDate = formatOgDeliveryDate(latest.at);
-    }
-  } catch {
-    latestDelivered = false;
-  }
+  const signal = await loadSellerOgSignal(host);
   return buildSellerOgCopy({
     host,
-    latestCountedDelivered: latestDelivered,
-    lastDeliveredDate: lastDate,
+    latestCountedDelivered: signal.latestCountedDelivered,
+    lastDeliveredDate: signal.lastDeliveredDate,
   });
 }
 
