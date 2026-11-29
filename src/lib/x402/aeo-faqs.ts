@@ -10,6 +10,7 @@ import {
   STATISTICS_PAGE_DESCRIPTION,
 } from "@/lib/x402/statistics-sections";
 import { TRUST_SCORE_PAGE } from "@/lib/x402/trust-score-sections";
+import { AGENT_PAYMENT_SAFETY_PAGE } from "@/lib/x402/agent-payment-safety-sections";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 
@@ -171,6 +172,29 @@ export function sellerReputationApiFaq(): AeoFaqItem[] {
     {
       question: "How do ALLOW, WARN, and BLOCK work on the seller reputation API?",
       answer: verdictAnswer,
+    },
+  ];
+}
+
+export function agentPaymentSafetyFaq(): AeoFaqItem[] {
+  const s = AGENT_PAYMENT_SAFETY_PAGE.sections;
+  return [
+    {
+      question: "How do I stop an AI agent from paying an x402 seller that does not deliver?",
+      answer: `${s.local.body} Then read the seller's record with GET /api/v1/check?url= and refuse on anything other than ALLOW, or let payOrRefuse in the vet402 package refuse before the signer is reached.`,
+    },
+    {
+      question: "What does UNKNOWN mean when an agent checks an x402 URL?",
+      answer:
+        "UNKNOWN means vet402 has no record of paying that URL. It says nothing good or bad about the seller. The vet402 command line exits 2 for UNKNOWN, the same as WARN, so a script that stops on any code other than 0 also stops here.",
+    },
+    {
+      question: "Does the presign scan pay the seller?",
+      answer: "No. POST /api/v1/check/presign reads the 402 body and compares each accept with the terms of the last delivered purchase. It does not pay, and vet402 does not store the 402 body or the URL.",
+    },
+    {
+      question: "Does vet402 refund a failed x402 payment?",
+      answer: "No. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one. The x402 refunds page explains when a refund is possible.",
     },
   ];
 }

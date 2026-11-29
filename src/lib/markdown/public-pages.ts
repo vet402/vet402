@@ -6,6 +6,12 @@ import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
 import {
+  AGENT_PAYMENT_SAFETY_CLI,
+  AGENT_PAYMENT_SAFETY_PAGE,
+  AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE,
+  AGENT_PAYMENT_SAFETY_PUBLISHED,
+} from "@/lib/x402/agent-payment-safety-sections";
+import {
   METHODOLOGY_BLURB,
   METHODOLOGY_H2,
   METHODOLOGY_IN_60,
@@ -164,6 +170,46 @@ export async function renderTrustScoreMarkdown(): Promise<string> {
     "",
     `Canonical HTML: ${SITE_URL}${p.path}`,
     `Updated: ${TRUST_SCORE_PUBLISHED}`,
+  ];
+  return lines.join("\n");
+}
+
+export function renderAgentPaymentSafetyMarkdown(): string {
+  const p = AGENT_PAYMENT_SAFETY_PAGE;
+  const s = p.sections;
+  const lines = [
+    `# ${p.h1}`,
+    "",
+    ...p.lead,
+    "",
+    `## 1. ${s.local.title}`,
+    s.local.body,
+    "",
+    `## 2. ${s.record.title}`,
+    s.record.body,
+    "",
+    `## 3. ${s.cli.title}`,
+    s.cli.body,
+    "",
+    "```bash",
+    AGENT_PAYMENT_SAFETY_CLI,
+    "```",
+    "",
+    `## 4. ${s.presign.title}`,
+    s.presign.body,
+    "",
+    `## 5. ${s.refuse.title}`,
+    s.refuse.body,
+    "",
+    "```typescript",
+    AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE,
+    "```",
+    "",
+    `## 6. ${s.after.title}`,
+    s.after.body,
+    "",
+    `Canonical HTML: ${SITE_URL}${p.path}`,
+    `Updated: ${AGENT_PAYMENT_SAFETY_PUBLISHED}`,
   ];
   return lines.join("\n");
 }

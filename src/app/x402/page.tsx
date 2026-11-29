@@ -353,6 +353,10 @@ export default async function X402PillarPage() {
             x402 trust score
           </Link>
           ,{" "}
+          <Link href="/x402/agent-payment-safety" className="doc-link">
+            Stop an agent before it pays
+          </Link>
+          ,{" "}
           <Link href="/docs/mcp" className="doc-link">
             x402 MCP server
           </Link>

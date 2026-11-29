@@ -83,6 +83,9 @@ const REV_2026_11_24 = "2026-11-24";
 /** 2026-11-28: AEO pages seller-reputation-api, trust-score, chains hub title, refunds ledger read. */
 const REV_2026_11_28 = "2026-11-28";
 
+/** 2026-11-29: /x402/agent-payment-safety (AI citation check, the one question with no answer page). */
+const REV_2026_11_29 = "2026-11-29";
+
 async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
   const dataMods = await dataBackedLastMods();
   const stats = await getObservatoryStatsCached().catch(() => null);
@@ -150,6 +153,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/x402/check-a-seller`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/x402/trust-score`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/refunds`, lastModified: ledgerDay, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/glossary`, lastModified: REV_2026_11_24, changeFrequency: "monthly", priority: 0.7 },
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
