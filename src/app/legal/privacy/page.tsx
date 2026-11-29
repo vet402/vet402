@@ -4,6 +4,7 @@ import { LEGAL_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { researchIntakeEnabled } from "@/lib/research/intake";
 // 2026-08-13 [m2] の続き: /legal/notice にだけ固有 title を付け、同じ legal/
 // 配下の terms と privacy を取り残していた。template が " | vet402" を付けるので、
 // ここではサフィックスを書かない。
@@ -118,6 +119,13 @@ export default async function PrivacyPage() {
               you entered, which offering you registered interest in, and the free-text note you
               added if you added one
             </li>
+            {researchIntakeEnabled() ? (
+              <li>
+                <strong>Research answers</strong> (<code>research_intake_answers</code>): the written answers
+                you sent from the research form, whether vet402 may quote one sentence without a name, and when
+                you sent them. No name, email, IP address or account is stored with them
+              </li>
+            ) : null}
             <li>
               <strong>Pre-publication notices to sellers</strong>: the business contact email
               address vet402 wrote to, the seller&apos;s name and endpoints, the measurement facts in the
