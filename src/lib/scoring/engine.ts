@@ -562,9 +562,15 @@ export async function scoreWallet(
   const walletIdentityScore = 30;
   const walletReputationScore = 30;
   // vet402 2026-08-13: same ALLOW-evidence gate as the agent path. A bare
-  // wallet has no ERC-8004 feedback, so its only routes above WARN are a signed
-  // USDC settlement or an established (≥20 tx, ≥30 day) wallet history — both
-  // on-chain and observed, never self-attested.
+  // wallet has no ERC-8004 feedback, so the gate's only openings are a signed
+  // USDC settlement, an L1 purchase, or an established (≥20 tx, ≥30 day) wallet
+  // history — all on-chain and observed, never self-attested.
+  // 2026-11-30 (A-X R1): the gate only lifts the ceiling. The weights decide the
+  // score, and with no settlement and no L1 purchase the 0.40 economic axis sits
+  // at its 30 floor, so a bare wallet tops out at 50 (WARN) however old and busy
+  // it is. An established history alone is therefore NOT a route to ALLOW today.
+  // tests/benchmark.test.ts pins that arithmetic; docs/ops/benchmark-2026-12.md
+  // is why the operator benchmark's known-good set reads 0 ALLOW.
   const prePolicyScore = capForVerifiableEvidence(
     applySybilPenalty(
       computeWeightedScore(walletIdentityScore, walletReputationScore, walletScore.score, x402Score),
