@@ -1,12 +1,24 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
-import { PAID_CHECK_CHALLENGE_TTL_MS, PAID_CHECK_REALM, type PaidCheckRails } from "./config";
+import {
+  PAID_CHECK_CHALLENGE_TTL_MS,
+  PAID_CHECK_REALM,
+  paidCheckMppFeeSponsorEnabled,
+  paidCheckSolanaFeePayerPublicKey,
+  type PaidCheckRails,
+} from "./config";
 
 export type MppSolanaRequest = {
   amount: string;
   currency: string;
   recipient: string;
-  methodDetails: { network: "mainnet"; decimals: number; supportedModes: string[] };
+  methodDetails: {
+    network: "mainnet";
+    decimals: number;
+    supportedModes: string[];
+    feePayer?: boolean;
+    feePayerKey?: string;
+  };
 };
 
 /**
@@ -65,11 +77,21 @@ export function buildMppSolanaChallenge(
   expires: string;
   id: string;
 } {
+  const methodDetails: MppSolanaRequest["methodDetails"] = {
+    network: "mainnet",
+    decimals: SOLANA_USDC_DECIMALS,
+    supportedModes: [...supportedModes],
+  };
+  const feePayerKey = paidCheckMppFeeSponsorEnabled() ? paidCheckSolanaFeePayerPublicKey() : null;
+  if (feePayerKey) {
+    methodDetails.feePayer = true;
+    methodDetails.feePayerKey = feePayerKey;
+  }
   const request: MppSolanaRequest = {
     amount,
     currency: SOLANA_USDC_MINT,
     recipient: rails.recipient,
-    methodDetails: { network: "mainnet", decimals: SOLANA_USDC_DECIMALS, supportedModes: [...supportedModes] },
+    methodDetails,
   };
   const requestB64 = b64urlJson(request);
   const expires = new Date(nowMs + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();
