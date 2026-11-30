@@ -171,6 +171,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
     { url: `${SITE_URL}/integrity`, lastModified: "2026-11-27", changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/reliability`, lastModified: "2026-11-30", changeFrequency: "daily", priority: 0.7 },
+    // 2026-11-30 A-L2: まとめ役ティアの約束文書（スケジューラーの変更より先に公開）。
+    { url: `${SITE_URL}/commitments/aggregator-tier`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_24, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
