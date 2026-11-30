@@ -569,7 +569,8 @@ test("no unregistered assertive claim ships on a public surface", () => {
 const DETECTION_FLOOR: Record<string, number> = {
   // 2026-09-29: 16 → 13。「Every score / Every verdict … becomes a watched event」（散文 1・JSON-LD 2 検出）を
   // 実装どおり「鍵付きの agent / wallet スコアだけが監視対象」に直して断定語が消えた。
-  "src/app/accuracy/page.tsx": 13,
+  // 2026-11-30: 13 to 12. The lead "Most trust products ... The only number that matters" compared vet402 with other products and was removed on purpose (SEO zero-click, public copy rules).
+  "src/app/accuracy/page.tsx": 12,
   "src/app/api/v1/accuracy/route.ts": 5,
   // 2026-11-02: 資産の列挙を表から差し込み、説明文が 3 片に分かれて検出が 6 になった。文言監査 M1。
   "src/app/api/v1/observatory/state/route.ts": 6,

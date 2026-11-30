@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { SIGNUP_TITLE } from "@/lib/og/zero-click-1130-copy";
 
 const FREE_QUOTA = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
 
@@ -18,7 +19,8 @@ const FREE_QUOTA = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
  * 2026-08-14: openGraph/twitter/canonical を pageMetadata で個別化。
  */
 export const metadata: Metadata = pageMetadata({
-  title: "Get an API key",
+  // 2026-11-30 SEO: 5 impressions at position 6.8 and 0 clicks (GSC 2026-10-31..11-27). The title says what the key is for.
+  title: SIGNUP_TITLE,
   description:
     `Create a vet402 API key for score lookups. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} score lookups a month.`,
   path: "/signup",

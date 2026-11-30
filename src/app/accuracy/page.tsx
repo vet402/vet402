@@ -22,6 +22,7 @@ import {
 import { computeAccuracyReport } from "@/lib/scoring/accuracy";
 import { computeBenchmarkReport } from "@/lib/scoring/benchmark-report";
 import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
+import { ACCURACY_DESCRIPTION, ACCURACY_H1, ACCURACY_TITLE } from "@/lib/og/zero-click-1130-copy";
 
 /**
  * /accuracy — the page competitors cannot copy without doing the work.
@@ -44,9 +45,10 @@ import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
  */
 
 export const metadata: Metadata = pageMetadata({
-  title: "Measured accuracy of x402 seller verdicts",
-  description:
-    "What happened after vet402's x402 seller verdicts: the share of ALLOW verdicts that later showed adverse activity and of BLOCK verdicts that turned out wrong.",
+  // 2026-11-30 SEO: 8 impressions at position 3.1 and 0 clicks (GSC 2026-10-31..11-27). The verdicts on this
+  // page are agent and wallet score verdicts, so the title no longer calls them seller verdicts.
+  title: ACCURACY_TITLE,
+  description: ACCURACY_DESCRIPTION,
   path: "/accuracy",
 });
 
@@ -246,14 +248,13 @@ export default async function AccuracyPage() {
           </div>
         </div>
 
-        <h1 className="doc-title mt-8">Measured. Nothing asserted without data.</h1>
+        <h1 className="doc-title mt-8">{ACCURACY_H1}</h1>
         <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
 
         <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
-            Most trust products tell you how many dimensions their score has. The only number that
-            matters is what happened <em>after</em> the verdict. Agent and wallet scores requested
+            This page counts what happened <em>after</em> vet402 returned a verdict. Agent and wallet scores requested
             with an API key are recorded as watched events (payee scores and key-less reads are
             not): an on-chain detector and partner reports label what the wallet actually did next,
             and the aggregate is published here:{" "}

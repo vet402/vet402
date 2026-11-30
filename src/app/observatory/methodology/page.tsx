@@ -87,9 +87,11 @@ const MAX_PER_PURCHASE_USD = Number(MAX_PER_PURCHASE_UNITS) / 1_000_000;
  */
 
 import { METHODOLOGY_BLURB, METHODOLOGY_IN_60, METHODOLOGY_TITLE } from "@/lib/observatory/methodology-copy";
+import { METHODOLOGY_SEO_TITLE } from "@/lib/og/zero-click-1130-copy";
 
 export const metadata: Metadata = pageMetadata({
-  title: "Methodology for x402 payment measurements",
+  // 2026-11-30 SEO: 15 impressions and 0 clicks (GSC 2026-10-31..11-27). The title says what the page explains.
+  title: METHODOLOGY_SEO_TITLE,
   description: METHODOLOGY_BLURB,
   path: "/observatory/methodology",
   markdown: true,
@@ -121,7 +123,7 @@ export default async function ObservatoryMethodologyPage() {
   const article = {
     "@context": "https://schema.org",
     "@type": "TechArticle",
-    headline: "Methodology for x402 payment measurements",
+    headline: METHODOLOGY_SEO_TITLE,
     description: METHODOLOGY_BLURB,
     url: `${SITE_URL}/observatory/methodology`,
     dateModified: "2026-10-26",
@@ -174,6 +176,7 @@ export default async function ObservatoryMethodologyPage() {
 
         <h1 className="doc-title mt-8">{METHODOLOGY_TITLE}</h1>
         <p className="doc-p mt-4">
+          vet402 checks each x402 endpoint at three levels, L0, L1 and L2, and this page defines each one.
           Chain pages for the purchase lanes are at{" "}
           <Link href="/x402/chains" className="doc-link">
             x402 and MPP payments by chain
