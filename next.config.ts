@@ -67,6 +67,14 @@ const nextConfig: NextConfig = {
         source: "/.well-known/mcp-registry-auth",
         headers: [{ key: "Content-Type", value: "text/plain; charset=utf-8" }],
       },
+      // Agent Skill の配布（2026-11-30・A-L7 R2）。github.com/vet402/vet402-plugin の skills/ と同じバイト（tests/agent-skill-well-known.test.ts）。
+      {
+        source: "/.well-known/agent-skills/:path*",
+        headers: [
+          { key: "Content-Type", value: "text/markdown; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
       // OpenAI Apps のドメイン確認（2026-11-21）。本文は1行のトークンだけ。
       {
         source: "/.well-known/openai-apps-challenge",
