@@ -16,7 +16,7 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 ## 2026-11-30 MPP の challenge の request を正準形の JSON にし、断った理由をログに残す
 
 - **何を**: `buildMppSolanaChallenge` の request を、キーを全段で並べ替えた JSON（`canonicalJson`）の base64url にした。有料の check が MPP の支払いの証明を断ったとき、`paid_check_mpp_rejected`（pull_prepare / pull_settle / push_verify と理由の語だけ）をログに出す。試験 tests/mpp-mppx-roundtrip-1130.test.ts（実物の mppx で challenge を読み、証明を組み立て、vet402 の照合に通す）。
-- **なぜ**: #320 の後、オーナーが pay CLI で払うと「Server returned 402 again after payment」（お金は動いていない・払い手の財布の取引は入金1件だけ）。mppx は送り返す request を `Json.canonicalize` で作り直すので、書いた順の request は別のバイト列になり、challenge の id（request のバイト列の HMAC）が合わない。前のコードで round trip の試験を回すと落ちる（echoed request bytes differ）。402 の理由はサーバーに残っていなかった。
+- **なぜ**: #320 の後、オーナーが pay CLI で払うと「Server returned 402 again after payment」（お金は動いていない）。断った理由はサーバーに残っていなかった。直したのは別々の2つ。(1) mppx（TypeScript の client）は送り返す request を `Json.canonicalize` で作り直すので、書いた順の request は別のバイト列になり、challenge の id（request のバイト列の HMAC）が合わない（前のコードで round trip の試験が落ちる）。mppx を使う払い手は全員ここで止まっていた。(2) pay CLI の土台の Rust の pay-kit は request を発行されたまま返すので、キーの並びは pay CLI の失敗の説明にならない。pay CLI の理由は、今回足したログで次の試行に分かる。
 - **影響**: request のバイト列が変わる（中身は同じ）。push・pull とも発行と照合は同じ関数。ログはエラーの語だけで、鍵・署名・取引は出さない。
 
 ---
