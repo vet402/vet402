@@ -317,7 +317,7 @@ test("SellerDetailView: otherChain の空の本文は delivered に数えない"
   const reader = readFileSync("src/lib/sellers/reader.ts", "utf8");
   const otherQuery = reader.slice(reader.indexOf("const otherRaw"), reader.indexOf("return buildSellerDetail"));
   assert.match(otherQuery, /pu\.payload_non_empty/);
-  assert.match(otherQuery, /pu\.tx_hash/);
+  assert.match(otherQuery, /publicTxHashSql\("pu"\)/);
   assert.match(otherQuery, /payloadNonEmpty/);
   assert.match(otherQuery, /txHash/);
 });
