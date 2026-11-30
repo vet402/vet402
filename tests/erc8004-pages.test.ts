@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentPageIndexable, agentPagePath, chainSlugFor, parseAgentIdParam } from "@/lib/erc8004-pages/agents";
+import { readFileSync } from "node:fs";
+import { agentPageIndexable, agentPagePath, agentPayToRows, chainSlugFor, parseAgentIdParam } from "@/lib/erc8004-pages/agents";
 import { ERC8004_FAQ } from "@/app/erc-8004/page";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 
@@ -40,4 +41,36 @@ test("public answer copy keeps the house rules (no we, no semicolon, no dash pun
 
 test("the first ERC-8004 answer defines the term in its first sentence", () => {
   assert.match(ERC8004_FAQ[0].answer, /^ERC-8004 \(Trustless Agents\) is an Ethereum standard/);
+});
+
+test("an agent whose owner and agentWallet are the same payTo counts its purchases once", () => {
+  // 2026-11-30 prod: /erc-8004/agents/base/94639 showed 1,124 attempts (562 + 562) for one payTo.
+  const pay = "0xabf4fabd7c416fb67202e5f9002389fc75e2a9d0";
+  const out = agentPayToRows([
+    { payTo: pay, matchKind: "owner", purchases: 562, settled: 466 },
+    { payTo: pay, matchKind: "agent_wallet", purchases: 562, settled: 466 },
+  ]);
+  assert.equal(out.rows.length, 1);
+  assert.deepEqual(out.rows[0]!.matchedAs, ["owner", "agentWallet"]);
+  assert.equal(out.purchases, 562);
+  assert.equal(out.settled, 466);
+});
+
+test("different payTo addresses still add up, and case does not split one address", () => {
+  const out = agentPayToRows([
+    { payTo: "0xAAAA000000000000000000000000000000000001", matchKind: "agent_wallet", purchases: 3, settled: 2 },
+    { payTo: "0xaaaa000000000000000000000000000000000001", matchKind: "owner", purchases: 3, settled: 2 },
+    { payTo: "0xbbbb000000000000000000000000000000000002", matchKind: "owner", purchases: 10, settled: 9 },
+  ]);
+  assert.equal(out.rows.length, 2);
+  assert.equal(out.rows[0]!.payTo, "0xbbbb000000000000000000000000000000000002");
+  assert.deepEqual(out.rows[1]!.matchedAs, ["owner", "agentWallet"]);
+  assert.equal(out.purchases, 13);
+  assert.equal(out.settled, 11);
+});
+
+test("the agent page totals come from agentPayToRows, not a sum over match rows", () => {
+  const src = readFileSync("src/app/erc-8004/agents/[chain]/[agentId]/page.tsx", "utf8");
+  assert.ok(src.includes("agentPayToRows(d.rows)"));
+  assert.ok(!/d\.rows\.reduce\(/.test(src), "page must not sum raw match rows");
 });
