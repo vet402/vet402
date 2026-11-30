@@ -37,6 +37,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 
 ## Open data
 
+- [Usage stats](https://vet402.com/stats): page views, keyless checks, MCP connections and tool calls, API keys, npm downloads and paid plans for the last 7 and 30 days, counted on each read. Signed JSON: https://vet402.com/api/v1/stats/public
 - [Purchase ledger CSV](https://vet402.com/api/v1/observatory/export.csv?days=366): paid attempts in the chosen window (up to 366 days), with chain, outcome, and a transaction when one exists.
 - [L0 probe CSV](https://vet402.com/api/v1/observatory/l0/export.csv)
 - [Seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json)

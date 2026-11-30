@@ -234,6 +234,12 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/stats/public",
+    note: "Usage figures for the last 7 and 30 UTC days, counted on each read: page views, keyless calls, MCP connections and MCP tool calls apart, bot calls, keyed decision calls, keys used, keys issued, paid subscriptions and npm downloads. A figure that could not be read is null. Keyed call totals are withheld below 3 key owners. No key. Signed with Vet402-Signature. HTML at /stats.",
+    response: `{ "as_of": "2026-11-30T00:00:00Z", "windows": [ { "days": 7, "page_views": 0, "keyless_calls": { "check_calls": 0, … }, "mcp": { "connections": 0, "tool_calls": 0, … }, "keyed": { "calls": null, "calls_withheld": true, … } } ], "paid": { "subscriptions": 0, … }, "npm": { … } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/stats/badge-fetches?days=7",
     note: "Per-calendar-day counts of badge image responses from GET /api/badge/**, grouped by referer host name (not path or IP). days defaults to 7.",
     response: `{ "days": 7, "rows": [ { "day": "2026-11-16", "referer_host": "docs.example.com", "badge_kind": "host", "fetches": 12 } ] }`,

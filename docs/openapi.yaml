@@ -2539,6 +2539,111 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/stats/public:
+    get:
+      operationId: statsPublic
+      tags: [Observatory]
+      summary: Usage stats for the last 7 and 30 days
+      description: |
+        Page views, keyless calls, MCP connections and tool calls (apart), bot calls, keyed decision calls,
+        keys used, keys issued, paid subscriptions and npm downloads, counted from the usage tables on each read.
+        No cookie and no IP address is used. Keyed call totals are null with calls_withheld true when fewer than
+        3 key owners made them. A figure that could not be read is null, not 0. HTML: https://vet402.com/stats. CC BY 4.0.
+      responses:
+        "200":
+          description: Usage stats
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, windows, keys, paid, npm, counting_since, sources, bot_rule, notes, license]
+                properties:
+                  as_of: { type: string, format: date-time }
+                  windows:
+                    type: array
+                    items:
+                      type: object
+                      required: [days, from, to, page_views, keyless_calls, mcp, bots, keyed]
+                      properties:
+                        days: { type: integer, enum: [7, 30] }
+                        from: { type: string, format: date }
+                        to: { type: string, format: date }
+                        page_views: { type: integer, nullable: true }
+                        keyless_calls:
+                          type: object
+                          nullable: true
+                          properties:
+                            check_calls: { type: integer }
+                            decision_calls: { type: integer }
+                            other_calls: { type: integer }
+                        mcp:
+                          type: object
+                          nullable: true
+                          properties:
+                            connections: { type: integer, description: mcp initialize without a tool call. }
+                            tool_calls: { type: integer }
+                            tool_calls_by_tool: { type: object, additionalProperties: { type: integer } }
+                            tool_calls_by_client: { type: object, additionalProperties: { type: integer } }
+                            connections_by_client: { type: object, additionalProperties: { type: integer } }
+                        bots:
+                          type: object
+                          nullable: true
+                          properties:
+                            calls: { type: integer }
+                            mcp_connections: { type: integer }
+                        keyed:
+                          type: object
+                          nullable: true
+                          properties:
+                            calls: { type: integer, nullable: true }
+                            calls_withheld: { type: boolean }
+                            keys_used: { type: integer }
+                            keys_used_on_2_or_more_days: { type: integer }
+                  keys:
+                    type: object
+                    nullable: true
+                    properties:
+                      issued: { type: integer }
+                      active: { type: integer }
+                  paid:
+                    type: object
+                    nullable: true
+                    properties:
+                      subscriptions: { type: integer }
+                      prepaid_purchases_30d: { type: integer }
+                  npm:
+                    type: object
+                    properties:
+                      read_at: { type: string, format: date-time, nullable: true }
+                      source: { type: string }
+                      packages:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            package: { type: string }
+                            last_week: { type: integer, nullable: true }
+                            last_month: { type: integer, nullable: true }
+                  counting_since:
+                    type: object
+                    properties:
+                      client_usage: { type: string, format: date, nullable: true }
+                      page_views: { type: string, format: date, nullable: true }
+                      keyed_usage: { type: string, format: date, nullable: true }
+                  sources: { type: object, additionalProperties: { type: string } }
+                  bot_rule: { type: string }
+                  notes: { type: array, items: { type: string } }
+                  license: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: The usage tables could not be read.
+
   /api/v1/stats/keyless-callers:
     get:
       operationId: statsKeylessCallers

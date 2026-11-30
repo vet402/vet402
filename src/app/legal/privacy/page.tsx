@@ -172,6 +172,13 @@ export default async function PrivacyPage() {
               counts, so a count cannot be tied to a person
             </li>
             <li>
+              <strong>Public usage stats</strong> (<code>/stats</code> and <code>/api/v1/stats/public</code>,
+              since 2026-11-30): totals for the last 7 and 30 UTC days, read from the counts above and from
+              the key and plan tables. They show totals per route, tool and client name. They do not show a person,
+              an account, a key or a seller. Keyed call totals are withheld when fewer than 3 key owners made
+              them. No cookie and no IP address is used to make them
+            </li>
+            <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
               secret salt that is replaced every week. For each request vet402 computes{" "}
               <code>sha256(salt + IP address + User-Agent)</code> with that week&apos;s salt; the IP address
