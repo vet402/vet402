@@ -1,0 +1,2 @@
+# 2026-11-30: two branches that both add an entry at the top keep both instead of conflicting.
+docs/handoffs/CHANGELOG.md merge=union
