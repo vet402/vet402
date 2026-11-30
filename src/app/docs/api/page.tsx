@@ -10,7 +10,7 @@ import { TryItPanel } from "@/components/docs/TryItPanel";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
 import { SITE_URL } from "@/lib/site-url";
-import { KEYLESS_READ_STOP, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_READ_STOP, keylessDailySentence, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
 import { pageMetadata, breadcrumbJsonLd, publisherOrg, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -153,7 +153,7 @@ export default async function ApiDocsPage() {
             折れていた。URL は 1 つの要素のまま折り返さない（375px 幅でも 1 行に収まる長さ）。 */}
         {/* 2026-09-29.3（監査 6 周目）: 冒頭が「Bearer API key」で、鍵なしで答える判定と resolve が鍵必須に読めた。 */}
         <p className="text-brand">
-          {keylessRatesSentence()} The score, webhook and attest endpoints take an API key in{" "}
+          {keylessRatesSentence()}{keylessDailySentence() ? ` ${keylessDailySentence()}` : null} The score, webhook and attest endpoints take an API key in{" "}
           <code className="text-brand-deep">Authorization: Bearer</code>. Base URL:{" "}
           <code className="whitespace-nowrap text-brand-deep">{`${SITE_URL}/api/v1`}</code>
         </p>

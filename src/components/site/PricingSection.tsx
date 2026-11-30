@@ -19,6 +19,7 @@ import TrackedLink from "@/components/site/TrackedLink";
 import { TableScroll } from "@/components/site/TableScroll";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { buttonClass } from "@/components/ui/Button";
+import { keylessDailySentence } from "@/lib/api/keyless-limits";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
 
@@ -66,6 +67,7 @@ export function PricingSection({
         Seller checks (<code className="text-brand-deep">/api/v1/check</code>) need no key and do not
         count against the monthly quota.
       </p>
+      {keylessDailySentence() ? <p className="doc-p">{keylessDailySentence()}</p> : null}
 
       <TableScroll
         label="vet402 access tiers"
