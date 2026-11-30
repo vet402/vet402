@@ -142,11 +142,12 @@ if (!TEST_DB) {
         ORDER BY probed_at DESC LIMIT 200
       `),
     );
-    const { getSettlementCounts } = await import("@/lib/settlements/census");
+    const { getSettlementWindowData } = await import("@/lib/settlements/census");
     const { toIsoUtc } = await import("@/lib/util/iso-utc");
     const signedList = [...SIGNED_STATUSES].map((v) => `'${v.replace(/[^a-z_]/g, "")}'`).join(",");
     const deliveredRowSql = `status = 'settled' AND http_status_paid BETWEEN ${DELIVERED_HTTP_MIN} AND ${DELIVERED_HTTP_MAX} AND http_status_paid <> ${ACCEPTED_NOT_DONE_HTTP} AND payload_non_empty IS NOT FALSE`;
-    const settlements30d = await getSettlementCounts({ endpointId: ep.id });
+    // 2026-11-30 A-W2: loadSellerFacts は件数と demand_shape の材料を同じ1回の問い合わせで読む。
+    const { demandRows: demandShapeRows, ...settlements30d } = await getSettlementWindowData({ endpointId: ep.id });
     const lastAttemptRows = rowsOf<{ attempted_at: string | null; status: string | null }>(
       await db.execute(sql`
         SELECT attempted_at::text AS attempted_at, status FROM x402_l1_purchases WHERE endpoint_id = ${ep.id}::uuid
@@ -172,6 +173,7 @@ if (!TEST_DB) {
       })),
       purchases: purchasesLegacy,
       settlements30d,
+      demandShapeRows,
       payees: ep.payeeId ? [ep.payeeId] : [],
       declaredSchema: ep.declaredSchema ?? null,
       method: ep.method,

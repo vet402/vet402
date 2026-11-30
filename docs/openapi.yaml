@@ -7611,6 +7611,39 @@ components:
     OfferStability:
       type: string
       enum: [stable, drifting, unknown]
+    DemandShape:
+      type: object
+      description: >-
+        Concentration of real demand over the window (wash_flag none). Information
+        only. It does not change the recommendation or any score.
+      required:
+        [window_days, distinct_payers, settlements, top_payer_amount_share, hhi, repeat_payer_share, excluded_vet402_settlements, basis, note]
+      properties:
+        window_days: { type: integer, description: Rolling window length in UTC days (30 for seller facts). }
+        distinct_payers: { type: integer, description: Distinct payers in the real-demand set. }
+        settlements: { type: integer, description: Settlement count in the real-demand set. }
+        top_payer_amount_share:
+          type: number
+          nullable: true
+          description: Largest payer share by amount or by count (see basis). 0 to 1, four decimal places. null when settlements is 0.
+        hhi:
+          type: number
+          nullable: true
+          description: Herfindahl index of payer shares (same basis as top_payer_amount_share). 0 to 1, four decimal places. null when settlements is 0.
+        repeat_payer_share:
+          type: number
+          nullable: true
+          description: Share of payers with two or more settlements in the window. 0 to 1, four decimal places. null when settlements is 0.
+        excluded_vet402_settlements:
+          type: integer
+          description: Settlements from vet402 measurement wallets (wash_flag test) left out of the shape.
+        basis:
+          type: string
+          enum: [amount, count]
+          description: amount when every row has a usable amount. count when any row lacks amount.
+        note:
+          type: string
+          enum: ["The shape of demand, not a finding of fraud."]
     SellerFacts:
       type: object
       description: >-
@@ -7712,6 +7745,12 @@ components:
           description: >-
             Real demand is near zero while listings are thick (§8.3 BLOCK
             condition). Denominator is third-party raw (raw minus test minus measurement).
+        demand_shape:
+          nullable: true
+          allOf: [{ $ref: "#/components/schemas/DemandShape" }]
+          description: >-
+            Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud.
+            It does not change the recommendation.
     BuyerFacts:
       type: object
       description: §8.2 buyer facts for a Payer / Agent (role=payee decisions).

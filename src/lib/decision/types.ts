@@ -13,6 +13,19 @@ export const L2_STATUSES = ["conform", "mismatch", "undeclared", "not_checked"] 
 export type L2Status = (typeof L2_STATUSES)[number];
 export type OfferStability = "stable" | "drifting" | "unknown";
 
+/** 需要の形（情報のみ。判定・スコアには使わない）。 */
+export type DemandShape = {
+  window_days: number;
+  distinct_payers: number;
+  settlements: number;
+  top_payer_amount_share: number | null;
+  hhi: number | null;
+  repeat_payer_share: number | null;
+  excluded_vet402_settlements: number;
+  basis: "amount" | "count";
+  note: "The shape of demand, not a finding of fraud.";
+};
+
 /**
  * `l1_not_attempted` の下位コード（2026-09-05・追加のみ。既存の reason_codes は変えない）。
  *
@@ -107,6 +120,8 @@ export type SellerFacts = {
    * （2026-09-02 本番実測: exa.ai が L1 10 件で wash_dominated → BLOCK になっていた）。
    */
   wash_dominated: boolean;
+  /** 直近 window_days の実需（wash_flag none）の集中度。判定には使わない。 */
+  demand_shape?: DemandShape | null;
 };
 
 /** §8.2 買い手事実（Payer / Agent）。 */

@@ -150,6 +150,17 @@ const SELLER_FACTS_SPEC: Shape<SellerFacts> = {
   settlement_30d_measurement: true,
   unique_payers_30d_real: true,
   wash_dominated: true,
+  demand_shape: {
+    window_days: true,
+    distinct_payers: true,
+    settlements: true,
+    top_payer_amount_share: true,
+    hhi: true,
+    repeat_payer_share: true,
+    excluded_vet402_settlements: true,
+    basis: true,
+    note: true,
+  },
 };
 const FRESHNESS_SPEC: Shape<Freshness> = { l0: true, l1: true, l2: true };
 const L1_BASIS_SPEC: Shape<L1Basis> = {

@@ -37,7 +37,9 @@ import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observ
 import { catalogDeclaresOutput, legacyL2SchemaOf, l2RequiredKeysOf } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
 import { toCaip2 } from "@/lib/observatory/chains";
-import { getSettlementCounts } from "@/lib/settlements/census";
+import { demandShapeOf } from "@/lib/settlements/demand-shape";
+import { getSettlementWindowData } from "@/lib/settlements/census";
+import type { DemandShapeRow } from "@/lib/settlements/demand-shape";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -318,6 +320,8 @@ export type SellerFactsInput = {
   /** newest first */
   purchases: PurchaseInput[];
   settlements30d: { raw: number; real: number; test: number; measurement?: number; uniquePayersReal: number };
+  /** wash_flag = 'none' の支払者行。省略時は demand_shape を載せない。 */
+  demandShapeRows?: readonly DemandShapeRow[];
   payees: string[];
   declaredSchema: unknown | null;
   /** 2026-09-29: 帰属の判定に使う出品の宣言メソッドと宣言の要約（declared_input）。 */
@@ -697,6 +701,9 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
     settlement_30d_measurement: measurement,
     unique_payers_30d_real: uniquePayersReal,
     wash_dominated: thirdPartyRaw >= WASH_DOMINATED_MIN_RAW && real <= thirdPartyRaw * WASH_DOMINATED_REAL_SHARE,
+    ...(input.demandShapeRows !== undefined
+      ? { demand_shape: demandShapeOf(input.demandShapeRows, test, 30) }
+      : {}),
   };
   if (opts?.out) opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
   return facts;
@@ -947,7 +954,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     ) latest
     ORDER BY attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
-  const settlements30dP = getSettlementCounts({ endpointId: endpointUuid });
+  const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
 
   const [
     probeRowsRaw,
@@ -956,7 +963,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     lastAttemptSignedRows,
     verifiedTermsRows,
     verifiedPayToRows,
-    settlements30d,
+    settlementWindow,
   ] = await Promise.all([
     probeRowsP,
     purchaseRowsP,
@@ -966,6 +973,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     verifiedPayToP,
     settlements30dP,
   ]);
+  const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;
 
   const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput>((r) => ({
     probedAt: String(r.probed_at),
@@ -1035,6 +1043,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     l0VerdictsBeforeWindow,
     purchases,
     settlements30d,
+    demandShapeRows,
     payees: ep.payee_id ? [ep.payee_id] : [],
     declaredSchema,
     method: ep.raw_method,
