@@ -698,6 +698,10 @@ export const x402Endpoints = pgTable(
      * NULL = カーソルがまだ一度も見ていない（circle_discovery・mpp_directory だけの行、カーソル導入前の行）。
      */
     lastSeenPass: integer("last_seen_pass"),
+    /**
+     * 売り手の利用規約などで自動アクセスを禁じている出品（Integrity 1.3）。盲検の対象から外す（PR2 で購入側が読む）。
+     */
+    automatedAccessProhibited: boolean("automated_access_prohibited").notNull().default(false),
   },
   (t) => [
     uniqueIndex("x402_endpoints_key_source_unique").on(t.resourceKey, t.source),
@@ -942,6 +946,12 @@ export const x402L1Purchases = pgTable(
     payer: text("payer"),
     /** Settlement tx hash from PAYMENT-RESPONSE — the receipt evidence. */
     txHash: text("tx_hash"),
+    /**
+     * 盲検購入（Integrity 1.3）: この時刻まで公開面に payer / tx を出さない。NULL = 通常の公開行。
+     */
+    blindUntil: timestamp("blind_until", { withTimezone: true }),
+    /** commitment の塩。**公開面に出さない。** 引退時に受領証とともに公開する（PR2 以降）。 */
+    blindSalt: text("blind_salt"),
     /**
      * 我々が署名したときの一回性の値（2026-09-04 監査 P1-1）。
      *   EVM    EIP-3009 authorization の nonce（randomBytes(32) の 0x hex）
