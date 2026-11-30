@@ -7,6 +7,7 @@ import type { getDb } from "@/lib/db/client";
 import { recordRowKey } from "@/lib/sellers/board";
 import type { RecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql } from "@/lib/sellers/reader";
+import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
@@ -58,7 +59,8 @@ export function purchaseInputFromL1WindowRow(r: Record<string, unknown>, sides: 
 
 /** PurchaseInput を組むのに要る列（窓の読みと最後の配達の読みで同じ。テーブルの別名は p）。 */
 const PURCHASE_INPUT_COLUMNS = sql`
-    attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema, tx_hash, network,
+    attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema,
+    (${sql.raw(publicTxHashSql("p"))}) AS tx_hash, network,
            to_char(attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
            CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'contentType', 60) END AS content_type,
            raw_response_meta->'l2' AS l2_detail,
@@ -68,7 +70,7 @@ const PURCHASE_INPUT_COLUMNS = sql`
                CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END)) END AS request_meta,
-           amount_units, payer, left(auth_nonce, 80) AS auth_nonce,
+           amount_units, (${sql.raw(publicPayerSql("p"))}) AS payer, left(auth_nonce, 80) AS auth_nonce,
            CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
            END AS settlement_confirmed`;
@@ -128,7 +130,8 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
            w.receipt_error_reason, w.example_input
     FROM (
       SELECT pu.endpoint_id, pu.attempted_at, pu.status, pu.latency_ms, pu.http_status_paid, pu.payload_non_empty,
-             pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units, pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
+             pu.l2_schema, (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash, pu.network, pu.amount_units,
+             (${sql.raw(publicPayerSql("pu"))}) AS payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
              ${feedL1WindowClassifyColumnsSql},
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn

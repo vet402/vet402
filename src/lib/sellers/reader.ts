@@ -16,6 +16,7 @@
 // 頁はさらに cached.ts（Data Cache・PUBLIC_READ_REVALIDATE 秒）を通して読む。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { isCensusEnabled } from "@/lib/observatory/budget";
 import { RETEST_SELLERS_SQL } from "@/lib/observatory/retest-sellers-sql";
@@ -121,7 +122,7 @@ const ROW_COLUMNS_BASE = sql`
   pu.endpoint_id::text AS endpoint_id,
   pu.status,
   pu.http_status_paid,
-  pu.tx_hash,
+  (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
   to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
   pu.network,
   e.method,
@@ -133,7 +134,7 @@ const ROW_COLUMNS_BASE = sql`
   CASE WHEN jsonb_typeof(pu.raw_response_meta) = 'object' THEN pu.raw_response_meta->>'selection' END AS selection,
   pu.settlement_verify_reason,
   to_char(pu.settlement_verified_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS settlement_verified_at,
-  pu.amount_units, pu.pay_to, pu.asset, pu.payer,
+  pu.amount_units, pu.pay_to, pu.asset, (${sql.raw(publicPayerSql("pu"))}) AS payer,
   ${LISTING_MAX_TIMEOUT} AS listing_max_timeout,
   ${DECLARES_HEADERS} AS declares_headers,
   ${PATH_TEMPLATE} AS path_template,
@@ -456,7 +457,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      pu.tx_hash,
+      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
@@ -577,7 +578,7 @@ export async function readSellerDetailListingsSlice(
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      pu.tx_hash,
+      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
@@ -718,7 +719,7 @@ export async function readSellerDetailsBatch(
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      pu.tx_hash,
+      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)

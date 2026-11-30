@@ -10,6 +10,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import { EXPORT_CSV_COLUMNS, confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { mapLedgerExportRow } from "@/lib/observatory/ledger-export";
@@ -281,6 +282,7 @@ export async function readPurchaseForEvidencePack(
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.id = ${purchaseId}::uuid
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     LIMIT 1
   `);
   const row = rowsOf(raw)[0];

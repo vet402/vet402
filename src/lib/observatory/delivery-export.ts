@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import { type getDb } from "@/lib/db/client";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
+import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_VALUE_DEFINITIONS,
@@ -161,8 +162,8 @@ export async function loadDeliveryExportRows(
                 THEN pu.raw_response_meta->>'bodyBytes' END AS body_bytes,
            pu.payload_non_empty,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
-           pu.tx_hash,
-           pu.payer
+           (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+           (${sql.raw(publicPayerSql("pu"))}) AS payer
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status = 'settled'

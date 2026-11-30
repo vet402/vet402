@@ -4,6 +4,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { L1_WINDOW_DAYS } from "@/lib/decision/rules";
 import { l1CountsOf, SIGNED_STATUSES, type PurchaseInput } from "@/lib/decision/seller-facts";
 import {
@@ -146,6 +147,7 @@ export async function loadFeedWindowRows(db: Db): Promise<{ flat: Record<string,
         WHERE pu.endpoint_id = e.id
           AND pu.attempted_at > now() - ${WINDOW_INTERVAL}
           AND pu.status IN (${SIGNED_LIST})
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
       )
   `;
   const t0 = performance.now();

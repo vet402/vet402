@@ -9,6 +9,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { publicTxHashSql } from "@/lib/observatory/blind";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
@@ -49,7 +50,7 @@ function toPurchase(r: Record<string, unknown>): L1PurchaseOut {
 /** 1 出品の最新 5 件（x402_l1_purchases の endpoint_idx を使う）。 */
 export async function readL1Purchases(db: Db, endpointId: string): Promise<L1PurchaseOut[]> {
   const raw = await db.execute(sql`
-    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, pu.tx_hash
+    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id = ${endpointId}::uuid
     ORDER BY pu.attempted_at DESC, pu.id DESC
@@ -81,7 +82,7 @@ export async function readHostExtras(db: Db, host: string): Promise<HostExtras> 
     ORDER BY e.status = 'active' DESC, e.last_seen_at DESC NULLS LAST, e.id
     LIMIT ${HOST_LISTINGS_MAX}`);
   const purchasesRaw = await db.execute(sql`
-    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, pu.tx_hash
+    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT e.id FROM x402_endpoints e WHERE ${HOST} = ${host})
     ORDER BY pu.attempted_at DESC, pu.id DESC

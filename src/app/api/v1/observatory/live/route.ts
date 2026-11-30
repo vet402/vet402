@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
+import { publicTxHashSql } from "@/lib/observatory/blind";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getDb } from "@/lib/db/client";
@@ -58,15 +59,16 @@ export async function GET(request: NextRequest) {
       send("hello", cursor, { note: "ledger rows as they land; reconnect with Last-Event-ID" });
       try {
         while (Date.now() - startedAt < WINDOW_MS) {
+          const publicTx = sql.raw(publicTxHashSql("pu"));
           const raw = await db.execute(sql`
             SELECT * FROM (
               SELECT 'probe' AS kind, p.probed_at AS at, e.resource_key,
                      p.verdict AS a, coalesce(p.fail_reason, '') AS b
               FROM x402_l0_probes p JOIN x402_endpoints e ON e.id = p.endpoint_id
               WHERE p.probed_at > to_timestamp(${cursor / 1000})
-              UNION ALL
+              UNION
               SELECT 'purchase' AS kind, pu.attempted_at AS at, e.resource_key,
-                     pu.status AS a, coalesce(pu.tx_hash, '') AS b
+                     pu.status AS a, coalesce(${publicTx}, '') AS b
               FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
               WHERE pu.attempted_at > to_timestamp(${cursor / 1000})
             ) ev ORDER BY at ASC LIMIT 100
