@@ -66,6 +66,10 @@
       "schedule": "30 9 * * 3"
     },
     {
+      "path": "/api/cron/benchmark-delivered-scan",
+      "schedule": "30 10 * * 3"
+    },
+    {
       "path": "/api/cron/catalog-sync",
       "schedule": "5 0 * * *"
     },

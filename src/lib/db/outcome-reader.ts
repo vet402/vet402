@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ne } from "drizzle-orm";
+import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
 import { trustEvents, verdictOutcomes } from "./schema";
@@ -6,6 +6,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { AccuracyRow } from "@/lib/scoring/accuracy";
 import type { BenchmarkRow } from "@/lib/scoring/benchmark-report";
 import { OPERATOR_BENCHMARK_SOURCE } from "@/lib/benchmark/dataset";
+import { DELIVERED_SET_NAME } from "@/lib/benchmark/delivered-set";
 
 /**
  * The read side of verdict_outcomes (2026-08-05 R&D).
@@ -94,6 +95,9 @@ export async function fetchBenchmarkRows(windowDays = 90): Promise<BenchmarkRow[
         and(
           gte(verdictOutcomes.detectedAt, since),
           eq(verdictOutcomes.source, OPERATOR_BENCHMARK_SOURCE),
+          // 2026-11-30: the second known-good set (delivered-set.ts) shares the source and is
+          // left out here, so the first set's figures stay exactly as they were.
+          sql`coalesce(${verdictOutcomes.evidence}->>'benchmarkSet', '') <> ${DELIVERED_SET_NAME}`,
         ),
       )
       .orderBy(desc(verdictOutcomes.detectedAt))
@@ -103,6 +107,42 @@ export async function fetchBenchmarkRows(windowDays = 90): Promise<BenchmarkRow[
   } catch (error) {
     if (isMissingSchemaError(error)) return [];
     logServerErrorSafe("benchmark_rows_fetch", error);
+    return [];
+  }
+}
+
+/**
+ * Read side of the second known-good set (2026-11-30, src/lib/benchmark/delivered-set.ts):
+ * operator_benchmark rows whose evidence.benchmarkSet is DELIVERED_SET_NAME. The mirror of the
+ * exclusion in fetchBenchmarkRows, so no row is counted in both sets.
+ */
+export async function fetchDeliveredBenchmarkRows(windowDays = 90): Promise<BenchmarkRow[]> {
+  const db = getDb();
+  if (!db) return [];
+  const since = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+  try {
+    return await db
+      .select({
+        relatedWallet: verdictOutcomes.relatedWallet,
+        recommendation: trustEvents.recommendation,
+        outcomeType: verdictOutcomes.outcomeType,
+        detectedAt: verdictOutcomes.detectedAt,
+        signals: trustEvents.signals,
+      })
+      .from(verdictOutcomes)
+      .innerJoin(trustEvents, eq(trustEvents.id, verdictOutcomes.trustEventId))
+      .where(
+        and(
+          gte(verdictOutcomes.detectedAt, since),
+          eq(verdictOutcomes.source, OPERATOR_BENCHMARK_SOURCE),
+          sql`${verdictOutcomes.evidence}->>'benchmarkSet' = ${DELIVERED_SET_NAME}`,
+        ),
+      )
+      .orderBy(desc(verdictOutcomes.detectedAt))
+      .limit(50_000);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return [];
+    logServerErrorSafe("benchmark_delivered_rows_fetch", error);
     return [];
   }
 }
