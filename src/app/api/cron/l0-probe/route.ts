@@ -5,11 +5,12 @@ import {
   L0_CRON_CONCURRENCY,
   L0_CRON_DRAIN_CAP_MS,
   l0RunDeadlineAt,
+  l0RunLogDetail,
 } from "@/lib/observatory/l0-coverage7d";
 import { runL0ProbeBatch } from "@/lib/observatory/probe-runner";
 import { TOTAL_LIMIT_EXCEEDED, withTotalLimit } from "@/lib/observatory/reprobe-priority";
 import { drainVerificationRequests } from "@/lib/observatory/requests";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { logServerErrorSafe, logServerInfoSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 // vet402 Observatory L0 — no-purchase probe.
@@ -58,6 +59,10 @@ export async function GET(request: NextRequest) {
       concurrency: L0_CRON_CONCURRENCY,
       runDeadlineAt,
     });
+    logServerInfoSafe(
+      "cron.l0-run",
+      l0RunLogDetail({ tier, limit, durationMs: Date.now() - routeStartedAt, summary }),
+    );
     return NextResponse.json({ ok: true, tier, limit, requests, ...summary });
   } catch (error) {
     logServerErrorSafe("cron.l0-probe", error);

@@ -277,3 +277,45 @@ export function coverage7dMeetsTarget(measured: number, activeEndpoints: number)
   const pct = pct1(measured, activeEndpoints);
   return pct !== null && pct > COVERAGE7D_MEASURED_PCT_TARGET;
 }
+
+/**
+ * 1 回の L0 の実行を 1 行のログにする（2026-11-30・TEN_OUT_OF_TEN A-L1 R1）。
+ *
+ * それまで l0-probe / l0-coverage は応答の本文にしか件数を返さず、本文は Vercel のログに残らない。
+ * 7 日の 79 回（全部 HTTP 200）の 1 回あたりの件数・所要時間・打ち切りを、後から誰も数えられなかった。
+ * docs/ops/l0-throughput.md はこの行を数えて書き直す。URL・出品の識別子は載せない（件数だけ）。
+ */
+export function l0RunLogDetail(input: {
+  tier: string;
+  limit: number;
+  durationMs: number;
+  summary: {
+    probed: number;
+    pass: number;
+    fail: number;
+    unverified: number;
+    skippedRecent: number;
+    skippedBusy: number;
+    priorityAbandoned: number;
+    normalAbandoned: number;
+    itemErrors: number;
+    capped: readonly string[];
+  };
+}): string {
+  const s = input.summary;
+  return [
+    `tier=${input.tier}`,
+    `limit=${input.limit}`,
+    `durationMs=${Math.max(0, Math.round(input.durationMs))}`,
+    `probed=${s.probed}`,
+    `pass=${s.pass}`,
+    `fail=${s.fail}`,
+    `unverified=${s.unverified}`,
+    `skippedRecent=${s.skippedRecent}`,
+    `skippedBusy=${s.skippedBusy}`,
+    `priorityAbandoned=${s.priorityAbandoned}`,
+    `normalAbandoned=${s.normalAbandoned}`,
+    `itemErrors=${s.itemErrors}`,
+    `capped=${s.capped.length > 0 ? s.capped.join(",") : "none"}`,
+  ].join(" ");
+}
