@@ -61,6 +61,7 @@ export async function indexPayerRefunds(options: {
 
   const payTosQuery = () => sql`
     SELECT DISTINCT lower(pay_to) AS pay_to FROM x402_l1_purchases
+    -- blind-allow: refund index cron reads pay_to of own payers, including blind wallets; public refund_txs omit active blind payers
     WHERE network IN ('eip155:8453', 'base')
       AND lower(payer) IN (${sql.join(payers.map((p) => sql`${p}::text`), sql`, `)})
   `;

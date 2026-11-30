@@ -52,6 +52,7 @@ export async function blindOwnPayerAddressesBaseFromDb(
     const payers = rowsOf<{ payer: string }>(
       await db.execute(sql`
         SELECT DISTINCT lower(payer) AS payer FROM x402_l1_purchases
+        -- blind-allow: KPI own-payer loader, not a public reader
         WHERE blind_until IS NOT NULL AND payer IS NOT NULL
           AND (network = ${BASE_CAIP} OR network = 'base' OR network = 'eip155:8453')
       `),

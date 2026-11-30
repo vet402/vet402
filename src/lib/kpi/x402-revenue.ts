@@ -4,7 +4,8 @@
 import { getAddress, type Address } from "viem";
 import { BASE_CHAIN_ID, USDC } from "@/lib/x402/base-usdc";
 import { vet402BaseUsdcPayToAddresses } from "@/lib/kpi/payto";
-import { exclusionForInboundTransfer, vet402OwnPayerAddressesBase } from "@/lib/kpi/own-payers";
+import { getDb } from "@/lib/db/client";
+import { exclusionForInboundTransfer, vet402OwnPayerAddressesBase, vet402OwnPayerAddressesBaseMerged } from "@/lib/kpi/own-payers";
 import {
   readPayToInboundUsdcWindow,
   type JsonRpcFetch,
@@ -121,6 +122,12 @@ export function computeTotals(transfers: readonly X402InboundTransfer[]): X402Re
   };
 }
 
+async function ownPayersForKpi(env?: NodeJS.ProcessEnv): Promise<ReadonlySet<string>> {
+  const db = getDb();
+  if (!db) return vet402OwnPayerAddressesBase(env);
+  return vet402OwnPayerAddressesBaseMerged(db, env);
+}
+
 export type FetchX402RevenueOptions = {
   budgetMs?: number;
   ownPayers?: ReadonlySet<string>;
@@ -170,7 +177,7 @@ export async function fetchX402RevenueAggregate(
     return { ...base, readDetail: "invalid_period" };
   }
 
-  const ownPayers = options.ownPayers ?? vet402OwnPayerAddressesBase(options.env);
+  const ownPayers = options.ownPayers ?? (await ownPayersForKpi(options.env));
   const rawAll: RawInboundUsdc[] = [];
   let source: "alchemy" | "public_rpc" | null = null;
   let readThroughSec = Infinity;

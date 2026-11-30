@@ -5,6 +5,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { settlementPayerPublic } from "@/lib/observatory/blind";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { canonicalUrl, payeeId as toPartyId, resourceId as toResourceId, SHA256_HEX_RE } from "@/lib/ids/canonical";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
@@ -395,7 +396,10 @@ export async function settlementByTx(txHash: string): Promise<SettlementRef | nu
       db.execute(sql`
       SELECT purchase_id, chain, tx_hash, payer_id, payee_id, amount, asset, block_time::text AS block_time,
              attribution, wash_flag, resource_id, endpoint_id::text AS endpoint_id, raw
-      FROM settlements WHERE tx_hash = ${txHash} OR lower(tx_hash) = ${txHash.toLowerCase()} LIMIT 1
+      FROM settlements
+      WHERE (tx_hash = ${txHash} OR lower(tx_hash) = ${txHash.toLowerCase()})
+        AND ${sql.raw(settlementPayerPublic("payer_id"))}
+      LIMIT 1
     `),
     ),
   );

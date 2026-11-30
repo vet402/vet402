@@ -43,7 +43,9 @@ export function shortPayer(address: string): string {
 
 const BASE_CAIP = `eip155:${BASE_CHAIN_ID}`;
 
-/** 返金検出で自社扱いにする盲検財布（blind_until IS NOT NULL）。 */
+/** 返金検出で自社扱いにする盲検財布（blind_until IS NOT NULL。引退後も自社のまま）。
+ * blind-allow: own-wallet loader, not a public reader
+ */
 export async function blindBasePayerAddressesFromDb(
   db: NonNullable<ReturnType<typeof getDb>>,
 ): Promise<ReadonlySet<string>> {
@@ -51,6 +53,7 @@ export async function blindBasePayerAddressesFromDb(
     const payers = rowsOf<{ payer: string }>(
       await db.execute(sql`
         SELECT DISTINCT lower(payer) AS payer FROM x402_l1_purchases
+        -- blind-allow: own-wallet loader, not a public reader
         WHERE blind_until IS NOT NULL AND payer IS NOT NULL
           AND (network = ${BASE_CAIP} OR network = 'base' OR network = 'eip155:8453')
       `),
@@ -68,4 +71,24 @@ export async function baseOwnPayerAddressesMerged(
   const out = new Set(BASE_PAYER_PERIODS.map((p) => p.address.toLowerCase()));
   for (const a of await blindBasePayerAddressesFromDb(db)) out.add(a);
   return out;
+}
+
+/** いま盲検中（blind_until が未来）の Base 払い手。公開の返金一覧からは外す。 */
+export async function activeBlindBasePayerAddressesFromDb(
+  db: NonNullable<ReturnType<typeof getDb>>,
+): Promise<ReadonlySet<string>> {
+  try {
+    const payers = rowsOf<{ payer: string }>(
+      await db.execute(sql`
+        SELECT DISTINCT lower(payer) AS payer FROM x402_l1_purchases
+        -- blind-allow: active blind payers, used only to omit their refunds from public refund_txs
+        WHERE blind_until IS NOT NULL AND blind_until > now() AND payer IS NOT NULL
+          AND (network = ${BASE_CAIP} OR network = 'base' OR network = 'eip155:8453')
+      `),
+    );
+    return new Set(payers.map((p) => p.payer.toLowerCase()));
+  } catch (error) {
+    if (isMissingSchemaError(error)) return new Set();
+    throw error;
+  }
 }
