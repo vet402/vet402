@@ -26,6 +26,7 @@ test("sitemap includes the observatory entry points", async () => {
     urls.includes("https://vet402.com/observatory/methodology"),
     "missing /observatory/methodology",
   );
+  assert.ok(urls.includes("https://vet402.com/reliability"), "missing /reliability (A-L8)");
 });
 
 test("sitemap does not enumerate dynamic per-endpoint observatory pages", async () => {

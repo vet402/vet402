@@ -4968,6 +4968,84 @@ paths:
         "503":
           description: Observatory store unavailable
 
+  /api/v1/reliability:
+    get:
+      operationId: getReliabilityReport
+      tags: [Observatory]
+      summary: L1 purchase reliability for the trailing 30 days
+      description: |
+        Aggregate L1 counts for vet402's real purchases in the last 30 days, with no
+        seller names. Uses the same status filter and delivery predicates as
+        `l1` on `/api/v1/observatory/state`; only the time window differs.
+        Includes Base refund transfers indexed to vet402's payer wallet
+        (`refunds`, when the index is present). Refreshed on a 6-hour cache.
+        Key-less; IP-throttled to 30/min; CDN-cached for 10 minutes.
+      security: []
+      responses:
+        "200":
+          description: Reliability report
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [ok] }
+                  windowDays: { type: integer, example: 30 }
+                  windowStart: { type: string, format: date-time }
+                  windowEnd: { type: string, format: date-time }
+                  computedAt: { type: string, format: date-time }
+                  nextRefreshBy: { type: string, format: date-time }
+                  totals:
+                    type: object
+                    properties:
+                      attempts: { type: integer }
+                      settled: { type: integer }
+                      delivered: { type: integer }
+                      settledNotDelivered: { type: integer }
+                      inconclusive: { type: integer }
+                      inconclusiveSettled: { type: integer }
+                  byChain:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        chain: { type: string }
+                        label: { type: string }
+                        network: { type: string }
+                        attempts: { type: integer }
+                        settled: { type: integer }
+                        delivered: { type: integer }
+                        settledNotDelivered: { type: integer }
+                        inconclusive: { type: integer }
+                        inconclusiveSettled: { type: integer }
+                  refunds:
+                    type: object
+                    nullable: true
+                    properties:
+                      readThrough: { type: string, format: date-time, nullable: true, description: "The Base refund index has read through this time." }
+                      refundTransfers: { type: integer }
+                      refundedUnits: { type: string }
+                      networksRead:
+                        type: array
+                        items: { type: string }
+                  refundsNote: { type: string, nullable: true }
+                  byTier: { type: "null", nullable: true }
+                  byTierNote: { type: string }
+                  definitions:
+                    type: object
+                    additionalProperties: { type: string }
+                  humanReadable: { type: string, format: uri }
+                  license: { type: string }
+                  licenseUrl: { type: string, format: uri }
+                  cite: { type: string }
+        "429":
+          description: Rate limited
+        "503":
+          description: Report unavailable
+
   /api/v1/observatory/state:
     get:
       operationId: getObservatoryState

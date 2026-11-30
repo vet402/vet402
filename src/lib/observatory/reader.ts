@@ -32,6 +32,7 @@ import { isOperatorPayTo } from "./operator";
 import { isOperatorExclusionConfigured, operatorExclusionPredicate, operatorMatchPredicate } from "./operator-sql";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { chainIdentity, chainLabel, isMainnet, isTestnet, networkFilterIds, toCaip2 } from "./chains";
+import { l1PublicAggregateMetricsSelectPlain, l1PublicAggregateStatusInClause, PAID_ATTEMPT_STATUSES } from "./l1-public-aggregate";
 import { deliveredPredicate, heldReasonSql, inconclusivePredicate, inconclusiveSettledPredicate, judgedSettledCount } from "./delivery";
 import { emptyL1AnswerCheckStats, readL1AnswerCheckStats, type L1AnswerCheckStats } from "./answer-check/state-aggregate";
 import { l2ReadingLabelOf, l2ReadingOf, type L2Detail } from "./l2-check";
@@ -471,18 +472,7 @@ export function withSettledTier<
  * purchases API, and the network-wide State of x402 can never disagree on what
  * "attempts" means.
  */
-export const PAID_ATTEMPT_STATUSES = [
-  "settled",
-  "settle_failed",
-  "delivered_no_receipt",
-  // 2026-08-23: 署名して実際に払った試行なので分母に入れる。ここから外すと、
-  // 不都合な結果を自分の公表決済率から静かに落とすことになる。
-  "settle_claimed_unverifiable",
-  // 2026-08-23 C-4: 決済を主張されたがまだ照合していない / 照合して一致しなかった。
-  // どちらも我々は実際に払っている。分母から外せば決済率が都合よく上がる。
-  "settle_claimed",
-  "settle_claim_refuted",
-] as const;
+export { PAID_ATTEMPT_STATUSES } from "./l1-public-aggregate";
 
 /**
  * Authoritative attempt/settled counts for one endpoint, over the full history
@@ -1253,13 +1243,10 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
     };
     try {
       const l1Raw = await db.execute(sql`
-        SELECT count(*)::int AS attempts,
-               count(*) FILTER (WHERE status = 'settled')::int AS settled,
-               count(*) FILTER (WHERE ${sql.raw(deliveredPredicate())})::int AS delivered,
-               -- 2026-09-05: 支払い後 4xx は判定保留。delivered の分母から外す（delivery.ts）。
-               -- 2026-09-17 Issue #29: 決済レシートなしの 4xx と資金切れ期間の 402・5xx も保留。
-               count(*) FILTER (WHERE ${sql.raw(inconclusivePredicate())})::int AS inconclusive,
-               count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate())})::int AS inconclusive_settled,
+        -- 2026-09-05: 支払い後 4xx は判定保留。delivered の分母から外す（delivery.ts）。
+        -- 2026-09-17 Issue #29: 決済レシートなしの 4xx と資金切れ期間の 402・5xx も保留。
+        -- 2026-11-30 A-L8: 先頭の5つの数は /reliability と同じ1つの断片（l1-public-aggregate.ts）。
+        SELECT ${sql.raw(l1PublicAggregateMetricsSelectPlain())},
                count(*) FILTER (WHERE (${sql.raw(heldReasonSql())}) = 'unsettled_4xx')::int AS inconclusive_unsettled_4xx,
                count(*) FILTER (WHERE (${sql.raw(heldReasonSql())}) = 'payer_unfunded')::int AS inconclusive_payer_unfunded,
                -- 2026-09-05 監査 S-4 / S-17: settled の証拠強度は 1 段ではない。
@@ -1283,7 +1270,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE status = 'settle_claimed' AND attempted_at < now() - interval '7 days')::int AS awaiting_reread_7d,
                to_char(min(attempted_at) FILTER (WHERE status = 'settle_claimed') AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS awaiting_reread_oldest
         FROM x402_l1_purchases
-        WHERE status IN ('settled', 'settle_failed', 'delivered_no_receipt', 'settle_claimed_unverifiable', 'settle_claimed', 'settle_claim_refuted')
+        WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
       `);
       const l1List = (Array.isArray(l1Raw) ? l1Raw : (l1Raw as { rows?: unknown[] }).rows ?? []) as {
         attempts: number;
@@ -1355,7 +1342,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("nonce_bound"))})::int AS settled_nonce_bound,
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("amount_payee_only"))})::int AS settled_amount_payee_only
         FROM x402_l1_purchases
-        WHERE status IN ('settled', 'settle_failed', 'delivered_no_receipt', 'settle_claimed_unverifiable', 'settle_claimed', 'settle_claim_refuted')
+        WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY network
       `);
       const chainRows = (
@@ -1406,7 +1393,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(deliveredPredicate("pu"))})::int AS delivered,
                count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS inconclusive_settled
         FROM x402_l1_purchases pu
-        WHERE pu.status IN ('settled', 'settle_failed', 'delivered_no_receipt', 'settle_claimed_unverifiable', 'settle_claimed', 'settle_claim_refuted')
+        WHERE pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY 1
         ORDER BY attempts DESC
       `);

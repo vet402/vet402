@@ -1,0 +1,72 @@
+name: reliability-freshness
+
+# 2026-11-30 A-L8. /reliability と /api/v1/reliability は 6 時間ごとに作り直す（RELIABILITY_REFRESH_SECONDS）。
+# 計算時刻が 6 時間＋15 分を超えて古いままなら赤にし、issue を開く（uptime.yml・surface-canary.yml と同じ知らせ方）。緑で閉じる。
+# 古ければ CDN の持ち（600 秒）より長く 660 秒待って読み直し、さらに 30 秒後に1回読む。読み取りのみ・鍵なし・最大 3 回の GET。
+
+on:
+  schedule:
+    - cron: "50 */6 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  issues: write
+
+env:
+  NPM_CONFIG_IGNORE_SCRIPTS: "true"
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Check how old the reliability report is
+        id: check
+        run: |
+          set +e
+          OUT=$(npx tsx scripts/reliability-freshness.ts 2>&1)
+          RC=$?
+          echo "$OUT"
+          echo "summary=$(echo "$OUT" | grep -E '^(✔|✖) reliability-freshness:' | tail -1)" >> "$GITHUB_OUTPUT"
+          exit "$RC"
+      - name: Open or update an alert issue on failure
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.check.outputs.summary || 'the run ended before it wrote a summary' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -e
+          TITLE="Reliability report is older than its refresh interval (reliability-freshness)"
+          EXISTING=$(gh issue list --state open --label reliability-freshness --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          BODY="Red at $(date -u +%Y-%m-%dT%H:%M:%SZ) UTC. ${SUMMARY}
+
+          Run: ${RUN_URL}"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh label create reliability-freshness --color b60205 --description "A-L8 reliability report freshness" 2>/dev/null || true
+            gh issue create --title "$TITLE" --label reliability-freshness --body "$BODY"
+          fi
+      - name: Auto-close the alert issue on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.check.outputs.summary }}
+        run: |
+          set -e
+          TITLE="Reliability report is older than its refresh interval (reliability-freshness)"
+          EXISTING=$(gh issue list --state open --label reliability-freshness --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "Green again. ${SUMMARY}. Closing."
+            gh issue close "$EXISTING"
+          fi

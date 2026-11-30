@@ -1,0 +1,66 @@
+// ============================================================
+// L1 公開集計 SQL の単一正典（State of x402・信頼性レポートで同じ述語）。
+// reader.ts の l1 集計（1255 行付近）と同じ status の IN 句・delivery 述語。
+// ============================================================
+import {
+  deliveredPredicate,
+  inconclusivePredicate,
+  inconclusiveSettledPredicate,
+} from "./delivery";
+
+/**
+ * Paid attempt denominator shared by getObservatoryStats, purchases API, and
+ * per-endpoint receipts so "attempts" never disagrees across surfaces.
+ */
+export const PAID_ATTEMPT_STATUSES = [
+  "settled",
+  "settle_failed",
+  "delivered_no_receipt",
+  // 2026-08-23: 署名して実際に払った試行なので分母に入れる。ここから外すと、
+  // 不都合な結果を自分の公表決済率から静かに落とすことになる。
+  "settle_claimed_unverifiable",
+  // 2026-08-23 C-4: 決済を主張されたがまだ照合していない / 照合して一致しなかった。
+  // どちらも我々は実際に払っている。分母から外せば決済率が都合よく上がる。
+  "settle_claimed",
+  "settle_claim_refuted",
+] as const;
+
+export function l1PublicAggregateStatusInClause(): string {
+  return PAID_ATTEMPT_STATUSES.map((s) => `'${s}'`).join(", ");
+}
+
+export function l1PublicAggregateWindowClause(windowDays: number): string {
+  if (!Number.isFinite(windowDays) || windowDays < 0) {
+    throw new RangeError("windowDays must be a non-negative finite number");
+  }
+  return `attempted_at >= now() - interval '${windowDays} days'`;
+}
+
+/** Full SELECT metrics fragment as plain SQL (tests compare to reader l1). */
+export function l1PublicAggregateMetricsSelectPlain(tableAlias = ""): string {
+  const prefix = tableAlias ? `${tableAlias}.` : "";
+  const dp = deliveredPredicate(tableAlias);
+  const ip = inconclusivePredicate(tableAlias);
+  const isp = inconclusiveSettledPredicate(tableAlias);
+  return `count(*)::int AS attempts,
+               count(*) FILTER (WHERE ${prefix}status = 'settled')::int AS settled,
+               count(*) FILTER (WHERE ${dp})::int AS delivered,
+               count(*) FILTER (WHERE ${ip})::int AS inconclusive,
+               count(*) FILTER (WHERE ${isp})::int AS inconclusive_settled`;
+}
+
+/**
+ * The SQL the reliability report executes (one source: reader.ts の l1 集計も同じ
+ * l1PublicAggregateMetricsSelectPlain と l1PublicAggregateStatusInClause を使う)。
+ * windowDays が null なら窓なし（state の l1 と同じ母集団）。
+ */
+export function reliabilitySql(windowDays: number | null, groupByNetwork = false): string {
+  const statusIn = l1PublicAggregateStatusInClause();
+  const window = windowDays === null ? "" : `\n          AND ${l1PublicAggregateWindowClause(windowDays)}`;
+  const metrics = l1PublicAggregateMetricsSelectPlain();
+  const head = groupByNetwork ? "network,\n               " : "";
+  const group = groupByNetwork ? "\n        GROUP BY network" : "";
+  return `SELECT ${head}${metrics}
+        FROM x402_l1_purchases
+        WHERE status IN (${statusIn})${window}${group}`;
+}
