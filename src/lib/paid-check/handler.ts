@@ -308,6 +308,14 @@ async function handleMppPull(
     return payment402(request, gate.ok ? gate.headers : {}, prepared.error);
   }
 
+  if (prepared.sponsored) {
+    const sponsorGate = await publicRateLimit(request, "paid-check-sponsor", 10, 60_000);
+    if (!sponsorGate.ok) {
+      logServerErrorSafe("paid_check_mpp_rejected", new Error("pull_prepare:sponsor_rate_limited"));
+      return sponsorGate.response as NextResponse;
+    }
+  }
+
   const answer = await check(request, checkDeps);
   if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
     return attachChargedFalse(answer) as Promise<NextResponse>;
