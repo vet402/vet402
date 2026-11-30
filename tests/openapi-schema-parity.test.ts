@@ -111,14 +111,16 @@ const SURFACES: Surface[] = [
       // その網の受取先は未確認（SDK の payee_unverified_on_rail と同じ穴をサーバの応答でも見せる）。payee は []。
       "verified_pay_to_by_network",
       "alternatives",
+      // 2026-11-29 F16: 決まった答えの照合（記録だけ）。recipe を宣言した出品で、照合できたときだけ付く。
+      "l2_answer",
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["l1_basis", "reasons", "evidence_age", "refunds"],
+        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "l2_answer"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。",
       },
       "packages/mcp-server/src/vouch-client.ts": {
-        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network"],
+        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "l2_answer"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
     },

@@ -43,6 +43,7 @@ import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import { fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
+import { fetchL2AnswerPurchaseRow } from "./l2-answer-row";
 import type { L1Timeline } from "./rules";
 
 /** raw_response_meta.l2 → PurchaseInput（responseHash が無い行は null）。 */
@@ -786,6 +787,8 @@ export type SellerFactsLoaded = {
   l2PurchaseId?: string | null;
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
+  /** F16: last delivered purchase with bodies for offline answer check. Null when none delivered. */
+  l2AnswerPurchaseRow?: import("./l2-answer-row").L2AnswerPurchaseRow | null;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -948,6 +951,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     ORDER BY attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementCounts({ endpointId: endpointUuid });
+  const l2AnswerRowP = fetchL2AnswerPurchaseRow(db, endpointUuid, ep.declared_schema ?? null);
 
   const [
     probeRowsRaw,
@@ -957,6 +961,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     verifiedTermsRows,
     verifiedPayToRows,
     settlements30d,
+    l2AnswerPurchaseRow,
   ] = await Promise.all([
     probeRowsP,
     purchaseRowsP,
@@ -965,6 +970,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     verifiedTermsP,
     verifiedPayToP,
     settlements30dP,
+    l2AnswerRowP,
   ]);
 
   const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput>((r) => ({
@@ -1058,6 +1064,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     verifiedPayToByNetwork,
     l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow),
     l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow),
+    l2AnswerPurchaseRow,
     endpoint: {
       id: ep.id,
       resourceId: ep.resource_id,

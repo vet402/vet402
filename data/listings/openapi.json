@@ -1373,6 +1373,8 @@
           "l2_undeclared",
           "l2_not_checked",
           "l2_mismatch",
+          "l2_answer_verified",
+          "l2_answer_mismatch",
           "l2_mismatch_unexplained",
           "offer_drifting",
           "wash_dominated",
@@ -1528,6 +1530,48 @@
               "days_since_last_attempt",
               "days_since_last_delivery"
             ],
+            "type": "object"
+          },
+          "l2_answer": {
+            "description": "Since 2026-11-29 (F16). Offline deterministic check on the latest delivered purchase when the listing carries `extensions.vet402.answer`. Omitted when out of scope. Does not change recommendation while `L2_ANSWER_AFFECTS_RECOMMENDATION` is false.",
+            "nullable": true,
+            "properties": {
+              "detail": {
+                "nullable": true,
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "echo",
+                  "sha256_hex",
+                  "mul",
+                  "scale",
+                  null
+                ],
+                "nullable": true,
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "verified",
+                  "mismatch",
+                  "not_checked"
+                ],
+                "type": "string"
+              },
+              "response_hash": {
+                "description": "SHA-256 of the stored paid body when recorded on the purchase row.",
+                "nullable": true,
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "in_scope",
+                  "out_of_scope"
+                ],
+                "type": "string"
+              }
+            },
             "type": "object"
           },
           "not_attempted_reason": {

@@ -52,6 +52,10 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l2_mismatch: "The latest delivered body did not match the output declaration for this URL.",
   l2_mismatch_unexplained:
     "A mismatch is on record without named missing keys, so vet402 cannot say what differed.",
+  l2_answer_verified:
+    "The latest delivered body matched an offline deterministic check from stored inputs and the stored response.",
+  l2_answer_mismatch:
+    "The latest delivered body failed an offline deterministic check from stored inputs and the stored response.",
   offer_drifting: "The price, asset, or payTo changed three or more times within 24 hours.",
   wash_dominated:
     "Real payments are 10 percent or less of at least 10 settlements to this seller from payers other than vet402 and listed measurement services in the 30 day window.",

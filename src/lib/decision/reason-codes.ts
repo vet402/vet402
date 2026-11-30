@@ -249,6 +249,25 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     sellerCanFix: "yes",
   },
   {
+    code: "l2_answer_verified",
+    role: "payer",
+    effect: "none",
+    meaning:
+      "The latest delivered body matched an offline check vet402 could run from stored inputs and the stored response (see extensions.vet402.answer).",
+    forPayer: "The paid answer matched a narrow deterministic recipe. This release does not change ALLOW, WARN, or BLOCK.",
+    sellerCanFix: "n/a",
+  },
+  {
+    code: "l2_answer_mismatch",
+    role: "payer",
+    effect: "none",
+    meaning:
+      "The latest delivered body failed an offline deterministic check vet402 could run from stored inputs and the stored response.",
+    forPayer:
+      "Money moved and a body came back, but the body did not match what vet402 could compute locally. This release does not change ALLOW, WARN, or BLOCK.",
+    sellerCanFix: "yes",
+  },
+  {
     code: "l2_mismatch_unexplained",
     role: "payer",
     effect: "WARN",

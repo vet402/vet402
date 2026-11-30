@@ -6968,7 +6968,7 @@ components:
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_answer_verified, l2_answer_mismatch, l2_mismatch_unexplained, offer_drifting, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     DecisionResult:
@@ -7170,6 +7170,23 @@ components:
             paid_units: { type: string, description: "Amount paid on those failures (6-decimal units, summed)." }
             refunded_units: { type: string, description: "USDC sent back within 30 days (capped at paid_units, summed)." }
             refund_rate: { type: number, nullable: true, description: "refunded_units ÷ paid_units; null when nothing was paid." }
+        l2_answer:
+          type: object
+          nullable: true
+          description: >-
+            Since 2026-11-29 (F16). Offline deterministic check on the latest
+            delivered purchase when the listing carries `extensions.vet402.answer`.
+            Omitted when out of scope. Does not change recommendation while
+            `L2_ANSWER_AFFECTS_RECOMMENDATION` is false.
+          properties:
+            scope: { type: string, enum: [in_scope, out_of_scope] }
+            outcome: { type: string, enum: [verified, mismatch, not_checked] }
+            kind: { type: string, nullable: true, enum: [echo, sha256_hex, mul, scale, null] }
+            detail: { type: string, nullable: true }
+            response_hash:
+              type: string
+              nullable: true
+              description: SHA-256 of the stored paid body when recorded on the purchase row.
         verified_terms:
           type: object
           nullable: true
