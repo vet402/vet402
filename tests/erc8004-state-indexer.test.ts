@@ -134,3 +134,161 @@ test("indexErc8004StateChain stops on time budget without calling RPC after dead
   assert.equal(r.stoppedBy, "time_budget");
   assert.ok(rpc < 10_000);
 });
+// 2026-11-30: the Base wallet lap never ended (getAgentWallet answers zero for an unminted id) and
+// the lap reset went through GREATEST, so it never went back to 0. The resolver's wallet-side
+// checkpoint was left at 2026-11-17 and every bare-wallet score failed with agent_resolve_unavailable.
+function memoryCheckpoints() {
+  const rows = new Map<string, { lastBlock: bigint; lastCursor: string | null; supplyEstimate: bigint | null }>();
+  const writes: { scope: string; lastBlock: bigint; exact: boolean }[] = [];
+  const greatest = async (scope: string, lastBlock: bigint, est?: bigint, lastCursor?: string | null) => {
+    const old = rows.get(scope);
+    rows.set(scope, {
+      lastBlock: old && old.lastBlock > lastBlock ? old.lastBlock : lastBlock,
+      lastCursor: lastCursor ?? old?.lastCursor ?? null,
+      supplyEstimate: est ?? null,
+    });
+    writes.push({ scope, lastBlock, exact: false });
+  };
+  const exact = async (scope: string, lastBlock: bigint, est?: bigint, lastCursor?: string | null) => {
+    const old = rows.get(scope);
+    rows.set(scope, { lastBlock, lastCursor: lastCursor ?? old?.lastCursor ?? null, supplyEstimate: est ?? null });
+    writes.push({ scope, lastBlock, exact: true });
+  };
+  return {
+    rows,
+    writes,
+    deps: {
+      getCheckpoint: async (s: string) => rows.get(s)?.lastBlock ?? null,
+      getCheckpointMeta: async (s: string) => rows.get(s) ?? null,
+      setCheckpoint: greatest,
+      resetCheckpoint: exact,
+    },
+  };
+}
+
+function walletOnlyAggregate(calls: bigint[][]) {
+  return async (_client: unknown, ids: bigint[]) => {
+    calls.push(ids);
+    // An unminted id still answers success with a zero word: the real contract's behaviour.
+    const walletResults = ids.map((id) =>
+      id % 2n === 0n ? { success: true, returnData: padAddress(WALLET) } : { success: true, returnData: `0x${"00".repeat(32)}` as Hex },
+    );
+    return { rows: foldStateMulticallBatch(ids, [], walletResults, "wallet"), ownerResults: [], walletResults };
+  };
+}
+
+test("Base wallet lap ends after the owner index's highest id, resets to 0, and moves the resolver checkpoint to the lap start", async () => {
+  const baseTarget = ERC8004_STATE_TARGETS.find((t) => t.caip2 === "eip155:8453")!;
+  const mem = memoryCheckpoints();
+  const calls: bigint[][] = [];
+  const deps = {
+    now: () => 0,
+    env: {},
+    makeClient: () => ({}) as never,
+    ...mem.deps,
+    aggregate3: walletOnlyAggregate(calls),
+    applyChain: async () => {},
+    applyWallets: async () => {},
+    walletUpperBound: async () => 1_000n,
+    getBlockNumber: async () => 64_000_000n,
+  };
+  const r = await indexErc8004StateChain(baseTarget, { maxIds: 10_000, timeBudgetMs: 60_000, startedAt: 0, deps });
+  assert.equal(r.status, "ok");
+  if (r.status !== "ok") return;
+  assert.equal(r.lapComplete, true);
+  // The RPC is not asked about ids past the supply.
+  assert.ok(calls.every((ids) => ids[0]! <= 1_000n), "no multicall starts above the highest minted id");
+  const scope = erc8004StateCheckpointScope("eip155:8453");
+  assert.equal(mem.rows.get(scope)?.lastBlock, 0n, "the id cursor goes back to 0 for the next lap");
+  assert.equal(mem.rows.get(`${scope}:lap_start_block`)?.lastBlock, 64_000_000n);
+  assert.equal(mem.rows.get("identity_registry_wallets")?.lastBlock, 64_000_000n, "resolver coverage = the lap's start block");
+});
+
+test("A lap with no recorded start does not move the resolver checkpoint", async () => {
+  const baseTarget = ERC8004_STATE_TARGETS.find((t) => t.caip2 === "eip155:8453")!;
+  const mem = memoryCheckpoints();
+  const scope = erc8004StateCheckpointScope("eip155:8453");
+  // The 2026-11-29 production state: the cursor is far past the supply and no lap start exists.
+  mem.rows.set(scope, { lastBlock: 15_150_000n, lastCursor: "0", supplyEstimate: 15_150_000n });
+  mem.rows.set("identity_registry_wallets", { lastBlock: 58_572_147n, lastCursor: null, supplyEstimate: null });
+  const calls: bigint[][] = [];
+  const r = await indexErc8004StateChain(baseTarget, {
+    maxIds: 10_000,
+    timeBudgetMs: 60_000,
+    startedAt: 0,
+    deps: {
+      now: () => 0,
+      env: {},
+      makeClient: () => ({}) as never,
+      ...mem.deps,
+      aggregate3: walletOnlyAggregate(calls),
+      applyChain: async () => {},
+      applyWallets: async () => {},
+      walletUpperBound: async () => 1_231_827n,
+      getBlockNumber: async () => 64_000_000n,
+    },
+  });
+  assert.equal(r.status, "ok");
+  if (r.status !== "ok") return;
+  assert.equal(r.lapComplete, true, "ends at once: every id is above the supply");
+  assert.equal(calls.length, 0, "and without any RPC");
+  assert.equal(mem.rows.get(scope)?.lastBlock, 0n);
+  assert.equal(mem.rows.get("identity_registry_wallets")?.lastBlock, 58_572_147n, "unchanged: this lap's start is unknown");
+});
+
+test("Full-mode lap end really resets the cursor (not through GREATEST)", async () => {
+  const eth = ERC8004_STATE_TARGETS.find((t) => t.caip2 === "eip155:1")!;
+  const mem = memoryCheckpoints();
+  const scope = erc8004StateCheckpointScope("eip155:1");
+  mem.rows.set(scope, { lastBlock: 57_000n, lastCursor: "101", supplyEstimate: 56_811n });
+  const r = await indexErc8004StateChain(eth, {
+    maxIds: 1_000,
+    timeBudgetMs: 60_000,
+    startedAt: 0,
+    deps: {
+      now: () => 0,
+      env: {},
+      makeClient: () => ({}) as never,
+      ...mem.deps,
+      aggregate3: async (_c: unknown, ids: bigint[]) => {
+        const ownerResults = ids.map(() => ({ success: false, returnData: "0x" as Hex }));
+        const walletResults = ids.map(() => ({ success: false, returnData: "0x" as Hex }));
+        return { rows: foldStateMulticallBatch(ids, ownerResults, walletResults, "full"), ownerResults, walletResults };
+      },
+      applyChain: async () => {},
+      applyWallets: async () => {},
+      walletUpperBound: async () => null,
+      getBlockNumber: async () => 1n,
+    },
+  });
+  assert.equal(r.status, "ok");
+  assert.equal(mem.rows.get(scope)?.lastBlock, 0n);
+  assert.equal(mem.rows.get(scope)?.lastCursor, "102");
+  assert.equal(mem.rows.has("identity_registry_wallets"), false, "only the Base wallet lap moves the resolver checkpoint");
+});
+
+test("Wallet mode without an owner index keeps reading until the RPC itself reverts", async () => {
+  const baseTarget = ERC8004_STATE_TARGETS.find((t) => t.caip2 === "eip155:8453")!;
+  const mem = memoryCheckpoints();
+  const calls: bigint[][] = [];
+  const r = await indexErc8004StateChain(baseTarget, {
+    maxIds: 1_000,
+    timeBudgetMs: 60_000,
+    startedAt: 0,
+    deps: {
+      now: () => 0,
+      env: {},
+      makeClient: () => ({}) as never,
+      ...mem.deps,
+      aggregate3: walletOnlyAggregate(calls),
+      applyChain: async () => {},
+      applyWallets: async () => {},
+      walletUpperBound: async () => null,
+      getBlockNumber: async () => 1n,
+    },
+  });
+  assert.equal(r.status, "ok");
+  if (r.status !== "ok") return;
+  assert.equal(r.idsRead, 1_000);
+  assert.equal(r.lapComplete, false, "zero answers are not treated as missing without a bound");
+});

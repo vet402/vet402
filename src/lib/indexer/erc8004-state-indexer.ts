@@ -26,7 +26,12 @@ import {
   type Erc8004ChainAgentChanges,
   type Erc8004ExtraChain,
 } from "@/lib/db/erc8004-chain-index";
-import { getIndexerCheckpoint, setIndexerCheckpoint } from "@/lib/db/owner-index";
+import {
+  AGENT_WALLET_INDEX_CHECKPOINT,
+  getIndexerCheckpoint,
+  resetIndexerCheckpoint,
+  setIndexerCheckpoint,
+} from "@/lib/db/owner-index";
 import { DeadlineExceededError } from "@/lib/util/deadline";
 import { logServerInfoSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 
@@ -51,6 +56,18 @@ export const STATE_BATCH_SIZE = 500;
 export const STATE_REVERT_STREAK_END = 200;
 export const DEFAULT_STATE_TIME_BUDGET_MS = 200_000;
 export const DEFAULT_STATE_MAX_IDS = 150_000;
+/**
+ * Base wallet-only lap (2026-11-30). One run read 150,000 ids in 42 s on 2026-11-29 20:20 UTC, so
+ * 450,000 fits the 200 s budget with room. A lap of about 1.23 M ids then takes 3 runs (about 9 h at
+ * the 3-hourly cron) instead of 9 (about 27 h). The lap start becomes the wallet-side coverage the
+ * resolver trusts, and that must stay well inside its 2-day tail (AGENT_RESOLVE_TAIL_MAX_DAYS).
+ */
+export const DEFAULT_STATE_MAX_IDS_WALLET = 450_000;
+
+/** Scope that remembers the Base block at which the current wallet lap began. */
+export function walletLapStartScope(caip2: string): string {
+  return `${erc8004StateCheckpointScope(caip2 as Erc8004StateTarget["caip2"])}:lap_start_block`;
+}
 
 export type Erc8004StateTarget = {
   caip2: Erc8004ExtraChain | "eip155:8453";
@@ -210,7 +227,27 @@ export type Erc8004StateIndexDeps = {
   makeClient: (target: Erc8004StateTarget, rpcUrl: string) => PublicClient;
   applyChain: (chainId: number, changes: Erc8004ChainAgentChanges, options?: { shouldStop?: () => boolean }) => Promise<void>;
   applyWallets: (pairs: { agentId: bigint; wallet: Address }[], options?: { shouldStop?: () => boolean }) => Promise<void>;
+  /** Exact write (no GREATEST). Only the lap reset uses it. */
+  resetCheckpoint: (scope: string, lastBlock: bigint, supplyEstimate?: bigint, lastCursor?: string | null) => Promise<void>;
+  /**
+   * Wallet-only mode: the highest agent id that exists, from the owner log index. getAgentWallet
+   * answers zero (not a revert) for an id that was never minted, so without this bound the Base
+   * lap never ended: on 2026-11-29 it was at id 15,150,000 while the highest Base agent was 1,231,827.
+   */
+  walletUpperBound: () => Promise<bigint | null>;
+  getBlockNumber: (client: PublicClient) => Promise<bigint>;
 };
+
+async function defaultWalletUpperBound(): Promise<bigint | null> {
+  const db = await import("@/lib/db/client").then((m) => m.getDb());
+  if (!db) return null;
+  const { sql } = await import("drizzle-orm");
+  const res = (await db.execute(sql`SELECT max(agent_id)::text AS max_id FROM owner_agents`)) as unknown;
+  const rows =
+    (res as { rows?: Array<{ max_id: string | null }> })?.rows ?? (res as Array<{ max_id: string | null }>);
+  const v = Array.isArray(rows) ? rows[0]?.max_id : null;
+  return v ? BigInt(v) : null;
+}
 
 function defaultMakeClient(target: Erc8004StateTarget, rpcUrl: string): PublicClient {
   return createPublicClient({
@@ -335,7 +372,11 @@ export async function indexErc8004StateChain(
   const maxIdsEnv = env.ERC8004_STATE_MAX_IDS?.trim();
   const maxIds =
     options?.maxIds ??
-    (maxIdsEnv && /^\d+$/.test(maxIdsEnv) ? Number(maxIdsEnv) : DEFAULT_STATE_MAX_IDS);
+    (maxIdsEnv && /^\d+$/.test(maxIdsEnv)
+      ? Number(maxIdsEnv)
+      : target.mode === "wallet"
+        ? DEFAULT_STATE_MAX_IDS_WALLET
+        : DEFAULT_STATE_MAX_IDS);
   const rpcUrl = stateRpcUrl(env, target.rpcEnv);
   const client = (options?.deps?.makeClient ?? defaultMakeClient)(target, rpcUrl);
   const scope = erc8004StateCheckpointScope(target.caip2);
@@ -347,6 +388,11 @@ export async function indexErc8004StateChain(
   const aggregate3 = options?.deps?.aggregate3 ?? defaultAggregate3;
   const applyChain = options?.deps?.applyChain ?? applyErc8004ChainAgentChanges;
   const applyWallets = options?.deps?.applyWallets ?? upsertAgentWallets;
+  const resetCheckpoint =
+    options?.deps?.resetCheckpoint ??
+    (async (s, lastBlock, supplyEstimate, lastCursor) => resetIndexerCheckpoint(s, lastBlock, supplyEstimate, lastCursor));
+  const walletUpperBound = options?.deps?.walletUpperBound ?? defaultWalletUpperBound;
+  const getBlockNumber = options?.deps?.getBlockNumber ?? ((c: PublicClient) => c.getBlockNumber());
 
   const meta = await getMeta(scope);
   const cursor = meta?.lastBlock ?? (await getCheckpoint(scope)) ?? 0n;
@@ -363,8 +409,26 @@ export async function indexErc8004StateChain(
   let lastWrittenId = cursor;
 
   const shouldStop = () => now() - startedAt >= timeBudgetMs;
+  const coversBaseWallets = target.mode === "wallet" && target.caip2 === "eip155:8453";
+  const lapStartScope = walletLapStartScope(target.caip2);
 
   try {
+    // Wallet-only: ids above the owner index's highest id are not minted. Count them as missing
+    // without asking the RPC, so the lap ends 200 ids after the supply.
+    // An empty owner index (a fresh database) has no bound; then the lap ends only where the RPC
+    // itself reverts, as before. Production always has the owner index (it runs beside this one).
+    let upperBound: bigint | null = null;
+    if (target.mode === "wallet") {
+      upperBound = await walletUpperBound();
+      if (upperBound === null) logServerWarnSafe("erc8004-state-indexer.unbounded", `${target.caip2}: owner index empty`);
+    }
+    // A lap that starts at id 1 remembers the block it started at. When it ends, every agent's
+    // wallet has been read at or after that block, so the WalletSet logs the resolver must still
+    // scan begin there (agent-resolver.ts planTailFromCheckpoints reads that checkpoint).
+    if (coversBaseWallets && nextId === 1n) {
+      await setCheckpoint(lapStartScope, await getBlockNumber(client));
+    }
+
     while (idsRead < maxIds) {
       if (shouldStop()) {
         stoppedBy = "time_budget";
@@ -373,7 +437,12 @@ export async function indexErc8004StateChain(
       const batchSize = Math.min(STATE_BATCH_SIZE, maxIds - idsRead);
       const ids: bigint[] = [];
       for (let i = 0; i < batchSize; i++) ids.push(nextId + BigInt(i));
-      const { rows } = await aggregate3(client, ids, target.mode);
+      const beyondSupply = upperBound !== null && ids[0]! > upperBound;
+      const rows: StateBatchRow[] = beyondSupply
+        ? ids.map((agentId) => ({ agentId, wallet: null, ownerMissing: true }))
+        : (await aggregate3(client, ids, target.mode)).rows.map((r) =>
+            upperBound !== null && r.agentId > upperBound ? { agentId: r.agentId, wallet: null, ownerMissing: true } : r,
+          );
       const { fold: nextFold, lapEnded } = advanceStateFold(fold, rows, target.mode);
       fold = nextFold;
 
@@ -398,7 +467,14 @@ export async function indexErc8004StateChain(
 
       if (lapEnded) {
         lapComplete = true;
-        await setCheckpoint(scope, 0n, fold.lastSuccessfulId ?? undefined, String(lap + 1));
+        await resetCheckpoint(scope, 0n, fold.lastSuccessfulId ?? undefined, String(lap + 1));
+        if (coversBaseWallets) {
+          const lapStart = (await getMeta(lapStartScope))?.lastBlock ?? null;
+          // No recorded start (a lap that began before this code) proves nothing; wait for the next lap.
+          if (lapStart !== null && lapStart > 0n) {
+            await setCheckpoint(AGENT_WALLET_INDEX_CHECKPOINT, lapStart, lapStart);
+          }
+        }
         break;
       }
 

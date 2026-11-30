@@ -62,4 +62,14 @@ if (!TEST_DB) {
     const { getIndexerCheckpoint } = await import("@/lib/db/owner-index");
     assert.equal(await getIndexerCheckpoint(erc8004StateCheckpointScope("eip155:1")), 3n);
   });
+
+  test("resetIndexerCheckpoint moves a checkpoint back; setIndexerCheckpoint does not (2026-11-30)", async () => {
+    const { setIndexerCheckpoint, resetIndexerCheckpoint, getIndexerCheckpoint } = await import("@/lib/db/owner-index");
+    const scope = "test:reset:2026-11-30";
+    await setIndexerCheckpoint(scope, 57_000n, 56_811n, "101");
+    await setIndexerCheckpoint(scope, 0n, 56_811n, "102");
+    assert.equal(await getIndexerCheckpoint(scope), 57_000n, "GREATEST keeps the old value");
+    await resetIndexerCheckpoint(scope, 0n, 56_811n, "102");
+    assert.equal(await getIndexerCheckpoint(scope), 0n);
+  });
 }
