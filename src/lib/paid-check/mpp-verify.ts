@@ -1,6 +1,10 @@
 import { claimMppSignature, isMppSignatureUsed, releaseMppSignature } from "./ledger";
-import { PublicKey, VersionedTransaction } from "@solana/web3.js";
-import { TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
+import { ComputeBudgetProgram, PublicKey, VersionedTransaction } from "@solana/web3.js";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+  getAssociatedTokenAddressSync,
+} from "@/lib/observatory/spl-token-lite";
 import { SOLANA_MAINNET_CAIP2, SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import {
   createSolanaVerifyRpc,
@@ -9,7 +13,13 @@ import {
 } from "@/lib/observatory/settlement-verify-solana";
 import { decodeBase64UrlJson } from "@/lib/observatory/mpp-payer";
 import { verifyMppChallengeId, type MppSolanaRequest } from "./mpp-challenge";
-import { PAID_CHECK_CHALLENGE_TTL_MS } from "./config";
+import {
+  PAID_CHECK_CHALLENGE_TTL_MS,
+  paidCheckFeeSponsorMaxPriorityLamports,
+  paidCheckMppFeeSponsorEnabled,
+  paidCheckSolanaFeePayerKeypair,
+  paidCheckSolanaFeePayerPublicKey,
+} from "./config";
 
 /** Clock slack between our server and the Solana block time. */
 const BLOCK_TIME_SLACK_MS = 60_000;
@@ -256,13 +266,129 @@ export function base58Encode(bytes: Uint8Array): string {
   return "1".repeat(zeros) + out;
 }
 
-export type MppPullPrepared = { signature: string; raw: Uint8Array; expiresMs: number };
+export type MppPullPrepared = { signature: string; raw: Uint8Array; expiresMs: number; sponsored?: boolean };
+
+const COMPUTE_BUDGET_PROGRAM = ComputeBudgetProgram.programId.toBase58();
+const ASSOCIATED_TOKEN_PROGRAM = ASSOCIATED_TOKEN_PROGRAM_ID.toBase58();
+
+function readU32LE(data: Uint8Array, offset: number): number {
+  return Buffer.from(data.buffer, data.byteOffset + offset, 4).readUInt32LE(0);
+}
+
+function readU64LE(data: Uint8Array, offset: number): bigint {
+  return Buffer.from(data.buffer, data.byteOffset + offset, 8).readBigUInt64LE(0);
+}
+
+/**
+ * vet402 co-signs a pull tx that names our fee-payer as account 0. Returns signed bytes
+ * or a `sponsored_tx_rejected:<reason>` error (no secrets in the string).
+ */
+export function sponsorSignMppPullTransaction(
+  tx: VersionedTransaction,
+  expectedAmount: string,
+  expectedRecipient: string,
+): { raw: Uint8Array } | { error: string } {
+  const sponsor = paidCheckSolanaFeePayerKeypair();
+  const sponsorAddr = sponsor?.publicKey.toBase58() ?? "";
+  if (!sponsor) return { error: "sponsored_tx_rejected:sponsor_unavailable" };
+
+  const msg = tx.message;
+  const keys = msg.staticAccountKeys.map((k) => k.toBase58());
+  if (keys[0] !== sponsorAddr) return { error: "sponsored_tx_rejected:fee_payer_mismatch" };
+
+  if ((msg.addressTableLookups?.length ?? 0) > 0) {
+    return { error: "sponsored_tx_rejected:address_lookup_tables" };
+  }
+
+  const { numRequiredSignatures } = msg.header;
+  if (numRequiredSignatures > 2) return { error: "sponsored_tx_rejected:too_many_signers" };
+  if (numRequiredSignatures < 1) return { error: "sponsored_tx_rejected:signer_header" };
+  if (tx.signatures.length !== numRequiredSignatures) return { error: "sponsored_tx_rejected:signature_slots" };
+
+  for (const ix of msg.compiledInstructions) {
+    for (const ai of ix.accountKeyIndexes) {
+      if (ai === 0) return { error: "sponsored_tx_rejected:fee_payer_in_instruction" };
+    }
+    const program = keys[ix.programIdIndex];
+    if (program === ASSOCIATED_TOKEN_PROGRAM) return { error: "sponsored_tx_rejected:associated_token_instruction" };
+    if (program !== COMPUTE_BUDGET_PROGRAM && program !== TOKEN_PROGRAM_ID.toBase58()) {
+      return { error: "sponsored_tx_rejected:unauthorized_program" };
+    }
+  }
+
+  let limitSet = 0;
+  let priceSet = 0;
+  let computeLimit = 0;
+  let computePrice = 0n;
+  let tokenTransfers = 0;
+  const recipientAta = getAssociatedTokenAddressSync(
+    new PublicKey(SOLANA_USDC_MINT),
+    new PublicKey(expectedRecipient),
+    true,
+  ).toBase58();
+
+  for (const ix of msg.compiledInstructions) {
+    const program = keys[ix.programIdIndex];
+    const data = ix.data;
+    if (program === COMPUTE_BUDGET_PROGRAM) {
+      if (data.length < 1) return { error: "sponsored_tx_rejected:compute_budget_shape" };
+      if (data[0] === 2) {
+        if (data.length < 5) return { error: "sponsored_tx_rejected:compute_budget_shape" };
+        limitSet++;
+        computeLimit = readU32LE(data, 1);
+      } else if (data[0] === 3) {
+        if (data.length < 9) return { error: "sponsored_tx_rejected:compute_budget_shape" };
+        priceSet++;
+        computePrice = readU64LE(data, 1);
+      } else {
+        return { error: "sponsored_tx_rejected:compute_budget_opcode" };
+      }
+      continue;
+    }
+    tokenTransfers++;
+    if (data.length < 10 || data[0] !== 12) return { error: "sponsored_tx_rejected:transfer_not_checked" };
+    const amount = readU64LE(data, 1);
+    const decimals = data[9];
+    if (amount !== BigInt(expectedAmount)) return { error: "sponsored_tx_rejected:amount_mismatch" };
+    if (decimals !== 6) return { error: "sponsored_tx_rejected:decimals_mismatch" };
+    const accounts = ix.accountKeyIndexes.map((i) => keys[i]!);
+    if (accounts[1] !== SOLANA_USDC_MINT) return { error: "sponsored_tx_rejected:mint_mismatch" };
+    if (accounts[2] !== recipientAta) return { error: "sponsored_tx_rejected:destination_mismatch" };
+    if (accounts[3] === sponsorAddr) return { error: "sponsored_tx_rejected:authority_is_fee_payer" };
+  }
+
+  if (tokenTransfers !== 1) return { error: "sponsored_tx_rejected:token_instruction_count" };
+  if (limitSet > 1 || priceSet > 1) return { error: "sponsored_tx_rejected:compute_budget_duplicate" };
+
+  // The priority fee is unit price x compute units. Without SetComputeUnitLimit the
+  // runtime picks a default, so bound it by the per-transaction maximum instead of
+  // skipping the check (2026-11-30 review: price-only transactions drained the fee key).
+  if (priceSet === 1) {
+    const units = limitSet === 1 ? BigInt(computeLimit) : MAX_COMPUTE_UNITS_PER_TX;
+    const priority = (computePrice * units + 999_999n) / 1_000_000n;
+    if (priority > BigInt(paidCheckFeeSponsorMaxPriorityLamports())) {
+      return { error: "sponsored_tx_rejected:priority_fee_too_high" };
+    }
+  }
+
+  if (numRequiredSignatures !== 2) return { error: "sponsored_tx_rejected:signer_count" };
+  if (tx.signatures[0]!.some((b) => b !== 0)) return { error: "sponsored_tx_rejected:fee_payer_presigned" };
+  for (let i = 1; i < numRequiredSignatures; i++) {
+    if (tx.signatures[i]!.every((b) => b === 0)) return { error: "sponsored_tx_rejected:payer_not_signed" };
+  }
+
+  tx.sign([sponsor]);
+  return { raw: tx.serialize() };
+}
 
 /**
  * Pull mode (2026-11-30): the payer signed a transfer and vet402 broadcasts it.
  * Nothing is sent here. The handler broadcasts only after the answer is ready,
  * so a URL with no record never moves the payer's money.
  */
+/** Solana's per-transaction compute unit ceiling. */
+const MAX_COMPUTE_UNITS_PER_TX = 1_400_000n;
+
 export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps): Promise<MppPullPrepared | { error: string }> {
   const checked = checkCredential(header, deps);
   if ("error" in checked) return checked;
@@ -282,6 +408,25 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
   } catch {
     return { error: "transaction_invalid" };
   }
+
+  const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
+  const sponsorPk = paidCheckSolanaFeePayerPublicKey();
+  const wantsSponsor = sponsorPk !== null && keys[0] === sponsorPk && paidCheckMppFeeSponsorEnabled();
+
+  if (wantsSponsor) {
+    const signed = sponsorSignMppPullTransaction(tx, deps.expectedAmount, deps.expectedRecipient);
+    if ("error" in signed) return signed;
+    raw = signed.raw;
+    tx = VersionedTransaction.deserialize(raw);
+    const signature = base58Encode(tx.signatures[0]!);
+    try {
+      if (await (deps.isSignatureUsed ?? isMppSignatureUsed)(signature)) return { error: "signature_reused" };
+    } catch {
+      /* unreadable: the claim before the broadcast still refuses a reuse */
+    }
+    return { signature, raw, expiresMs, sponsored: true };
+  }
+
   // vet402 does not pay fees or co-sign, so every required signature must be there.
   const required = tx.message.header.numRequiredSignatures;
   if (required < 1 || tx.signatures.length !== required || tx.signatures.some((sig) => sig.every((b) => b === 0))) {
@@ -289,7 +434,6 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
   }
   // The tx must name the token program and the recipient's USDC account. The
   // amount and recipient are read again from the chain after it lands.
-  const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
   const recipientAta = getAssociatedTokenAddressSync(
     new PublicKey(SOLANA_USDC_MINT),
     new PublicKey(deps.expectedRecipient),
@@ -304,7 +448,7 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
   } catch {
     /* unreadable: the claim before the broadcast still refuses a reuse */
   }
-  return { signature, raw, expiresMs };
+  return { signature, raw, expiresMs, sponsored: false };
 }
 
 /**

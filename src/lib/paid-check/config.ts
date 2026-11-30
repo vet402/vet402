@@ -1,4 +1,5 @@
 import { getAddress, isAddress } from "viem";
+import { Keypair } from "@solana/web3.js";
 
 export const PAID_CHECK_DEFAULT_PRICE_ATOMIC = "2000";
 export const PAID_CHECK_ROUTE = "paid:check";
@@ -46,6 +47,86 @@ export function paidCheckRails(): PaidCheckRails {
  */
 export function paidCheckMppPullEnabled(): boolean {
   return process.env.PAID_CHECK_MPP_PULL?.trim() === "1";
+}
+
+const BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function base58Decode(s: string): Uint8Array | null {
+  if (!s) return null;
+  let zeros = 0;
+  while (zeros < s.length && s[zeros] === "1") zeros++;
+  let n = 0n;
+  for (const ch of s) {
+    const i = BASE58.indexOf(ch);
+    if (i < 0) return null;
+    n = n * 58n + BigInt(i);
+  }
+  const bytes: number[] = [];
+  while (n > 0n) {
+    bytes.unshift(Number(n & 0xffn));
+    n >>= 8n;
+  }
+  return new Uint8Array([...new Array(zeros).fill(0), ...bytes]);
+}
+
+function loadPaidCheckFeePayerKeypair(): Keypair | null {
+  const raw = process.env.PAID_CHECK_SOLANA_FEE_PAYER_SECRET?.trim() ?? "";
+  if (!raw) return null;
+  try {
+    if (raw.startsWith("[")) {
+      const arr = JSON.parse(raw) as number[];
+      if (!Array.isArray(arr) || arr.length !== 64) return null;
+      return Keypair.fromSecretKey(Uint8Array.from(arr));
+    }
+    const bytes = base58Decode(raw);
+    if (!bytes) return null;
+    if (bytes.length === 64) return Keypair.fromSecretKey(bytes);
+    if (bytes.length === 32) return Keypair.fromSeed(bytes);
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+let feePayerKeypairCache: Keypair | null | undefined;
+
+function feePayerKeypair(): Keypair | null {
+  if (feePayerKeypairCache === undefined) feePayerKeypairCache = loadPaidCheckFeePayerKeypair();
+  return feePayerKeypairCache;
+}
+
+/** Clears the in-process fee-payer key cache (tests only). */
+export function resetPaidCheckFeePayerKeypairCache(): void {
+  feePayerKeypairCache = undefined;
+}
+
+/**
+ * Solana fee sponsorship for MPP pull (pay CLI expects methodDetails.feePayer).
+ * Requires PAID_CHECK_MPP_FEE_SPONSOR=1, MPP pull on, and a readable fee-payer secret.
+ */
+export function paidCheckMppFeeSponsorEnabled(): boolean {
+  if (process.env.PAID_CHECK_MPP_FEE_SPONSOR?.trim() !== "1") return false;
+  if (!paidCheckMppPullEnabled()) return false;
+  return feePayerKeypair() !== null;
+}
+
+/** Public key (base58) of the fee sponsor, or null when sponsorship is off. */
+export function paidCheckSolanaFeePayerPublicKey(): string | null {
+  if (!paidCheckMppFeeSponsorEnabled()) return null;
+  return feePayerKeypair()!.publicKey.toBase58();
+}
+
+/** Keypair for co-signing sponsored pull txs. Never log or expose the return value. */
+export function paidCheckSolanaFeePayerKeypair(): Keypair | null {
+  if (!paidCheckMppFeeSponsorEnabled()) return null;
+  return feePayerKeypair();
+}
+
+export function paidCheckFeeSponsorMaxPriorityLamports(): number {
+  const raw = process.env.PAID_CHECK_FEE_SPONSOR_MAX_PRIORITY_LAMPORTS?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return 10_000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 10_000;
 }
 
 export function paidCheckConfigured(rails: PaidCheckRails = paidCheckRails()): boolean {
