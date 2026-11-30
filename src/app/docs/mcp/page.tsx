@@ -183,6 +183,7 @@ export default async function McpDocsPage() {
               ["check_8004_agent", TOOL_TEXT.check_8004_agent],
               ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["check_nearai_attestation", TOOL_TEXT.check_nearai_attestation],
+              ["get_purchase_receipts", TOOL_TEXT.get_purchase_receipts],
             ] as const
           ).map(([name, meta]) => (
             <details key={name} className="border border-hair bg-paper">

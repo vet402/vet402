@@ -10,6 +10,7 @@
 - **Methodology**: `rules_version` and a link to `/observatory/methodology`.
 - **Monthly freeze**: reference to the closed-month ledger freeze when that month is published (`GET /api/v1/reports/{YYYY-MM}.json`), with its `content_sha256` once frozen.
 - **Signature**: `Vet402-Signature` on the response (Ed25519 over JCS), the same key and scheme as `/api/v1/observatory/state`. Keys: `/.well-known/vet402-keys.json`. See [response-signatures.md](./response-signatures.md).
+- **Purchase receipts**: `references.purchase_receipts` links to `GET /api/v1/receipts/{purchase_id}`, the signed purchase_receipt.v1 receipts of the same purchase (from 2026-12-01). Each receipt_sha256 is a line in the daily ledger root payload. See [/docs/receipts](https://vet402.com/docs/receipts).
 
 The pack never contains `challenge_402`, `payment_payload`, `auth_nonce`, response body excerpts, or any other payment authorization material.
 

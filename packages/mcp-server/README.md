@@ -37,6 +37,7 @@ The hosted endpoint has its own read-only tools. `check_x402_seller` and
 | `check_8004_agent` | Same JSON as `GET /api/v1/erc8004/check`: re-read one ERC-8004 Reputation Registry feedback and its proofOfPayment |
 | `check_concordium_agent` | One Concordium testnet CIS-8004 agent: the badge status from the agent registry and vet402's verdict (go, no or unproven) from its payments to that agent, with the transaction behind it |
 | `check_nearai_attestation` | Latest NEAR AI Cloud TEE snapshot after vet402 re-runs NEAR AI Inference SDK verification (pin 085a304): Gateway keyless ECDSA, Intel PCS TDX, NRAS JWKS for attested vllm models; or `no_run_yet` before the first daily 09:00 UTC run. Read-only, no API key |
+| `get_purchase_receipts` | Ed25519 signed purchase_receipt.v1 receipts of vet402 test purchases, by x402 URL or purchase_id, with the daily ledger root line of each receipt. Read-only, no API key |
 
 The hosted endpoint does not pay and holds no signer. `pay_if_trusted` stays
 in this stdio package only. Limits: 120 requests per minute per IP, plus 30 per

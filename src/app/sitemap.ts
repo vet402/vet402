@@ -99,6 +99,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/memo`, lastModified: REV_2026_11_08, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/docs/api`, lastModified: REV_2026_10_31, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/docs/mcp`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/receipts`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/connect`, lastModified: "2026-11-08", changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/for/agent-developers`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/for/wallets`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },

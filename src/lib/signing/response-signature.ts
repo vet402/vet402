@@ -139,6 +139,18 @@ export function getResponseSigningJwks(): Vet402Jwks {
   return { keys };
 }
 
+/**
+ * 応答署名と同じ鍵で、呼び手が作ったバイト列に署名する（2026-11-30 A-L4 購入受領証）。
+ * 新しい鍵は作らない。呼び手はバイト列の先頭に用途の接頭辞を付け、応答署名（JCS の "{" で始まる）と取り違えない形にする。
+ * 鍵が無い・読めないときは null。
+ */
+export function signBytesWithResponseKey(bytes: Uint8Array): { kid: string; sig: string } | null {
+  const loaded = loadSigningKey();
+  if (!loaded) return null;
+  const sig = sign(null, bytes, loaded.privateKey);
+  return { kid: loaded.kid, sig: sig.toString("base64url") };
+}
+
 export function buildSignatureBytes(path: string, signedAt: string, body: unknown): Buffer {
   const envelope = { v: 1, path, signedAt, body };
   return Buffer.from(jcsSerialize(envelope), "utf8");

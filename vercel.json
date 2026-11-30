@@ -118,6 +118,10 @@
       "schedule": "30 1 * * *"
     },
     {
+      "path": "/api/cron/purchase-receipts",
+      "schedule": "10 */3 * * *"
+    },
+    {
       "path": "/api/cron/metrics-rollup",
       "schedule": "30 10 * * *"
     },

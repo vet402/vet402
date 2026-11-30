@@ -42,6 +42,15 @@ export const TOOL_EMPTY_HINT = {
 } as const;
 
 export const TOOL_TEXT = {
+  get_purchase_receipts: {
+    title: "Signed receipts of vet402 purchases",
+    description:
+      "Returns the Ed25519 signed purchase_receipt.v1 receipts vet402 issued for its own test purchases, newest first. " +
+      "Pass url (an absolute https x402 URL) for the receipts of that listing, or purchase_id for the receipts of one purchase. " +
+      "A receipt records the terms the seller offered (terms_hash), what vet402 paid, the sha256 of the paid response and the outcome, at issued_at. " +
+      "It does not judge whether the response content was correct. Each receipt_sha256 is a line in the ledger root payload of the UTC day anchor.day. " +
+      "Checks are at https://vet402.com/docs/receipts. Up to 5 receipts per call. It changes no data, needs no API key and has no charge.",
+  },
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:
@@ -126,6 +135,9 @@ export const TOOL_TEXT = {
 
 /** 入力欄の説明（tools/list の inputSchema に載る）。 */
 export const INPUT_TEXT = {
+  receiptUrl: "The x402 URL whose purchase receipts you want, as an absolute https URL. Pass url or purchase_id.",
+  purchaseId: "One purchase id (uuid), as in export.csv. Pass url or purchase_id.",
+  receiptLimit: "How many receipts to return for url, from 1 to 5. The default is 5.",
   url: "The x402 URL, as an absolute https URL of up to 2048 characters.",
   method: "The HTTP method of the listing, such as GET or POST. Leave it out to look up GET first and then POST.",
   sellerUrl: "Any https URL on your host, such as one of your x402 endpoints.",
@@ -158,6 +170,8 @@ export const OUTPUT_TEXT = {
 
 /** エラーの語（isError の本文）。 */
 export const ERROR_TEXT = {
+  missing_receipt_target: "Pass exactly one of url (an absolute https x402 URL) and purchase_id (a uuid).",
+  invalid_purchase_id: "purchase_id must be a uuid, as in export.csv.",
   invalid_url: "url must be an absolute https URL of up to 2048 characters.",
   missing_x402_url:
     "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",

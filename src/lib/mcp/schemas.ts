@@ -77,6 +77,36 @@ export const checkConcordiumAgentInput = z.object({
 
 export const checkNearAiAttestationInput = z.object({}).strict();
 
+export const GET_RECEIPTS_MAX = 5;
+
+export const getPurchaseReceiptsInput = z.object({
+  url: z.string().max(MAX_URL_CHARS).optional().describe(INPUT_TEXT.receiptUrl),
+  purchase_id: z.string().max(64).optional().describe(INPUT_TEXT.purchaseId),
+  limit: z.number().int().min(1).max(GET_RECEIPTS_MAX).optional().describe(INPUT_TEXT.receiptLimit),
+});
+
+const purchaseReceiptOut = z
+  .object({
+    type: z.literal("purchase_receipt.v1"),
+    receipt: z.record(z.string(), z.unknown()),
+    receipt_sha256: z.string(),
+    signature: z.object({ alg: z.literal("ed25519"), kid: z.string(), value: z.string() }).strict(),
+    anchor: z.object({ day: z.string(), line: z.string(), day_payload_url: z.string(), anchors_url: z.string() }).strict(),
+  })
+  .strict();
+
+export const getPurchaseReceiptsOutput = z
+  .object({
+    receipts: z.array(purchaseReceiptOut),
+    receipts_enabled: z.boolean(),
+    count: z.number().int(),
+    truncated: z.boolean(),
+    documentation: z.string(),
+    keys_url: z.string(),
+    retrieved_at: z.string(),
+  })
+  .strict();
+
 export const checkNearAiAttestationOutput = z
   .object({
     status: z.literal("no_run_yet").optional(),
