@@ -73,6 +73,12 @@ export const ERC8004_FAQ = [
       "No. Payments are out of scope for ERC-8004. The standard shows how an x402 payment proof can be attached to feedback, but payment itself happens over a separate protocol such as x402.",
   },
   {
+    // 2026-11-30 AI citation Q11.
+    question: "How is ERC-8004 reputation feedback tied to an x402 payment?",
+    answer:
+      "A client can put an x402 proof of payment in the off-chain file its feedbackURI points to. The Reputation Registry does not check it. GET https://vet402.com/api/v1/erc8004/check with chain, agentId, client and feedbackIndex reads one feedback on Base, fetches its feedbackURI, and re-reads the payment evidence on chain. It needs no key. The same check is the MCP tool check_8004_agent.",
+  },
+  {
     question: "How can I tell whether an ERC-8004 agent actually delivers?",
     answer:
       "A registration or a feedback count does not show delivery. vet402 pays x402 sellers with its own money and matches each payTo address to the owner or agentWallet of registered ERC-8004 agents, so the purchase record of a matched agent shows what came back on purchases to that address.",

@@ -31,7 +31,7 @@ export default async function SellerReputationApiPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const stats = await getObservatoryStatsCached().catch(() => null);
   const readAt = stats?.readAt ?? null;
-  const faq = sellerReputationApiFaq();
+  const faq = sellerReputationApiFaq(stats?.l1 ?? null, readAt);
   const article = articleJsonLd({
     headline: PAGE.h1,
     description: PAGE.description,

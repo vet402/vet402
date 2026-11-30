@@ -58,7 +58,7 @@ export default async function X402StatisticsPage() {
 
   const answerLead =
     live && stats
-      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid purchases; ${fmt(stats.l1.settled)} settled and ${fmt(stats.l1.delivered)} delivered, as of ${formatReadDate(stats.readAt)}.`
+      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid purchases. ${fmt(stats.l1.settled)} settled and ${fmt(stats.l1.delivered)} delivered, as of ${formatReadDate(stats.readAt)}.`
       : null;
 
   const dataset = live && readAt

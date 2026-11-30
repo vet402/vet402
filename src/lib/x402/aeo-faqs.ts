@@ -13,6 +13,7 @@ import { TRUST_SCORE_PAGE } from "@/lib/x402/trust-score-sections";
 import { AGENT_PAYMENT_SAFETY_PAGE } from "@/lib/x402/agent-payment-safety-sections";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { isTestnet } from "@/lib/observatory/chains";
 
 export type AeoFaqItem = { question: string; answer: string };
 
@@ -30,8 +31,24 @@ function verdictMeans(label: "ALLOW" | "WARN" | "BLOCK", doc: string): string {
   return `${label}: ${doc}`;
 }
 
-export function chainsHubFaq(readable: boolean, readAt: string | null): AeoFaqItem[] {
+/** "Which blockchains support x402 payments" (Q8): chains where vet402 has a delivered purchase in this read. */
+function chainsWithDeliverySentence(rows: readonly L1ChainStats[], readAt: string): string | null {
+  const delivered = rows.filter((r) => r.delivered > 0 && !isTestnet(r.network)).sort((a, b) => b.delivered - a.delivered);
+  if (delivered.length === 0) return null;
+  const bits = delivered.map((r) => `${r.label || r.chain} (${fmt(r.delivered)})`);
+  const list = bits.length <= 1 ? bits[0] : `${bits.slice(0, -1).join(", ")}, and ${bits[bits.length - 1]}`;
+  return `As of ${utcMinute(readAt)}, vet402 had a delivered paid purchase on ${delivered.length} chains: ${list}. The number is delivered purchases vet402 made on that chain, not ecosystem-wide volume.`;
+}
+
+export function chainsHubFaq(readable: boolean, readAt: string | null, rows: readonly L1ChainStats[] = []): AeoFaqItem[] {
+  const measured = readable && readAt ? chainsWithDeliverySentence(rows, readAt) : null;
   const items: AeoFaqItem[] = [
+    {
+      question: "Which blockchains support x402 payments?",
+      answer: measured
+        ? `${measured} The x402 standard is chain-agnostic, so a seller names the network in its 402.`
+        : `${measuredChainsSentence()} The x402 standard is chain-agnostic, so a seller names the network in its 402.`,
+    },
     {
       question: "What are x402 settlements by chain?",
       answer: `${CHAINS_HUB.lead[0]} ${CHAINS_HUB.lead[1]}`,
@@ -99,7 +116,7 @@ export function chainSlugFaq(
 export function statisticsFaq(
   live: boolean,
   readAt: string | null,
-  stats: { l1: { attempts: number; settled: number; delivered: number } } | null,
+  stats: { l1: AeoLedgerCounts } | null,
 ): AeoFaqItem[] {
   const headline =
     live && stats && readAt
@@ -113,6 +130,13 @@ export function statisticsFaq(
     {
       question: "How many paid x402 purchases has vet402 attempted?",
       answer: headline,
+    },
+    {
+      question: "How many x402 sellers has vet402 paid?",
+      answer:
+        live && stats && readAt
+          ? (ledgerCountsSentence(stats.l1, readAt) ?? headline)
+          : headline,
     },
     {
       question: "What does settled mean in vet402 x402 statistics?",
@@ -150,7 +174,7 @@ export function trustScoreFaq(): AeoFaqItem[] {
   ];
 }
 
-export function sellerReputationApiFaq(): AeoFaqItem[] {
+export function sellerReputationApiFaq(l1: AeoLedgerCounts | null = null, readAt: string | null = null): AeoFaqItem[] {
   const verdictAnswer = [
     verdictMeans("ALLOW", VERDICT_DOCS.ALLOW),
     verdictMeans("WARN", VERDICT_DOCS.WARN),
@@ -173,6 +197,14 @@ export function sellerReputationApiFaq(): AeoFaqItem[] {
       question: "How do ALLOW, WARN, and BLOCK work on the seller reputation API?",
       answer: verdictAnswer,
     },
+    ...(ledgerCountsSentence(l1, readAt)
+      ? [
+          {
+            question: "How many purchases back the x402 seller reputation API?",
+            answer: ledgerCountsSentence(l1, readAt)!,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -193,8 +225,129 @@ export function agentPaymentSafetyFaq(): AeoFaqItem[] {
       answer: "No. POST /api/v1/check/presign reads the 402 body and compares each accept with the terms of the last delivered purchase. It does not pay, and vet402 does not store the 402 body or the URL.",
     },
     {
+      question: "Is there an SDK that stops an AI agent from paying a bad x402 endpoint?",
+      answer:
+        "The vet402 npm package has payOrRefuse (import from vet402/buyer). It reads the vet402 decision for the URL first and refuses on BLOCK, on WARN, or when the URL is outside the catalog, before the 402 is fetched and before the signer is called. It then compares the 402 with the verified pay_to and amount before it signs. npx vet402 check does the same read from a script.",
+    },
+    {
       question: "Does vet402 refund a failed x402 payment?",
       answer: "No. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one. The x402 refunds page explains when a refund is possible.",
+    },
+  ];
+}
+
+/** Ledger fields the AI-citation answers read (same names as l1 on GET /api/v1/observatory/state). */
+export type AeoLedgerCounts = {
+  attempts: number;
+  settled: number;
+  delivered: number;
+  endpointsAttempted?: number;
+  endpointsDelivered?: number;
+};
+
+function utcMinute(readAt: string): string {
+  return `${readAt.slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** One sentence with live counts and the read time, or null when the ledger was not read. */
+export function ledgerCountsSentence(l1: AeoLedgerCounts | null | undefined, readAt: string | null | undefined): string | null {
+  if (!l1 || !readAt || l1.attempts <= 0) return null;
+  const endpoints =
+    typeof l1.endpointsAttempted === "number" && typeof l1.endpointsDelivered === "number"
+      ? ` across ${fmt(l1.endpointsAttempted)} x402 endpoints, ${fmt(l1.endpointsDelivered)} of which delivered at least once`
+      : "";
+  return `As of ${utcMinute(readAt)}, vet402 had made ${fmt(l1.attempts)} paid attempts${endpoints}. ${fmt(l1.settled)} settled on chain and ${fmt(l1.delivered)} came back delivered.`;
+}
+
+const LEDGER_UNREAD = "Current counts are in GET /api/v1/observatory/state. Cite retrievedAt from that JSON with each figure.";
+
+/** /x402/check-a-seller (Q1 and Q9 of the AI citation check). */
+export function checkASellerFaq(l1: AeoLedgerCounts | null, readAt: string | null): AeoFaqItem[] {
+  return [
+    {
+      question: "How do I check if an x402 seller is trustworthy before paying?",
+      answer:
+        "Read what happened when someone already paid that seller. GET https://vet402.com/api/v1/check?url= with the seller's x402 URL returns the purchases vet402 made from it with its own funds, whether each one delivered, and an ALLOW, WARN, or BLOCK recommendation. It needs no API key. Then compare the 402 in hand with verified_terms, the terms of the last purchase whose delivery vet402 confirmed.",
+    },
+    {
+      question: "How much purchase data is behind a vet402 seller check?",
+      answer: ledgerCountsSentence(l1, readAt) ?? LEDGER_UNREAD,
+    },
+    {
+      question: "How do I check whether my x402 endpoint is listed in the Bazaar?",
+      answer:
+        "Call GET https://vet402.com/api/v1/check?url= with your endpoint URL, or the MCP tool check_my_x402_endpoint with any URL on your host. When vet402 has not found the URL in the catalogs it reads, the answer carries not_in_catalog: true and listing_sources, which names each catalog, the CDP Bazaar among them, and when vet402 syncs it. vet402 reads the Bazaar in runs about two hours apart, so a new listing can take several runs to appear.",
+    },
+    {
+      question: "What does a seller check not tell me?",
+      answer:
+        "It records past purchases. It is a measurement, not a guarantee of the next call. vet402 does not insure a payment, hold customer funds, or refund one.",
+    },
+  ];
+}
+
+/** HowTo JSON-LD. Step text is the page's own section copy. */
+export function howToJsonLd(input: {
+  name: string;
+  description: string;
+  url: string;
+  steps: readonly { name: string; text: string }[];
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: input.name,
+    description: input.description,
+    url: input.url,
+    step: input.steps.map((s, i) => ({
+      "@type": "HowToStep",
+      position: i + 1,
+      name: s.name,
+      text: s.text,
+    })),
+  };
+}
+
+/** /docs/mcp (Q5). */
+export function mcpDocsFaq(l1: AeoLedgerCounts | null, readAt: string | null): AeoFaqItem[] {
+  return [
+    {
+      question: "Is there an MCP server to verify x402 sellers for AI agents?",
+      answer:
+        "Yes. vet402 runs a hosted MCP server at https://vet402.com/mcp (streamable HTTP, no key, read only). Its tool check_x402_seller returns what vet402 recorded when it paid that x402 URL, with an ALLOW, WARN, or BLOCK recommendation, before the agent signs a payment.",
+    },
+    {
+      question: "Which tools does the vet402 MCP server expose?",
+      answer:
+        "check_x402_seller (the purchase record of one URL), check_my_x402_endpoint (for sellers: the listings on one host and their latest results), find_x402_sellers (search by words), check_payment_proof (read a PAYMENT-RESPONSE or a transaction), and check_8004_agent (re-read one ERC-8004 feedback).",
+    },
+    {
+      question: "How do I connect an agent to the vet402 MCP server?",
+      answer:
+        "Point any MCP client that speaks streamable HTTP at https://vet402.com/mcp. The Connect section on this page has the lines for Claude Code, Claude Desktop, and Cursor. No key and no wallet are needed, and nothing is paid.",
+    },
+    {
+      question: "What data is behind the MCP answers?",
+      answer: ledgerCountsSentence(l1, readAt) ?? LEDGER_UNREAD,
+    },
+  ];
+}
+
+/** /observatory (Q7 and Q10). */
+export function observatoryFaq(l1: AeoLedgerCounts | null, readAt: string | null): AeoFaqItem[] {
+  return [
+    {
+      question: "Is there a public ledger of x402 seller test purchases?",
+      answer:
+        "Yes. The x402 Observatory is vet402's public ledger. vet402 pays x402 sellers with its own funds, re-reads each payment on chain, and publishes what came back. The ledger downloads as CSV from https://vet402.com/api/v1/observatory/export.csv?days=366 under CC BY 4.0.",
+    },
+    {
+      question: "Is there a list of x402 sellers verified by test purchase?",
+      answer: `${ledgerCountsSentence(l1, readAt) ?? LEDGER_UNREAD} Each endpoint in the observatory table links to its own purchase record. A seller can read the record of its listings with GET /api/v1/kys?host=.`,
+    },
+    {
+      question: "What counts as delivered in the observatory?",
+      answer: STATISTICS_DEFINITIONS.delivered,
     },
   ];
 }

@@ -54,7 +54,7 @@ export default async function ChainsHubPage() {
     ? rows.filter((r) => r.settled > 0 && !known.has(r.chain) && !known.has(r.label) && !known.has(publicChainLabel(r.chain)))
     : [];
   const readAt = stats?.readAt ?? null;
-  const faq = chainsHubFaq(readable, readAt);
+  const faq = chainsHubFaq(readable, readAt, rows);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">

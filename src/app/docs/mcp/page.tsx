@@ -41,6 +41,8 @@ import { pageMetadata, breadcrumbJsonLd, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import QuickStart from "@/components/docs/QuickStart";
+import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { faqPageJsonLd, mcpDocsFaq } from "@/lib/x402/aeo-faqs";
 
 export const metadata: Metadata = pageMetadata({
   title: DOCS_MCP_OG_TITLE,
@@ -58,12 +60,16 @@ const TOC: TocItem[] = [
   { href: "#method", label: "Methodology" },
   { href: "#privacy", label: "Privacy" },
   { href: "#contact", label: "Contact" },
+  { href: "#questions", label: "Questions" },
 ];
 
 const FEED_FIELDS = MCP_DOCS_FEED_FIELDS;
 
 export default async function McpDocsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
+  const stats = await getObservatoryStatsCached().catch(() => null);
+  const faq = mcpDocsFaq(stats?.l1 ?? null, stats?.readAt ?? null);
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "API reference", path: "/docs/api" },
@@ -93,6 +99,12 @@ export default async function McpDocsPage() {
         suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: safeJsonLd(webApi) }}
       />
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }}
+      />
 
       <DocsToc items={TOC} />
       <WideColumn />
@@ -112,6 +124,7 @@ export default async function McpDocsPage() {
             </div>
           </div>
           <h1 className="page-title mt-8">{DOCS_MCP_OG_TITLE}</h1>
+          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{faq[0].answer}</p>
           <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
         </div>
@@ -313,6 +326,27 @@ export default async function McpDocsPage() {
             <a href={`mailto:${MCP_DOCS_CONTACT}`} className="doc-link">
               {MCP_DOCS_CONTACT}
             </a>
+          </p>
+        </section>
+
+        <section id="questions" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Questions</h2>
+          {faq.map((f) => (
+            <div key={f.question}>
+              <h3 className="text-[0.84375rem] font-semibold text-brand">{f.question}</h3>
+              <p className="text-[0.84375rem] text-brand">{f.answer}</p>
+            </div>
+          ))}
+          <p className="text-[0.84375rem] text-brand">
+            Before paying, the same record is on{" "}
+            <Link href="/x402/check-a-seller" className="doc-link">
+              how to check an x402 seller
+            </Link>{" "}
+            and{" "}
+            <Link href="/x402/agent-payment-safety" className="doc-link">
+              how to stop an agent paying a seller that does not deliver
+            </Link>
+            .
           </p>
         </section>
 

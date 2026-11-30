@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { getAllPosts, getPostBySlug } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 import { buildMonth } from "@/lib/build-month";
 import { pageMetadata, breadcrumbJsonLd, publisherOrg } from "@/lib/seo";
 
@@ -57,6 +58,7 @@ export default async function BlogPostPage({
     mainEntityOfPage: { "@type": "WebPage", "@id": `${SITE_URL}/blog/${post.slug}` },
     publisher: publisherOrg(),
     url: `${SITE_URL}/blog/${post.slug}`,
+    ...(post.answer ? { abstract: post.answer } : {}),
     ...(post.dataset
       ? {
           isBasedOn: {
@@ -69,6 +71,7 @@ export default async function BlogPostPage({
         }
       : {}),
   };
+  const faqJsonLd = post.faq && post.faq.length > 0 ? faqPageJsonLd(post.faq) : null;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Blog", path: "/blog" },
@@ -93,6 +96,14 @@ export default async function BlogPostPage({
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
         />
+        {faqJsonLd ? (
+          <script
+            type="application/ld+json"
+            nonce={nonce}
+            suppressHydrationWarning
+            dangerouslySetInnerHTML={{ __html: safeJsonLd(faqJsonLd) }}
+          />
+        ) : null}
 
         <div className="page-meta">
           <div className="page-meta-col">
@@ -113,6 +124,11 @@ export default async function BlogPostPage({
         {post.editorsNote ? (
           <p className="doc-note mt-8">{post.editorsNote}</p>
         ) : null}
+        {post.answer ? (
+          <p className="doc-p mt-8">
+            <strong>Short answer:</strong> {post.answer}
+          </p>
+        ) : null}
 
         <div className="mt-8 space-y-4 text-brand">
           {post.body.map((paragraph, i) => (
@@ -121,6 +137,18 @@ export default async function BlogPostPage({
             </p>
           ))}
         </div>
+
+        {post.faq && post.faq.length > 0 ? (
+          <section className="mt-8 space-y-4 text-brand">
+            <h2 className="sec-head">Questions</h2>
+            {post.faq.map((f) => (
+              <div key={f.question}>
+                <h3 className="doc-p font-semibold">{f.question}</h3>
+                <p className="doc-p">{f.answer}</p>
+              </div>
+            ))}
+          </section>
+        ) : null}
 
         {post.dataset ? (
           <p className="doc-p mt-8">
