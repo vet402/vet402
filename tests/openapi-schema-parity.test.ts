@@ -179,6 +179,26 @@ const SURFACES: Surface[] = [
       "settlement_30d_measurement",
       "unique_payers_30d_real",
       "wash_dominated",
+      "demand_shape",
+    ],
+  },
+  {
+    label: "DemandShape",
+    spec: ["DemandShape", "properties"],
+    impl: [
+      ["src/lib/decision/types.ts", ["DemandShape"]],
+      ["packages/sdk/src/index.ts", ["DemandShape"]],
+    ],
+    fields: [
+      "window_days",
+      "distinct_payers",
+      "settlements",
+      "top_payer_amount_share",
+      "hhi",
+      "repeat_payer_share",
+      "excluded_vet402_settlements",
+      "basis",
+      "note",
     ],
   },
   {

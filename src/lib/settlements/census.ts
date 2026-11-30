@@ -4,8 +4,19 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import type { DemandShapeRow } from "./demand-shape";
 import { RAW_RETENTION_DAYS, SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "./rollup";
 import { rowsOf } from "./upsert";
+
+export type SettlementCounts = {
+  raw: number;
+  real: number;
+  test: number;
+  measurement: number;
+  uniquePayersReal: number;
+};
+
+export type SettlementWindowData = SettlementCounts & { demandRows: DemandShapeRow[] };
 
 export type CensusWindow = "7d" | "30d";
 
@@ -230,14 +241,37 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
   };
 }
 
-/** 1 つの endpoint/payee の 30 日実需（seller_facts 用）。 */
-export async function getSettlementCounts(
+function demandPayersFromJson(
+  raw: unknown,
+): DemandShapeRow[] {
+  if (!Array.isArray(raw)) return [];
+  const out: DemandShapeRow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const payer = (item as { payer?: unknown }).payer;
+    const n = (item as { n?: unknown }).n;
+    const amount = (item as { amount?: unknown }).amount;
+    if (typeof payer !== "string" || payer === "") continue;
+    const count = Number(n ?? 0);
+    if (!Number.isFinite(count) || count <= 0) continue;
+    let amountUnits: bigint | null = null;
+    if (amount !== null && amount !== undefined) {
+      const s = typeof amount === "string" ? amount : String(amount);
+      if (/^[0-9]+$/.test(s)) amountUnits = BigInt(s);
+    }
+    out.push({ payer, n: count, amountUnits });
+  }
+  return out;
+}
+
+/** 1 つの endpoint/payee の 30 日窓: 件数と需要の形の材料を 1 問い合わせで返す。 */
+export async function getSettlementWindowData(
   where: { endpointId?: string; payeeId?: string },
   days = 30,
-): Promise<{ raw: number; real: number; test: number; measurement: number; uniquePayersReal: number }> {
+): Promise<SettlementWindowData> {
+  const empty: SettlementWindowData = { raw: 0, real: 0, test: 0, measurement: 0, uniquePayersReal: 0, demandRows: [] };
   const db = getDb();
-  if (!db) return { raw: 0, real: 0, test: 0, measurement: 0, uniquePayersReal: 0 };
-  // 生行と集約で列名が同じなので、同じ条件式をそのまま両方に当てられる。
+  if (!db) return empty;
   const cond = where.endpointId
     ? sql`endpoint_id = ${where.endpointId}::uuid`
     : where.payeeId
@@ -245,12 +279,16 @@ export async function getSettlementCounts(
       : sql`false`;
   const q = (daily: boolean) => sql`
       WITH u AS (
-        SELECT payer_id, wash_flag, 1::bigint AS n FROM settlements
+        SELECT payer_id, wash_flag,
+          CASE WHEN amount ~ '^[0-9]+$' THEN amount::numeric ELSE NULL END AS amt,
+          1::bigint AS n
+        FROM settlements
         WHERE ${cond} AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
         ${
           daily
             ? sql`UNION ALL
-        SELECT payer_id, wash_flag, n::bigint FROM settlement_daily
+        SELECT payer_id, wash_flag, amount_sum AS amt, n::bigint
+        FROM settlement_daily
         WHERE ${cond} AND day > ${UTC_TODAY} - ${days}::int`
             : sql``
         }
@@ -259,12 +297,36 @@ export async function getSettlementCounts(
              coalesce(sum(n) FILTER (WHERE wash_flag = 'none'), 0)::int AS real,
              coalesce(sum(n) FILTER (WHERE wash_flag = 'test'), 0)::int AS test,
              coalesce(sum(n) FILTER (WHERE wash_flag = 'measurement'), 0)::int AS measurement,
-             count(DISTINCT payer_id) FILTER (WHERE wash_flag = 'none')::int AS payers
+             count(DISTINCT payer_id) FILTER (WHERE wash_flag = 'none')::int AS payers,
+             coalesce((
+               SELECT json_agg(json_build_object(
+                 'payer', payer_id,
+                 'n', n,
+                 'amount', CASE WHEN null_amt = 0 AND amt_sum IS NOT NULL THEN amt_sum::text ELSE NULL END
+               ) ORDER BY payer_id)
+               FROM (
+                 SELECT payer_id,
+                        sum(n)::int AS n,
+                        sum(amt) AS amt_sum,
+                        count(*) FILTER (WHERE amt IS NULL)::int AS null_amt
+                 FROM u
+                 WHERE wash_flag = 'none' AND payer_id IS NOT NULL
+                 GROUP BY payer_id
+               ) p
+             ), '[]'::json) AS demand_payers
       FROM u
     `;
+  type Row = {
+    raw: number;
+    real: number;
+    test: number;
+    measurement: number;
+    payers: number;
+    demand_payers: unknown;
+  };
   const rows = await withDailyFallback(
-    async () => rowsOf<{ raw: number; real: number; test: number; measurement: number; payers: number }>(await db.execute(q(true))),
-    async () => rowsOf<{ raw: number; real: number; test: number; measurement: number; payers: number }>(await db.execute(q(false))),
+    async () => rowsOf<Row>(await db.execute(q(true))),
+    async () => rowsOf<Row>(await db.execute(q(false))),
   );
   const r = rows[0];
   return {
@@ -273,5 +335,15 @@ export async function getSettlementCounts(
     test: Number(r?.test ?? 0),
     measurement: Number(r?.measurement ?? 0),
     uniquePayersReal: Number(r?.payers ?? 0),
+    demandRows: demandPayersFromJson(r?.demand_payers),
   };
+}
+
+/** 1 つの endpoint/payee の 30 日実需（seller_facts 用）。 */
+export async function getSettlementCounts(
+  where: { endpointId?: string; payeeId?: string },
+  days = 30,
+): Promise<SettlementCounts> {
+  const { demandRows: _rows, ...counts } = await getSettlementWindowData(where, days);
+  return counts;
 }
