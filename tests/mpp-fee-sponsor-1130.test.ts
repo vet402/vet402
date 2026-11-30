@@ -38,6 +38,7 @@ type TxOpts = {
   feePayerInTransferAccounts?: boolean;
   extraInstructions?: import("@solana/web3.js").TransactionInstruction[];
   computeUnitLimit?: number;
+  omitComputeLimit?: boolean;
   computeUnitPrice?: bigint;
   authority?: Keypair;
   mint?: PublicKey;
@@ -54,7 +55,7 @@ function sponsoredMessage(opts: TxOpts = {}) {
   const amount = opts.amount ?? 2000n;
 
   const instructions = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: opts.computeUnitLimit ?? 200_000 }),
+    ...(opts.omitComputeLimit ? [] : [ComputeBudgetProgram.setComputeUnitLimit({ units: opts.computeUnitLimit ?? 200_000 })]),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.computeUnitPrice ?? 1n }),
     ...(opts.extraInstructions ?? []),
     createTransferCheckedInstruction(sourceAta, mint, destAta, authority.publicKey, amount, 6),
@@ -209,6 +210,8 @@ const rejectCases: [string, TxOpts, string][] = [
   ["wrong mint", { mint: Keypair.generate().publicKey }, "mint_mismatch"],
   ["authority is fee payer", { authority: feeSponsor }, "authority_is_fee_payer|fee_payer_in_instruction"],
   ["priority fee too high", { computeUnitLimit: 1_000_000, computeUnitPrice: 50_000n }, "priority_fee_too_high"],
+  ["price without a limit (default units) above the cap", { omitComputeLimit: true, computeUnitPrice: 45_000_000n }, "priority_fee_too_high"],
+  ["price without a limit at u64 max", { omitComputeLimit: true, computeUnitPrice: 18446744073709551615n }, "priority_fee_too_high"],
   ["unsigned payer", { signPayer: false }, "payer_not_signed"],
 ];
 
@@ -278,4 +281,13 @@ test("errors never embed the fee payer secret", async () => {
   assert.ok(!("error" in parsed));
   const blob = JSON.stringify(parsed);
   assert.ok(!blob.includes(JSON.stringify(Array.from(feeSponsor.secretKey))));
+});
+test("price without a limit is accepted when the worst-case fee stays under the cap", async () => {
+  enableSponsor();
+  process.env.PAID_CHECK_FEE_SPONSOR_MAX_PRIORITY_LAMPORTS = "10000";
+  resetPaidCheckFeePayerKeypairCache();
+  // 1,400,000 units x 7,000 microLamports = 9,800 lamports, under 10,000.
+  const tx = sponsoredMessage({ omitComputeLimit: true, computeUnitPrice: 7_000n });
+  const prep = await prepareMppPullPayment(credential(tx), verifyDeps());
+  assert.ok(!("error" in prep), JSON.stringify(prep));
 });

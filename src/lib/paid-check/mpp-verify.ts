@@ -360,13 +360,18 @@ export function sponsorSignMppPullTransaction(
   if (tokenTransfers !== 1) return { error: "sponsored_tx_rejected:token_instruction_count" };
   if (limitSet > 1 || priceSet > 1) return { error: "sponsored_tx_rejected:compute_budget_duplicate" };
 
-  if (limitSet === 1 && priceSet === 1) {
-    const priority = Number((computePrice * BigInt(computeLimit)) / 1_000_000n);
-    if (priority > paidCheckFeeSponsorMaxPriorityLamports()) {
+  // The priority fee is unit price x compute units. Without SetComputeUnitLimit the
+  // runtime picks a default, so bound it by the per-transaction maximum instead of
+  // skipping the check (2026-11-30 review: price-only transactions drained the fee key).
+  if (priceSet === 1) {
+    const units = limitSet === 1 ? BigInt(computeLimit) : MAX_COMPUTE_UNITS_PER_TX;
+    const priority = (computePrice * units + 999_999n) / 1_000_000n;
+    if (priority > BigInt(paidCheckFeeSponsorMaxPriorityLamports())) {
       return { error: "sponsored_tx_rejected:priority_fee_too_high" };
     }
   }
 
+  if (numRequiredSignatures !== 2) return { error: "sponsored_tx_rejected:signer_count" };
   if (tx.signatures[0]!.some((b) => b !== 0)) return { error: "sponsored_tx_rejected:fee_payer_presigned" };
   for (let i = 1; i < numRequiredSignatures; i++) {
     if (tx.signatures[i]!.every((b) => b === 0)) return { error: "sponsored_tx_rejected:payer_not_signed" };
@@ -381,6 +386,9 @@ export function sponsorSignMppPullTransaction(
  * Nothing is sent here. The handler broadcasts only after the answer is ready,
  * so a URL with no record never moves the payer's money.
  */
+/** Solana's per-transaction compute unit ceiling. */
+const MAX_COMPUTE_UNITS_PER_TX = 1_400_000n;
+
 export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps): Promise<MppPullPrepared | { error: string }> {
   const checked = checkCredential(header, deps);
   if ("error" in checked) return checked;
