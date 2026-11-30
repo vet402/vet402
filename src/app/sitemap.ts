@@ -87,6 +87,9 @@ const REV_2026_11_28 = "2026-11-28";
 /** 2026-11-29: /x402/agent-payment-safety (AI citation check, the one question with no answer page). */
 const REV_2026_11_29 = "2026-11-29";
 
+/** 2026-11-30: /how-verdicts-work and /security. */
+const REV_2026_11_30 = "2026-11-30";
+
 async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
   const dataMods = await dataBackedLastMods();
   const stats = await getObservatoryStatsCached().catch(() => null);
@@ -171,6 +174,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
     { url: `${SITE_URL}/integrity`, lastModified: "2026-11-27", changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/reliability`, lastModified: "2026-11-30", changeFrequency: "daily", priority: 0.7 },
+    { url: `${SITE_URL}/how-verdicts-work`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/security`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_24, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
