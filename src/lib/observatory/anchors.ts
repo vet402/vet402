@@ -22,6 +22,11 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
+import {
+  BLIND_COMMIT_FROM_DAY,
+  blindCommitment,
+  isBlindNow,
+} from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
 import { anchorPayloadForDay as monthlyAnchorPayloadForDay } from "@/lib/observatory/monthly-freeze";
@@ -42,19 +47,43 @@ type Db = NonNullable<ReturnType<typeof getDb>>;
 // 指す。utcDayStartOf は TimeZone に依らず同じ瞬間（tests/audit-r6-consistency.pg.test.ts）。
 /** その日の正規化ペイロード（決定的・主キー昇順）。export はテスト用（TimeZone を変えた接続で同じ行を返すか）。 */
 export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string): Promise<{ payload: string; count: number }> {
-  const raw = await db.execute(sql`
+  const baseSelect = sql`
     SELECT pu.id::text AS id, pu.endpoint_id::text AS endpoint_id,
            to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS attempted_at,
            pu.status, pu.network, pu.asset, pu.pay_to, pu.amount_units, pu.spent_units,
            pu.payer, pu.tx_hash, pu.http_status_paid, pu.latency_ms, pu.l2_schema
+  `;
+  const blindExtras =
+    day >= BLIND_COMMIT_FROM_DAY
+      ? sql`, pu.blind_until, pu.blind_salt`
+      : sql``;
+  const raw = await db.execute(sql`
+    ${baseSelect}${blindExtras}
     FROM x402_l1_purchases pu
     WHERE pu.attempted_at >= ${utcDayStartOf(day)} AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
     ORDER BY pu.id ASC
   `);
-  const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
+  const rawRows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
     string,
     unknown
   >[];
+  const now = new Date();
+  const rows =
+    day >= BLIND_COMMIT_FROM_DAY
+      ? rawRows.map((row) => {
+          const blindRow = {
+            blind_until: row.blind_until as string | Date | null | undefined,
+          };
+          const { blind_until: _b, blind_salt: _s, ...rest } = row;
+          if (!isBlindNow(blindRow, now)) return rest;
+          const payer = typeof row.payer === "string" ? row.payer : "";
+          const tx = typeof row.tx_hash === "string" ? row.tx_hash : "";
+          const salt = typeof row.blind_salt === "string" ? row.blind_salt : "";
+          if (!payer || !tx || !salt) return rest;
+          const commit = blindCommitment(payer, tx, salt);
+          return { ...rest, payer: commit, tx_hash: commit };
+        })
+      : rawRows;
   return { payload: JSON.stringify({ v: 1, day, rows }), count: rows.length };
 }
 

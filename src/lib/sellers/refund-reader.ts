@@ -18,6 +18,7 @@ import {
   getCachedDiscoverRefundPayTos,
   setCachedDiscoverRefundPayTos,
 } from "@/lib/sellers/discover-cache";
+import { baseOwnPayerAddressesMerged } from "@/lib/sellers/payers";
 import { readSellerFailureDays, sellerRowColumnsSql, toRowFacts } from "@/lib/sellers/reader";
 
 const SCOPE = "payer_refunds:eip155:8453";
@@ -142,7 +143,11 @@ async function readClassifyRows(db: Db, purchaseIds: readonly string[]): Promise
   return new Map(rows.map((r) => [String(r.id), r]));
 }
 
-async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<RefundPurchase[]> {
+async function loadRefundPurchases(
+  db: Db,
+  extraWhere: ReturnType<typeof sql>,
+  ownPayers: ReadonlySet<string>,
+): Promise<RefundPurchase[]> {
   const purchaseRows = await queryRefundPurchases(db, extraWhere);
 
   const out: RefundPurchase[] = [];
@@ -171,7 +176,7 @@ async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): 
     });
   }
 
-  const needs = out.filter((p) => refundRowNeedsSellerSide(p));
+  const needs = out.filter((p) => refundRowNeedsSellerSide(p, ownPayers));
   const sub = refundsSubTimingSink();
   if (needs.length === 0) {
     if (sub) sub.stats_failure_days = 0;
@@ -228,14 +233,15 @@ async function statsForPayTos(db: Db, payTos: string[], readThrough: string | nu
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
   try {
+    const ownPayers = await baseOwnPayerAddressesMerged(db);
     const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
-    if (kept.length === 0) return refundStats([], [], readThrough, []);
+    if (kept.length === 0) return refundStats([], [], readThrough, [], ownPayers);
     const extraWhere = sql` AND lower(pu.pay_to) IN (${sql.join(kept.map((p) => sql`${p}::text`), sql`, `)})`;
     const [purchases, transfers] = await Promise.all([
-      loadRefundPurchases(db, extraWhere),
+      loadRefundPurchases(db, extraWhere, ownPayers),
       loadRefundTransfers(db, kept),
     ]);
-    return refundStats(purchases, transfers, readThrough, kept);
+    return refundStats(purchases, transfers, readThrough, kept, ownPayers);
   } finally {
     if (sub) sub.stats = performance.now() - t0;
   }
