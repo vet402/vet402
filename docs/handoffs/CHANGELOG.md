@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 まとめ役ティアの約束文書と予算の設定値（A-L2 R1〜R4）
+
+- **何を**: `/commitments/aggregator-tier`（英語）を新設し、対象の定義・目標周期・予算の上限があること・保証でないこと・確かめ方を書いた。日本語の概要は `docs/ja/commitments-aggregator-tier.md`。設定値 `AGG_TIER_TOP_N`・`L1_AGG_TARGET_INTERVAL_H`・`L1_AGG_DAILY_CAP_USDC`・`L1_AGG_MAX_PRICE_PER_CALL_USDC` を `src/lib/observatory/agg-tier-config.ts` で読む（ページが描画時に表示）。見積もりの式 `estimateAggDailySpendUsdc`。
+- **なぜ**: 承認事項2「先に約束文書を公開してからスケジューラーを変える」。
+- **影響**: 既定値は4つとも 0（tier_agg 専用の予算は今は無いので、これが今の値）。スケジューラー・L1 の購入・共有の日次 $25 は変えていない。金額はオーナーの承認の後に環境変数で入れる。
+
+---
+
 ## 2026-11-29 examples/x402-before-pay（払う前の確認フックの例・WO-4）
 
 - **何を**: `@x402/fetch` の既存の `x402Client.onBeforePaymentCreation` に差す確認の例。業者に固定しない型 `CounterpartyCheck` と、その実装の1つ `vet402Check`（`vet402` の `check()`・鍵なし）。読むだけの `dry-run`、Base Sepolia の `testnet`、偽の scheme で「止めたら署名しない」を確かめる試験。
