@@ -86,10 +86,7 @@ const REV_2026_11_28 = "2026-11-28";
 
 /** 2026-11-29: /x402/agent-payment-safety (AI citation check, the one question with no answer page). */
 const REV_2026_11_29 = "2026-11-29";
-/** 2026-11-30: /wallets (the wallets vet402 pays from, counted from the ledger). */
-const REV_2026_11_30 = "2026-11-30";
-
-/** 2026-11-30: /how-verdicts-work and /security. */
+/** 2026-11-30: /wallets (the wallets vet402 pays from, counted from the ledger), /how-verdicts-work and /security. */
 const REV_2026_11_30 = "2026-11-30";
 
 async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
