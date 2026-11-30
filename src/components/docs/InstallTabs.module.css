@@ -1,0 +1,57 @@
+/* /docs/mcp の導入タブ。/connect の .tablist・.tab と同じ見た目（connect.module.css）。5 つ並ぶので折り返しを許す。 */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.tablist {
+  display: flex;
+  flex-wrap: wrap;
+  border: 1px solid var(--ink);
+}
+
+.tab {
+  flex: 1 1 0;
+  min-width: 5.5rem;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  appearance: none;
+}
+
+.tab + .tab {
+  border-left: 1px solid var(--ink);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--ground);
+}
+
+.tab:hover:not([aria-selected="true"]) {
+  background: var(--hover);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.panel[hidden] {
+  display: none;
+}
+
+.intro {
+  margin: 0;
+  font-size: 0.84375rem;
+}
