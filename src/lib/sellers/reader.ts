@@ -16,7 +16,7 @@
 // 頁はさらに cached.ts（Data Cache・PUBLIC_READ_REVALIDATE 秒）を通して読む。
 // ============================================================
 import { sql } from "drizzle-orm";
-import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { isCensusEnabled } from "@/lib/observatory/budget";
 import { RETEST_SELLERS_SQL } from "@/lib/observatory/retest-sellers-sql";
@@ -122,7 +122,7 @@ const ROW_COLUMNS_BASE = sql`
   pu.endpoint_id::text AS endpoint_id,
   pu.status,
   pu.http_status_paid,
-  (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+  pu.tx_hash,
   to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
   pu.network,
   e.method,
@@ -134,7 +134,7 @@ const ROW_COLUMNS_BASE = sql`
   CASE WHEN jsonb_typeof(pu.raw_response_meta) = 'object' THEN pu.raw_response_meta->>'selection' END AS selection,
   pu.settlement_verify_reason,
   to_char(pu.settlement_verified_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS settlement_verified_at,
-  pu.amount_units, pu.pay_to, pu.asset, (${sql.raw(publicPayerSql("pu"))}) AS payer,
+  pu.amount_units, pu.pay_to, pu.asset, pu.payer,
   ${LISTING_MAX_TIMEOUT} AS listing_max_timeout,
   ${DECLARES_HEADERS} AS declares_headers,
   ${PATH_TEMPLATE} AS path_template,
@@ -313,6 +313,7 @@ export async function readSellerBoard(db: Db, retestEnabled: boolean = isCensusE
     SELECT DISTINCT ON (pu.endpoint_id) ${HOST_SQL} AS host, ${ROW_COLUMNS_BASE}
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${BASE_LISTING} AND ${BASE_ROW}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
   const hosts = rowsOf(hostsRaw).map((r) => ({
@@ -340,6 +341,7 @@ export async function readSellerExport(db: Db): Promise<{ fetchedAt: string; row
     SELECT DISTINCT ON (pu.endpoint_id) ${HOST_SQL} AS host, ${ROW_COLUMNS_BASE}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${BASE_LISTING} AND ${BASE_ROW}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
   const listings: SellerListingRef[] = rowsOf(listingsRaw).map((r) => ({
@@ -364,6 +366,7 @@ export async function readSellerExportForHost(db: Db, host: string): Promise<Sel
     SELECT DISTINCT ON (pu.endpoint_id) ${HOST_SQL} AS host, ${ROW_COLUMNS_BASE}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${BASE_LISTING} AND ${BASE_ROW} AND ${HOST_SQL} = ${host}::text
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
   const listings: SellerListingRef[] = rowsOf(listingsRaw).map((r) => ({
@@ -385,6 +388,7 @@ export async function readAllBaseRows(db: Db): Promise<LatestRow[]> {
     SELECT ${HOST_SQL} AS host, ${ROW_COLUMNS}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${BASE_LISTING} AND ${BASE_ROW}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
   return rowsOf(raw).map((r) => ({ ...toRowFacts(r), host: String(r.host), rowId: String(r.row_id) }) as LatestRow);
 }
@@ -396,11 +400,11 @@ export async function readAllBaseRows(db: Db): Promise<LatestRow[]> {
 const COOLDOWN_LIST = sql.join(COOLDOWN_STATUSES.map((st) => sql`${st}`), sql`, `);
 const NEXT_BUY_COLUMNS = sql`
            (SELECT to_char(max(np.attempted_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-              FROM x402_l1_purchases np WHERE np.endpoint_id = e.id) AS nb_last_attempt,
-           (SELECT count(*)::int FROM x402_l1_purchases ns WHERE ns.endpoint_id = e.id AND ns.status = 'settled') AS nb_settled,
+              FROM x402_l1_purchases np WHERE np.endpoint_id = e.id AND ${sql.raw(publicPurchaseVisible("np"))}) AS nb_last_attempt,
+           (SELECT count(*)::int FROM x402_l1_purchases ns WHERE ns.endpoint_id = e.id AND ns.status = 'settled' AND ${sql.raw(publicPurchaseVisible("ns"))}) AS nb_settled,
            (SELECT count(*) = ${NON_SETTLING_COOLDOWN_STREAK} AND count(*) FILTER (WHERE rc.status IN ('settled', 'settle_claimed')) = 0
               FROM (SELECT nc.status FROM x402_l1_purchases nc
-                    WHERE nc.endpoint_id = e.id AND nc.status IN (${COOLDOWN_LIST})
+                    WHERE nc.endpoint_id = e.id AND nc.status IN (${COOLDOWN_LIST}) AND ${sql.raw(publicPurchaseVisible("nc"))}
                     ORDER BY nc.attempted_at DESC LIMIT ${NON_SETTLING_COOLDOWN_STREAK}) rc) AS nb_cooldown,
            (SELECT lp.verdict FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0,
            (SELECT to_char(max(lp.probed_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id) AS nb_l0_at,
@@ -445,6 +449,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
       FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) t
     WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
   );
@@ -457,12 +462,13 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+      pu.tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
       AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
   const otherAttempts: OtherChainAttempt[] = [];
   for (const r of rowsOf(otherRaw)) {
@@ -515,6 +521,7 @@ export async function readSellerDetailListingsSlice(
       SELECT pu.endpoint_id, max(pu.attempted_at) AS m
       FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
       WHERE ${BASE_ROW}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY pu.endpoint_id
     ),
     o AS (
@@ -522,6 +529,7 @@ export async function readSellerDetailListingsSlice(
       FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
       WHERE coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
         AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY pu.endpoint_id
     )
     SELECT eps.id::text AS endpoint_id, eps.resource_key,
@@ -566,6 +574,7 @@ export async function readSellerDetailListingsSlice(
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
       FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) t
     WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
   );
@@ -578,12 +587,13 @@ export async function readSellerDetailListingsSlice(
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+      pu.tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
       AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
   const otherAttempts: OtherChainAttempt[] = [];
   for (const r of rowsOf(otherRaw)) {
@@ -622,6 +632,7 @@ const WITHDRAWN_ROUTES_SELECT = sql`
          EXISTS (
            SELECT 1 FROM x402_l1_purchases pu
            WHERE pu.endpoint_id = e.id
+             AND ${sql.raw(publicPurchaseVisible("pu"))}
              AND pu.status IN (${sql.join(
                NONSETTLED_PAID_ATTEMPT_STATUSES.map((s) => sql`${s}`),
                sql`, `,
@@ -690,6 +701,7 @@ export async function readSellerDetailsBatch(
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
       FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) t
     WHERE t.rn <= ${1 + EARLIER_ROWS_SHOWN}`),
   );
@@ -719,12 +731,13 @@ export async function readSellerDetailsBatch(
       pu.status,
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
-      (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+      pu.tx_hash,
       pu.payload_non_empty
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
       AND pu.status IN (${sql.join([...SIGNED_ROW_STATUSES].map((s) => sql`${s}`), sql`, `)})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`);
   const otherByHost = new Map<string, OtherChainAttempt[]>();
   for (const r of rowsOf(otherRaw)) {
@@ -801,6 +814,7 @@ export async function readSellerFailureDays(db: Db, endpointIds: readonly string
     SELECT ${ROW_COLUMNS}
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid) AND ${BASE_ROW}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
       AND pu.status IN (${sql.join(SIGNED_LIST.map((st) => sql`${st}`), sql`, `)})`);
   for (const r of rowsOf(raw).map(toRowFacts)) {
     const day = sellerCandidateDay(r);
@@ -821,6 +835,7 @@ export async function readRecordSides(db: Db, endpointId: string): Promise<Recor
     SELECT ${ROW_COLUMNS}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.endpoint_id = ${endpointId}::uuid
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC, pu.id DESC`);
   return buildRecordSides(rowsOf(raw).map(toRowFacts));
 }
@@ -834,7 +849,8 @@ export async function readEndpointsWithUndeliveredL1(db: Db): Promise<Set<string
   const raw = await db.execute(sql`
     SELECT DISTINCT pu.endpoint_id::text AS endpoint_id
     FROM x402_l1_purchases pu
-    WHERE NOT ${sql.raw(deliveredPredicate("pu"))}`);
+    WHERE NOT ${sql.raw(deliveredPredicate("pu"))}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
 }
 
@@ -847,7 +863,8 @@ export async function readEndpointsWithDeliveredL1(db: Db): Promise<Set<string>>
   const raw = await db.execute(sql`
     SELECT DISTINCT pu.endpoint_id::text AS endpoint_id
     FROM x402_l1_purchases pu
-    WHERE ${sql.raw(deliveredPredicate("pu"))}`);
+    WHERE ${sql.raw(deliveredPredicate("pu"))}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
 }
 
@@ -859,7 +876,7 @@ export async function readPurchasedHosts(db: Db): Promise<string[]> {
   const raw = await db.execute(sql`
     SELECT DISTINCT ${HOST_SQL} AS host
     FROM x402_endpoints e
-    WHERE EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id)`);
+    WHERE EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id AND ${sql.raw(publicPurchaseVisible("pu"))})`);
   return rowsOf(raw)
     .map((r) => String(r.host))
     .sort();
@@ -876,6 +893,7 @@ export async function readSellerOtherChains(db: Db, host: string): Promise<Selle
     SELECT DISTINCT ON (pu.endpoint_id) ${ROW_COLUMNS_BASE}, e.resource_key, e.network AS catalog_network, e.status AS catalog_status
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${HOST_SQL} = ${host}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC`),
   );
   const rows = rowsOf(raw).map((r) => ({
@@ -899,7 +917,8 @@ export async function readHostBadgeStats(db: Db, host: string): Promise<HostBadg
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${HOST_SQL} = ${host}
-      AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)`);
+      AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   const row = rowsOf(raw)[0];
   return {
     settled: Number(row?.settled ?? 0),
@@ -914,7 +933,8 @@ export async function readHostsWithDeliveredInWindow(db: Db, days: number): Prom
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${sql.raw(deliveredPredicate("pu"))}
-      AND pu.attempted_at >= now() - make_interval(days => ${days}::int)`);
+      AND pu.attempted_at >= now() - make_interval(days => ${days}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.host)));
 }
 
@@ -928,7 +948,8 @@ export async function readHostsWithDeliveredOnNetwork(db: Db, networkFilter: str
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${sql.raw(deliveredPredicate("pu"))}
-      AND pu.network IN (${networkList})`);
+      AND pu.network IN (${networkList})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.host)));
 }
 
@@ -947,7 +968,8 @@ export async function readHostsWithDeliveredOnNetworkInWindow(
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${sql.raw(deliveredPredicate("pu"))}
       AND pu.network IN (${networkList})
-      AND pu.attempted_at >= now() - make_interval(days => ${days}::int)`);
+      AND pu.attempted_at >= now() - make_interval(days => ${days}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.host)));
 }
 
@@ -968,13 +990,14 @@ export async function readChainDeliveredStatsOnNetwork(
   const networkList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
   const raw = await db.execute(sql`
     SELECT ${HOST_SQL} AS host,
-           max(pu.attempted_at) AS last_delivered_at,
+           max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AS last_delivered_at,
            count(*)::int AS delivered_count
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${sql.raw(deliveredPredicate("pu"))}
       AND pu.network IN (${networkList})
       AND pu.attempted_at >= now() - make_interval(days => ${days}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     GROUP BY 1
     ORDER BY max(pu.attempted_at) DESC, ${HOST_SQL} ASC`);
   return rowsOf(raw).map((r) => ({
@@ -1021,6 +1044,7 @@ export async function readHostsWithPayeeClaim(db: Db): Promise<Set<string>> {
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${BASE_LISTING} AND ${BASE_ROW} AND pu.status IN (${COOLDOWN_LIST})
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       ORDER BY ${HOST_SQL}, pu.attempted_at DESC, pu.id DESC
     )
     SELECT w.host

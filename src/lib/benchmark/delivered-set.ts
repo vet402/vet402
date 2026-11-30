@@ -32,6 +32,7 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, inconclusiveSettledPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
 
@@ -97,6 +98,7 @@ export function deliveredSetCandidatesSql(): SQL {
     WHERE p.attempted_at > now() - make_interval(days => ${DELIVERED_SET_WINDOW_DAYS})
       AND p.pay_to ~* '^0x[0-9a-f]{40}$'
       AND ${operatorExclusionPredicate("p")}
+      AND ${sql.raw(publicPurchaseVisible("p"))}
     GROUP BY lower(p.pay_to)
     HAVING count(*) FILTER (WHERE ${delivered}) >= ${DELIVERED_SET_MIN_DELIVERED}
        AND count(*) FILTER (WHERE ${delivered}) * 100 >=

@@ -390,12 +390,12 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: WINDOW_SQL, line: "network: r.network === null || r.network === undefined ? null : String(r.network),", kind: "shape", why: "reads the column" },
   {
     file: WINDOW_SQL,
-    line: '(${sql.raw(publicTxHashSql("p"))}) AS tx_hash, network,',
+    line: "p.tx_hash, network,",
     kind: "shape",
     why: "SQL column list",
   },
   { file: WINDOW_SQL, line: "w.l2_schema, w.tx_hash, w.network,", kind: "shape", why: "SQL column list" },
-  { file: WINDOW_SQL, line: "pu.l2_schema, (${sql.raw(publicTxHashSql(\"pu\"))}) AS tx_hash, pu.network, pu.amount_units,", kind: "shape", why: "SQL column list" },
+  { file: WINDOW_SQL, line: "pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,", kind: "shape", why: "SQL column list" },
   // decide.ts
   { file: DECIDE, line: "verified_pay_to_by_network: VerifiedPayTo[];", kind: "shown", why: "response type" },
   { file: DECIDE, line: "verifiedPayToByNetwork?: VerifiedPayTo[];", kind: "shown", why: "input type" },

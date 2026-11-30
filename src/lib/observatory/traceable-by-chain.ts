@@ -16,7 +16,7 @@ import { getDb } from "@/lib/db/client";
 import { isPublicExplorerTxUrl, publicChainLabel, traceablePublicChains } from "@/lib/observatory/chains";
 import { formatSettledReceipt, type HomeReceipt, readHomeExample } from "@/lib/observatory/home-example";
 import { settledTier, settledTierPredicate, type SettledTier } from "@/lib/observatory/settled-tier";
-import { publicPurchaseVisible, publicTxHashSql } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
@@ -103,7 +103,7 @@ async function readCandidates(): Promise<TraceableReceipt[] | null> {
                e.resource_key,
                pu.network,
                pu.spent_units::text AS spent_units,
-               (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
+               pu.tx_hash,
                pu.http_status_paid::text AS http_status_paid,
                e.id::text AS endpoint_id,
                (${sql.raw(confirmedUnitsSql("pu"))})::text AS confirmed_units,

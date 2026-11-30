@@ -6,7 +6,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { type getDb } from "@/lib/db/client";
-import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_CSV_COLUMN_NOTES,
@@ -156,13 +156,14 @@ async function fetchDeliveryFeedBatch(
                 THEN pu.raw_response_meta->>'bodyBytes' END AS body_bytes,
            pu.payload_non_empty,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
-           (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
-           (${sql.raw(publicPayerSql("pu"))}) AS payer
+           pu.tx_hash,
+           pu.payer
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status = 'settled'
       AND pu.attempted_at >= now() - make_interval(days => ${DELIVERY_FEED_WINDOW_DAYS}::int)
       AND ${afterCond}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${limit}
   `);
@@ -226,6 +227,7 @@ export function deliveryFeedExplainSql(): string {
     FROM x402_l1_purchases pu
     WHERE pu.status = 'settled'
       AND pu.attempted_at >= now() - make_interval(days => ${DELIVERY_FEED_WINDOW_DAYS})
+      AND ${publicPurchaseVisible("pu")}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT 1`;
 }

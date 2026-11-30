@@ -7,6 +7,7 @@
 // 依存を足さない（tests/sellers-no-payment-imports.test.ts が /sellers からの import の到達を検査する）。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, heldReasonSql } from "./delivery";
 import { bodyNotSentOnOurSideSql } from "./request-body";
 import { queryNotSentOnBaseBeforeCutoffSql } from "./request-query";
@@ -65,6 +66,7 @@ export const RETEST_SELLERS_SQL = sql`
            tp.endpoint_id, tp.network, tp.status, tp.tx_hash, tp.http_status_paid, tp.attempted_at, tp.raw_response_meta,
            te.method, te.declared_schema, te.declared_input
     FROM x402_l1_purchases tp JOIN x402_endpoints te ON te.id = tp.endpoint_id
+    WHERE ${sql.raw(publicPurchaseVisible("tp"))}
     ORDER BY ${censusHostSql(sql`te.resource_key`)}, tp.attempted_at DESC, tp.id DESC
   ) lr
   WHERE lr.held = 'payer_unfunded' OR ${RETEST_BODY_COND} OR ${RETEST_QUERY_COND}`;
@@ -87,6 +89,7 @@ export const RETEST_LISTINGS_SQL = sql`
            tp.endpoint_id, tp.network, tp.status, tp.tx_hash, tp.http_status_paid, tp.attempted_at, tp.raw_response_meta,
            te.method, te.declared_schema, te.declared_input
     FROM x402_l1_purchases tp JOIN x402_endpoints te ON te.id = tp.endpoint_id
+    WHERE ${sql.raw(publicPurchaseVisible("tp"))}
     ORDER BY tp.endpoint_id, tp.attempted_at DESC, tp.id DESC
   ) lr
   WHERE lr.held = 'payer_unfunded' OR ${RETEST_BODY_COND} OR ${RETEST_QUERY_COND}`;
@@ -113,6 +116,7 @@ export const RETEST_L2_STALE_SQL = sql`
            CASE WHEN jsonb_typeof(tp.raw_response_meta) = 'object' THEN left(tp.raw_response_meta->>'contentType', 60) END AS content_type
     FROM x402_l1_purchases tp
     WHERE ${sql.raw(deliveredPredicate("tp"))} AND (${sql.raw(heldReasonSql("tp"))}) IS NULL
+      AND ${sql.raw(publicPurchaseVisible("tp"))}
     ORDER BY tp.endpoint_id, tp.attempted_at DESC, tp.id DESC
   ) ld
   JOIN x402_endpoints e ON e.id = ld.endpoint_id AND e.status = 'active' AND e.declared_schema IS NOT NULL
@@ -120,4 +124,5 @@ export const RETEST_L2_STALE_SQL = sql`
     AND NOT EXISTS (
       SELECT 1 FROM x402_l1_purchases r
       WHERE r.endpoint_id = ld.endpoint_id AND r.attempted_at > now() - make_interval(days => ${RETEST_L2_STALE_AFTER_DAYS})
+        AND ${sql.raw(publicPurchaseVisible("r"))}
     )`;

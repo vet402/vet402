@@ -1,6 +1,7 @@
 // ============================================================
-// 盲検購入（Integrity 1.3）— 公開面で payer / tx を隠す共通規則（PR1 土台）。
-// blind_until が未来の行は、期限まで公開の payer と tx_hash を出さない。
+// 盲検購入（Integrity 1.3）— 公開面から隠す行を外す共通規則（PR1 土台）。
+// blind_until が未来の行は、期限まで行ごと公開の読み手に出さない。
+// 列を NULL にして行を残すことはしない（時刻・額・nonce で一致できるため）。
 // blind_salt は commitment の塩で、どの公開面にも出さない。
 // ============================================================
 import { createHash } from "node:crypto";
@@ -13,24 +14,34 @@ export type BlindRowLike = {
   blind_until?: Date | string | null;
 };
 
-/** SQL: この alias の行を公開の payer / tx として返してよい条件。 */
+/** SQL: この alias の行を公開の読み手に含めてよい条件。 */
 export function publicPurchaseVisible(alias: string): string {
   return `(${alias}.blind_until IS NULL OR ${alias}.blind_until <= now())`;
 }
 
-/** SQL: いま盲検中（payer / tx を隠す）か。 */
-export function isBlindNowSql(alias: string): string {
-  return `(${alias}.blind_until IS NOT NULL AND ${alias}.blind_until > now())`;
+/**
+ * SQL: settlement の payer_id が、いま盲検中の財布ではない。
+ * チェーン索引で入った行も、payer が盲検の財布なら公開の読み手から外す。
+ */
+export function settlementPayerPublic(payerIdSql: string): string {
+  return `NOT EXISTS (
+    SELECT 1
+    FROM x402_l1_purchases bp
+    -- blind-allow: reads active blind payers only to drop their settlements from public readers
+    WHERE bp.payer IS NOT NULL
+      AND bp.blind_until IS NOT NULL
+      AND bp.blind_until > now()
+      AND (
+        lower(${payerIdSql}) = lower(bp.payer)
+        OR lower(${payerIdSql}) LIKE '%:' || lower(bp.payer)
+      )
+  )`;
 }
 
-/** 公開 SELECT 用: 盲検中なら tx_hash を NULL。 */
-export function publicTxHashSql(alias: string): string {
-  return `CASE WHEN ${isBlindNowSql(alias)} THEN NULL ELSE ${alias}.tx_hash END`;
-}
-
-/** 公開 SELECT 用: 盲検中なら payer を NULL。 */
-export function publicPayerSql(alias: string): string {
-  return `CASE WHEN ${isBlindNowSql(alias)} THEN NULL ELSE ${alias}.payer END`;
+/** 刻印に tx か salt が足りない盲検行。生の payer の代わりに入れる固定値。 */
+export function blindIncompleteMarker(purchaseId: string): string {
+  const digest = createHash("sha256").update(purchaseId, "utf8").digest("hex");
+  return `blind:incomplete:${digest}`;
 }
 
 export function isBlindNow(row: BlindRowLike, now: Date = new Date()): boolean {

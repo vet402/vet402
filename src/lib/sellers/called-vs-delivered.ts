@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, inconclusiveSettledPredicate, judgedSettledCount } from "@/lib/observatory/delivery";
 import { pct1 } from "@/lib/util/pct";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -148,7 +149,8 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${HOST_SQL} = ${host}
-      AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)`);
+      AND pu.attempted_at >= now() - make_interval(days => ${HOST_BADGE_WINDOW_DAYS}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   const vr = rowsOf(vetRaw)[0] ?? {};
   const settled = Number(vr.settled ?? 0);
   const delivered = Number(vr.delivered ?? 0);

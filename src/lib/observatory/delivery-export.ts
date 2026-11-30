@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { type getDb } from "@/lib/db/client";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
-import { publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_VALUE_DEFINITIONS,
@@ -162,12 +162,13 @@ export async function loadDeliveryExportRows(
                 THEN pu.raw_response_meta->>'bodyBytes' END AS body_bytes,
            pu.payload_non_empty,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
-           (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
-           (${sql.raw(publicPayerSql("pu"))}) AS payer
+           pu.tx_hash,
+           pu.payer
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status = 'settled'
       AND pu.attempted_at >= now() - make_interval(days => ${days}::int)
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${DELIVERY_CSV_MAX_ROWS + 1}
   `);

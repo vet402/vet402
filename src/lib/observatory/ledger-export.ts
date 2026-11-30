@@ -13,7 +13,7 @@ import { l2ReadingColumnsSql, l2ReadingOf } from "@/lib/observatory/l2-check";
 import { responseBytesSql, responseSha256Sql } from "@/lib/observatory/paid-response-fingerprint";
 import { requestBodySha256Sql, requestBodyKindSql } from "@/lib/observatory/request-body";
 import { requestQuerySha256Sql, requestQueryKindSql } from "@/lib/observatory/request-query";
-import { publicTxHashSql } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
@@ -125,7 +125,7 @@ export async function readLedgerExportRows(
   const raw = await db.execute(sql`
     SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
            e.resource_key, pu.network, pu.status, pu.amount_units, pu.spent_units,
-           (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash, pu.http_status_paid, pu.latency_ms, pu.l2_schema,
+           pu.tx_hash, pu.http_status_paid, pu.latency_ms, pu.l2_schema,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
            (${sql.raw(requestBodyKindSql("pu"))}) AS request_body,
            (${sql.raw(requestBodySha256Sql("pu"))}) AS request_body_sha256,
@@ -143,6 +143,7 @@ export async function readLedgerExportRows(
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${timeFilter}
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     ${limitSql}
   `);

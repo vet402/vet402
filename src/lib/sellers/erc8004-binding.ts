@@ -4,6 +4,7 @@
 // DB only on the request path. Read failures return unavailable, not an empty match list.
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -105,6 +106,7 @@ WITH paid AS (
   FROM x402_l1_purchases pu
   JOIN x402_endpoints e ON e.id = pu.endpoint_id
   WHERE pu.pay_to IS NOT NULL AND {{host_filter}} = {{host}}
+    AND ${publicPurchaseVisible("pu")}
   GROUP BY lower(pu.pay_to)
 ),
 m AS (

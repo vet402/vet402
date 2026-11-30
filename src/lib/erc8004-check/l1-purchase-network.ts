@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { getDb, isDatabaseConfigured } from "@/lib/db/client";
 import { rowsOf } from "@/lib/settlements/upsert";
@@ -14,6 +15,7 @@ export async function lookupL1PurchaseNetwork(txHash: string): Promise<string | 
     await db.execute(
       sql`SELECT network FROM x402_l1_purchases
           WHERE tx_hash IS NOT NULL AND network IS NOT NULL AND lower(tx_hash) = lower(${hash})
+            AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
           LIMIT 1`,
     ),
   );

@@ -10,6 +10,7 @@
 // キー付きAPI限定（history-flags と同じ分離方針）。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 
 export type PayToGraph = {
@@ -38,7 +39,7 @@ export async function computePayToGraph(payTo: string): Promise<PayToGraph | nul
            coalesce(count(pu.id) FILTER (WHERE pu.status IN ('settled','settle_failed','delivered_no_receipt','settle_claimed_unverifiable','settle_claimed','settle_claim_refuted')), 0)::int AS attempts,
            coalesce(count(pu.id) FILTER (WHERE pu.status = 'settled'), 0)::int AS settled
     FROM x402_endpoints e
-    LEFT JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
+    LEFT JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id AND ${sql.raw(publicPurchaseVisible("pu"))}
     WHERE e.pay_to = ${wallet}
     GROUP BY e.id, e.resource_key, e.network
     ORDER BY attempts DESC, e.resource_key ASC

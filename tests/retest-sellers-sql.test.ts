@@ -21,5 +21,5 @@ test("l1-runner の RETEST_SELLERS_SQL は retest-sellers-sql.ts のものと同
 test("retest-sellers-sql.ts は支払いの依存を import しない", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/retest-sellers-sql.ts"), "utf8");
   const imports = [...src.matchAll(/^import[^;]*from "([^"]+)";/gm)].map((m) => m[1]).sort();
-  assert.deepEqual(imports, ["./delivery", "./request-body", "./request-query", "drizzle-orm"]);
+  assert.deepEqual(imports, ["./delivery", "./request-body", "./request-query", "@/lib/observatory/blind", "drizzle-orm"]);
 });

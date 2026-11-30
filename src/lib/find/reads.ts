@@ -6,6 +6,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 
@@ -52,10 +53,11 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
       SELECT pu.endpoint_id,
              count(*)::int AS paid_attempts_30d,
              count(*) FILTER (WHERE ${DELIVERED})::int AS delivered_30d,
-             max(pu.attempted_at) AS last_attempt_at
+             max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AS last_attempt_at
       FROM x402_l1_purchases pu
       WHERE pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
         AND pu.status IN (${PAID_LIST})
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY pu.endpoint_id
       HAVING count(*) >= 1
         AND count(*) FILTER (WHERE ${DELIVERED}) * 100 >= ${minDeliveredPct}::int * count(*)

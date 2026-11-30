@@ -30,6 +30,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { readRecordSides } from "@/lib/sellers/reader";
@@ -934,10 +935,12 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
       SELECT max(attempted_at) FILTER (WHERE status IN (${sql.raw(SIGNED_STATUS_SQL_LIST)}))::text AS last_signed,
              max(attempted_at) FILTER (WHERE ${sql.raw(DELIVERED_ROW_SQL)})::text AS last_delivered
       FROM x402_l1_purchases WHERE endpoint_id = ${endpointUuid}::uuid
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     ) agg
     LEFT JOIN LATERAL (
       SELECT attempted_at::text AS attempted_at, status
       FROM x402_l1_purchases WHERE endpoint_id = ${endpointUuid}::uuid
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
       ORDER BY attempted_at DESC LIMIT 1
     ) la ON true
   `);
@@ -947,6 +950,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     FROM x402_l1_purchases
     WHERE endpoint_id = ${endpointUuid}::uuid
       AND ${sql.raw(DELIVERED_ROW_SQL)}
+      AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
       AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
     ORDER BY attempted_at DESC LIMIT 1
   `);
@@ -957,6 +961,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
       FROM x402_l1_purchases
       WHERE endpoint_id = ${endpointUuid}::uuid
         AND ${sql.raw(DELIVERED_ROW_SQL)}
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
         AND pay_to IS NOT NULL AND network IS NOT NULL
       ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC
     ) latest

@@ -18,6 +18,7 @@
 // state API は retrievedAt を「取得時刻」と宣言している面なので、この塊は自分の readAt を持つ。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
 import { getIndexerCheckpoint, OWNER_INDEX_CHECKPOINT } from "@/lib/db/owner-index";
@@ -292,6 +293,7 @@ WITH paid AS (
          count(*) FILTER (WHERE status = 'settled')::int AS settled
   FROM x402_l1_purchases
   WHERE pay_to IS NOT NULL
+    AND ${publicPurchaseVisible("x402_l1_purchases")}
   GROUP BY lower(pay_to)
 ),
 m AS (
@@ -338,6 +340,7 @@ WITH paid AS (
          count(*) FILTER (WHERE status = 'settled')::int AS settled
   FROM x402_l1_purchases
   WHERE pay_to IS NOT NULL
+    AND ${publicPurchaseVisible("x402_l1_purchases")}
   GROUP BY lower(pay_to)
 ),
 m AS (

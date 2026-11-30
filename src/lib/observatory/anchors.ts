@@ -25,6 +25,7 @@ import { sql } from "drizzle-orm";
 import {
   BLIND_COMMIT_FROM_DAY,
   blindCommitment,
+  blindIncompleteMarker,
   isBlindNow,
 } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
@@ -41,6 +42,27 @@ export function isAnchorWritesEnabled(): boolean {
 }
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
+
+/**
+ * 12/15 以降の盲検行。commitment に要る payer・tx・salt が揃えば両方を commitment にする。
+ * どれか欠けるときは生の payer も生の tx も入れず、purchase id の sha256 から作った固定値にする。
+ * blind_until / blind_salt は本文に残さない。12/14 以前はこの関数を呼ばない。
+ */
+export function projectBlindAnchorRow(row: Record<string, unknown>, now: Date): Record<string, unknown> {
+  const blindRow = { blind_until: row.blind_until as string | Date | null | undefined };
+  const { blind_until: _b, blind_salt: _s, ...rest } = row;
+  if (!isBlindNow(blindRow, now)) return rest;
+  const payer = typeof row.payer === "string" ? row.payer : "";
+  const tx = typeof row.tx_hash === "string" ? row.tx_hash : "";
+  const salt = typeof row.blind_salt === "string" ? row.blind_salt : "";
+  if (payer && tx && salt) {
+    const commit = blindCommitment(payer, tx, salt);
+    return { ...rest, payer: commit, tx_hash: commit };
+  }
+  const id = typeof row.id === "string" ? row.id : "";
+  const marker = blindIncompleteMarker(id);
+  return { ...rest, payer: marker, tx_hash: marker };
+}
 
 // 日の境界は UTC で明示する（2026-09-29 監査 6 周目）。`${day}::date` は timestamptz と比べる瞬間に
 // 接続の TimeZone で解釈される——本番（GMT）では UTC 日と同じだが、接続設定が変わると root が別の行の集合を
@@ -59,8 +81,8 @@ export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string):
       : sql``;
   const raw = await db.execute(sql`
     ${baseSelect}${blindExtras}
-    FROM x402_l1_purchases pu
-    WHERE pu.attempted_at >= ${utcDayStartOf(day)} AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
+    FROM x402_l1_purchases pu WHERE pu.attempted_at >= ${utcDayStartOf(day)} AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
+    -- blind-allow: anchor reads every row; from 2026-12-15 blind payer and tx become a commitment or blind:incomplete marker, earlier days stay byte-identical
     ORDER BY pu.id ASC
   `);
   const rawRows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
@@ -68,22 +90,7 @@ export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string):
     unknown
   >[];
   const now = new Date();
-  const rows =
-    day >= BLIND_COMMIT_FROM_DAY
-      ? rawRows.map((row) => {
-          const blindRow = {
-            blind_until: row.blind_until as string | Date | null | undefined,
-          };
-          const { blind_until: _b, blind_salt: _s, ...rest } = row;
-          if (!isBlindNow(blindRow, now)) return rest;
-          const payer = typeof row.payer === "string" ? row.payer : "";
-          const tx = typeof row.tx_hash === "string" ? row.tx_hash : "";
-          const salt = typeof row.blind_salt === "string" ? row.blind_salt : "";
-          if (!payer || !tx || !salt) return rest;
-          const commit = blindCommitment(payer, tx, salt);
-          return { ...rest, payer: commit, tx_hash: commit };
-        })
-      : rawRows;
+  const rows = day >= BLIND_COMMIT_FROM_DAY ? rawRows.map((row) => projectBlindAnchorRow(row, now)) : rawRows;
   return { payload: JSON.stringify({ v: 1, day, rows }), count: rows.length };
 }
 

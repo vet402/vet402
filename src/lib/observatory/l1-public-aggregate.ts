@@ -62,5 +62,6 @@ export function reliabilitySql(windowDays: number | null, groupByNetwork = false
   const group = groupByNetwork ? "\n        GROUP BY network" : "";
   return `SELECT ${head}${metrics}
         FROM x402_l1_purchases
+        -- blind-allow: reliability and state counts; no payer, tx, nonce, or attempt timestamp
         WHERE status IN (${statusIn})${window}${group}`;
 }

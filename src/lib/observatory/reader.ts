@@ -57,7 +57,7 @@ import {
   withUnknownFacilitatorBucket,
   type L1FacilitatorBucket,
 } from "./l1-facilitator";
-import { isBlindNow } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import {
   attachPurchaseStageFields,
   emptyPurchaseLifecycle,
@@ -193,6 +193,7 @@ export async function getObservatoryOverview(
               WHERE pn.endpoint_id = e.id
                 AND pn.network IN (${networkList})
                 AND pn.status IN (${paidStatuses})
+                AND ${sql.raw(publicPurchaseVisible("pn"))}
             )
           )`
         : sql``
@@ -212,6 +213,7 @@ export async function getObservatoryOverview(
       FROM x402_l1_purchases p
       WHERE p.endpoint_id = e.id
         AND p.status IN (${paidStatuses})
+        AND ${sql.raw(publicPurchaseVisible("p"))}
         ${networkList ? sql`AND p.network IN (${networkList})` : sql``}
     ) l1 ON true
   `;
@@ -532,12 +534,13 @@ async function countPaidAttempts(
       payerUnfunded: sql<number>`count(*) filter (where (${sql.raw(heldReasonSql("x402_l1_purchases"))}) = 'payer_unfunded')::int`,
     })
     .from(x402L1Purchases)
-    .where(
-      and(
-        eq(x402L1Purchases.endpointId, id),
-        inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
-      ),
-    );
+        .where(
+          and(
+            eq(x402L1Purchases.endpointId, id),
+            inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
+            sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
+          ),
+        );
   return {
     attempts: Number(row?.attempts ?? 0),
     settled: Number(row?.settled ?? 0),
@@ -605,7 +608,6 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
           txHash: x402L1Purchases.txHash,
-          blindUntil: x402L1Purchases.blindUntil,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,
           latencyMs: x402L1Purchases.latencyMs,
@@ -624,6 +626,7 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
           and(
             eq(x402L1Purchases.endpointId, id),
             inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
+            sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
           ),
         )
         .orderBy(desc(x402L1Purchases.attemptedAt))
@@ -632,13 +635,9 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
         db,
         raw.map((r) => r.id),
       );
-      const nowPurchases = new Date();
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, blindUntil, txHash, ...row }) => ({
-            ...row,
-            txHash: isBlindNow({ blind_until: blindUntil }, nowPurchases) ? null : txHash,
-          })),
+          raw.map(({ id: _id, payloadNonEmpty: _p, ...row }) => row),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,
@@ -765,7 +764,6 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
           txHash: x402L1Purchases.txHash,
-          blindUntil: x402L1Purchases.blindUntil,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,
           latencyMs: x402L1Purchases.latencyMs,
@@ -784,6 +782,7 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
           and(
             eq(x402L1Purchases.endpointId, id),
             inArray(x402L1Purchases.status, [...PAID_ATTEMPT_STATUSES]),
+            sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
           ),
         )
         .orderBy(desc(x402L1Purchases.attemptedAt))
@@ -792,13 +791,9 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
         db,
         raw.map((r) => r.id),
       );
-      const nowPurchases = new Date();
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, blindUntil, txHash, ...row }) => ({
-            ...row,
-            txHash: isBlindNow({ blind_until: blindUntil }, nowPurchases) ? null : txHash,
-          })),
+          raw.map(({ id: _id, payloadNonEmpty: _p, ...row }) => row),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,
@@ -1279,8 +1274,9 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE status = 'settle_claimed')::int AS awaiting_reread,
                count(*) FILTER (WHERE status = 'settle_claimed' AND attempted_at < now() - interval '1 day')::int AS awaiting_reread_1d,
                count(*) FILTER (WHERE status = 'settle_claimed' AND attempted_at < now() - interval '7 days')::int AS awaiting_reread_7d,
-               to_char(min(attempted_at) FILTER (WHERE status = 'settle_claimed') AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS awaiting_reread_oldest
+               to_char(min(attempted_at) FILTER (WHERE status = 'settle_claimed' AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS awaiting_reread_oldest
         FROM x402_l1_purchases
+        -- blind-allow: state-wide counts stay inclusive; the oldest settle_claimed time uses publicPurchaseVisible in the FILTER above
         WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
       `);
       const l1List = (Array.isArray(l1Raw) ? l1Raw : (l1Raw as { rows?: unknown[] }).rows ?? []) as {
@@ -1353,6 +1349,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("nonce_bound"))})::int AS settled_nonce_bound,
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("amount_payee_only"))})::int AS settled_amount_payee_only
         FROM x402_l1_purchases
+        -- blind-allow: state-wide chain counts; no payer, tx, nonce, or attempt timestamp
         WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY network
       `);
@@ -1404,6 +1401,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(deliveredPredicate("pu"))})::int AS delivered,
                count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS inconclusive_settled
         FROM x402_l1_purchases pu
+        -- blind-allow: state-wide facilitator counts; no payer, tx, nonce, or attempt timestamp
         WHERE pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY 1
         ORDER BY attempts DESC
@@ -1430,6 +1428,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       // 件数の分母と鮮度の分母を混ぜないため、別の 1 文で取る。
       const lastRaw = await db.execute(sql`
         SELECT max(attempted_at)::text AS last_attempt_at FROM x402_l1_purchases
+        WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
       `);
       const lastRows = (
         Array.isArray(lastRaw) ? lastRaw : (lastRaw as { rows?: unknown[] }).rows ?? []
@@ -1461,6 +1460,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         SELECT count(*) FILTER (WHERE ${sql.raw(settlementTimeWindowPredicate("p", "o"))})::int AS in_window,
                count(*) FILTER (WHERE o.block_timestamp IS NULL)::int AS unknown_ts
         FROM x402_l1_purchases p
+        -- blind-allow: state-wide settled time-window counts; no payer, tx, nonce, or attempt timestamp
         LEFT JOIN observed_purchases o ON lower(o.tx_hash) = lower(p.tx_hash)
         WHERE p.status = 'settled'
       `);
@@ -1929,7 +1929,7 @@ export async function getSitemapEndpoints(opts: { withL1Purchase?: boolean } = {
   const db = getDb();
   if (!db) return [];
   const purchased = opts.withL1Purchase
-    ? sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id)`
+    ? sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id AND ${sql.raw(publicPurchaseVisible("pu"))})`
     : sql``;
   try {
     const raw = await db.execute(sql`
