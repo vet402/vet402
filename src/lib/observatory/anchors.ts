@@ -24,7 +24,9 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
-import { anchorPayloadForDay } from "@/lib/observatory/monthly-freeze";
+import { anchorPayloadForDay as monthlyAnchorPayloadForDay } from "@/lib/observatory/monthly-freeze";
+import { appendPurchaseReceiptLines } from "@/lib/receipts/purchase-receipt";
+import { purchaseReceiptShasIssuedOnDay } from "@/lib/receipts/purchase-receipt-store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,6 +56,17 @@ export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string):
     unknown
   >[];
   return { payload: JSON.stringify({ v: 1, day, rows }), count: rows.length };
+}
+
+/**
+ * その日に封印するバイト列: L1 行の正規化 JSON → 月次凍結の行（monthly-freeze.ts）→ その日に出した購入受領証の行
+ * （purchase-receipt:v1:<receipt_sha256>、2026-11-30 A-L4 R8）。受領証が無い日は、受領証を出す前と同じバイト列。
+ * 受領証の issued_at は DB の時計の前後 10 分しか受け付けない（scripts/sql/2026-12-01-purchase-receipts.sql）ので、
+ * 日 D を封印した後（D+1 の 10:30 UTC）に D の受領証が増えることはない。
+ */
+export async function anchorPayloadForDay(db: Pick<Db, "execute">, day: string, ledgerPayload: string): Promise<string> {
+  const withMonthly = await monthlyAnchorPayloadForDay(db, day, ledgerPayload);
+  return appendPurchaseReceiptLines(withMonthly, await purchaseReceiptShasIssuedOnDay(db, day));
 }
 
 export type AnchorResult = {

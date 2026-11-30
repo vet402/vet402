@@ -89,6 +89,8 @@ export type EvidencePackBody = {
   references: {
     export_csv: string;
     response_signing_keys: string;
+    /** 同じ購入の purchase_receipt.v1（2026-11-30 A-L4）。受領証が無い購入では 404。 */
+    purchase_receipts: string;
     documentation: string;
   };
 };
@@ -177,6 +179,7 @@ export function buildEvidencePack(input: {
     references: {
       export_csv: `${SITE_URL}/api/v1/observatory/export.csv`,
       response_signing_keys: `${SITE_URL}/.well-known/vet402-keys.json`,
+      purchase_receipts: `${SITE_URL}/api/v1/receipts/${input.purchaseId}`,
       documentation: "https://github.com/vet402/vet402/blob/main/docs/evidence-pack.md",
     },
   };

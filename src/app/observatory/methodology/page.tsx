@@ -1455,7 +1455,13 @@ export default async function ObservatoryMethodologyPage() {
           2026-11-23. For earlier days they are kept only where the current rows recomputed to
           the stored root.{" "}
           <code>/api/v1/observatory/anchors/day?day=YYYY-MM-DD&amp;view=current</code> recomputes a day
-          from the current rows and reports a mismatch if there is one.
+          from the current rows and reports a mismatch if there is one. When vet402 issues signed
+          purchase receipts on a day, that day&apos;s bytes end with one line{" "}
+          <code>purchase-receipt:v1:&lt;receipt_sha256&gt;</code> per receipt (
+          <Link href="/docs/receipts" className="underline">
+            /docs/receipts
+          </Link>
+          ).
         </p>
         <p className="doc-p">
           Every number here moves, so a measurement without its retrieval date is not a

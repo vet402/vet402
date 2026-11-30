@@ -3,6 +3,8 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { verifySellerRecordReceipt, verifyVerdictReceipt } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { verifyPurchaseReceipt } from "@/lib/receipts/purchase-receipt";
+import { getResponseSigningJwks } from "@/lib/signing/response-signature";
 
 /**
  * POST /api/v1/receipts/verify
@@ -33,6 +35,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }
   const record = body as Record<string, unknown>;
+  // 購入受領証（purchase_receipt.v1・Ed25519）は vet402-keys.json の鍵で確かめる。判定の受領証（EIP-191）とは別の形。
+  if (record.kind === "purchase_receipt" || record.type === "purchase_receipt.v1") {
+    const purchase = verifyPurchaseReceipt(record, getResponseSigningJwks());
+    if (!purchase.ok && purchase.error === "invalid_input") {
+      return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
+    }
+    return NextResponse.json(purchase, { status: 200, headers: perCaller });
+  }
   const result =
     record.kind === "seller_record"
       ? await verifySellerRecordReceipt({

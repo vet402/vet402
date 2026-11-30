@@ -158,6 +158,10 @@ export function observatoryFakeDb(tables: FakeObservatoryTables): FakeObservator
       if (row) Object.assign(row, { root_hash, prev_root, entry_count: Number(entry_count), sealed_payload });
       return [];
     }
+    // 購入受領証（2026-11-30 A-L4）: その日に出した受領証の行。表を持たない試験では 0 件（受領証を出す前の日と同じバイト列）。
+    if (/^SELECT receipt_sha256 FROM purchase_receipts WHERE issued_at >= /.test(text)) {
+      return [];
+    }
     // 旧の訂正ログ（corrections.ts の recordCorrection）。新しい訂正の口が無い木で、同じ入力を当てるため。
     if (/^INSERT INTO correction_log /.test(text)) {
       writes.push({ sql: text, params });

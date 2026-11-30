@@ -1278,6 +1278,32 @@ export const ledgerMonthlyFrozen = pgTable("ledger_monthly_frozen", {
   frozenAt: timestamp("frozen_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * purchase_receipts — L1 購入 1 行ごとの Ed25519 署名つき受領証 purchase_receipt.v1（2026-11-30 A-L4）。
+ * 追記だけ（本番は scripts/sql/2026-12-01-purchase-receipts.sql の trigger が UPDATE・DELETE と過去の issued_at を拒む）。
+ * 行の状態が変わったら、前の受領証の receipt_sha256 を supersedes に入れた新しい受領証を足す。
+ * 日次 root（anchors.ts）は、その UTC 日に issued_at がある受領証の receipt_sha256 を 1 行ずつ含む。
+ */
+export const purchaseReceipts = pgTable(
+  "purchase_receipts",
+  {
+    receiptSha256: text("receipt_sha256").primaryKey(),
+    purchaseId: uuid("purchase_id").notNull(),
+    stateSha256: text("state_sha256").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    /** JCS(receipt)。署名したバイト列は PURCHASE_RECEIPT_PREFIX + この文字列。 */
+    receiptJcs: text("receipt_jcs").notNull(),
+    kid: text("kid").notNull(),
+    sig: text("sig").notNull(),
+    supersedes: text("supersedes"),
+  },
+  (t) => [
+    index("purchase_receipts_purchase_issued_idx").on(t.purchaseId, t.issuedAt),
+    index("purchase_receipts_issued_idx").on(t.issuedAt),
+    uniqueIndex("purchase_receipts_chain_uq").on(t.purchaseId, sql`coalesce(${t.supersedes}, '')`),
+  ],
+);
+
 export const ledgerAnchors = pgTable(
   "ledger_anchors",
   {

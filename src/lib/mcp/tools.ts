@@ -50,6 +50,9 @@ import {
   checkConcordiumAgentOutput,
   checkNearAiAttestationInput,
   checkNearAiAttestationOutput,
+  GET_RECEIPTS_MAX,
+  getPurchaseReceiptsInput,
+  getPurchaseReceiptsOutput,
   checkEndpointInput,
   checkEndpointOutput,
   checkPaymentProofInput,
@@ -76,6 +79,23 @@ import {
   TOOL_TEXT,
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { getDb } from "@/lib/db/client";
+import {
+  listPurchaseReceiptsByPurchase,
+  listPurchaseReceiptsByUrl,
+  type PublishedPurchaseReceipt,
+} from "@/lib/receipts/purchase-receipt-store";
+import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
+
+async function defaultPurchaseReceipts(
+  target: { url: string; limit: number } | { purchaseId: string },
+): Promise<PublishedPurchaseReceipt[] | "missing_table" | "invalid"> {
+  const db = getDb();
+  if (!db) throw new Error("get_purchase_receipts: DATABASE_URL is not configured");
+  return "url" in target
+    ? listPurchaseReceiptsByUrl(db, target.url, target.limit)
+    : listPurchaseReceiptsByPurchase(db, target.purchaseId);
+}
 
 export const TOOL_NAMES = {
   checkSeller: "check_x402_seller",
@@ -85,6 +105,7 @@ export const TOOL_NAMES = {
   check8004: "check_8004_agent",
   checkConcordium: "check_concordium_agent",
   checkNearAi: "check_nearai_attestation",
+  getReceipts: "get_purchase_receipts",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -115,6 +136,10 @@ export type McpDeps = {
   /** Shows a row only after the full decision confirmed ALLOW for it (F19). Omit in tests to skip the gate. */
   verdictAlternativesGate?: AlternativeGate;
   erc8004Check?: (input: Erc8004CheckInput, deps?: Erc8004CheckDeps) => Promise<Erc8004CheckResult | { error: Erc8004CheckError }>;
+  /** get_purchase_receipts の読み手（試験で差し替える。省略時は DB の purchase_receipts）。 */
+  purchaseReceipts?: (
+    target: { url: string; limit: number } | { purchaseId: string },
+  ) => Promise<PublishedPurchaseReceipt[] | "missing_table" | "invalid">;
   /** check_concordium_agent が vet402-concordium を読む fetch（試験で差し替える）。 */
   concordiumFetch?: typeof fetch;
   now?: () => Date;
@@ -892,6 +917,44 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         const out = await checkConcordiumAgent(agent, deps.concordiumFetch ?? fetch);
         if (out === "unavailable") return fail("concordium_unavailable");
         return ok(out);
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.getReceipts,
+    {
+      title: TOOL_TEXT.get_purchase_receipts.title,
+      description: TOOL_TEXT.get_purchase_receipts.description,
+      inputSchema: getPurchaseReceiptsInput,
+      outputSchema: getPurchaseReceiptsOutput,
+      annotations: { title: TOOL_TEXT.get_purchase_receipts.title, ...ANNOTATIONS },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.getReceipts, async () => {
+        const url = args.url?.trim() ?? "";
+        const purchaseId = args.purchase_id?.trim() ?? "";
+        if ((url === "") === (purchaseId === "")) return fail("missing_receipt_target");
+        if (url !== "" && !isHttpsAbsoluteUrl(url)) return fail("invalid_url");
+        const limit = args.limit ?? GET_RECEIPTS_MAX;
+        const read = deps.purchaseReceipts ?? defaultPurchaseReceipts;
+        const got = await read(url !== "" ? { url, limit } : { purchaseId });
+        if (got === "invalid") return fail("invalid_purchase_id");
+        const all = got === "missing_table" ? [] : got;
+        const receipts = all.slice(0, GET_RECEIPTS_MAX).map((r) => ({
+          type: r.type,
+          receipt: r.receipt as unknown as Record<string, unknown>,
+          receipt_sha256: r.receipt_sha256,
+          signature: r.signature,
+          anchor: r.anchor,
+        }));
+        return ok({
+          receipts,
+          receipts_enabled: got !== "missing_table",
+          count: receipts.length,
+          truncated: all.length > receipts.length,
+          documentation: PURCHASE_RECEIPT_DOCS,
+          keys_url: PURCHASE_RECEIPT_JWKS_URL,
+          retrieved_at: (deps.now ?? (() => new Date()))().toISOString(),
+        });
       }),
   );
   if (!FIND_TOOL_ENABLED) return;

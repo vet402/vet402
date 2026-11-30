@@ -2837,7 +2837,10 @@ paths:
       description: |
         Rebuilds the receipt message and checks the EIP-191 signature with
         verifyMessage. No API key. Send verdict fields, or kind seller_record
-        with record_sha256 and host. A match returns ok true. A changed field
+        with record_sha256 and host. A purchase_receipt.v1 (type
+        purchase_receipt.v1, or kind purchase_receipt) is checked with Ed25519
+        and the keys in /.well-known/vet402-keys.json, with receipt_sha256 and
+        terms_hash recomputed from the receipt. A match returns ok true. A changed field
         returns ok false and error invalid_signature. A field vet402 cannot
         read returns 400 invalid_input. 30 requests per minute per IP. The
         messages are in the verdict receipt section of the docs.
@@ -2857,6 +2860,15 @@ paths:
                     signer: { type: string }
                     signature: { type: string }
                 - type: object
+                  description: A purchase_receipt.v1 as served by GET /api/v1/receipts. Checked with the Ed25519 keys in vet402-keys.json.
+                  required: [type, receipt, signature]
+                  properties:
+                    kind: { type: string, enum: [purchase_receipt] }
+                    type: { type: string, enum: [purchase_receipt.v1] }
+                    receipt: { type: object }
+                    receipt_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+                    signature: { type: object }
+                - type: object
                   required: [kind, record_sha256, host, as_of, signer, signature]
                   properties:
                     kind: { type: string, enum: [seller_record] }
@@ -2874,9 +2886,89 @@ paths:
                 type: object
                 properties:
                   ok: { type: boolean }
-                  error: { type: string, enum: [invalid_signature] }
+                  error: { type: string, enum: [invalid_signature, receipt_sha256_mismatch, terms_hash_mismatch, unknown_kid] }
+                  kid: { type: string, description: Purchase receipts only. The key that signed. }
         "400":
           description: invalid_json or invalid_input.
+        "429": { description: Rate limited }
+
+  /api/v1/receipts:
+    get:
+      operationId: listPurchaseReceipts
+      tags: [Observatory]
+      summary: Signed purchase receipts for one x402 URL, newest first
+      description: |
+        Returns purchase_receipt.v1 receipts for the L1 purchases of the
+        listing at url, newest first. A receipt is an Ed25519 signature over
+        the UTF-8 bytes of vet402-purchase-receipt.v1. followed by JCS of the
+        receipt object, made with the key in /.well-known/vet402-keys.json
+        named by signature.kid. It says what vet402 recorded for one purchase
+        at issued_at. It does not say that the response content was correct.
+        The body is not published, only response_sha256 and response_bytes.
+        When a purchase row changes later (a late settlement found on chain),
+        vet402 adds a new receipt whose supersedes names the earlier
+        receipt_sha256. Each receipt_sha256 is a line
+        purchase-receipt:v1:<receipt_sha256> in the daily ledger payload of
+        anchor.day. receipts_enabled is false until the receipt store exists.
+        No key. 30 requests per minute per IP. Format and checks: /docs/receipts.
+      security: []
+      parameters:
+        - in: query
+          name: url
+          required: true
+          schema: { type: string, format: uri }
+        - in: query
+          name: limit
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        "200":
+          description: Receipts (the response also carries Vet402-Signature when the signing key is set)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+                  receipts: { type: array, items: { $ref: "#/components/schemas/PurchaseReceipt" } }
+                  receipts_enabled: { type: boolean }
+                  count: { type: integer }
+                  retrieved_at: { type: string, format: date-time }
+                  license: { type: string, example: CC-BY-4.0 }
+        "400": { description: invalid_url, invalid_limit or invalid_query }
+        "429": { description: Rate limited }
+        "503": { description: observatory_unavailable }
+
+  /api/v1/receipts/{purchaseId}:
+    get:
+      operationId: getPurchaseReceipts
+      tags: [Observatory]
+      summary: Every purchase receipt for one L1 purchase
+      description: |
+        current is the receipt for the row as it is now. history lists the
+        earlier receipts, each one named by the supersedes of the receipt
+        before it. Same purchase_id as export.csv and /api/v1/evidence. No key.
+        60 requests per minute per IP.
+      security: []
+      parameters:
+        - in: path
+          name: purchaseId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The receipts of the purchase
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  purchase_id: { type: string, format: uuid }
+                  current: { $ref: "#/components/schemas/PurchaseReceipt" }
+                  history: { type: array, items: { $ref: "#/components/schemas/PurchaseReceipt" } }
+                  retrieved_at: { type: string, format: date-time }
+        "400": { description: invalid_purchase_id }
+        "404": { description: not_found (no receipt for this purchase, or receipts_enabled false) }
         "429": { description: Rate limited }
 
   /api/v1/erc8004/check:
@@ -6296,6 +6388,55 @@ components:
         pattern: "^0x[a-fA-F0-9]{40}$"
 
   schemas:
+    PurchaseReceipt:
+      type: object
+      description: |
+        purchase_receipt.v1. receipt_sha256 is sha256 of the UTF-8 bytes of
+        vet402-purchase-receipt.v1. followed by JCS (RFC 8785) of receipt.
+        signature.value is Ed25519 over the same bytes, base64url.
+      properties:
+        type: { type: string, enum: [purchase_receipt.v1] }
+        receipt:
+          type: object
+          properties:
+            type: { type: string, enum: [purchase_receipt.v1] }
+            purchase_id: { type: string, format: uuid }
+            resource_key: { type: string, description: Host and path, the same value as resource_key in export.csv }
+            method: { type: string, nullable: true }
+            network: { type: string, nullable: true }
+            asset: { type: string, nullable: true }
+            scheme: { type: string, nullable: true }
+            amount_quoted: { type: string, nullable: true, description: Base units vet402 was asked to pay }
+            amount_paid: { type: string, description: Base units vet402 re-read on chain as transferred (confirmed_units in export.csv) }
+            pay_to: { type: string, nullable: true }
+            terms_hash: { type: string, description: "x402-terms.v1: followed by sha256 of JCS of v, resource_key, method, network, asset, scheme, amount and pay_to" }
+            response_sha256: { type: string, nullable: true }
+            response_bytes: { type: integer, nullable: true }
+            response_basis: { type: string, enum: [full_body, truncated, partial, not_read] }
+            content_type_match: { type: boolean, nullable: true }
+            http_status: { type: integer, nullable: true }
+            outcome: { type: string, description: The status column of export.csv }
+            delivery: { type: string, nullable: true, enum: [delivered, no_body_observed, not_established] }
+            attempted_at: { type: string, description: UTC to the microsecond, as in the daily ledger payload }
+            rules_version: { type: string }
+            payer_ref: { type: object, properties: { kind: { type: string, enum: [address] }, value: { type: string, nullable: true } } }
+            tx_ref: { type: object, properties: { kind: { type: string, enum: [tx] }, value: { type: string, nullable: true } } }
+            issued_at: { type: string, format: date-time }
+            supersedes: { type: string, nullable: true }
+        receipt_sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        signature:
+          type: object
+          properties:
+            alg: { type: string, enum: [ed25519] }
+            kid: { type: string }
+            value: { type: string }
+        anchor:
+          type: object
+          properties:
+            day: { type: string, example: "2026-12-02" }
+            line: { type: string, example: "purchase-receipt:v1:<receipt_sha256>" }
+            day_payload_url: { type: string }
+            anchors_url: { type: string }
     DeliveryByProtocolBucket:
       type: object
       required: [protocol, settled, delivered, deliveryRate, listings]
