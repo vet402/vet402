@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import InstallTabs from "@/components/docs/InstallTabs";
+import { MCP_INSTALL_TABS } from "@/lib/docs/mcp-install-tabs";
 import Link from "next/link";
 import { headers } from "next/headers";
 import TrackView from "@/components/site/TrackView";
@@ -14,7 +16,6 @@ import {
   DELIVERY_FEED_RATE_PER_MIN,
 } from "@/lib/delivery/sellers-feed";
 import {
-  MCP_DOCS_CONNECT_CURSOR,
   MCP_DOCS_CONTACT,
   MCP_DOCS_DELIVERED_ONE_LINER,
   MCP_DOCS_FEED_FIELDS,
@@ -135,18 +136,7 @@ export default async function McpDocsPage() {
             Endpoint: <code className="text-brand-deep">https://vet402.com/mcp</code>. Primary tool:{" "}
             <code className="text-brand-deep">check_x402_seller</code> (same JSON as GET /api/v1/check).
           </p>
-          <p className="text-[0.84375rem] text-brand">
-            Cursor: add this object to <code className="text-brand-deep">.cursor/mcp.json</code>:
-          </p>
-          <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
-          <p className="text-[0.84375rem] text-brand">
-            Claude Code:{" "}
-            <code className="text-brand-deep">claude mcp add --transport http vet402 https://vet402.com/mcp</code>
-          </p>
-          <p className="text-[0.84375rem] text-brand">
-            Claude Desktop and Claude.ai: open Settings, Connectors, add a custom connector with URL{" "}
-            <code className="text-brand-deep">https://vet402.com/mcp</code>.
-          </p>
+          <InstallTabs tabs={MCP_INSTALL_TABS} />
           <p className="text-[0.84375rem] text-brand">
             Any MCP client that speaks Streamable HTTP can use the same URL.
           </p>

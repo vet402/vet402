@@ -234,6 +234,12 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/wallets",
+    note: "Wallets vet402 paid from, by network, counted on each read from the same rows as the ledger export: first and last use, ledger rows, settled rows, distinct settled transactions and a block explorer link where one exists. No key. Signed with Vet402-Signature. Balances are not included.",
+    response: `{ "as_of": "2026-11-30T00:00:00Z", "wallets": [ { "network": "eip155:8453", "chain": "Base", "address": "0x…", "first_used_at": "…", "last_used_at": "…", "rows": 0, "settled_rows": 0, "settled_transactions": 0, "explorer_url": "https://basescan.org/address/0x…" } ], "totals": { … } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/stats/badge-fetches?days=7",
     note: "Per-calendar-day counts of badge image responses from GET /api/badge/**, grouped by referer host name (not path or IP). days defaults to 7.",
     response: `{ "days": 7, "rows": [ { "day": "2026-11-16", "referer_host": "docs.example.com", "badge_kind": "host", "fetches": 12 } ] }`,

@@ -56,6 +56,7 @@ export const SITE_EVENTS = [
   "for_wallets_view",
   "for_operators_view",
   "trust_view",
+  "wallets_view",
   "passport_view",
   "follow_click",
   "entry_before_pay",

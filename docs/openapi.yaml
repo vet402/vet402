@@ -201,6 +201,63 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /api/v1/wallets:
+    get:
+      operationId: listPayerWallets
+      tags: [Observatory]
+      summary: Wallets vet402 pays from
+      description: |
+        Every wallet that signed a purchase row of the ledger export, by network, with first and last use,
+        ledger rows, settled rows, distinct settled transactions and a block explorer link when one exists.
+        Counted on each read from the same rows as `/api/v1/observatory/export.csv` (same join, same excluded
+        statuses). Balances are not included. HTML: https://vet402.com/wallets. CC BY 4.0.
+      responses:
+        "200":
+          description: Wallet list
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, source, wallets, totals, notes, license]
+                properties:
+                  as_of: { type: string, format: date-time }
+                  source: { type: string }
+                  wallets:
+                    type: array
+                    items:
+                      type: object
+                      required: [network, chain, address, first_used_at, last_used_at, rows, settled_rows, settled_transactions, explorer_url]
+                      properties:
+                        network: { type: string, description: CAIP-2 network id. }
+                        chain: { type: string }
+                        address: { type: string, description: Lower case for eip155 networks. }
+                        first_used_at: { type: string, format: date-time }
+                        last_used_at: { type: string, format: date-time }
+                        rows: { type: integer, description: Export rows this wallet signed. }
+                        settled_rows: { type: integer }
+                        settled_transactions: { type: integer, description: Distinct tx_hash values on settled rows. }
+                        explorer_url: { type: string, format: uri, nullable: true }
+                  totals:
+                    type: object
+                    required: [rows, rows_with_wallet, rows_without_wallet, settled_transactions, settled_transactions_without_wallet]
+                    properties:
+                      rows: { type: integer }
+                      rows_with_wallet: { type: integer }
+                      rows_without_wallet: { type: integer }
+                      settled_transactions: { type: integer }
+                      settled_transactions_without_wallet: { type: integer }
+                  notes: { type: array, items: { type: string } }
+                  license: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: The ledger could not be read.
+
   /api/v1/wallets/{address}/score:
     get:
       operationId: getWalletScore
