@@ -2887,6 +2887,82 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/lookalike:
+    get:
+      operationId: lookalikeCandidates
+      tags: [Observatory]
+      summary: Earlier listings that may resemble one catalog URL
+      description: |
+        Keyless read of up to five earlier catalog listings that may resemble
+        the given https URL in description, path, and declared output shape,
+        on a different seller host with a different payTo. vet402 returns
+        candidates for human review. The response is not a verdict and is not
+        used in ALLOW, WARN, or BLOCK. 30 requests a minute per IP. Responses
+        are not CDN-cached.
+      security: []
+      parameters:
+        - in: query
+          name: url
+          required: true
+          schema: { type: string, maxLength: 2048 }
+          description: The https x402 resource URL in the catalog.
+      responses:
+        "200":
+          description: Candidate list or an empty result. x-robots-tag is noindex.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, status, candidates, config, note, computedAt]
+                properties:
+                  url: { type: string, format: uri }
+                  status: { type: string, enum: [candidates, none, not_indexed] }
+                  candidates:
+                    type: array
+                    items:
+                      type: object
+                      required: [resource_url, first_seen_at, similarity, parts, reason_code]
+                      properties:
+                        resource_url: { type: string, format: uri }
+                        first_seen_at: { type: string, format: date-time }
+                        similarity: { type: number }
+                        parts:
+                          type: object
+                          required: [description, path, schema]
+                          properties:
+                            description: { type: number }
+                            path: { type: number }
+                            schema: { type: number }
+                        reason_code: { type: string, enum: [lookalike_candidate] }
+                  config:
+                    type: object
+                    required: [minSimilarity, weights]
+                    properties:
+                      minSimilarity: { type: number }
+                      weights:
+                        type: object
+                        required: [description, path, schema]
+                        properties:
+                          description: { type: number }
+                          path: { type: number }
+                          schema: { type: number }
+                  note: { type: string }
+                  computedAt: { type: string, format: date-time }
+        "400":
+          description: invalid_query or invalid_url.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      allowed:
+                        type: array
+                        items: { type: string }
+        "429": { description: Rate limited }
+        "503": { description: Store unavailable }
+
   /api/v1/diagnose:
     get:
       operationId: diagnoseX402Url

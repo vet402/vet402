@@ -273,6 +273,12 @@ export const API_DOC_ENDPOINTS: ApiDocEndpoint[] = [
   },
   {
     method: "GET",
+    path: "/api/v1/lookalike?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather",
+    note: "Key-less read of up to five earlier catalog listings that may resemble the given https URL. candidates for human review, not used in verdicts. Same host or registrable domain and same payTo are excluded. payTo is omitted from the response. 30 requests a minute per IP. not_indexed when the URL is absent from the catalog.",
+    response: `{ "url": "https://api.example.com/v1/weather", "status": "candidates", "candidates": [ { "resource_url": "https://original.example/v1/weather", "first_seen_at": "2026-01-01T00:00:00.000Z", "similarity": 0.9, "parts": { "description": 1, "path": 1, "schema": 0.67 }, "reason_code": "lookalike_candidate" } ], "config": { "minSimilarity": 0.85, "weights": { "description": 0.4, "path": 0.3, "schema": 0.3 } }, "note": "Candidates for human review. Not a verdict and not a finding of fraud.", "computedAt": "…" }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/find?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather",
     note: `Key-less REST read of up to three alternative x402 listings for the same use as a pasted https URL or a short query string. Exactly one of url or q is required. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and q). url must be https (http → invalid_url). q must be 3 to 80 characters after trim. Has its own per-IP bucket with the same limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). The CDN may serve an answer up to 60 seconds old, and up to five more minutes while it refreshes in the background. 503 temporarily_unavailable when the store cannot be read.`,
     response: `{ "basis": "url", "input": "https://api.example.com/v1/weather", "query_terms": ["weather"], "alternatives": [ { "url": "https://other.example/weather", "seller_description": "…", "text_source": "seller", "price_usd": 0.01, "network": "eip155:8453", "delivered_30d": 8, "paid_attempts_30d": 10, "delivered_rate_pct": 80.0, "last_paid_test_at": "…", "record_url": "https://vet402.com/observatory/e/…" } ], "rule": "…", "method_url": "https://vet402.com/observatory/methodology#find-ranking", "window_days": 30, "as_of": "…", "license": "CC-BY-4.0" }`,
