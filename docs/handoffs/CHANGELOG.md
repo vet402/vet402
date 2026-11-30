@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 まとめ役ティアの約束文書と予算の設定値（A-L2 R1〜R4）
+
+- **何を**: `/commitments/aggregator-tier`（英語）を新設し、対象の定義・目標周期・予算の上限があること・保証でないこと・確かめ方を書いた。日本語の概要は `docs/ja/commitments-aggregator-tier.md`。設定値 `AGG_TIER_TOP_N`・`L1_AGG_TARGET_INTERVAL_H`・`L1_AGG_DAILY_CAP_USDC`・`L1_AGG_MAX_PRICE_PER_CALL_USDC` を `src/lib/observatory/agg-tier-config.ts` で読む（ページが描画時に表示）。見積もりの式 `estimateAggDailySpendUsdc`。
+- **なぜ**: 承認事項2「先に約束文書を公開してからスケジューラーを変える」。
+- **影響**: 既定値は4つとも 0（tier_agg 専用の予算は今は無いので、これが今の値）。スケジューラー・L1 の購入・共有の日次 $25 は変えていない。金額はオーナーの承認の後に環境変数で入れる。
+
+---
+
 ## 2026-11-30 wallet→agent の逆引きを直す（素のウォレットの採点と週次ベンチマークが 11/18 から止まっていた）
 
 - **何を**: (1) `/api/cron/index-owners` で Base の WalletSet ログ索引（`indexAgentWallets`）を再び並べて回す。(2) 状態読みの索引（`erc8004-state-indexer.ts`）: Base の wallet だけの周回を所有者索引の最大 id で区切る・周回の終わりに id の位置を本当に 0 に戻す（`resetIndexerCheckpoint`）・周回の開始ブロックを覚え、周回が終わったら `identity_registry_wallets` をそこまで進める・Base の1回の上限を 450,000 id に。
