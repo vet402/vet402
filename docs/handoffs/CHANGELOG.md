@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 wallet→agent の逆引きを直す（素のウォレットの採点と週次ベンチマークが 11/18 から止まっていた）
+
+- **何を**: (1) `/api/cron/index-owners` で Base の WalletSet ログ索引（`indexAgentWallets`）を再び並べて回す。(2) 状態読みの索引（`erc8004-state-indexer.ts`）: Base の wallet だけの周回を所有者索引の最大 id で区切る・周回の終わりに id の位置を本当に 0 に戻す（`resetIndexerCheckpoint`）・周回の開始ブロックを覚え、周回が終わったら `identity_registry_wallets` をそこまで進める・Base の1回の上限を 450,000 id に。
+- **なぜ**: 11/17 の状態読みへの切り替え（468bba9b）で `identity_registry_wallets` を進める物が無くなり、58,572,147（11/17 08:40 UTC）で止まった。tip との差が2日を超えた後、`resolveAgentIdByWallet` が `index_gap_too_large` で `agent_resolve_unavailable` を投げ、`scoreWallet` が全部落ちる。週次ベンチマークは 11/18・11/25 とも HTTP 500・記録0件（Vercel のログで確認）。Base の周回は、`getAgentWallet` が未発行の id にも 0 を返すので終わらず、11/29 に id 15,150,000（Base の最大 id は 1,231,827）。Ethereum・BNB は周回の終わりの 0 への書き戻しが GREATEST に負け、毎回同じ 500 件を読み直していた。
+- **影響**: デプロイ後の最初の回で Base の周回が終わり、次の周回（約3回・約9時間）が終わると逆引きが戻る。その後の水曜 09:30 UTC のベンチマークから記録が再開する見込み。判定の規則・rules_version は変えていない。
+
+---
+
 ## 2026-11-29 examples/x402-before-pay（払う前の確認フックの例・WO-4）
 
 - **何を**: `@x402/fetch` の既存の `x402Client.onBeforePaymentCreation` に差す確認の例。業者に固定しない型 `CounterpartyCheck` と、その実装の1つ `vet402Check`（`vet402` の `check()`・鍵なし）。読むだけの `dry-run`、Base Sepolia の `testnet`、偽の scheme で「止めたら署名しない」を確かめる試験。

@@ -74,6 +74,37 @@ export async function setIndexerCheckpoint(
 }
 
 /**
+ * Move a checkpoint to an exact value, backwards included (2026-11-30).
+ *
+ * setIndexerCheckpoint keeps GREATEST(old, new), which is right for block cursors and wrong for
+ * the state indexer's id cursor: at the end of a lap it must go back to 0 so the next lap starts
+ * at id 1. Through the GREATEST guard that reset never happened, so Ethereum and BNB re-read the
+ * same 500 ids after their supply on every run (lap=99..101 on 2026-11-29) and never re-read the
+ * agents below it. Only the lap reset uses this.
+ */
+export async function resetIndexerCheckpoint(
+  scope: string,
+  lastBlock: bigint,
+  chainTipAtRun?: bigint,
+  lastCursor?: string | null,
+): Promise<void> {
+  const db = getDb();
+  if (!db) return;
+  await db
+    .insert(indexerCheckpoints)
+    .values({ scope, lastBlock, chainTipAtRun: chainTipAtRun ?? null, lastCursor: lastCursor ?? null })
+    .onConflictDoUpdate({
+      target: indexerCheckpoints.scope,
+      set: {
+        lastBlock: sql`excluded.last_block`,
+        chainTipAtRun: sql`excluded.chain_tip_at_run`,
+        lastCursor: sql`COALESCE(excluded.last_cursor, ${indexerCheckpoints.lastCursor})`,
+        updatedAt: new Date(),
+      },
+    });
+}
+
+/**
  * Advance several indexer checkpoints in ONE statement.
  *
  * 2026-08-18 (audit residual): the feedback indexer prunes old rows and then

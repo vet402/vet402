@@ -1,5 +1,5 @@
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
-import { type AgentWalletIndexResult } from "./agent-wallet-indexer";
+import { indexAgentWallets, type AgentWalletIndexResult } from "./agent-wallet-indexer";
 import { indexOwnerAgents, type OwnerIndexResult } from "./owner-indexer";
 import { indexErc8004StateChains, type Erc8004StateIndexResult, DEFAULT_STATE_TIME_BUDGET_MS } from "./erc8004-state-indexer";
 import type { Erc8004ChainIndexResult } from "./erc8004-chain-indexer";
@@ -10,6 +10,14 @@ import type { Erc8004ChainIndexResult } from "./erc8004-chain-indexer";
  *
  * 2026-11-17: Ethereum・BNB・Base wallet は eth_getLogs の代わりに状態読み（erc8004-state-indexer.ts）。
  * Base の owner はログ索引のまま。
+ *
+ * 2026-11-30: Base の WalletSet ログ索引（indexAgentWallets）を並べて回す形に戻す。11/17 に外したとき、
+ * wallet→agent の逆引き（agent-resolver.ts planTailFromCheckpoints）が信じる checkpoint
+ * `identity_registry_wallets` を進める物が無くなり、11/17 08:40 の 58,572,147 で止まった。tip との差が
+ * 2 日（AGENT_RESOLVE_TAIL_MAX_DAYS）を超えた後は、素のウォレットの採点が全部 agent_resolve_unavailable
+ * で落ちた（週次ベンチマークは 11/18・11/25 とも 500・記録 0 件）。状態読みの周回は、終わるたびに
+ * 周回の開始ブロックまでこの checkpoint を進める（erc8004-state-indexer.ts）。ログ索引はそこから tip
+ * までの短い尾を毎回埋める。
  */
 export const IDENTITY_INDEX_LEASE = "index-owners";
 export const IDENTITY_INDEX_LEASE_TTL_SECONDS = 330;
@@ -27,6 +35,8 @@ export type IdentityIndexRunBody = {
   /** この回に checkpoint が進んだブロック数。 */
   blocksAdvanced: { owner: number; wallet: number };
   walletIndex: AgentWalletIndexResult | { error: string };
+  /** Base の WalletSet ログ索引（`identity_registry_wallets` を tip へ進める側）。 */
+  walletLogIndex?: AgentWalletIndexResult | { error: string };
   /** Ethereum・BNB・Base wallet の状態読み索引。鎖ごとに ok・error。 */
   chainIndexes: Erc8004ChainIndexResult[] | Erc8004StateIndexResult[];
   stateIndexes?: Erc8004StateIndexResult[];
@@ -100,7 +110,11 @@ async function runHoldingLease(input: {
     deps: { now, env: process.env },
   };
 
-  const [owner, states] = await Promise.allSettled([indexOwnerAgents(ownerShared), indexErc8004StateChains(stateShared)]);
+  const [owner, states, walletLog] = await Promise.allSettled([
+    indexOwnerAgents(ownerShared),
+    indexErc8004StateChains(stateShared),
+    indexAgentWallets(ownerShared),
+  ]);
 
   const ownerResult = owner.status === "fulfilled" ? owner.value : null;
   const stateResults = states.status === "fulfilled" ? states.value : [];
@@ -110,6 +124,7 @@ async function runHoldingLease(input: {
   const errors = [
     owner.status === "rejected" ? `owner: ${message(owner.reason)}` : null,
     states.status === "rejected" ? `state: ${message(states.reason)}` : null,
+    walletLog.status === "rejected" ? `walletLog: ${message(walletLog.reason)}` : null,
   ].filter((e): e is string => e !== null);
 
   const body: IdentityIndexRunBody = {
@@ -128,6 +143,7 @@ async function runHoldingLease(input: {
       wallet: "blocksAdvanced" in walletResult ? walletResult.blocksAdvanced : 0,
     },
     walletIndex: walletResult,
+    walletLogIndex: walletLog.status === "fulfilled" ? walletLog.value : { error: message(walletLog.reason) },
     chainIndexes: stateResults,
     stateIndexes: stateResults,
   };
@@ -135,6 +151,6 @@ async function runHoldingLease(input: {
   return {
     status: errors.length === 0 ? 200 : 500,
     body,
-    failures: [owner, states].flatMap((r) => (r.status === "rejected" ? [r.reason] : [])),
+    failures: [owner, states, walletLog].flatMap((r) => (r.status === "rejected" ? [r.reason] : [])),
   };
 }
