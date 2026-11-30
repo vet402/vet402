@@ -61,6 +61,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 ## Open data
 
 - [Purchase ledger CSV](https://vet402.com/api/v1/observatory/export.csv?days=366): paid attempts in the chosen window (up to 366 days), with chain, outcome, and a transaction when one exists.
+- [Wallets vet402 pays from](https://vet402.com/wallets): each wallet that signed a purchase row in the ledger, by chain, with first and last use and a block explorer link. Signed JSON: https://vet402.com/api/v1/wallets
 - [L0 probe CSV](https://vet402.com/api/v1/observatory/l0/export.csv)
 - [Seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json)
 - [Know Your Seller JSON for one host](https://vet402.com/api/v1/kys?host=): public records vet402 already publishes for that host, in one JSON. It is not identity verification.

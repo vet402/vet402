@@ -490,6 +490,47 @@ export function explorerTxUrl(network: unknown, tx: unknown): string | null {
   return EVM_TX_RE.test(tx) ? `${base}${tx}` : null;
 }
 
+const EVM_ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+const SOLANA_ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const XRPL_ADDRESS_RE = /^r[1-9A-HJ-NP-Za-km-z]{24,34}$/;
+const STELLAR_ADDRESS_RE = /^G[A-Z2-7]{55}$/;
+const HEDERA_ACCOUNT_RE = /^0\.0\.[0-9]{1,19}$/;
+
+/**
+ * その network の財布の識別子として形が正しいか（2026-11-30 /wallets）。EVM は 0x + 40 hex、Solana は base58、
+ * XRPL は r で始まる classic address、Stellar は G で始まる公開鍵、Hedera は 0.0.<番号>。
+ * 台帳の payer に入る `solana_key_missing` などの印は false。
+ */
+export function isWalletAddressFor(network: unknown, address: unknown): boolean {
+  if (typeof address !== "string" || address === "") return false;
+  const caip = toCaip2(network);
+  if (!caip) return false;
+  if (caip.startsWith("eip155:")) return EVM_ADDRESS_RE.test(address);
+  if (caip.startsWith("solana:")) return SOLANA_ADDRESS_RE.test(address);
+  if (caip.startsWith("xrpl:")) return XRPL_ADDRESS_RE.test(address);
+  if (caip.startsWith("stellar:")) return STELLAR_ADDRESS_RE.test(address);
+  if (caip.startsWith("hedera:")) return HEDERA_ACCOUNT_RE.test(address);
+  return false;
+}
+
+/**
+ * Block-explorer URL for a wallet address (2026-11-30 /wallets). Same hosts and the same mainnet-only rule as
+ * explorerTxUrl, so a testnet or a chain without an explorer here gets null rather than a broken link.
+ */
+export function explorerAddressUrl(network: unknown, address: unknown): string | null {
+  if (!isWalletAddressFor(network, address)) return null;
+  const a = address as string;
+  const caip = toCaip2(network);
+  const label = chainLabel(caip);
+  if (label === "Solana") return `https://solscan.io/account/${a}`;
+  if (label === "XRPL") return `https://livenet.xrpl.org/accounts/${a}`;
+  if (caip === "stellar:pubnet") return `https://stellar.expert/explorer/public/account/${a}`;
+  if (caip === "hedera:mainnet") return `https://hashscan.io/mainnet/account/${a}`;
+  const base = EVM_EXPLORERS[label];
+  if (!base || !caip?.startsWith("eip155:")) return null;
+  return `${base.replace(/\/tx\/$/, "/address/")}${a}`;
+}
+
 /** Hosts `explorerTxUrl` actually emits. A tx link on a public page has to be one of these. */
 const PUBLIC_EXPLORER_HOSTS = new Set<string>([
   ...Object.values(EVM_EXPLORERS).map((prefix) => new URL(prefix).host),

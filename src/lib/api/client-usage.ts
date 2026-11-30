@@ -85,6 +85,7 @@ export const SELF_MONITOR_NAMES: readonly string[] = [
   "vet402-payer-balance",
   "vet402-diagnose",
   "vet402-presign-latency-probe",
+  "vet402-wallets-reconcile",
 ];
 /** Takeshi_Automation の監視が名乗る先頭（`kizuna-grant-figures/1` など）。社内の接頭辞で、配布物には使わない。 */
 const SELF_MONITOR_PREFIX = "kizuna-";
