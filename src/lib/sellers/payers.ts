@@ -9,7 +9,12 @@
 //   0xc9c7…1670  2026-09-04 09:23 UTC 〜
 // tests/sellers-r6.test.ts が、ここのアドレスが payer-balance-history.ts の定義にあることを固定する。
 // ============================================================
+import { sql } from "drizzle-orm";
+import type { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { PAYER_BALANCE_HISTORY } from "@/lib/observatory/payer-balance-history";
+import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
+import { rowsOf } from "@/lib/settlements/upsert";
 
 export interface PayerPeriod {
   /** 小文字の完全なアドレス（頁には shortPayer で出す）。 */
@@ -34,4 +39,33 @@ export const BASE_PAYER_PERIODS: readonly PayerPeriod[] = [
 /** 0x6777…3986 の形。 */
 export function shortPayer(address: string): string {
   return address.length > 14 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
+}
+
+const BASE_CAIP = `eip155:${BASE_CHAIN_ID}`;
+
+/** 返金検出で自社扱いにする盲検財布（blind_until IS NOT NULL）。 */
+export async function blindBasePayerAddressesFromDb(
+  db: NonNullable<ReturnType<typeof getDb>>,
+): Promise<ReadonlySet<string>> {
+  try {
+    const payers = rowsOf<{ payer: string }>(
+      await db.execute(sql`
+        SELECT DISTINCT lower(payer) AS payer FROM x402_l1_purchases
+        WHERE blind_until IS NOT NULL AND payer IS NOT NULL
+          AND (network = ${BASE_CAIP} OR network = 'base' OR network = 'eip155:8453')
+      `),
+    );
+    return new Set(payers.map((p) => p.payer.toLowerCase()));
+  } catch (error) {
+    if (isMissingSchemaError(error)) return new Set();
+    throw error;
+  }
+}
+
+export async function baseOwnPayerAddressesMerged(
+  db: NonNullable<ReturnType<typeof getDb>>,
+): Promise<ReadonlySet<string>> {
+  const out = new Set(BASE_PAYER_PERIODS.map((p) => p.address.toLowerCase()));
+  for (const a of await blindBasePayerAddressesFromDb(db)) out.add(a);
+  return out;
 }
