@@ -351,6 +351,10 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   // seller-facts.ts
   { file: SELLER_FACTS, line: "network: p.network,", kind: "carry", why: "copies the field into the row facts", count: 2 },
   { file: SELLER_FACTS, line: "network: ep.network,", kind: "carry", why: "copies the listing's network" },
+  // 2026-11-30 A-L9: payTo の変化は、verified_pay_to_by_network と同じく鎖ごとに比べる（どの鎖でも同じ規則・分岐なし）。
+  { file: SELLER_FACTS, line: "SELECT jsonb_agg(jsonb_build_object('payTo', o->>'payTo', 'network', o->>'network'))", kind: "shape", why: "reads the payTo of each offer with the chain it is on, from passing probes" },
+  { file: SELLER_FACTS, line: "const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "compares payTo on the listing's chain, as verified_pay_to_by_network does" },
+  { file: SELLER_FACTS, line: "const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "the same comparison after the verified payee wallets are read" },
   { file: SELLER_FACTS, line: 'import { toCaip2 } from "@/lib/observatory/chains";', kind: "carry", why: "import of the CAIP-2 normalizer" },
   { file: SELLER_FACTS, line: "network: string | null;", kind: "carry", why: "row types", count: 3 },
   { file: SELLER_FACTS, line: "lastSettled && lastSettled.txHash && lastSettled.network", kind: "shape", why: "last_purchase_id needs a network and a tx" },

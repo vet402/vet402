@@ -95,6 +95,8 @@
 //     しない。数は facts.short_interval_payment_rate に残す（retry_burst_rate は同じ値の deprecated）。語 retry_burst は出さず、古い応答を
 //     読む呼び手のために表と enum に retired で残す。sybil・ブラックリスト・<input>_unavailable の BLOCK は変えない。
 //   2026-11-13.1（L2 購入行の宣言）: 答えが変わるので版を上げた。
+//   2026-11-30.1（A-L9 payTo）: L0 の連続 pass で payTo が変わり、新 payTo に配達実績が無いとき WARN・payto_changed_unverified。
+//     新 payTo が signed verified payee なら payto_changed_declared のみ（判定は変えない）。
 //     (1) カタログが空でも、購入の行の宣言で L2 を読む。mismatch は欠けたキーがあれば BLOCK、無ければ WARN になりうる（以前は l2_undeclared で ALLOW になりえた）。
 //     (2) 必須キー0の宣言の match に l2_conform_no_required_keys を載せる。推奨は変えない。
 //     (3) 購入行に宣言があり読み直しが not_checked なら not_checked（WARN）。以前は undeclared で ALLOW になりえた。
@@ -131,6 +133,7 @@
 //
 // L3（意見）はここに入らない。入力型に存在しない＝型で保証。
 // ============================================================
+import type { PaytoChangeSignals } from "./payto-change";
 import type { BuyerFacts, SellerFacts } from "./types";
 
 /** 売り手の不履行として数えない署名済みの試行（seller-facts.ts の l1NotCountedOf と同じ形）。 */
@@ -153,7 +156,7 @@ export type Recommendation = "ALLOW" | "WARN" | "BLOCK";
 export type Decision = { recommendation: Recommendation; reason_codes: string[] };
 
 /** 規則の版。判定の意味が変わる変更は必ず上げる（YYYY-MM-DD.n）。 */
-export const DECISION_RULES_VERSION = "2026-11-13.1";
+export const DECISION_RULES_VERSION = "2026-11-30.1";
 
 /** 2026-09-29.2: 最後の配達より後の「支払い済み・未配達」がこの回数に届いたら BLOCK（1 回は WARN）。 */
 export const L1_PAID_UNDELIVERED_BLOCK = 2;
@@ -193,6 +196,8 @@ export type PayerOptions = {
   now?: Date;
   /** 2026-11-13: conform かつ宣言に必須キーが無い（l2_conform_no_required_keys）。 */
   l2ConformNoRequiredKeys?: boolean;
+  /** 2026-11-30: L0 の連続する pass で payTo が変わり、新しい payTo に配達実績が無い。 */
+  paytoChange?: PaytoChangeSignals | null;
 };
 
 /**
@@ -397,6 +402,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   const l2Unexplained = f.l2.status === "mismatch" && !l2Explained;
   if (l2Unexplained) r.push(L2_MISMATCH_UNEXPLAINED);
   if (f.offer_stability === "drifting") r.push("offer_drifting");
+  if (o.paytoChange?.unverified) r.push("payto_changed_unverified");
+  if (o.paytoChange?.declared) r.push("payto_changed_declared");
   if (f.wash_dominated) r.push("wash_dominated");
   if (o.operatorBlacklist) r.push("operator_blacklist");
   if (o.dataDepth === "thin") r.push("data_thin");
@@ -436,6 +443,7 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
     f.l2.status === "not_checked" ||
     (v.staleDelivery && !o.allowWithoutL1) ||
     f.offer_stability === "drifting" ||
+    !!o.paytoChange?.unverified ||
     o.dataDepth === "thin" ||
     dialectMismatch;
   if (warn) return { recommendation: "WARN", reason_codes: r };

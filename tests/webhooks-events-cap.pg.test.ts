@@ -10,6 +10,8 @@ import { CORE_WEBHOOK_EVENTS } from "@/lib/webhooks";
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const CORE = [...CORE_WEBHOOK_EVENTS];
 const SELLER = ["seller.listing_changed", "seller.settle_drop", "seller.verdict_changed"] as const;
+// 2026-11-30 A-L10: endpoint.* の 4 語も旗が ON のときだけ購読できる。
+const ENDPOINT = ["endpoint.payto_changed", "endpoint.down", "endpoint.recovered", "endpoint.price_changed"] as const;
 
 if (!TEST_DB) {
   test("webhooks events cap (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
@@ -53,20 +55,20 @@ if (!TEST_DB) {
     }
   });
 
-  test("PAID_CHANGE_NOTIFY on: eight distinct events pass schema; nine is 400", async () => {
+  test("PAID_CHANGE_NOTIFY on: the twelve distinct events pass schema; thirteen is 400", async () => {
     const prev = process.env.PAID_CHANGE_NOTIFY;
     process.env.PAID_CHANGE_NOTIFY = "1";
     try {
       const { POST } = await import("@/app/api/v1/webhooks/route");
       const key = await proKey();
-      const eight = [...CORE, ...SELLER];
-      assert.equal(eight.length, 8);
-      const ok = await POST(post(key.key, eight));
+      const all = [...CORE, ...SELLER, ...ENDPOINT];
+      assert.equal(all.length, 12);
+      const ok = await POST(post(key.key, all));
       assert.equal(ok.status, 201, await ok.text());
 
-      const nine = [...eight, CORE[0]!];
-      assert.equal(nine.length, 9);
-      const bad = await POST(post(key.key, nine));
+      const overflow = [...all, CORE[0]!];
+      assert.equal(overflow.length, 13);
+      const bad = await POST(post(key.key, overflow));
       assert.equal(bad.status, 400);
       assert.equal((await bad.json()).error, "invalid_request");
     } finally {

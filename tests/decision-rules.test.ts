@@ -19,7 +19,7 @@ const ok: SellerFacts = {
   wash_dominated: false,
 };
 
-test("版が固定されている", () => assert.equal(DECISION_RULES_VERSION, "2026-11-13.1"));
+test("版が固定されている", () => assert.equal(DECISION_RULES_VERSION, "2026-11-30.1"));
 
 /** 鮮度（2026-09-29.2）の基準時刻。フィクスチャの observed_at（09-01）の翌日。 */
 const T = { now: new Date("2026-09-02T00:00:00Z") };

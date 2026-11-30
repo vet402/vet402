@@ -5,6 +5,8 @@ import * as schema from "@/lib/db/schema";
 import { x402DelistingEvents, x402Endpoints, x402L0Probes } from "@/lib/db/schema";
 import { publicProbeWord } from "@/lib/observatory/l0-verdict";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
+import { recordEndpointEventsAfterProbe } from "@/lib/observatory/endpoint-events";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type ProbeWriterDb = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
 type Db = ProbeWriterDb;
@@ -48,6 +50,38 @@ async function insertVerdictChangedIfNeeded(
 
 async function writeProbeOnly(db: Db, probe: ProbeInsert): Promise<void> {
   await db.insert(x402L0Probes).values(probe);
+  await afterProbeEndpointEvents(db, probe);
+}
+
+/**
+ * プローブを書いた後の endpoint.* の行（A-L10）。旗が OFF なら何も読まない。失敗しても L0 の巡回を止めない
+ * （プローブの行は既に書いてある。取引の外で呼ぶので、ここの失敗がプローブの行を巻き戻さない）。
+ */
+async function afterProbeEndpointEvents(db: Db, probe: ProbeInsert): Promise<void> {
+  if (!paidChangeNotifyEnabled()) return;
+  try {
+    await recordAfterProbe(db, probe);
+  } catch (error) {
+    logServerErrorSafe("l0.endpoint_events", error);
+  }
+}
+
+async function recordAfterProbe(db: Db, probe: ProbeInsert): Promise<void> {
+  const [ep] = await db
+    .select({ network: x402Endpoints.network, priceAmount: x402Endpoints.priceAmount })
+    .from(x402Endpoints)
+    .where(eq(x402Endpoints.id, probe.endpointId))
+    .limit(1);
+  await recordEndpointEventsAfterProbe(
+    db,
+    probe.endpointId,
+    {
+      verdict: probe.verdict,
+      probedAt: probe.probedAt ?? new Date(),
+      rawResponseMeta: probe.rawResponseMeta ?? null,
+    },
+    { network: ep?.network ?? null, priceAmount: ep?.priceAmount ?? null },
+  );
 }
 
 async function verdictChangeRow(
@@ -83,6 +117,7 @@ async function writeProbeWithTransition(db: Db, probe: ProbeInsert): Promise<voi
   const change = await verdictChangeRow(db, probe.endpointId, beforeVerdicts, afterVerdicts, probedAtIso);
   if (!change) {
     await db.insert(x402L0Probes).values(probeRow);
+    await afterProbeEndpointEvents(db, probeRow);
     return;
   }
   // The probe row and its change row commit together. Production uses the Neon
@@ -92,12 +127,14 @@ async function writeProbeWithTransition(db: Db, probe: ProbeInsert): Promise<voi
   if (typeof (db as { batch?: unknown }).batch === "function") {
     const neon = db as NeonHttpDatabase<typeof schema>;
     await neon.batch([neon.insert(x402L0Probes).values(probeRow), neon.insert(x402DelistingEvents).values(change)]);
+    await afterProbeEndpointEvents(db, probeRow);
     return;
   }
   await (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) => {
     await tx.insert(x402L0Probes).values(probeRow);
     await tx.insert(x402DelistingEvents).values(change);
   });
+  await afterProbeEndpointEvents(db, probeRow);
 }
 
 /** When catalog status flips, the public probe word can change without a new probe row. */

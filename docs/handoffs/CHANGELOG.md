@@ -21,6 +21,12 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 A-L9/L10 payTo change detection and endpoint webhooks (ten-c-payto)
+
+- **何を**: 判定 `payto_changed_unverified` / `payto_changed_declared`（rules `2026-11-30.1`）。`PAID_CHANGE_NOTIFY=1` のとき L0 プローブ後に `x402_delisting_events` へ `payto_changed`・`endpoint_down`・`endpoint_recovered`・`price_changed` を書き、既存の allowlist-notify から `endpoint.*` Webhook を送る（同じ実行の中で同じ event id で最大 2 回送り直す）。公開 changes フィードにも同じ行（売り手ホストの扱いは既存と同じ）。
+- **なぜ**: payTo の即時検知（A-L9）と seller 監視 Webhook の拡張（A-L10）。
+- **影響**: 旗 OFF のとき巡回・カタログ・既存 Webhook は従来どおり（旗 OFF では追加の読みも無い）。行の書き込みが失敗しても L0 の巡回は止めない。`delivery.failed`・`delivery.refunded` は発火する経路が無いので購読の語に載せず、名前だけ予約。本番に event_type の CHECK 制約があるときは、旗を ON にする前に `scripts/sql/2026-12-01-endpoint-events.sql` を当てる。
+
 ## 2026-11-29 examples/x402-before-pay（払う前の確認フックの例・WO-4）
 
 - **何を**: `@x402/fetch` の既存の `x402Client.onBeforePaymentCreation` に差す確認の例。業者に固定しない型 `CounterpartyCheck` と、その実装の1つ `vet402Check`（`vet402` の `check()`・鍵なし）。読むだけの `dry-run`、Base Sepolia の `testnet`、偽の scheme で「止めたら署名しない」を確かめる試験。

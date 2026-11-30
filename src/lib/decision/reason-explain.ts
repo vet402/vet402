@@ -241,6 +241,8 @@ function evidenceForCode(
   if (
     code.startsWith("l0_") ||
     code === "offer_drifting" ||
+    code === "payto_changed_unverified" ||
+    code === "payto_changed_declared" ||
     code === "dialect_mismatch" ||
     code === "data_thin" ||
     code === "wash_dominated"
