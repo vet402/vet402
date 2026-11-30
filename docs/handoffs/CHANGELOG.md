@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 有料の check の MPP pull で Solana 手数料を肩代わりする
+
+- **何を**: `PAID_CHECK_MPP_FEE_SPONSOR=1` と手数料用秘密鍵がそろい MPP pull が ON のとき、challenge の `methodDetails` に `feePayer` / `feePayerKey` を載せ、pull の取引を vet402 が検証して手数料分だけ co-sign して流す（IP あたり `paid-check-sponsor` 10/分）。試験 tests/mpp-fee-sponsor-1130.test.ts。
+- **なぜ**: 11/30、pay CLI（solana-foundation/pay）で本番の `GET /api/v1/paid/check` を払うと `pull_settle:broadcast_failed` で止まった。払い手は SOL 0・USDC だけ。pay-kit は challenge の `feePayer: true` を読みサーバー鍵を手数料の払い手にするが、vet402 は肩代わりしていなかった。
+- **影響**: 旗と鍵が無い環境は従来どおり（手数料は払い手自身）。有効時は challenge の request バイト列が変わる（`feePayer` 欄の追加）。拒否理由は `sponsored_tx_rejected:<語>` とログの語だけ。秘密鍵は応答・ログに出さない。
+
+---
+
 ## 2026-11-30 MPP の challenge の request を正準形の JSON にし、断った理由をログに残す
 
 - **何を**: `buildMppSolanaChallenge` の request を、キーを全段で並べ替えた JSON（`canonicalJson`）の base64url にした。有料の check が MPP の支払いの証明を断ったとき、`paid_check_mpp_rejected`（pull_prepare / pull_settle / push_verify と理由の語だけ）をログに出す。試験 tests/mpp-mppx-roundtrip-1130.test.ts（実物の mppx で challenge を読み、証明を組み立て、vet402 の照合に通す）。
