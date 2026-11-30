@@ -30,6 +30,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
+import { publicPurchaseVisible, publicTxHashSql } from "@/lib/observatory/blind";
 import { settlementSourceSql, type SettlementSource } from "@/lib/observatory/settlement-source";
 
 export const DECISION_DEFINITION =
@@ -123,7 +124,7 @@ export async function getDecisionFeed(days: number, limit = 200): Promise<Decisi
     SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
            e.id AS endpoint_id, e.resource_key, coalesce(pu.network, e.network) AS network,
            pu.status, pu.amount_units,
-           coalesce(pu.spent_units, '0') AS spent_units, pu.tx_hash
+           coalesce(pu.spent_units, '0') AS spent_units, (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.attempted_at >= now() - make_interval(days => ${span}::int)
@@ -193,11 +194,12 @@ export async function getLatestSettledReceipts(limit = 5): Promise<SettledReceip
   const raw = await db.execute(sql`
     SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
            e.id AS endpoint_id, e.resource_key, coalesce(pu.network, e.network) AS network,
-           pu.amount_units, pu.tx_hash,
+           pu.amount_units, (${sql.raw(publicTxHashSql("pu"))}) AS tx_hash,
            (${sql.raw(settlementSourceSql("pu"))}) AS settlement_source
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status = 'settled' AND pu.tx_hash IS NOT NULL
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC
     LIMIT ${cap}
   `);

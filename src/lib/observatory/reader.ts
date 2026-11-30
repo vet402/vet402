@@ -57,6 +57,7 @@ import {
   withUnknownFacilitatorBucket,
   type L1FacilitatorBucket,
 } from "./l1-facilitator";
+import { isBlindNow } from "@/lib/observatory/blind";
 import {
   attachPurchaseStageFields,
   emptyPurchaseLifecycle,
@@ -604,6 +605,7 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
           txHash: x402L1Purchases.txHash,
+          blindUntil: x402L1Purchases.blindUntil,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,
           latencyMs: x402L1Purchases.latencyMs,
@@ -630,9 +632,13 @@ export async function getEndpointDetail(id: string): Promise<EndpointDetail> {
         db,
         raw.map((r) => r.id),
       );
+      const nowPurchases = new Date();
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, ...row }) => row),
+          raw.map(({ id: _id, payloadNonEmpty: _p, blindUntil, txHash, ...row }) => ({
+            ...row,
+            txHash: isBlindNow({ blind_until: blindUntil }, nowPurchases) ? null : txHash,
+          })),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,
@@ -759,6 +765,7 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
           txHash: x402L1Purchases.txHash,
+          blindUntil: x402L1Purchases.blindUntil,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,
           latencyMs: x402L1Purchases.latencyMs,
@@ -785,9 +792,13 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
         db,
         raw.map((r) => r.id),
       );
+      const nowPurchases = new Date();
       purchases = attachPurchaseStageFields(
         withSettledTier(
-          raw.map(({ id: _id, payloadNonEmpty: _p, ...row }) => row),
+          raw.map(({ id: _id, payloadNonEmpty: _p, blindUntil, txHash, ...row }) => ({
+            ...row,
+            txHash: isBlindNow({ blind_until: blindUntil }, nowPurchases) ? null : txHash,
+          })),
           e.declaredSchema,
         ).map((p, i) => ({
           ...p,

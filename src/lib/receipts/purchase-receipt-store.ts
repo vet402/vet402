@@ -14,6 +14,7 @@ import type { getDb } from "@/lib/db/client";
 import { isMissingSchemaError, isUniqueViolationError } from "@/lib/db/pg-errors";
 import { utcDayStartOf } from "@/lib/db/utc-day";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { deliveryOutcomeOf } from "@/lib/observatory/delivery-values";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
@@ -166,6 +167,7 @@ export async function readReceiptSourceRows(
     ${sql.raw(sourceSelectSql())}
     WHERE pu.attempted_at >= ${from.toISOString()}::timestamptz
       AND pu.status IN (${sql.raw(STATUS_LIST_SQL)})
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
       ${afterCond}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${opts.limit}
@@ -361,6 +363,7 @@ export async function listPurchaseReceiptsByUrl(
       JOIN x402_l1_purchases pu ON pu.id = r.purchase_id
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE e.resource_key = ${key}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       ORDER BY r.issued_at DESC, r.receipt_sha256 DESC
       LIMIT ${limit}
     `,
@@ -377,9 +380,12 @@ export async function listPurchaseReceiptsByPurchase(
   const rows = await readStored(
     db,
     sql`
-      SELECT ${sql.raw(STORED_COLUMNS)} FROM purchase_receipts
-      WHERE purchase_id = ${purchaseId}::uuid
-      ORDER BY issued_at DESC, receipt_sha256 DESC
+      SELECT ${sql.raw(storedColumns("r"))}
+      FROM purchase_receipts r
+      JOIN x402_l1_purchases pu ON pu.id = r.purchase_id
+      WHERE r.purchase_id = ${purchaseId}::uuid
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
+      ORDER BY r.issued_at DESC, r.receipt_sha256 DESC
       LIMIT 200
     `,
   );

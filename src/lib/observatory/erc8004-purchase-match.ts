@@ -1,6 +1,7 @@
 // DB から購入行と ERC-8004 の一致を読む（フィードバック API・週次まとめ用）。
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible, publicPayerSql, publicTxHashSql } from "@/lib/observatory/blind";
 import { erc8004AgentColumnSql } from "@/lib/observatory/erc8004-export-agent";
 // 2026-11-17: l2 の材料は列ではなく raw_response_meta の中。存在しない列を読んで本番の feedback・weekly が 503 だった。
 import { l2ReadingColumnsSql } from "@/lib/observatory/l2-check";
@@ -29,13 +30,13 @@ const PURCHASE_FEEDBACK_SELECT = `
   pu.status,
   pu.amount_units,
   pu.spent_units,
-  pu.tx_hash,
+  (${publicTxHashSql("pu")}) AS tx_hash,
   pu.http_status_paid,
   pu.latency_ms,
   pu.l2_schema,
   ${l2ReadingColumnsSql("pu")},
   pu.pay_to,
-  pu.payer,
+  (${publicPayerSql("pu")}) AS payer,
   pu.payload_non_empty,
   (${erc8004AgentColumnSql("pu")}) AS erc8004_agent,
   (${MATCH_KIND_SQL}) AS erc8004_match_kind
@@ -80,6 +81,7 @@ export async function readPurchaseForErc8004Feedback(
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.id = ${purchaseId}::uuid
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     LIMIT 1
   `);
   const row = rowsOf(raw)[0];
@@ -113,6 +115,7 @@ export async function readPurchasesForErc8004AgentWeek(
     WHERE pu.attempted_at >= ${start.toISOString()}::timestamptz
       AND pu.attempted_at < ${end.toISOString()}::timestamptz
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
       AND ${agentFilter}
     ORDER BY pu.attempted_at ASC, pu.id ASC
   `);
