@@ -1,5 +1,6 @@
 import { MIN_SAMPLE } from "./accuracy";
 import { countHardFlags, hasUnavailableInput } from "./verdict";
+import { DELIVERED_SET_RULE, type DeliveredSetRule } from "@/lib/benchmark/delivered-set";
 
 // ============================================================
 // Vouch — operator-benchmark report arithmetic (2026-08-06).
@@ -76,6 +77,7 @@ export const BENCHMARK_VERDICT_CAUSES: readonly BenchmarkVerdictCause[] = [
 ];
 
 type StoredSignals = {
+  benchmark?: { set?: unknown; cause?: unknown };
   x402?: { paymentCount?: unknown; l1PurchaseCount?: unknown };
   sybil?: { flags?: unknown };
 };
@@ -88,6 +90,13 @@ function asCount(value: unknown): number {
 export function classifyVerdictCause(signals: unknown): BenchmarkVerdictCause {
   if (!signals || typeof signals !== "object") return "signals_missing";
   const s = signals as StoredSignals;
+  // The second known-good set (payee engine, delivered-runner.ts) stores its cause at write
+  // time, because payee signals have a different shape.
+  const stored = s.benchmark?.cause;
+  if (typeof stored === "string" && (BENCHMARK_VERDICT_CAUSES as readonly string[]).includes(stored)) {
+    return stored as BenchmarkVerdictCause;
+  }
+  if (s.benchmark?.set !== undefined) return "signals_missing";
   const rawFlags = s.sybil?.flags;
   const flags = Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : [];
   if (hasUnavailableInput(flags)) return "unmeasured_input";
@@ -246,5 +255,40 @@ export function computeBenchmarkReport(rows: BenchmarkRow[], nowMs: number = Dat
     lastBroadScan: broadDays[0] ?? null,
     minSample: MIN_SAMPLE,
     methodologyVersion: 1,
+  };
+}
+
+/**
+ * The second known-good set (sellers with L1 delivery records, 2026-11-30), reported beside the
+ * first and never added to it. Same per-address arithmetic as computeBenchmarkReport (latest scan
+ * per address, causes, scan age), with the selection rule attached so a reader can see what was
+ * measured. The set has no known-bad side.
+ */
+export interface DeliveredBenchmarkReport {
+  rule: DeliveredSetRule;
+  knownGood: BenchmarkReport["knownGood"] & { allowRate: number | null };
+  scans: number;
+  lastScanAt: string | null;
+  minSample: number;
+  /** Why this number is not an independent check. Always present. */
+  caveat: string;
+}
+
+export const DELIVERED_SET_CAVEAT =
+  "The set is chosen by L1 delivery records, and the payee engine uses those records as evidence. A high ALLOW share shows agreement with what vet402 observed, not an independent check.";
+
+export function computeDeliveredBenchmarkReport(rows: BenchmarkRow[], nowMs: number = Date.now()): DeliveredBenchmarkReport {
+  const base = computeBenchmarkReport(
+    rows.filter((r) => r.outcomeType === "confirmed_legitimate"),
+    nowMs,
+  );
+  const allowRate = base.knownGood.total >= MIN_SAMPLE ? Math.round((base.knownGood.allowed / base.knownGood.total) * 1000) / 10 : null;
+  return {
+    rule: DELIVERED_SET_RULE,
+    knownGood: { ...base.knownGood, allowRate },
+    scans: base.scans,
+    lastScanAt: base.lastScanAt,
+    minSample: base.minSample,
+    caveat: DELIVERED_SET_CAVEAT,
   };
 }

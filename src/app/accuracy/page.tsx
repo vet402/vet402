@@ -11,6 +11,7 @@ import { WideColumn } from "@/components/site/WideColumn";
 import {
   getAccuracyReportCached,
   getBenchmarkReportCached,
+  getDeliveredBenchmarkReportCached,
   getL0AccuracyCached,
   getSloSnapshotCached,
   withoutReadAt,
@@ -20,7 +21,7 @@ import {
   type SloSnapshotRead,
 } from "@/lib/scoring/accuracy-cached-reads";
 import { computeAccuracyReport } from "@/lib/scoring/accuracy";
-import { computeBenchmarkReport } from "@/lib/scoring/benchmark-report";
+import { computeBenchmarkReport, computeDeliveredBenchmarkReport } from "@/lib/scoring/benchmark-report";
 import { sloRows, type SloRow } from "@/lib/scoring/l0-accuracy";
 
 /**
@@ -129,12 +130,15 @@ async function settledRead<T>(p: Promise<T>): Promise<{ ok: true; value: T } | {
 }
 
 export default async function AccuracyPage() {
-  const [accuracyR, benchmarkR, l0R, sloR] = await Promise.all([
+  const [accuracyR, benchmarkR, l0R, sloR, deliveredR] = await Promise.all([
     settledRead(getAccuracyReportCached()),
     settledRead(getBenchmarkReportCached()),
     settledRead(getL0AccuracyCached()),
     settledRead(getSloSnapshotCached()),
+    settledRead(getDeliveredBenchmarkReportCached()),
   ]);
+  // 2026-11-30: second known-good set, read on its own. A failed read shows the empty report.
+  const delivered = deliveredR.ok ? deliveredR.value : computeDeliveredBenchmarkReport([]);
   const readAts: string[] = [];
   for (const r of [accuracyR, benchmarkR, l0R, sloR]) {
     if (r.ok) readAts.push(r.value.readAt);
@@ -717,6 +721,20 @@ export default async function AccuracyPage() {
             publishes here automatically.
           </p>
         )}
+
+        {/* 2026-11-30 (TEN_OUT_OF_TEN A-X, decision (a)): the second known-good set, beside the
+            first and never added to it. Rule: src/lib/benchmark/delivered-set.ts. */}
+        <h3 className="doc-p mt-8 font-semibold">Second known-good set: sellers with L1 delivery records</h3>
+        <p className="doc-note mt-3 max-w-[70ch]">
+          Sellers vet402 paid in the last {delivered.rule.windowDays} days that delivered at least{" "}
+          {delivered.rule.minDelivered} times, on at least {delivered.rule.minDeliveredPctOfJudgedSettled}% of
+          judged paid calls, up to {delivered.rule.maxEntries} sellers (rule v{delivered.rule.version}). Scored with
+          the payee engine. Sellers are carried as IDs, and this page shows counts, not names.{" "}
+          {delivered.knownGood.total > 0
+            ? `${delivered.knownGood.allowed} of ${delivered.knownGood.total} allowed, ${delivered.knownGood.warned} warned, ${delivered.knownGood.blocked} blocked${delivered.lastScanAt ? `, most recent scan ${delivered.lastScanAt.slice(0, 10)}` : ""}.`
+            : "No scan of this set in the current window yet. The weekly pass publishes here."}{" "}
+          {delivered.caveat}
+        </p>
 
         {/* ===== 3. Methodology ===== */}
         <h2 className="sec-head">

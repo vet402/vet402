@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 ベンチマークの2つ目の known-good 集合（L1 の配達記録がある売り手・A-X (a)）
+
+- **何を**: 選び方の規則 v1 を `src/lib/benchmark/delivered-set.ts` と `docs/ops/benchmark-delivered-set.md` に固定（直近30日・delivered 5件以上・judged settled に対する delivered 90%以上・EVM の payTo・運営自身を除く・最大25件）。売り手は `l1d-` + sha256 の ID で持つ。payee エンジンで週1回採点（`/api/cron/benchmark-delivered-scan`・水 10:30 UTC）。`/api/v1/accuracy` の `operatorBenchmarkDelivered` と /accuracy に、1つ目と並べて件数だけ出す。
+- **なぜ**: 1つ目の集合は Base の外で評判を得た財布で、エンジンが見る Base の支払いの証拠をほぼ持たない。執行の判断 (a)。
+- **影響**: 1つ目の集合・その数字・規則・閾値・rules_version は変えていない。行は source = operator_benchmark のままなので、外部の正確性レポートと payee エンジンの結果フィードからは今までどおり外れる。`evidence.benchmarkSet = l1_delivered` で分け、`fetchBenchmarkRows` はこの行を読まない。この集合は配達記録で選び、エンジンも配達記録を証拠に使うので、ALLOW 率は独立した検証ではない（API と頁に注記）。
+
+---
+
 ## 2026-11-30 ベンチマークの「届く17件が全部 WARN」の原因を出す（A-X R1）
 
 - **何を**: `/api/v1/accuracy` の `operatorBenchmark.knownGood` に `notAllowedCauses`（ALLOW でなかった1件ごとの原因。固定の順で1つ・合計は warned + blocked）と `scanAgeDays` を足した。原因は保存済みの signals から読む。/accuracy の注記に「支払いの記録が無い件数」を1文足した。`docs/ops/benchmark-2026-12.md` に原因の分析を ID で残した。engine.ts の誤った注記（確立した財布の履歴で WARN を越えられる）を直した。
