@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { OBSERVATORY_STATE_OG_DESCRIPTION, OBSERVATORY_STATE_OG_TITLE } from "@/lib/og/observatory-copy";
+import { OBSERVATORY_STATE_LEAD_FALLBACK, OBSERVATORY_STATE_LEAD_SCOPE } from "@/lib/og/zero-click-1130-copy";
+import { ledgerCountsSentence } from "@/lib/x402/aeo-faqs";
 import {
   pageMetadata,
   breadcrumbJsonLd,
@@ -328,6 +330,13 @@ export default async function ObservatoryStatePage() {
         </details>
 
         <h1 className="page-title mt-8">State of x402</h1>
+        {/* 2026-11-30 SEO: 11 impressions at position 5 and 0 clicks (GSC 2026-10-31..11-27). Answer first, counts with the read time. */}
+        <p className="doc-p mt-4 text-brand">
+          {(() => {
+            const counts = ledgerCountsSentence(stats.l1, stats.readAt);
+            return counts ? `${counts} ${OBSERVATORY_STATE_LEAD_SCOPE}` : OBSERVATORY_STATE_LEAD_FALLBACK;
+          })()}
+        </p>
         <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-brand-deep">

@@ -6,12 +6,14 @@ import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import { SITE_URL } from "@/lib/site-url";
+import { BLOG_DESCRIPTION, BLOG_TITLE } from "@/lib/og/zero-click-1130-copy";
 
 export const metadata: Metadata = pageMetadata({
   // 2026-08-13 [m2]: 接尾辞は layout の template "%s | vet402" が付ける。
   // ここに書くと「Blog | vet402 | vet402」になる。
-  title: "Notes on x402 agent payments",
-  description: "Notes on x402 agent payments, stablecoin payments, and what a buyer can check before paying.",
+  // 2026-11-30 SEO: 5 impressions at position 10.2 and 0 clicks (GSC 2026-10-31..11-27).
+  title: BLOG_TITLE,
+  description: BLOG_DESCRIPTION,
   path: "/blog",
 });
 
@@ -64,7 +66,7 @@ export default async function BlogIndexPage() {
 
         <h1 className="page-title mt-8">Notes on x402 agent payments</h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
-          Notes on x402 agent payments, stablecoin payments, and what a buyer can check before paying.{" "}
+          {BLOG_DESCRIPTION}{" "}
           <Link href="/x402/stablecoin-payments" className="doc-link">
             How AI agents pay with stablecoins
           </Link>
