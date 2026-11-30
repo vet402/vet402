@@ -132,7 +132,7 @@ export function statisticsFaq(
       answer: headline,
     },
     {
-      question: "How many x402 sellers has vet402 paid?",
+      question: "How many x402 sellers and transactions has vet402 measured?",
       answer:
         live && stats && readAt
           ? (ledgerCountsSentence(stats.l1, readAt) ?? headline)
@@ -227,7 +227,7 @@ export function agentPaymentSafetyFaq(): AeoFaqItem[] {
     {
       question: "Is there an SDK that stops an AI agent from paying a bad x402 endpoint?",
       answer:
-        "The vet402 npm package has payOrRefuse (import from vet402/buyer). It reads the vet402 decision for the URL first and refuses on BLOCK, on WARN, or when the URL is outside the catalog, before the 402 is fetched and before the signer is called. It then compares the 402 with the verified pay_to and amount before it signs. npx vet402 check does the same read from a script.",
+        "The vet402 npm package has payOrRefuse (import from vet402/buyer). It reads the vet402 decision for the URL first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched and before the signer is called. For a URL vet402 has no record of, it refuses on Solana, and on Base it judges the payTo in the 402 by its payee score. Before it signs, it compares the 402 with the verified pay_to and amount. npx vet402 check does the same decision read from a script.",
     },
     {
       question: "Does vet402 refund a failed x402 payment?",

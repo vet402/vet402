@@ -141,7 +141,14 @@ test("ERC-8004 and the November post answer their questions, and the post's numb
   assert.ok(post!.faq!.some((f) => f.question === "Do x402 sellers deliver after payment?"));
   assertPublicProse("blog", [{ question: "answer", answer: post!.answer! }, ...post!.faq!]);
   const body = post!.body.join(" ");
-  for (const n of ["3,537", "3,472", "98.2", "2,925", "2,865", "13:47"]) {
+  const faqText = [post!.answer!, ...post!.faq!.map((f) => f.answer)].join(" ");
+  const numbers = faqText.replace(/\b\d{4}-\d{2}-\d{2}\b/g, " ").match(/\d[\d,.:]*\d|\b\d\b/g) ?? [];
+  assert.ok(numbers.length >= 10, "expected the answers to carry the post's numbers");
+  for (const n of numbers) {
+    if (/^(0|2|202|366)$/.test(n)) continue; // HTTP status and the CSV window, not ledger counts
+    assert.ok(body.includes(n), `number ${n} in the answers is not in the post body`);
+  }
+  for (const n of ["3,537", "3,472", "98.2", "2,925", "2,865", "13:47", "65", "55", "50"]) {
     assert.ok(body.includes(n), `number ${n} in the answer is not in the post body`);
   }
 });
@@ -150,4 +157,21 @@ test("HowTo JSON-LD numbers its steps from 1", () => {
   const h = howToJsonLd({ name: "n", description: "d", url: "https://vet402.com/x", steps: [{ name: "a", text: "b" }, { name: "c", text: "d" }] });
   assert.equal(h["@type"], "HowTo");
   assert.deepEqual(h.step.map((s) => s.position), [1, 2]);
+});
+
+test("refunds Q12 answer follows the public copy rules", () => {
+  const src = read("src/app/x402/refunds/page.tsx");
+  const m = src.match(/question: "An x402 seller took my payment but returned an error\. What can I do\?",\s*answer:\s*"([^"]+)"/);
+  assert.ok(m, "Q12 question and answer not found in refunds page");
+  assertPublicProse("refunds Q12", [{ question: "An x402 seller took my payment but returned an error. What can I do?", answer: m![1] }]);
+});
+
+test("payOrRefuse copy does not claim a refusal before the 402 for every URL outside the catalog", () => {
+  // packages/sdk/src/pay-or-refuse.ts: an EVM URL with no record fetches the 402 and reads the payee score.
+  const texts = [read("src/lib/x402/agent-payment-safety-sections.ts"), JSON.stringify(agentPaymentSafetyFaq())];
+  for (const t of texts) {
+    assert.doesNotMatch(t, /when the URL is outside the catalog, (it refuses )?before the 402/);
+    assert.doesNotMatch(t, /or when the URL is outside the catalog/);
+  }
+  assert.match(JSON.stringify(agentPaymentSafetyFaq()), /payee score/);
 });

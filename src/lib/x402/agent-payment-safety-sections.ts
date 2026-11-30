@@ -37,7 +37,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     refuse: {
       title: "Refuse in code before the signer is reached",
       body:
-        "payOrRefuse in the vet402 package reads the decision first. On BLOCK, on WARN, or when the URL is outside the catalog, it refuses before the 402 is fetched, and the signer is never called. It then compares the 402 with the verified pay_to and amount before it signs. A 0x payee pays on Base and a base58 payee pays on Solana.",
+        "payOrRefuse in the vet402 package reads the decision first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched, and the signer is not called. When vet402 has no record of the URL, it refuses on Solana before the 402 is fetched. On Base it fetches the 402 and judges its payTo by the payee score instead. Before it signs, it compares the 402 with the verified pay_to and amount. A 0x payee pays on Base and a base58 payee pays on Solana.",
     },
     after: {
       title: "After the payment",
