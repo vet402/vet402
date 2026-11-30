@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { AggregatorContract } from "@/components/site/AggregatorContract";
 import { PricingPageDetails } from "@/components/site/PricingPageDetails";
 import { PricingSection } from "@/components/site/PricingSection";
 import { PRICING_OG_DESCRIPTION, PRICING_OG_TITLE } from "@/lib/og/pricing-copy";
@@ -42,6 +43,7 @@ export default async function PricingPage() {
         />
         <h1 className="page-title mt-8">vet402 pricing</h1>
         <PricingSection className="mt-8" titleId="pricing-standalone-title" />
+        <AggregatorContract />
         <PricingPageDetails />
       </article>
     </main>
