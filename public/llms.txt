@@ -19,6 +19,8 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - [Glossary](https://vet402.com/x402/glossary): facilitator, payTo, PAYMENT-REQUIRED, exact, upto, batch settlement, Bazaar, CAIP-2, agentId, feedbackURI.
 - [Methodology](https://vet402.com/observatory/methodology): what L0 (unpaid probe), L1 (real purchase) and L2 (output check against the seller's declaration) mean, and when a failure counts against a seller. One-line definitions: https://vet402.com/observatory/methodology#vocabulary
 - [Integrity Terms](https://vet402.com/integrity): the rules vet402 holds itself to, each with its source, the six outcomes one purchase is sorted into and which count against a seller, and what vet402 does not do.
+- [How verdicts work](https://vet402.com/how-verdicts-work): what L0 through L2 measure, which reason codes move ALLOW, WARN or BLOCK, and what vet402 does not use in a verdict.
+- [Security and operations](https://vet402.com/security): operator model, keys and spending halt, backups and anchors, incident contact, vulnerability reporting, and what is not in place yet.
 
 ## Check a seller before paying
 
