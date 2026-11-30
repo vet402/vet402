@@ -48,7 +48,21 @@ test("AccuracyReportRead は JSON 往復できる", () => {
 test("BenchmarkReportRead は JSON 往復できる", () => {
   const v: BenchmarkReportRead = {
     knownBad: { total: 1, detected: 1, blocked: 1, warned: 0, missed: 0, detectionRate: 100, missRate: 0 },
-    knownGood: { total: 1, allowed: 1, warned: 0, blocked: 0, falsePositiveRate: 0 },
+    knownGood: {
+      total: 1,
+      allowed: 1,
+      warned: 0,
+      blocked: 0,
+      falsePositiveRate: 0,
+      notAllowedCauses: {
+        unmeasured_input: 0,
+        sybil_flag: 0,
+        no_payment_history: 0,
+        below_allow_threshold: 0,
+        signals_missing: 0,
+      },
+      scanAgeDays: { newest: 0, oldest: 0 },
+    },
     scans: 2,
     lastScanAt: "2026-11-01T00:00:00.000Z",
     lastScanAddresses: 2,

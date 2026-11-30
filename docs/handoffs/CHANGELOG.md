@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 ベンチマークの「届く17件が全部 WARN」の原因を出す（A-X R1）
+
+- **何を**: `/api/v1/accuracy` の `operatorBenchmark.knownGood` に `notAllowedCauses`（ALLOW でなかった1件ごとの原因。固定の順で1つ・合計は warned + blocked）と `scanAgeDays` を足した。原因は保存済みの signals から読む。/accuracy の注記に「支払いの記録が無い件数」を1文足した。`docs/ops/benchmark-2026-12.md` に原因の分析を ID で残した。engine.ts の誤った注記（確立した財布の履歴で WARN を越えられる）を直した。
+- **なぜ**: 登録の無い財布は、x402 の決済も L1 の購入も 0 だと、重みの計算で最高 50（ALLOW は 70）。known-good 17件は大半が Base の履歴をほぼ持たない（9件は Base で送信 1回以下。2026-11-30 00:22 UTC に mainnet.base.org で実測）。規則を緩めても直らず、緩めれば静かな財布が全部通る。
+- **影響**: 判定の規則・閾値・rules_version・ベンチマークの集合は変えていない。原因の内訳は、デプロイ後の最初の走査から API に出る（11/18 から走査が止まっている件は tenA-wallet-index で別に直す）。
+
+---
+
 ## 2026-11-30 wallet→agent の逆引きを直す（素のウォレットの採点と週次ベンチマークが 11/18 から止まっていた）
 
 - **何を**: (1) `/api/cron/index-owners` で Base の WalletSet ログ索引（`indexAgentWallets`）を再び並べて回す。(2) 状態読みの索引（`erc8004-state-indexer.ts`）: Base の wallet だけの周回を所有者索引の最大 id で区切る・周回の終わりに id の位置を本当に 0 に戻す（`resetIndexerCheckpoint`）・周回の開始ブロックを覚え、周回が終わったら `identity_registry_wallets` をそこまで進める・Base の1回の上限を 450,000 id に。
