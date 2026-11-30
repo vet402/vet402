@@ -8,6 +8,8 @@ import { SITE_URL } from "@/lib/site-url";
 import { TableScroll } from "@/components/site/TableScroll";
 import { buttonClass } from "@/components/ui/Button";
 import { getObservatoryOverviewCached, getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { faqPageJsonLd, observatoryFaq } from "@/lib/x402/aeo-faqs";
 import { parseObservatorySearchParams, observatoryHref, observatoryRateFilters } from "@/lib/observatory/query";
 import {
   OBSERVATORY_NETWORK_OPTIONS,
@@ -101,6 +103,8 @@ export default async function ObservatoryPage({
     { name: "Home", path: "/" },
     { name: "Observatory", path: "/observatory" },
   ]);
+  // 2026-11-30 AI citation (Q7, Q10): answer first under the title, FAQPage, ledger counts with the read time.
+  const faq = observatoryFaq(stats?.l1 ?? null, stats?.readAt ?? null);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -112,6 +116,12 @@ export default async function ObservatoryPage({
           nonce={nonce}
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(itemListJsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }}
         />
         <script
           type="application/ld+json"
@@ -175,7 +185,8 @@ export default async function ObservatoryPage({
             RFC の版面を壊さないよう新しい枠は足さず、表題直下の弱いインクの
             1行として置く。 */}
         <p className="mt-2 text-brand-lift">
-          This page lists live endpoint checks. Values here are measurements, not opinions.
+          A public ledger of x402 test purchases: vet402 pays x402 sellers with its own funds, re-reads each payment
+          on chain, and publishes what came back. Values here are measurements, not opinions.
         </p>
         <p className="mt-2 max-w-[62ch] text-brand">
           Headline purchase counts are on{" "}
@@ -584,6 +595,8 @@ export default async function ObservatoryPage({
             Get API key
           </Link>
         </p>
+
+        <AeoFaqBlock faq={faq} sectionNo={3} />
       </article>
     </main>
   );

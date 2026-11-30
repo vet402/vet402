@@ -7,6 +7,11 @@ import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
+import { checkASellerFaq, faqPageJsonLd, howToJsonLd } from "@/lib/x402/aeo-faqs";
+import { SITE_URL } from "@/lib/site-url";
 
 const PAGE = CHECK_SELLER;
 
@@ -18,8 +23,26 @@ export const metadata: Metadata = pageMetadata({
   perRouteOgImage: true,
 });
 
+// 2026-11-30 AI citation (Q1, Q9): FAQPage and HowTo, with the ledger counts and the time they were read.
+export const revalidate = 300;
+
 export default async function CheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const stats = await getObservatoryStatsCached().catch(() => null);
+  const readAt = stats?.readAt ?? null;
+  const faq = checkASellerFaq(stats?.l1 ?? null, readAt);
+  const howTo = howToJsonLd({
+    name: "How to check an x402 seller before paying",
+    description: PAGE.description,
+    url: `${SITE_URL}${PAGE.path}`,
+    steps: [
+      CHECK_SELLER_SECTIONS.checkByUrl,
+      CHECK_SELLER_SECTIONS.bazaarDelivery,
+      CHECK_SELLER_SECTIONS.readDecision,
+      CHECK_SELLER_SECTIONS.purchaseRecord,
+      CHECK_SELLER_SECTIONS.compareTerms,
+    ].map((sec) => ({ name: sec.title, text: sec.body })),
+  });
   const article = articleJsonLd({
     headline: PAGE.h1,
     description: PAGE.description,
@@ -36,10 +59,13 @@ export default async function CheckSellerPage() {
       <article className="sheet">
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(article) }} />
         <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }} />
+        <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(faqPageJsonLd(faq)) }} />
+        <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(howTo) }} />
 
         <div className="page-meta">
           <div className="page-meta-col">
             <span>Before an agent pays</span>
+            {readAt ? <X402LedgerReadLabel readAt={readAt} /> : <span>Ledger unread</span>}
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
@@ -133,6 +159,8 @@ export default async function CheckSellerPage() {
           </Link>
           .
         </p>
+
+        <AeoFaqBlock faq={faq} sectionNo={6} />
       </article>
     </main>
   );

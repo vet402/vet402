@@ -17,6 +17,13 @@ export type BlogPost = {
    * context added after publication — the body itself stays as written.
    */
   editorsNote?: string;
+  /**
+   * 答えを先に置く1〜2文（2026-11-30 AI の引用）。本文は書いたままにし、表題の下に「Short answer」として出す。
+   * 数字は本文と同じ台帳の読みのものだけ。BlogPosting の abstract にも同じ文を入れる。
+   */
+  answer?: string;
+  /** 問いと答え（FAQPage JSON-LD と本文の下の Questions）。答えは本文にある数字だけを使う。 */
+  faq?: { question: string; answer: string }[];
   /** Plain paragraphs, rendered in order. Keep server-renderable (no client-only content). */
   body: string[];
   /**
@@ -45,6 +52,25 @@ export const BLOG_POSTS: BlogPost[] = [
       url: "https://vet402.com/api/v1/observatory/export.csv?days=366",
       retrievedAt: "2026-11-29T13:47Z",
     },
+    answer:
+      "Most did in this ledger. Of the 3,537 counted settled payments vet402 made from 2026-11-01 to 2026-11-28 (UTC), 3,472 delivered, which is 98.2 percent, from the ledger CSV retrieved at 2026-11-29 13:47 UTC.",
+    faq: [
+      {
+        question: "Do x402 sellers deliver after payment?",
+        answer:
+          "In vet402's November 2026 ledger, 3,472 of 3,537 counted settled payments delivered, which is 98.2 percent (2026-11-01 to 2026-11-28 UTC, ledger CSV retrieved 2026-11-29 13:47 UTC). Delivered means a 2xx other than 202 Accepted with a non-empty body. It is a measurement of past purchases, not a guarantee of the next one.",
+      },
+      {
+        question: "Where did the x402 payments that did not deliver sit?",
+        answer:
+          "65 counted settled payments did not deliver. 55 of them came from 50 endpoints that did not deliver on any counted settled payment in the window. Of the 2,925 endpoints with a counted settled payment, 2,865 delivered every time.",
+      },
+      {
+        question: "How can I repeat this x402 delivery count?",
+        answer:
+          "Download https://vet402.com/api/v1/observatory/export.csv?days=366, keep rows with attempted_at on or after 2026-11-01 and before 2026-11-29 (UTC) and status settled, set aside held_reason settled_4xx, and count a row as delivered when http_status_paid is a 2xx other than 202 and response_bytes is not 0.",
+      },
+    ],
     related: [
       { href: "/x402/check-a-seller", label: "how to check an x402 seller before paying" },
       { href: "/x402/refunds", label: "x402 refunds by payment scheme" },

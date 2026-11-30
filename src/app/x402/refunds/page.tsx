@@ -67,6 +67,12 @@ export default async function RefundsPage() {
         "The seller side. Capture, void and refund need the resource server's consent, and a refund returns up to the amount captured and not yet refunded. The buyer's own recovery path is reclaim, which opens once the capture deadline passes on a hold that was never captured.",
     },
     {
+      // 2026-11-30 AI citation Q12: the question as a buyer types it after a failed paid call.
+      question: "An x402 seller took my payment but returned an error. What can I do?",
+      answer:
+        "Keep the transaction hash and the response. Read the scheme in the 402 you paid. Under exact with the default flow, a call whose handler failed is not settled, so check on chain whether the transfer settled. Under auth-capture, ask the seller to void or refund, and once the capture deadline passes on a hold the seller did not capture, the buyer can reclaim it. Under an upfront exact payment the transfer is final, and any refund is up to the seller. vet402 does not refund payments. It records what came back when it paid each seller, so the next payment can be checked first.",
+    },
+    {
       question: "How often does a paid x402 call come back with nothing?",
       answer: faqNoContentAnswer,
     },

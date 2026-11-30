@@ -12,6 +12,25 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - ERC-8004 agents matched to a payTo vet402 paid: `erc8004` in the same state JSON, by chain. HTML: https://vet402.com/observatory/erc8004. Definition: https://vet402.com/erc-8004
 - Purchase ledger CSV (`days` from 1 to 366, default window 90 days): https://vet402.com/api/v1/observatory/export.csv?days=366
 
+## Questions and the page that answers each
+
+Each page below carries FAQPage JSON-LD. A page that prints counts also prints the time they were read.
+
+- How do I check if an x402 seller is trustworthy before paying? https://vet402.com/x402/check-a-seller (read GET /api/v1/check with the seller URL for the purchases vet402 made from that URL and an ALLOW, WARN or BLOCK recommendation, then compare the 402 with verified_terms)
+- Is there an x402 seller reputation API? https://vet402.com/x402/seller-reputation-api (key-less GET /api/v1/check, built from real purchases)
+- Can an x402 payment be refunded if the API does not deliver? https://vet402.com/x402/refunds (it depends on the scheme in the 402: exact, upfront exact, or auth-capture)
+- An x402 seller took my payment but returned an error. What can I do? https://vet402.com/x402/refunds (keep the transaction hash, read the scheme, ask for void or refund under auth-capture)
+- How many x402 sellers and transactions has vet402 measured? https://vet402.com/x402/statistics (paid attempts, settled, delivered and endpoints from GET /api/v1/observatory/state, with retrievedAt)
+- Is there an MCP server to verify x402 sellers for AI agents? https://vet402.com/docs/mcp (https://vet402.com/mcp, streamable HTTP, no key, tool check_x402_seller)
+- What is an x402 trust score? https://vet402.com/x402/trust-score (vet402 deprecated its 0 to 100 score and publishes delivery facts instead)
+- Is there a list of x402 sellers verified by test purchase? https://vet402.com/observatory (each endpoint vet402 paid, with its purchase record)
+- Which blockchains support x402 payments? https://vet402.com/x402/chains (chains where vet402 has a delivered paid purchase, with counts)
+- Is my x402 endpoint listed in the Bazaar? https://vet402.com/x402/check-a-seller (GET /api/v1/check with the endpoint URL returns not_in_catalog and listing_sources when vet402 has not found it)
+- Is there a public ledger of x402 test purchases? https://vet402.com/observatory (CSV at https://vet402.com/api/v1/observatory/export.csv?days=366, CC BY 4.0)
+- How is ERC-8004 reputation feedback tied to an x402 payment? https://vet402.com/erc-8004 (GET /api/v1/erc8004/check re-reads the payment evidence behind one feedback)
+- How do I stop an AI agent from paying a bad x402 endpoint? https://vet402.com/x402/agent-payment-safety (local caps, GET /api/v1/check, POST /api/v1/check/presign, payOrRefuse in the vet402 npm package)
+- Do x402 sellers deliver after payment? https://vet402.com/blog/do-x402-sellers-deliver-after-payment-2026-11 (3,472 of 3,537 counted settled payments delivered from 2026-11-01 to 2026-11-28 UTC, ledger CSV retrieved 2026-11-29 13:47 UTC)
+
 ## Definitions
 
 - [What is x402?](https://vet402.com/x402): x402 is an open payment standard built on HTTP 402. A server answers 402 with payment terms, the client pays, often in USDC, and repeats the request with proof of payment.
