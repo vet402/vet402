@@ -1,3 +1,4 @@
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 /**
  * 鍵なし読み取りの回数。公開文はここの値から作る（2026-10-26）。
  *
@@ -47,6 +48,18 @@ export function keylessPaymentProofPerMinute(): number {
 /** 鍵なしが開いている間の回数。旗が閉じている状態を「いつも」とは書かない。 */
 export function keylessRatesSentence(): string {
   return `While keyless reads are on, /decision answers at ${keylessDecisionPerMinute()} requests a minute per IP and /resolve at ${keylessResolvePerMinute()}.`;
+}
+
+/**
+ * WO-2 (2026-11-30): the daily free tier for keyless /decision. Returns null while
+ * KEYLESS_DAILY_X402 is off, so pages never state a limit that is not enforced.
+ */
+export function keylessDailySentence(): string | null {
+  if (!keylessDailyEnabled()) return null;
+  const usd = (Number(overagePriceAtomic()) / 1_000_000).toString();
+  return "Without a key, /api/v1/decision is free for the first " + KEYLESS_DAILY_FREE_LIMIT +
+    " calls per IP each UTC day. After that, each call costs $" + usd +
+    " in USDC, paid through x402 on Base or MPP on Solana. Seller checks on /api/v1/check stay free.";
 }
 
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

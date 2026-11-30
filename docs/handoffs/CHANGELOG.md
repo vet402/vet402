@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 匿名の1日100回の無料枠（WO-2）を ON にするための説明文
+
+- **何を**: `keylessDailySentence()`（src/lib/api/keyless-limits.ts）を足し、料金頁（PricingSection）と /docs/api に「鍵なしの /api/v1/decision は IP ごと UTC の1日100回まで無料、その後は1回 $0.002（USDC・Base の x402 か Solana の MPP）、/api/v1/check は無料のまま」を出す。旗 `KEYLESS_DAILY_X402` が OFF の間は何も出さない。
+- **なぜ**: WO-2 の仕様「文言は旗を ON にする同じ PR で出す」。11/30 13:09 オーナーが WO-2 の ON を承認。
+- **影響**: 旗 ON と本番の表 `keyless_daily_usage`（scripts/sql/2026-12-01-keyless-daily-usage.sql）が揃うまで、公開面も判定も変わらない。表が無い間はゲートが素通し（unavailable → null）。
+
+---
+
 ## 2026-11-30 ベンチマークの「届く17件が全部 WARN」の原因を出す（A-X R1）
 
 - **何を**: `/api/v1/accuracy` の `operatorBenchmark.knownGood` に `notAllowedCauses`（ALLOW でなかった1件ごとの原因。固定の順で1つ・合計は warned + blocked）と `scanAgeDays` を足した。原因は保存済みの signals から読む。/accuracy の注記に「支払いの記録が無い件数」を1文足した。`docs/ops/benchmark-2026-12.md` に原因の分析を ID で残した。engine.ts の誤った注記（確立した財布の履歴で WARN を越えられる）を直した。
