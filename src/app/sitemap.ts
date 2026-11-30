@@ -10,6 +10,7 @@ import {
 import { fetchLeaderboard } from "@/lib/db/leaderboard";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
+import { solanaReportSitemapRows } from "@/lib/reports/solana-delivery-report";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 // 2026-11-27 I4: without this the sitemap was rendered once at build and kept until the next deploy
@@ -160,6 +161,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "yearly",
       priority: 0.7,
     },
+    // 2026-11-30: Solana monthly delivery reports. Only data files with status "final" are listed (a draft is noindex).
+    ...solanaReportSitemapRows(),
     { url: `${SITE_URL}/x402/stablecoin-payments`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/check-a-seller`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.85 },

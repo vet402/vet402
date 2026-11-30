@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "status": "draft",
+  "chain": "Solana",
+  "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "month": "2026-11",
+  "periodStart": "2026-11-01T00:00:00Z",
+  "periodEndExclusive": "2026-12-01T00:00:00Z",
+  "published": null,
+  "source": {
+    "kind": "live_export",
+    "csvUrl": "https://vet402.com/api/v1/observatory/export.csv?days=366",
+    "retrievedAt": "2026-11-29T10:34:29.410Z",
+    "deliveryCsvUrl": "https://vet402.com/api/v1/observatory/delivery.csv?days=366",
+    "deliveryRetrievedAt": "2026-11-29T10:34:31.611Z",
+    "frozenAt": null,
+    "rowCount": null,
+    "contentSha256": null,
+    "solanaRowsSha256": "cceca5876f6b14436d25d1d373c9b8146741c8ee1e314d6ea96c3ff3f45f1577"
+  },
+  "monthFigures": {
+    "settled": 413,
+    "delivered": 387,
+    "http4xxAfterPayment": 19,
+    "noHttpResponse": 7,
+    "other": 0,
+    "endpointsSettled": 264,
+    "endpointsDelivered": 251
+  },
+  "runningTotals": {
+    "asOf": "2026-11-29T10:34:29.410Z",
+    "settled": 1342,
+    "delivered": 1264,
+    "http4xxAfterPayment": 62,
+    "noHttpResponse": 16,
+    "other": 0,
+    "endpointsSettled": 571,
+    "endpointsDelivered": 532
+  }
+}
