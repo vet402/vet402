@@ -18,9 +18,13 @@ import {
 } from "@/lib/benchmark/dataset";
 import { MIN_SAMPLE } from "@/lib/scoring/accuracy";
 import {
+  BENCHMARK_VERDICT_CAUSES,
+  classifyVerdictCause,
   computeBenchmarkReport,
   type BenchmarkRow,
 } from "@/lib/scoring/benchmark-report";
+import { computeWeightedScore, normalizeWalletScore, X402_NO_HISTORY_SCORE } from "@/lib/scoring/helpers";
+import { SCORE_THRESHOLDS } from "@/lib/chain/config";
 import {
   benchmarkScanFailed,
   cooldownWaitMs,
@@ -379,4 +383,70 @@ test("lastBroadScan is the latest day that covered at least half of the addresse
   ]);
   assert.deepEqual(r.lastBroadScan, { date: "2026-10-07", addresses: 3 });
   assert.equal(computeBenchmarkReport([]).lastBroadScan, null);
+});
+
+// ------------------------------------------------------------
+// 2026-11-30 (TEN_OUT_OF_TEN A-X R1): why the known-good set reads 0 ALLOW.
+// ------------------------------------------------------------
+
+test("a bare wallet with no settlement and no L1 purchase cannot reach ALLOW, however old and busy", () => {
+  // The literals scoreWallet feeds for an unregistered wallet: identity 30, reputation 30.
+  const bestWallet = normalizeWalletScore({ ageDays: 10_000, txCount: 10_000_000 }).score;
+  const ceiling = computeWeightedScore(30, 30, bestWallet, X402_NO_HISTORY_SCORE);
+  assert.ok(ceiling < SCORE_THRESHOLDS.allow, `ceiling ${ceiling} must stay under ${SCORE_THRESHOLDS.allow}`);
+  assert.ok(ceiling >= SCORE_THRESHOLDS.warn, `ceiling ${ceiling} is WARN, not BLOCK`);
+  assert.equal(Math.round(ceiling), 50);
+});
+
+test("classifyVerdictCause: fixed order, one cause per row", () => {
+  assert.equal(classifyVerdictCause(null), "signals_missing");
+  assert.equal(classifyVerdictCause({ sybil: { flags: [] } }), "signals_missing");
+  assert.equal(
+    classifyVerdictCause({ sybil: { flags: ["wallet_metrics_unavailable", "funding_cluster"] }, x402: { paymentCount: 0 } }),
+    "unmeasured_input",
+  );
+  assert.equal(classifyVerdictCause({ sybil: { flags: ["funding_cluster"] }, x402: { paymentCount: 3 } }), "sybil_flag");
+  // Soft flags are not findings about the subject (verdict.ts SOFT_FLAGS).
+  assert.equal(
+    classifyVerdictCause({ sybil: { flags: ["owner_index_stale"] }, x402: { paymentCount: 0, l1PurchaseCount: 0 } }),
+    "no_payment_history",
+  );
+  assert.equal(classifyVerdictCause({ sybil: { flags: [] }, x402: { paymentCount: 0, l1PurchaseCount: 2 } }), "below_allow_threshold");
+  assert.equal(classifyVerdictCause({ sybil: { flags: [] }, x402: { paymentCount: "4" } }), "below_allow_threshold");
+});
+
+test("known-good notAllowedCauses sums to warned + blocked and ignores ALLOW rows", () => {
+  const now = Date.parse("2026-11-30T00:00:00Z");
+  const rows = [
+    ...batch(3, { outcomeType: "confirmed_legitimate", recommendation: "ALLOW", detectedAt: "2026-11-29T00:00:00Z" }),
+    ...batch(4, {
+      outcomeType: "confirmed_legitimate",
+      recommendation: "WARN",
+      detectedAt: "2026-11-11T09:31:03Z",
+      signals: { sybil: { flags: [] }, x402: { paymentCount: 0, l1PurchaseCount: 0 } },
+    }),
+    ...batch(1, {
+      outcomeType: "confirmed_legitimate",
+      recommendation: "BLOCK",
+      detectedAt: "2026-11-20T00:00:00Z",
+      signals: { sybil: { flags: ["x402_unavailable"] }, x402: { paymentCount: 0 } },
+    }),
+    ...batch(2, { outcomeType: "confirmed_fraud", recommendation: "WARN", signals: { sybil: { flags: [] }, x402: { paymentCount: 0 } } }),
+  ];
+  const r = computeBenchmarkReport(rows, now);
+  const causes = r.knownGood.notAllowedCauses;
+  assert.deepEqual(Object.keys(causes).sort(), [...BENCHMARK_VERDICT_CAUSES].sort());
+  assert.equal(causes.no_payment_history, 4);
+  assert.equal(causes.unmeasured_input, 1);
+  assert.equal(
+    Object.values(causes).reduce((a, b) => a + b, 0),
+    r.knownGood.warned + r.knownGood.blocked,
+  );
+  assert.deepEqual(r.knownGood.scanAgeDays, { newest: 1, oldest: 18 });
+});
+
+test("an empty report has zero causes and no scan age", () => {
+  const r = computeBenchmarkReport([]);
+  assert.equal(Object.values(r.knownGood.notAllowedCauses).reduce((a, b) => a + b, 0), 0);
+  assert.equal(r.knownGood.scanAgeDays, null);
 });

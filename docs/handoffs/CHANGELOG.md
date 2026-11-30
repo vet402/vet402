@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 ベンチマークの「届く17件が全部 WARN」の原因を出す（A-X R1）
+
+- **何を**: `/api/v1/accuracy` の `operatorBenchmark.knownGood` に `notAllowedCauses`（ALLOW でなかった1件ごとの原因。固定の順で1つ・合計は warned + blocked）と `scanAgeDays` を足した。原因は保存済みの signals から読む。/accuracy の注記に「支払いの記録が無い件数」を1文足した。`docs/ops/benchmark-2026-12.md` に原因の分析を ID で残した。engine.ts の誤った注記（確立した財布の履歴で WARN を越えられる）を直した。
+- **なぜ**: 登録の無い財布は、x402 の決済も L1 の購入も 0 だと、重みの計算で最高 50（ALLOW は 70）。known-good 17件は大半が Base の履歴をほぼ持たない（9件は Base で送信 1回以下。2026-11-30 00:22 UTC に mainnet.base.org で実測）。規則を緩めても直らず、緩めれば静かな財布が全部通る。
+- **影響**: 判定の規則・閾値・rules_version・ベンチマークの集合は変えていない。原因の内訳は、デプロイ後の最初の走査から API に出る（11/18 から走査が止まっている件は tenA-wallet-index で別に直す）。
+
+---
+
 ## 2026-11-30 まとめ役ティアの約束文書と予算の設定値（A-L2 R1〜R4）
 
 - **何を**: `/commitments/aggregator-tier`（英語）を新設し、対象の定義・目標周期・予算の上限があること・保証でないこと・確かめ方を書いた。日本語の概要は `docs/ja/commitments-aggregator-tier.md`。設定値 `AGG_TIER_TOP_N`・`L1_AGG_TARGET_INTERVAL_H`・`L1_AGG_DAILY_CAP_USDC`・`L1_AGG_MAX_PRICE_PER_CALL_USDC` を `src/lib/observatory/agg-tier-config.ts` で読む（ページが描画時に表示）。見積もりの式 `estimateAggDailySpendUsdc`。
