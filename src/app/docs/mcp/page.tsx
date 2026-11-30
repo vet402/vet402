@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import InstallTabs from "@/components/docs/InstallTabs";
+import { MCP_INSTALL_TABS } from "@/lib/docs/mcp-install-tabs";
 import Link from "next/link";
 import { headers } from "next/headers";
 import TrackView from "@/components/site/TrackView";
@@ -40,8 +42,6 @@ import { pageMetadata, breadcrumbJsonLd, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import QuickStart from "@/components/docs/QuickStart";
-import InstallTabs from "@/components/docs/InstallTabs";
-import { MCP_INSTALL_TABS } from "@/lib/docs/mcp-install-tabs";
 
 export const metadata: Metadata = pageMetadata({
   title: DOCS_MCP_OG_TITLE,
