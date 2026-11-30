@@ -184,6 +184,23 @@ async function catalogPayeesForTerms(
   return payees;
 }
 
+/** GET /api/v1/check の本文と同じ欄から、matchDeclaredPayTerms が読む decision を作る（batch と presign で共有）。 */
+export async function termsDecisionForCheckOutput(
+  deps: CheckSellerDeps,
+  url: string,
+  method: string | null,
+  out: CheckSellerOutput,
+  cacheTiming: CheckSellerCacheTiming = {},
+): Promise<TermsDecision | null> {
+  if (out.not_in_catalog) return null;
+  const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming);
+  return {
+    verified_terms: out.verified_terms,
+    verified_pay_to_by_network: out.verified_pay_to_by_network,
+    facts: { payees },
+  };
+}
+
 function respond(
   request: Request,
   status: number,
@@ -239,15 +256,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const cacheMs = performance.now() - tCache;
     const cachePath = cacheTiming.path ?? "";
     const tTerms = performance.now();
-    let decision: TermsDecision | null = null;
-    if (!out.not_in_catalog) {
-      const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, parsed.method, cacheTiming);
-      decision = {
-        verified_terms: out.verified_terms,
-        verified_pay_to_by_network: out.verified_pay_to_by_network,
-        facts: { payees },
-      };
-    }
+    const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);

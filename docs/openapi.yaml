@@ -2539,6 +2539,114 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/check/batch:
+    post:
+      operationId: batchCheckX402Seller
+      tags: [Observatory]
+      summary: Batch seller check for facilitators (API key, up to 100 URLs)
+      description: |
+        Facilitator batch read of seller records vet402 already has. Requires an API key.
+        Send `{ "items": [ … ] }` with 1 to 100 entries. Each entry is either
+        `{ "url", "method"?, "pay_to"?, "amount"?, "asset"?, "network"?, "scheme"? }`
+        or `{ "url"?, "method"?, "payment_requirements": <one x402 accept> }`.
+        `url` must be https when present. v1 and v2 accept shapes are normalized like
+        `POST /api/v1/check/presign`.
+        Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
+        `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
+        `evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached
+        read as `GET /api/v1/check`. Elements vet402 cannot read return `error` only and
+        do not consume quota.
+        When payment fields or `payment_requirements` are present, `terms_match` is one of
+        `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
+        `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
+        the same function the vet402 SDK `payOrRefuse` runs before it signs.
+        Duplicate `url` and `method` pairs are read once. Billing counts one monthly unit
+        per readable element, duplicates included. vet402 refunds one unit per element that returned
+        `temporarily_unavailable`. Body limit 256 KB. Response carries `Vet402-Signature`
+        and `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.
+      security:
+        - ApiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    oneOf:
+                      - type: object
+                        required: [url]
+                        properties:
+                          url: { type: string, maxLength: 2048 }
+                          method: { type: string, pattern: "^[A-Za-z]{1,10}$" }
+                          pay_to: { type: string }
+                          amount: { type: string }
+                          asset: { type: string }
+                          network: { type: string }
+                          scheme: { type: string }
+                      - type: object
+                        required: [payment_requirements]
+                        properties:
+                          url: { type: string, maxLength: 2048 }
+                          method: { type: string, pattern: "^[A-Za-z]{1,10}$" }
+                          payment_requirements: { type: object }
+      responses:
+        "200":
+          description: Per-index results and envelope metadata.
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      oneOf:
+                        - type: object
+                          required: [index]
+                          properties:
+                            index: { type: integer }
+                            error: { type: string }
+                        - type: object
+                          properties:
+                            index: { type: integer }
+                            canonical_url: { type: string, nullable: true }
+                            method: { type: string, nullable: true }
+                            not_in_catalog: { type: boolean }
+                            recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
+                            reason_codes: { type: array, items: { type: string } }
+                            verified_terms: { type: object, nullable: true }
+                            verified_pay_to_by_network: { type: array, items: { type: object } }
+                            evidence_age: { type: object, nullable: true }
+                            rules_version: { type: string }
+                            as_of: { type: string }
+                            record_url: { type: string, nullable: true }
+                            terms_match:
+                              type: string
+                              enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]
+                            terms_reason_codes: { type: array, items: { type: string } }
+                  count: { type: integer }
+                  retrieved_at: { type: string }
+                  rules_version: { type: string }
+                  documentation: { type: string }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "413":
+          description: body_too_large (over 256 KB).
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
   /api/v1/stats/keyless-callers:
     get:
       operationId: statsKeylessCallers
@@ -8404,6 +8512,8 @@ components:
             always use `invalid_request`.
           enum:
             - chain_unreadable
+            - invalid_item
+            - too_many_items
             - invalid_host
             - not_in_catalog
             - invalid_after
