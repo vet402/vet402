@@ -33,7 +33,10 @@ test("flag on: states the 100 free calls per UTC day and the default price", () 
   withEnv({ KEYLESS_DAILY_X402: "1", X402_OVERAGE_PRICE_ATOMIC: undefined }, () => {
     const s = keylessDailySentence();
     assert.ok(s);
-    assert.match(s, /first 100 calls per IP each UTC day/);
+    assert.match(s, /first 100 per IP each UTC day/);
+    assert.match(s, /\/api\/v1\/resources\/\{id\}\/decision/);
+    assert.match(s, /every MCP tool except check_x402_seller/);
+    assert.match(s, /MCP tools need an API key/);
     assert.match(s, /\$0\.002 in USDC/);
     assert.match(s, /x402 on Base or MPP on Solana/);
   });

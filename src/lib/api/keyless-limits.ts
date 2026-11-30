@@ -57,9 +57,11 @@ export function keylessRatesSentence(): string {
 export function keylessDailySentence(): string | null {
   if (!keylessDailyEnabled()) return null;
   const usd = (Number(overagePriceAtomic()) / 1_000_000).toString();
-  return "Without a key, /api/v1/decision is free for the first " + KEYLESS_DAILY_FREE_LIMIT +
-    " calls per IP each UTC day. After that, each call costs $" + usd +
-    " in USDC, paid through x402 on Base or MPP on Solana. Seller checks on /api/v1/check stay free.";
+  return "Without a key, decision calls are free for the first " + KEYLESS_DAILY_FREE_LIMIT +
+    " per IP each UTC day. This covers /api/v1/decision, /api/v1/resources/{id}/decision and every MCP tool except check_x402_seller." +
+    " After that, each REST decision call costs $" + usd +
+    " in USDC, paid through x402 on Base or MPP on Solana, and the MCP tools need an API key." +
+    " Seller checks on /api/v1/check and check_x402_seller stay free.";
 }
 
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";
