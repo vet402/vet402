@@ -28,7 +28,8 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
-async function readThrough(): Promise<string | null> {
+/** Base の返金索引をどの時刻まで読んだか（索引の checkpoint のブロック時刻）。/reliability も使う。 */
+export async function readThrough(): Promise<string | null> {
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
   try {

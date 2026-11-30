@@ -55,6 +55,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 
 - [x402 settlements by chain](https://vet402.com/x402/chains): vet402's own L1 purchase counts per chain. It is not ecosystem-wide settlement volume. Base, Solana, Tempo (MPP), XRPL, Arc, Celo, Stellar, Arbitrum One, BNB Chain, Avalanche C-Chain.
 - [x402 purchase statistics](https://vet402.com/x402/statistics): paid purchase attempts, settled on-chain, delivered, and counts by chain from `GET /api/v1/observatory/state`.
+- [L1 reliability (30 days)](https://vet402.com/reliability): aggregate L1 purchase counts for the trailing 30 days (same predicates as observatory state `l1`). JSON: `GET /api/v1/reliability` (`computedAt` is the time to cite). HTML: https://vet402.com/reliability
 
 ## Source and packages
 

@@ -228,7 +228,7 @@ test("networkFilterCellLabel: カタログの鎖が絞り込みの外なら、�
 test("getObservatoryOverview の絞り込み SQL は購入 network と L0 の n_pass を残す", () => {
   const src = readFileSync("src/lib/observatory/reader.ts", "utf8");
   const start = src.indexOf("export async function getObservatoryOverview");
-  const end = src.indexOf("export const PAID_ATTEMPT_STATUSES", start);
+  const end = src.indexOf("export type L1ChainStats", start);
   assert.ok(start >= 0 && end > start);
   const slice = src.slice(start, end);
   assert.match(slice, /pn\.network IN/);
