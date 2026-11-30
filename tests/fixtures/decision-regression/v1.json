@@ -1,6 +1,6 @@
 {
   "schema": "vet402.decision-regression/1",
-  "formula_version": "2026-11-13.1",
+  "formula_version": "2026-11-30.1",
   "description": "Pinned decision inputs and expected outputs for formula_version regression.",
   "cases": [
     {
@@ -32,7 +32,7 @@
         "reason_codes": [
           "history_ok"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     },
     {
@@ -64,7 +64,7 @@
         "reason_codes": [
           "sybil_high"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     },
     {
@@ -96,7 +96,7 @@
         "reason_codes": [
           "shared_funder"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     },
     {
@@ -152,7 +152,7 @@
           "l1_delivered",
           "l2_undeclared"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     },
     {
@@ -208,7 +208,7 @@
           "l1_delivered",
           "l2_undeclared"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     },
     {
@@ -266,7 +266,7 @@
           "l1_delivered",
           "l2_undeclared"
         ],
-        "formula_version": "2026-11-13.1"
+        "formula_version": "2026-11-30.1"
       }
     }
   ]

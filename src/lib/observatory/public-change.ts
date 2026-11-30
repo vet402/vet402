@@ -6,6 +6,10 @@ export const PUBLIC_CHANGE_TYPES = [
   "seller.listing_changed",
   "seller.settle_drop",
   "seller.verdict_changed",
+  "endpoint.payto_changed",
+  "endpoint.down",
+  "endpoint.recovered",
+  "endpoint.price_changed",
 ] as const;
 export type PublicChangeType = (typeof PUBLIC_CHANGE_TYPES)[number];
 
@@ -39,6 +43,10 @@ function publicTypeForDbEvent(eventType: string): PublicChangeType | null {
   if (eventType === "delisted" || eventType === "relisted") return "seller.listing_changed";
   if (eventType === "settle_drop") return "seller.settle_drop";
   if (eventType === "verdict_changed") return "seller.verdict_changed";
+  if (eventType === "payto_changed") return "endpoint.payto_changed";
+  if (eventType === "endpoint_down") return "endpoint.down";
+  if (eventType === "endpoint_recovered") return "endpoint.recovered";
+  if (eventType === "price_changed") return "endpoint.price_changed";
   return null;
 }
 

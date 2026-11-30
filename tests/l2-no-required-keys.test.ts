@@ -291,8 +291,8 @@ test("JSON 配列本文・必須キー0の見本・カタログ null → conform
   assert.equal(checkL2Detailed(null, "[1,2]", "application/json", null, EX).status, "match");
 });
 
-test("rules_version 2026-11-13.1 と規則の文に L2 の新しい語", () => {
-  assert.equal(DECISION_RULES_VERSION, "2026-11-13.1");
+test("rules_version 2026-11-30.1 と規則の文に L2 の新しい語", () => {
+  assert.equal(DECISION_RULES_VERSION, "2026-11-30.1");
   assert.ok(DECISION_RULES_TEXT.includes("l2_conform_no_required_keys"));
   assert.ok(
     DECISION_RULES_TEXT.includes(

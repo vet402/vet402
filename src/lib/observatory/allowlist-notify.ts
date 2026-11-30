@@ -13,6 +13,7 @@ import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import {
   dispatchWebhookEvent,
   webhookTypeForDelistingEvent,
+  type WebhookDeliveryResult,
   type WebhookEvent,
 } from "@/lib/webhooks";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
@@ -42,9 +43,53 @@ export type AllowlistNotifySummary = {
   processed: number;
   dispatched: number;
   cursor: string | null;
+  /** 変化の行を書いた時刻（created_at）から送り終えるまでの最大（ミリ秒）。送った行が無ければ null。 */
+  maxDeliveryLatencyMs?: number | null;
+  /** 送り直しても届かなかった宛先の数。 */
+  undelivered?: number;
 };
 
-type DispatchFn = (apiKeyId: string, eventType: WebhookEvent, payload: unknown) => Promise<void>;
+/** 結果を返さない dispatch（試験の偽物）は、届いたとして扱う。 */
+type DispatchFn = (
+  apiKeyId: string,
+  eventType: WebhookEvent,
+  payload: unknown,
+  options?: { eventId?: string; countFailure?: boolean },
+) => Promise<WebhookDeliveryResult[] | void>;
+
+/** 1 回の実行の中で、届かなかった宛先へ送り直す回数と待ち（指数で伸ばす）。他の行の配信を長く止めない上限。 */
+export const NOTIFY_RETRY_ATTEMPTS = 2;
+export const NOTIFY_RETRY_BASE_MS = 1_000;
+
+let sleepForTests: ((ms: number) => Promise<void>) | null = null;
+export function setNotifySleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  sleepForTests = fn;
+}
+const sleep = (ms: number) => (sleepForTests ? sleepForTests(ms) : new Promise<void>((r) => setTimeout(r, ms)));
+
+/** 送り直しを始めてよい締切（cron の maxDuration 300 秒より前に、カーソルを書く時間を残す）。 */
+export const NOTIFY_RETRY_DEADLINE_MS = 200_000;
+
+/**
+ * 送り、届かなければ 1s・2s 待って送り直す。同じ event id を使うので、受け手は重複を捨てられる（冪等キー）。
+ * 送り直しの前の試行は失敗の回数に数えない（最後の試行だけ数える）。締切を過ぎたら送り直さない。
+ */
+export async function dispatchWithRetry(
+  dispatch: DispatchFn,
+  apiKeyId: string,
+  eventType: WebhookEvent,
+  payload: unknown,
+  eventId: string,
+  canRetry: () => boolean = () => true,
+): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= NOTIFY_RETRY_ATTEMPTS || !canRetry();
+    const results = (await dispatch(apiKeyId, eventType, payload, { eventId, countFailure: last })) ?? null;
+    const delivered = results === null || results.length === 0 || results.some((r) => r.ok);
+    if (delivered || last) return delivered;
+    await sleep(NOTIFY_RETRY_BASE_MS * 2 ** attempt);
+  }
+}
 
 async function readCheckpoint(): Promise<string | null> {
   const db = getDb();
@@ -118,7 +163,10 @@ export async function notifyAllowlistChanges(
     const committed = events.filter((e) => e.createdAt && e.createdAt <= new Date());
     if (committed.length === 0) return { processed: 0, dispatched: 0, cursor: formatCursor(since.at, since.id) };
 
+    const runStartedAt = Date.now();
     let dispatched = 0;
+    let undelivered = 0;
+    let maxDeliveryLatencyMs: number | null = null;
     for (const ev of committed) {
       const hookType = webhookTypeForDelistingEvent(ev.eventType);
       if (!hookType) continue;
@@ -159,15 +207,30 @@ export async function notifyAllowlistChanges(
         if (!PRO_PLANS.has(w.plan as "pro" | "scale")) continue;
         if (await paidNotifyBlockedForOwner(ownerId)) continue;
         if (await sellerSelfExclusionForOwner(ownerId, sellerHost)) continue;
-        await dispatch(w.apiKeyId, hookType, payload);
+        const ok = await dispatchWithRetry(
+          dispatch,
+          w.apiKeyId,
+          hookType,
+          payload,
+          `evt_${ev.id}`,
+          () => Date.now() - runStartedAt < NOTIFY_RETRY_DEADLINE_MS,
+        );
+        if (!ok) {
+          undelivered++;
+          continue;
+        }
         dispatched++;
+        if (ev.createdAt) {
+          const lag = Date.now() - ev.createdAt.getTime();
+          maxDeliveryLatencyMs = maxDeliveryLatencyMs === null ? lag : Math.max(maxDeliveryLatencyMs, lag);
+        }
       }
     }
 
     const last = committed[committed.length - 1]!;
     const next = formatCursor(last.createdAtText, last.id);
     await writeCheckpoint(next);
-    return { processed: committed.length, dispatched, cursor: next };
+    return { processed: committed.length, dispatched, cursor: next, maxDeliveryLatencyMs, undelivered };
   } catch (error) {
     if (isMissingSchemaError(error)) return { processed: 0, dispatched: 0, cursor: null };
     throw error;

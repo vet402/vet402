@@ -39,7 +39,7 @@ export async function listObservatoryChanges(params: {
               )`
             : sql`true`,
           host ? sql`${sellerHostSql(sql`${x402Endpoints.resourceKey}`)} = ${host}::text` : sql`true`,
-          sql`${x402DelistingEvents.eventType} IN ('delisted','relisted','settle_drop','verdict_changed')`,
+          sql`${x402DelistingEvents.eventType} IN ('delisted','relisted','settle_drop','verdict_changed','payto_changed','endpoint_down','endpoint_recovered','price_changed')`,
         ),
       )
       .orderBy(x402DelistingEvents.createdAt, x402DelistingEvents.id)

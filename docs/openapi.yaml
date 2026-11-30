@@ -5113,7 +5113,7 @@ paths:
                         changeId: { type: string, format: uuid }
                         type:
                           type: string
-                          enum: [seller.listing_changed, seller.settle_drop, seller.verdict_changed]
+                          enum: [seller.listing_changed, seller.settle_drop, seller.verdict_changed, endpoint.payto_changed, endpoint.down, endpoint.recovered, endpoint.price_changed]
                         sellerHost: { type: string }
                         endpointId: { type: string, format: uuid }
                         resourceKey: { type: string }
@@ -7127,12 +7127,20 @@ components:
 
     WebhookEventType:
       type: string
-      enum: [watch.verdict_changed, outcome.recorded, list.changed]
+      enum: [watch.verdict_changed, outcome.recorded, list.changed, seller.listing_changed, seller.settle_drop, seller.verdict_changed, endpoint.payto_changed, endpoint.down, endpoint.recovered, endpoint.price_changed]
       description: >-
         Subscribable webhook events. watch.verdict_changed = a watchlist
         target's recommendation moved on a re-scan; outcome.recorded = an
         outcome landed on a verdict you requested; list.changed = your own
-        manual whitelist/blacklist changed. Scores themselves are never pushed.
+        manual whitelist/blacklist changed. Scores themselves are not pushed.
+        The seller.* and endpoint.* events are listed only when seller change
+        alerts are on (Pro and Scale, watched seller hosts). endpoint.payto_changed
+        = an L0 probe read a payTo that differs from the one in the previous
+        passing probe. endpoint.down = the given number of failing L0 probes in a
+        row (default 3). endpoint.recovered = a passing probe after endpoint.down.
+        endpoint.price_changed = the amount read by a passing probe differs from
+        the previous passing probe. They are written when the probe runs and
+        sent by the job that runs every 5 minutes.
 
     Webhook:
       type: object
@@ -7153,8 +7161,10 @@ components:
         The JSON body POSTed to your endpoint. Signed with header
         `Vouch-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<rawBody>">`.
         Verify by recomputing the HMAC with your whsec_ secret in constant time
-        and rejecting a timestamp more than 300s old (replay guard). Delivery is
-        at-most-once (no retry); dedupe on `id`.
+        and rejecting a timestamp more than 300s old (replay guard). Seller and
+        endpoint alerts are sent again up to 2 times in the same run (after 1s,
+        then 2s) with the same `id` when the receiver does not answer 2xx. Other
+        events are sent once. Dedupe on `id`.
       required: [id, type, createdAt, data]
       properties:
         id:
@@ -7528,12 +7538,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-11-13.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-11-30.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     DecisionResult:
@@ -7571,7 +7581,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-11-13.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-11-30.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.

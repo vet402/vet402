@@ -65,16 +65,30 @@ export const SELLER_CHANGE_WEBHOOK_EVENTS = [
   "seller.verdict_changed",
 ] as const;
 
+/**
+ * L0 の巡回が書く変化（A-L10）。delivery.failed（L1 で売り手側の失敗が確定）と delivery.refunded（返金を確認）は
+ * まだ発火する経路が無いので、購読できる語に載せない（発火しない語を売らない）。名前は DELIVERY_WEBHOOK_EVENTS_RESERVED に残す。
+ */
+export const ENDPOINT_CHANGE_WEBHOOK_EVENTS = [
+  "endpoint.payto_changed",
+  "endpoint.down",
+  "endpoint.recovered",
+  "endpoint.price_changed",
+] as const;
+export const DELIVERY_WEBHOOK_EVENTS_RESERVED = ["delivery.failed", "delivery.refunded"] as const;
+
 /** Base events always advertised when the webhooks API lists event types. */
 export const WEBHOOK_EVENTS = CORE_WEBHOOK_EVENTS;
 
 export type CoreWebhookEvent = (typeof CORE_WEBHOOK_EVENTS)[number];
 export type SellerChangeWebhookEvent = (typeof SELLER_CHANGE_WEBHOOK_EVENTS)[number];
-export type WebhookEvent = CoreWebhookEvent | SellerChangeWebhookEvent;
+export type EndpointChangeWebhookEvent = (typeof ENDPOINT_CHANGE_WEBHOOK_EVENTS)[number];
+export type DeliveryWebhookEvent = (typeof DELIVERY_WEBHOOK_EVENTS_RESERVED)[number];
+export type WebhookEvent = CoreWebhookEvent | SellerChangeWebhookEvent | EndpointChangeWebhookEvent | DeliveryWebhookEvent;
 
 export function listWebhookEvents(): readonly string[] {
   return paidChangeNotifyEnabled()
-    ? [...CORE_WEBHOOK_EVENTS, ...SELLER_CHANGE_WEBHOOK_EVENTS]
+    ? [...CORE_WEBHOOK_EVENTS, ...SELLER_CHANGE_WEBHOOK_EVENTS, ...ENDPOINT_CHANGE_WEBHOOK_EVENTS]
     : [...CORE_WEBHOOK_EVENTS];
 }
 
@@ -95,12 +109,21 @@ export function isSellerChangeWebhookEvent(v: string): v is SellerChangeWebhookE
   return (SELLER_CHANGE_WEBHOOK_EVENTS as readonly string[]).includes(v);
 }
 
+export function isEndpointChangeWebhookEvent(v: string): v is EndpointChangeWebhookEvent {
+  return (ENDPOINT_CHANGE_WEBHOOK_EVENTS as readonly string[]).includes(v);
+}
+
 export function webhookTypeForDelistingEvent(
   eventType: string,
-): SellerChangeWebhookEvent | null {
+): WebhookEvent | null {
   if (eventType === "delisted" || eventType === "relisted") return "seller.listing_changed";
   if (eventType === "settle_drop") return "seller.settle_drop";
   if (eventType === "verdict_changed") return "seller.verdict_changed";
+  if (eventType === "payto_changed") return "endpoint.payto_changed";
+  if (eventType === "endpoint_down") return "endpoint.down";
+  if (eventType === "endpoint_recovered") return "endpoint.recovered";
+  if (eventType === "price_changed") return "endpoint.price_changed";
+  if (eventType === "delivery_failed") return "delivery.failed";
   return null;
 }
 
@@ -459,18 +482,28 @@ async function recordDeliveryFailure(id: string): Promise<void> {
   }
 }
 
-async function deliverOne(row: WebhookRow, eventType: WebhookEvent, payload: unknown): Promise<void> {
+export type WebhookDeliveryResult = { ok: boolean; latencyMs: number; eventId: string };
+
+async function deliverOne(
+  row: WebhookRow,
+  eventType: WebhookEvent,
+  payload: unknown,
+  eventId?: string,
+  countFailure = true,
+): Promise<WebhookDeliveryResult> {
+  const started = Date.now();
+  const evtId = eventId ?? `evt_${randomBytes(12).toString("base64url")}`;
   const db = getDb();
   // Re-validate at delivery time: the URL was checked at registration, but
   // this is the moment we actually egress.
   if (!isSafeWebhookUrl(row.url)) {
-    return;
+    return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }
   let url: URL;
   try {
     url = new URL(row.url);
   } catch {
-    return;
+    return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }
   // DNS-rebinding pin: resolve NOW, require every resolved address to be
   // public, and connect to that verified IP literal below. A hostname whose
@@ -478,11 +511,11 @@ async function deliverOne(row: WebhookRow, eventType: WebhookEvent, payload: unk
   // opens. This is the invariant enforcement, not a best-effort narrowing.
   const target = await resolveDeliveryTarget(url.hostname, webhookDeliveryForTests?.resolve ?? undefined);
   if (!target) {
-    return; // unresolvable or resolves to a non-public address → never deliver
+    return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }
 
   const body = JSON.stringify({
-    id: `evt_${randomBytes(12).toString("base64url")}`,
+    id: evtId,
     type: eventType,
     createdAt: new Date().toISOString(),
     data: payload,
@@ -493,7 +526,7 @@ async function deliverOne(row: WebhookRow, eventType: WebhookEvent, payload: unk
   } catch (error) {
     logServerErrorSafe("webhook_secret_open", error);
     await recordDeliveryFailure(row.id);
-    return;
+    return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }
   if (opened.reseal && db) {
     try {
@@ -513,20 +546,21 @@ async function deliverOne(row: WebhookRow, eventType: WebhookEvent, payload: unk
     ? await webhookDeliveryForTests.post(url, target.ip, body, headers)
     : await postPinned(url, target.ip, body, headers);
 
-  if (!db) return;
+  if (!db) return { ok, latencyMs: Date.now() - started, eventId: evtId };
   try {
     if (ok) {
       await db
         .update(webhooks)
         .set({ failureCount: 0, lastDeliveredAt: new Date() })
         .where(eq(webhooks.id, row.id));
-    } else {
+    } else if (countFailure) {
+      // 同じ実行の中の送り直しの前の試行は数えない（自動で無効にする 20 回を、送り直しの分だけ早めない）。
       await recordDeliveryFailure(row.id);
-      return;
     }
   } catch (error) {
     if (!isMissingSchemaError(error)) logServerErrorSafe("webhook_bookkeeping", error);
   }
+  return { ok, latencyMs: Date.now() - started, eventId: evtId };
 }
 
 /**
@@ -538,10 +572,11 @@ export async function dispatchWebhookEvent(
   apiKeyId: string | null,
   eventType: WebhookEvent,
   payload: unknown,
-): Promise<void> {
-  if (!apiKeyId) return;
+  options: { eventId?: string; eventCreatedAt?: Date | string; countFailure?: boolean } = {},
+): Promise<WebhookDeliveryResult[]> {
+  if (!apiKeyId) return [];
   const db = getDb();
-  if (!db) return;
+  if (!db) return [];
   let rows: WebhookRow[];
   try {
     const found = await db
@@ -558,14 +593,18 @@ export async function dispatchWebhookEvent(
     }));
   } catch (error) {
     if (!isMissingSchemaError(error)) logServerErrorSafe("webhook_lookup", error);
-    return;
+    return [];
   }
 
-  await Promise.all(
+  const eventId = options.eventId ?? `evt_${randomBytes(12).toString("base64url")}`;
+  return Promise.all(
     rows
       .filter((r) => r.events.includes(eventType))
       .map((r) =>
-        deliverOne(r, eventType, payload).catch((error) => logServerErrorSafe("webhook_delivery", error)),
+        deliverOne(r, eventType, payload, eventId, options.countFailure !== false).catch((error) => {
+          logServerErrorSafe("webhook_delivery", error);
+          return { ok: false, latencyMs: 0, eventId };
+        }),
       ),
   );
 }

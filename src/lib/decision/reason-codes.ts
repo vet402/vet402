@@ -266,6 +266,24 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     sellerCanFix: "yes",
   },
   {
+    code: "payto_changed_unverified",
+    role: "payer",
+    effect: "WARN",
+    meaning:
+      "The payTo in the latest L0 pass probe differs from an earlier pass probe on this endpoint in the last 30 days, and vet402 has no delivered purchase to that payTo on that network yet.",
+    forPayer: "Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network before paying.",
+    sellerCanFix: "yes",
+  },
+  {
+    code: "payto_changed_declared",
+    role: "payer",
+    effect: "none",
+    meaning:
+      "The payTo in the latest L0 pass probe differs from an earlier pass, and the new payTo is a wallet with a signed payee registration in vet402. The registration is not tied to this seller, so payto_changed_unverified stays until a purchase delivers to the new payTo.",
+    forPayer: "This reason does not change the recommendation. payto_changed_unverified is still shown.",
+    sellerCanFix: "yes",
+  },
+  {
     code: "wash_dominated",
     role: "payer",
     effect: "BLOCK",

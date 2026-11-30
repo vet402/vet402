@@ -43,6 +43,7 @@ import type { DemandShapeRow } from "@/lib/settlements/demand-shape";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import { fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
 import type { L1Timeline } from "./rules";
@@ -793,6 +794,8 @@ export type SellerFactsLoaded = {
   l2PurchaseId?: string | null;
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
+  /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
+  paytoChange?: PaytoChangeSignals;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -908,7 +911,12 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
   if (!ep) return null;
 
   const probeRowsP = db.execute(sql`
-    SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent
+    SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent,
+           -- payTo の変化を見るのに要るのは pass の回の offered の payTo と、その鎖の名前だけ。raw_response_meta 全体は読まない（判定の速さ）。
+           CASE WHEN verdict = 'pass' AND jsonb_typeof(raw_response_meta->'offered') = 'array' THEN (
+             SELECT jsonb_agg(jsonb_build_object('payTo', o->>'payTo', 'network', o->>'network'))
+             FROM jsonb_array_elements(raw_response_meta->'offered') o
+           ) END AS offered_min
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
     ORDER BY probed_at DESC LIMIT 200
   `);
@@ -975,7 +983,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
   ]);
   const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;
 
-  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput>((r) => ({
+  const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
     probedAt: String(r.probed_at),
     verdict: String(r.verdict),
     dialect: r.dialect === null ? null : String(r.dialect),
@@ -983,6 +991,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     priceAmount: r.price_consistent === false ? "changed" : "declared",
     priceAsset: null,
     payTo: r.metadata_consistent === false ? "changed" : "declared",
+    rawMeta: r.offered_min ? { offered: r.offered_min } : undefined,
   }));
 
   const l0VerdictsNeeded = l0VerdictsNeededBeforeWindow(probes);
@@ -1031,6 +1040,19 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
   const verifiedTerms = verifiedTermsOf(rowsOf<Record<string, unknown>>(verifiedTermsRows)[0] ?? null);
   const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));
 
+  let verifiedPayeeWallets = new Set<string>();
+  const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+  if (paytoPreview.currentPayTo) {
+    const w = paytoPreview.currentPayTo;
+    const hit = rowsOf<{ hit: number }>(
+      await db.execute(sql`
+        SELECT 1 AS hit FROM verified_payees WHERE lower(wallet) = ${w} LIMIT 1
+      `),
+    );
+    if (hit.length > 0) verifiedPayeeWallets = new Set([w]);
+  }
+  const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+
   const lastDeliveredAt = toIsoUtc(lastSigned?.last_delivered ?? null);
   const declaredSchema = ep.declared_schema ?? null;
   let lastDeliveryOutsideWindow: PurchaseInput | null = null;
@@ -1067,6 +1089,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     verifiedPayToByNetwork,
     l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow),
     l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow),
+    paytoChange,
     endpoint: {
       id: ep.id,
       resourceId: ep.resource_id,
