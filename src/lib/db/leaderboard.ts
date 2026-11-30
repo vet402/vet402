@@ -65,6 +65,9 @@ export async function fetchLeaderboard(limit = 25): Promise<LeaderboardRow[]> {
       WHERE trust_score IS NOT NULL
         AND COALESCE(agent_id::text, wallet) IS NOT NULL
         AND COALESCE(signals->>'kind', '') <> 'payee_score'
+        -- 2026-11-30: the second benchmark set (sellers with L1 delivery records) is carried
+        -- as IDs only. Its rows must never put a seller address on the public leaderboard.
+        AND COALESCE(signals->'benchmark'->>'set', '') <> 'l1_delivered'
         AND created_at > now() - (${LEADERBOARD_WINDOW_DAYS} || ' days')::interval
       ORDER BY COALESCE(agent_id::text, wallet), created_at DESC
     `);
