@@ -85,6 +85,8 @@ export async function fetchBenchmarkRows(windowDays = 90): Promise<BenchmarkRow[
         recommendation: trustEvents.recommendation,
         outcomeType: verdictOutcomes.outcomeType,
         detectedAt: verdictOutcomes.detectedAt,
+        // 2026-11-30 (A-X R1): the stored signals say WHY a known-good address was not ALLOW.
+        signals: trustEvents.signals,
       })
       .from(verdictOutcomes)
       .innerJoin(trustEvents, eq(trustEvents.id, verdictOutcomes.trustEventId))

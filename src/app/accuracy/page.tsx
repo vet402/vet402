@@ -680,6 +680,16 @@ export default async function AccuracyPage() {
                 ALLOW; {benchmark.knownGood.warned} of them score WARN. So 0% means
                 &ldquo;none were blocked&rdquo;, not &ldquo;all were passed&rdquo;. The engine is
                 cautious on this set, not accurate on it.
+                {benchmark.knownGood.notAllowedCauses.no_payment_history > 0 ? (
+                  <>
+                    {" "}
+                    {benchmark.knownGood.notAllowedCauses.no_payment_history} of them had no verified
+                    x402 settlement and no L1 purchase on Base when scanned. Without one, an
+                    unregistered wallet tops out at a score of 50, under the ALLOW line of 70, however
+                    old and busy the wallet is. The cause of each not-ALLOW result is in{" "}
+                    <code>operatorBenchmark.knownGood.notAllowedCauses</code> on /api/v1/accuracy.
+                  </>
+                ) : null}
               </p>
             ) : null}
             <p className="doc-note mt-5 max-w-[70ch]">

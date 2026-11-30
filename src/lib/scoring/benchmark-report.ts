@@ -1,4 +1,5 @@
 import { MIN_SAMPLE } from "./accuracy";
+import { countHardFlags, hasUnavailableInput } from "./verdict";
 
 // ============================================================
 // Vouch — operator-benchmark report arithmetic (2026-08-06).
@@ -35,6 +36,74 @@ export interface BenchmarkRow {
   /** confirmed_fraud (known-bad) | confirmed_legitimate (known-good) */
   outcomeType: string;
   detectedAt: string | Date | null;
+  /**
+   * The seeded verdict's stored signals (trust_events.signals). Optional so a
+   * reader that does not select it still compiles; absent means the cause of a
+   * WARN/BLOCK is reported as "signals_missing", never guessed.
+   */
+  signals?: unknown;
+}
+
+/**
+ * Why a benchmark verdict was not ALLOW (2026-11-30, TEN_OUT_OF_TEN A-X R1).
+ *
+ * Read from the signals the engine itself stored on the seeded verdict, in a
+ * fixed order (first match wins), so every not-ALLOW row lands in exactly one
+ * cause and the counts add up to warned + blocked:
+ *   unmeasured_input     a read failed (*_unavailable): fail-closed, not a finding
+ *   sybil_flag           a hard sybil flag was raised about the subject
+ *   no_payment_history   0 verified x402 settlements and 0 L1 purchases. The
+ *                        0.40 economic axis then sits at its 30 floor, and a
+ *                        bare wallet tops out at 50 (WARN) whatever its age
+ *                        and tx count (tests/benchmark.test.ts pins the arithmetic,
+ *                        docs/ops/benchmark-2026-12.md explains it).
+ *   below_allow_threshold payment history exists, the score is still under 70
+ *   signals_missing      the row carries no signals to read
+ */
+export type BenchmarkVerdictCause =
+  | "unmeasured_input"
+  | "sybil_flag"
+  | "no_payment_history"
+  | "below_allow_threshold"
+  | "signals_missing";
+
+export const BENCHMARK_VERDICT_CAUSES: readonly BenchmarkVerdictCause[] = [
+  "unmeasured_input",
+  "sybil_flag",
+  "no_payment_history",
+  "below_allow_threshold",
+  "signals_missing",
+];
+
+type StoredSignals = {
+  x402?: { paymentCount?: unknown; l1PurchaseCount?: unknown };
+  sybil?: { flags?: unknown };
+};
+
+function asCount(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function classifyVerdictCause(signals: unknown): BenchmarkVerdictCause {
+  if (!signals || typeof signals !== "object") return "signals_missing";
+  const s = signals as StoredSignals;
+  const rawFlags = s.sybil?.flags;
+  const flags = Array.isArray(rawFlags) ? rawFlags.filter((f): f is string => typeof f === "string") : [];
+  if (hasUnavailableInput(flags)) return "unmeasured_input";
+  if (countHardFlags(flags) > 0) return "sybil_flag";
+  if (!s.x402) return "signals_missing";
+  if (asCount(s.x402.paymentCount) === 0 && asCount(s.x402.l1PurchaseCount) === 0) {
+    return "no_payment_history";
+  }
+  return "below_allow_threshold";
+}
+
+function emptyCauses(): Record<BenchmarkVerdictCause, number> {
+  return Object.fromEntries(BENCHMARK_VERDICT_CAUSES.map((c) => [c, 0])) as Record<
+    BenchmarkVerdictCause,
+    number
+  >;
 }
 
 export interface BenchmarkReport {
@@ -57,6 +126,10 @@ export interface BenchmarkReport {
     blocked: number; // false positives
     /** blocked / total, null below minSample — the unflattering number */
     falsePositiveRate: number | null;
+    /** Why each not-ALLOW address (warned + blocked) was not ALLOW. Sums to warned + blocked. */
+    notAllowedCauses: Record<BenchmarkVerdictCause, number>;
+    /** Age in whole days of the scans these counts rest on (latest scan per address). */
+    scanAgeDays: { newest: number; oldest: number } | null;
   };
   /** raw scan rows in the window (each address may have several) */
   scans: number;
@@ -75,7 +148,7 @@ function toTime(value: string | Date | null): number {
   return Number.isFinite(t) ? t : 0;
 }
 
-export function computeBenchmarkReport(rows: BenchmarkRow[]): BenchmarkReport {
+export function computeBenchmarkReport(rows: BenchmarkRow[], nowMs: number = Date.now()): BenchmarkReport {
   // Latest scan per address. Rows with no wallet or an unknown outcome type
   // are ignored defensively — an unclassifiable row must not move a
   // published rate (same rule as accuracy.ts).
@@ -106,6 +179,9 @@ export function computeBenchmarkReport(rows: BenchmarkRow[]): BenchmarkReport {
 
   const bad = { total: 0, detected: 0, blocked: 0, warned: 0, missed: 0 };
   const good = { total: 0, allowed: 0, warned: 0, blocked: 0 };
+  const goodCauses = emptyCauses();
+  let goodNewestMs = 0;
+  let goodOldestMs = Number.POSITIVE_INFINITY;
 
   for (const row of latest.values()) {
     const rec = row.recommendation?.toUpperCase();
@@ -123,9 +199,17 @@ export function computeBenchmarkReport(rows: BenchmarkRow[]): BenchmarkReport {
       }
     } else {
       good.total += 1;
+      const t = toTime(row.detectedAt);
+      if (t > 0) {
+        if (t > goodNewestMs) goodNewestMs = t;
+        if (t < goodOldestMs) goodOldestMs = t;
+      }
       if (rec === "ALLOW") good.allowed += 1;
-      else if (rec === "WARN") good.warned += 1;
-      else good.blocked += 1;
+      else {
+        if (rec === "WARN") good.warned += 1;
+        else good.blocked += 1;
+        goodCauses[classifyVerdictCause(row.signals)] += 1;
+      }
     }
   }
 
@@ -147,6 +231,14 @@ export function computeBenchmarkReport(rows: BenchmarkRow[]): BenchmarkReport {
     knownGood: {
       ...good,
       falsePositiveRate: rate(good.blocked, good.total),
+      notAllowedCauses: goodCauses,
+      scanAgeDays:
+        goodNewestMs > 0
+          ? {
+              newest: Math.max(0, Math.floor((nowMs - goodNewestMs) / 86_400_000)),
+              oldest: Math.max(0, Math.floor((nowMs - goodOldestMs) / 86_400_000)),
+            }
+          : null,
     },
     scans,
     lastScanAt: lastScanMs > 0 ? new Date(lastScanMs).toISOString() : null,
