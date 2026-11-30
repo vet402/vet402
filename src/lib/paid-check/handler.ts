@@ -236,6 +236,7 @@ export async function handlePaidCheck(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
+      logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
       return payment402(request, rh, verified.error);
@@ -302,6 +303,7 @@ async function handleMppPull(
 ): Promise<NextResponse> {
   const prepared = await prepareMppPullPayment(authPayment, mppDeps);
   if ("error" in prepared) {
+    logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_prepare:${prepared.error}`));
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return payment402(request, gate.ok ? gate.headers : {}, prepared.error);
   }
@@ -323,6 +325,7 @@ async function handleMppPull(
         { status: 503, headers: exposeHeaders({ "Retry-After": "5" }) },
       );
     }
+    logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     return payment402(request, gate.ok ? gate.headers : {}, settled.error);
   }
