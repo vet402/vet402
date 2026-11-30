@@ -6,8 +6,16 @@ export type MppSolanaRequest = {
   amount: string;
   currency: string;
   recipient: string;
-  methodDetails: { supportedModes: string[] };
+  methodDetails: { network: "mainnet"; decimals: number; supportedModes: string[] };
 };
+
+/**
+ * draft-solana-charge §7.2: an SPL charge must state the mint's decimals. Clients built on
+ * solana-foundation/pay-kit (the pay CLI) refuse a challenge without it
+ * ("methodDetails.decimals is required for SPL charges"). USDC on Solana has 6 decimals.
+ * network is optional in the spec (default mainnet) and is stated so a client can pin it.
+ */
+export const SOLANA_USDC_DECIMALS = 6;
 
 function b64urlJson(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -44,7 +52,7 @@ export function buildMppSolanaChallenge(
     amount,
     currency: SOLANA_USDC_MINT,
     recipient: rails.recipient,
-    methodDetails: { supportedModes: [...supportedModes] },
+    methodDetails: { network: "mainnet", decimals: SOLANA_USDC_DECIMALS, supportedModes: [...supportedModes] },
   };
   const requestB64 = b64urlJson(request);
   const expires = new Date(nowMs + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();

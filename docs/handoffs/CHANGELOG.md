@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 有料の check の MPP の challenge に decimals と network を足す
+
+- **何を**: `buildMppSolanaChallenge`（src/lib/paid-check/mpp-challenge.ts）の `methodDetails` に `decimals: 6`（Solana の USDC）と `network: "mainnet"` を足した。試験 tests/mpp-challenge-spl-fields-1130.test.ts。
+- **なぜ**: 11/30 にオーナーが pay CLI（solana-foundation/pay）で `/api/v1/paid/check` を1回払おうとして、`MPP payment error: Failed to build credential: Invalid challenge: methodDetails.decimals is required for SPL charges (spec §7.2)` で止まった（お金は動いていない）。pay-kit の Rust・TypeScript の client はどちらも decimals を読む。
+- **影響**: challenge の request が変わるので id の HMAC も変わる（発行と検証は同じ関数なので互換の問題はない）。PAID_CHECK_MPP_PULL は 11/30 から本番で ON。
+
+---
+
 ## 2026-11-30 L0 の1回あたりの量を測る（A-L1 R1）
 
 - **何を**: `/api/cron/l0-coverage` と `/api/cron/l0-probe` が、1回ごとに件数と所要時間を1行ログに残す（`cron.l0-run`・件数だけで URL は出さない）。`docs/ops/l0-throughput.md` に、7日の実行回数（1日11回・79回とも HTTP 200）、1回の上限（最悪 coverage 880 件・c1/c2 480 件）、公開 state の実績（24時間で 7,153 件）を書いた。
