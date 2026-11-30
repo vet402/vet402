@@ -11,9 +11,14 @@
 // ============================================================
 import { unstable_cache } from "next/cache";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
-import { fetchAccuracyRows, fetchBenchmarkRows } from "@/lib/db/outcome-reader";
+import { fetchAccuracyRows, fetchBenchmarkRows, fetchDeliveredBenchmarkRows } from "@/lib/db/outcome-reader";
 import { computeAccuracyReport, type AccuracyReport } from "@/lib/scoring/accuracy";
-import { computeBenchmarkReport, type BenchmarkReport } from "@/lib/scoring/benchmark-report";
+import {
+  computeBenchmarkReport,
+  computeDeliveredBenchmarkReport,
+  type BenchmarkReport,
+  type DeliveredBenchmarkReport,
+} from "@/lib/scoring/benchmark-report";
 import {
   computeL0Accuracy,
   fetchL0AccuracyInput,
@@ -25,6 +30,7 @@ import {
 /** 頁が描いた集計の読んだ時刻（キャッシュ充填時・ISO8601 UTC）。 */
 export type AccuracyReportRead = AccuracyReport & { readAt: string };
 export type BenchmarkReportRead = BenchmarkReport & { readAt: string };
+export type DeliveredBenchmarkReportRead = DeliveredBenchmarkReport & { readAt: string };
 export type L0AccuracyRead = { l0: L0Accuracy; readAt: string };
 export type SloSnapshotRead = { slo: SloSnapshot; readAt: string };
 
@@ -51,6 +57,19 @@ export const getBenchmarkReportCached: () => Promise<BenchmarkReportRead> = unst
     };
   },
   ["accuracy:benchmark-report:readAt"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["accuracy"] },
+);
+
+/** 2つ目の known-good 集合（L1 の配達記録がある売り手・2026-11-30）。1つ目とは別の読み。 */
+export const getDeliveredBenchmarkReportCached: () => Promise<DeliveredBenchmarkReportRead> = unstable_cache(
+  async () => {
+    const readAt = new Date().toISOString();
+    return {
+      ...computeDeliveredBenchmarkReport(await fetchDeliveredBenchmarkRows(90)),
+      readAt,
+    };
+  },
+  ["accuracy:benchmark-delivered-report:readAt"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["accuracy"] },
 );
 

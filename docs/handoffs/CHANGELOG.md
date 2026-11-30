@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 ベンチマークの2つ目の known-good 集合（L1 の配達記録がある売り手・A-X (a)）
+
+- **何を**: 選び方の規則 v1 を `src/lib/benchmark/delivered-set.ts` と `docs/ops/benchmark-delivered-set.md` に固定（直近30日・delivered 5件以上・judged settled に対する delivered 90%以上・EVM の payTo・運営自身を除く・最大25件）。売り手は `l1d-` + sha256 の ID で持つ。payee エンジンで週1回採点（`/api/cron/benchmark-delivered-scan`・水 10:30 UTC）。`/api/v1/accuracy` の `operatorBenchmarkDelivered` と /accuracy に、1つ目と並べて件数だけ出す。
+- **なぜ**: 1つ目の集合は Base の外で評判を得た財布で、エンジンが見る Base の支払いの証拠をほぼ持たない。執行の判断 (a)。
+- **影響**: 1つ目の集合・その数字・規則・閾値・rules_version は変えていない。行は source = operator_benchmark のままなので、外部の正確性レポートと payee エンジンの結果フィードからは今までどおり外れる。`evidence.benchmarkSet = l1_delivered` で分け、`fetchBenchmarkRows` はこの行を読まない。この集合は配達記録で選び、エンジンも配達記録を証拠に使うので、ALLOW 率は独立した検証ではない（API と頁に注記）。
+
+---
+
 ## 2026-11-30 匿名の1日100回の無料枠（WO-2）を ON にするための説明文
 
 - **何を**: `keylessDailySentence()`（src/lib/api/keyless-limits.ts）を足し、料金頁（PricingSection）と /docs/api に「鍵なしの /api/v1/decision は IP ごと UTC の1日100回まで無料、その後は1回 $0.002（USDC・Base の x402 か Solana の MPP）、/api/v1/check は無料のまま」を出す。旗 `KEYLESS_DAILY_X402` が OFF の間は何も出さない。
