@@ -13,6 +13,14 @@ WORK_ORDERS への発注。読むだけの調査は対象外。`docs/application
 
 ---
 
+## 2026-11-30 L0 の1回あたりの量を測る（A-L1 R1）
+
+- **何を**: `/api/cron/l0-coverage` と `/api/cron/l0-probe` が、1回ごとに件数と所要時間を1行ログに残す（`cron.l0-run`・件数だけで URL は出さない）。`docs/ops/l0-throughput.md` に、7日の実行回数（1日11回・79回とも HTTP 200）、1回の上限（最悪 coverage 880 件・c1/c2 480 件）、公開 state の実績（24時間で 7,153 件）を書いた。
+- **なぜ**: 応答の本文はログに残らず、1回に何件測れたかを後から誰も数えられなかった。24時間の実績が最悪の上限（1日 7,680）に近く、4,500 の上限よりずっと下にあるので、詰まりは件数の上限でなくレーンの時間（遅い・答えない出品が 10.5 秒まで握る）と読める。全件 30 分は今の約1,000倍が要り、tier 化（R2）が要る。
+- **影響**: 周期・上限・判定は変えていない。ログが1行増えるだけ。1週間たまったら doc の未測定の欄を埋める。
+
+---
+
 ## 2026-11-30 ベンチマークの2つ目の known-good 集合（L1 の配達記録がある売り手・A-X (a)）
 
 - **何を**: 選び方の規則 v1 を `src/lib/benchmark/delivered-set.ts` と `docs/ops/benchmark-delivered-set.md` に固定（直近30日・delivered 5件以上・judged settled に対する delivered 90%以上・EVM の payTo・運営自身を除く・最大25件）。売り手は `l1d-` + sha256 の ID で持つ。payee エンジンで週1回採点（`/api/cron/benchmark-delivered-scan`・水 10:30 UTC）。`/api/v1/accuracy` の `operatorBenchmarkDelivered` と /accuracy に、1つ目と並べて件数だけ出す。
