@@ -2539,6 +2539,41 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/stats/keyless-callers:
+    get:
+      operationId: statsKeylessCallers
+      tags: [Observatory]
+      summary: Weekly keyless caller counts (no stored IP or UA)
+      description: |
+        Counts distinct caller hashes for keyless GET /api/v1/check and
+        GET /api/v1/decision. The in-progress ISO week includes `in_progress: true`.
+        Only counts are returned.
+      security: []
+      responses:
+        "200":
+          description: Weekly rollups and the current week.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [weeks]
+                properties:
+                  weeks:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - week_start
+                        - keyless_callers_7d
+                        - keyless_callers_2plus_days_7d
+                        - keyless_callers_returning_wow
+                      properties:
+                        week_start: { type: string, format: date }
+                        keyless_callers_7d: { type: integer }
+                        keyless_callers_2plus_days_7d: { type: integer }
+                        keyless_callers_returning_wow: { type: integer }
+                        in_progress: { type: boolean }
+
   /api/v1/stats/public:
     get:
       operationId: statsPublic
@@ -2643,41 +2678,6 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           description: The usage tables could not be read.
-
-  /api/v1/stats/keyless-callers:
-    get:
-      operationId: statsKeylessCallers
-      tags: [Observatory]
-      summary: Weekly keyless caller counts (no stored IP or UA)
-      description: |
-        Counts distinct caller hashes for keyless GET /api/v1/check and
-        GET /api/v1/decision. The in-progress ISO week includes `in_progress: true`.
-        Only counts are returned.
-      security: []
-      responses:
-        "200":
-          description: Weekly rollups and the current week.
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [weeks]
-                properties:
-                  weeks:
-                    type: array
-                    items:
-                      type: object
-                      required:
-                        - week_start
-                        - keyless_callers_7d
-                        - keyless_callers_2plus_days_7d
-                        - keyless_callers_returning_wow
-                      properties:
-                        week_start: { type: string, format: date }
-                        keyless_callers_7d: { type: integer }
-                        keyless_callers_2plus_days_7d: { type: integer }
-                        keyless_callers_returning_wow: { type: integer }
-                        in_progress: { type: boolean }
 
   /api/v1/stats/badge-fetches:
     get:
