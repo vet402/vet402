@@ -17,8 +17,25 @@ export type MppSolanaRequest = {
  */
 export const SOLANA_USDC_DECIMALS = 6;
 
+/**
+ * JSON with object keys sorted at every level (RFC 8785 style for the values used here:
+ * strings, integers, booleans, arrays, objects). The MPP request is sent as base64url of
+ * canonical JSON. mppx re-serializes the request it echoes back with Json.canonicalize, so
+ * a request issued in insertion order comes back as different bytes and the challenge id
+ * (an HMAC over those bytes) no longer matches.
+ */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => canonicalJson(v)).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const rec = value as Record<string, unknown>;
+    const keys = Object.keys(rec).filter((k) => rec[k] !== undefined).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(rec[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
 function b64urlJson(value: unknown): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
+  return Buffer.from(canonicalJson(value)).toString("base64url");
 }
 
 function hmacId(secret: string, parts: readonly string[]): string {
