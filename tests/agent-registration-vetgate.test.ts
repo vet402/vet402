@@ -9,7 +9,7 @@ import { join } from "node:path";
 const FILE = join(process.cwd(), "public/.well-known/agent-registration.json");
 const VETGATE_ENDPOINT = "https://vetgate-celo-orcin.vercel.app";
 const VETGATE_DESCRIPTION =
-  "Permit path /v1/permit is 0.01 USDC over x402 on Celo mainnet (eip155:42220); repository https://github.com/vet402/vetgate-celo.";
+  "Permit path /v1/permit is 0.01 USDC over x402 on Celo mainnet (eip155:42220). Repository: https://github.com/vet402/vetgate-celo";
 
 test("agent-registration.json parses and lists one VetGate service", () => {
   const raw = readFileSync(FILE, "utf8");

@@ -24,7 +24,7 @@
     {
       "name": "VetGate",
       "endpoint": "https://vetgate-celo-orcin.vercel.app",
-      "description": "Permit path /v1/permit is 0.01 USDC over x402 on Celo mainnet (eip155:42220); repository https://github.com/vet402/vetgate-celo."
+      "description": "Permit path /v1/permit is 0.01 USDC over x402 on Celo mainnet (eip155:42220). Repository: https://github.com/vet402/vetgate-celo"
     }
   ],
   "x402Support": true,
