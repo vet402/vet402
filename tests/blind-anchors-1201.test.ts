@@ -1,14 +1,22 @@
-// 日次刻印: anchors.ts の関数を呼ぶ。12/14 以前は本文不変。12/15 以降は commitment。
-// tx か salt が欠けても盲検の財布は本文に出ない。
+// 日次刻印: anchors.ts の関数を呼ぶ。12/14 以前は本文不変。
+// 12/15 以降の盲検行は公開本文から外れ、別欄の集約 commitment にだけ残る。
 // Run: npx tsx --test tests/blind-anchors-1201.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blindCommitment, blindIncompleteMarker } from "@/lib/observatory/blind";
-import { canonicalDayPayload, projectBlindAnchorRow } from "@/lib/observatory/anchors";
+import {
+  aggregateBlindAnchorCommitment,
+  blindCoversAnchorDay,
+  canonicalDayPayload,
+  projectBlindAnchorRow,
+} from "@/lib/observatory/anchors";
 
 const PAYER = "0x0000000000000000000000000000000000000a01";
 const TX = "0x0000000000000000000000000000000000000b01";
 const ID = "11111111-1111-1111-1111-111111111111";
+const PAY_TO = "0x000000000000000000000000000000000000e901";
+const AMOUNT = "424242";
+const ATTEMPTED = "2026-12-20T10:00:00.123000Z";
 
 const baseRow = {
   id: ID,
@@ -39,59 +47,101 @@ test("day before 2026-12-15: canonicalDayPayload keeps the database row bytes", 
   assert.equal(payload.includes(PAYER), true);
 });
 
-test("on or after 2026-12-15: blind row uses commitment and drops salt", async () => {
-  const now = new Date("2026-12-15T23:00:00Z");
+test("on or after 2026-12-15: a blind row is omitted and bound by one aggregate commitment", async () => {
   const row = {
     ...baseRow,
-    attempted_at: "2026-12-15T12:00:00.000000Z",
+    attempted_at: ATTEMPTED,
+    pay_to: PAY_TO,
+    amount_units: AMOUNT,
+    spent_units: AMOUNT,
     blind_until: "2030-01-01T00:00:00.000Z",
     blind_salt: "test-salt",
   };
-  const projected = projectBlindAnchorRow(row, now);
-  const expected = blindCommitment(PAYER, TX, "test-salt");
-  assert.equal(projected.payer, expected);
-  assert.equal(projected.tx_hash, expected);
+  const open = {
+    ...baseRow,
+    id: "33333333-3333-3333-3333-333333333333",
+    attempted_at: "2026-12-20T09:00:00.000000Z",
+    payer: "0x0000000000000000000000000000000000000c01",
+    tx_hash: "0x0000000000000000000000000000000000000d01",
+    blind_until: null,
+    blind_salt: null,
+  };
+  assert.equal(blindCoversAnchorDay(row, "2026-12-20"), true);
+  const projected = projectBlindAnchorRow(row);
+  assert.equal(projected.payer, blindCommitment(PAYER, TX, "test-salt"));
   assert.equal(projected.blind_salt, undefined);
   assert.equal(JSON.stringify(projected).includes(PAYER), false);
 
-  const { payload } = await canonicalDayPayload(fakeDb([row]), "2026-12-15");
-  const parsed = JSON.parse(payload) as { rows: { payer: string; tx_hash: string; blind_salt?: string }[] };
-  assert.equal(parsed.rows[0].payer, expected);
-  assert.equal(parsed.rows[0].tx_hash, expected);
-  assert.equal(parsed.rows[0].blind_salt, undefined);
+  const { payload, count } = await canonicalDayPayload(fakeDb([open, row]), "2026-12-20");
+  const parsed = JSON.parse(payload) as { rows: { id: string; payer: string }[]; blind_commitment?: string };
+  assert.equal(count, 1);
+  assert.equal(parsed.rows.length, 1);
+  assert.equal(parsed.rows[0].id, open.id);
+  assert.equal(parsed.blind_commitment, aggregateBlindAnchorCommitment([projected]));
+  assert.equal(payload.includes(ID), false);
+  assert.equal(payload.includes(PAY_TO), false);
+  assert.equal(payload.includes(AMOUNT), false);
+  assert.equal(payload.includes(ATTEMPTED), false);
   assert.equal(payload.includes(PAYER), false);
   assert.equal(payload.includes(TX), false);
+  assert.equal(payload.includes("test-salt"), false);
 });
 
-test("missing tx or salt does not seal the blind wallet", async () => {
-  const now = new Date("2026-12-20T00:00:00Z");
+test("missing tx or salt stays out of the public body", async () => {
   const marker = blindIncompleteMarker(ID);
   const rows = [
-    { ...baseRow, tx_hash: null, blind_until: "2030-01-01T00:00:00.000Z", blind_salt: "s" },
-    { ...baseRow, blind_until: "2030-01-01T00:00:00.000Z", blind_salt: null },
-    { ...baseRow, tx_hash: "", blind_until: "2030-01-01T00:00:00.000Z", blind_salt: "s" },
+    { ...baseRow, attempted_at: ATTEMPTED, pay_to: PAY_TO, amount_units: AMOUNT, tx_hash: null, blind_until: "2030-01-01T00:00:00.000Z", blind_salt: "s" },
+    { ...baseRow, attempted_at: ATTEMPTED, pay_to: PAY_TO, amount_units: AMOUNT, blind_until: "2030-01-01T00:00:00.000Z", blind_salt: null },
+    { ...baseRow, attempted_at: ATTEMPTED, pay_to: PAY_TO, amount_units: AMOUNT, tx_hash: "", blind_until: "2030-01-01T00:00:00.000Z", blind_salt: "s" },
   ];
   for (const row of rows) {
-    const projected = projectBlindAnchorRow(row, now);
-    const body = JSON.stringify(projected);
+    const projected = projectBlindAnchorRow(row);
     assert.equal(projected.payer, marker);
     assert.equal(projected.tx_hash, marker);
-    assert.equal(body.includes(PAYER), false);
-    assert.equal(body.includes(TX), false);
+    assert.equal(JSON.stringify(projected).includes(PAYER), false);
   }
-  const { payload } = await canonicalDayPayload(fakeDb([rows[0]]), "2026-12-20");
+  const { payload, count } = await canonicalDayPayload(fakeDb([rows[0]]), "2026-12-20");
+  assert.equal(count, 0);
+  assert.equal(payload.includes(ID), false);
+  assert.equal(payload.includes(PAY_TO), false);
+  assert.equal(payload.includes(AMOUNT), false);
+  assert.equal(payload.includes(ATTEMPTED), false);
   assert.equal(payload.includes(PAYER), false);
-  assert.equal(payload.includes(marker), true);
+  assert.equal(payload.includes(marker), false);
 });
 
-test("a retired blind row on or after 2026-12-15 keeps the real payer", () => {
+test("after blind_until passes, the same day payload is unchanged", async () => {
   const row = {
     ...baseRow,
+    attempted_at: ATTEMPTED,
+    pay_to: PAY_TO,
+    amount_units: AMOUNT,
+    blind_until: "2026-12-21T00:00:00.000Z",
+    blind_salt: "test-salt",
+  };
+  assert.equal(blindCoversAnchorDay(row, "2026-12-20"), true);
+  const first = await canonicalDayPayload(fakeDb([row]), "2026-12-20");
+  const again = await canonicalDayPayload(fakeDb([row]), "2026-12-20");
+  assert.equal(again.payload, first.payload);
+  assert.equal(again.count, 0);
+  const parsed = JSON.parse(first.payload) as { rows: unknown[]; blind_commitment: string };
+  assert.equal(parsed.rows.length, 0);
+  assert.equal(parsed.blind_commitment, aggregateBlindAnchorCommitment([projectBlindAnchorRow(row)]));
+});
+
+test("a row whose blind_until is already before the day stays in the body", async () => {
+  const row = {
+    ...baseRow,
+    attempted_at: ATTEMPTED,
     blind_until: "2026-12-01T00:00:00.000Z",
     blind_salt: "s",
   };
-  const projected = projectBlindAnchorRow(row, new Date("2026-12-20T00:00:00Z"));
-  assert.equal(projected.payer, PAYER);
-  assert.equal(projected.tx_hash, TX);
-  assert.equal(projected.blind_salt, undefined);
+  assert.equal(blindCoversAnchorDay(row, "2026-12-20"), false);
+  const { payload, count } = await canonicalDayPayload(fakeDb([row]), "2026-12-20");
+  const parsed = JSON.parse(payload) as { rows: { payer: string; tx_hash: string; blind_salt?: string }[]; blind_commitment?: string };
+  assert.equal(count, 1);
+  assert.equal(parsed.rows[0].payer, PAYER);
+  assert.equal(parsed.rows[0].tx_hash, TX);
+  assert.equal(parsed.rows[0].blind_salt, undefined);
+  assert.equal(parsed.blind_commitment, undefined);
 });

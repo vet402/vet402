@@ -26,8 +26,8 @@ import {
   BLIND_COMMIT_FROM_DAY,
   blindCommitment,
   blindIncompleteMarker,
-  isBlindNow,
 } from "@/lib/observatory/blind";
+import { jcsSerialize } from "@/lib/signing/jcs";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
 import { anchorPayloadForDay as monthlyAnchorPayloadForDay } from "@/lib/observatory/monthly-freeze";
@@ -44,17 +44,36 @@ export function isAnchorWritesEnabled(): boolean {
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
 /**
- * 12/15 以降の盲検行。commitment に要る payer・tx・salt が揃えば両方を commitment にする。
- * どれか欠けるときは生の payer も生の tx も入れず、purchase id の sha256 から作った固定値にする。
- * blind_until / blind_salt は本文に残さない。12/14 以前はこの関数を呼ばない。
+ * その UTC 日の刻印で、行を公開の rows に載せない条件。
+ * blind_until がその日の始まりより後なら、日をまたいだあとも同じ分類になる（now() では分けない）。
+ * 引退して blind_until が過去になっても、その日の本文は変わらない。
  */
-export function projectBlindAnchorRow(row: Record<string, unknown>, now: Date): Record<string, unknown> {
-  const blindRow = { blind_until: row.blind_until as string | Date | null | undefined };
+export function blindCoversAnchorDay(
+  row: { blind_until?: Date | string | null },
+  day: string,
+): boolean {
+  const until = row.blind_until;
+  if (until === null || until === undefined || until === "") return false;
+  const untilMs = until instanceof Date ? until.getTime() : new Date(until).getTime();
+  if (!Number.isFinite(untilMs)) return false;
+  return untilMs > Date.parse(`${day}T00:00:00.000Z`);
+}
+
+function anchorRowWithoutBlindColumns(row: Record<string, unknown>): Record<string, unknown> {
   const { blind_until: _b, blind_salt: _s, ...rest } = row;
-  if (!isBlindNow(blindRow, now)) return rest;
+  return rest;
+}
+
+/**
+ * 盲検行を集約 commitment に畳むときの1行。公開本文には出さない。
+ * payer と tx は、salt が揃えば blindCommitment、欠ければ purchase id の marker。
+ * id・pay_to・額・時刻はこの射影の中だけで、公開 JSON の rows には残さない。
+ */
+export function projectBlindAnchorRow(row: Record<string, unknown>): Record<string, unknown> {
   const payer = typeof row.payer === "string" ? row.payer : "";
   const tx = typeof row.tx_hash === "string" ? row.tx_hash : "";
   const salt = typeof row.blind_salt === "string" ? row.blind_salt : "";
+  const rest = anchorRowWithoutBlindColumns(row);
   if (payer && tx && salt) {
     const commit = blindCommitment(payer, tx, salt);
     return { ...rest, payer: commit, tx_hash: commit };
@@ -62,6 +81,11 @@ export function projectBlindAnchorRow(row: Record<string, unknown>, now: Date): 
   const id = typeof row.id === "string" ? row.id : "";
   const marker = blindIncompleteMarker(id);
   return { ...rest, payer: marker, tx_hash: marker };
+}
+
+/** その日の盲検行を、行を増やさない1つの commitment に畳む。順序は id 昇順のまま。 */
+export function aggregateBlindAnchorCommitment(projected: readonly Record<string, unknown>[]): string {
+  return createHash("sha256").update(jcsSerialize([...projected]), "utf8").digest("hex");
 }
 
 // 日の境界は UTC で明示する（2026-09-29 監査 6 周目）。`${day}::date` は timestamptz と比べる瞬間に
@@ -82,16 +106,34 @@ export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string):
   const raw = await db.execute(sql`
     ${baseSelect}${blindExtras}
     FROM x402_l1_purchases pu WHERE pu.attempted_at >= ${utcDayStartOf(day)} AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
-    -- blind-allow: anchor reads every row; from 2026-12-15 blind payer and tx become a commitment or blind:incomplete marker, earlier days stay byte-identical
+    -- blind-allow: reads blind rows only to fold them into one aggregate commitment; the public day body omits those rows
     ORDER BY pu.id ASC
   `);
   const rawRows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
     string,
     unknown
   >[];
-  const now = new Date();
-  const rows = day >= BLIND_COMMIT_FROM_DAY ? rawRows.map((row) => projectBlindAnchorRow(row, now)) : rawRows;
-  return { payload: JSON.stringify({ v: 1, day, rows }), count: rows.length };
+  // 12/14 以前は SELECT の行をそのまま JSON にする（盲検列を足さない。origin/main とバイト一致）。
+  if (day < BLIND_COMMIT_FROM_DAY) {
+    return { payload: JSON.stringify({ v: 1, day, rows: rawRows }), count: rawRows.length };
+  }
+  const rows: Record<string, unknown>[] = [];
+  const blindProjected: Record<string, unknown>[] = [];
+  for (const row of rawRows) {
+    if (blindCoversAnchorDay(row as { blind_until?: Date | string | null }, day)) {
+      blindProjected.push(projectBlindAnchorRow(row));
+    } else {
+      rows.push(anchorRowWithoutBlindColumns(row));
+    }
+  }
+  const body: { v: 1; day: string; rows: Record<string, unknown>[]; blind_commitment?: string } = {
+    v: 1,
+    day,
+    rows,
+  };
+  // 盲検行が無い日は欄を足さない。ある日は rows の件数を変えず、別欄に集約を1つ置く。
+  if (blindProjected.length > 0) body.blind_commitment = aggregateBlindAnchorCommitment(blindProjected);
+  return { payload: JSON.stringify(body), count: rows.length };
 }
 
 /**
