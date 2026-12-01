@@ -17,6 +17,7 @@ import {
   deliveredPredicate,
   inconclusivePredicate,
 } from "@/lib/observatory/delivery";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 import { readStateAggregates } from "@/lib/observatory/state-reads";
 import {
@@ -245,6 +246,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
         coalesce(sum(amount_units::numeric) filter (where status = 'settled'), 0)::text AS measurement_units
       FROM x402_l1_purchases
       WHERE lower(pay_to) = ${w}
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     `);
     const revenueRows = (Array.isArray(revenueRaw) ? revenueRaw : (revenueRaw as { rows?: unknown[] }).rows ?? []) as {
       measurement_count: number;
@@ -276,6 +278,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
       FROM x402_l1_purchases
       WHERE lower(pay_to) = ${w}
         AND status IN (${sql.raw(PAID_STATUS_SQL)})
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     `);
     const l1List = (Array.isArray(l1Raw) ? l1Raw : (l1Raw as { rows?: unknown[] }).rows ?? []) as {
       attempts: number;
@@ -289,7 +292,12 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
     const purchaseRowsRaw = await db
       .select({ id: x402L1Purchases.id })
       .from(x402L1Purchases)
-      .where(sql`lower(${x402L1Purchases.payTo}) = ${w}`)
+      .where(
+        and(
+          sql`lower(${x402L1Purchases.payTo}) = ${w}`,
+          sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
+        ),
+      )
       .orderBy(desc(x402L1Purchases.attemptedAt))
       .limit(purchaseFetchLimit);
     const purchaseTruncated = purchaseRowsRaw.length > disputeLimit;
