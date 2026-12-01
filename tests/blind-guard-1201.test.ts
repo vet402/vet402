@@ -117,6 +117,8 @@ test("settlement verifier allow names the hook and does not stop at on-chain ver
   assert.match(reason, /ERC-8004 validation hook/);
   assert.match(reason, /recordObservedPurchase/);
   assert.doesNotMatch(reason, /on-chain verification uses real tx/);
+  const text = fs.readFileSync(path.join(SRC, "lib/observatory/settlement-verifier.ts"), "utf8");
+  assert.match(text, /blindRowActive/);
 });
 
 test("public counts are filtered per statement, not excused as payer-free totals", () => {

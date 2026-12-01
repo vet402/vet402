@@ -8,7 +8,8 @@ import { BUCKET_DOCS } from "../src/lib/sellers/fix-modes";
 const read = (p: string) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
 test("the User-Agent on /integrity is the one l1-runner sends", () => {
-  assert.ok(read("src/lib/observatory/l1-runner.ts").includes(`"user-agent": "${L1_USER_AGENT}"`));
+  assert.ok(read("src/lib/observatory/blind-purchase.ts").includes(L1_USER_AGENT));
+  assert.ok(read("src/lib/observatory/l1-runner.ts").includes("VET402_L1_USER_AGENT"));
 });
 
 test("what vet402 does not do matches llms.txt word for word", () => {
