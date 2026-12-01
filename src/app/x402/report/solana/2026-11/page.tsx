@@ -107,6 +107,16 @@ export default async function SolanaDeliveryReportPage() {
         {d.source.csvUrl}
       </a>,
     ],
+    ...(frozen
+      ? ([
+          [
+            "Frozen summary",
+            <a key="meta" href={`https://vet402.com/api/v1/reports/${MONTH}.json`} className="doc-link">
+              {`https://vet402.com/api/v1/reports/${MONTH}.json`}
+            </a>,
+          ],
+        ] as [string, ReactNode][])
+      : []),
     [frozen ? "Frozen at" : "Retrieved at", utcLabel(frozen ? (d.source.frozenAt ?? d.source.retrievedAt) : d.source.retrievedAt)],
     ...(frozen && d.source.rowCount !== null
       ? ([["Rows in the frozen month (all chains)", n(d.source.rowCount)]] as [string, ReactNode][])
@@ -273,7 +283,7 @@ export default async function SolanaDeliveryReportPage() {
         </h2>
         <ul className="doc-p list-disc space-y-2 pl-5">
           <li>
-            HTTP 4xx after payment: the call was charged, then the request was refused. A seller can validate the request
+            HTTP 4xx after payment: the call was charged, then the endpoint returned an HTTP 4xx. A seller can validate the request
             before asking for payment. An agent can call the free check first and skip an endpoint whose recent paid calls
             end in 4xx.
           </li>
@@ -286,7 +296,7 @@ export default async function SolanaDeliveryReportPage() {
             accepts and read the result in the next report.
           </li>
         </ul>
-        <p className="doc-p">No seller is named in this report. The rows behind the figures are in the public CSV files above.</p>
+        <p className="doc-p">The report counts calls by outcome, and the rows behind each figure are in the public CSV files above. No seller is named in this report.</p>
 
         <h2 className="sec-head mt-8">
           <span>Check the numbers yourself</span>
@@ -324,8 +334,8 @@ shasum -a 256 month.csv`}</code>
         <ul className="doc-p list-disc space-y-2 pl-5">
           <li>Settled: rows whose status is settled and whose network starts with solana.</li>
           <li>
-            Delivered: settled rows whose delivery is delivered. That is the same as an HTTP 2xx other than 202 with a
-            non-empty body.
+            Delivered: settled rows whose delivery is delivered in delivery.csv. That is the same as an HTTP 2xx other than
+            202 with a non-empty body.
           </li>
           <li>
             HTTP 4xx after payment, No HTTP response, Other outcomes: settled rows that were not delivered, split by
