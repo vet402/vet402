@@ -1,0 +1,38 @@
+// 2026-12-02: preparation for the 12/6 AI citation remeasure.
+// The 2026-11-29 check cited vet402.com on 0 of 13 questions. The remeasure itself stays a human step.
+// This file locks the page sentences a model can quote: one answer, a read time to the minute, no semicolon.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { statisticsHeadlineSentence } from "@/lib/x402/aeo-faqs";
+
+const read = (rel: string) => readFileSync(rel, "utf8");
+
+test("the statistics headline names the read minute and does not use a semicolon", () => {
+  const s = statisticsHeadlineSentence(
+    { attempts: 23767, settled: 16481, delivered: 15122 },
+    "2026-11-30T00:07:10.976Z",
+  );
+  assert.equal(
+    s,
+    "vet402 has attempted 23,767 paid x402 purchases. 16,481 settled on-chain and 15,122 came back delivered, as of 2026-11-30 00:07 UTC.",
+  );
+  assert.equal(s.includes(";"), false);
+  assert.doesNotMatch(s, /\b(we|us|our)\b/i);
+  assert.doesNotMatch(s, /[—–]/);
+});
+
+test("the statistics page, its FAQ, and the markdown lead share that headline", () => {
+  const faq = read("src/lib/x402/aeo-faqs.ts");
+  const page = read("src/app/x402/statistics/page.tsx");
+  const md = read("src/lib/markdown/public-pages.ts");
+  for (const [name, src] of [
+    ["faq", faq],
+    ["page", page],
+    ["markdown", md],
+  ] as const) {
+    assert.match(src, /statisticsHeadlineSentence/, `${name} builds its own statistics headline`);
+  }
+  assert.doesNotMatch(md, /paid x402 purchases;/);
+  assert.doesNotMatch(page, /formatReadDate/);
+});

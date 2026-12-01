@@ -120,7 +120,7 @@ export function statisticsFaq(
 ): AeoFaqItem[] {
   const headline =
     live && stats && readAt
-      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid x402 purchases. ${fmt(stats.l1.settled)} settled on-chain and ${fmt(stats.l1.delivered)} came back delivered, as of ${readAt.slice(0, 10)} (UTC).`
+      ? statisticsHeadlineSentence(stats.l1, readAt)
       : "Headline counts come from GET /api/v1/observatory/state when the ledger can be read.";
   return [
     {
@@ -247,6 +247,14 @@ export type AeoLedgerCounts = {
 
 function utcMinute(readAt: string): string {
   return `${readAt.slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** Q4 headline. Two sentences, a read time to the minute, and no semicolon. */
+export function statisticsHeadlineSentence(
+  l1: Pick<AeoLedgerCounts, "attempts" | "settled" | "delivered">,
+  readAt: string,
+): string {
+  return `vet402 has attempted ${fmt(l1.attempts)} paid x402 purchases. ${fmt(l1.settled)} settled on-chain and ${fmt(l1.delivered)} came back delivered, as of ${utcMinute(readAt)}.`;
 }
 
 /** One sentence with live counts and the read time, or null when the ledger was not read. */
