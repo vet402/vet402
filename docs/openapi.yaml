@@ -5113,7 +5113,7 @@ paths:
                         changeId: { type: string, format: uuid }
                         type:
                           type: string
-                          enum: [seller.listing_changed, seller.settle_drop, seller.verdict_changed, endpoint.payto_changed, endpoint.down, endpoint.recovered, endpoint.price_changed]
+                          enum: [seller.listing_changed, seller.settle_drop, seller.verdict_changed, endpoint.payto_changed, endpoint.down, endpoint.recovered, endpoint.price_changed, delivery.failed, delivery.refunded]
                         sellerHost: { type: string }
                         endpointId: { type: string, format: uuid }
                         resourceKey: { type: string }
