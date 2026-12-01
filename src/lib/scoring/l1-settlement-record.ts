@@ -30,6 +30,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { SCORE_THRESHOLDS } from "@/lib/chain/config";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
 
 /**
@@ -155,6 +156,7 @@ export async function getL1SettlementRecord(payee: string): Promise<L1Settlement
         count(*) FILTER (WHERE status = 'settle_claimed')::int AS pending
       FROM x402_l1_purchases
       WHERE lower(pay_to) = ${addr}
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     `);
     const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
       string,

@@ -41,7 +41,10 @@ test("observatory sitemap narrows to purchased endpoints before the row limit", 
   const fn = reader.slice(reader.indexOf("export async function getSitemapEndpoints"));
   const body = fn.slice(0, fn.indexOf("\n}\n"));
   assert.match(body, /withL1Purchase/);
-  assert.match(body, /EXISTS \(SELECT 1 FROM x402_l1_purchases pu WHERE pu\.endpoint_id = e\.id\)/);
+  assert.match(
+    body,
+    /EXISTS \(SELECT 1 FROM x402_l1_purchases pu WHERE pu\.endpoint_id = e\.id AND \$\{sql\.raw\(publicPurchaseVisible\("pu"\)\)\}\)/,
+  );
   assert.ok(body.indexOf("${purchased}") < body.indexOf("LIMIT ${SITEMAP_ENDPOINT_LIMIT}"));
   const route = read("src/app/sitemap-observatory.xml/route.ts");
   assert.match(route, /getSitemapEndpoints\(\{ withL1Purchase: true \}\)/);

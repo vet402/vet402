@@ -45,6 +45,7 @@ export async function loadOwnWalletContext(): Promise<OwnWalletContext> {
   const payers = rowsOf<{ network: string; payer: string }>(
     await db.execute(sql`
       SELECT DISTINCT network, payer FROM x402_l1_purchases
+      -- blind-allow: own-wallet set includes blind payers so they are not outside buyers; not a public reader
       WHERE payer IS NOT NULL AND network IS NOT NULL
     `),
   );

@@ -17,6 +17,7 @@
 // settled below minSample returns null (same spirit as scoring/accuracy.ts).
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { deliveredPredicate, notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
@@ -177,6 +178,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
       CROSS JOIN LATERAL (SELECT coalesce(lb.dialect, la.dialect) AS dialect) ld
       WHERE pu.status = 'settled'
         AND ${sql.raw(notPayerUnfundedPredicate("pu"))}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) t
     GROUP BY bucket
   `);

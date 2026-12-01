@@ -390,12 +390,12 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: WINDOW_SQL, line: "network: r.network === null || r.network === undefined ? null : String(r.network),", kind: "shape", why: "reads the column" },
   {
     file: WINDOW_SQL,
-    line: "attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema, tx_hash, network,",
+    line: "p.tx_hash, network,",
     kind: "shape",
     why: "SQL column list",
   },
   { file: WINDOW_SQL, line: "w.l2_schema, w.tx_hash, w.network,", kind: "shape", why: "SQL column list" },
-  { file: WINDOW_SQL, line: "pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units, pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,", kind: "shape", why: "SQL column list" },
+  { file: WINDOW_SQL, line: "pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,", kind: "shape", why: "SQL column list" },
   // decide.ts
   { file: DECIDE, line: "verified_pay_to_by_network: VerifiedPayTo[];", kind: "shown", why: "response type" },
   { file: DECIDE, line: "verifiedPayToByNetwork?: VerifiedPayTo[];", kind: "shown", why: "input type" },

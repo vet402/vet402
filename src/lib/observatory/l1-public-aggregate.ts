@@ -2,6 +2,7 @@
 // L1 公開集計 SQL の単一正典（State of x402・信頼性レポートで同じ述語）。
 // reader.ts の l1 集計（1255 行付近）と同じ status の IN 句・delivery 述語。
 // ============================================================
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import {
   deliveredPredicate,
   inconclusivePredicate,
@@ -62,5 +63,6 @@ export function reliabilitySql(windowDays: number | null, groupByNetwork = false
   const group = groupByNetwork ? "\n        GROUP BY network" : "";
   return `SELECT ${head}${metrics}
         FROM x402_l1_purchases
-        WHERE status IN (${statusIn})${window}${group}`;
+        WHERE ${publicPurchaseVisible("x402_l1_purchases")}
+          AND status IN (${statusIn})${window}${group}`;
 }

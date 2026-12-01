@@ -7,6 +7,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { operatorExclusionPredicate } from "./operator-sql";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { PAID_ATTEMPT_STATUSES } from "./reader";
 
 export const MEASUREMENT_AGE_DEFINITION =
@@ -175,6 +176,7 @@ export async function getMeasurementAge(): Promise<MeasurementAge> {
           FROM x402_l1_purchases pu
           JOIN x402_endpoints e ON e.id = pu.endpoint_id
           WHERE pu.status IN (${paidStatusesSql()})
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
           GROUP BY e.resource_key
         )
         SELECT

@@ -9,6 +9,7 @@
 // 解釈（運用の分散か・名義の分散か）は読者とキー付き面（graph/flags）の仕事。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { inconclusivePredicate } from "@/lib/observatory/delivery";
 import { getDb } from "@/lib/db/client";
 
@@ -42,6 +43,7 @@ export async function computeConcentration(): Promise<Concentration | null> {
              count(*) FILTER (WHERE pu.status = 'settle_failed' AND NOT (${sql.raw(inconclusivePredicate("pu"))})) AS failed,
              count(*) FILTER (WHERE pu.status = 'settled') AS settled
       FROM x402_l1_purchases pu JOIN act ON act.id = pu.endpoint_id
+      WHERE ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY act.pay_to
     )
     SELECT

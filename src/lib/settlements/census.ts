@@ -4,6 +4,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { settlementPayerPublic } from "@/lib/observatory/blind";
 import type { DemandShapeRow } from "./demand-shape";
 import { RAW_RETENTION_DAYS, SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "./rollup";
 import { rowsOf } from "./upsert";
@@ -147,12 +148,14 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
         SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, 1::bigint AS n
         FROM settlements
         WHERE ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int ${chainRaw}
+          AND ${sql.raw(settlementPayerPublic("payer_id"))}
         ${
           daily
             ? sql`UNION ALL
         SELECT payer_id, payee_id, endpoint_id, wash_flag, source, attribution, n::bigint
         FROM settlement_daily
-        WHERE day > ${UTC_TODAY} - ${days}::int ${chainRaw}`
+        WHERE day > ${UTC_TODAY} - ${days}::int ${chainRaw}
+          AND ${sql.raw(settlementPayerPublic("payer_id"))}`
             : sql``
         }
       )
@@ -181,12 +184,12 @@ export async function getCensusSummary(chain: string | null, window: CensusWindo
   const oldestPerChain = (daily: boolean) => sql`
       WITH u AS (
         SELECT chain, min(${SETTLEMENT_DAY}) AS d
-        FROM settlements WHERE true ${chainRaw} GROUP BY chain
+        FROM settlements WHERE true ${chainRaw} AND ${sql.raw(settlementPayerPublic("payer_id"))} GROUP BY chain
         ${
           daily
             ? sql`UNION ALL
         SELECT chain, min(day) AS d
-        FROM settlement_daily WHERE true ${chainRaw} GROUP BY chain`
+        FROM settlement_daily WHERE true ${chainRaw} AND ${sql.raw(settlementPayerPublic("payer_id"))} GROUP BY chain`
             : sql``
         }
       )
@@ -284,12 +287,14 @@ export async function getSettlementWindowData(
           1::bigint AS n
         FROM settlements
         WHERE ${cond} AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
+          AND ${sql.raw(settlementPayerPublic("payer_id"))}
         ${
           daily
             ? sql`UNION ALL
         SELECT payer_id, wash_flag, amount_sum AS amt, n::bigint
         FROM settlement_daily
-        WHERE ${cond} AND day > ${UTC_TODAY} - ${days}::int`
+        WHERE ${cond} AND day > ${UTC_TODAY} - ${days}::int
+          AND ${sql.raw(settlementPayerPublic("payer_id"))}`
             : sql``
         }
       )

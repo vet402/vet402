@@ -12,7 +12,7 @@ import { x402PayerRefundTransfers } from "@/lib/db/schema";
 import { operatorPayToDenylist } from "@/lib/observatory/operator";
 import { isExcludedPayTo } from "@/lib/sellers/refunds";
 import { logServerWarnSafe } from "@/lib/util/log-safe";
-import { BASE_PAYER_PERIODS } from "@/lib/sellers/payers";
+import { baseOwnPayerAddressesMerged } from "@/lib/sellers/payers";
 import { DeadlineExceededError } from "@/lib/util/deadline";
 
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -56,11 +56,12 @@ export async function indexPayerRefunds(options: {
   const summary: PayerRefundIndexSummary = { payers: 0, payTos: 0, logs: 0, stored: 0, checkpoint: null };
   if (!db) throw new Error("indexPayerRefunds: DATABASE_URL is not configured");
 
-  const payers = BASE_PAYER_PERIODS.map((p) => p.address.toLowerCase());
+  const payers = [...(await baseOwnPayerAddressesMerged(db))];
   summary.payers = payers.length;
 
   const payTosQuery = () => sql`
     SELECT DISTINCT lower(pay_to) AS pay_to FROM x402_l1_purchases
+    -- blind-allow: refund index cron reads pay_to of own payers, including blind wallets; public refund_txs omit active blind payers
     WHERE network IN ('eip155:8453', 'base')
       AND lower(payer) IN (${sql.join(payers.map((p) => sql`${p}::text`), sql`, `)})
   `;

@@ -2,6 +2,7 @@
 // 各フィールドの出どころは既存の公開 API・export と同じ関数・同じ SQL 述語のみ使う。
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { toCaip2 } from "@/lib/observatory/chains";
 import { erc8004AgentColumnSql } from "@/lib/observatory/erc8004-export-agent";
@@ -75,11 +76,12 @@ async function countL1ForHost(db: Db, host: string, windowDays: number | null): 
       SELECT count(*)::int AS attempts,
              count(*) FILTER (WHERE pu.status = 'settled')::int AS settled,
              count(*) FILTER (WHERE ${sql.raw(delivered)})::int AS delivered,
-             max(pu.attempted_at)::text AS last_attempt_at
+             max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))})::text AS last_attempt_at
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
         AND pu.status IN (${sql.raw(PAID_STATUS_SQL)})
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
         ${windowSql}
     `),
   );
@@ -126,6 +128,7 @@ export async function readKysSellerRecord(db: Db, host: string): Promise<KysSell
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
         AND ${sql.raw(deliveredPredicate("pu"))}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND pu.pay_to IS NOT NULL AND pu.network IS NOT NULL
       ORDER BY pu.network, CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END, pu.attempted_at DESC
     ) latest
@@ -144,6 +147,7 @@ export async function readKysSellerRecord(db: Db, host: string): Promise<KysSell
         SELECT pu.id::text FROM x402_l1_purchases pu
         JOIN x402_endpoints e ON e.id = pu.endpoint_id
         WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
       )
     )
   `);
@@ -154,6 +158,7 @@ export async function readKysSellerRecord(db: Db, host: string): Promise<KysSell
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)} AND pu.pay_to IS NOT NULL
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     ) sub WHERE sub.agent IS NOT NULL ORDER BY sub.agent
   `);
 

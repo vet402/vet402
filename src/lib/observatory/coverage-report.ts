@@ -3,6 +3,7 @@
 // /accuracy の週次ブロックとして出す（§12「Accuracy ledger に週次で出す」）。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { getDb } from "@/lib/db/client";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { operatorExclusionPredicate } from "./operator-sql";
@@ -48,7 +49,7 @@ export async function getCoverageWeekly(): Promise<CoverageWeekly> {
            AND EXISTS (SELECT 1 FROM x402_l0_probes p WHERE p.endpoint_id = e.id AND p.probed_at > now() - interval '7 days')) AS l0,
         (SELECT count(*)::int FROM x402_endpoints e WHERE e.status = 'active' AND e.last_seen_at > now() - interval '30 days'
            AND ${notCounted}
-           AND EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id AND pu.attempted_at > now() - interval '7 days')) AS l1,
+           AND EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = e.id AND pu.attempted_at > now() - interval '7 days' AND ${sql.raw(publicPurchaseVisible("pu"))})) AS l1,
         (SELECT count(*)::int FROM settlements s WHERE coalesce(s.block_time, s.observed_at) > now() - interval '7 days' AND s.wash_flag = 'none') AS real,
         (SELECT count(*)::int FROM settlements s WHERE coalesce(s.block_time, s.observed_at) > now() - interval '7 days') AS raw
     `),

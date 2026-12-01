@@ -21,6 +21,7 @@ import { l1BasisOf } from "@/lib/decision/rules";
 import { loadSellerFacts } from "@/lib/decision/seller-facts";
 import { explorerTxUrl, paymentChainLabel } from "@/lib/observatory/chains";
 import { deliveredPredicate, heldReasonSql, isDelivered, judgedSettledCount } from "@/lib/observatory/delivery";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { l2ReadingColumnsSql, l2ReadingOf } from "@/lib/observatory/l2-check";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
@@ -271,6 +272,7 @@ async function loadLatestReceipt(): Promise<{ receipt: HomeReceipt; latest: Home
   const windowWhere = () => sql`
     pu.attempted_at >= now() - make_interval(days => 1)
     AND pu.status NOT IN (${sql.raw(EXCLUDED_SQL)})
+    AND ${sql.raw(publicPurchaseVisible("pu"))}
   `;
   const counts = rowsOf<{ window_rows: number; window_settled: number; window_from: string | null; window_to: string | null }>(
     await db.execute(sql`
@@ -278,14 +280,16 @@ async function loadLatestReceipt(): Promise<{ receipt: HomeReceipt; latest: Home
              count(*) FILTER (
                WHERE pu.status = 'settled'
                  AND pu.tx_hash IS NOT NULL AND pu.tx_hash <> ''
+                 AND ${sql.raw(publicPurchaseVisible("pu"))}
                  AND e.resource_key IS NOT NULL AND e.resource_key <> ''
                  AND (${sql.raw(HOME_DELIVERED_SQL)})
              )::int AS window_settled,
-             to_char(min(pu.attempted_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_from,
-             to_char(max(pu.attempted_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_to
+             to_char(min(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_from,
+             to_char(max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS window_to
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
-      WHERE ${windowWhere()}
+      WHERE ${sql.raw(publicPurchaseVisible("pu"))}
+        AND ${windowWhere()}
     `),
   );
   const count = counts[0];
@@ -312,6 +316,7 @@ async function loadLatestReceipt(): Promise<{ receipt: HomeReceipt; latest: Home
       WHERE ${windowWhere()}
         AND pu.status = 'settled'
         AND pu.tx_hash IS NOT NULL AND pu.tx_hash <> ''
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND e.resource_key IS NOT NULL AND e.resource_key <> ''
         AND (${sql.raw(settlementSourceSql("pu"))}) IS DISTINCT FROM 'circle_gateway'
         AND (${sql.raw(HOME_DELIVERED_SQL)})

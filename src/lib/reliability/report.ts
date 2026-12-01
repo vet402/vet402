@@ -6,6 +6,7 @@ import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { chainIdentity, chainLabel, toCaip2 } from "@/lib/observatory/chains";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { l1PublicAggregateStatusInClause, reliabilitySql } from "@/lib/observatory/l1-public-aggregate";
 import { isExcludedPayTo, REFUND_NETWORKS_READ } from "@/lib/sellers/refunds";
 import { readThrough as readRefundIndexThrough } from "@/lib/sellers/refund-reader";
@@ -130,6 +131,7 @@ async function readRefundsInWindow(
           SELECT 1 FROM x402_l1_purchases pu
           WHERE lower(pu.pay_to) = lower(t.from_address)
             AND pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
         )
     `);
     let refundTransfers = 0;

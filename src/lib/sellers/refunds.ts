@@ -21,7 +21,8 @@ import { BASE_PAYER_PERIODS } from "@/lib/sellers/payers";
 export const REFUND_WINDOW_DAYS = 30;
 export const REFUND_NETWORKS_READ = ["eip155:8453"] as const;
 
-const BASE_PAYERS = new Set(BASE_PAYER_PERIODS.map((p) => p.address.toLowerCase()));
+export const BASE_PAYER_ADDRESS_SET = new Set(BASE_PAYER_PERIODS.map((p) => p.address.toLowerCase()));
+const BASE_PAYERS = BASE_PAYER_ADDRESS_SET;
 const MS_PER_DAY = 86_400_000;
 
 export type RefundPurchase = {
@@ -95,7 +96,10 @@ export function isExcludedPayTo(payTo: string): boolean {
  * isBadPaid の、売り手側かどうか（sellerSide）より前の条件だけ。false の行は sellerSide を読まれないので、
  * 返金集計はこれが true の行にだけ重い分類（classifySellerRow）をかける。
  */
-export function refundRowNeedsSellerSide(p: Omit<RefundPurchase, "sellerSide">): boolean {
+export function refundRowNeedsSellerSide(
+  p: Omit<RefundPurchase, "sellerSide">,
+  ownPayers: ReadonlySet<string> = BASE_PAYERS,
+): boolean {
   if (p.status !== "settled") return false;
   if (isDelivered(p)) return false;
   if (
@@ -109,12 +113,12 @@ export function refundRowNeedsSellerSide(p: Omit<RefundPurchase, "sellerSide">):
   )
     return false;
   if (p.httpStatusPaid === ACCEPTED_NOT_DONE_HTTP) return false;
-  if (!BASE_PAYERS.has(p.payer.toLowerCase())) return false;
+  if (!ownPayers.has(p.payer.toLowerCase())) return false;
   return true;
 }
 
-export function isBadPaid(p: RefundPurchase): boolean {
-  return refundRowNeedsSellerSide(p) && p.sellerSide === true;
+export function isBadPaid(p: RefundPurchase, ownPayers: ReadonlySet<string> = BASE_PAYERS): boolean {
+  return refundRowNeedsSellerSide(p, ownPayers) && p.sellerSide === true;
 }
 
 function windowEndMs(attemptedAt: string): number {
@@ -150,6 +154,7 @@ export function refundStats(
   transfers: RefundTransfer[],
   readThrough: string | null,
   payTos?: readonly string[],
+  ownPayers: ReadonlySet<string> = BASE_PAYERS,
 ): RefundStats {
   const wanted = payTos ? new Set(payTos.map((p) => p.toLowerCase())) : null;
   const byPayTo = new Map<string, RefundPurchase[]>();
@@ -159,7 +164,7 @@ export function refundStats(
     if (!payTo || isExcludedPayTo(payTo)) continue;
     if (wanted && !wanted.has(payTo)) continue;
     if (!isBaseNetwork(p.network)) {
-      if (isBadPaid(p)) failures_not_read += 1;
+      if (isBadPaid(p, ownPayers)) failures_not_read += 1;
       continue;
     }
     const list = byPayTo.get(payTo) ?? [];
@@ -169,12 +174,12 @@ export function refundStats(
 
   const out: PayToRefund[] = [];
   for (const [payTo, list] of [...byPayTo.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
-    const listings = new Set(list.filter((p) => BASE_PAYERS.has(p.payer.toLowerCase())).map((p) => p.endpointId));
+    const listings = new Set(list.filter((p) => ownPayers.has(p.payer.toLowerCase())).map((p) => p.endpointId));
     const counted: RefundPurchase[] = [];
     let failures_window_open = 0;
     let paid = 0n;
     for (const p of list) {
-      if (!isBadPaid(p)) continue;
+      if (!isBadPaid(p, ownPayers)) continue;
       const amount = units(p.amountUnits);
       if (amount === null) continue;
       if (!baseRefundWindowRead(readThrough, p.attemptedAt)) {
@@ -193,7 +198,7 @@ export function refundStats(
     for (const t of sorted) {
       if (!isBaseNetwork(t.chain)) continue;
       if (t.from.toLowerCase() !== payTo) continue;
-      if (!BASE_PAYERS.has(t.to.toLowerCase())) continue;
+      if (!ownPayers.has(t.to.toLowerCase())) continue;
       const key = `${t.chain.toLowerCase()}:${t.txHash.toLowerCase()}:${t.logIndex}`;
       if (seen.has(key)) continue;
       const amount = units(t.amount);

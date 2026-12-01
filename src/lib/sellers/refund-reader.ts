@@ -18,6 +18,8 @@ import {
   getCachedDiscoverRefundPayTos,
   setCachedDiscoverRefundPayTos,
 } from "@/lib/sellers/discover-cache";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { activeBlindBasePayerAddressesFromDb, baseOwnPayerAddressesMerged } from "@/lib/sellers/payers";
 import { readSellerFailureDays, sellerRowColumnsSql, toRowFacts } from "@/lib/sellers/reader";
 
 const SCOPE = "payer_refunds:eip155:8453";
@@ -67,6 +69,7 @@ async function discoverSellerRefundPayTosUncached(db: Db, host: string): Promise
         JOIN x402_l1_purchases pu ON pu.endpoint_id = e.id
         WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
           AND pu.status = 'settled' AND pu.pay_to IS NOT NULL AND ${BASE_ROW}
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
       `),
     ),
   );
@@ -119,6 +122,7 @@ async function queryRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>):
           FROM x402_l1_purchases pu
           JOIN x402_endpoints e ON e.id = pu.endpoint_id
           WHERE pu.status = 'settled' AND pu.network IS NOT NULL AND pu.pay_to IS NOT NULL
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
             ${extraWhere}
         `),
       ),
@@ -137,12 +141,17 @@ async function readClassifyRows(db: Db, purchaseIds: readonly string[]): Promise
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE pu.id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
     `),
   );
   return new Map(rows.map((r) => [String(r.id), r]));
 }
 
-async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): Promise<RefundPurchase[]> {
+async function loadRefundPurchases(
+  db: Db,
+  extraWhere: ReturnType<typeof sql>,
+  ownPayers: ReadonlySet<string>,
+): Promise<RefundPurchase[]> {
   const purchaseRows = await queryRefundPurchases(db, extraWhere);
 
   const out: RefundPurchase[] = [];
@@ -171,7 +180,7 @@ async function loadRefundPurchases(db: Db, extraWhere: ReturnType<typeof sql>): 
     });
   }
 
-  const needs = out.filter((p) => refundRowNeedsSellerSide(p));
+  const needs = out.filter((p) => refundRowNeedsSellerSide(p, ownPayers));
   const sub = refundsSubTimingSink();
   if (needs.length === 0) {
     if (sub) sub.stats_failure_days = 0;
@@ -228,14 +237,17 @@ async function statsForPayTos(db: Db, payTos: string[], readThrough: string | nu
   const sub = refundsSubTimingSink();
   const t0 = performance.now();
   try {
+    const ownPayers = await baseOwnPayerAddressesMerged(db);
+    const hidden = await activeBlindBasePayerAddressesFromDb(db);
+    const publicPayers = new Set([...ownPayers].filter((a) => !hidden.has(a.toLowerCase())));
     const kept = [...new Set(payTos.map((p) => p.toLowerCase()).filter((p) => p && !isExcludedPayTo(p)))];
-    if (kept.length === 0) return refundStats([], [], readThrough, []);
+    if (kept.length === 0) return refundStats([], [], readThrough, [], publicPayers);
     const extraWhere = sql` AND lower(pu.pay_to) IN (${sql.join(kept.map((p) => sql`${p}::text`), sql`, `)})`;
     const [purchases, transfers] = await Promise.all([
-      loadRefundPurchases(db, extraWhere),
+      loadRefundPurchases(db, extraWhere, publicPayers),
       loadRefundTransfers(db, kept),
     ]);
-    return refundStats(purchases, transfers, readThrough, kept);
+    return refundStats(purchases, transfers, readThrough, kept, publicPayers);
   } finally {
     if (sub) sub.stats = performance.now() - t0;
   }

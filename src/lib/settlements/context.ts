@@ -1,6 +1,6 @@
 // ============================================================
 // wash 分類に要る外部知識を DB から組み立てる（§7.2）。
-//   testWallets   : 我々の L1 測定ウォレット（x402_l1_purchases.payer の全て）
+//   testWallets   : 公開してよい L1 測定ウォレット（盲検中の payer は引退まで入れない）
 //                   + OBSERVATORY_TEST_WALLETS（chain:address をカンマ区切り）
 //   sameCluster   : funder_wallets で同じ funder を持つ（同一ファウンダー）
 //                   ※ ERC-8004 owner の同一性は agent→wallet の解決が要るため
@@ -10,6 +10,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { payeeId as toPartyId, parsePartyId } from "@/lib/ids/canonical";
 import { classifyWash, type WashContext } from "./wash";
 import { MEASUREMENT_PAYER_IDS } from "./measurement-payers";
@@ -34,6 +35,7 @@ export async function loadWashClassifier(): Promise<WashClassifier> {
     await db.execute(sql`
       SELECT DISTINCT network, payer FROM x402_l1_purchases
       WHERE payer IS NOT NULL AND network IS NOT NULL
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     `),
   );
   for (const p of payers) testWallets.add(toPartyId(p.network, p.payer));

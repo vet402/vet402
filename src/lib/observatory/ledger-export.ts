@@ -13,6 +13,7 @@ import { l2ReadingColumnsSql, l2ReadingOf } from "@/lib/observatory/l2-check";
 import { responseBytesSql, responseSha256Sql } from "@/lib/observatory/paid-response-fingerprint";
 import { requestBodySha256Sql, requestBodyKindSql } from "@/lib/observatory/request-body";
 import { requestQuerySha256Sql, requestQueryKindSql } from "@/lib/observatory/request-query";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
@@ -142,6 +143,7 @@ export async function readLedgerExportRows(
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${timeFilter}
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     ${limitSql}
   `);

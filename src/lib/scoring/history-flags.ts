@@ -9,6 +9,7 @@
 // 述語を変えたら名前も変える（同名で意味を変えない）。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { inconclusivePredicate } from "@/lib/observatory/delivery";
 import { getDb } from "@/lib/db/client";
 
@@ -53,6 +54,7 @@ export async function computeHistoryFlags(payTo: string): Promise<HistoryFlags |
              count(*) FILTER (WHERE pu.status = 'price_mismatch') AS mismatch,
              count(*) FILTER (WHERE pu.status = 'payto_mismatch') AS payto_mismatch
       FROM x402_l1_purchases pu JOIN eps ON eps.id = pu.endpoint_id
+      WHERE ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY pu.endpoint_id
     ), flap AS (
       SELECT p.endpoint_id, count(*) AS changes
