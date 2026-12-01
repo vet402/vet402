@@ -1,34 +1,36 @@
 import Link from "next/link";
 import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
-import { sellerPath } from "@/components/site/sellers/SellersViews";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
 
-/** Links from the home page to seller records that pass the I4 index gate (2026-11-27). */
-export async function HomeIndexedSellers({ linkClassName }: { linkClassName: string }) {
+/** Count and one link to /sellers for index-gated hosts (2026-12-01 LP cleanup). */
+export async function HomeIndexedSellers({
+  headingClassName,
+  bodyClassName,
+  actionWrapClassName,
+  btnClassName,
+}: {
+  headingClassName: string;
+  bodyClassName: string;
+  actionWrapClassName: string;
+  btnClassName: string;
+}) {
   const hosts = await getIndexableSellerHostsCached().catch(() => [] as string[]);
   if (hosts.length === 0) return null;
-  const shown = hosts.slice(0, 8);
+  const count = hosts.length.toLocaleString("en-US");
   return (
-    <p className={linkClassName}>
-      <MetricGlossaryLink id="indexable-seller-records" className="underline" /> ({hosts.length}):{" "}
-      {shown.map((h, i) => (
-        <span key={h}>
-          {i > 0 ? ", " : ""}
-          <Link href={sellerPath(h)} className="underline">
-            {h}
-          </Link>
-        </span>
-      ))}
-      {hosts.length > shown.length ? (
-        <>
-          .{" "}
-          <Link href="/sellers" className="underline">
-            Find a seller on Base
-          </Link>
-        </>
-      ) : (
-        "."
-      )}
-    </p>
+    <>
+      <h3 id="home-indexed-sellers" className={headingClassName}>
+        Seller records on Base
+      </h3>
+      <p className={bodyClassName}>
+        <MetricGlossaryLink id="indexable-seller-records" className="underline" /> ({count}): vet402 publishes one
+        page per host that passes the public index gate. Open the seller directory to search and filter by host.
+      </p>
+      <div className={actionWrapClassName}>
+        <Link href="/sellers" className={btnClassName}>
+          Browse seller records
+        </Link>
+      </div>
+    </>
   );
 }
