@@ -20,14 +20,27 @@ export const HEALTH_RATE_LIMIT = 60;
 export const HEALTH_RATE_WINDOW_MS = 60_000;
 
 /**
- * HTTP status for the PUBLIC liveness endpoint.
+ * HTTP status for the PUBLIC liveness endpoint (2026-12-01).
  *
- * docs/api tells integrators the endpoint "returns 200/503 for uptime
- * pollers". `degraded` is not up — it returns 503. The body still carries
- * `"degraded"` vs `"error"` for a human reading curl.
+ * `error` is fatal: a probe threw, or the whole probe hit its deadline, so
+ * no verdict exists. That is 503.
+ *
+ * `degraded` is a warning: a verdict came back, and an input was missing or
+ * slow (a feedback or wallet RPC deadline, a payee read that still returned).
+ * That is 200. The public body says `warn` (see livenessPublicStatus). The
+ * snapshot row stays `degraded`, so /status history keeps one vocabulary.
+ *
+ * `ok` is 200.
  */
 export function livenessHttpStatus(status: HealthStatus): 200 | 503 {
-  return status === "ok" ? 200 : 503;
+  return status === "error" ? 503 : 200;
+}
+
+/** Word in the anonymous JSON body. Snapshots keep HealthStatus, not this word. */
+export function livenessPublicStatus(status: HealthStatus): "ok" | "warn" | "error" {
+  if (status === "error") return "error";
+  if (status === "degraded") return "warn";
+  return "ok";
 }
 
 /**

@@ -247,6 +247,10 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const handler = createMcpHandler((server) => registerVet402Tools(server, deps, state), {
     serverInfo: { ...MCP_SERVER_INFO },
     instructions: SERVER_INSTRUCTIONS,
+    // Stateless: there is no session that can deliver notifications/tools/list_changed.
+    // The SDK default is listChanged true, which leads clients to open a GET stream.
+    // GET here is 405 unless the client asked for HTML, so those clients stop after initialize.
+    capabilities: { tools: { listChanged: false } },
     maxSubscriptions: 0,
   });
   let res: Response;

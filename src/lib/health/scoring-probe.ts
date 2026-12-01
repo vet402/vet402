@@ -28,12 +28,17 @@ import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 const PROBE_TTL_MS = 60_000;
 /**
  * Failures are re-checked sooner than successes. A single transient blip (one
- * 429 from the RPC) should not pin a 503 for a full minute — an uptime monitor
- * would read that as a minute-long outage that never happened. Over-reporting
- * costs trust in the signal almost as fast as under-reporting does; the point
- * of this endpoint is to be believable in both directions.
+ * 429 from the RPC) should not pin the last bad reading for a full minute.
+ * `degraded` is in this bucket too (2026-12-01): a feedback or wallet deadline
+ * used to keep the success TTL, so one slow eth_getLogs stayed on the poller
+ * for 60s after the RPC had recovered.
  */
 const PROBE_FAILURE_TTL_MS = 15_000;
+
+/** How long a scoring-probe result may be reused. ok is the long TTL. */
+export function scoringProbeCacheTtlMs(status: "ok" | "degraded" | "error"): number {
+  return status === "ok" ? PROBE_TTL_MS : PROBE_FAILURE_TTL_MS;
+}
 /** Under the engine's own 6s budget — a probe must never outlive what it probes. */
 const PROBE_DEADLINE_MS = 7_000;
 
@@ -137,7 +142,7 @@ export async function runScoringProbe(): Promise<ScoringProbe> {
 
   cached = {
     probe,
-    expiresAt: Date.now() + (probe.status === "error" ? PROBE_FAILURE_TTL_MS : PROBE_TTL_MS),
+    expiresAt: Date.now() + scoringProbeCacheTtlMs(probe.status),
   };
   return probe;
 }

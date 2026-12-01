@@ -22,10 +22,6 @@ const CACHED_EXPECTED: [string, string[]][] = [
   ["src/app/decisions/page.tsx", ["getDecisionFeed30Cached", "getSpendGuardBacktestCached"]],
 ];
 
-const STATUS_DYNAMIC: [string, string[]][] = [
-  ["src/app/status/page.tsx", ["getStatusHistory(", "readChainFreshness("]],
-];
-
 test("decisions は重い関数を直接 await せずキャッシュ版を使う", () => {
   for (const [file, cached] of CACHED_EXPECTED) {
     const src = read(file);
@@ -38,16 +34,18 @@ test("decisions は重い関数を直接 await せずキャッシュ版を使う
   }
 });
 
-test("/status はリクエスト時に history と chain freshness を直接読む", () => {
-  for (const [file, required] of STATUS_DYNAMIC) {
-    const src = read(file);
-    assert.match(src, /export const dynamic = "force-dynamic"/);
-    assert.equal(src.includes("getStatusHistoryCached"), false);
-    assert.equal(src.includes("getChainFreshnessCached"), false);
-    for (const sym of required) {
-      assert.ok(src.includes(sym), `${file} missing ${sym}`);
-    }
-  }
+test("/status は history と chain freshness を 60 秒キャッシュから読み、読んだ時刻を出す", () => {
+  const src = read("src/app/status/page.tsx");
+  const cache = read("src/lib/health/status-cached-reads.ts");
+  assert.match(src, /export const dynamic = "force-dynamic"/);
+  assert.match(src, /getStatusHistoryCached\(/);
+  assert.match(src, /getChainFreshnessCached\(/);
+  assert.match(src, /History read/);
+  assert.match(src, /Chain rows read/);
+  assert.equal(src.includes("getStatusHistory("), false);
+  assert.equal(src.includes("readChainFreshness("), false);
+  assert.match(cache, /STATUS_PAGE_REVALIDATE_SECONDS = 60/);
+  assert.match(cache, /revalidate: STATUS_PAGE_REVALIDATE_SECONDS/);
 });
 
 test("playground の page は描画中に observatory の重い読みを await しない", () => {

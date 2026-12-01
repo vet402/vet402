@@ -26,7 +26,8 @@ export const SERVER_INSTRUCTIONS =
   "check_payment_proof reads a PAYMENT-RESPONSE header on its chain and returns the asset movement. " +
   "check_8004_agent re-reads one ERC-8004 Reputation Registry feedback and its proofOfPayment. " +
   "check_concordium_agent reads the CIS-8004 badge and vet402's verdict for one Concordium testnet agent. " +
-  "Each record links to its public page at record_url, and method_url explains how vet402 measures.";
+  "Each record links to its public page at record_url, and method_url explains how vet402 measures. " +
+  "Call tools/list after initialize, then tools/call. This server does not send a tool-list notification.";
 
 export const TOOL_EMPTY_HINT = {
   check_x402_seller: "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
