@@ -91,7 +91,7 @@ test("A-07 gates a payment on getDecision and does not pay from the wallet score
   assert.equal(readme.includes("getDecision needs a key"), false);
   assert.equal(readme.includes("`getDecision` needs a key"), false);
   assert.equal(readme.includes("Both are"), false);
-  const signup = read("src/app/signup/page.tsx");
+  const signup = read("src/app/signup/SignupPageClient.tsx");
   assert.match(signup, /A free API key adds score lookups for your agent\. Seller checks need no key\./);
   assert.match(signup, /The observatory, a resource decision, and payee lookup/);
   assert.equal(signup.includes("Score a payee before you pay"), false);

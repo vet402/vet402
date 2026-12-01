@@ -67,6 +67,21 @@ export function PricingPageDetails() {
         </ul>
       </section>
 
+      <section className="space-y-2" aria-labelledby="pricing-commitments">
+        <h2 id="pricing-commitments" className="sec-head">
+          Pricing and commitments
+        </h2>
+        <p className="doc-p">
+          The plan prices and quotas in the table above are billing limits. They do not change vet402&apos;s
+          published commitment documents (cadence caps, fairness rules, and what vet402 does not guarantee).
+          See the{" "}
+          <Link href="/commitments" className="doc-link">
+            commitments
+          </Link>{" "}
+          page for those documents and how they relate to what a paid tier buys.
+        </p>
+      </section>
+
       <section className="space-y-2" aria-labelledby="pricing-integrity">
         <h2 id="pricing-integrity" className="sec-head">
           Measurement is not for sale

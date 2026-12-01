@@ -92,7 +92,7 @@ test("Usage-based is gone from src", () => {
 });
 
 test("signup H1 leads with benefit and links methodology", () => {
-  const signup = read("src/app/signup/page.tsx");
+  const signup = read("src/app/signup/SignupPageClient.tsx");
   assert.match(signup, /A free API key adds score lookups for your agent\. Seller checks need no key\./);
   assert.match(signup, /href="\/observatory\/methodology"/);
   assert.doesNotMatch(signup, /A free key reads a payee score/);

@@ -64,4 +64,24 @@ export function keylessDailySentence(): string | null {
     " Seller checks on /api/v1/check and check_x402_seller stay free.";
 }
 
+/** Short signup copy when the daily free tier is enforced (KEYLESS_DAILY_X402 on). */
+export function signupKeylessDailyLine(): string | null {
+  if (!keylessDailyEnabled()) return null;
+  return (
+    "Without a key, decision calls are free for the first " +
+    KEYLESS_DAILY_FREE_LIMIT +
+    " per IP each UTC day. With an API key, score lookups draw on the monthly quota instead."
+  );
+}
+
+/** Fragment after the keyless per-minute sentence on the post-signup screen. */
+export function signupKeylessDailySuccessFragment(): string | null {
+  if (!keylessDailyEnabled()) return null;
+  return (
+    "The first " +
+    KEYLESS_DAILY_FREE_LIMIT +
+    " decision calls per IP each UTC day stay free without a key."
+  );
+}
+
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

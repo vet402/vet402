@@ -34,9 +34,9 @@ const NEW_SNIPPETS = [
     "own country, those rules apply on their own terms",
   ),
   "Paid plans are for business use, and where consumer law applies, it prevails. They are billed after an API key exists.",
-  read("src/app/signup/page.tsx").slice(
-    read("src/app/signup/page.tsx").indexOf(PMF85_VERBATIM),
-    read("src/app/signup/page.tsx").indexOf(PMF85_VERBATIM) + 400,
+  read("src/app/signup/SignupPageClient.tsx").slice(
+    read("src/app/signup/SignupPageClient.tsx").indexOf(PMF85_VERBATIM),
+    read("src/app/signup/SignupPageClient.tsx").indexOf(PMF85_VERBATIM) + 400,
   ),
   sliceBetween(privacySrc, "Weekly key-less caller counts", "Keyed decision counts"),
   sliceBetween(privacySrc, "weekly key-less caller counts. The", "Legal obligation"),
@@ -61,7 +61,7 @@ test("terms §0: no consumer marketing denial; carries the PMF85 verbatim pair",
 });
 
 test("signup: carries the PMF85 verbatim pair", () => {
-  const signup = squash(read("src/app/signup/page.tsx"));
+  const signup = squash(read("src/app/signup/SignupPageClient.tsx"));
   assert.ok(signup.includes(PMF85_VERBATIM));
 });
 
