@@ -25,17 +25,11 @@ const FILE_ALLOW: Readonly<Record<string, string>> = {
   "src/lib/settlements/payer-reconcile.ts": "payer reconcile cron, not a public reader",
   "src/lib/observatory/answer-check/baseline-fetch.ts": "internal answer-check cron, counts only",
   "src/lib/observatory/answer-check/cron.ts": "internal answer-check cron, not a public reader",
-  "src/lib/observatory/answer-check/state-aggregate.ts": "answer-check aggregate counts, no payer or tx",
   "src/lib/observatory/arc-gateway-verify.ts": "gateway verification reads the purchase it is checking, not a public listing",
   "src/lib/observatory/backtest.ts": "internal backtest counts, no payer or tx export",
   "src/lib/observatory/evm-lane-ingest.ts": "lane ingest writer, not a public reader",
-  "src/lib/observatory/measurement-age.ts": "age metrics, no payer or tx",
-  "src/lib/observatory/metrics-rollup.ts": "daily metrics rollup counts, no payer or tx",
   "src/lib/observatory/pinned-purchases.ts": "internal pin list for the buyer, not a public reader",
-  "src/lib/observatory/purchase-stage.ts": "stage lookup by purchase id for the buyer, not a public listing",
   "src/lib/observatory/seller-retest.ts": "retest runner, not a public reader",
-  "src/lib/dashboard/ops-data.ts": "operator dashboard, not a public page",
-  "src/lib/scoring/l0-accuracy.ts": "global reliability percents, no payer, tx, nonce, or attempt timestamp",
 };
 
 type Read = { file: string; line: number; window: string };
@@ -123,6 +117,32 @@ test("settlement verifier allow names the hook and does not stop at on-chain ver
   assert.match(reason, /ERC-8004 validation hook/);
   assert.match(reason, /recordObservedPurchase/);
   assert.doesNotMatch(reason, /on-chain verification uses real tx/);
+});
+
+test("public counts are filtered per statement, not excused as payer-free totals", () => {
+  const rels = [
+    "src/lib/dashboard/ops-data.ts",
+    "src/lib/observatory/metrics-rollup.ts",
+    "src/lib/observatory/measurement-age.ts",
+    "src/lib/observatory/purchase-stage.ts",
+    "src/lib/observatory/answer-check/state-aggregate.ts",
+    "src/lib/observatory/l1-public-aggregate.ts",
+    "src/lib/scoring/l0-accuracy.ts",
+    "src/lib/observatory/reader.ts",
+  ];
+  for (const rel of rels) {
+    assert.equal(FILE_ALLOW[rel], undefined, rel);
+    const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.doesNotMatch(text, /no payer or tx|no payer, tx|counts stay inclusive|state-wide chain counts/i, rel);
+    assert.match(text, /publicPurchaseVisible/);
+  }
+  const files: string[] = [];
+  walk(SRC, files);
+  const bad = /blind-allow:[^\n]*(no payer or tx|no payer, tx|counts stay inclusive)/i;
+  for (const file of files) {
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(text, bad, path.relative(ROOT, file));
+  }
 });
 
 test("KPI revenue calls the merged own-payer set", () => {

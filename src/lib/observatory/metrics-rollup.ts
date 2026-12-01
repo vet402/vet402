@@ -37,6 +37,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { PAID_ATTEMPT_STATUSES } from "./reader";
 import { operatorExclusionPredicate } from "./operator-sql";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -152,6 +153,8 @@ function partsAndAggCte(day: string) {
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${l1RollupPopulationWhere(dayStart, nextStart)}
+        -- 隠す行は数えない。盲検の行は 2026-12-15 より前には無いので、それより前の日を書き直しても件数は変わらない。
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY 1
     ),
     agg AS (
@@ -268,6 +271,7 @@ export async function findDailyMetricsL1DriftDays(
       WHERE pu.attempted_at < ${beforeWindowStart}
         AND pu.status IN (${paidAttemptStatusesSql()})
         AND ${operatorExclusionPredicate("e")}
+        AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY 1
     ),
     rolled AS (

@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 
 /** 公開 state.l1.answerCheck の 30 日窓（日数は state と cron で共有）。 */
@@ -79,7 +80,8 @@ export async function readL1AnswerCheckStats(windowDays = ANSWER_CHECK_WINDOW_DA
              count(*) FILTER (WHERE raw_response_meta->'answerCheck'->>'shapeBaseline' = 'same')::int AS shape_same,
              count(*) FILTER (WHERE raw_response_meta->'answerCheck'->>'shapeBaseline' = 'changed')::int AS shape_changed
       FROM x402_l1_purchases
-      WHERE status = 'settled'
+      WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+        AND status = 'settled'
         AND attempted_at >= now() - make_interval(days => ${windowDays}::int)
     `);
     const row = rowsOf(raw)[0] ?? {};

@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/rollup";
 import { rowsOf } from "@/lib/settlements/upsert";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
 
@@ -196,15 +197,18 @@ export async function fetchSloSnapshot(): Promise<SloSnapshot> {
         -- L1 の社側失敗率: request_error / budget_denied / in_flight 残骸を試行数で割る（7 日）
         (SELECT CASE WHEN count(*) < 10 THEN NULL ELSE
            round(100.0 * count(*) FILTER (WHERE status IN ('request_error', 'in_flight')) / count(*), 1) END
-         FROM x402_l1_purchases WHERE attempted_at > now() - interval '7 days') AS l1_err,
+         FROM x402_l1_purchases WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))} AND attempted_at > now() - interval '7 days') AS l1_err,
         -- 2026-09-29: 上の率の分子・分母と、同じ 7 日の署名行・保留行（export.csv の held_reason）。
-        (SELECT count(*)::int FROM x402_l1_purchases WHERE attempted_at > now() - interval '7 days') AS l1_attempts_7d,
+        (SELECT count(*)::int FROM x402_l1_purchases WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))} AND attempted_at > now() - interval '7 days') AS l1_attempts_7d,
         (SELECT count(*)::int FROM x402_l1_purchases
-          WHERE attempted_at > now() - interval '7 days' AND status IN ('request_error', 'in_flight')) AS l1_errors_7d,
+          WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+            AND attempted_at > now() - interval '7 days' AND status IN ('request_error', 'in_flight')) AS l1_errors_7d,
         (SELECT count(*)::int FROM x402_l1_purchases
-          WHERE attempted_at > now() - interval '7 days' AND status IN (${sql.raw(SIGNED_STATUSES_SQL)})) AS l1_signed_7d,
+          WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+            AND attempted_at > now() - interval '7 days' AND status IN (${sql.raw(SIGNED_STATUSES_SQL)})) AS l1_signed_7d,
         (SELECT count(*)::int FROM x402_l1_purchases
-          WHERE attempted_at > now() - interval '7 days' AND status IN (${sql.raw(SIGNED_STATUSES_SQL)})
+          WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+            AND attempted_at > now() - interval '7 days' AND status IN (${sql.raw(SIGNED_STATUSES_SQL)})
             AND (${sql.raw(heldReasonSql())}) IS NOT NULL) AS l1_held_7d,
         -- C1 の L0 鮮度: 30 日以内に listed/決済のある active のうち 36h 以内に測った割合。売り手の依頼で開いた記録は L0 の候補に入らないので分母から外す
         (SELECT CASE WHEN count(*) = 0 THEN NULL ELSE
@@ -215,7 +219,7 @@ export async function fetchSloSnapshot(): Promise<SloSnapshot> {
         -- C2 の L1 鮮度: 決済帰属のある endpoint のうち 48h 以内に L1 を試みた割合
         (SELECT CASE WHEN count(*) = 0 THEN NULL ELSE
            round(100.0 * count(*) FILTER (WHERE EXISTS (
-             SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = c.endpoint_id AND pu.attempted_at > now() - interval '48 hours')) / count(*), 1) END
+             SELECT 1 FROM x402_l1_purchases pu WHERE ${sql.raw(publicPurchaseVisible("pu"))} AND pu.endpoint_id = c.endpoint_id AND pu.attempted_at > now() - interval '48 hours')) / count(*), 1) END
          FROM (SELECT DISTINCT endpoint_id FROM settlements WHERE endpoint_id IS NOT NULL
                AND attribution IN ('confirmed','probable')
                AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${C2_WINDOW_DAYS}::int
@@ -231,7 +235,8 @@ export async function fetchSloSnapshot(): Promise<SloSnapshot> {
         (SELECT CASE WHEN count(*) < 10 THEN NULL ELSE
            round(100.0 * count(*) FILTER (WHERE s.observed_at <= pu.settlement_verified_at + interval '60 seconds') / count(*), 1) END
          FROM settlements s JOIN x402_l1_purchases pu ON pu.tx_hash = s.tx_hash
-         WHERE s.source = 'l1_purchase' AND pu.settlement_verified_at IS NOT NULL AND pu.settlement_verified_at > now() - interval '7 days') AS rl_fast,
+         WHERE ${sql.raw(publicPurchaseVisible("pu"))}
+           AND s.source = 'l1_purchase' AND pu.settlement_verified_at IS NOT NULL AND pu.settlement_verified_at > now() - interval '7 days') AS rl_fast,
         -- 公開失敗の証拠完備率: 公開 fail（2 連続）のうち resource_id・canonical_url・client が揃う割合
         (SELECT CASE WHEN count(*) = 0 THEN NULL ELSE
            round(100.0 * count(*) FILTER (WHERE e.resource_id IS NOT NULL AND e.canonical_url IS NOT NULL AND p.raw_response_meta ? 'client') / count(*), 1) END

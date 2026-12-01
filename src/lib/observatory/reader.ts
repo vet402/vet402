@@ -1276,8 +1276,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE status = 'settle_claimed' AND attempted_at < now() - interval '7 days')::int AS awaiting_reread_7d,
                to_char(min(attempted_at) FILTER (WHERE status = 'settle_claimed' AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS awaiting_reread_oldest
         FROM x402_l1_purchases
-        -- blind-allow: state-wide counts stay inclusive; the oldest settle_claimed time uses publicPurchaseVisible in the FILTER above
-        WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
+        WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+          AND status IN (${sql.raw(l1PublicAggregateStatusInClause())})
       `);
       const l1List = (Array.isArray(l1Raw) ? l1Raw : (l1Raw as { rows?: unknown[] }).rows ?? []) as {
         attempts: number;
@@ -1349,8 +1349,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("nonce_bound"))})::int AS settled_nonce_bound,
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("amount_payee_only"))})::int AS settled_amount_payee_only
         FROM x402_l1_purchases
-        -- blind-allow: state-wide chain counts; no payer, tx, nonce, or attempt timestamp
-        WHERE status IN (${sql.raw(l1PublicAggregateStatusInClause())})
+        WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+          AND status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY network
       `);
       const chainRows = (
@@ -1401,8 +1401,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(deliveredPredicate("pu"))})::int AS delivered,
                count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS inconclusive_settled
         FROM x402_l1_purchases pu
-        -- blind-allow: state-wide facilitator counts; no payer, tx, nonce, or attempt timestamp
-        WHERE pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
+        WHERE ${sql.raw(publicPurchaseVisible("pu"))}
+          AND pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY 1
         ORDER BY attempts DESC
       `);
@@ -1460,9 +1460,9 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         SELECT count(*) FILTER (WHERE ${sql.raw(settlementTimeWindowPredicate("p", "o"))})::int AS in_window,
                count(*) FILTER (WHERE o.block_timestamp IS NULL)::int AS unknown_ts
         FROM x402_l1_purchases p
-        -- blind-allow: state-wide settled time-window counts; no payer, tx, nonce, or attempt timestamp
         LEFT JOIN observed_purchases o ON lower(o.tx_hash) = lower(p.tx_hash)
-        WHERE p.status = 'settled'
+        WHERE ${sql.raw(publicPurchaseVisible("p"))}
+          AND p.status = 'settled'
       `);
       const winRows = (Array.isArray(winRaw) ? winRaw : (winRaw as { rows?: unknown[] }).rows ?? []) as {
         in_window: number;
