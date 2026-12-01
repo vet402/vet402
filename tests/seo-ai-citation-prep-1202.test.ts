@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { freshnessLines } from "@/lib/observatory/freshness";
 import { statisticsHeadlineSentence } from "@/lib/x402/aeo-faqs";
 import { REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
 
@@ -48,4 +49,18 @@ test("the refunds page answers what to do in one sentence, and the FAQ starts wi
   const h2 = src.indexOf("<h2", h1);
   assert.ok(src.slice(h1, h2).includes("{REFUNDS_Q12_LEAD}"));
   assert.match(src, /REFUNDS_Q12_ANSWER/);
+});
+
+test("llms.txt does not freeze a citation date in the key-figures heading, and its prose has no semicolon", () => {
+  const llms = read("public/llms.txt");
+  const heading = llms.split("\n").find((l) => l.startsWith("## Key figures"));
+  assert.ok(heading);
+  assert.doesNotMatch(heading, /\d{4}-\d{2}-\d{2}/);
+  assert.equal(llms.includes(";"), false);
+  assert.equal(llms.includes("—"), false);
+  for (const line of freshnessLines()) {
+    assert.equal(line.includes(";"), false, line);
+  }
+  const questions = llms.slice(llms.indexOf("## Questions"), llms.indexOf("## Definitions"));
+  assert.match(questions, /ledger CSV retrieved 2026-11-29 13:47 UTC/);
 });
