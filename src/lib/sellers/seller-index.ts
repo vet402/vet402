@@ -18,17 +18,12 @@ import {
 /** Same 30-day window as the host badge and export.csv?days=30. */
 export const SELLER_INDEX_DELIVERY_WINDOW_DAYS = HOST_BADGE_WINDOW_DAYS;
 
-/** 2026-12-01 LP cleanup: home no longer inlines per-host links (was slice(0, 8)). */
-export const HOME_INDEXED_SELLERS_INLINE_LINKS = 8;
-/** Inline indexable host links on /sellers before paired compensation (2026-11). */
-export const SELLERS_INDEX_INDEXABLE_INLINE_LINKS_BEFORE_LP = 12;
-/** /sellers intro keeps at least as many inline indexable links as home + sellers used to show. */
-export const SELLERS_INDEX_INDEXABLE_INLINE_LINKS =
-  SELLERS_INDEX_INDEXABLE_INLINE_LINKS_BEFORE_LP + HOME_INDEXED_SELLERS_INLINE_LINKS;
-
-export function indexableSellerHostsForSellersIntro(hosts: readonly string[]): readonly string[] {
-  return hosts.slice(0, SELLERS_INDEX_INDEXABLE_INLINE_LINKS);
-}
+export {
+  HOME_INDEXED_SELLERS_INLINE_LINKS,
+  SELLERS_INDEX_INDEXABLE_INLINE_LINKS,
+  SELLERS_INDEX_INDEXABLE_INLINE_LINKS_BEFORE_LP,
+  indexableSellerHostsForSellersIntro,
+} from "./seller-index-inline-links";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 

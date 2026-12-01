@@ -48,7 +48,7 @@ import type { OtherChainAttempt } from "@/lib/sellers/board";
 
 export const SELLERS_PAGE_SIZE = 20;
 import { SELLER_DETAIL_LISTINGS_PAGE_SIZE as SELLER_LISTINGS_PAGE_SIZE } from "@/lib/sellers/detail-cache";
-import { indexableSellerHostsForSellersIntro } from "@/lib/sellers/seller-index";
+import { indexableSellerHostsForSellersIntro } from "@/lib/sellers/seller-index-inline-links";
 export { SELLER_LISTINGS_PAGE_SIZE };
 
 function fmtUtc(iso: string | null): string {
