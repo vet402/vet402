@@ -35,7 +35,7 @@ export async function readBlindSaltsForDay(db: Pick<Db, "execute">, day: string,
       AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
       AND pu.blind_salt IS NOT NULL
       AND pu.blind_until IS NOT NULL
-      AND pu.blind_until <= ${now}
+      AND pu.blind_until <= ${now.toISOString()}::timestamptz
       AND pu.payer IS NOT NULL
       AND pu.tx_hash IS NOT NULL
       AND trim(pu.tx_hash) <> ''

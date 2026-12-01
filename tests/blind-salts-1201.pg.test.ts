@@ -76,7 +76,7 @@ if (!TEST_DB) {
     const whileHidden = await readBlindSaltsForDay(db, DAY, past);
     assert.equal(whileHidden.items.length, 0);
 
-    await db.execute(sql`UPDATE x402_l1_purchases SET blind_until = ${past} WHERE lower(tx_hash) = ${TX}`);
+    await db.execute(sql`UPDATE x402_l1_purchases SET blind_until = ${past.toISOString()}::timestamptz WHERE lower(tx_hash) = ${TX}`);
     const afterRetire = await readBlindSaltsForDay(db, DAY, past);
     assert.equal(afterRetire.items.length, 1);
     assert.equal(afterRetire.items[0]!.blind_salt, "test-salt-future");

@@ -2700,7 +2700,7 @@ claims:
     verified_at: 2026-12-01
   - id: integrity_blind_salts_after_retirement
     surface: src/lib/observatory/blind-salts.ts
-    quote: "blind_until <= ${now}"
+    quote: "blind_until <= ${now.toISOString()}::timestamptz"
     means: "GET /api/v1/observatory/blind/salts?day= は blind_until が過ぎた行だけ blind_salt を返す。tests/blind-salts-1201.pg.test.ts が固定する。"
     check: null
     why_unverifiable: "本番に盲検行がまだ無い。SQL 条件と tests/blind-salts-1201.pg.test.ts が固定する"
