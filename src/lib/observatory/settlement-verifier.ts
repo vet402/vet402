@@ -30,6 +30,7 @@ import { STELLAR_AMOUNT_PAYEE_NETWORK } from "./settled-tier";
 import { updateWithCorrection } from "./corrections";
 import { GATEWAY_RECONCILE_ROW_LIMIT, gatewayReadBudgetMs, reconcileArcGatewayClaims, type GatewayAuth } from "./arc-gateway-verify";
 import { fireL1RegistryHook, fireL2RegistryHook } from "@/lib/chain/registry-hook";
+import { isBlindNow } from "@/lib/observatory/blind";
 import { SELLER_NAMED_TX_NOT_FOUND, SELLER_NAMED_TX_NOT_FOUND_AFTER_DAYS, SELLER_NAMED_TX_NOT_FOUND_MIN_DAYS } from "@/lib/sellers/fix-modes";
 
 /**
@@ -350,6 +351,7 @@ export async function runSettlementVerification(options?: {
            -- 2026-11-27 Hedera: 払った tinybar と資産（amount_units は USD 6 桁なので照合に使えない）。
            pu.raw_response_meta->'hedera'->>'nativeAmount' AS hedera_native_amount,
            pu.raw_response_meta->'hedera'->>'asset' AS hedera_native_asset,
+           pu.blind_until,
            -- 2026-09-04 監査 P1-1: 同じ (network, lower(tx_hash)) を主張している
            -- 他の購入行が居るか。決済 tx は 1 購入にしか属せないので、2 行以上が
            -- 同じ tx を指していたら**どちらも** settled にできない（どちらが
@@ -412,9 +414,14 @@ export async function runSettlementVerification(options?: {
     hedera_native_amount: string | null;
     hedera_native_asset: string | null;
     tx_claim_count: number | string | null;
+    blind_until: string | Date | null;
   }[];
 
   type PurchaseRow = (typeof rows)[number];
+
+  function blindRowActive(row: Pick<PurchaseRow, "blind_until">): boolean {
+    return isBlindNow({ blind_until: row.blind_until });
+  }
 
   /**
    * 否定の確定（1 箇所に集約）。status を倒し、訂正ログに残し、Registry へ
@@ -442,9 +449,11 @@ export async function runSettlementVerification(options?: {
     summary.refuted++;
     invalidateDecisionCache(row.endpoint_id);
     // 否定もオンチェーンの事実（fail）。L2 は決済が確定していないので書かない。
-    await fireHook(
-      hooks.l1({ endpointId: row.endpoint_id, payTo: row.pay_to, settled: false, txHash: row.tx_hash, network: row.network }),
-    );
+    if (!blindRowActive(row)) {
+      await fireHook(
+        hooks.l1({ endpointId: row.endpoint_id, payTo: row.pay_to, settled: false, txHash: row.tx_hash, network: row.network }),
+      );
+    }
   }
 
   /**
@@ -718,23 +727,26 @@ export async function runSettlementVerification(options?: {
     // ERC-8004 Validation Registry（フラグOFF既定・graceful）。書けるのはここで
     // 確定した settled だけ。L2 は conform / mismatch が確定しているときだけ
     // （未検査・宣言なしは書かない）。
-    await fireHook(
-      hooks.l1({ endpointId: row.endpoint_id, payTo: row.pay_to, settled: true, txHash: row.tx_hash, network: row.network }),
-    );
-    if (row.l2_schema === "match" || row.l2_schema === "mismatch") {
+    if (!blindRowActive(row)) {
       await fireHook(
-        hooks.l2({
-          endpointId: row.endpoint_id,
-          payTo: row.pay_to,
-          l2: row.l2_schema === "match" ? "conform" : "mismatch",
-          txHash: row.tx_hash,
-          network: row.network,
-        }),
+        hooks.l1({ endpointId: row.endpoint_id, payTo: row.pay_to, settled: true, txHash: row.tx_hash, network: row.network }),
       );
+      if (row.l2_schema === "match" || row.l2_schema === "mismatch") {
+        await fireHook(
+          hooks.l2({
+            endpointId: row.endpoint_id,
+            payTo: row.pay_to,
+            l2: row.l2_schema === "match" ? "conform" : "mismatch",
+            txHash: row.tx_hash,
+            network: row.network,
+          }),
+        );
+      }
     }
 
     // スコア証拠はここでだけ書く。delivery_verified の規則はランナーと共有。
     try {
+      if (blindRowActive(row)) return;
       const created = await recordObservedPurchase({
         wallet: row.payer!,
         counterparty: row.pay_to!,

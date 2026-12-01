@@ -45,6 +45,26 @@ function normalizeEvm(addr: string): string {
  * - VET402_KPI_EXTRA_OWN_PAYERS（カンマ区切りの 0x アドレス、テスト・買い手用の明示追加）
  */
 /** 盲検用財布（blind_until IS NOT NULL の payer）を台帳から足す。列が無ければ空。 */
+/** 引退前（blind_until が未来）の盲検財布。KPI の標準出力から住所を落とすために使う。 */
+export async function activeBlindOwnPayerAddressesBaseFromDb(
+  db: NonNullable<ReturnType<typeof getDb>>,
+): Promise<ReadonlySet<string>> {
+  try {
+    const payers = rowsOf<{ payer: string }>(
+      await db.execute(sql`
+        SELECT DISTINCT lower(payer) AS payer FROM x402_l1_purchases
+        -- blind-allow: active blind payers for KPI stdout redaction, not a public reader
+        WHERE blind_until IS NOT NULL AND blind_until > now() AND payer IS NOT NULL
+          AND (network = ${BASE_CAIP} OR network = 'base' OR network = 'eip155:8453')
+      `),
+    );
+    return new Set(payers.map((p) => normalizeEvm(p.payer)));
+  } catch (error) {
+    if (isMissingSchemaError(error)) return new Set();
+    throw error;
+  }
+}
+
 export async function blindOwnPayerAddressesBaseFromDb(
   db: NonNullable<ReturnType<typeof getDb>>,
 ): Promise<ReadonlySet<string>> {

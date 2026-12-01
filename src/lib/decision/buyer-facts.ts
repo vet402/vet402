@@ -16,6 +16,8 @@ import { parsePartyId, agentId8004 } from "@/lib/ids/canonical";
 import { RAW_RETENTION_DAYS, SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/rollup";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { logServerErrorChainSafe } from "@/lib/util/log-safe";
+import { isBlindNow } from "@/lib/observatory/blind";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import type { BuyerFacts } from "./types";
 
 export const SHORT_INTERVAL_WINDOW_MS = 60_000;
@@ -62,6 +64,27 @@ export async function loadBuyerFacts(payerId: string): Promise<BuyerFacts> {
     last_seen: null,
   };
   if (!db || !parsed) return { ...empty, sybil: { ...empty.sybil, unavailable: ["settlements"] } };
+  if (parsed.chain.startsWith("eip155:")) {
+    try {
+      const activeBlind = rowsOf<{ blind_until: string | null }>(
+        await db.execute(sql`
+          SELECT blind_until::text AS blind_until
+          FROM x402_l1_purchases
+          -- blind-allow: active blind payer lookup for /decide buyer facts, not a public reader
+          WHERE payer IS NOT NULL
+            AND lower(payer) = ${parsed.address.toLowerCase()}
+            AND blind_until IS NOT NULL
+            AND blind_until > now()
+          LIMIT 1
+        `),
+      )[0];
+      if (activeBlind?.blind_until && isBlindNow({ blind_until: activeBlind.blind_until })) {
+        return { ...empty, sybil: { ...empty.sybil, unavailable: ["blind_payer_active"] } };
+      }
+    } catch (error) {
+      if (!isMissingSchemaError(error)) throw error;
+    }
+  }
   const unavailable: string[] = [];
 
   // 2026-09-04 W15: 生行は直近 RAW_RETENTION_DAYS 日しか残らない（rollup.ts）。
