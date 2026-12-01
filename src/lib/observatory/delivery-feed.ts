@@ -231,3 +231,30 @@ export function deliveryFeedExplainSql(): string {
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT 1`;
 }
+
+/** A-L10: delivery_failed / delivery_refunded rows in the public changes feed only when the linked purchase is public. */
+export function publicDeliveryEventVisible(eventsAlias: string): string {
+  const pu = "pu_deliv_evt";
+  return `(
+    ${eventsAlias}.event_type NOT IN ('delivery_failed', 'delivery_refunded')
+    OR (
+      ${eventsAlias}.event_type = 'delivery_failed'
+      AND (${eventsAlias}.new_value->>'purchaseId') IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM x402_l1_purchases ${pu}
+        WHERE ${pu}.id = (${eventsAlias}.new_value->>'purchaseId')::uuid
+          AND ${publicPurchaseVisible(pu)}
+      )
+    )
+    OR (
+      ${eventsAlias}.event_type = 'delivery_refunded'
+      AND EXISTS (
+        SELECT 1 FROM x402_l1_purchases ${pu}
+        WHERE ${pu}.endpoint_id = ${eventsAlias}.endpoint_id
+          AND lower(${pu}.pay_to) = lower(${eventsAlias}.new_value->>'payTo')
+          AND ${pu}.status = 'settled'
+          AND ${publicPurchaseVisible(pu)}
+      )
+    )
+  )`;
+}
