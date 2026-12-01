@@ -56,9 +56,16 @@ type ToolDef = { name: string; title?: string; description?: string; annotations
 test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に title・5 つの annotations・outputSchema", async () => {
   const i = await post(init);
   assert.equal(i.res.status, 200);
-  const r = i.json.result as { protocolVersion: string; serverInfo: { name: string } };
+  const r = i.json.result as {
+    protocolVersion: string;
+    serverInfo: { name: string };
+    capabilities?: { tools?: { listChanged?: boolean } };
+    instructions?: string;
+  };
   assert.equal(r.protocolVersion, "2025-06-18");
   assert.equal(r.serverInfo.name, "vet402");
+  assert.equal(r.capabilities?.tools?.listChanged, false);
+  assert.match(r.instructions ?? "", /tools\/list/);
   const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
   assert.equal(l.res.status, 200);
   const tools = (l.json.result as { tools: ToolDef[] }).tools;
