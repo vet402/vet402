@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { statisticsHeadlineSentence } from "@/lib/x402/aeo-faqs";
+import { REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
 
 const read = (rel: string) => readFileSync(rel, "utf8");
 
@@ -35,4 +36,16 @@ test("the statistics page, its FAQ, and the markdown lead share that headline", 
   }
   assert.doesNotMatch(md, /paid x402 purchases;/);
   assert.doesNotMatch(page, /formatReadDate/);
+});
+
+test("the refunds page answers what to do in one sentence, and the FAQ starts with that sentence", () => {
+  assert.equal(REFUNDS_Q12_LEAD.includes(";"), false);
+  assert.equal(REFUNDS_Q12_ANSWER.startsWith(`${REFUNDS_Q12_LEAD} `), true);
+  assert.doesNotMatch(REFUNDS_Q12_ANSWER, /[—–;]/);
+  assert.doesNotMatch(REFUNDS_Q12_ANSWER, /\b(we|us|our)\b/i);
+  const src = read("src/app/x402/refunds/page.tsx");
+  const h1 = src.indexOf("<h1");
+  const h2 = src.indexOf("<h2", h1);
+  assert.ok(src.slice(h1, h2).includes("{REFUNDS_Q12_LEAD}"));
+  assert.match(src, /REFUNDS_Q12_ANSWER/);
 });
