@@ -22,7 +22,10 @@ export const ENDPOINT_DB_EVENT_TYPES = [
   "endpoint_recovered",
   "price_changed",
   "delivery_failed",
+  "delivery_refunded",
 ] as const;
+
+export const DELIVERY_DB_EVENT_TYPES = ["delivery_failed", "delivery_refunded"] as const;
 export type EndpointDbEventType = (typeof ENDPOINT_DB_EVENT_TYPES)[number];
 
 function normAmount(meta: unknown, catalogAmount: string | null): string | null {
@@ -197,5 +200,34 @@ export async function recordDeliveryFailedEvent(
     detectedOn,
     prevValue: null,
     newValue: { purchaseId, attemptedAt },
+  });
+}
+
+/** Refund transfer indexed from a payTo vet402 paid (delivery.refunded webhook source). */
+export async function recordDeliveryRefundedEvent(
+  db: EndpointEventsDb,
+  endpointId: string,
+  payload: {
+    refundTxHash: string;
+    logIndex: number;
+    amount: string;
+    blockTime: string;
+    payTo: string;
+    network: string;
+  },
+): Promise<void> {
+  if (!paidChangeNotifyEnabled()) return;
+  const detectedOn = payload.blockTime.slice(0, 10);
+  const last = await latestEvent(db, endpointId, "delivery_refunded");
+  const lastTx =
+    typeof jsonRecord(last?.newValue).refundTxHash === "string" ? jsonRecord(last?.newValue).refundTxHash : null;
+  const lastLog = last?.newValue && typeof jsonRecord(last.newValue).logIndex === "number" ? jsonRecord(last.newValue).logIndex : null;
+  if (lastTx === payload.refundTxHash && lastLog === payload.logIndex) return;
+  await insertEndpointEvent(db, {
+    endpointId,
+    eventType: "delivery_refunded",
+    detectedOn,
+    prevValue: null,
+    newValue: payload,
   });
 }
