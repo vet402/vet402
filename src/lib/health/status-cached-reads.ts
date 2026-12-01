@@ -4,9 +4,17 @@
 // unstable_cache は JSON なので Date は ISO 文字列で預け、取り出すときに Date へ戻す。
 // ============================================================
 import { unstable_cache } from "next/cache";
-import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { readChainFreshness, type ChainFreshness } from "@/lib/health/chain-freshness";
 import { getStatusHistory, type HealthStatus, type StatusHistory } from "@/lib/health/snapshot";
+
+/**
+ * Seconds. /status is not an observatory total, so it does not share
+ * PUBLIC_READ_REVALIDATE (300). 60s keeps a cold isolate from repeating the
+ * 30-day snapshot read and the per-chain block reads on every request.
+ * The page prints readAt. The HTML itself stays uncached: the CSP nonce is
+ * per request (src/lib/observatory/cached-reads.ts).
+ */
+export const STATUS_PAGE_REVALIDATE_SECONDS = 60;
 
 export type StatusHistoryRead = StatusHistory & { readAt: string };
 export type ChainFreshnessRead = { rows: ChainFreshness[] | null; readAt: string };
@@ -56,8 +64,8 @@ const statusHistoryCached = unstable_cache(
     if (history.unreadable) throw new Error("status-history-unreadable");
     return { stored: statusHistoryToStored(history), readAt };
   },
-  ["health:status-history:30d:v2"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["health"] },
+  ["health:status-history:30d:v3"],
+  { revalidate: STATUS_PAGE_REVALIDATE_SECONDS, tags: ["health"] },
 );
 
 export async function getStatusHistoryCached(_windowDays = 30): Promise<StatusHistoryRead> {
@@ -79,8 +87,8 @@ const chainFreshnessCached = unstable_cache(
     if (rows === null) throw new Error("chain-freshness-unreadable");
     return { rows: chainFreshnessToCache(rows), readAt };
   },
-  ["health:chain-freshness:v2"],
-  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["health"] },
+  ["health:chain-freshness:v3"],
+  { revalidate: STATUS_PAGE_REVALIDATE_SECONDS, tags: ["health"] },
 );
 
 export async function getChainFreshnessCached(): Promise<ChainFreshnessRead> {

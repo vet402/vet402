@@ -8,14 +8,14 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
 import {
   currentVerdict,
-  getStatusHistory,
   rollupSevenDaySamples,
   sevenUtcDaysEndingYesterday,
   STATUS_STALE_AFTER_MS,
   type CurrentVerdict,
 } from "@/lib/health/snapshot";
 import { formatPct1 } from "@/lib/util/pct";
-import { readChainFreshness, type ChainFreshness } from "@/lib/health/chain-freshness";
+import { type ChainFreshness } from "@/lib/health/chain-freshness";
+import { getChainFreshnessCached, getStatusHistoryCached } from "@/lib/health/status-cached-reads";
 import { CurrentIndexFreshness } from "@/components/site/status/CurrentIndexFreshness";
 
 /**
@@ -115,9 +115,12 @@ function fmtDateTime(d: Date): string {
 }
 
 async function FreshnessTable() {
-  const freshness = await readChainFreshness();
+  const freshnessRead = await getChainFreshnessCached();
+  const freshness = freshnessRead.rows;
+  const readLabel = fmtDateTime(new Date(freshnessRead.readAt));
   return (
     <>
+        <p className="doc-p text-brand-lift">Chain rows read {readLabel}.</p>
         {freshness === null ? (
           <p className="doc-p text-brand-lift">
             The index record could not be read when this page was built. Nothing here is assumed in
@@ -165,7 +168,7 @@ async function FreshnessTable() {
 }
 
 export default async function StatusPage() {
-  const history = await getStatusHistory(30);
+  const history = await getStatusHistoryCached(30);
   const renderedAt = new Date();
   const verdict = currentVerdict(history, renderedAt);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -255,7 +258,9 @@ export default async function StatusPage() {
           ) : (
             <>No sample has been recorded yet.</>
           )}{" "}
-          <span className="text-brand-lift">Page built {fmtDateTime(renderedAt)}.</span>
+          <span className="text-brand-lift">
+            History read {fmtDateTime(new Date(history.readAt))}. Page built {fmtDateTime(renderedAt)}.
+          </span>
         </p>
 
         <h2 className="sec-head">
@@ -268,7 +273,7 @@ export default async function StatusPage() {
           that place is behind the newest block (the time between the two blocks&apos; own
           timestamps), and whether the chain&apos;s block interval still matches the number
           vet402&apos;s time windows assume. A data lag is not an outage, so it does not change the
-          status above. Read at most two minutes before this page was built.
+          status above. The read time is printed with the table.
         </p>
         {/* Streamed: up to a few seconds of chain reads must not hold the first byte of the page. */}
         <Suspense fallback={<p className="doc-p text-brand-lift">Reading the chains…</p>}>
@@ -372,8 +377,8 @@ export default async function StatusPage() {
           </Link>{" "}
           uses, computed by the same probe <code>/api/health</code> runs: <strong>ok</strong>{" "}
           . Scoring and payee lookups both answered. <strong>degraded</strong>. The
-          upstream indexer is behind, so a lookup may return &quot;not verifiable&quot; instead of
-          a number. <strong>error</strong>. Scoring is failing outright. A day is marked by
+          upstream indexer is behind, or an input was slow, so a lookup may return &quot;not verifiable&quot; instead of
+          a number. GET /api/health returns HTTP 200 and the word warn for a degraded sample, and HTTP 503 for an error sample. <strong>error</strong>. Scoring is failing outright. A day is marked by
           its worst sample, not an average, so one bad five minutes is never hidden inside a
           mostly-good day.
         </p>

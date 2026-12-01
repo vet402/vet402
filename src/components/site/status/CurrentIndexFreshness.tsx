@@ -1,4 +1,4 @@
-import { readChainFreshness } from "@/lib/health/chain-freshness";
+import { getChainFreshnessCached } from "@/lib/health/status-cached-reads";
 import {
   publicSettlementsIndexOf,
   settlementsIndexHeadline,
@@ -6,8 +6,7 @@ import {
 
 /** Shown in /status section 1 so "ok" is read together with index lag (G2 availability). */
 export async function CurrentIndexFreshness() {
-  const readAt = new Date().toISOString();
-  const rows = await readChainFreshness();
+  const { rows, readAt } = await getChainFreshnessCached();
   if (rows === null) {
     return (
       <span className="text-brand-lift">
@@ -16,11 +15,12 @@ export async function CurrentIndexFreshness() {
     );
   }
   const headline = settlementsIndexHeadline(publicSettlementsIndexOf(rows, readAt));
+  const when = readAt.slice(0, 16).replace("T", " ") + " UTC";
   return (
     <>
       {headline}{" "}
       <span className="text-brand-lift">
-        A data lag is not an outage, so it does not change the status above.
+        Read {when}. A data lag is not an outage, so it does not change the status above.
       </span>
     </>
   );
