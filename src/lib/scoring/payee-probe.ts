@@ -51,8 +51,16 @@ function probeTtlMs(): number {
   return Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_PROBE_TTL_MS;
 }
 /** Failures re-checked sooner, so one blip cannot pin a false outage for a
- *  full minute. Same reasoning as the seller-side probe. */
+ *  full minute. Same reasoning as the seller-side probe. `degraded` uses this
+ *  shorter TTL too (2026-12-01): a slow upstream that still returned a verdict
+ *  is a warning, and it should not stick for the success window. */
 const PROBE_FAILURE_TTL_MS = 15_000;
+
+export function payeeProbeCacheTtlMs(status: "ok" | "degraded" | "error"): number {
+  const okTtl = probeTtlMs();
+  // The env knob can shorten a test. It cannot stretch a failure past 15s.
+  return status === "ok" ? okTtl : Math.min(okTtl, PROBE_FAILURE_TTL_MS);
+}
 /**
  * Above the engine's own per-leg budget (PAYEE_LEG_BUDGET_MS, 20s), not under
  * it. A probe whose deadline is tighter than the thing it probes reports an
@@ -216,7 +224,7 @@ async function measurePayeeProbe(): Promise<PayeeProbe> {
   cached = {
     probe,
     measuredAt: Date.now(),
-    expiresAt: Date.now() + (probe.status === "error" ? PROBE_FAILURE_TTL_MS : probeTtlMs()),
+    expiresAt: Date.now() + payeeProbeCacheTtlMs(probe.status),
   };
   return probe;
 }

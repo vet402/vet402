@@ -6694,7 +6694,7 @@ paths:
       security: []
       responses:
         "200":
-          description: Up
+          description: Up, or a probe answered with a missing or slow input (warn)
           content:
             application/json:
               schema:
@@ -6703,9 +6703,9 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [ok]
+                    enum: [ok, warn]
         "503":
-          description: Degraded or error
+          description: A probe did not answer
           content:
             application/json:
               schema:
@@ -6714,7 +6714,7 @@ paths:
                 properties:
                   status:
                     type: string
-                    enum: [degraded, error]
+                    enum: [error]
 
   /api/health:
     get:
@@ -6722,14 +6722,14 @@ paths:
       tags: [System]
       summary: Liveness for uptime pollers
       description: |
-        Anonymous callers get exactly one bit of detail — up, partly, or not —
-        and it comes from an actual probe of both scoring engines (seller-side
-        and buyer-side), not from a constant. Service metadata (version, chain)
-        is admin-only; it is fingerprinting material and is not returned here.
+        Anonymous callers get one field, `status`, from a probe of both scoring
+        engines (seller-side and buyer-side), not from a constant. Service
+        metadata (version, chain) is admin-only; it is fingerprinting material
+        and is not returned here.
 
-        **`degraded` is not up: it returns 503.** A poller reads the status
-        code, so a half-down product must not look green. The body still
-        distinguishes `degraded` from `error` for a human reading the curl.
+        HTTP 200 and `ok`: both probes answered from complete inputs.
+        HTTP 200 and `warn`: a probe answered, and an input was missing or slow.
+        HTTP 503 and `error`: a probe did not answer.
 
         `?deep=1` returns per-check detail and requires the admin bearer token;
         without it, it is `403`.
@@ -6742,25 +6742,25 @@ paths:
           schema: { type: string, enum: ["1"] }
       responses:
         "200":
-          description: Up
+          description: Up, or a probe answered with a missing or slow input (warn)
           content:
             application/json:
               schema:
                 type: object
                 required: [status]
                 properties:
-                  status: { type: string, enum: [ok] }
+                  status: { type: string, enum: [ok, warn] }
         "403":
           description: Deep report requested without the admin token
         "503":
-          description: Degraded or down
+          description: A probe did not answer
           content:
             application/json:
               schema:
                 type: object
                 required: [status]
                 properties:
-                  status: { type: string, enum: [degraded, error] }
+                  status: { type: string, enum: [error] }
 
 components:
   headers:

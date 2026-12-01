@@ -461,12 +461,12 @@ claims:
     verified_at: 2026-09-04
   - id: api_total_one_a_deeper_env
     surface: src/components/docs/ApiDocsRest.tsx
-    quote: "total one. A deeper env/DB/RPC probe runs on a daily cron and returns"
-    means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
+    quote: "answer. A deeper env/DB/RPC probe runs on a daily cron and returns"
+    means: "深い検査は日次で、致命の失敗だけが 503。公開の /api/health は warn を 200 で返す（2026-12-01）"
     check:
       url: https://vet402.com/api/health
-      assert: "status == \"ok\""
-    verified_at: 2026-09-04
+      assert: "status ~ \"^(ok|warn)$\""
+    verified_at: 2026-12-01
   - id: api_only_on_a_critical_failure
     surface: src/components/docs/ApiDocsRest.tsx
     quote: "only on a critical failure (indexer catch-up lag is"

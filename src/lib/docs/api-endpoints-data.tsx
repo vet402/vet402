@@ -1021,8 +1021,8 @@ allow:
   {
     method: "GET",
     path: "/api/health",
-    note: "Liveness for an uptime poller. The public body is {\"status\":\"ok\"}, degraded, or error, from a probe of both scoring engines. degraded and error answer HTTP 503. ?deep=1 returns per-check detail and requires the admin bearer token. Without that token it answers 403. The plain call is key-less.",
-    response: `HTTP 200 when the status is ok. HTTP 503 when the body is degraded or error.`,
+    note: "Liveness for an uptime poller. The public body is {\"status\":\"ok\"}, warn, or error, from a probe of both scoring engines. warn answers HTTP 200. error answers HTTP 503. ?deep=1 returns per-check detail and requires the admin bearer token. Without that token it answers 403. The plain call is key-less.",
+    response: `HTTP 200 when the status is ok or warn. HTTP 503 when the body is error.`,
   },
   {
     method: "GET",

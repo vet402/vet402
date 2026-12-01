@@ -5,7 +5,7 @@ import { secureCompare } from "@/lib/util/secure-compare";
 import { runDeepHealthChecks } from "@/lib/health/deep-checks";
 import { runScoringProbe } from "@/lib/health/scoring-probe";
 import { runPayeeProbe, worstStatus } from "@/lib/scoring/payee-probe";
-import { evaluateLiveness, HEALTH_RATE_LIMIT, HEALTH_RATE_WINDOW_MS } from "@/lib/health/liveness";
+import { evaluateLiveness, HEALTH_RATE_LIMIT, HEALTH_RATE_WINDOW_MS, livenessPublicStatus } from "@/lib/health/liveness";
 import { recordHealthSnapshotIfDue } from "@/lib/health/snapshot";
 import { composeDetail, probeSegment } from "@/lib/health/probe-detail";
 import { runAfterResponse } from "@/lib/util/after-response";
@@ -92,6 +92,11 @@ export async function GET(request: NextRequest) {
   // half-down product still looked green. The status→code mapping and the
   // two-probe composition now live in ./liveness, pinned by tests.
   //
+  // 2026-12-01: that mapping made a slow external read (feedback eth_getLogs,
+  // wallet metrics, a payee verdict that still came back) into a 503 for the
+  // whole poller. Those are warnings. The snapshot status stays degraded or
+  // error. The anonymous body says warn or error. HTTP 503 is error only.
+  //
   // 2026-09-08: 本番が断続的に 503 {"status":"error"} を返していたが、理由が
   // どこにも残っていなかった。判定の**理由**（どちらの probe が・実測か
   // キャッシュか・なぜ）と実測レイテンシと書いたインスタンスを
@@ -99,18 +104,21 @@ export async function GET(request: NextRequest) {
   // ——上の 2026-08-06 監査の決定は「どの上流が不調かは admin 限定」であり、
   // 観測を足すためにそれを緩めない。読むのは admin 経路か DB 直参照だけ。
   if (!deep) {
-    const { status, httpStatus, detail, latencyMs } = await evaluateLiveness({
+    const verdict = await evaluateLiveness({
       scoring: runScoringProbe,
       payee: runPayeeProbe,
     });
+    const httpStatus = verdict.httpStatus;
+    // Anonymous word. The row written below keeps verdict.status (degraded, not warn).
+    const status = livenessPublicStatus(verdict.status);
     // 2026-09-08（同日・後）: ここは `void recordHealthSnapshotIfDue(...)` だった。
     // 応答を返した後に走る書き込みで、**誰も待っていない**。Vercel の Fluid compute は
     // 応答後のインスタンスを suspend するので（docs: attachDatabasePool は idle client を
     // "released before functions suspend" と説明する）、この INSERT は次に誰かが
     // そのインスタンスを起こすまで止まる——止まったまま次のデプロイで消えることもある。
     // `after()` に載せると、この処理が決着するまで invocation が終わらない。
-    // 公開本文と HTTP コードは変えていない（下の行はそのまま）。
-    runAfterResponse(() => recordHealthSnapshotIfDue(status, { detail, latencyMs }));
+    // 本文の形は {status} のまま。HTTP の対応は liveness.ts（2026-12-01）。
+    runAfterResponse(() => recordHealthSnapshotIfDue(verdict.status, { detail: verdict.detail, latencyMs: verdict.latencyMs }));
     return NextResponse.json({ status }, { status: httpStatus });
   }
 

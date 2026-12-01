@@ -1170,16 +1170,14 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
           </li>
           <li>
             <strong>Monitoring.</strong> A public health endpoint,{" "}
-            <code>GET /api/health</code>, returns <code>200</code>/<code>503</code>{" "}
+            <code>GET /api/health</code>, returns <code>200</code> or <code>503</code>{" "}
             for uptime pollers. It probes both scoring engines (seller-side
             and buyer-side) and reports the worse of the two.{" "}
-            <code>200</code> means both answered from complete inputs; anything
-            else is <code>503</code>, including a <code>degraded</code> verdict
-            where the engine still answers but could not read everything (that is
-            what a visitor sees as &ldquo;Not verifiable right now&rdquo;). The
-            JSON body carries <code>{"\"degraded\""}</code> or{" "}
-            <code>{"\"error\""}</code> so you can tell a partial outage from a
-            total one. A deeper env/DB/RPC probe runs on a daily cron and returns{" "}
+            <code>200</code> with <code>ok</code> means both answered from complete inputs.{" "}
+            <code>200</code> with <code>warn</code> means a probe answered and an input was
+            missing or slow (a visitor can see &ldquo;Not verifiable right now&rdquo; on
+            that lookup). <code>503</code> with <code>error</code> means a probe did not
+            answer. A deeper env/DB/RPC probe runs on a daily cron and returns{" "}
             <code>503</code> only on a critical failure (indexer catch-up lag is
             reported, not alerted, to avoid backfill alert fatigue).
           </li>

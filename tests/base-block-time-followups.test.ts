@@ -33,9 +33,13 @@ test("schedule drift beyond 60 s is critical; within it is ok", () => {
   assert.deepEqual(blockScheduleVerdict(block, ts - 3_600), { driftSeconds: -3_600, drift: true });
 });
 
-test("deep health turns a schedule drift into criticalFailure (monitor-health answers 503)", () => {
+test("deep health turns a schedule drift into criticalFailure (monitor-health answers 503)", async () => {
   const src = readFileSync(join(__dirname, "..", "src/lib/health/deep-checks.ts"), "utf8");
-  assert.match(src, /if \(scheduleDrift\) \{[\s\S]{0,200}criticalFailure = true;/);
+  assert.match(src, /deepFailureIsCritical\("block_schedule", checks\.block_schedule\)/);
+  assert.match(src, /if \(deepFailureIsCritical\("block_schedule", checks\.block_schedule\)\) \{\s*criticalFailure = true;/);
+  const { deepFailureIsCritical } = await import("@/lib/health/deep-checks");
+  assert.equal(deepFailureIsCritical("block_schedule", "drift"), true);
+  assert.equal(deepFailureIsCritical("block_schedule", "ok"), false);
   const monitor = readFileSync(join(__dirname, "..", "src/app/api/cron/monitor-health/route.ts"), "utf8");
   assert.match(monitor, /result\.criticalFailure \? 503 : 200/);
 });

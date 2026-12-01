@@ -19,6 +19,25 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type DeepHealthStatus = "ok" | "degraded";
 
+/**
+ * Which deep-check results are fatal (HTTP 503 on `?deep=1`).
+ *
+ * A missing input that still produced a score (`scoring=degraded`), an indexer
+ * that is behind, and a chain read that failed to report lag are warnings.
+ * They do not take the poller down. `scoring=error` (no score) does.
+ * `settlements_index=error` (the checkpoint read threw) stays a warning: the
+ * 2026-09-04 alert is for a lag past one day, which is `lagging`.
+ */
+export function deepFailureIsCritical(check: string, value: string): boolean {
+  if (check === "env" && value === "error") return true;
+  if (check === "database" && (value === "unconfigured" || value === "error")) return true;
+  if (check === "rpc" && value === "error") return true;
+  if (check === "block_schedule" && value === "drift") return true;
+  if (check === "scoring" && value === "error") return true;
+  if (check === "settlements_index" && value === "lagging") return true;
+  return false;
+}
+
 export type DeepHealthResult = {
   status: DeepHealthStatus;
   /** True only when env / DB / RPC critical checks fail — drives HTTP 503. */
@@ -45,7 +64,7 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
   const envErrors = getProductionEnvErrors();
   if (envErrors.length > 0) {
     checks.env = "error";
-    criticalFailure = true;
+    if (deepFailureIsCritical("env", checks.env)) criticalFailure = true;
     for (const message of envErrors) {
       logServerErrorSafe("deep-health env", message);
     }
@@ -57,14 +76,14 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
     const db = getDb();
     if (!db) {
       checks.database = "unconfigured";
-      criticalFailure = true;
+      if (deepFailureIsCritical("database", checks.database)) criticalFailure = true;
     } else {
       await db.execute(sql`SELECT 1`);
       checks.database = "ok";
     }
   } catch {
     checks.database = "error";
-    criticalFailure = true;
+    if (deepFailureIsCritical("database", checks.database)) criticalFailure = true;
   }
 
   let liveTip: bigint | undefined;
@@ -87,7 +106,7 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
       checks.block_schedule = scheduleDrift ? "drift" : "ok";
       // Critical, not just degraded: a degraded 200 passes smoke-production.sh and
       // monitor-health, and a wrong schedule silently mis-sizes every day-window.
-      if (scheduleDrift) {
+      if (deepFailureIsCritical("block_schedule", checks.block_schedule)) {
         criticalFailure = true;
         logServerErrorSafe("deep-health block_schedule", `Base block time no longer matches BASE_BLOCK_TIME_SCHEDULE: ${verdict.driftSeconds}s at ${latest.number}`);
       }
@@ -96,7 +115,7 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
     }
   } catch {
     checks.rpc = "error";
-    criticalFailure = true;
+    if (deepFailureIsCritical("rpc", checks.rpc)) criticalFailure = true;
   }
 
   // The check that actually matters. `rpc` above only proves the endpoint can
@@ -107,7 +126,7 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
   const scoring = await runScoringProbe();
   checks.scoring = scoring.status;
   checks.scoring_latency_ms = String(scoring.latencyMs);
-  if (scoring.status === "error") {
+  if (deepFailureIsCritical("scoring", scoring.status)) {
     criticalFailure = true;
   } else if (scoring.unavailable.length > 0) {
     checks.scoring_unavailable = scoring.unavailable.join(",");
@@ -209,7 +228,7 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
       checks.settlements_index_blocks_behind = lag?.blocksBehind.toString() ?? "unknown";
       if (lag) checks.settlements_index_seconds_behind = String(lag.secondsBehind);
       checks.settlements_index = lag?.lagging ? "lagging" : "ok";
-      if (lag?.lagging) criticalFailure = true;
+      if (deepFailureIsCritical("settlements_index", checks.settlements_index)) criticalFailure = true;
     }
   } catch {
     checks.settlements_index = "error";

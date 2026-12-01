@@ -1,70 +1,105 @@
 // ============================================================
-// Vouch — the PUBLIC /api/health contract is 200/503, with no third code.
+// PUBLIC /api/health: 200 for ok and warn, 503 for error.
 //
-// docs/api (§Reliability) tells integrators:
-//
-//   "A public health endpoint, GET /api/health, returns 200/503 for uptime
-//    pollers. … Point your own uptime monitor at /api/health."
-//
-// Measured 2026-08-13 (hackathon persona, round 2): a `degraded` verdict —
-// the engine answering, but from inputs it could not fully read, which is
-// what /payee/[address] renders to a real visitor as "Not verifiable right
-// now" — came back as HTTP **200**. An uptime poller reads the status code
-// and nothing else, so the exact state this probe was built to surface was
-// invisible to every monitor pointed at it.
-//
-// That is the third instance of one bug this day, each a layer under the
-// last: the hard-coded "ok" body, the seller-only probe, and now the code
-// that carries the answer out. The body still distinguishes degraded from
-// error for a human; the code does not pretend either one is up.
+// 2026-08-13 pinned degraded to 503 so a poller that reads only the code
+// would see a half-down product. 2026-12-01 splits that in two. A probe
+// that still returns a verdict with a missing or slow input (the 11/30
+// public causes were "payee lookup slow" and "score input slow (wallet)",
+// and the day had zero error samples) is warn + HTTP 200. A probe that
+// returns no verdict is error + HTTP 503. The snapshot row stays
+// ok | degraded | error.
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { evaluateLiveness, livenessHttpStatus } from "@/lib/health/liveness";
-import { LIVENESS_PUBLIC_SENTENCE, livenessBannerMessage } from "@/lib/health/banner-message";
+import { evaluateLiveness, livenessHttpStatus, livenessPublicStatus } from "@/lib/health/liveness";
+import { deepFailureIsCritical } from "@/lib/health/deep-checks";
+import { scoringProbeCacheTtlMs } from "@/lib/health/scoring-probe";
+import { payeeProbeCacheTtlMs } from "@/lib/scoring/payee-probe";
+import { LIVENESS_PUBLIC_SENTENCE, healthBodyUpdatesBanner, livenessBannerMessage } from "@/lib/health/banner-message";
 
 const probe = (status: "ok" | "degraded" | "error") => async () => ({ status });
 
-test("degraded is not 200 — the docs promise 200/503 and a poller reads the code", () => {
-  assert.equal(livenessHttpStatus("degraded"), 503);
+test("a degraded probe is HTTP 200 — a slow input is not an outage", () => {
+  assert.equal(livenessHttpStatus("degraded"), 200);
+  assert.equal(livenessPublicStatus("degraded"), "warn");
 });
 
-test("only ok is 200", () => {
+test("ok is 200 and error is the 503", () => {
   assert.equal(livenessHttpStatus("ok"), 200);
+  assert.equal(livenessPublicStatus("ok"), "ok");
   assert.equal(livenessHttpStatus("error"), 503);
+  assert.equal(livenessPublicStatus("error"), "error");
 });
 
-test("a degraded BUYER-side probe takes the endpoint to 503", async () => {
+test("a degraded BUYER-side probe stays 200 with snapshot status degraded", async () => {
   const result = await evaluateLiveness({ scoring: probe("ok"), payee: probe("degraded") });
   assert.equal(result.status, "degraded");
-  assert.equal(result.httpStatus, 503);
+  assert.equal(result.httpStatus, 200);
+  assert.equal(livenessPublicStatus(result.status), "warn");
 });
 
-test("a degraded SELLER-side probe takes the endpoint to 503", async () => {
+test("a degraded SELLER-side probe stays 200 with snapshot status degraded", async () => {
   const result = await evaluateLiveness({ scoring: probe("degraded"), payee: probe("ok") });
   assert.equal(result.status, "degraded");
-  assert.equal(result.httpStatus, 503);
+  assert.equal(result.httpStatus, 200);
+  assert.equal(livenessPublicStatus(result.status), "warn");
 });
 
-test("both probes healthy is the only 200", async () => {
+test("both probes healthy is 200 ok", async () => {
   const result = await evaluateLiveness({ scoring: probe("ok"), payee: probe("ok") });
   assert.equal(result.status, "ok");
   assert.equal(result.httpStatus, 200);
+  assert.equal(livenessPublicStatus(result.status), "ok");
 });
 
-test("error still outranks degraded in the reported status", async () => {
+test("error still outranks degraded and is the 503", async () => {
   const result = await evaluateLiveness({ scoring: probe("degraded"), payee: probe("error") });
   assert.equal(result.status, "error");
   assert.equal(result.httpStatus, 503);
+  assert.equal(livenessPublicStatus(result.status), "error");
 });
 
-test("the body keeps the distinction a bare status code cannot carry", async () => {
+test("warn and error use different HTTP codes", async () => {
   const degraded = await evaluateLiveness({ scoring: probe("ok"), payee: probe("degraded") });
   const down = await evaluateLiveness({ scoring: probe("error"), payee: probe("error") });
-  assert.equal(degraded.httpStatus, down.httpStatus);
-  assert.notEqual(degraded.status, down.status);
+  assert.equal(degraded.httpStatus, 200);
+  assert.equal(down.httpStatus, 503);
+  assert.notEqual(livenessPublicStatus(degraded.status), livenessPublicStatus(down.status));
+});
+
+test("deep checks: a missing score input is not fatal, a missing score is", () => {
+  assert.equal(deepFailureIsCritical("scoring", "degraded"), false);
+  assert.equal(deepFailureIsCritical("scoring", "error"), true);
+  assert.equal(deepFailureIsCritical("feedback_indexer", "lagging"), false);
+  assert.equal(deepFailureIsCritical("feedback_indexer", "error"), false);
+  assert.equal(deepFailureIsCritical("agent_wallet_index", "lagging"), false);
+  assert.equal(deepFailureIsCritical("rpc", "error"), true);
+  assert.equal(deepFailureIsCritical("database", "error"), true);
+  assert.equal(deepFailureIsCritical("database", "unconfigured"), true);
+  assert.equal(deepFailureIsCritical("env", "error"), true);
+  assert.equal(deepFailureIsCritical("block_schedule", "drift"), true);
+  assert.equal(deepFailureIsCritical("block_schedule", "unknown"), false);
+  assert.equal(deepFailureIsCritical("settlements_index", "lagging"), true);
+  assert.equal(deepFailureIsCritical("settlements_index", "error"), false);
+  assert.equal(deepFailureIsCritical("block_interval", "drift:base"), false);
+});
+
+test("a degraded probe is memoised on the short TTL, not the success minute", () => {
+  assert.equal(scoringProbeCacheTtlMs("ok"), 60_000);
+  assert.equal(scoringProbeCacheTtlMs("degraded"), 15_000);
+  assert.equal(scoringProbeCacheTtlMs("error"), 15_000);
+  const prev = process.env.HEALTH_PAYEE_PROBE_TTL_MS;
+  delete process.env.HEALTH_PAYEE_PROBE_TTL_MS;
+  try {
+    assert.equal(payeeProbeCacheTtlMs("ok"), 60_000);
+    assert.equal(payeeProbeCacheTtlMs("degraded"), 15_000);
+    assert.equal(payeeProbeCacheTtlMs("error"), 15_000);
+  } finally {
+    if (prev === undefined) delete process.env.HEALTH_PAYEE_PROBE_TTL_MS;
+    else process.env.HEALTH_PAYEE_PROBE_TTL_MS = prev;
+  }
 });
 
 test("both probes are run concurrently, not in sequence", async () => {
@@ -106,11 +141,14 @@ test("the public status banner reads GET /api/health and does not import scoring
   assert.match(health, /recordHealthSnapshotIfDue/);
 });
 
-test("outage copy is silent on ok and uses one public sentence for a failed read", () => {
+test("outage copy is silent on ok and warn, and warn clears a previous strip", () => {
   assert.equal(livenessBannerMessage("ok"), null);
+  assert.equal(livenessBannerMessage("warn"), null);
   assert.equal(livenessBannerMessage("rate_limited"), null);
   assert.equal(livenessBannerMessage(undefined), null);
   assert.equal(livenessBannerMessage("error"), LIVENESS_PUBLIC_SENTENCE);
   assert.equal(livenessBannerMessage("degraded"), LIVENESS_PUBLIC_SENTENCE);
+  assert.equal(healthBodyUpdatesBanner(true, "warn"), true);
+  assert.equal(healthBodyUpdatesBanner(false, "error"), true);
   assert.doesNotMatch(LIVENESS_PUBLIC_SENTENCE, /—|–|payee|indexer/);
 });
