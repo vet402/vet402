@@ -11,6 +11,7 @@ import {
   b64,
   assertNoSecrets,
   verdict,
+  resolveUnlistedBody,
 } from "./_harness.mjs";
 
 const HOSTS = ["seller.example"];
@@ -47,7 +48,10 @@ test("WARN refuses by default with zero signatures", async () => {
 });
 
 test("uncatalogued URL refuses with zero signatures and no score fetch side effect", async () => {
-  const h = harness({ decision: () => json(404, { error: "not_found" }) });
+  const h = harness({
+    resolve: () => json(200, resolveUnlistedBody()),
+    decision: () => json(404, { error: "not_found", host_known: false }),
+  });
   const r = await executeVet402Pay({ url: URL_A }, toolOpts(h));
   assert.equal(r.status, "refused");
   assert.equal(h.seen.signatures, 0);

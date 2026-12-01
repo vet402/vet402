@@ -65,17 +65,14 @@ export const SELLER_CHANGE_WEBHOOK_EVENTS = [
   "seller.verdict_changed",
 ] as const;
 
-/**
- * L0 の巡回が書く変化（A-L10）。delivery.failed（L1 で売り手側の失敗が確定）と delivery.refunded（返金を確認）は
- * まだ発火する経路が無いので、購読できる語に載せない（発火しない語を売らない）。名前は DELIVERY_WEBHOOK_EVENTS_RESERVED に残す。
- */
+/** L0 プローブと L1 の配達の変化（A-L10）。旗 ON のときだけ購読に出す。 */
 export const ENDPOINT_CHANGE_WEBHOOK_EVENTS = [
   "endpoint.payto_changed",
   "endpoint.down",
   "endpoint.recovered",
   "endpoint.price_changed",
 ] as const;
-export const DELIVERY_WEBHOOK_EVENTS_RESERVED = ["delivery.failed", "delivery.refunded"] as const;
+export const DELIVERY_CHANGE_WEBHOOK_EVENTS = ["delivery.failed", "delivery.refunded"] as const;
 
 /** Base events always advertised when the webhooks API lists event types. */
 export const WEBHOOK_EVENTS = CORE_WEBHOOK_EVENTS;
@@ -83,12 +80,21 @@ export const WEBHOOK_EVENTS = CORE_WEBHOOK_EVENTS;
 export type CoreWebhookEvent = (typeof CORE_WEBHOOK_EVENTS)[number];
 export type SellerChangeWebhookEvent = (typeof SELLER_CHANGE_WEBHOOK_EVENTS)[number];
 export type EndpointChangeWebhookEvent = (typeof ENDPOINT_CHANGE_WEBHOOK_EVENTS)[number];
-export type DeliveryWebhookEvent = (typeof DELIVERY_WEBHOOK_EVENTS_RESERVED)[number];
-export type WebhookEvent = CoreWebhookEvent | SellerChangeWebhookEvent | EndpointChangeWebhookEvent | DeliveryWebhookEvent;
+export type DeliveryChangeWebhookEvent = (typeof DELIVERY_CHANGE_WEBHOOK_EVENTS)[number];
+export type WebhookEvent =
+  | CoreWebhookEvent
+  | SellerChangeWebhookEvent
+  | EndpointChangeWebhookEvent
+  | DeliveryChangeWebhookEvent;
 
 export function listWebhookEvents(): readonly string[] {
   return paidChangeNotifyEnabled()
-    ? [...CORE_WEBHOOK_EVENTS, ...SELLER_CHANGE_WEBHOOK_EVENTS, ...ENDPOINT_CHANGE_WEBHOOK_EVENTS]
+    ? [
+        ...CORE_WEBHOOK_EVENTS,
+        ...SELLER_CHANGE_WEBHOOK_EVENTS,
+        ...ENDPOINT_CHANGE_WEBHOOK_EVENTS,
+        ...DELIVERY_CHANGE_WEBHOOK_EVENTS,
+      ]
     : [...CORE_WEBHOOK_EVENTS];
 }
 
@@ -113,6 +119,10 @@ export function isEndpointChangeWebhookEvent(v: string): v is EndpointChangeWebh
   return (ENDPOINT_CHANGE_WEBHOOK_EVENTS as readonly string[]).includes(v);
 }
 
+export function isDeliveryChangeWebhookEvent(v: string): v is DeliveryChangeWebhookEvent {
+  return (DELIVERY_CHANGE_WEBHOOK_EVENTS as readonly string[]).includes(v);
+}
+
 export function webhookTypeForDelistingEvent(
   eventType: string,
 ): WebhookEvent | null {
@@ -124,6 +134,7 @@ export function webhookTypeForDelistingEvent(
   if (eventType === "endpoint_recovered") return "endpoint.recovered";
   if (eventType === "price_changed") return "endpoint.price_changed";
   if (eventType === "delivery_failed") return "delivery.failed";
+  if (eventType === "delivery_refunded") return "delivery.refunded";
   return null;
 }
 

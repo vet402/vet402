@@ -714,6 +714,12 @@ export async function runSettlementVerification(options?: {
     summary.verified++;
     if (fromFailedReceipt) summary.failedReceiptSettled++;
     invalidateDecisionCache(row.endpoint_id); // settled は判定材料（このインスタンスのみ・cache.ts 参照）
+    try {
+      const { syncDeliveryFailedEventsForEndpoint } = await import("@/lib/observatory/delivery-events-sync");
+      if (db) await syncDeliveryFailedEventsForEndpoint(db, row.endpoint_id);
+    } catch (error) {
+      logServerErrorSafe("settlement-verifier.delivery_events", error);
+    }
 
     // §7.3（2026-09-02）: 確定した購入は決済索引へ即時に載せ、受取先→Endpoint の
     // 逆引きが cron を待たずに更新される（実装完了の定義「1 分以内」）。

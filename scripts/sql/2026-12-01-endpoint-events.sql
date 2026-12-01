@@ -24,11 +24,12 @@ BEGIN
         'endpoint_down',
         'endpoint_recovered',
         'price_changed',
-        'delivery_failed'
+        'delivery_failed',
+        'delivery_refunded'
       )
     );
   END IF;
 END $$;
 
 COMMENT ON COLUMN x402_delisting_events.event_type IS
-  'delisted | relisted | settle_drop | verdict_changed | payto_changed | endpoint_down | endpoint_recovered | price_changed | delivery_failed (latter types when PAID_CHANGE_NOTIFY=1)';
+  'delisted | relisted | settle_drop | verdict_changed | payto_changed | endpoint_down | endpoint_recovered | price_changed | delivery_failed | delivery_refunded (latter group when PAID_CHANGE_NOTIFY=1)';
