@@ -93,6 +93,25 @@ const ENTRY_CARDS = [
   },
 ] as const;
 
+const USE_VET402_CARDS = [
+  {
+    title: "Paying agents",
+    sentence: "Add the seller check before an agent signs an x402 payment.",
+    href: "/connect",
+    event: "home_cta" as const,
+    props: { target: "connect_agent" as const },
+    linkLabel: "Add this check to a paying agent",
+  },
+  {
+    title: "API sellers",
+    sentence: "Show buyers a public record badge on the API you sell.",
+    href: "/docs/api#packages",
+    event: "home_cta" as const,
+    props: { target: "record_badge" as const },
+    linkLabel: "Add a record badge to an API you sell",
+  },
+] as const;
+
 const FOOT_MAIN = [
   { label: "Methodology", href: "/observatory/methodology" },
   { label: "State", href: "/observatory/state" },
@@ -383,47 +402,60 @@ export default async function Home() {
               </li>
             ))}
           </ul>
-          <p className={s.pricingLead}>
-            ERC-8004 registers AI agents on chain. vet402 matches them to payTo addresses from its purchase ledger.{" "}
-            <Link href="/erc-8004" className={s.inlineLink}>
-              See the ERC-8004 overview
-            </Link>
-            .
+        </section>
+
+        <section className={s.section} aria-labelledby="lp-erc8004">
+          <h2 id="lp-erc8004" className={s.h2}>
+            ERC-8004 agents
+          </h2>
+          <p className={s.body}>
+            ERC-8004 registers AI agents on chain. vet402 matches them to payTo addresses from its purchase ledger.
           </p>
+          <div className={s.sectionAction}>
+            <Link href="/erc-8004" className={s.btnQuiet}>
+              ERC-8004 overview
+            </Link>
+          </div>
         </section>
 
         <section className={s.section} aria-labelledby="lp-use-vet402">
           <h2 id="lp-use-vet402" className={s.h2}>
             Use vet402
           </h2>
-          <div className={`${s.actions} ${s.actionsSecondary}`}>
-            <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.actionLink}>
-              Add this check to a paying agent
-            </TrackedLink>
-            <TrackedLink
-              href="/docs/api#packages"
-              event="home_cta"
-              props={{ target: "record_badge" }}
-              className={s.actionLink}
-            >
-              Add a record badge to an API you sell
-            </TrackedLink>
-          </div>
+          <ul className={`${s.links} ${s.linksTwo}`}>
+            {USE_VET402_CARDS.map((card) => (
+              <li key={card.href}>
+                <TrackedLink href={card.href} event={card.event} props={card.props}>
+                  <span className={s.linkName}>{card.title}</span>
+                  <span className={s.linkTag}>{card.sentence}</span>
+                  <span className={`${s.linkTag} ${s.linkCta}`}>
+                    {card.linkLabel} →
+                  </span>
+                </TrackedLink>
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section className={s.section} aria-labelledby="home-pricing">
           <h2 id="home-pricing" className={s.h2}>
             Pricing
           </h2>
-          <p className={s.pricingLead}>
-            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.{" "}
-            <Link href="/pricing" className={s.inlineLink}>
+          <p className={s.body}>
+            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month. Seller
+            checks need no key.
+          </p>
+          <div className={s.sectionAction}>
+            <Link href="/pricing" className={s.btn}>
               See pricing
             </Link>
-            .
-          </p>
-          <p className={s.pricingLead}>Seller checks need no key.</p>
-          <HomeIndexedSellers linkClassName={s.pricingLead} />
+          </div>
+          <HomeIndexedSellers
+            headingClassName={s.subh}
+            bodyClassName={s.body}
+            actionWrapClassName={s.sectionAction}
+            btnClassName={s.btnQuiet}
+          />
         </section>
       </main>
 

@@ -25,9 +25,11 @@ test("every colour in the front page stylesheet is a neutral grey (R = G = B)", 
 test("buyer and seller links sit below the fold, not in the hero", () => {
   const hero = page.slice(page.indexOf('className={s.hero}'), page.indexOf("</section>", page.indexOf("<PasteCheck")));
   assert.doesNotMatch(hero, /position: "hero_buyer"/);
-  const below = page.slice(page.indexOf('id="lp-use-vet402"'));
-  const ctas = [...below.matchAll(/target: "([^"]+)"/g)].map((m) => m[1]);
+  const useBlock = page.slice(page.indexOf("USE_VET402_CARDS"), page.indexOf("const FOOT_MAIN"));
+  const ctas = [...useBlock.matchAll(/target: "([^"]+)" as const/g)].map((m) => m[1]);
   assert.deepEqual(ctas, ["connect_agent", "record_badge"]);
+  assert.match(useBlock, /href: "\/connect"/);
+  assert.match(useBlock, /href: "\/docs\/api#packages"/);
   assert.equal((page.match(/<h1\b/g) ?? []).length, 1);
 });
 

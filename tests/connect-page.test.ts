@@ -232,7 +232,11 @@ test("/connect is in the sitemap, the footer, and not in the fixed header, and t
   const header = read("src/components/site/SiteHeader.tsx");
   const nav = header.slice(header.indexOf("SITE_HEADER_NAV_ITEMS"), header.indexOf("];", header.indexOf("SITE_HEADER_NAV_ITEMS")) + 2);
   assert.ok(!nav.includes('href: "/connect"'));
-  assert.ok(read("src/app/page.tsx").includes('href="/connect"'), "home body still links to /connect");
+  const home = read("src/app/page.tsx");
+  assert.ok(
+    home.includes('href="/connect"') || home.includes('href: "/connect"'),
+    "home body still links to /connect",
+  );
   assert.match(read("src/components/site/SiteChrome.tsx"), /<SiteHeader \/>/);
   assert.doesNotMatch(read("src/app/page.tsx"), /<nav aria-label="Main navigation"/);
 });
