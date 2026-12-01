@@ -2,6 +2,8 @@
 // Run: npx tsx --test tests/blind-pr3-1201.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactElement } from "react";
 import {
   INTEGRITY_1_3_EFFECTIVE_MS,
   DECISION_RULES_VERSION,
@@ -14,6 +16,7 @@ import {
   methodLimitText,
   publishedDecisionRulesVersion,
 } from "@/lib/decision/rules-text";
+import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { integrityUserAgentTerm, integrity13Active } from "@/lib/integrity/integrity-copy";
 import {
@@ -46,6 +49,21 @@ test("methodology L1 identity matches Integrity 1.3 on the effective date", () =
   assert.equal(methodologyL1IdentityHeading(AFTER), integrityUserAgentTerm(AFTER).title);
   assert.match(methodologyL1IdentityBodyPlain(AFTER), /Most requests in this pipeline/);
   assert.match(methodologyL1IdentityBodyPlain(AFTER), /Blind purchase rows join past-day rollups only after the wallet retires/);
+});
+
+test("/docs/api decision note follows effective date for rules text and method limit", () => {
+  const decisionPath = "/api/v1/resources/:resourceId/decision?role=payer|payee&payer=…&caller_dialect=v1|v2&allow_without_l1=false&amount_usd=…&max_per_tx_usd=1&min_l1_deliveries=0&require_vet402_allow=true";
+  const renderNote = (at: Date) => {
+    const note = apiDocEndpoints(at).find((ep) => ep.path === decisionPath)?.note;
+    assert.ok(note, "decision endpoint note");
+    return renderToStaticMarkup(note as ReactElement);
+  };
+  const noteBefore = renderNote(BEFORE);
+  const noteAfter = renderNote(AFTER);
+  assert.match(noteBefore, new RegExp(`Rules ${DECISION_RULES_VERSION_PRIOR.replace(/\./g, "\\.")} `));
+  assert.match(noteBefore, /vet402 buys with a fixed, published User-Agent/);
+  assert.match(noteAfter, new RegExp(`Rules ${DECISION_RULES_VERSION.replace(/\./g, "\\.")} `));
+  assert.match(noteAfter, /most purchases use a fixed, published User-Agent/i);
 });
 
 test("on or after 2026-12-15: Integrity 1.3 text, method limit, rules version", () => {

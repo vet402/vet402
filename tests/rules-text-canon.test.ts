@@ -27,10 +27,11 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
 
 test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を import して埋め込む", () => {
   const docs = apiDocsPageText();
-  assert.match(docs, /DECISION_RULES_TEXT/);
+  assert.match(docs, /decisionRulesTextAt/);
+  assert.match(docs, /publishedDecisionRulesVersion/);
   assert.match(docs, /VERDICT_DOCS\[v\]/);
-  assert.match(docs, /Reason codes \(rules \{DECISION_RULES_VERSION\}\)/);
-  assert.match(read("src/app/llms-full.txt/route.ts"), /\$\{DECISION_RULES_TEXT\}/);
+  assert.match(docs, /Reason codes \(rules \{rulesVersion\}\)/);
+  assert.match(read("src/app/llms-full.txt/route.ts"), /decisionRulesTextAt\(at\)/);
   const mcp = read("packages/mcp-server/src/index.ts");
   assert.match(mcp, /from "\.\/rules-text\.generated\.js"/);
   assert.match(mcp, /^\s+DECISION_RULES_TEXT,$/m);

@@ -1,4 +1,4 @@
-import { DECISION_RULES_TEXT } from "@/lib/decision/rules-text";
+import { decisionRulesTextAt } from "@/lib/decision/rules-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -557,7 +557,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           {/* 2026-09-29 監査 7 周目: 規則の文は rules-text.ts の正典から（手で書かない）。 */}
           The seller&apos;s side is the group these pages count as the seller&apos;s fault, and the decision API reads
-          the same sorting. {DECISION_RULES_TEXT} Each listing on the seller page shows the decision API&apos;s answer at
+          the same sorting. {decisionRulesTextAt(at)} Each listing on the seller page shows the decision API&apos;s answer at
           the time the page was read, with the codes that decided it first and the meaning of each from the reason-code
           table.
         </p>
