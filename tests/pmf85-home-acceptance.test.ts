@@ -75,7 +75,7 @@ test("A-1: monthly quota copy uses score lookups, not seller checks", () => {
   assert.match(read("src/components/site/faq-data.ts"), SCORE_LOOKUPS);
   assert.match(read("src/app/page.tsx"), SCORE_LOOKUPS);
   assert.match(apiDocsPageText(), SCORE_LOOKUPS);
-  assert.match(read("src/app/signup/page.tsx"), /FREE_MONTHLY_SCORE_LOOKUPS.*score lookups/);
+  assert.match(read("src/app/signup/SignupPageClient.tsx"), /FREE_MONTHLY_SCORE_LOOKUPS.*score lookups/);
   assert.match(read("src/app/signup/layout.tsx"), /BILLING_PLANS\.free\.monthlyLimit/);
 });
 
@@ -84,7 +84,7 @@ test("A-1b: pricing surfaces name the monthly quota score lookups", () => {
   for (const f of [
     "src/app/page.tsx",
     "src/app/pricing/page.tsx",
-    "src/app/signup/page.tsx",
+    "src/app/signup/SignupPageClient.tsx",
     "src/components/site/PricingSection.tsx",
   ]) {
     assert.match(read(f), SCORE_LOOKUPS, f);

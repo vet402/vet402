@@ -168,7 +168,7 @@ test("home metadata title matches H1 job statement", () => {
 });
 
 test("signup eyebrow says Free API key, not Access request", () => {
-  const src = read("src/app/signup/page.tsx");
+  const src = read("src/app/signup/SignupPageClient.tsx");
   assert.match(src, />Free API key</);
   assert.doesNotMatch(src, /Access request/);
 });

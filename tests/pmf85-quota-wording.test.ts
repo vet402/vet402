@@ -10,7 +10,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const PUBLIC_QUOTA_SURFACES = [
   "src/app/page.tsx",
   "src/app/pricing/page.tsx",
-  "src/app/signup/page.tsx",
+  "src/app/signup/SignupPageClient.tsx",
   "src/app/signup/layout.tsx",
   "src/app/docs/api/page.tsx",
   "src/components/site/PricingSection.tsx",

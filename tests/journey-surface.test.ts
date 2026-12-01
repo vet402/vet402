@@ -36,7 +36,7 @@ test("memo §4 lists the observatory as live and §5 does not call it unbuilt", 
 });
 
 test("signup does not print raw snake_case errors and uses a real sample wallet", () => {
-  const signup = read("src/app/signup/page.tsx");
+  const signup = read("src/app/signup/SignupPageClient.tsx");
   assert.ok(signup.includes("dashboardErrorMessage"));
   assert.ok(!signup.includes('replaceAll("_", " ")'));
   assert.ok(signup.includes("0xd8da6bf26964af9d7eed9e03e53415d37aa96045"));
