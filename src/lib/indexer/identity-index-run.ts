@@ -22,18 +22,36 @@ import type { Erc8004ChainIndexResult } from "./erc8004-chain-indexer";
 export const IDENTITY_INDEX_LEASE = "index-owners";
 export const IDENTITY_INDEX_LEASE_TTL_SECONDS = 330;
 
+/**
+ * Top-level caughtUp for index-owners and scripts/catch-up-owner-index.sh (2026-12-01).
+ *
+ * The resolver trusts identity_registry_wallets, which the WalletSet log index
+ * (indexAgentWallets) advances block by block. The Base wallet state lap only
+ * refreshes agents.wallet via getAgentWallet. Treating a finished lap as caught up
+ * let catch-up stop while the log checkpoint was still days behind tip — the Nov 17
+ * stall that froze bare-wallet scores until the log index caught up again.
+ */
+export function identityIndexCaughtUp(input: {
+  ownerCaughtUp: boolean;
+  walletLogCaughtUp: boolean;
+}): boolean {
+  return input.ownerCaughtUp && input.walletLogCaughtUp;
+}
+
 export type IdentityIndexSkippedBody = { ok: true; skipped: "lease_held" } | { ok: false; error: "lease_unverified" };
 
 export type IdentityIndexRunBody = {
   ok: boolean;
   error?: string;
-  /** 2 つとも tip に届いたときだけ true（catch-up スクリプトはこの 1 つでループを止める）。 */
+  /** Owner 索引と WalletSet ログ索引が tip に届いたときだけ true（catch-up スクリプトはこの 1 つでループを止める）。 */
   caughtUp: boolean;
   ownerCaughtUp: boolean;
+  /** Base WalletSet ログ索引（identity_registry_wallets をブロック単位で進める側）が tip に届いたか。 */
+  walletLogCaughtUp: boolean;
   /** どちらかが持ち時間（または壁時計の上限）で止まった回。 */
   stoppedByBudget: boolean;
-  /** この回に checkpoint が進んだブロック数。 */
-  blocksAdvanced: { owner: number; wallet: number };
+  /** この回に checkpoint が進んだ量。wallet は WalletSet ログのブロック数、walletState は Base 状態読みの id 数。 */
+  blocksAdvanced: { owner: number; wallet: number; walletState: number };
   walletIndex: AgentWalletIndexResult | { error: string };
   /** Base の WalletSet ログ索引（`identity_registry_wallets` を tip へ進める側）。 */
   walletLogIndex?: AgentWalletIndexResult | { error: string };
@@ -117,9 +135,11 @@ async function runHoldingLease(input: {
   ]);
 
   const ownerResult = owner.status === "fulfilled" ? owner.value : null;
+  const walletLogResult = walletLog.status === "fulfilled" ? walletLog.value : null;
   const stateResults = states.status === "fulfilled" ? states.value : [];
   const baseState = stateResults.find((r) => r.chain === "eip155:8453");
   const walletResult = baseState ? stateToWalletResult(baseState) : { error: message(states.status === "rejected" ? states.reason : "state_index_missing") };
+  const walletLogCaughtUp = walletLogResult?.caughtUp ?? false;
 
   const errors = [
     owner.status === "rejected" ? `owner: ${message(owner.reason)}` : null,
@@ -131,16 +151,22 @@ async function runHoldingLease(input: {
     ok: errors.length === 0,
     ...(errors.length > 0 ? { error: errors.join("; ") } : {}),
     ...(ownerResult ?? {}),
-    caughtUp: Boolean(ownerResult?.caughtUp && "caughtUp" in walletResult && walletResult.caughtUp),
+    caughtUp: identityIndexCaughtUp({
+      ownerCaughtUp: ownerResult?.caughtUp ?? false,
+      walletLogCaughtUp,
+    }),
     ownerCaughtUp: ownerResult?.caughtUp ?? false,
+    walletLogCaughtUp,
     stoppedByBudget: [
       ownerResult?.stoppedBy,
+      walletLogResult?.stoppedBy,
       "stoppedBy" in walletResult ? walletResult.stoppedBy : undefined,
       ...stateResults.map((s) => (s.status === "ok" ? s.stoppedBy : undefined)),
     ].some((s) => s !== undefined && BUDGET_STOPS.has(s)),
     blocksAdvanced: {
       owner: ownerResult?.blocksAdvanced ?? 0,
-      wallet: "blocksAdvanced" in walletResult ? walletResult.blocksAdvanced : 0,
+      wallet: walletLogResult?.blocksAdvanced ?? 0,
+      walletState: "blocksAdvanced" in walletResult ? walletResult.blocksAdvanced : 0,
     },
     walletIndex: walletResult,
     walletLogIndex: walletLog.status === "fulfilled" ? walletLog.value : { error: message(walletLog.reason) },
