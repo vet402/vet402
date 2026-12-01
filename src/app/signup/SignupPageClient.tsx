@@ -12,6 +12,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { SITE_URL } from "@/lib/site-url";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { signupFirstScoreLookupCurl } from "@/lib/docs/signup-first-call";
 
 const FREE_MONTHLY_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
 
@@ -61,8 +62,6 @@ function invalidFieldMessage(field: HTMLInputElement): string {
   // 将来ここに欄が増えた時に無言にならないための受け皿。ブラウザの文面をそのまま出す。
   return field.validationMessage || "Something in this form is not filled in correctly.";
 }
-
-const SAMPLE_WALLET = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 
 type SignupPageClientProps = {
   keylessDailySuccessFragment: string | null;
@@ -149,8 +148,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
       typeof window !== "undefined"
         ? `${window.location.origin}/api/v1`
         : `${SITE_URL}/api/v1`;
-    const curlExample = `curl -H "Authorization: Bearer ${apiKey}" \\
-  "${base}/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"`;
+    const curlExample = signupFirstScoreLookupCurl(apiKey, base);
 
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -180,15 +178,14 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
 
           <h2 className="sec-head">
             <span className="sec-no">1.</span>
-            <span>Read a resource decision</span>
+            <span>Run your first score lookup</span>
           </h2>
           <p className="doc-p">
-            This call reads the decision for https://api.exa.ai/search. Run it now to confirm the key
-            works. While keyless reads are on, the same path answers up to{" "}
-            {keylessDecisionPerMinute()} calls a minute per IP without a key
-            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it draws on your monthly quota of{" "}
-            {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead. A payee score is a separate call and needs
-            this key.
+            Copy this curl and run it in a terminal. Your new key is already in the header. It counts as
+            one score lookup toward your monthly quota of {FREE_MONTHLY_SCORE_LOOKUPS}. Seller checks on{" "}
+            <code className="text-brand-deep">GET /api/v1/check</code> need no key. Resource decisions stay
+            open without a key at up to {keylessDecisionPerMinute()} calls a minute per IP
+            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}.
           </p>
           {/* 2026-08-13 全盲ペルソナ監査 R2: ここは素の <pre className="overflow-x-auto">
               だった。サイト内の他 24 個のコードブロックには role="region" +
@@ -202,28 +199,16 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
           <div>
             <CodeBlock
               className="mt-4"
-              label="curl: read a resource decision"
+              label="curl: first score lookup with your new key"
               code={curlExample}
             />
           </div>
           <p className="doc-p">
-            Prefer the browser? Open a public{" "}
-            <Link href={`/payee/${SAMPLE_WALLET}`} className="doc-link">
-              payee profile
-            </Link>
-            , read the{" "}
+            More endpoints and rate limits are in the{" "}
             <Link href="/docs/api" className="doc-link">
               API reference
             </Link>
-            , or raise the quota on{" "}
-            <Link href="/dashboard/billing" className="doc-link">
-              Billing
-            </Link>{" "}
-            when Free is not enough. No second signup. Create a spare key on{" "}
-            <Link href="/dashboard/keys" className="doc-link">
-              API keys
-            </Link>{" "}
-            while this session is open: the secret is not recoverable later.
+            .
           </p>
           <div className="mt-8">
 
