@@ -91,9 +91,15 @@ export function methodLimitText(at: Date = new Date()): string {
 export const METHOD_LIMIT_TEXT = METHOD_LIMIT_TEXT_1_3;
 
 /** openapi の DecisionResult.reason_codes の説明（scripts/gen-rules-text.ts が書き出す）。 */
-export const OPENAPI_REASON_CODES_TEXT =
-  "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. " +
-  `${DECISION_RULES_TEXT} ${METHOD_LIMIT_TEXT}`;
+export function openapiReasonCodesTextAt(at: Date = new Date()): string {
+  return (
+    "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. " +
+    `${decisionRulesTextAt(at)} ${methodLimitText(at)}`
+  );
+}
+
+/** 発効日以後の openapi 向け正典。 */
+export const OPENAPI_REASON_CODES_TEXT = openapiReasonCodesTextAt(new Date(INTEGRITY_1_3_EFFECTIVE_MS));
 
 /** 売り手頁の「How to read this」の判定の文（/sellers）。 */
 export const SELLERS_PAGE_DECISION_TEXT =

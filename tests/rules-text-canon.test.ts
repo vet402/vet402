@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
-import { DECISION_RULES_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { DECISION_RULES_TEXT, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
@@ -34,7 +34,12 @@ test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を im
   const mcp = read("packages/mcp-server/src/index.ts");
   assert.match(mcp, /from "\.\/rules-text\.generated\.js"/);
   assert.match(mcp, /^\s+DECISION_RULES_TEXT,$/m);
-  assert.match(read("packages/mcp-server/dist/rules-text.generated.js"), new RegExp(DECISION_RULES_VERSION.replace(/\./g, "\\.")), "dist を再ビルドする");
+  const pubVer = publishedDecisionRulesVersion(new Date());
+  assert.match(
+    read("packages/mcp-server/src/rules-text.generated.ts"),
+    new RegExp(pubVer.replace(/\./g, "\\.")),
+    "npx tsx scripts/gen-rules-text.ts で MCP 生成物を書き出す",
+  );
 });
 
 test("手で書いた古い規則の文が面に残っていない（旧版の版番号・消した語）", () => {
