@@ -1,0 +1,5 @@
+## 2026-12-01 agent-registration.json に VetGate を足す
+
+- **何を**: `public/.well-known/agent-registration.json` の `services` に1件足した。`name` は `VetGate`、`endpoint` は `https://vetgate-celo-orcin.vercel.app`。permit の道 `/v1/permit`、x402 の 0.01 USDC、Celo mainnet `eip155:42220`、リポジトリ `https://github.com/vet402/vetgate-celo` は、同じ要素の `description` 1文に書いた。トップの `x402Support` は `true` のまま。
+- **なぜ**: EIP-8004 registration-v1 の service に例示されている欄は `name`・`endpoint`・任意の `version`（OASF のみ `skills` と `domains`）で、道・額・チェーン・リポジトリを別キーにすると規格外になる。8004scan の Agent Metadata Profile §8 Custom Services は、カスタム service に `description` を1つ書く例を出している（https://best-practices.8004scan.io/docs/01-agent-metadata-standard.html ）。同プロファイルは、検証が致命でない差を警告として集め、登録全体を落とさない、と書いている。`erc8004`（docs.rs の `registration/file.rs`）は service の既知キーを `name`・`endpoint`・`version`・`skills`・`domains` だけにし、それ以外（`description` を含む）は `extra` に残して `Ok` を返す。知る読み手は1文を表示でき、知らない読み手は捨てるだけで解析が失敗しない。`chain` や `price` のような規格に無いキーは足していない。
+- **影響**: 登録ファイルを読む探索者は VetGate の URL を service として見る。`x402Support`・既存の web / MCP / wallet 2件・registrations は変えていない。オンチェーンの agentURI は触っていない。verified: unit

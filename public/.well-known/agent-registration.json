@@ -20,6 +20,11 @@
     {
       "name": "wallet",
       "endpoint": "eip155:42220:0xc9c7b38C0942914fC8EA12063BC92dcd3b581670"
+    },
+    {
+      "name": "VetGate",
+      "endpoint": "https://vetgate-celo-orcin.vercel.app",
+      "description": "Permit path /v1/permit is 0.01 USDC over x402 on Celo mainnet (eip155:42220); repository https://github.com/vet402/vetgate-celo."
     }
   ],
   "x402Support": true,
