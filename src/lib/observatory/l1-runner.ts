@@ -158,7 +158,18 @@ import {
   type ArcGatewaySigned,
   type ArcGatewaySigner,
 } from "./arc-gateway";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  BLIND_L1_USER_AGENT,
+  VET402_L1_USER_AGENT,
+  blindPurchasesBaseEligible,
+  blindSampleHit,
+  hiddenSampleShare,
+  isBaseEvmPurchaseNetwork,
+  loadBlindWalletAccount,
+  resolveBlindPurchasePlan,
+} from "./blind-purchase";
+import { isAutomatedAccessProhibited } from "./automated-access";
 import { PURCHASE_EVIDENCE_VERSION, challengeEvidenceForRow, mppChallengeEvidence, paymentPayloadEvidence, x402ChallengeEvidence } from "./purchase-evidence";
 // Tempo の MPP 方言（2026-09-17・mpp-payer.ts）。x402 ではなく WWW-Authenticate: Payment の壁。
 // フラグ OBSERVATORY_TEMPO_L1_ENABLED（既定 off）が無ければ Tempo は lanes で候補外（行 0）。
@@ -2694,8 +2705,10 @@ export async function runL1Batch(
   // **本番では未設定＝完全な no-op** だった。中立性は堀そのものなので、忘れられる
   // 場所に置かない。いま鍵を読んだアドレス（＝我々が署名できる＝定義上そこへの
   // 支払いは自己取引）を実行時に注入し、環境変数のリストと合併する。
+  const blindWallet = loadBlindWalletAccount();
   addDerivedOperatorAddresses([
     account.address,
+    blindWallet?.address ?? null,
     solanaKeypair?.publicKey.toBase58() ?? null,
     xrplWallet?.classicAddress ?? null,
     stellarAccount?.address ?? null,
@@ -4245,6 +4258,10 @@ async function purchaseOne(input: {
         : isHedera
           ? (hederaAccountId ?? "hedera_key_missing")
           : account.address.toLowerCase();
+  let signAccount = account;
+  let httpUserAgent = VET402_L1_USER_AGENT;
+  let blindRowExtras: { blindUntil?: Date | null; blindSalt?: string | null } = {};
+  const blindSampleEntropy = randomBytes(4);
 
   // census / retest / seller_request / pinned_purchase の候補なら、この候補について書く行の raw_response_meta に selection を残す。
   const selectionMeta = candidate.pinnedPurchaseMeta
@@ -4277,6 +4294,7 @@ async function purchaseOne(input: {
         endpointId: candidate.id,
         status: "request_error",
         payer: payerLabel,
+        ...blindRowExtras,
         ...row,
         ...(safeMeta !== undefined ? { rawResponseMeta: safeMeta } : {}),
       },
@@ -4311,6 +4329,14 @@ async function purchaseOne(input: {
     return { kind: "skipped", settled: false, spent: 0n, skipReason: "not_purchasable_listing" };
   }
 
+  if (
+    blindPurchasesBaseEligible() &&
+    !(await isAutomatedAccessProhibited(db, candidate.id)) &&
+    blindSampleHit(hiddenSampleShare(), blindSampleEntropy)
+  ) {
+    httpUserAgent = BLIND_L1_USER_AGENT;
+  }
+
   // Unpaid request → expect the wall.
   //
   // 2026-08-22 (audit, Critical): the abort timer MUST still be armed while the
@@ -4342,7 +4368,7 @@ async function purchaseOne(input: {
       redirect: "follow",
       headers: {
         accept: "application/json",
-        "user-agent": "vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology)",
+        "user-agent": httpUserAgent,
         // MPP の壁は Accept-Payment を見て challenge を出す（govlaws 実測 2026-09-17: 無いと 200）。L0 と同じ値。
         ...(isTempo ? { "accept-payment": "tempo/charge" } : {}),
         ...(method === "POST" ? { "content-type": "application/json" } : {}),
@@ -4664,6 +4690,19 @@ async function purchaseOne(input: {
   // 行に書く network は定数（2026-09-17 レビュー #1）。selectXrplAccept は完全一致しか通さないので accept.network と
   // 同じ値だが、別枠の `LIKE 'xrpl:%'` と照合の `=== "xrpl:0"` が壁の表記に依存しないことをここで固定する。
   const ledgerNetwork = purchaseLedgerNetwork({ isXrpl, isStellar, acceptNetwork: accept.network });
+  const blindPlan = await resolveBlindPurchasePlan({
+    db,
+    endpointId: candidate.id,
+    defaultAccount: account,
+    acceptNetwork: ledgerNetwork,
+    sampleEntropy: blindSampleEntropy,
+  });
+  if (blindPlan.blind) {
+    signAccount = blindPlan.signAccount;
+    payerLabel = blindPlan.payerLabel;
+    httpUserAgent = blindPlan.userAgent;
+    blindRowExtras = { blindUntil: blindPlan.blindUntil, blindSalt: blindPlan.blindSalt };
+  }
   // asset も定数の大文字 hex で書く（2026-09-18 レビュー S2）: 壁が `RLUSD` リテラルや小文字 hex を名乗っても、
   // 台帳・照合・索引（index-xrpl.ts）が同じ 1 つの表記を読む。封筒の accepted には壁の原文をそのまま返す。
   // Arc も定数で書く（2026-09-19 レビュー N3）: selectAccept は固定 USDC と大小無視で一致した accept しか通さないので
@@ -4864,7 +4903,15 @@ async function purchaseOne(input: {
   // **Base の残高**を見てしまう（Celo が空でも署名し、売り手の 402 を settle_failed として記録する——Issue #29 と同じ事故）。
   const evmPayChainId = evmChainFor(accept.network)?.chainId;
   const payerChain: PayerChain = isTempo ? "tempo" : isSolana ? "solana" : isXrpl ? "xrpl" : isStellar ? "stellar" : isHedera ? "hedera" : evmPayChainId === 5042 ? "arc" : evmPayChainId === 42220 ? "celo" : evmPayChainId === 56 ? "bnb" : evmPayChainId === 42161 ? "arbitrum" : evmPayChainId === 43114 ? "avalanche" : "base";
-  const payerOwner = isSolana ? solanaKeypair!.publicKey.toBase58() : isXrpl ? xrplWallet!.classicAddress : isStellar ? stellarAddress! : isHedera ? hederaAccountId! : account.address;
+  const payerOwner = isSolana
+    ? solanaKeypair!.publicKey.toBase58()
+    : isXrpl
+      ? xrplWallet!.classicAddress
+      : isStellar
+        ? stellarAddress!
+        : isHedera
+          ? hederaAccountId!
+          : signAccount.address;
   if (isArcGateway) {
     let available: bigint | null = null;
     try {
@@ -4947,6 +4994,16 @@ async function purchaseOne(input: {
       ? { dupCredentialOnly: true, dupSellerRequestId: candidate.sellerRequest.id }
       : {}),
   });
+  if (reservation.ok && blindRowExtras.blindUntil) {
+    await db
+      .update(x402L1Purchases)
+      .set({
+        blindUntil: blindRowExtras.blindUntil,
+        blindSalt: blindRowExtras.blindSalt ?? null,
+        payer: payerLabel,
+      })
+      .where(eq(x402L1Purchases.id, reservation.rowId));
+  }
   if (!reservation.ok) {
     if (reservation.reason === "already_purchased") {
       // A concurrent run got this endpoint first — its row is the record.
@@ -5086,7 +5143,7 @@ async function purchaseOne(input: {
       let cred: Awaited<ReturnType<typeof createMppCredential>>;
       try {
         cred = await createMppCredential(
-          { account, challenge: mppSelection.accept.mpp, recipient: accept.payTo },
+          { account: signAccount, challenge: mppSelection.accept.mpp, recipient: accept.payTo },
           mppxCharge ? { mppxCharge } : {},
         );
       } catch (error) {
@@ -5236,7 +5293,7 @@ async function purchaseOne(input: {
       // BatchEvmScheme は署名するだけ（ブロードキャストしない）。payload が返る前の throw は金が動いていない。
       try {
         gatewaySigned = await signArcGateway({
-          account,
+          account: signAccount,
           accept,
           x402Version: challenge.x402Version,
           resourceUrl: candidate.resourceUrl,
@@ -5278,14 +5335,14 @@ async function purchaseOne(input: {
       header = gatewaySigned.header;
     } else {
       const authorization = buildAuthorization({
-        from: account.address,
+        from: signAccount.address,
         to: accept.payTo,
         value: accept.amount,
         nowSec: Math.floor(Date.now() / 1000),
         maxTimeoutSeconds: accept.maxTimeoutSeconds,
       });
       authNonce = authorization.nonce;
-      const { signature } = await signX402Payment({ account, accept, authorization });
+      const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
       header = encodePaymentHeader({
         x402Version: challenge.x402Version,
         accept,
@@ -5353,7 +5410,7 @@ async function purchaseOne(input: {
         redirect: "follow",
         headers: {
           accept: "application/json",
-          "user-agent": "vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology)",
+          "user-agent": httpUserAgent,
           [header.headerName]: header.headerValue,
           ...(method === "POST" ? { "content-type": "application/json" } : {}),
         },

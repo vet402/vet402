@@ -56,26 +56,20 @@ test('"covert" は訂正としての言及以外に残っていない', () => {
   );
 });
 
-test("L0 / L1 の実装は vet402 を名乗る User-Agent を送る", () => {
+test("L0 / L1 の実装は vet402 を名乗る User-Agent を送る（既定の購入）", () => {
   const l1 = read("src/lib/observatory/l1-runner.ts");
+  const blind = read("src/lib/observatory/blind-purchase.ts");
   const l0 = read("src/lib/observatory/l0-probe.ts");
-  for (const ua of [
-    "vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology)",
-  ]) {
-    assert.ok(l1.includes(ua), `L1 ランナーに ${ua} が無い`);
-  }
-  for (const ua of [
+  const ua = "vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology)";
+  assert.ok(blind.includes(ua), `blind-purchase に既定 UA ${ua} が無い`);
+  assert.ok(l1.includes("VET402_L1_USER_AGENT"), "L1 が既定 UA 定数を参照していない");
+  assert.ok(l1.includes("httpUserAgent"), "L1 が UA を変数で送っていない");
+  for (const probeUa of [
     "vet402-observatory-l0/1.0 (+https://vet402.com/observatory/methodology)",
     "vet402-observatory-l0-recheck/1.0 (+https://vet402.com/observatory/methodology)",
   ]) {
-    assert.ok(l0.includes(ua), `L0 プローブに ${ua} が無い`);
+    assert.ok(l0.includes(probeUa), `L0 プローブに ${probeUa} が無い`);
   }
-  // 無料の先読みと有料リクエストの両方が名乗る（片方だけだと「名乗って買う」が嘘になる）。
-  assert.equal(
-    (l1.match(/vet402-observatory-l1\/1\.0/g) ?? []).length >= 2,
-    true,
-    "L1 は先読みと有料リクエストの両方で名乗ること",
-  );
 });
 
 test("方法論は名乗って買うことを本文で述べている", () => {

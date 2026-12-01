@@ -5,7 +5,12 @@ import { getAddress, type Address } from "viem";
 import { BASE_CHAIN_ID, USDC } from "@/lib/x402/base-usdc";
 import { vet402BaseUsdcPayToAddresses } from "@/lib/kpi/payto";
 import { getDb } from "@/lib/db/client";
-import { exclusionForInboundTransfer, vet402OwnPayerAddressesBase, vet402OwnPayerAddressesBaseMerged } from "@/lib/kpi/own-payers";
+import {
+  activeBlindOwnPayerAddressesBaseFromDb,
+  exclusionForInboundTransfer,
+  vet402OwnPayerAddressesBase,
+  vet402OwnPayerAddressesBaseMerged,
+} from "@/lib/kpi/own-payers";
 import {
   readPayToInboundUsdcWindow,
   type JsonRpcFetch,
@@ -177,6 +182,7 @@ export async function fetchX402RevenueAggregate(
     return { ...base, readDetail: "invalid_period" };
   }
 
+  const dbConn = getDb();
   const ownPayers = options.ownPayers ?? (await ownPayersForKpi(options.env));
   const rawAll: RawInboundUsdc[] = [];
   let source: "alchemy" | "public_rpc" | null = null;
@@ -210,6 +216,8 @@ export async function fetchX402RevenueAggregate(
   const transfers = mapRawToInbound(rawAll, ownPayers);
   const daily = aggregateDaily(transfers);
   const totals = computeTotals(transfers);
+  const activeBlind = dbConn ? await activeBlindOwnPayerAddressesBaseFromDb(dbConn) : new Set<string>();
+  const transfersForStdout = transfers.filter((t) => !activeBlind.has(t.from.toLowerCase()));
 
   return {
     ...base,
@@ -219,7 +227,7 @@ export async function fetchX402RevenueAggregate(
     periodComplete: Number.isFinite(readThroughSec) && readThroughSec * 1000 >= toEx.getTime(),
     daily,
     totals,
-    transfers,
+    transfers: transfersForStdout,
   };
 }
 
