@@ -24,6 +24,8 @@
     "viem": "^2.56.6"
   },
   "overrides": {
+    "@hono/node-server": "^2.1.6",
+    "hono": "^4.13.16",
     "jayson": "^5.0.0"
   },
   "description": "MCP server for vet402: ask an agent's trust score, a wallet's, or a payee's before your agent pays them.",

@@ -47,10 +47,10 @@ test("LangChain tool schema documents url, method, body and headers", () => {
   const h = harness();
   const payTool = vet402PayTool({ account: h.account, fetch: h.fetchImpl, allowedHosts: ["seller.example"] });
   const shape = payTool.schema.shape;
-  assert.ok(shape.url._def.description?.includes("HTTPS"));
-  assert.ok(shape.method._def.description?.includes("HTTP method"));
-  assert.ok(shape.body._def.description?.includes("body"));
-  assert.ok(shape.headers._def.description?.includes("headers"));
+  assert.ok(shape.url.description?.includes("HTTPS"));
+  assert.ok(shape.method.description?.includes("HTTP method"));
+  assert.ok(shape.body.description?.includes("body"));
+  assert.ok(shape.headers.description?.includes("headers"));
 });
 
 test("LangChain convertToOpenAITool exposes object parameters with required url", () => {

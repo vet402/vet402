@@ -23,6 +23,8 @@ export class Vet402ActionProvider extends ActionProvider {
       "Check an x402 seller with vet402, then pay only when the verdict is ALLOW. " +
       "Returns status, recommendation, reason codes, tx hash and the seller body. " +
       "Never pass account, maxUsd, allowWarn or allowUnknown in the arguments.",
+    // @coinbase/agentkit@0.10.4 types schema as zod 3. This value is zod 4.
+    // @ts-expect-error TS2740
     schema: Vet402PayInputSchema,
   })
   async vet402Pay(args: z.infer<typeof Vet402PayInputSchema>): Promise<string> {
