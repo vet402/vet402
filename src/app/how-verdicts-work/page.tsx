@@ -7,7 +7,7 @@ import {
   L1_PAID_UNDELIVERED_BLOCK,
   L1_WINDOW_DAYS,
 } from "@/lib/decision/rules";
-import { PUBLIC_RULES_VERSION } from "@/lib/decision/rules-version-public";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { verdictTableRows } from "@/lib/decision/verdict-table";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -57,6 +57,7 @@ function ReasonTable({
 }
 
 export default async function HowVerdictsWorkPage() {
+  const rulesVersion = publicRulesVersion();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const tables = verdictTableRows();
   const paidUndeliveredBlockWord = L1_PAID_UNDELIVERED_BLOCK === 2 ? "two" : String(L1_PAID_UNDELIVERED_BLOCK);
@@ -79,7 +80,7 @@ export default async function HowVerdictsWorkPage() {
           <div className="page-meta-col">
             <span>Page: how-verdicts-work</span>
             <span>
-              Rules: <span className="text-signal">{PUBLIC_RULES_VERSION}</span>
+              Rules: <span className="text-signal">{rulesVersion}</span>
             </span>
           </div>
           <div className="page-meta-col">
@@ -173,7 +174,7 @@ export default async function HowVerdictsWorkPage() {
         <section className="space-y-3">
           <h2 className="sec-head">ALLOW, WARN, and BLOCK</h2>
           <p className="doc-p">
-            Rules version <code>{PUBLIC_RULES_VERSION}</code> (also <code>rules_version</code> on keyed responses).{" "}
+            Rules version <code>{rulesVersion}</code> (also <code>rules_version</code> on keyed responses).{" "}
             {VERDICT_DOCS.ALLOW} {VERDICT_DOCS.WARN} {VERDICT_DOCS.BLOCK}
           </p>
           <p className="doc-p">

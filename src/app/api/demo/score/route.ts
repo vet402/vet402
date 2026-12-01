@@ -9,7 +9,7 @@ import { scoreAgentById } from "@/lib/scoring/engine";
 import { hasUnavailableInput } from "@/lib/scoring/verdict";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import { PUBLIC_RULES_VERSION } from "@/lib/decision/rules-version-public";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 
 /**
  * GET /api/demo/score — the one unauthenticated score on the site.
@@ -154,7 +154,7 @@ export async function GET(request: NextRequest) {
       cacheExpiresAt: result.cacheExpiresAt,
       disclaimer: result.disclaimer,
       degraded,
-      rules_version: PUBLIC_RULES_VERSION,
+      rules_version: publicRulesVersion(),
     };
     // A degraded verdict (some input could not be read) is deliberately NOT
     // pinned. The engine already refuses to cache one; this route used to pin

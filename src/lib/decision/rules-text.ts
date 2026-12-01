@@ -11,7 +11,15 @@
 // ============================================================
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
-import { DECISION_RULES_VERSION, L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
+import {
+  DECISION_RULES_VERSION,
+  DECISION_RULES_VERSION_PRIOR,
+  INTEGRITY_1_3_EFFECTIVE_MS,
+  L1_FRESH_DAYS,
+  L1_PAID_UNDELIVERED_BLOCK,
+  L1_WINDOW_DAYS,
+} from "./rules";
+import { integrity13Active } from "@/lib/integrity/integrity-copy";
 
 const KIB = Math.round(L1_PAID_BODY_CAP_BYTES / 1024);
 const TWO = L1_PAID_UNDELIVERED_BLOCK === 2 ? "two" : String(L1_PAID_UNDELIVERED_BLOCK);
@@ -27,9 +35,9 @@ export const PURCHASE_CLASSIFICATION_TEXT =
   "In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. " +
   "/api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change.";
 
-/** 判定の規則の文（版・BLOCK・WARN・ALLOW の骨組み）。 */
-export const DECISION_RULES_TEXT =
-  `Rules ${DECISION_RULES_VERSION} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
+function rulesCoreText(rulesVersion: string): string {
+  return (
+  `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
   `L1: after the last delivery in the ${L1_WINDOW_DAYS}-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; ` +
   `it is a BLOCK only when ${TWO} or more of them are on the seller's side (seen on ${SELLER_CONFIRM_DAYS} different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. ` +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
@@ -42,7 +50,21 @@ export const DECISION_RULES_TEXT =
   "next to l0_unverified_<cause>; unverified is not a failure. " +
   `L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over ${KIB} KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. ` +
   "verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. " +
-  "Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes.";
+  "Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes."
+  );
+}
+
+export function publishedDecisionRulesVersion(at: Date = new Date()): string {
+  return integrity13Active(at) ? DECISION_RULES_VERSION : DECISION_RULES_VERSION_PRIOR;
+}
+
+/** 判定の規則の文（版・BLOCK・WARN・ALLOW の骨組み）。 */
+export function decisionRulesTextAt(at: Date = new Date()): string {
+  return rulesCoreText(publishedDecisionRulesVersion(at));
+}
+
+/** 静的な面（openapi・llms-full-prose）向け。発効日以後の文。 */
+export const DECISION_RULES_TEXT = decisionRulesTextAt(new Date(INTEGRITY_1_3_EFFECTIVE_MS));
 
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
 export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> = {
@@ -53,9 +75,20 @@ export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> 
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };
 
-/** 方法の限界（/docs/api・openapi の説明に同じ文を置く）。 */
-export const METHOD_LIMIT_TEXT =
+/** 方法の限界（/docs/api・openapi の説明に同じ文を置く）。Integrity 1.3 より前。 */
+export const METHOD_LIMIT_TEXT_LEGACY =
   "Limit of the method: vet402 buys with a fixed, published User-Agent, so a seller could answer vet402 differently from other buyers; other buyers' settlements show that they paid, not that they received, so the decision cannot detect this.";
+
+/** 方法の限界（Integrity 1.3 以降）。 */
+export const METHOD_LIMIT_TEXT_1_3 =
+  "Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.";
+
+export function methodLimitText(at: Date = new Date()): string {
+  return integrity13Active(at) ? METHOD_LIMIT_TEXT_1_3 : METHOD_LIMIT_TEXT_LEGACY;
+}
+
+/** 静的な面向け（発効日以後）。 */
+export const METHOD_LIMIT_TEXT = METHOD_LIMIT_TEXT_1_3;
 
 /** openapi の DecisionResult.reason_codes の説明（scripts/gen-rules-text.ts が書き出す）。 */
 export const OPENAPI_REASON_CODES_TEXT =

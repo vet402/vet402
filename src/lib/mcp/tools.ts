@@ -33,7 +33,7 @@ import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE, rankFindAlternatives, wilsonLower } from "@/lib/find/rank";
-import { PUBLIC_RULES_VERSION } from "@/lib/decision/rules-version-public";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import type { Erc8004CheckInput, Erc8004CheckDeps, Erc8004CheckError } from "@/lib/erc8004-check/run-check";
 import type { Erc8004CheckResult } from "@/lib/erc8004-check/types";
@@ -381,7 +381,7 @@ export async function checkSeller(
         as_of: now.toISOString(),
         truncated: false,
         next_action: null,
-        rules_version: PUBLIC_RULES_VERSION,
+        rules_version: publicRulesVersion(),
         alternatives: [],
       },
       ["same_host_listings"],
@@ -658,7 +658,7 @@ export async function findSellers(
       note: TOOL_EMPTY_HINT.find_x402_sellers,
       method_url: METHOD_URL,
       rate_formula: DELIVERY_RATE_FORMULA,
-      rules_version: PUBLIC_RULES_VERSION,
+      rules_version: publicRulesVersion(),
       as_of: (deps.now?.() ?? new Date()).toISOString(),
       truncated: false,
     };
@@ -699,7 +699,7 @@ export async function findSellers(
       })),
       method_url: METHOD_URL,
       rate_formula: DELIVERY_RATE_FORMULA,
-      rules_version: PUBLIC_RULES_VERSION,
+      rules_version: publicRulesVersion(),
       as_of: pool.fetchedAt,
       truncated: false,
     },

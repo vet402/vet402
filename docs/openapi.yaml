@@ -2181,6 +2181,28 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Observatory unavailable }
 
+  /api/v1/observatory/blind/salts:
+    get:
+      operationId: getBlindPurchaseSaltsForDay
+      tags: [Observatory]
+      summary: Blind purchase salts after wallet retirement
+      description: |
+        After blind_until passes, lists blind_salt, payer, tx_hash and blind_commitment for blind
+        purchases attempted on the given UTC day. blind_salt is omitted while blind_until is still
+        in the future. See docs/observatory-blind-verification.md on the repository for how to
+        recompute the daily blind_commitment field. CC-BY-4.0.
+      security: []
+      parameters:
+        - name: day
+          in: query
+          required: true
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+      responses:
+        "200": { description: Salt list for the day }
+        "400": { description: invalid_day }
+        "429": { description: Rate limited }
+        "503": { description: Observatory unavailable }
+
   /api/v1/observatory/nearai:
     get:
       operationId: getNearAiAttestationSnapshot
@@ -7617,7 +7639,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-11-30.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-15.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -7660,7 +7682,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-11-30.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-15.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -7738,10 +7760,11 @@ components:
             by 10^12 on BNB Chain and by 10 on Stellar before comparing it
             with a 402. Every code, its effect and whether the seller can
             fix it: https://vet402.com/docs/api#reason-codes. Limit of the
-            method: vet402 buys with a fixed, published User-Agent, so a
-            seller could answer vet402 differently from other buyers; other
-            buyers' settlements show that they paid, not that they received,
-            so the decision cannot detect this.
+            method: most purchases use a fixed, published User-Agent and
+            listed wallets. The share made from unlisted wallets is small,
+            so a seller that answers vet402 differently can still go unseen
+            for a while. Other buyers' settlements show that they paid. They
+            do not show what those buyers received.
         reasons:
           type: array
           items: { $ref: "#/components/schemas/ReasonExplanation" }

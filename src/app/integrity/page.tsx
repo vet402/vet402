@@ -24,8 +24,9 @@ import {
   SELLER_CONFIRM_DAYS,
   type Bucket,
 } from "@/lib/sellers/fix-modes";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
-import { METHOD_LIMIT_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
+import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { L1_CLIENT } from "@/lib/evidence/publishable";
 
 const PATH = "/integrity";
@@ -49,66 +50,7 @@ export const revalidate = 86400;
 
 type Term = { id: string; title: string; text: string; sources: readonly { label: string; href: string }[] };
 
-export const INTEGRITY_TERMS: readonly Term[] = [
-  {
-    id: "no-paid-results",
-    title: "A result is not for sale",
-    text: "No operator gets a different measurement, a suppressed result, or a softer word for the same finding. Partners are told this is not for sale, and being bought from more often is not for sale either. A decision is computed from the recorded measurements and the published rules.",
-    sources: [
-      { label: "Methodology §8", href: "/observatory/methodology" },
-      { label: "Design Partners §1", href: "/partners" },
-      { label: "src/lib/decision/rules.ts", href: `${REPO}/src/lib/decision/rules.ts` },
-    ],
-  },
-  {
-    id: "published-rules",
-    title: "Decisions follow the published rules",
-    text: `Every decision carries rules_version (now ${DECISION_RULES_VERSION}). The full text of those rules is published in llms-full.txt, and every reason code is listed with its effect. The rules text is built from the same constants the code applies, and scripts/gen-rules-text.ts writes it into public/llms-full-prose.txt, the file llms-full.txt includes.`,
-    sources: [
-      { label: "Reason codes", href: "/docs/api#reason-codes" },
-      { label: "llms-full.txt", href: "/llms-full.txt" },
-      { label: "src/lib/decision/rules-text.ts", href: `${REPO}/src/lib/decision/rules-text.ts` },
-    ],
-  },
-  {
-    id: "user-agent",
-    title: "vet402 buys under its own name",
-    text: `Every paid purchase carries the User-Agent ${L1_USER_AGENT}. There is no rotation and no attempt to look like an ordinary buyer. ${METHOD_LIMIT_TEXT}`,
-    sources: [
-      { label: "Methodology", href: "/observatory/methodology" },
-      { label: "src/lib/observatory/l1-runner.ts", href: `${REPO}/src/lib/observatory/l1-runner.ts` },
-    ],
-  },
-  {
-    id: "corrections",
-    title: "Changes are recorded, not hidden",
-    text: "vet402 does not silently edit or remove a published result to look better. A correction is published with what was wrong and what changed. A purchase row that is held is kept in the ledger export with its held_reason, not removed. No code path deletes or edits rows of the correction log, though the table is not write protected against vet402 itself. Verified data protection requests are handled as the corrections page describes.",
-    sources: [
-      { label: "/corrections", href: "/corrections" },
-      { label: "Corrections JSON", href: "/api/v1/observatory/corrections" },
-      { label: "src/lib/observatory/delivery.ts", href: `${REPO}/src/lib/observatory/delivery.ts` },
-    ],
-  },
-  {
-    id: "anchors",
-    title: "Sealed days are anchored on Base",
-    text: "Each sealed day's root of the ledger is written to Base as a transaction from one signer, with calldata vet402-anchor:v1:<day>:<root>. A root that changes after its anchor no longer matches Base. The anchors API can recompute a day from the current rows and reports a mismatch if there is one.",
-    sources: [
-      { label: "Methodology: anchors", href: "/observatory/methodology#anchors" },
-      { label: "Anchors JSON", href: "/api/v1/observatory/anchors" },
-      { label: "Recompute a day", href: "/api/v1/observatory/anchors/day?day=2026-11-25&view=current" },
-    ],
-  },
-  {
-    id: "signatures",
-    title: "Responses are signed with Ed25519",
-    text: "Selected JSON responses carry a Vet402-Signature header, an Ed25519 signature over the path, a timestamp and the body. The signed routes are /api/v1/check, /api/v1/decision, /api/v1/find, /api/v1/observatory/state, /api/v1/observatory/anchors and /api/v1/delivery/sellers.json. The public key is published, so a third party can check later that a body came from vet402's key.",
-    sources: [
-      { label: "Signature spec", href: `${REPO}/docs/response-signatures.md` },
-      { label: "Public keys", href: "/.well-known/vet402-keys.json" },
-    ],
-  },
-];
+export const INTEGRITY_TERMS = integrityTermsAt(new Date());
 
 /** 区分の順（fix-modes.ts の Bucket と同じ 6 つ）と「売り手に対して数えるか」。条件の文は BUCKET_DOCS から読む。 */
 const BUCKET_ROWS: readonly { bucket: Bucket; counts: string }[] = [
@@ -128,6 +70,9 @@ function conditionOf(bucket: Bucket): string {
 }
 
 export default async function IntegrityPage() {
+  const at = new Date();
+  const terms = integrityTermsAt(at);
+  const rulesVersion = publishedDecisionRulesVersion(at);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -147,7 +92,7 @@ export default async function IntegrityPage() {
           <div className="doc-head-col">
             <span>Independent Measurement</span>
             <span>Integrity Terms</span>
-            <span>Rules {DECISION_RULES_VERSION}</span>
+            <span>Rules {rulesVersion}</span>
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
@@ -178,7 +123,7 @@ export default async function IntegrityPage() {
           <span>Integrity Terms</span>
         </h2>
         <ol className="space-y-6">
-          {INTEGRITY_TERMS.map((t, i) => (
+          {terms.map((t, i) => (
             <li key={t.id} id={t.id}>
               <h3 className="doc-p font-semibold">
                 1.{i + 1} {t.title}
@@ -214,7 +159,7 @@ export default async function IntegrityPage() {
           /api/v1/sellers/export.csv read the same result. An attempt counts for or against the seller only when it
           delivered or is on the seller&apos;s side. A failure goes on the seller&apos;s side only when the row itself
           shows vet402 was not at fault, and only once such a failure was seen at the listing on {SELLER_CONFIRM_DAYS}{" "}
-          or more different UTC days. The conditions below are the same text as the published rules ({DECISION_RULES_VERSION}).
+          or more different UTC days. The conditions below are the same text as the published rules ({rulesVersion}).
         </p>
         <TableScroll label="Outcomes of one purchase">
           <table className="fact-table">
