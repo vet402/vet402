@@ -183,7 +183,21 @@ export async function indexPayerRefunds(options: {
           })
           .onConflictDoNothing()
           .returning();
-        if (ins.length > 0) summary.stored += 1;
+        if (ins.length > 0) {
+          summary.stored += 1;
+          try {
+            const { syncDeliveryRefundedForTransfer } = await import("@/lib/observatory/delivery-events-sync");
+            await syncDeliveryRefundedForTransfer(db, {
+              fromAddress: from,
+              txHash: l.transactionHash,
+              logIndex: l.logIndex,
+              amount: value.toString(),
+              blockTime,
+            });
+          } catch (error) {
+            logServerWarnSafe("sellers.refund-index.delivery_events", error);
+          }
+        }
       }
       if (cutOff || !windowComplete) break;
     }

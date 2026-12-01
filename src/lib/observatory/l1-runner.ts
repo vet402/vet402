@@ -6009,6 +6009,8 @@ export async function insertRecordOrMinimal(
 ): Promise<void> {
   try {
     await db.insert(x402L1Purchases).values(values);
+    const { syncDeliveryFailedEventsForEndpoint } = await import("@/lib/observatory/delivery-events-sync");
+    await syncDeliveryFailedEventsForEndpoint(db, values.endpointId);
   } catch (error) {
     logServerErrorSafe("observatory.l1.record_minimal", redactedError(error));
     await db.insert(x402L1Purchases).values({
@@ -6017,6 +6019,8 @@ export async function insertRecordOrMinimal(
       payer: values.payer,
       rawResponseMeta: { ...(selectionMeta ?? {}), phase: "record", reason: "record_write_failed" },
     });
+    const { syncDeliveryFailedEventsForEndpoint } = await import("@/lib/observatory/delivery-events-sync");
+    await syncDeliveryFailedEventsForEndpoint(db, values.endpointId);
   }
 }
 
