@@ -83,7 +83,7 @@ function run(purchases: PurchaseInput[], declaredSchema: unknown = null) {
   return { input, facts, d: decidePayer(facts, options) };
 }
 
-test("版: 2026-11-30.1", () => assert.equal(DECISION_RULES_VERSION, "2026-11-30.1"));
+test("版: 2026-12-15.1", () => assert.equal(DECISION_RULES_VERSION, "2026-12-15.1"));
 
 // ------------------------------------------------------------------
 // 1. お金が動いていない失敗

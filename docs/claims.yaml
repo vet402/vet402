@@ -2628,27 +2628,55 @@ claims:
     verified_at: 2026-11-26
   # 2026-11-27 F9: /integrity（Integrity Terms と失敗の帰属の一覧）。新しい約束は作らず、既存の実装と公開頁の要約。
   - id: integrity_decision_carries_rules_version
-    surface: src/app/integrity/page.tsx
+    surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"
-    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は src/lib/decision/rules.ts の DECISION_RULES_VERSION。"
+    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は publicRulesVersion(at)（Integrity 1.3 で 2026-12-15 より前は 2026-11-30.1）。"
     check:
       url: https://vet402.com/api/v1/check?url=https://api.exa.ai/search
       assert: "rules_version != null"
     verified_at: 2026-11-27
   - id: integrity_every_reason_code_listed
-    surface: src/app/integrity/page.tsx
+    surface: src/lib/integrity/integrity-page-terms.ts
     quote: "every reason code is listed with its effect"
     means: "理由コードは src/lib/decision/reason-codes.ts の表から /docs/api#reason-codes と openapi の DecisionReasonCode に出る。"
     check: null
     why_unverifiable: "表の網羅は reason-codes.ts と tests の既存の照合が固定する。公開 GET が数値で返す主張ではない"
     verified_at: 2026-11-27
-  - id: integrity_every_paid_purchase_user_agent
-    surface: src/app/integrity/page.tsx
+  - id: integrity_every_paid_purchase_user_agent_legacy
+    surface: src/lib/integrity/integrity-copy.ts
     quote: "Every paid purchase carries the User-Agent"
-    means: "L1 の支払い付き要求は l1-runner.ts の user-agent ヘッダ vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology) を付ける。tests/integrity-page.test.ts が頁の文字列と l1-runner.ts の一致を固定する。"
+    means: "2026-12-15 より前の Integrity 項。tests/blind-pr3-1201.test.ts が発効日で旧文に戻ることを固定する。"
     check: null
-    why_unverifiable: "要求ヘッダは売り手側にしか見えない。コードの一致を tests/integrity-page.test.ts が固定する"
-    verified_at: 2026-11-27
+    why_unverifiable: "要求ヘッダは売り手側にしか見えない。tests/integrity-page.test.ts が l1-runner と UA 一致を固定する"
+    verified_at: 2026-12-01
+  - id: integrity_most_purchases_user_agent
+    surface: src/lib/integrity/integrity-copy.ts
+    quote: "Most purchases carry the User-Agent"
+    means: "2026-12-15T00:00:00Z 以降の Integrity 1.3 の文。従来の L1 は vet402-observatory-l1/1.0 を付ける。盲検中は User-Agent を出さない旨も同じ項に書く。"
+    check: null
+    why_unverifiable: "要求ヘッダは売り手側にしか見えない。tests/blind-pr3-1201.test.ts が発効日で新文を固定する"
+    verified_at: 2026-12-01
+  - id: integrity_blind_receipts_published_on_retire
+    surface: src/lib/integrity/integrity-copy.ts
+    quote: "every receipt it signed is published with the payer, transaction and salt"
+    means: "引退した盲検財布の受領証は payer・tx・salt を公開する（Integrity 1.3）。"
+    check: null
+    why_unverifiable: "引退前の財布がまだ無い。tests/blind-salts-1201.pg.test.ts が salt API を固定する"
+    verified_at: 2026-12-01
+  - id: integrity_blind_same_rules
+    surface: src/lib/integrity/integrity-copy.ts
+    quote: "Results from these purchases follow the same rules as all others"
+    means: "盲検購入の判定規則は通常の購入と同じ（decision の式は変えない）。"
+    check: null
+    why_unverifiable: "判定式は tests/decision-rules.test.ts と regression dataset が固定する"
+    verified_at: 2026-12-01
+  - id: integrity_blind_salts_after_retirement
+    surface: src/lib/observatory/blind-salts.ts
+    quote: "blind_until <= ${now}"
+    means: "GET /api/v1/observatory/blind/salts?day= は blind_until が過ぎた行だけ blind_salt を返す。tests/blind-salts-1201.pg.test.ts が固定する。"
+    check: null
+    why_unverifiable: "本番に盲検行がまだ無い。SQL 条件と tests/blind-salts-1201.pg.test.ts が固定する"
+    verified_at: 2026-12-01
   - id: statistics_l1_by_chain_covers_every_chain
     surface: src/app/x402/statistics/page.tsx
     quote: "l1.byChain covers every chain an L1 attempt ran on and sums to the l1 totals."

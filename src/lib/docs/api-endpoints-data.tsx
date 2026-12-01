@@ -747,6 +747,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/observatory/blind/salts",
+    note: "After blind_until passes, blind_salt for each blind purchase attempted on that UTC day, with payer, tx_hash and blind_commitment. Query day=YYYY-MM-DD required. blind_salt is omitted while blind_until is still in the future. 30 requests per minute per IP. CC-BY-4.0. Verification steps: docs/observatory-blind-verification.md in the repository.",
+    response: `HTTP 200. { "day": "YYYY-MM-DD", "items": [{ "purchase_id", "payer", "tx_hash", "blind_salt", "blind_commitment" }] }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/nearai",
     note: "Latest NEAR AI Cloud TEE attestation re-verification: Gateway TLS binding, Intel TDX TCB status, and NVIDIA NRAS GPU results per private TEE model. Independent from the L1 purchase ledger. Before the first daily run (09:00 UTC), HTTP 200 with status no_run_yet. Out-of-date TCB with valid cryptography is advisory. PCCS or NRAS outages are unverified. No API key. 30 requests per minute per IP. CC-BY-4.0.",
     response: `{ "schemaVersion": 1, … } or { "status": "no_run_yet", "next_run_utc": "…", "models": [] }`,

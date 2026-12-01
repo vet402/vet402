@@ -2,6 +2,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
@@ -903,7 +904,7 @@ test("a rejected in-flight prefetch does not fail the caller; it reads again", a
   const body = await read(deps, { url: URL_A }, timing);
   assert.equal(deps.counts.resolve, 1, "after the failed prefetch the caller reads once itself");
   assert.equal(timing.path, "fresh");
-  assert.equal(body.rules_version, DECISION_RULES_VERSION, "the caller still gets an answer, not an error");
+  assert.equal(body.rules_version, publicRulesVersion(new Date(asOf)), "the caller still gets an answer, not an error");
 });
 
 test("concurrent stale reads of one key share one checkSeller call", async () => {

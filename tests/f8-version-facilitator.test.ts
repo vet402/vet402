@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { deliveredRates, L1_DELIVERED_SHARE_FORMULA } from "@/lib/observatory/delivered-rates";
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
@@ -17,7 +17,7 @@ test("deliveredRates carries ratio-pct1-v1 (simple pct1, not Wilson)", () => {
 
 test("deprecated score bodies carry rules_version", () => {
   const body = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" });
-  assert.equal(body.rules_version, DECISION_RULES_VERSION);
+  assert.equal(body.rules_version, publicRulesVersion());
 });
 
 test("l1FacilitatorIdSql maps unknown EVM rows to unknown", () => {
@@ -57,6 +57,6 @@ test("handleFind includes rules_version and Wilson rate_formula", async () => {
   });
   assert.equal(res.status, 200);
   const body = await res.json();
-  assert.equal(body.rules_version, DECISION_RULES_VERSION);
+  assert.equal(body.rules_version, publicRulesVersion());
   assert.equal(body.rate_formula, DELIVERY_RATE_FORMULA);
 });
