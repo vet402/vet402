@@ -58,6 +58,7 @@ test("endpoint delisting event types map to endpoint.* webhooks", () => {
   assert.equal(webhookTypeForDelistingEvent("endpoint_recovered"), "endpoint.recovered");
   assert.equal(webhookTypeForDelistingEvent("price_changed"), "endpoint.price_changed");
   assert.equal(webhookTypeForDelistingEvent("delivery_failed"), "delivery.failed");
+  assert.equal(webhookTypeForDelistingEvent("delivery_refunded"), "delivery.refunded");
 });
 
 test("past the deadline, a failed delivery is not sent again and counts as a failure", async () => {
