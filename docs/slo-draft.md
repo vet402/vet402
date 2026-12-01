@@ -78,7 +78,7 @@ curl -sS -w "%{http_code} %{time_total}\n" https://vet402.com/api/health
 
 ### 3.5 公開英文の一文（案・we / em dash / semicolon なし）
 
-> vet402 publishes monthly uptime for `GET /api/health` as the share of responses that are not HTTP 503, measured from the same samples shown on `/status`. A response may be HTTP 200 with body `warn` when an input was slow; that case is not counted as HTTP down but appears as `degraded` in the status history.
+> vet402 publishes monthly uptime for `GET /api/health` as the share of responses that are not HTTP 503, measured from the same samples shown on `/status`. A response may be HTTP 200 with body `warn` when an input was slow, and that case is not counted as HTTP down but appears as `degraded` in the status history.
 
 ---
 
