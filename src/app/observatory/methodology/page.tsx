@@ -65,6 +65,7 @@ import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
 import { TableScroll } from "@/components/site/TableScroll";
+import { MethodologyL1IdentityParagraph } from "@/components/observatory/MethodologyL1IdentityParagraph";
 import { MEASUREMENT_PAYERS } from "@/lib/settlements/measurement-payers";
 import { SELLER_NAMED_TX_NOT_FOUND_AFTER_DAYS, SELLER_NAMED_TX_NOT_FOUND_MIN_DAYS } from "@/lib/sellers/fix-modes";
 import { BASE_DECLARED_QUERY_SINCE_LABEL, queryUnsentUntilSentence, utcSecondsLabel } from "@/lib/observatory/request-query";
@@ -100,6 +101,7 @@ export const metadata: Metadata = pageMetadata({
 export const revalidate = 3600;
 
 export default async function ObservatoryMethodologyPage() {
+  const at = new Date();
   // 2026-09-04 外部監査 E・P1-8: §2 は「unverified の主因は method の未申告」と
   // 言い続けていたが、実測ではそれが 1 件で unverified は 12,305 件だった。
   // 順位を散文で書くとまた腐るので、実測を出す。
@@ -773,25 +775,7 @@ export default async function ObservatoryMethodologyPage() {
           4217 in USDC.e, at the declared price, to the recipient L0 learned, is refused before the
           budget is reserved.
         </p>
-        <p className="doc-p">
-          <strong>vet402 buys under its own name.</strong> Every request in this pipeline (the
-          unpaid L0 probe, the unpaid read of the <code>402</code> challenge, and the paid request
-          itself) carries a <code>User-Agent</code> that says who vet402 is and links back to
-          this page: <code>vet402-observatory-l0/1.0</code>, <code>vet402-observatory-l0-recheck/1.0</code>{" "}
-          and <code>vet402-observatory-l1/1.0</code>, each with{" "}
-          <code>(+https://vet402.com/observatory/methodology)</code>. There is no rotation, no
-          disguise and no attempt to look like an ordinary buyer. A seller who wants to treat vet402
-          differently can, and can do so from the first byte of the request. A purchase that
-          succeeds for vet402 does not stand in for another buyer. The same seller can return a
-          different answer to a request that does not carry this User-Agent, and this row does
-          not show what that buyer received. Until
-          2026-09-05 this page said purchases were made &ldquo;covertly&rdquo; , that was
-          never true of the implementation, and it is corrected on{" "}
-          <Link href="/corrections" className="underline">
-            /corrections
-          </Link>
-          .
-        </p>
+        <MethodologyL1IdentityParagraph at={at} />
         <p className="doc-p">
           <strong>The priority list, and why it exists.</strong> The{" "}
           {PRIORITY_SELLER_HOSTS.length} hosts named below are not on the{" "}

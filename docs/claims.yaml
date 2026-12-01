@@ -1849,14 +1849,42 @@ claims:
     why_unverifiable: "「メモリではなく台帳で数えている」は実装の性質で、公開 GET には出ない。予約は src/lib/observatory/l1-runner.ts の reserveSpend（1 文の CTE）で、署名前に spent_units を立てる順序は tests/l1-budget-burn.test.ts が、レーン別の枠と併走は tests/l1-lane-first-purchase-quota.pg.test.ts が固定する"
     verified_at: 2026-09-19
   - id: method_every_request_carries_our_user_agent
-    surface: src/app/observatory/methodology/page.tsx
+    surface: src/lib/observatory/methodology-l1-identity-copy.ts
     quote: "Every request in this pipeline (the unpaid L0 probe, the unpaid read of the"
-    means: "L0 probe・402 の読み取り・有料要求のどれも、我々を名乗りこのページへ戻る User-Agent を付けて出す。回転も偽装もしない"
+    means: "2026-12-15 より前の方法論 §7。L0 probe・402 の読み取り・有料要求のどれも、vet402 を名乗りこのページへ戻る User-Agent を付けて出す。回転も偽装もしない"
     check: null
-    why_unverifiable: "我々が送る要求ヘッダは公開 GET に出ない（売り手側のログにしか残らない）。文字列は src/lib/observatory/l0-probe.ts と l1-runner.ts に直に書かれていて、tests/covert-wording.test.ts の「L0 / L1 の実装は vet402 を名乗る User-Agent を送る」が 3 本すべてを逐語で固定する"
-    verified_at: 2026-09-19
+    why_unverifiable: "要求ヘッダは公開 GET に出ない。tests/covert-wording.test.ts と tests/blind-pr3-1201.test.ts が発効日で旧文を固定する"
+    verified_at: 2026-12-01
+  - id: method_most_requests_user_agent_after_integrity_13
+    surface: src/lib/observatory/methodology-l1-identity-copy.ts
+    quote: "Most requests in this pipeline (the unpaid L0 probe, the unpaid read of the"
+    means: "2026-12-15T00:00:00Z 以降の方法論 §7。通常購入は名乗る UA。盲検中は UA を付けない旨も同じ節に書く"
+    check: null
+    why_unverifiable: "要求ヘッダは公開 GET に出ない。tests/blind-pr3-1201.test.ts が発効日で新文を固定する"
+    verified_at: 2026-12-01
+  - id: method_covert_never_true_plain
+    surface: src/lib/observatory/methodology-l1-identity-copy.ts
+    quote: "never true of the implementation"
+    means: "2026-09-05 まで頁が covertly と書いていた訂正の文（方法論 §7 の plain 正典）"
+    check: null
+    why_unverifiable: "過去文言の訂正。tests/covert-wording.test.ts が covert の復帰を監視する"
+    verified_at: 2026-12-01
+  - id: method_every_request_carries_our_user_agent_jsx
+    surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
+    quote: "Every request in this pipeline (the unpaid L0 probe, the unpaid read of the"
+    means: "方法論 §7 の JSX。2026-12-15 より前は integrity-copy の旧文と同じ主旨"
+    check: null
+    why_unverifiable: "tests/blind-pr3-1201.test.ts が plain 正典を固定する"
+    verified_at: 2026-12-01
+  - id: method_most_requests_user_agent_after_integrity_13_jsx
+    surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
+    quote: "Most requests in this pipeline (the unpaid L0 probe, the unpaid read of the"
+    means: "方法論 §7 の JSX。2026-12-15 以降は integrity 1.3 と同じ主旨"
+    check: null
+    why_unverifiable: "tests/blind-pr3-1201.test.ts が plain 正典を固定する"
+    verified_at: 2026-12-01
   - id: method_covert_was_never_true
-    surface: src/app/observatory/methodology/page.tsx
+    surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
     quote: "that was never true of the implementation"
     means: "2026-09-05 まで頁が「covertly（隠れて）購入する」と書いていたのは実装と食い違っていた、という訂正（/corrections に出している）"
     check: null

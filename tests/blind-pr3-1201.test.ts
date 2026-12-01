@@ -16,6 +16,10 @@ import {
 } from "@/lib/decision/rules-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { integrityUserAgentTerm, integrity13Active } from "@/lib/integrity/integrity-copy";
+import {
+  methodologyL1IdentityBodyPlain,
+  methodologyL1IdentityHeading,
+} from "@/lib/observatory/methodology-l1-identity-copy";
 import { blindCommitment } from "@/lib/observatory/blind";
 import { aggregateBlindAnchorCommitment, projectBlindAnchorRow } from "@/lib/observatory/anchors";
 
@@ -34,6 +38,14 @@ test("before 2026-12-15: legacy integrity user-agent term and method limit", () 
   assert.match(term.text, /Every paid purchase carries the User-Agent/);
   assert.equal(methodLimitText(BEFORE), METHOD_LIMIT_TEXT_LEGACY);
   assert.ok(decisionRulesTextAt(BEFORE).startsWith(`Rules ${DECISION_RULES_VERSION_PRIOR} `));
+});
+
+test("methodology L1 identity matches Integrity 1.3 on the effective date", () => {
+  assert.equal(methodologyL1IdentityHeading(BEFORE), "vet402 buys under its own name");
+  assert.match(methodologyL1IdentityBodyPlain(BEFORE), /Every request in this pipeline/);
+  assert.equal(methodologyL1IdentityHeading(AFTER), integrityUserAgentTerm(AFTER).title);
+  assert.match(methodologyL1IdentityBodyPlain(AFTER), /Most requests in this pipeline/);
+  assert.match(methodologyL1IdentityBodyPlain(AFTER), /Blind purchase rows join past-day rollups only after the wallet retires/);
 });
 
 test("on or after 2026-12-15: Integrity 1.3 text, method limit, rules version", () => {

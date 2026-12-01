@@ -26,6 +26,8 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 /** 訂正としての言及だけを許す面と、その行に必ず入っている語。 */
 const CORRECTION_MENTIONS: Record<string, string> = {
   "src/app/observatory/methodology/page.tsx": "2026-09-05 this page said",
+  "src/components/observatory/MethodologyL1IdentityParagraph.tsx": "2026-09-05 this page said",
+  "src/lib/observatory/methodology-l1-identity-copy.ts": "2026-09-05 this page said",
   "src/app/corrections/page.tsx": "never covert",
 };
 
@@ -72,11 +74,18 @@ test("L0 / L1 の実装は vet402 を名乗る User-Agent を送る（既定の�
   }
 });
 
-test("方法論は名乗って買うことを本文で述べている", () => {
-  const prose = read("src/app/observatory/methodology/page.tsx");
-  assert.ok(prose.includes("vet402 buys under its own name"), "missing buy-under-own-name section");
+test("方法論は名乗って買うことを本文で述べている", async () => {
+  const { methodologyL1IdentityHeading, methodologyL1IdentityBodyPlain } = await import(
+    "../src/lib/observatory/methodology-l1-identity-copy"
+  );
+  const { INTEGRITY_1_3_EFFECTIVE_MS } = await import("../src/lib/decision/rules");
+  const before = new Date(INTEGRITY_1_3_EFFECTIVE_MS - 60_000);
+  const after = new Date(INTEGRITY_1_3_EFFECTIVE_MS);
+  assert.equal(methodologyL1IdentityHeading(before), "vet402 buys under its own name");
+  assert.match(methodologyL1IdentityBodyPlain(before), /vet402-observatory-l1\/1\.0/);
+  assert.equal(methodologyL1IdentityHeading(after), "How vet402 buys");
   assert.ok(
-    prose.includes("vet402-observatory-l1/1.0"),
-    "名乗っている UA を本文に出していない（読者が実装と突き合わせられない）",
+    read("src/app/observatory/methodology/page.tsx").includes("MethodologyL1IdentityParagraph"),
+    "methodology page must render dated L1 identity copy",
   );
 });
