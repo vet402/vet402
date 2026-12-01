@@ -1021,8 +1021,8 @@ allow:
   {
     method: "GET",
     path: "/api/health",
-    note: "Liveness for an uptime poller. The public body is {\"status\":\"ok\"}, warn, or error, from a probe of both scoring engines. warn answers HTTP 200. error answers HTTP 503. ?deep=1 returns per-check detail and requires the admin bearer token. Without that token it answers 403. The plain call is key-less.",
-    response: `HTTP 200 when the status is ok or warn. HTTP 503 when the body is error.`,
+    note: "Liveness for an uptime poller. Anonymous (no deep): the body is {\"status\":\"ok\"}, warn, or error, from a probe of both scoring engines. warn answers HTTP 200. error answers HTTP 503. The plain call is key-less. ?deep=1 returns per-check detail and requires the admin bearer token. Without that token the response is 403. runDeepHealthChecks sets status to ok or degraded. HTTP 200 and HTTP 503 can both carry status degraded: a non-critical degraded check is HTTP 200, and a critical check is HTTP 503 with status degraded. When the payee probe status is error, the composed body status is error and the HTTP status is 503.",
+    response: `Anonymous: HTTP 200 when status is ok or warn. HTTP 503 when status is error. ?deep=1 with the admin token: HTTP 200 or HTTP 503, and the body can carry degraded. runDeepHealthChecks status is ok or degraded. Payee probe error composes body status error on HTTP 503.`,
   },
   {
     method: "GET",
