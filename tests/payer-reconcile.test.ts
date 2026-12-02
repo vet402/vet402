@@ -1035,6 +1035,14 @@ test("Arc payer outgoing: binary search after linear locate oscillates (~72h win
   assert.equal(out.ok, true);
 });
 
+test("the production Arc payer reader turns on the binary search fallback", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/lib/settlements/payer-outgoing-readers.ts", import.meta.url), "utf8");
+  const arc = src.slice(src.indexOf('chainName: "Arc"'));
+  const block = arc.slice(0, arc.indexOf("},\n  ") > 0 ? arc.indexOf("chunkedGetLogs") : 400);
+  assert.match(block, /binarySearchOnLocateFailure: true/, "Arc reader in EVM_READERS must fall back to the binary search");
+});
+
 test("Robinhood payer outgoing: binary search after flat locate estimate", async () => {
   const headTs = 1_700_000_000n;
   const headNum = 50_000n;
