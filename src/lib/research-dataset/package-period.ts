@@ -1,6 +1,6 @@
 // Research dataset bundles (F20). Read-only. Public inputs only.
 import { createHash } from "node:crypto";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import {
   MONTHLY_FREEZE_COLUMNS_WITH_DELIVERY,
@@ -304,7 +304,7 @@ export function buildResearchBundle(
   const ledgerName = researchLedgerCsvFilename(period.id);
   const methodology = {
     schema: RESEARCH_METHODOLOGY_SCHEMA,
-    formula_version: DECISION_RULES_VERSION,
+    formula_version: rulesVersionAt(RESEARCH_DATASET_RULES_AT),
     methodology_url: "https://vet402.com/observatory/methodology",
     export_columns: [...bundleColumns],
   };
@@ -319,7 +319,7 @@ export function buildResearchBundle(
     ledgerContentSha256: sha256Utf8(csvWithHeader),
     monthlyFreezes,
     methodology: {
-      formula_version: DECISION_RULES_VERSION,
+      formula_version: rulesVersionAt(RESEARCH_DATASET_RULES_AT),
       methodology_url: methodology.methodology_url,
     },
     license: "CC-BY-4.0" as const,

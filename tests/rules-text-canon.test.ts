@@ -9,8 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
-import { DECISION_RULES_TEXT, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
@@ -63,11 +63,13 @@ test("手で書いた古い規則の文が面に残っていない（旧版の�
 });
 
 test("区分の説明は BUCKET_DOCS の 1 か所（export.csv の列の説明・規則の文が同じ語を使う）", () => {
+  const at = new Date();
+  const rulesText = decisionRulesTextAt(at);
   for (const d of Object.values(BUCKET_DOCS)) {
     assert.ok(SELLER_EXPORT_COLUMN_NOTES.includes(d), `export の説明に無い: ${d.slice(0, 30)}`);
-    assert.ok(DECISION_RULES_TEXT.includes(d), `規則の文に無い: ${d.slice(0, 30)}`);
+    assert.ok(rulesText.includes(d), `規則の文に無い: ${d.slice(0, 30)}`);
   }
-  assert.ok(DECISION_RULES_TEXT.startsWith(`Rules ${DECISION_RULES_VERSION} `));
+  assert.ok(rulesText.startsWith(`Rules ${rulesVersionAt(at)} `));
   assert.match(VERDICT_DOCS.BLOCK, /on the seller's side/);
   assert.match(VERDICT_DOCS.WARN, /unverified/);
 });

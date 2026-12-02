@@ -6,7 +6,7 @@
 // コード）を並べる。新しい約束は作らない。ここに書く物は実装と公開頁に既にある物だけ。
 //
 // 失敗の帰属の表は src/lib/sellers/fix-modes.ts の BUCKET_DOCS（判定の規則の文・llms.txt・
-// openapi の元）をそのまま読む。手で写さない。判定の版は DECISION_RULES_VERSION。
+// openapi の元）をそのまま読む。手で写さない。判定の版は rulesVersionAt(at)。
 //
 // 法的な線（legal-check 2026-11-27）: この頁は利用規約を変えない・足さないと明記し、
 // 食い違えば利用規約が優先と書く。返金・補償・SLA は書かない。保証・必ず・完全は使わない。

@@ -78,7 +78,7 @@ test("方法論は名乗って買うことを本文で述べている", async ()
   const { methodologyL1IdentityHeading, methodologyL1IdentityBodyPlain } = await import(
     "../src/lib/observatory/methodology-l1-identity-copy"
   );
-  const { INTEGRITY_1_3_EFFECTIVE_MS } = await import("../src/lib/decision/rules");
+  const { INTEGRITY_1_3_EFFECTIVE_MS } = await import("../src/lib/decision/rules-version");
   const before = new Date(INTEGRITY_1_3_EFFECTIVE_MS - 60_000);
   const after = new Date(INTEGRITY_1_3_EFFECTIVE_MS);
   assert.equal(methodologyL1IdentityHeading(before), "vet402 buys under its own name");

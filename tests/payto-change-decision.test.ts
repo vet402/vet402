@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decidePayer, DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { decidePayer } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import type { SellerFacts } from "@/lib/decision/types";
 import type { PaytoChangeSignals } from "@/lib/decision/payto-change";
 
@@ -47,7 +48,7 @@ const signal: PaytoChangeSignals = {
 };
 
 test("rules_version bumped for payto_changed_unverified", () => {
-  assert.equal(DECISION_RULES_VERSION, "2026-12-15.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1");
 });
 
 test("payto_changed_unverified adds WARN without BLOCK", () => {

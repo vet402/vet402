@@ -13,7 +13,7 @@ import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { isMissingSchemaError, isUniqueViolationError } from "@/lib/db/pg-errors";
 import { utcDayStartOf } from "@/lib/db/utc-day";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { deliveryOutcomeOf } from "@/lib/observatory/delivery-values";
@@ -280,10 +280,11 @@ async function issueForRows(
       result.unchanged += 1;
       continue;
     }
+    const issued = now();
     const body = buildPurchaseReceiptBody(state, {
-      issuedAt: isoMillis(now()),
+      issuedAt: isoMillis(issued),
       supersedes: prev?.receipt_sha256 ?? null,
-      rulesVersion: DECISION_RULES_VERSION,
+      rulesVersion: rulesVersionAt(issued),
     });
     const signedText = purchaseReceiptSignedText(body);
     const signed = signBytesWithResponseKey(Buffer.from(signedText, "utf8"));

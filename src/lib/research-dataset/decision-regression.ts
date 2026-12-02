@@ -1,4 +1,5 @@
-import { DECISION_RULES_VERSION, decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
+import { decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
+import { RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
 export const DECISION_REGRESSION_SCHEMA = "vet402.decision-regression/1" as const;
@@ -52,7 +53,7 @@ export function runDecisionRegressionInput(input: DecisionRegressionInput): Deci
     return {
       recommendation: out.recommendation,
       reason_codes: [...out.reason_codes].sort(),
-      formula_version: DECISION_RULES_VERSION,
+      formula_version: rulesVersionAt(input.now ? new Date(input.now) : RESEARCH_DATASET_RULES_AT),
     };
   }
   if (!input.now) throw new Error("payee case requires now");
@@ -63,7 +64,7 @@ export function runDecisionRegressionInput(input: DecisionRegressionInput): Deci
   return {
     recommendation: out.recommendation,
     reason_codes: [...out.reason_codes].sort(),
-    formula_version: DECISION_RULES_VERSION,
+    formula_version: rulesVersionAt(new Date(input.now)),
   };
 }
 

@@ -11,14 +11,8 @@
 // ============================================================
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
-import {
-  DECISION_RULES_VERSION,
-  DECISION_RULES_VERSION_PRIOR,
-  INTEGRITY_1_3_EFFECTIVE_MS,
-  L1_FRESH_DAYS,
-  L1_PAID_UNDELIVERED_BLOCK,
-  L1_WINDOW_DAYS,
-} from "./rules";
+import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
+import { rulesVersionAt } from "./rules-version";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 
 const KIB = Math.round(L1_PAID_BODY_CAP_BYTES / 1024);
@@ -54,17 +48,15 @@ function rulesCoreText(rulesVersion: string): string {
   );
 }
 
+/** @deprecated Prefer rulesVersionAt from rules-version.ts */
 export function publishedDecisionRulesVersion(at: Date = new Date()): string {
-  return integrity13Active(at) ? DECISION_RULES_VERSION : DECISION_RULES_VERSION_PRIOR;
+  return rulesVersionAt(at);
 }
 
 /** 判定の規則の文（版・BLOCK・WARN・ALLOW の骨組み）。 */
 export function decisionRulesTextAt(at: Date = new Date()): string {
   return rulesCoreText(publishedDecisionRulesVersion(at));
 }
-
-/** 静的な面（openapi・llms-full-prose）向け。発効日以後の文。 */
-export const DECISION_RULES_TEXT = decisionRulesTextAt(new Date(INTEGRITY_1_3_EFFECTIVE_MS));
 
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
 export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> = {
@@ -87,9 +79,6 @@ export function methodLimitText(at: Date = new Date()): string {
   return integrity13Active(at) ? METHOD_LIMIT_TEXT_1_3 : METHOD_LIMIT_TEXT_LEGACY;
 }
 
-/** 静的な面向け（発効日以後）。 */
-export const METHOD_LIMIT_TEXT = METHOD_LIMIT_TEXT_1_3;
-
 /** openapi の DecisionResult.reason_codes の説明（scripts/gen-rules-text.ts が書き出す）。 */
 export function openapiReasonCodesTextAt(at: Date = new Date()): string {
   return (
@@ -97,9 +86,6 @@ export function openapiReasonCodesTextAt(at: Date = new Date()): string {
     `${decisionRulesTextAt(at)} ${methodLimitText(at)}`
   );
 }
-
-/** 発効日以後の openapi 向け正典。 */
-export const OPENAPI_REASON_CODES_TEXT = openapiReasonCodesTextAt(new Date(INTEGRITY_1_3_EFFECTIVE_MS));
 
 /** 売り手頁の「How to read this」の判定の文（/sellers）。 */
 export const SELLERS_PAGE_DECISION_TEXT =

@@ -23,7 +23,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyRow, BASE_USDC_ADDRESS, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { heldReasonOf } from "@/lib/observatory/delivery";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { readFileSync } from "node:fs";
 
 const TX = `0x${"ab".repeat(32)}`;
@@ -178,7 +178,7 @@ for (const [name, r] of FAIL) {
 }
 
 test("S1-1: the decision rules version moves past 2026-11-02.3 (a held row can now count)", () => {
-  assert.notEqual(DECISION_RULES_VERSION, "2026-11-02.3");
+  assert.notEqual(rulesVersionAt(new Date()), "2026-11-02.3");
 });
 
 test("S1-1: the /sellers and decision readers carry the answer head for settled 400/422 rows", () => {

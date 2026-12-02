@@ -1,7 +1,7 @@
 // M5a: /api/v1/check の checkSeller 読み取りを 60 秒サーバキャッシュする（2026-11-18）。
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { readFileSync } from "node:fs";
@@ -38,6 +38,7 @@ const TEST_SIGNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 const URL_A = "https://api.example.org/x";
 const URL_B = "https://api.other.org/y";
 const OBS_ID = "00000000-0000-0000-0000-000000000001";
+const CACHE_RULES_VERSION = rulesVersionAt(new Date("2026-12-14T23:59:59.000Z"));
 
 function countingDeps(asOf: string, extra?: Partial<McpDeps>): McpDeps & { counts: { resolve: number } } {
   const counts = { resolve: 0 };
@@ -139,7 +140,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         as_of: "2026-11-18T09:00:00.000Z",
         truncated: false,
         next_action: null,
-        rules_version: DECISION_RULES_VERSION,
+        rules_version: CACHE_RULES_VERSION,
         alternatives: [],
       });
       return { out: payload, cacheReadAt: staleReadAt };
@@ -265,7 +266,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
-      rules_version: DECISION_RULES_VERSION,
+      rules_version: CACHE_RULES_VERSION,
       alternatives: [],
     }),
     cacheReadAt: new Date(Date.now() - (CHECK_SELLER_CACHE_SECONDS + 30) * 1000).toISOString(),
@@ -319,7 +320,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           as_of: asOf,
           truncated: false,
           next_action: verdictNextStep("ALLOW"),
-          rules_version: DECISION_RULES_VERSION,
+          rules_version: CACHE_RULES_VERSION,
           alternatives: [],
         }),
         cacheReadAt: staleAt,
@@ -626,7 +627,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     as_of: "2026-11-18T10:00:00.000Z",
     truncated: false,
     next_action: verdictNextStep("ALLOW"),
-    rules_version: DECISION_RULES_VERSION,
+    rules_version: CACHE_RULES_VERSION,
     alternatives: [],
   };
   const frozen = checkSellerFreezeForCache(sample);
@@ -706,7 +707,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       as_of: asOf,
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
-      rules_version: DECISION_RULES_VERSION,
+      rules_version: CACHE_RULES_VERSION,
       alternatives: [],
     }),
     cacheReadAt: prefetchedAt,
@@ -738,7 +739,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
-      rules_version: DECISION_RULES_VERSION,
+      rules_version: CACHE_RULES_VERSION,
       alternatives: [],
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
@@ -839,7 +840,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       as_of: "2026-11-18T09:00:00.000Z",
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
-      rules_version: DECISION_RULES_VERSION,
+      rules_version: CACHE_RULES_VERSION,
       alternatives: [],
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
@@ -877,7 +878,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       as_of: asOf,
       truncated: false,
       next_action: verdictNextStep("ALLOW"),
-      rules_version: DECISION_RULES_VERSION,
+      rules_version: CACHE_RULES_VERSION,
       alternatives: [],
     }),
     cacheReadAt: asOf,

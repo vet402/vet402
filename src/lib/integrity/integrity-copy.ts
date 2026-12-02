@@ -1,5 +1,5 @@
 // Integrity Terms 1.3 (effective 2026-12-15T00:00:00Z). Public English only.
-import { INTEGRITY_1_3_EFFECTIVE_MS } from "@/lib/decision/rules";
+import { INTEGRITY_1_3_EFFECTIVE_MS } from "@/lib/decision/rules-version";
 import { L1_CLIENT } from "@/lib/evidence/publishable";
 
 const L1_USER_AGENT = `${L1_CLIENT} (+https://vet402.com/observatory/methodology)`;

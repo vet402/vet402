@@ -6,7 +6,8 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DECISION_RULES_VERSION, decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
+import { decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -38,15 +39,17 @@ function direct(input: Fixture): { recommendation: string; reason_codes: string[
     if (input.l0UnverifiedCause !== undefined) options.l0UnverifiedCause = input.l0UnverifiedCause;
     if (input.l1Timeline !== undefined) options.l1Timeline = input.l1Timeline;
     if (input.l2ConformNoRequiredKeys !== undefined) options.l2ConformNoRequiredKeys = input.l2ConformNoRequiredKeys;
-    return { ...decidePayer(input.facts as SellerFacts, options), rulesVersion: DECISION_RULES_VERSION };
+    const now = options.now ?? new Date();
+    return { ...decidePayer(input.facts as SellerFacts, options), rulesVersion: rulesVersionAt(now) };
   }
   if (!input.now) throw new Error("payee fixture requires now");
+  const now = new Date(input.now);
   return {
     ...decidePayee(input.facts as BuyerFacts, {
-      now: new Date(input.now),
+      now,
       ...(input.operatorBlacklist !== undefined ? { operatorBlacklist: input.operatorBlacklist } : {}),
     }),
-    rulesVersion: DECISION_RULES_VERSION,
+    rulesVersion: rulesVersionAt(now),
   };
 }
 

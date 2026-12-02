@@ -1579,7 +1579,7 @@ export default async function ObservatoryMethodologyPage() {
           window. The description is the
           seller&apos;s text. The price is the listing price. The catalog rows carry no tags, so tags are
           not used. GET /api/v1/find returns the same rule. Responses name
-          rate_formula (v1.0-wilson95) and rules_version (DECISION_RULES_VERSION) so the ranking
+          rate_formula (v1.0-wilson95) and rules_version (rulesVersionAt at read time) so the ranking
           formula and verdict rules are traceable.
         </p>
 

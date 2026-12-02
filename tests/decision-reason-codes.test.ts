@@ -25,7 +25,8 @@ import {
   type SellerFactsInput,
   type SellerRowView,
 } from "@/lib/decision/seller-facts";
-import { decidePayer, decidePayee, DECISION_RULES_VERSION, L2_MISMATCH_UNEXPLAINED, type PayerOptions } from "@/lib/decision/rules";
+import { decidePayer, decidePayee, L2_MISMATCH_UNEXPLAINED, type PayerOptions } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { REASON_CODES, FIXED_REASON_CODES, reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
@@ -83,7 +84,8 @@ function run(purchases: PurchaseInput[], declaredSchema: unknown = null) {
   return { input, facts, d: decidePayer(facts, options) };
 }
 
-test("版: 2026-12-15.1", () => assert.equal(DECISION_RULES_VERSION, "2026-12-15.1"));
+test("版: 12/15 以降は 2026-12-15.1", () =>
+  assert.equal(rulesVersionAt(new Date("2026-12-15T00:00:00.000Z")), "2026-12-15.1"));
 
 // ------------------------------------------------------------------
 // 1. お金が動いていない失敗
