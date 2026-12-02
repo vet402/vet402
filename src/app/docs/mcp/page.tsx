@@ -109,7 +109,7 @@ export default async function McpDocsPage() {
 
       <DocsToc items={TOC} />
       <WideColumn />
-      <article className="sheet sheet-wide mt-6 space-y-10">
+      <article className="sheet sheet-wide mt-6 space-y-6">
         <div>
           <div className="page-meta">
             <div className="page-meta-col">
@@ -124,7 +124,7 @@ export default async function McpDocsPage() {
               <span>{buildMonth()}</span>
             </div>
           </div>
-          <h1 className="page-title mt-8">{DOCS_MCP_OG_TITLE}</h1>
+          <h1 className="page-title mt-6">{DOCS_MCP_OG_TITLE}</h1>
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{faq[0].answer}</p>
           <QuickStart />
           <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
@@ -147,18 +147,19 @@ export default async function McpDocsPage() {
             ))}
           </ol>
           <p className="text-[0.84375rem] text-brand">{MCP_DOCS_TOOL_APPROVAL}</p>
-        </section>
-
-        <section id="tool-refusal" className="scroll-mt-32 space-y-3">
-          <h2 className="sec-head">If the client refuses the tool</h2>
           <p className="text-[0.84375rem] text-brand">{MCP_REFUSED_SECTION}</p>
         </section>
 
         <TryInChat />
 
-        <section id="tools" className="scroll-mt-32 space-y-4">
+        <section id="tools" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Tools</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <details className="border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              Tool reference and example call
+            </summary>
+            <div className="space-y-3 border-t border-hair px-3 py-3">
+          <p className="m-0 text-[0.84375rem] text-brand">
             Hosted MCP exposes read-only checks: seller delivery history before you pay, optional seller search,
             payment-proof and agent attestation reads, and a self-check for your own listing. Configure the endpoint in{" "}
             <a href="#connect" className="doc-link">
@@ -166,7 +167,7 @@ export default async function McpDocsPage() {
             </a>{" "}
             above, then call <code className="text-brand-deep">check_x402_seller</code> from your client.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="m-0 text-[0.84375rem] text-brand">
             Production <code className="text-brand-deep">tools/list</code> returns five read-only tools (and{" "}
             <code className="text-brand-deep">find_x402_sellers</code> when on). The same{" "}
             <code className="text-brand-deep">check_x402_seller</code> answer is available over key-less REST at{" "}
@@ -227,6 +228,8 @@ export default async function McpDocsPage() {
   "method_url": "${DELIVERY_FEED_METHOD_URL}"
 }`}
               />
+            </div>
+          </details>
             </div>
           </details>
         </section>
@@ -322,23 +325,30 @@ export default async function McpDocsPage() {
 
         <section id="questions" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Questions</h2>
-          {faq.map((f) => (
-            <div key={f.question}>
-              <h3 className="text-[0.84375rem] font-semibold text-brand">{f.question}</h3>
-              <p className="text-[0.84375rem] text-brand">{f.answer}</p>
+          <details className="border border-hair bg-paper">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              FAQ ({faq.length})
+            </summary>
+            <div className="space-y-3 border-t border-hair px-3 py-3">
+              {faq.map((f) => (
+                <div key={f.question}>
+                  <h3 className="text-[0.84375rem] font-semibold text-brand">{f.question}</h3>
+                  <p className="text-[0.84375rem] text-brand">{f.answer}</p>
+                </div>
+              ))}
+              <p className="m-0 text-[0.84375rem] text-brand">
+                Before paying, the same record is on{" "}
+                <Link href="/x402/check-a-seller" className="doc-link">
+                  how to check an x402 seller
+                </Link>{" "}
+                and{" "}
+                <Link href="/x402/agent-payment-safety" className="doc-link">
+                  how to stop an agent paying a seller that does not deliver
+                </Link>
+                .
+              </p>
             </div>
-          ))}
-          <p className="text-[0.84375rem] text-brand">
-            Before paying, the same record is on{" "}
-            <Link href="/x402/check-a-seller" className="doc-link">
-              how to check an x402 seller
-            </Link>{" "}
-            and{" "}
-            <Link href="/x402/agent-payment-safety" className="doc-link">
-              how to stop an agent paying a seller that does not deliver
-            </Link>
-            .
-          </p>
+          </details>
         </section>
 
         <p className="text-[0.84375rem]">
