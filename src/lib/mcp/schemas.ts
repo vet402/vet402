@@ -33,12 +33,7 @@ const urlInput = (describe: string) =>
     .describe(describe);
 
 export const checkSellerInput = z.object({
-  url: z
-    .string()
-    .max(MAX_URL_CHARS)
-    .optional()
-    .refine((v) => v === undefined || v === "" || isHttpsAbsoluteUrl(v), "invalid_url")
-    .describe(INPUT_TEXT.url),
+  url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
     .string()
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
@@ -47,12 +42,7 @@ export const checkSellerInput = z.object({
 });
 
 export const checkEndpointInput = z.object({
-  url: z
-    .string()
-    .max(MAX_URL_CHARS)
-    .optional()
-    .refine((v) => v === undefined || v === "" || isHttpsAbsoluteUrl(v), "invalid_url")
-    .describe(INPUT_TEXT.sellerUrl),
+  url: z.string().optional().describe(INPUT_TEXT.sellerUrl),
 });
 
 export const findSellersInput = z.object({
