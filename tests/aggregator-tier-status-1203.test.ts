@@ -17,7 +17,7 @@ test("aggregator tier page says Active only when tierAggSchedulerEnabled is true
   );
   assert.match(
     page,
-    /not running yet, so this tier adds no purchases and no spend/,
+    /not running yet, so this tier adds no purchases and no spend today/,
     "when the scheduler flag is off, the page must say the tier is not running",
   );
   const statusBlock = page.slice(page.indexOf("<h2"), page.indexOf("TableScroll"));
