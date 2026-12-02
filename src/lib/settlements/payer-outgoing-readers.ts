@@ -1097,6 +1097,7 @@ const EVM_READERS: Record<string, PayerOutgoingReader> = {
     toleranceSeconds: 30,
     chainName: "Arc",
     client: () => rpcClient(arc, process.env.ARC_RPC_URL?.trim(), 20_000),
+    binarySearchOnLocateFailure: true,
     chunkedGetLogs: {
       concurrency: PAYER_ARC_LOG_CONCURRENCY,
       rateLimitMaxRetries: PAYER_BASE_RATE_LIMIT_RETRIES,
