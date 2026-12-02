@@ -75,6 +75,8 @@ export type FakeRpc = {
   calls: GetLogsCall[];
   /** eth_getLogs を 1 回受けるたびに呼ぶ（テストの時計を進める）。 */
   onGetLogs: (call: GetLogsCall) => void;
+  /** eth_call（Multicall3）を 1 回処理するたびに呼ぶ（状態読みもログ索引と同じ注入時計を進める）。 */
+  onEthCall: () => void;
   /** true を返した eth_getLogs には、いつまでも答えない（close で接続ごと切る）。 */
   hangGetLogs: (call: GetLogsCall) => boolean;
   close: () => Promise<void>;
@@ -117,11 +119,12 @@ function encodeLog(log: FakeLog, logIndex: number, registry: Address) {
 
 export async function startFakeIdentityRpc(chain: FakeChain, registry: Address): Promise<FakeRpc> {
   const calls: GetLogsCall[] = [];
-  const rpc: FakeRpc = { url: "", calls, onGetLogs: () => {}, hangGetLogs: () => false, close: async () => {} };
+  const rpc: FakeRpc = { url: "", calls, onGetLogs: () => {}, onEthCall: () => {}, hangGetLogs: () => false, close: async () => {} };
   const HANG = Symbol("hang");
 
   function handle(req: { id: unknown; method: string; params?: unknown[] }): unknown {
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id: req.id, result });
+    const fail = (error: { code: number; message: string }) => ({ jsonrpc: "2.0", id: req.id, error });
     switch (req.method) {
       case "eth_chainId":
         return ok("0x2105");
@@ -150,10 +153,11 @@ export async function startFakeIdentityRpc(chain: FakeChain, registry: Address):
         return ok(out);
       }
       case "eth_call": {
+        rpc.onEthCall();
         const call = (req.params?.[0] ?? {}) as { data?: Hex; input?: Hex };
         const decoded = decodeFunctionData({ abi: multicall3Abi, data: (call.data ?? call.input)! });
         if (decoded.functionName !== "aggregate3") {
-          return { jsonrpc: "2.0", id: req.id, error: { code: -32000, message: "unsupported call" } };
+          return fail({ code: -32000, message: "unsupported call" });
         }
         const inner = decoded.args[0] as readonly { target: Address; allowFailure: boolean; callData: Hex }[];
         const results = inner.map((c) => {
@@ -176,7 +180,7 @@ export async function startFakeIdentityRpc(chain: FakeChain, registry: Address):
         return ok(encodeFunctionResult({ abi: multicall3Abi, functionName: "aggregate3", result: results }));
       }
       default:
-        return { jsonrpc: "2.0", id: req.id, error: { code: -32601, message: `method not found: ${req.method}` } };
+        return fail({ code: -32601, message: `method not found: ${req.method}` });
     }
   }
 
