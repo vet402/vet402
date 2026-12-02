@@ -148,7 +148,14 @@ export default async function PrivacyPage() {
               <code>mcp:check_my_x402_endpoint</code> and <code>mcp:find_x402_sellers</code>. The
               client name is one of a short fixed list:{" "}
               <code>vet402-hermes/</code>, <code>vet402-sdk/</code> or <code>vet402-mcp/</code>{" "}
-              followed by a version number for the tools vet402 publishes, <code>self-monitor</code> for
+              followed by a version number for the tools vet402 publishes,{" "}
+              <code>innovation-lab-vet402-check/</code>,{" "}
+              <code>olas-mech-vet402-check/</code>,{" "}
+              <code>roma-mcp-x402-check/</code>,{" "}
+              <code>near-x402-pay-vet402-check/</code>,{" "}
+              <code>game-vet402-check/</code> or{" "}
+              <code>elizaos-plugin-vet402-check/</code> followed by a
+              version number or <code>other</code> for tools vet402 wrote for other projects, <code>self-monitor</code> for
               the monitoring tools vet402 runs itself, <code>crawler</code>, <code>site</code> for
               calls made by pages on vet402.com, <code>browser</code>, <code>other</code>, or{" "}
               <code>rate_limited</code> when a key-less call hits the per-IP limit. MCP

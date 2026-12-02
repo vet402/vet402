@@ -11,7 +11,7 @@ export const LEGAL_NOTICE_LAST_MODIFIED = "2026-11-28";
 export const LEGAL_NOTICE_DISPLAY = "November 28, 2026";
 
 /** ISO date for sitemap lastmod on /legal/privacy (matches that page's Last updated line). */
-export const LEGAL_PRIVACY_LAST_MODIFIED = "2026-11-30";
+export const LEGAL_PRIVACY_LAST_MODIFIED = "2026-12-02";
 
 /** Human-readable revision date on the privacy policy page. */
-export const LEGAL_PRIVACY_DISPLAY = "November 30, 2026";
+export const LEGAL_PRIVACY_DISPLAY = "December 2, 2026";

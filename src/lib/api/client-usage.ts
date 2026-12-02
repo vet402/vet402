@@ -60,7 +60,19 @@ export type ClientUsageRoute = "resolve" | "decision" | "rest:check" | "rest:dec
  *   vet402-mcp/ を付ける（売り手への要求には付けない）。名乗らない版は other のまま
  * 新しい配布物に UA を付けるときは、出す前にここへ名前を足す（足さないと other に入る）。
  */
-export const DISTRIBUTED_CLIENTS = ["vet402-hermes", "vet402-sdk", "vet402-mcp"] as const;
+export const DISTRIBUTED_CLIENTS = [
+  "vet402-hermes",
+  "vet402-sdk",
+  "vet402-mcp",
+  // 2026-12-02: vet402 がほかのプロジェクトのために書いた道具（鍵なしの check を呼ぶ）。
+  // 版が 2 組の roma-mcp-x402-check/0.1 は <名前>/other に入る。
+  "innovation-lab-vet402-check",
+  "olas-mech-vet402-check",
+  "roma-mcp-x402-check",
+  "near-x402-pay-vet402-check",
+  "game-vet402-check",
+  "elizaos-plugin-vet402-check",
+] as const;
 /**
  * 自社の道具が名乗る UA の先頭の名前（`/`・空白・`(`・`;` の前まで）。完全一致だけ。
  * vet402 リポ: scripts/ のカナリア 2 本と、アプリが外へ出すときの名前（L0・L1 の測定、カタログ、照合、/rwa の頁、未掲載 URL の診断）。
