@@ -23,6 +23,7 @@ test("deprecated score bodies carry rules_version", () => {
   assert.equal(bodyBefore.rules_version, publicRulesVersion(BEFORE));
   const bodyAfter = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" }, AFTER);
   assert.equal(bodyAfter.rules_version, publicRulesVersion(AFTER));
+  assert.equal(bodyAfter.rules_version, bodyBefore.rules_version, "Integrity 1.3 hold keeps one rules version");
 });
 
 test("l1FacilitatorIdSql maps unknown EVM rows to unknown", () => {

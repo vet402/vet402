@@ -1,6 +1,6 @@
 # Blind purchase verification
 
-Integrity Terms 1.3 (effective 2026-12-15T00:00:00Z) describe blind purchases: a share of L1 purchases are made from wallets that are not listed on /wallets while in use. While `blind_until` is in the future, public readers omit the purchase row and the daily anchor carries a single `blind_commitment` field instead of the raw payer and transaction.
+Integrity Terms 1.3 describe blind purchases: a share of L1 purchases are made from wallets that are not listed on /wallets while in use. The effective UTC instant is not set yet (see `INTEGRITY_1_3_RELEASE` in `src/lib/decision/rules-version.ts`). While `blind_until` is in the future, public readers omit the purchase row and the daily anchor carries a single `blind_commitment` field instead of the raw payer and transaction.
 
 After `blind_until` passes, vet402 publishes the salt for each blind purchase on the UTC day it was attempted.
 
@@ -31,7 +31,7 @@ The helper in `src/lib/observatory/blind.ts` is named `blindCommitment`. Each it
 
 ## Recompute the daily `blind_commitment`
 
-For UTC days on or after 2026-12-15, when the day was sealed while blind rows were still hidden:
+For UTC days on or after the scheduled Integrity 1.3 effective day (once set), when the day was sealed while blind rows were still hidden:
 
 1. Load the anchor day payload with `GET /api/v1/observatory/anchors/day?day=YYYY-MM-DD&view=current` and read `blind_commitment` if present.
 2. Load salts with `GET /api/v1/observatory/blind/salts?day=YYYY-MM-DD` after every listed purchase has passed `blind_until`.

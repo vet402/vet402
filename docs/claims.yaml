@@ -1860,14 +1860,14 @@ claims:
   - id: method_every_request_carries_our_user_agent
     surface: src/lib/observatory/methodology-l1-identity-copy.ts
     quote: "Every request in this pipeline (the unpaid L0 probe, the unpaid read of the"
-    means: "2026-12-15 より前の方法論 §7。L0 probe・402 の読み取り・有料要求のどれも、vet402 を名乗りこのページへ戻る User-Agent を付けて出す。回転も偽装もしない"
+    means: "INTEGRITY_1_3_RELEASE が null の間の方法論 §7（本番は hold 中）。L0 probe・402 の読み取り・有料要求のどれも、vet402 を名乗りこのページへ戻る User-Agent を付けて出す。回転も偽装もしない"
     check: null
     why_unverifiable: "要求ヘッダは公開 GET に出ない。tests/covert-wording.test.ts と tests/blind-pr3-1201.test.ts が発効日で旧文を固定する"
     verified_at: 2026-12-01
   - id: method_most_requests_user_agent_after_integrity_13
     surface: src/lib/observatory/methodology-l1-identity-copy.ts
     quote: "Most requests in this pipeline (the unpaid L0 probe, the unpaid read of the"
-    means: "2026-12-15T00:00:00Z 以降の方法論 §7。通常購入は名乗る UA。盲検中は UA を付けない旨も同じ節に書く"
+    means: "INTEGRITY_1_3_RELEASE 発効後の方法論 §7。通常購入は名乗る UA。盲検中は UA を付けない旨も同じ節に書く（本番は未発効のため公開頁は旧文）"
     check: null
     why_unverifiable: "要求ヘッダは公開 GET に出ない。tests/blind-pr3-1201.test.ts が発効日で新文を固定する"
     verified_at: 2026-12-01
@@ -1881,14 +1881,14 @@ claims:
   - id: method_every_request_carries_our_user_agent_jsx
     surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
     quote: "Every request in this pipeline (the unpaid L0 probe, the unpaid read of the"
-    means: "方法論 §7 の JSX。2026-12-15 より前は integrity-copy の旧文と同じ主旨"
+    means: "方法論 §7 の JSX。INTEGRITY_1_3_RELEASE が null の間は integrity-copy の旧文と同じ主旨"
     check: null
     why_unverifiable: "tests/blind-pr3-1201.test.ts が plain 正典を固定する"
     verified_at: 2026-12-01
   - id: method_most_requests_user_agent_after_integrity_13_jsx
     surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
     quote: "Most requests in this pipeline (the unpaid L0 probe, the unpaid read of the"
-    means: "方法論 §7 の JSX。2026-12-15 以降は integrity 1.3 と同じ主旨"
+    means: "方法論 §7 の JSX。INTEGRITY_1_3_RELEASE 発効後は integrity 1.3 と同じ主旨（本番は未発効）"
     check: null
     why_unverifiable: "tests/blind-pr3-1201.test.ts が plain 正典を固定する"
     verified_at: 2026-12-01
@@ -2667,7 +2667,7 @@ claims:
   - id: integrity_decision_carries_rules_version
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"
-    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は publicRulesVersion(at)（Integrity 1.3 で 2026-12-15 より前は 2026-11-30.1）。"
+    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は publicRulesVersion(at)。INTEGRITY_1_3_RELEASE が null の間は 2026-11-30.1 のまま。"
     check:
       url: https://vet402.com/api/v1/check?url=https://api.exa.ai/search
       assert: "rules_version != null"
@@ -2682,14 +2682,14 @@ claims:
   - id: integrity_every_paid_purchase_user_agent_legacy
     surface: src/lib/integrity/integrity-copy.ts
     quote: "Every paid purchase carries the User-Agent"
-    means: "2026-12-15 より前の Integrity 項。tests/blind-pr3-1201.test.ts が発効日で旧文に戻ることを固定する。"
+    means: "INTEGRITY_1_3_RELEASE が null の間の Integrity 項（本番は hold）。tests/blind-pr3-1201.test.ts が発効パラメータで旧文を固定する。"
     check: null
     why_unverifiable: "要求ヘッダは売り手側にしか見えない。tests/integrity-page.test.ts が l1-runner と UA 一致を固定する"
     verified_at: 2026-12-01
   - id: integrity_most_purchases_user_agent
     surface: src/lib/integrity/integrity-copy.ts
     quote: "Most purchases carry the User-Agent"
-    means: "2026-12-15T00:00:00Z 以降の Integrity 1.3 の文。従来の L1 は vet402-observatory-l1/1.0 を付ける。盲検中は User-Agent を出さない旨も同じ項に書く。"
+    means: "INTEGRITY_1_3_RELEASE 発効後の Integrity 1.3 の文。従来の L1 は vet402-observatory-l1/1.0 を付ける。盲検中は User-Agent を出さない旨も同じ項に書く（本番は未発効）"
     check: null
     why_unverifiable: "要求ヘッダは売り手側にしか見えない。tests/blind-pr3-1201.test.ts が発効日で新文を固定する"
     verified_at: 2026-12-01

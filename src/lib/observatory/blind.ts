@@ -6,9 +6,10 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { jcsSerialize } from "@/lib/signing/jcs";
+import { blindCommitFromDay, INTEGRITY_1_3_RELEASE } from "@/lib/decision/rules-version";
 
-/** 日次刻印で payer / tx を commitment に置き換える最初の UTC 日（それより前の封印本文は変えない）。 */
-export const BLIND_COMMIT_FROM_DAY = "2026-12-15";
+/** 日次刻印で payer / tx を commitment に置き換える最初の UTC 日。未発効なら null。 */
+export const BLIND_COMMIT_FROM_DAY: string | null = blindCommitFromDay(INTEGRITY_1_3_RELEASE);
 
 export type BlindRowLike = {
   blind_until?: Date | string | null;

@@ -22,11 +22,8 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import {
-  BLIND_COMMIT_FROM_DAY,
-  blindCommitment,
-  blindIncompleteMarker,
-} from "@/lib/observatory/blind";
+import { INTEGRITY_1_3_RELEASE, anchorDayUsesBlindCommit, type Integrity13Release } from "@/lib/decision/rules-version";
+import { blindCommitment, blindIncompleteMarker } from "@/lib/observatory/blind";
 import { jcsSerialize } from "@/lib/signing/jcs";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
@@ -92,17 +89,20 @@ export function aggregateBlindAnchorCommitment(projected: readonly Record<string
 // 接続の TimeZone で解釈される——本番（GMT）では UTC 日と同じだが、接続設定が変わると root が別の行の集合を
 // 指す。utcDayStartOf は TimeZone に依らず同じ瞬間（tests/audit-r6-consistency.pg.test.ts）。
 /** その日の正規化ペイロード（決定的・主キー昇順）。export はテスト用（TimeZone を変えた接続で同じ行を返すか）。 */
-export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string): Promise<{ payload: string; count: number }> {
+export async function canonicalDayPayload(
+  db: Pick<Db, "execute">,
+  day: string,
+  integrity13Release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): Promise<{ payload: string; count: number }> {
   const baseSelect = sql`
     SELECT pu.id::text AS id, pu.endpoint_id::text AS endpoint_id,
            to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS attempted_at,
            pu.status, pu.network, pu.asset, pu.pay_to, pu.amount_units, pu.spent_units,
            pu.payer, pu.tx_hash, pu.http_status_paid, pu.latency_ms, pu.l2_schema
   `;
-  const blindExtras =
-    day >= BLIND_COMMIT_FROM_DAY
-      ? sql`, pu.blind_until, pu.blind_salt`
-      : sql``;
+  const blindExtras = anchorDayUsesBlindCommit(day, integrity13Release)
+    ? sql`, pu.blind_until, pu.blind_salt`
+    : sql``;
   const raw = await db.execute(sql`
     ${baseSelect}${blindExtras}
     FROM x402_l1_purchases pu WHERE pu.attempted_at >= ${utcDayStartOf(day)} AND pu.attempted_at < ${utcDayStartOf(day)} + interval '1 day'
@@ -114,7 +114,7 @@ export async function canonicalDayPayload(db: Pick<Db, "execute">, day: string):
     unknown
   >[];
   // 12/14 以前は SELECT の行をそのまま JSON にする（盲検列を足さない。origin/main とバイト一致）。
-  if (day < BLIND_COMMIT_FROM_DAY) {
+  if (!anchorDayUsesBlindCommit(day, integrity13Release)) {
     return { payload: JSON.stringify({ v: 1, day, rows: rawRows }), count: rawRows.length };
   }
   const rows: Record<string, unknown>[] = [];

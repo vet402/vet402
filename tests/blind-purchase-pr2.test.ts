@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Integrity13Release } from "@/lib/decision/rules-version";
 import {
-  BLIND_PURCHASES_BEGIN_AT,
   BLIND_PURCHASES_FLAG_ENV,
   BLIND_WALLET_KEY_ENV,
   HIDDEN_SAMPLE_SHARE_ENV,
@@ -32,10 +32,18 @@ const envOn = {
 
 const dbStub = {} as Parameters<typeof resolveBlindPurchasePlan>[0]["db"];
 
-test("date gate: before 2026-12-15 UTC never blind", () => {
+const SAMPLE: Integrity13Release = {
+  effectiveAtUtc: "2026-12-15T00:00:00.000Z",
+  version: "2026-12-15.1",
+};
+const GATE_OPEN = new Date(SAMPLE.effectiveAtUtc);
+
+test("date gate: hold keeps gate closed; scheduled release opens at effective UTC", () => {
   assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-14T23:59:59.000Z")), false);
-  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-15T00:00:00.000Z")), true);
+  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-15T00:00:00.000Z")), false);
   assert.equal(blindPurchasesBaseEligible(envOn, new Date("2026-12-14T12:00:00.000Z")), false);
+  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-14T23:59:59.000Z"), SAMPLE), false);
+  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-15T00:00:00.000Z"), SAMPLE), true);
 });
 
 test("flag off or share 0: unchanged eligibility", () => {
@@ -71,7 +79,8 @@ test("automated_access_prohibited endpoint is excluded from blind plan", async (
     defaultAccount: loadBlindWalletAccount(envOn)!,
     acceptNetwork: "eip155:8453",
     env: envOn,
-    now: BLIND_PURCHASES_BEGIN_AT,
+    now: GATE_OPEN,
+    integrity13Release: SAMPLE,
     sampleEntropy: Buffer.from([0, 0, 0, 0]),
     automatedAccessProhibited: true,
   });
@@ -82,7 +91,7 @@ test("automated_access_prohibited endpoint is excluded from blind plan", async (
 test("base network + full eligibility yields blind row fields", async () => {
   assert.equal(isBaseEvmPurchaseNetwork("eip155:8453"), true);
   assert.equal(isBaseEvmPurchaseNetwork("eip155:5042"), false);
-  const now = BLIND_PURCHASES_BEGIN_AT;
+  const now = GATE_OPEN;
   const plan = await resolveBlindPurchasePlan({
     db: dbStub,
     endpointId: "00000000-0000-0000-0000-000000000001",
@@ -90,6 +99,7 @@ test("base network + full eligibility yields blind row fields", async () => {
     acceptNetwork: "eip155:8453",
     env: envOn,
     now,
+    integrity13Release: SAMPLE,
     sampleEntropy: Buffer.from([0, 0, 0, 0]),
     automatedAccessProhibited: false,
   });

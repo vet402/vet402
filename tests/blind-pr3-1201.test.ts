@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { INTEGRITY_1_3_EFFECTIVE_MS, rulesVersionAt } from "@/lib/decision/rules-version";
+import { rulesVersionAt, type Integrity13Release } from "@/lib/decision/rules-version";
 import {
   METHOD_LIMIT_TEXT_LEGACY,
   METHOD_LIMIT_TEXT_1_3,
@@ -22,29 +22,33 @@ import {
 import { blindCommitment } from "@/lib/observatory/blind";
 import { aggregateBlindAnchorCommitment, projectBlindAnchorRow } from "@/lib/observatory/anchors";
 
-const BEFORE = new Date(INTEGRITY_1_3_EFFECTIVE_MS - 60_000);
-const AFTER = new Date(INTEGRITY_1_3_EFFECTIVE_MS);
+const SAMPLE: Integrity13Release = {
+  effectiveAtUtc: "2030-01-15T00:00:00.000Z",
+  version: "2030-01-15.1",
+};
+const BEFORE = new Date("2030-01-14T23:59:59.000Z");
+const AFTER = new Date("2030-01-15T00:00:00.000Z");
 const DAY = "2026-12-20";
 const PAYER = "0x0000000000000000000000000000000000000a01";
 const TX = "0x0000000000000000000000000000000000000b01";
 
-test("before 2026-12-15: legacy integrity user-agent term and method limit", () => {
-  assert.equal(integrity13Active(BEFORE), false);
-  assert.equal(publishedDecisionRulesVersion(BEFORE), rulesVersionAt(BEFORE));
+test("before effective instant: legacy integrity user-agent term and method limit", () => {
+  assert.equal(integrity13Active(BEFORE, SAMPLE), false);
+  assert.equal(publishedDecisionRulesVersion(BEFORE, SAMPLE), rulesVersionAt(BEFORE, SAMPLE));
   assert.equal(publicRulesVersion(BEFORE), rulesVersionAt(BEFORE));
-  const term = integrityUserAgentTerm(BEFORE);
+  const term = integrityUserAgentTerm(BEFORE, SAMPLE);
   assert.equal(term.title, "vet402 buys under its own name");
   assert.match(term.text, /Every paid purchase carries the User-Agent/);
-  assert.equal(methodLimitText(BEFORE), METHOD_LIMIT_TEXT_LEGACY);
-  assert.ok(decisionRulesTextAt(BEFORE).startsWith(`Rules ${rulesVersionAt(BEFORE)} `));
+  assert.equal(methodLimitText(BEFORE, SAMPLE), METHOD_LIMIT_TEXT_LEGACY);
+  assert.ok(decisionRulesTextAt(BEFORE, SAMPLE).startsWith(`Rules ${rulesVersionAt(BEFORE, SAMPLE)} `));
 });
 
 test("methodology L1 identity matches Integrity 1.3 on the effective date", () => {
-  assert.equal(methodologyL1IdentityHeading(BEFORE), "vet402 buys under its own name");
-  assert.match(methodologyL1IdentityBodyPlain(BEFORE), /Every request in this pipeline/);
-  assert.equal(methodologyL1IdentityHeading(AFTER), integrityUserAgentTerm(AFTER).title);
-  assert.match(methodologyL1IdentityBodyPlain(AFTER), /Most requests in this pipeline/);
-  assert.match(methodologyL1IdentityBodyPlain(AFTER), /Blind purchase rows join past-day rollups only after the wallet retires/);
+  assert.equal(methodologyL1IdentityHeading(BEFORE, SAMPLE), "vet402 buys under its own name");
+  assert.match(methodologyL1IdentityBodyPlain(BEFORE, SAMPLE), /Every request in this pipeline/);
+  assert.equal(methodologyL1IdentityHeading(AFTER, SAMPLE), integrityUserAgentTerm(AFTER, SAMPLE).title);
+  assert.match(methodologyL1IdentityBodyPlain(AFTER, SAMPLE), /Most requests in this pipeline/);
+  assert.match(methodologyL1IdentityBodyPlain(AFTER, SAMPLE), /Blind purchase rows join past-day rollups only after the wallet retires/);
 });
 
 test("/docs/api decision note follows effective date for rules text and method limit", () => {
@@ -59,20 +63,20 @@ test("/docs/api decision note follows effective date for rules text and method l
   assert.match(noteBefore, new RegExp(`Rules ${rulesVersionAt(BEFORE).replace(/\./g, "\\.")} `));
   assert.match(noteBefore, /vet402 buys with a fixed, published User-Agent/);
   assert.match(noteAfter, new RegExp(`Rules ${rulesVersionAt(AFTER).replace(/\./g, "\\.")} `));
-  assert.match(noteAfter, /most purchases use a fixed, published User-Agent/i);
+  assert.match(noteAfter, /vet402 buys with a fixed, published User-Agent/);
 });
 
-test("on or after 2026-12-15: Integrity 1.3 text, method limit, rules version", () => {
-  assert.equal(integrity13Active(AFTER), true);
-  assert.equal(publishedDecisionRulesVersion(AFTER), rulesVersionAt(AFTER));
-  assert.equal(publicRulesVersion(AFTER), rulesVersionAt(AFTER));
-  const term = integrityUserAgentTerm(AFTER);
+test("on or after effective instant: Integrity 1.3 text, method limit, rules version", () => {
+  assert.equal(integrity13Active(AFTER, SAMPLE), true);
+  assert.equal(publishedDecisionRulesVersion(AFTER, SAMPLE), rulesVersionAt(AFTER, SAMPLE));
+  assert.equal(rulesVersionAt(AFTER, SAMPLE), SAMPLE.version);
+  const term = integrityUserAgentTerm(AFTER, SAMPLE);
   assert.equal(term.title, "How vet402 buys");
   assert.match(term.text, /These purchases do not carry the vet402 User-Agent while the wallet is in use/);
   assert.match(term.text, /Blind purchase rows join past-day rollups only after the wallet retires/);
   assert.doesNotMatch(term.text, /;|--/);
-  assert.equal(methodLimitText(AFTER), METHOD_LIMIT_TEXT_1_3);
-  assert.ok(decisionRulesTextAt(AFTER).startsWith(`Rules ${rulesVersionAt(AFTER)} `));
+  assert.equal(methodLimitText(AFTER, SAMPLE), METHOD_LIMIT_TEXT_1_3);
+  assert.ok(decisionRulesTextAt(AFTER, SAMPLE).startsWith(`Rules ${rulesVersionAt(AFTER, SAMPLE)} `));
 });
 
 test("published salt recomputes blind_commitment and the daily aggregate", () => {

@@ -155,7 +155,7 @@ test("KPI revenue calls the merged own-payer set", () => {
 
 test("blind.ts exports visibility, commitment, and the incomplete marker", async () => {
   const blind = await import("@/lib/observatory/blind");
-  assert.equal(blind.BLIND_COMMIT_FROM_DAY, "2026-12-15");
+  assert.equal(blind.BLIND_COMMIT_FROM_DAY, null);
   const commit = blind.blindCommitment("0xabc", "0xtx", "salt1");
   assert.match(commit, /^[0-9a-f]{64}$/);
   assert.equal(blind.isBlindNow({ blind_until: new Date(Date.now() + 60_000) }), true);

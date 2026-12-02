@@ -1,5 +1,5 @@
-// Integrity Terms 1.3 (effective 2026-12-15T00:00:00Z). Public English only.
-import { INTEGRITY_1_3_EFFECTIVE_MS } from "@/lib/decision/rules-version";
+// Integrity Terms 1.3 (effective when INTEGRITY_1_3_RELEASE is set). Public English only.
+import { INTEGRITY_1_3_RELEASE, integrity13ActiveAt, type Integrity13Release } from "@/lib/decision/rules-version";
 import { L1_CLIENT } from "@/lib/evidence/publishable";
 
 const L1_USER_AGENT = `${L1_CLIENT} (+https://vet402.com/observatory/methodology)`;
@@ -14,8 +14,11 @@ export type IntegrityTerm = {
   sources: readonly { label: string; href: string }[];
 };
 
-export function integrity13Active(at: Date = new Date()): boolean {
-  return at.getTime() >= INTEGRITY_1_3_EFFECTIVE_MS;
+export function integrity13Active(
+  at: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): boolean {
+  return integrity13ActiveAt(at, release);
 }
 
 const USER_AGENT_SOURCES: IntegrityTerm["sources"] = [
@@ -24,12 +27,15 @@ const USER_AGENT_SOURCES: IntegrityTerm["sources"] = [
   { label: "Blind purchase verification", href: `${REPO}/docs/observatory-blind-verification.md` },
 ];
 
-export function integrityUserAgentTerm(at: Date = new Date()): Omit<IntegrityTerm, "id"> & { id: "user-agent" } {
-  if (!integrity13Active(at)) {
+export function integrityUserAgentTerm(
+  at: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): Omit<IntegrityTerm, "id"> & { id: "user-agent" } {
+  if (!integrity13Active(at, release)) {
     return {
       id: "user-agent",
       title: "vet402 buys under its own name",
-      text: `Every paid purchase carries the User-Agent ${L1_USER_AGENT}. There is no rotation and no attempt to look like an ordinary buyer. ${methodLimitText(at)}`,
+      text: `Every paid purchase carries the User-Agent ${L1_USER_AGENT}. There is no rotation and no attempt to look like an ordinary buyer. ${methodLimitText(at, release)}`,
       sources: USER_AGENT_SOURCES.filter((s) => s.label !== "Blind purchase verification"),
     };
   }
