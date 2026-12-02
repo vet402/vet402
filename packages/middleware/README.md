@@ -1,10 +1,15 @@
 # @vet402/middleware
 
-Drop-in **x402 transaction gate**. Score the payment counterparty and
-**ALLOW / WARN / BLOCK** before the payment settles — from Express, Next.js,
-or Hono, in about three lines. Fail-closed by default, in both senses: a
-score you cannot fetch blocks the payment, and only a clean `ALLOW` verdict
-passes — the default policy blocks `WARN` too.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+
+Drop-in x402 transaction gate for Express, Next.js, and Hono. Fail-closed by default: a decision fetch failure blocks the payment, and only a clean `ALLOW` verdict passes. The default policy blocks `WARN` too.
+
+## Answer pages
+
+- https://vet402.com/x402/check-a-seller
+- https://vet402.com/docs/mcp
+- https://vet402.com/x402/agent-payment-safety
+- https://vet402.com/observatory
 
 > **BREAKING (v0.2.0): fail-closed by default — money moves only on ALLOW
 > unless you explicitly opt out.** The default `policy: "allow-only"` blocks

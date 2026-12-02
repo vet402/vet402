@@ -1,10 +1,17 @@
 # vet402
 
-Put vet402 between AI agents. Both sides trade safely.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
 
-One package for both sides of an x402 payment. The buyer side is
+One npm package for buyer checks and seller-side x402 middleware. The buyer side is
 [`@vet402/sdk`](https://www.npmjs.com/package/@vet402/sdk) and the seller side is
 [`@vet402/middleware`](https://www.npmjs.com/package/@vet402/middleware), under one name.
+
+## Answer pages
+
+- https://vet402.com/x402/check-a-seller
+- https://vet402.com/docs/mcp
+- https://vet402.com/x402/agent-payment-safety
+- https://vet402.com/observatory
 
 ```bash
 npm install vet402

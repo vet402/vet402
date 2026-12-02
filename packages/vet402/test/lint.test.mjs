@@ -103,7 +103,7 @@ test("cli.js loads lint only inside the lint command, so check runs with an olde
   assert.match(src, /await import\("\.\/lint\.js"\)/);
 });
 
-test("vet402 asks for an @vet402/sdk that has sellerLint (0.10.5 or later)", () => {
+test("vet402 asks for an @vet402/sdk that has sellerLint (0.10.6 or later)", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.dependencies["@vet402/sdk"], "^0.10.5");
+  assert.equal(pkg.dependencies["@vet402/sdk"], "^0.10.6");
 });

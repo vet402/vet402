@@ -28,7 +28,7 @@ test("vet402/seller re-exports every value export of @vet402/middleware", () => 
 test("package.json declares the three entry points with types", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.name, "vet402");
-  assert.equal(pkg.version, "0.1.7");
+  assert.equal(pkg.version, "0.1.8");
   assert.equal(pkg.type, "module");
   for (const k of [".", "./buyer", "./seller"]) {
     assert.ok(pkg.exports[k].types, k);
@@ -37,9 +37,13 @@ test("package.json declares the three entry points with types", () => {
   assert.deepEqual(pkg.files, ["dist", "README.md"]);
 });
 
-test("README leads with the product sentence", () => {
+test("README leads with the buyer question sentence", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  assert.ok(readme.includes("Put vet402 between AI agents. Both sides trade safely."));
+  assert.ok(
+    readme.includes(
+      "Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.",
+    ),
+  );
 });
 
 // vet402 is on npm (0.1.0, 2026-11-08). The README examples import from vet402, vet402/buyer and
