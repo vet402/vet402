@@ -1140,7 +1140,7 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
               <Link href="/signup" className="doc-link">
                 /signup
               </Link>
-              ; there is no waitlist.
+              . There is no waitlist.
             </>
           )}{" "}
           vet402 publishes its real operating posture rather than a contractual uptime figure it

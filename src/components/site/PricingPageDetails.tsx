@@ -19,16 +19,16 @@ export function PricingPageDetails() {
           <code className="text-brand-deep">GET /api/v1/agents/{"{agentId}"}/score</code>,{" "}
           <code className="text-brand-deep">/api/v1/wallets/{"{address}"}/score</code>, or{" "}
           <code className="text-brand-deep">/api/v1/payees/{"{address}"}/score</code>) and a keyed{" "}
-          <code className="text-brand-deep">GET /api/v1/resources/{"{resourceId}"}/decision</code> are one unit each;{" "}
+          <code className="text-brand-deep">GET /api/v1/resources/{"{resourceId}"}/decision</code> are one unit each.{" "}
           <code className="text-brand-deep">POST /api/v1/scores/batch</code> with <code className="text-brand-deep">N</code> targets is{" "}
-          <code className="text-brand-deep">N</code> units. Other keyed routes also spend units; responses that spend units carry{" "}
+          <code className="text-brand-deep">N</code> units. Other keyed routes also spend units. Responses that spend units carry{" "}
           <code className="text-brand-deep">X-RateLimit-Used</code>.
           One quota pool covers the account and is shared across its API keys. The counter resets at 00:00 UTC on the first day of each calendar
-          month; unused units do not roll over.
+          month. Unused units do not roll over.
         </p>
         <p className="doc-p">
           Score history (<code className="text-brand-deep">GET /api/v1/agents/{"{agentId}"}/history</code>) requires Pro or
-          Scale; Free receives <code className="text-brand-deep">403</code> on that path.
+          Scale. Free receives <code className="text-brand-deep">403</code> on that path.
         </p>
       </section>
 
@@ -40,7 +40,7 @@ export function PricingPageDetails() {
           Seller checks at <code className="text-brand-deep">GET /api/v1/check</code> need no API key and do not spend the monthly
           score quota. Requests without a key to{" "}
           <code className="text-brand-deep">/api/v1/resources/{"{resourceId}"}/decision</code> and{" "}
-          <code className="text-brand-deep">/api/v1/resolve</code> also do not spend that quota; they are limited per IP instead
+          <code className="text-brand-deep">/api/v1/resolve</code> also do not spend that quota. They are limited per IP instead
           (while keyless reads are available, <code className="text-brand-deep">/decision</code> allows{" "}
           {keylessDecisionPerMinute()} requests a minute per IP and <code className="text-brand-deep">/resolve</code> allows{" "}
           {keylessResolvePerMinute()}).
@@ -101,13 +101,13 @@ export function PricingPageDetails() {
           Billing, tax, and refunds
         </h2>
         <p className="doc-p">
-          vet402 is in beta. API and dashboard access are best-effort; there is no uptime SLA or response-time commitment on support
+          vet402 is in beta. API and dashboard access are best-effort. There is no uptime SLA or response-time commitment on support
           mail. See <Link href="/docs/api#availability" className="doc-link">Availability</Link> in the API docs.
         </p>
         <p className="doc-p">
           Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is
-          the full charge; Japan consumption tax is not added on checkout. vet402 operates as a consumption-tax-exempt sole
-          proprietorship in Japan and is not registered as a qualified invoice issuer; qualified invoices cannot be issued.
+          the full charge. Japan consumption tax is not added on checkout. vet402 operates as a consumption-tax-exempt sole
+          proprietorship in Japan and is not registered as a qualified invoice issuer. Qualified invoices cannot be issued.
           Subscriptions renew monthly in advance until cancelled. Unused score lookups and unused time on a cancelled period are not
           refunded except where the law requires it. Details are in{" "}
           <Link href="/legal/terms#paid-subscriptions" className="doc-link">

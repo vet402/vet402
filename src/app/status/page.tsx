@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { headers } from "next/headers";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
+import { STATUS_OG_DESCRIPTION, STATUS_OG_TITLE } from "@/lib/og/scored-route-og";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
@@ -51,10 +52,10 @@ import { CurrentIndexFreshness } from "@/components/site/status/CurrentIndexFres
  */
 
 export const metadata: Metadata = pageMetadata({
-  title: "vet402 uptime and health: rows from /api/health",
-  description:
-    "vet402's own uptime, measured like everything else here: rows written by requests to /api/health, published as observed, with no assumed 100% on quiet days.",
+  title: STATUS_OG_TITLE,
+  description: STATUS_OG_DESCRIPTION,
   path: "/status",
+  perRouteOgImage: true,
 });
 
 export const dynamic = "force-dynamic";
@@ -221,7 +222,7 @@ export default async function StatusPage() {
             anything: no claim without a sample behind it. Nothing on a schedule writes these
             rows. A request to <code>/api/health</code> writes one, at most every five
             minutes unless the status changed, so a quiet day carries fewer samples and a
-            silent day carries none. Some of those requests are vet402&apos;s: a production check calls
+            silent day carries none. Counts are published as observed, with no assumed 100% on quiet days. Some of those requests are vet402&apos;s: a production check calls
             the endpoint on the hour and the half hour. It is the sample most likely to be red,
             because it is the only one certain to outlive the probe&apos;s one-minute memo rather
             than replay it. <em>A missing observation is never reported as &quot;ok.&quot;</em>
@@ -371,17 +372,28 @@ export default async function StatusPage() {
           <span>What ok / degraded / error mean here</span>
         </h2>
         <p className="doc-p">
-          The same three values{" "}
+          The same three values the observatory uses, computed by the same probe <code>/api/health</code> runs.
+          The write-up is on the{" "}
           <Link href="/observatory/methodology" className="underline">
-            the observatory
+            methodology
           </Link>{" "}
-          uses, computed by the same probe <code>/api/health</code> runs: <strong>ok</strong>{" "}
-          . Scoring and payee lookups both answered. <strong>degraded</strong>. The
-          upstream indexer is behind, or an input was slow, so a lookup may return &quot;not verifiable&quot; instead of
-          a number. GET /api/health returns HTTP 200 and the word warn for a degraded sample, and HTTP 503 for an error sample. <strong>error</strong>. Scoring is failing outright. A day is marked by
-          its worst sample, not an average, so one bad five minutes is never hidden inside a
-          mostly-good day.
+          page.
         </p>
+        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+          <li>
+            <strong>ok</strong>. Scoring and payee lookups both answered.
+          </li>
+          <li>
+            <strong>degraded</strong>. The upstream indexer is behind, or an input was slow, so a lookup may return
+            &quot;not verifiable&quot; instead of a number. GET /api/health returns HTTP 200 and the word warn for a
+            degraded sample.
+          </li>
+          <li>
+            <strong>error</strong>. Scoring is failing outright. GET /api/health returns HTTP 503 for an error sample.
+            A day is marked by its worst sample, not an average, so one bad five minutes is never hidden inside a
+            mostly-good day.
+          </li>
+        </ul>
       </article>
     </main>
   );

@@ -23,6 +23,8 @@ Definitions (same as the report page):
   HTTP 4xx after payment   settled rows whose http_status_paid starts with 4, not delivered
   No HTTP response     settled rows with an empty http_status_paid
   Other outcomes       the remaining settled rows
+  monthNotEstablished  not_established rows split by delivery_reason (settled_4xx, no_http_status),
+                       plus settled excluding inconclusive 4xx (settled minus settled_4xx)
   Endpoints            distinct resource_key values
   Solana rows SHA-256  the Solana rows of the source, in source order, written with
                        csv.writer(lineterminator="\\n") over the source columns
@@ -80,6 +82,29 @@ def figures(rows, delivery_of):
         "endpointsSettled": len({r["resource_key"] for r in s}),
         "endpointsDelivered": len({r["resource_key"] for r in dl}),
     }
+
+
+def not_established_detail(rows, delivery_of, reason_of, month_fig):
+    s = [r for r in rows if r["status"] == "settled" and r["network"].startswith("solana")]
+    ne = [r for r in s if delivery_of(r) == "not_established"]
+    s4 = sum(1 for r in ne if reason_of(r) == "settled_4xx")
+    nhs = sum(1 for r in ne if reason_of(r) == "no_http_status")
+    return {
+        "notEstablished": len(ne),
+        "settled4xx": s4,
+        "noHttpStatus": nhs,
+        "settledExcludingInconclusive4xx": month_fig["settled"] - s4,
+    }
+
+
+def delivery_reason_of(row):
+    if row.get("delivery_reason"):
+        return row["delivery_reason"]
+    if row["http_status_paid"].startswith("4"):
+        return "settled_4xx"
+    if not row["http_status_paid"]:
+        return "no_http_status"
+    return "other"
 
 
 def solana_rows_sha256(rows, cols):
@@ -153,10 +178,12 @@ def main():
 
     source["solanaRowsSha256"] = solana_rows_sha256(month_rows, month_cols)
     month_fig = figures(month_rows, month_delivery)
+    month_ne = not_established_detail(month_rows, month_delivery, delivery_reason_of, month_fig)
     total_fig = figures(live_rows, lambda r: delivery.get(r["purchase_id"]))
     networks = sorted({r["network"] for r in month_rows if r["network"].startswith("solana")})
     print(f"networks {networks}")
     print("month " + json.dumps(month_fig))
+    print("month_not_established " + json.dumps(month_ne))
     print("running_totals asOf " + str(live_at) + " " + json.dumps(total_fig))
     print(f"solana rows sha256 {source['solanaRowsSha256']}")
 
@@ -172,6 +199,7 @@ def main():
             "published": a.published if a.status == "final" else None,
             "source": source,
             "monthFigures": month_fig,
+            "monthNotEstablished": month_ne,
             "runningTotals": {"asOf": live_at, **total_fig},
         }
         with open(a.emit, "w", encoding="utf-8") as f:

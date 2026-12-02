@@ -6,12 +6,14 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { articleJsonLd, breadcrumbJsonLd, datasetJsonLd, pageMetadata } from "@/lib/seo";
 import {
   SOLANA_REPORT_REPRODUCE_SCRIPT_URL,
+  deliveryRateExcludingInconclusive4xxPct,
   deliveryRatePct,
   getSolanaReport,
   solanaReportPath,
   solanaReportProblems,
   type SolanaReportCounts,
   type SolanaReportData,
+  type SolanaReportNotEstablishedDetail,
 } from "@/lib/reports/solana-delivery-report";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
@@ -53,7 +55,15 @@ export function generateMetadata(): Metadata {
   });
 }
 
-function CountsTable({ label, c }: { label: string; c: SolanaReportCounts }) {
+function CountsTable({
+  label,
+  c,
+  notEstablished,
+}: {
+  label: string;
+  c: SolanaReportCounts;
+  notEstablished?: SolanaReportNotEstablishedDetail;
+}) {
   const rows: [string, string][] = [
     ["Settled on Solana (denominator)", n(c.settled)],
     ["Delivered (content returned)", n(c.delivered)],
@@ -61,6 +71,18 @@ function CountsTable({ label, c }: { label: string; c: SolanaReportCounts }) {
     ["HTTP 4xx after payment", n(c.http4xxAfterPayment)],
     ["No HTTP response", n(c.noHttpResponse)],
     ["Other outcomes (5xx, 202 accepted, or an empty body)", n(c.other)],
+    ...(notEstablished
+      ? ([
+          ["Not established (delivery column)", n(notEstablished.notEstablished)],
+          ["Of those, delivery_reason settled_4xx", n(notEstablished.settled4xx)],
+          ["Of those, delivery_reason no_http_status", n(notEstablished.noHttpStatus)],
+          ["Settled excluding inconclusive 4xx (alternate denominator)", n(notEstablished.settledExcludingInconclusive4xx)],
+          [
+            "Delivery rate with that denominator",
+            `${deliveryRateExcludingInconclusive4xxPct(c, notEstablished.settled4xx).toFixed(1)}%`,
+          ],
+        ] as [string, string][])
+      : []),
     ["Endpoints with a settled call", n(c.endpointsSettled)],
     ["Endpoints that delivered at least once", n(c.endpointsDelivered)],
   ];
@@ -270,7 +292,21 @@ export default async function SolanaDeliveryReportPage() {
           <span>November 2026 in numbers</span>
         </h2>
         <p className="doc-p">UTC window {windowLabel}.</p>
-        <CountsTable label="November 2026 on Solana" c={m} />
+        <CountsTable label="November 2026 on Solana" c={m} notEstablished={d.monthNotEstablished} />
+        {d.monthNotEstablished ? (
+          <p className="doc-p" data-inconclusive-4xx-note>
+            The {n(d.monthNotEstablished.settled4xx)} rows whose delivery is <code>not_established</code> with reason{" "}
+            <code>settled_4xx</code> are the same rows counted as HTTP 4xx after payment above. After payment the endpoint
+            answered with an HTTP 4xx. That pattern is held as <code>inconclusive</code> in{" "}
+            <Link href="/observatory/methodology" className="doc-link">
+              vet402&apos;s methodology
+            </Link>
+            ,             because the 4xx can come from how vet402 formed the request (no POST body, an empty body, or test values in the
+            path) rather than from the seller failing to return content. vet402 does not count those rows as seller
+            non-delivery. The headline rate and the alternate rate in the table (delivered over settled minus those{" "}
+            {n(d.monthNotEstablished.settled4xx)} rows) both come from the figures above.
+          </p>
+        ) : null}
 
         <h2 className="sec-head mt-8">
           <span>Running totals</span>
