@@ -478,20 +478,23 @@ export function SellersIndexView({
       </p>
       <SearchForm q={q} />
       {indexableHosts && indexableHosts.length > 0 ? (
-        <p className="doc-p mt-4">
-          Seller records with a delivery in the last 30 days or a signed payee claim ({n(indexableHosts.length)}):{" "}
-          {indexableSellerHostsForSellersIntro(indexableHosts).map((h, i) => (
-            <span key={h}>
-              {i > 0 ? ", " : ""}
-              <Link href={sellerPath(h)} className="underline">
-                {h}
-              </Link>
-            </span>
-          ))}
-          {indexableHosts.length > indexableSellerHostsForSellersIntro(indexableHosts).length
-            ? ". Use search for other domains on Base."
-            : "."}
-        </p>
+        <div className="mt-4">
+          <p className="doc-p">
+            Seller records with a delivery in the last 30 days or a signed payee claim: {n(indexableHosts.length)}.
+            {indexableHosts.length > indexableSellerHostsForSellersIntro(indexableHosts).length
+              ? " Use search for other domains on Base."
+              : ""}
+          </p>
+          <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[0.84375rem]">
+            {indexableSellerHostsForSellersIntro(indexableHosts).map((h) => (
+              <li key={h} className="max-w-full break-all">
+                <Link href={sellerPath(h)} className="underline">
+                  {h}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <nav aria-label="Purchase results by chain" className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.84375rem]">
         <span className="font-semibold text-brand-deep" aria-current="page">
