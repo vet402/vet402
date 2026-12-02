@@ -147,7 +147,8 @@ P1（〜2027-02-28）: WO-11 制度（Circle Alliance 申請文 12/20）・WO-12
 - [x]（担当 ten-C）A-L3 POST /api/v1/check/batch 100件・terms_match（#288 本番 11/30）
 - [x]（担当 ten-C）A-L9 R1 payto_changed_unverified（rules 2026-11-30.1・宣言済みの財布でも WARN は外さない）と A-L10 endpoint.payto_changed/down/recovered/price_changed の Webhook（PAID_CHANGE_NOTIFY の後ろ・同じ event id で最大2回送り直す）（#304 本番 11/30）
 - [ ] A-L10 の残り: delivery.failed（L1 の売り手側の失敗の確定から書く経路）・delivery.refunded（返金の確認の仕組みが無い。A-L8 の返金検知と合わせる）。名前は予約済みで購読には出していない
-- [ ] A-L4 R7 の残り: 公開鍵一覧に有効期間（valid_from/until）を足す（公開ファイルの形の変更なので changelog と同時）。鍵の移し替えは docs/ops/keys.md の計画のみ（[承認]）
+- [x]（2026-12-02）A-L4 R7 の残り: 公開鍵一覧に有効期間（valid_from/until）。未設定の日は null。署名の照合は kid のまま
+- [ ] 鍵の移し替えは docs/ops/keys.md の計画のみ（[承認]）
 - [ ] 受領証の scheme が null（台帳の行に記録が無い）。L1 の書き手が行に scheme を残す変更（担当の L1 ランナー側）
 - [x]（担当 ten-D・11/30）A-W2 demand_shape（#289・情報のみ・vet402 自身を除く）／A-L9 R2 似せ売り手の候補（#287・API のみ・判定に入れない）／A-L8 /reliability と /api/v1/reliability（#290・state と同じ SQL 断片・既存の返金索引を再利用・6時間ごとの鮮度の監視）／A-W5 /how-verdicts-work と /security（#302・#291 は衝突で作り直して閉じた）。全部 CI 通過でマージ済み。本番で /api/v1/reliability が署名つき 200（computedAt 2026-11-30T01:24:32Z）・/erc-8004/agents/base/94639 が 562 を確認
 - [保留]（担当 ten-D・11/30）A-W1 L3 正しさ（ブランチ ten-d-l3・6e289888・PR 未作成）。F16 #234 を一次の情報源との照合に組み替え、既定で無効・判定に入れない。点検5回で「正しい答えを off と言う」筋が毎回見つかり（建値・トークン・他の鎖・過去の時点など）、3回で止める規則で PR を出していない。次の手: 本番の保存行で分類だけを流す observe（書き込みなし）で、分類された件数と中身を人が見てから出す

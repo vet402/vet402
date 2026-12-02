@@ -52,6 +52,16 @@ GET https://vet402.com/.well-known/vet402-keys.json
 
 Each active key is an OKP / Ed25519 JWK with `use: sig` and `alg: EdDSA`.
 
+Each key also has `valid_from` and `valid_until`. Each value is a UTC calendar date `YYYY-MM-DD`, or null.
+
+`valid_from` is the first day the key is in use. That day counts. `valid_until` is the first day the key is not in use. That day does not count. null means that bound is not published.
+
+The key that signs now takes `valid_from` from `VET402_RESPONSE_SIGNING_VALID_FROM`. When the variable is unset or is not a real calendar date, `valid_from` is null. `valid_until` on that key is null, because this key is still the one that signs.
+
+A previous key may include `valid_from` and `valid_until` in `VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK`. A value that is not a real calendar date is published as null. When `valid_until` falls on or before `valid_from`, both dates are published as null and the key stays in the file.
+
+A signature check matches `kid`. It does not reject a signature when the day sits outside this window. A reader can test a UTC day D against a key. D is inside when `valid_from` is null or D is on or after `valid_from`, and when `valid_until` is null or D is before `valid_until`.
+
 ## Verification (Node.js)
 
 ```javascript

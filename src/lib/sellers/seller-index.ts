@@ -18,6 +18,13 @@ import {
 /** Same 30-day window as the host badge and export.csv?days=30. */
 export const SELLER_INDEX_DELIVERY_WINDOW_DAYS = HOST_BADGE_WINDOW_DAYS;
 
+export {
+  HOME_INDEXED_SELLERS_INLINE_LINKS,
+  SELLERS_INDEX_INDEXABLE_INLINE_LINKS,
+  SELLERS_INDEX_INDEXABLE_INLINE_LINKS_BEFORE_LP,
+  indexableSellerHostsForSellersIntro,
+} from "./seller-index-inline-links";
+
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
 export type SellerIndexGate = {

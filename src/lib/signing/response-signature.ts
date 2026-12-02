@@ -17,6 +17,10 @@ export type Vet402Jwk = {
   kid: string;
   use: "sig";
   alg: "EdDSA";
+  /** First UTC day the key is in use (YYYY-MM-DD), included. null means the start is not published. */
+  valid_from: string | null;
+  /** First UTC day the key is not in use (YYYY-MM-DD), excluded. null means no end is published. */
+  valid_until: string | null;
 };
 
 export type Vet402Jwks = { keys: Vet402Jwk[] };
@@ -65,6 +69,39 @@ function kidFromPublicKey(pub: KeyObject): string {
   return createHash("sha256").update(ed25519RawPublicKey(pub)).digest("hex").slice(0, 16);
 }
 
+const UTC_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A real UTC calendar day as YYYY-MM-DD, or null when the value is not one. */
+export function parseUtcDay(value: unknown): string | null {
+  if (typeof value !== "string" || !UTC_DAY.test(value)) return null;
+  const y = Number(value.slice(0, 4));
+  const m = Number(value.slice(5, 7));
+  const d = Number(value.slice(8, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+  return value;
+}
+
+/**
+ * A published window. An empty window (valid_until on or before valid_from) is not published.
+ * A missing or malformed bound stays null and does not drop the key.
+ */
+function validityWindow(fromRaw: unknown, untilRaw: unknown): { valid_from: string | null; valid_until: string | null } {
+  const valid_from = parseUtcDay(fromRaw);
+  const valid_until = parseUtcDay(untilRaw);
+  if (valid_from && valid_until && valid_until <= valid_from) return { valid_from: null, valid_until: null };
+  return { valid_from, valid_until };
+}
+
+/** True when day is a real UTC date inside the published window. A null bound does not exclude days. */
+export function keyCoversUtcDay(key: { valid_from: string | null; valid_until: string | null }, day: string): boolean {
+  const d = parseUtcDay(day);
+  if (!d) return false;
+  if (key.valid_from !== null && d < key.valid_from) return false;
+  if (key.valid_until !== null && d >= key.valid_until) return false;
+  return true;
+}
+
 function parsePreviousPublicJwk(): Vet402Jwk | null {
   const raw = process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK?.trim();
   if (!raw) return null;
@@ -76,7 +113,7 @@ function parsePreviousPublicJwk(): Vet402Jwk | null {
     if (typeof x !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(x)) return null;
     if (Buffer.from(x, "base64url").length !== 32) return null;
     if (typeof kid !== "string" || !/^[0-9a-f]{16}$/.test(kid)) return null;
-    return { kty: "OKP", crv: "Ed25519", x, kid, use: "sig", alg: "EdDSA" };
+    return { kty: "OKP", crv: "Ed25519", x, kid, use: "sig", alg: "EdDSA", ...validityWindow(jwk.valid_from, jwk.valid_until) };
   } catch {
     return null;
   }
@@ -132,6 +169,8 @@ export function getResponseSigningJwks(): Vet402Jwks {
       kid: loaded.kid,
       use: "sig",
       alg: "EdDSA",
+      // The key that signs now has no published end. The start day is operator config, never a guessed date.
+      ...validityWindow(process.env.VET402_RESPONSE_SIGNING_VALID_FROM?.trim(), null),
     });
   }
   const previous = parsePreviousPublicJwk();
