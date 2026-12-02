@@ -305,6 +305,24 @@ if (!TEST_DB) {
       assert.equal(s.tierAgg!.candidates, 3);
     });
 
+    await t.test("目録は 1 回の上限以下、402 の額は上限超: 署名も支払いもせず tier_agg_lane_cap", async () => {
+      setTierFlags(true, {
+        L1_AGG_DAILY_CAP_USDC: "1",
+        L1_AGG_MAX_PRICE_PER_CALL_USDC: "0.05",
+        AGG_TIER_TOP_N: "5",
+      });
+      const over: Listing = { key: "over402", url: "https://api.tieragg-over402.com/x", payTo: payToFor(7), amount: "40000", wallAmount: "60000" };
+      await seed([over, ORDINARY]);
+      await addSettlement(over.url, "9000000", "ov");
+      const w = wall([over, ORDINARY]);
+      const s = await run(w);
+      assert.equal(w.seen.some((c) => c.url === over.url && !c.paid), true, "unpaid 402 is read");
+      assert.equal(w.seen.some((c) => c.url === over.url && c.paid), false, "no signed payment request");
+      assert.equal((await tierAggUrls()).includes(over.url), false);
+      assert.equal((await todayRows()).some((r) => r.url === over.url && r.spent > 0n), false);
+      assert.ok(s.tierAgg?.skipReasons.includes("tier_agg_lane_cap"), `skipReasons=${JSON.stringify(s.tierAgg?.skipReasons)} seen=${JSON.stringify(w.seen)} spent=${s.tierAgg?.spentUnits} budgetDenied=${s.budgetDenied}`);
+    });
+
     await t.test("1 回の価格: 402 の額が上限を超えたら署名しない", async () => {
       setTierFlags(true, { L1_AGG_MAX_PRICE_PER_CALL_USDC: "0.01" });
       const F2: Listing = { ...F, wallAmount: "15000" };

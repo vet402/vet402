@@ -3167,6 +3167,7 @@ export async function runL1Batch(
       capSkipped: 0,
       usedTodayPaid: 0,
       usedTodayUnits: "0",
+      skipReasons: [],
     };
     summary.tierAgg = tierAggSummary;
     try {
@@ -3855,6 +3856,9 @@ export async function runL1Batch(
         summary.overDimePoolClosed = true;
       } else if (outcome.kind === "budget_denied") {
         summary.budgetDenied++;
+        if (candidate.selection === TIER_AGG_SELECTION && outcome.skipReason && summary.tierAgg) {
+          summary.tierAgg.skipReasons.push(outcome.skipReason);
+        }
         // Budget exhausted for anything at this price — later candidates may
         // be cheaper, so keep walking rather than break (prices vary 100x).
       } else {
@@ -4630,6 +4634,42 @@ async function purchaseOne(input: {
   const challengeForSelect = candidate.sellerRequest
     ? { ...challenge, accepts: sellerRequestAccepts(challenge.accepts, candidate.sellerRequest) }
     : challenge;
+
+  // 同じネットワークの 402 額が 1 回の上限（またはその日の残り）を超えるとき、selectAccept は
+  // 目録と違う額を price_mismatch にするだけで、ここより前では「払ってよい額」を見ていない。
+  // 目録が上限以下でも、壁の額が上限を超えていれば署名しない・行も書かない。
+  if (candidate.tierAggMaxUnits !== undefined && candidate.network) {
+    const capUnits = candidate.tierAggMaxUnits;
+    const declaredNetwork = candidate.network.toLowerCase();
+    const onDeclaredNetwork = challengeForSelect.accepts.filter((raw) => {
+      if (typeof raw !== "object" || raw === null) return false;
+      const network = (raw as { network?: unknown }).network;
+      return typeof network === "string" && network.toLowerCase() === declaredNetwork;
+    });
+    const payableAtOrUnderCap = onDeclaredNetwork.some((raw) => {
+      const amountRaw = (raw as { amount?: unknown }).amount;
+      if (typeof amountRaw !== "string" && typeof amountRaw !== "number") return false;
+      try {
+        const units = BigInt(amountRaw);
+        const matchesCatalog = candidate.priceAmount === null || String(amountRaw) === candidate.priceAmount;
+        return units > 0n && units <= capUnits && matchesCatalog;
+      } catch {
+        return false;
+      }
+    });
+    const pricedOverCap = onDeclaredNetwork.some((raw) => {
+      const amountRaw = (raw as { amount?: unknown }).amount;
+      if (typeof amountRaw !== "string" && typeof amountRaw !== "number") return false;
+      try {
+        return BigInt(amountRaw) > capUnits;
+      } catch {
+        return false;
+      }
+    });
+    if (!payableAtOrUnderCap && pricedOverCap) {
+      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
+    }
+  }
 
   const mppSelection = isTempo
     ? selectMppChallenge(mppChallenges, { declaredAmount: candidate.priceAmount, declaredPayTo: candidate.payTo })

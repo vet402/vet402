@@ -65,4 +65,6 @@ export type L1TierAggSummary = {
   capSkipped: number;
   usedTodayPaid: number;
   usedTodayUnits: string;
+  /** purchaseOne が署名前に返した skipReason（402 の額が枠を超えたときなど）。枠が無効の回は summary 自体が無い。 */
+  skipReasons: string[];
 };
