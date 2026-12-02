@@ -104,9 +104,11 @@ test("F: seven-day roll-up matches the daily table sums for the same UTC window"
   const day = days.find((d) => d.date === "2026-11-14")!;
   assert.deepEqual(day!.causes, ["score input slow (feedback)"]);
   const status = read("src/app/status/page.tsx");
-  assert.match(status, /Last 7 days:/);
-  assert.match(status, /rollupSevenDaySamples/);
-  assert.match(status, />Cause</);
+  const history = read("src/components/site/status/StatusThirtyDayHistory.tsx");
+  assert.match(history, /Last 7 days:/);
+  assert.match(history, /rollupSevenDaySamples/);
+  assert.match(history, />Cause</);
+  assert.match(status, /StatusThirtyDayHistory/);
 });
 
 test("G: /legal/notice revision and last updated use LEGAL_NOTICE_DISPLAY", async () => {

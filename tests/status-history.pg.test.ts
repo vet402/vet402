@@ -11,9 +11,14 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 
 test("status history reads the window, not the whole table", () => {
   const source = readFileSync("src/lib/health/snapshot.ts", "utf8");
-  const history = source.slice(source.indexOf("export async function getStatusHistory"));
-  assert.match(history, /\.where\(gte\(healthSnapshots\.checkedAt, cutoff\)\)/);
-  assert.equal((history.match(/\.limit\(1\)/g) ?? []).length, 2);
+  const days = source.slice(source.indexOf("export async function getStatusHistoryDays"));
+  assert.match(days, /\.where\(gte\(healthSnapshots\.checkedAt, cutoff\)\)/);
+  const shell = source.slice(
+    source.indexOf("export async function getStatusHistoryShell"),
+    source.indexOf("export async function getStatusHistoryDays"),
+  );
+  assert.equal((shell.match(/\.limit\(1\)/g) ?? []).length, 2);
+  assert.doesNotMatch(shell, /gte\(healthSnapshots\.checkedAt/);
 });
 
 if (!TEST_DB) {
@@ -76,5 +81,22 @@ if (!TEST_DB) {
     assert.equal(h.current, null);
     assert.equal(h.monitoringSince, null);
     assert.equal(currentVerdict(h, new Date()).kind, "none");
+  });
+
+  test("shell plus days matches getStatusHistory", async () => {
+    const { db, healthSnapshots } = await reset();
+    const { getStatusHistory, getStatusHistoryDays, getStatusHistoryShell } = await import("@/lib/health/snapshot");
+    const now = Date.now();
+    await db.insert(healthSnapshots).values([
+      { checkedAt: new Date(now - 90 * 24 * 60 * 60 * 1000), status: "error" },
+      { checkedAt: new Date(now - 2 * 24 * 60 * 60 * 1000), status: "degraded", detail: "payee=degraded" },
+      { checkedAt: new Date(now - 60_000), status: "ok" },
+    ]);
+    const [full, shell, days] = await Promise.all([
+      getStatusHistory(30),
+      getStatusHistoryShell(30),
+      getStatusHistoryDays(30),
+    ]);
+    assert.deepEqual(full, { ...shell, days: days.days });
   });
 }

@@ -36,6 +36,8 @@ allow_phrases:
     why: "対象を狭める限定用法"
   - phrase: " only once "
     why: "回数を狭める限定用法"
+  - phrase: "Reading daily samples"
+    why: "Suspense fallback while the 30-day table loads. Not a sampling-frequency claim"
   - phrase: " only a snapshot"
     why: "測定結果の射程を狭める免責。過大主張の逆"
   - phrase: " only these two"
@@ -1035,12 +1037,19 @@ claims:
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
   - id: status_daily_status_samples_over_the
-    surface: src/app/status/page.tsx
+    surface: src/components/site/status/StatusThirtyDayHistory.tsx
     quote: "Daily status samples over the last 30 days"
     means: "直近 30 日の日次サンプル。同じ文が表の説明とキャプションの 2 箇所に出るが、主張は 1 つなので登録も 1 つ（2026-09-04 監査 E・P1-18: 同じ quote が 2 id で登録され、片方だけ直る余地があった）"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
+  - id: status_daily_rows_read_at
+    surface: src/components/site/status/StatusThirtyDayHistory.tsx
+    quote: "Daily rows read"
+    means: "30 日表を読んだ時刻の表示（鮮度）。readAt を描画時刻と混同させないためのラベル"
+    check: null
+    why_unverifiable: "読んだ時刻はページ描画ごとにキャッシュ充填時刻であって、公開 GET の単一数値ではない"
+    verified_at: 2026-12-02
   - id: status_its_worst_sample_not_an
     surface: src/app/status/page.tsx
     quote: "its worst sample, not an average, so one bad five minutes is never hidden inside a"
