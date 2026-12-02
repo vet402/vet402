@@ -1,6 +1,6 @@
 {
   "name": "@vet402/sdk",
-  "version": "0.10.5",
+  "version": "0.10.6",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -74,7 +74,7 @@
     "erc8004",
     "ai-agent",
     "agent-payments",
-    "trust-score",
+    "seller-check",
     "base",
     "solana",
     "onchain",

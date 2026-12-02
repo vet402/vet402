@@ -1,10 +1,15 @@
 # @vet402/mcp-server
 
-MCP tools for checking [vet402](https://vet402.com) trust scores from Claude
-Desktop, Cursor, or any MCP client — so an agent can ask *"is this wallet safe
-to pay?"* before it pays.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
 
-Published on npm. No clone, no build: your MCP client launches it with `npx`.
+MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
+
+## Answer pages
+
+- https://vet402.com/x402/check-a-seller
+- https://vet402.com/docs/mcp
+- https://vet402.com/x402/agent-payment-safety
+- https://vet402.com/observatory
 
 ```bash
 npm install -g @vet402/mcp-server   # optional — the configs below use npx

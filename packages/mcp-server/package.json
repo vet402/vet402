@@ -1,6 +1,6 @@
 {
   "name": "@vet402/mcp-server",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "type": "module",
   "bin": {
     "vet402-mcp": "dist/index.js"
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@vet402/sdk": "^0.10.3",
+    "@vet402/sdk": "^0.10.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -28,7 +28,7 @@
     "hono": "^4.13.16",
     "jayson": "^5.0.0"
   },
-  "description": "MCP server for vet402: ask an agent's trust score, a wallet's, or a payee's before your agent pays them.",
+  "description": "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
   "license": "MIT",
   "author": "KIZUNA Creation",
   "homepage": "https://vet402.com/docs/mcp",
@@ -46,7 +46,7 @@
     "x402",
     "erc-8004",
     "ai-agent",
-    "trust-score",
+    "seller-check",
     "base",
     "claude",
     "cursor",
