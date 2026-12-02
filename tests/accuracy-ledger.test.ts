@@ -365,8 +365,25 @@ test("public/data/accuracy-ledger.json matches the current method and definition
     method: string;
     definitions: Record<string, string>;
     minSample: number;
-    months: Record<string, { blockEpisodes: number; confirmedNext: number; deliveredNext: number; noNextYet: number; nextUndeliveredRate: number | null }>;
-    total: { blockEpisodes: number; confirmedNext: number; deliveredNext: number; noNextYet: number };
+    months: Record<
+      string,
+      {
+        blockEpisodes: number;
+        confirmedNext: number;
+        deliveredNext: number;
+        noNextYet: number;
+        unknownDelivery: number;
+        nextUndeliveredRate: number | null;
+      }
+    >;
+    total: {
+      blockEpisodes: number;
+      confirmedNext: number;
+      deliveredNext: number;
+      noNextYet: number;
+      unknownDelivery: number;
+      nextUndeliveredRate: number | null;
+    };
     sources: { url: string; sha256: string }[];
   };
   assert.equal(doc.schema, "vet402.accuracy-ledger/1");
@@ -375,6 +392,41 @@ test("public/data/accuracy-ledger.json matches the current method and definition
   assert.equal(doc.minSample, ACCURACY_LEDGER_MIN_SAMPLE);
   const months = Object.keys(doc.months);
   assert.ok(months.length >= 1 && months.every((m) => /^\d{4}-\d{2}$/.test(m)));
+  // 2026-12-02 WO-12: 10月と11月を同じ再生で固定。BLOCK 点は月の中だけ（10月は 101 のまま）。
+  // 次の行は読んだ凍結の中だけ見るので、11月を足すと 10月の内訳は 46/1/54 から動く。
+  const expectedMonths: typeof doc.months = {
+    "2026-10": {
+      blockEpisodes: 101,
+      confirmedNext: 58,
+      deliveredNext: 2,
+      noNextYet: 41,
+      unknownDelivery: 0,
+      nextUndeliveredRate: 96.7,
+    },
+    "2026-11": {
+      blockEpisodes: 20,
+      confirmedNext: 8,
+      deliveredNext: 0,
+      noNextYet: 12,
+      unknownDelivery: 0,
+      nextUndeliveredRate: null,
+    },
+  };
+  const expectedTotal: typeof doc.total = {
+    blockEpisodes: 121,
+    confirmedNext: 66,
+    deliveredNext: 2,
+    noNextYet: 53,
+    unknownDelivery: 0,
+    nextUndeliveredRate: 97.1,
+  };
+  assert.deepEqual(doc.months, expectedMonths);
+  assert.deepEqual(doc.total, expectedTotal);
+  const urls = new Set(doc.sources.map((s) => s.url));
+  for (const month of ["2026-10", "2026-11"]) {
+    assert.ok(urls.has(`https://vet402.com/api/v1/reports/${month}.json`), month);
+    assert.ok(urls.has(`https://vet402.com/api/v1/reports/${month}.csv`), month);
+  }
   const sum = { blockEpisodes: 0, confirmedNext: 0, deliveredNext: 0, noNextYet: 0 };
   for (const m of months) {
     const c = doc.months[m]!;
