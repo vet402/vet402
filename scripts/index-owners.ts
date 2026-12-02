@@ -15,7 +15,7 @@ async function main() {
 
   console.log("Identity indexes run complete");
   console.log(`  owner blocks:      ${body.fromBlock ?? "?"} → ${body.toBlock ?? "?"} (+${body.blocksAdvanced.owner})`);
-  console.log(`  wallet blocks:     +${body.blocksAdvanced.wallet}`);
+  console.log(`  wallet log blocks: +${body.blocksAdvanced.wallet} (state ids +${body.blocksAdvanced.walletState})`);
   console.log(`  registered events: ${body.registeredEvents ?? 0}`);
   console.log(`  transfer events:   ${body.transferEvents ?? 0}`);
   console.log(`  stopped by budget: ${body.stoppedByBudget}`);

@@ -471,8 +471,13 @@ export async function indexErc8004StateChain(
         if (coversBaseWallets) {
           const lapStart = (await getMeta(lapStartScope))?.lastBlock ?? null;
           // No recorded start (a lap that began before this code) proves nothing; wait for the next lap.
+          // Do not jump the resolver checkpoint past what the WalletSet log index has scanned.
+          // GREATEST would advance identity_registry_wallets without eth_getLogs coverage (Nov 2026 stall).
           if (lapStart !== null && lapStart > 0n) {
-            await setCheckpoint(AGENT_WALLET_INDEX_CHECKPOINT, lapStart, lapStart);
+            const logCheckpoint = await getCheckpoint(AGENT_WALLET_INDEX_CHECKPOINT);
+            if (logCheckpoint === null || logCheckpoint >= lapStart) {
+              await setCheckpoint(AGENT_WALLET_INDEX_CHECKPOINT, lapStart, lapStart);
+            }
           }
         }
         break;
