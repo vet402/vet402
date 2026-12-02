@@ -1,6 +1,6 @@
 {
   "name": "@vet402/middleware",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -35,10 +35,10 @@
     "@types/node": "^22.20.5",
     "typescript": "^5"
   },
-  "description": "Drop-in x402 transaction gate: score a payment counterparty and ALLOW/WARN/BLOCK before it settles. Express, Next.js, and Hono adapters. Fail-closed by default.",
+  "description": "Check an x402 payment counterparty before settlement: ALLOW, WARN, or BLOCK from vet402 decision records. Express, Next.js, and Hono adapters. Fail-closed by default.",
   "license": "MIT",
   "author": "KIZUNA Creation",
-  "homepage": "https://vet402.com",
+  "homepage": "https://vet402.com/x402/agent-payment-safety",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vet402/vet402.git",
@@ -53,7 +53,7 @@
     "erc8004",
     "ai-agent",
     "agent-payments",
-    "trust-score",
+    "seller-check",
     "middleware",
     "express",
     "hono",
