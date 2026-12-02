@@ -171,15 +171,19 @@ if (!TEST_DB) {
       `);
     }
 
-    async function paidHistory(url: string, daysAgo: number, selection: string | null = null) {
+    async function paidHistory(url: string, ago: { days?: number; hours?: number }, selection: string | null = null) {
       const id = await endpointId(url);
       const meta = selection ? JSON.stringify({ selection }) : null;
+      const since =
+        ago.hours !== undefined
+          ? sql`now() - make_interval(hours => ${ago.hours})`
+          : sql`now() - make_interval(days => ${ago.days ?? 0})`;
       await db.execute(sql`
         INSERT INTO x402_l1_purchases (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units,
           http_status_paid, payload_non_empty, attempted_at, raw_response_meta)
         VALUES (${id}::uuid, 'settled', 'seed', ${CHAIN}, ${BASE_USDC},
           (SELECT pay_to FROM x402_endpoints WHERE id = ${id}::uuid), '7000', '7000', 200, true,
-          now() - make_interval(days => ${daysAgo}),
+          ${since},
           ${meta ? sql`${meta}::jsonb` : sql`NULL`})
       `);
     }
@@ -244,9 +248,15 @@ if (!TEST_DB) {
         },
       ];
       let baseline: { summary: unknown; paid: string[] } | null = null;
+      let seeded = false;
       for (const apply of variants) {
         apply();
-        await seedRanking();
+        if (!seeded) {
+          await seed(ALL);
+          seeded = true;
+        } else {
+          await db.execute(sql`TRUNCATE x402_l1_purchases, observed_purchases, x402_l1_spend_pool_daily`);
+        }
         const w = wall(ALL);
         const s = await run(w);
         assert.equal("tierAgg" in s, false);
@@ -270,7 +280,7 @@ if (!TEST_DB) {
       assert.ok(s.tierAgg, "tierAgg summary when enabled");
       assert.deepEqual(await tierAggUrls(), [A.url, B.url, C.url], "settlement rank order; D is outside topN=3");
       assert.equal((await todayRows()).some((r) => r.url === D.url && r.selection === "tier_agg"), false);
-      assert.equal(w.seen.some((c) => c.url === F.url && c.paid), false, "per-call catalog cap filters F before fetch");
+      assert.equal((await todayRows()).some((r) => r.url === F.url && r.selection === "tier_agg"), false, "tier_agg SQL filters F by catalog price cap");
     });
 
     await t.test("日次上限: tier_agg の 1 日 $0.014 なら 2 件まで。3 件目は capSkipped", async () => {
@@ -286,12 +296,13 @@ if (!TEST_DB) {
     await t.test("周期: 48 時間以内に tier_agg で買っていた host は選ばない", async () => {
       setTierFlags(true, { L1_AGG_TARGET_INTERVAL_H: "48", AGG_TIER_TOP_N: "5" });
       await seedRanking();
-      await paidHistory(A.url, 0, "tier_agg");
+      await paidHistory(A.url, { hours: 12 });
       const w = wall(ALL);
-      await run(w);
+      const s = await run(w);
       const bought = await tierAggUrls();
-      assert.equal(bought.includes(A.url), false);
-      assert.deepEqual(bought.slice(0, 2), [B.url, C.url]);
+      assert.equal(bought.includes(A.url), false, "last L1 within 48h keeps A out of tier_agg SQL");
+      assert.deepEqual(bought, [B.url, C.url, E.url], "settlement rank continues after A");
+      assert.equal(s.tierAgg!.candidates, 3);
     });
 
     await t.test("1 回の価格: 402 の額が上限を超えたら署名しない", async () => {
