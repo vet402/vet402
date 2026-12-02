@@ -1,5 +1,16 @@
 # @vet402/agentkit
 
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+
+Coinbase AgentKit action that runs vet402 checks, then pays through payOrRefuse only after checks pass.
+
+## Answer pages
+
+- https://vet402.com/x402/check-a-seller
+- https://vet402.com/docs/mcp
+- https://vet402.com/x402/agent-payment-safety
+- https://vet402.com/observatory
+
 ```bash
 npm install @vet402/agentkit @vet402/sdk @coinbase/agentkit
 ```

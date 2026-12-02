@@ -1,6 +1,6 @@
 {
   "name": "vet402",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,14 +27,14 @@
     "test": "npm run build && node --test 'test/*.test.mjs'"
   },
   "dependencies": {
-    "@vet402/middleware": "^0.5.1",
-    "@vet402/sdk": "^0.10.5"
+    "@vet402/middleware": "^0.5.2",
+    "@vet402/sdk": "^0.10.6"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
     "typescript": "^5"
   },
-  "description": "Put vet402 between AI agents. Both sides trade safely. One package for the buyer side and the seller side of an x402 payment.",
+  "description": "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
   "license": "MIT",
   "author": "KIZUNA Creation",
   "homepage": "https://vet402.com/connect",

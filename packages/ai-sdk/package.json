@@ -1,6 +1,6 @@
 {
   "name": "@vet402/ai-sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,10 +26,10 @@
     "ai": "^7.0.176",
     "typescript": "^5"
   },
-  "description": "Vercel AI SDK tool that checks an x402 seller with vet402, then pays through the SDK.",
+  "description": "Vercel AI SDK tool that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
   "author": "KIZUNA Creation",
-  "homepage": "https://vet402.com",
+  "homepage": "https://vet402.com/x402/agent-payment-safety",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/vet402/vet402.git",
