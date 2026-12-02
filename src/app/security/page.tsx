@@ -80,7 +80,8 @@ export default async function SecurityPage() {
             <a href="/.well-known/vet402-keys.json" className="doc-link">
               /.well-known/vet402-keys.json
             </a>
-            . Details are in{" "}
+            . Each entry lists valid_from and valid_until as UTC dates. null means that bound is not published. Details
+            are in{" "}
             <a
               className="doc-link"
               href="https://github.com/vet402/vet402/blob/main/docs/response-signatures.md"

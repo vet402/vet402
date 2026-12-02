@@ -27,6 +27,12 @@
     "endpointsSettled": 313,
     "endpointsDelivered": 266
   },
+  "monthNotEstablished": {
+    "notEstablished": 64,
+    "settled4xx": 57,
+    "noHttpStatus": 7,
+    "settledExcludingInconclusive4xx": 434
+  },
   "runningTotals": {
     "asOf": "2026-12-01T11:31:15.976936Z",
     "settled": 1426,

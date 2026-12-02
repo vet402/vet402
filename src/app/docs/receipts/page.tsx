@@ -230,7 +230,10 @@ export default function ReceiptsDocsPage() {
               /.well-known/vet402-keys.json
             </a>
             . When vet402 rotates the key, the retiring public key stays in that file for at least 30 days, so receipts
-            signed before the rotation stay checkable. Save a copy of the key file next to receipts you keep.
+            signed before the rotation stay checkable. Each key lists valid_from and valid_until as UTC dates.
+            valid_from is the first day included. valid_until is the first day left out. null means that bound is not
+            published. A signature check uses the kid and does not apply these dates. Save a copy of the key file next
+            to receipts you keep.
           </p>
         </section>
       </article>

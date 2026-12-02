@@ -6,6 +6,7 @@ import { GET } from "@/app/.well-known/vet402-keys.json/route";
 import {
   buildSignatureBytes,
   getResponseSigningJwks,
+  keyCoversUtcDay,
   parseVet402SignatureHeader,
   resetResponseSigningCacheForTests,
   signedJson,
@@ -17,6 +18,7 @@ function installTestSigningKey(): void {
   const der = privateKey.export({ format: "der", type: "pkcs8" });
   process.env.VET402_RESPONSE_SIGNING_KEY = der.toString("base64");
   delete process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK;
+  delete process.env.VET402_RESPONSE_SIGNING_VALID_FROM;
   resetResponseSigningCacheForTests();
 }
 
@@ -25,6 +27,7 @@ function installP256SigningKey(): void {
   const der = privateKey.export({ format: "der", type: "pkcs8" });
   process.env.VET402_RESPONSE_SIGNING_KEY = der.toString("base64");
   delete process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK;
+  delete process.env.VET402_RESPONSE_SIGNING_VALID_FROM;
   resetResponseSigningCacheForTests();
 }
 
@@ -262,4 +265,98 @@ test("parseVet402SignatureHeader accepts valid 64-byte sig", () => {
   const parsed = parseVet402SignatureHeader(good);
   assert.ok(parsed);
   assert.equal(Buffer.from(parsed!.sig, "base64url").length, 64);
+});
+
+test("JWKS current key publishes valid_from and valid_until as null when the start day is unset", () => {
+  installTestSigningKey();
+  const key = getResponseSigningJwks().keys[0]!;
+  assert.equal(key.valid_from, null);
+  assert.equal(key.valid_until, null);
+  assert.equal(keyCoversUtcDay(key, "2026-11-30"), true);
+  assert.equal(keyCoversUtcDay(key, "not-a-day"), false);
+});
+
+test("JWKS current key valid_from is the configured UTC day and valid_until stays open", () => {
+  installTestSigningKey();
+  process.env.VET402_RESPONSE_SIGNING_VALID_FROM = "2026-11-30";
+  resetResponseSigningCacheForTests();
+  const key = getResponseSigningJwks().keys[0]!;
+  assert.equal(key.valid_from, "2026-11-30");
+  assert.equal(key.valid_until, null);
+  assert.equal(keyCoversUtcDay(key, "2026-11-30"), true);
+  assert.equal(keyCoversUtcDay(key, "2026-11-29"), false);
+});
+
+test("malformed signing-key valid_from is published as null", () => {
+  for (const bad of ["2026-02-31", "2025-02-29", "2026-11-30T00:00:00Z", "tomorrow", "20261130"]) {
+    installTestSigningKey();
+    process.env.VET402_RESPONSE_SIGNING_VALID_FROM = bad;
+    resetResponseSigningCacheForTests();
+    assert.equal(getResponseSigningJwks().keys[0]!.valid_from, null, bad);
+  }
+});
+
+test("previous key copies valid_from and valid_until, and a bad or empty window does not drop the key", () => {
+  installTestSigningKey();
+  const { publicKey } = generateKeyPairSync("ed25519");
+  const jwk = publicKey.export({ format: "jwk" }) as { x: string };
+  const base = { kty: "OKP", crv: "Ed25519", x: jwk.x!, kid: "0123456789abcdef", use: "sig", alg: "EdDSA" };
+
+  process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK = JSON.stringify({
+    ...base,
+    valid_from: "2026-01-01",
+    valid_until: "2026-02-01",
+  });
+  resetResponseSigningCacheForTests();
+  const copied = getResponseSigningJwks().keys[1]!;
+  assert.equal(copied.valid_from, "2026-01-01");
+  assert.equal(copied.valid_until, "2026-02-01");
+  assert.equal(keyCoversUtcDay(copied, "2026-01-01"), true);
+  assert.equal(keyCoversUtcDay(copied, "2026-01-31"), true);
+  assert.equal(keyCoversUtcDay(copied, "2026-02-01"), false);
+
+  process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK = JSON.stringify({
+    ...base,
+    valid_from: "2026-02-31",
+    valid_until: "2026-03-01",
+  });
+  resetResponseSigningCacheForTests();
+  const badDay = getResponseSigningJwks().keys[1]!;
+  assert.equal(badDay.kid, "0123456789abcdef");
+  assert.equal(badDay.valid_from, null);
+  assert.equal(badDay.valid_until, "2026-03-01");
+
+  process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK = JSON.stringify({
+    ...base,
+    valid_from: "2026-02-01",
+    valid_until: "2026-02-01",
+  });
+  resetResponseSigningCacheForTests();
+  const empty = getResponseSigningJwks().keys[1]!;
+  assert.equal(empty.kid, "0123456789abcdef");
+  assert.equal(empty.valid_from, null);
+  assert.equal(empty.valid_until, null);
+});
+
+test("a signature still verifies when the signed day is outside the published window", () => {
+  installTestSigningKey();
+  process.env.VET402_RESPONSE_SIGNING_VALID_FROM = "2099-01-01";
+  resetResponseSigningCacheForTests();
+  const path = "/api/v1/observatory/state";
+  const body = { ok: true };
+  const hdr = signedJson(new Request(`https://vet402.com${path}`), body).headers.get("Vet402-Signature");
+  assert.ok(hdr);
+  const jwks = getResponseSigningJwks();
+  assert.equal(keyCoversUtcDay(jwks.keys[0]!, "2026-12-02"), false);
+  assert.equal(verifyResponseSignature(hdr, path, body, jwks), true);
+});
+
+test("GET /.well-known/vet402-keys.json includes the validity fields", async () => {
+  installTestSigningKey();
+  process.env.VET402_RESPONSE_SIGNING_VALID_FROM = "2024-02-29";
+  resetResponseSigningCacheForTests();
+  const res = await GET();
+  const body = (await res.json()) as { keys: { valid_from: string | null; valid_until: string | null }[] };
+  assert.equal(body.keys[0]!.valid_from, "2024-02-29");
+  assert.equal(body.keys[0]!.valid_until, null);
 });

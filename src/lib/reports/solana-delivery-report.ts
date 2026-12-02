@@ -17,6 +17,14 @@ export type SolanaReportCounts = {
   endpointsDelivered: number;
 };
 
+/** not_established split from the frozen delivery column (reproduce-solana-month.py). */
+export type SolanaReportNotEstablishedDetail = {
+  notEstablished: number;
+  settled4xx: number;
+  noHttpStatus: number;
+  settledExcludingInconclusive4xx: number;
+};
+
 export type SolanaReportData = {
   v: 1;
   status: "draft" | "final";
@@ -38,6 +46,7 @@ export type SolanaReportData = {
     solanaRowsSha256: string;
   };
   monthFigures: SolanaReportCounts;
+  monthNotEstablished?: SolanaReportNotEstablishedDetail;
   runningTotals: SolanaReportCounts & { asOf: string };
 };
 
@@ -50,6 +59,26 @@ export function solanaReportPath(month: string): string {
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+function notEstablishedProblems(m: SolanaReportCounts, detail: SolanaReportNotEstablishedDetail): string[] {
+  const out: string[] = [];
+  if (detail.notEstablished !== m.http4xxAfterPayment + m.noHttpResponse + m.other) {
+    out.push("monthNotEstablished.notEstablished must equal settled minus delivered");
+  }
+  if (detail.settled4xx + detail.noHttpStatus !== detail.notEstablished) {
+    out.push("monthNotEstablished: settled4xx + noHttpStatus must equal notEstablished");
+  }
+  if (detail.settled4xx !== m.http4xxAfterPayment) {
+    out.push("monthNotEstablished.settled4xx must match monthFigures.http4xxAfterPayment");
+  }
+  if (detail.noHttpStatus !== m.noHttpResponse) {
+    out.push("monthNotEstablished.noHttpStatus must match monthFigures.noHttpResponse");
+  }
+  if (detail.settledExcludingInconclusive4xx !== m.settled - detail.settled4xx) {
+    out.push("monthNotEstablished.settledExcludingInconclusive4xx must equal settled minus settled4xx");
+  }
+  return out;
+}
 
 function countsProblems(label: string, c: SolanaReportCounts): string[] {
   const out: string[] = [];
@@ -78,6 +107,10 @@ export function solanaReportProblems(d: SolanaReportData): string[] {
   if (!ISO_RE.test(d.runningTotals.asOf)) out.push("runningTotals.asOf must be an ISO UTC time");
   if (!SHA256_RE.test(d.source.solanaRowsSha256)) out.push("source.solanaRowsSha256 must be 64 hex characters");
   out.push(...countsProblems("monthFigures", d.monthFigures));
+  if (d.monthNotEstablished) out.push(...notEstablishedProblems(d.monthFigures, d.monthNotEstablished));
+  if (d.status === "final" && !d.monthNotEstablished) {
+    out.push("a final report needs monthNotEstablished");
+  }
   out.push(...countsProblems("runningTotals", d.runningTotals));
   if (d.monthFigures.settled > d.runningTotals.settled) out.push("month settled cannot exceed running totals");
   if (d.status === "final") {
@@ -94,6 +127,13 @@ export function solanaReportProblems(d: SolanaReportData): string[] {
 /** Delivered over settled, in percent, one decimal. */
 export function deliveryRatePct(c: SolanaReportCounts): number {
   return Math.round((1000 * c.delivered) / c.settled) / 10;
+}
+
+/** Delivered over settled minus inconclusive settled 4xx rows, in percent, one decimal. */
+export function deliveryRateExcludingInconclusive4xxPct(c: SolanaReportCounts, settled4xx: number): number {
+  const denom = c.settled - settled4xx;
+  if (denom <= 0) return 0;
+  return Math.round((1000 * c.delivered) / denom) / 10;
 }
 
 const REPORTS: Readonly<Record<string, SolanaReportData>> = {

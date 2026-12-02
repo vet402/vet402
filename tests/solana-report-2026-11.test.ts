@@ -3,11 +3,13 @@
 // the sitemap and llms.txt. On the publication day the file is regenerated from the frozen month.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
 import {
+  deliveryRateExcludingInconclusive4xxPct,
   deliveryRatePct,
   getSolanaReport,
   solanaReportPath,
@@ -27,6 +29,25 @@ test("the data file renders: counts add up and the rate comes from them", () => 
   const m = d!.monthFigures;
   assert.equal(m.delivered + m.http4xxAfterPayment + m.noHttpResponse + m.other, m.settled);
   assert.equal(deliveryRatePct({ ...m, settled: 413, delivered: 387 }), 93.7);
+  const ne = d!.monthNotEstablished!;
+  assert.equal(ne.notEstablished, 64);
+  assert.equal(ne.settled4xx, 57);
+  assert.equal(ne.noHttpStatus, 7);
+  assert.equal(ne.settledExcludingInconclusive4xx, 434);
+  assert.equal(deliveryRateExcludingInconclusive4xxPct(m, ne.settled4xx), 98.4);
+});
+
+test("reproduce script emits month_not_established matching the data file", () => {
+  const out = spawnSync(
+    "python3",
+    ["scripts/reports/reproduce-solana-month.py", MONTH],
+    { cwd: process.cwd(), encoding: "utf8", timeout: 180_000 },
+  );
+  assert.equal(out.status, 0, out.stderr || out.stdout);
+  const line = out.stdout.split("\n").find((l: string) => l.startsWith("month_not_established "));
+  assert.ok(line);
+  const emitted = JSON.parse(line!.slice("month_not_established ".length));
+  assert.deepEqual(emitted, getSolanaReport(MONTH)!.monthNotEstablished);
 });
 
 test("the path sits under the monthly report", () => {
@@ -98,4 +119,8 @@ test("the page prose has no we, semicolons, dashes or revenue, and states what i
   assert.match(src, /data-denominator/);
   assert.match(src, /<span>Sen<\/span>/);
   assert.match(src, /reproduce-solana-month\.py/);
+  assert.match(src, /data-inconclusive-4xx-note/);
+  assert.match(src, /\/observatory\/methodology/);
+  assert.match(src, /Not established \(delivery column\)/);
+  assert.match(src, /Settled excluding inconclusive 4xx/);
 });
