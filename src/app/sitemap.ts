@@ -90,9 +90,6 @@ const REV_2026_11_29 = "2026-11-29";
 /** 2026-11-30: /wallets, /how-verdicts-work, /security and /stats. */
 const REV_2026_11_30 = "2026-11-30";
 
-/** 2026-12-02: /x402/refunds and /x402/statistics answer text for the AI citation check (#343). */
-const REV_2026_12_02 = "2026-12-02";
-
 async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
   const dataMods = await dataBackedLastMods();
   const stats = await getObservatoryStatsCached().catch(() => null);
@@ -176,7 +173,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/x402/trust-score`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/refunds`, lastModified: REV_2026_12_02, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/refunds`, lastModified: ledgerDay, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/glossary`, lastModified: REV_2026_11_24, changeFrequency: "monthly", priority: 0.7 },
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
     { url: `${SITE_URL}/integrity`, lastModified: "2026-11-27", changeFrequency: "monthly", priority: 0.6 },
@@ -189,8 +186,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/commitments`, lastModified: "2026-12-01", changeFrequency: "monthly", priority: 0.55 },
     // 2026-11-30 A-L2: まとめ役ティアの約束文書（スケジューラーの変更より先に公開）。衝突を避けて /pricing の隣に置く。
     { url: `${SITE_URL}/commitments/aggregator-tier`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.5 },
-    { url: `${SITE_URL}/x402/chains`, lastModified: REV_2026_11_30, changeFrequency: "weekly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/statistics`, lastModified: REV_2026_12_02, changeFrequency: "daily", priority: 0.85 },
+    { url: `${SITE_URL}/x402/chains`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/statistics`, lastModified: ledgerDay, changeFrequency: "daily", priority: 0.85 },
     ...GUIDE_CHAINS.map((chain) => ({
       url: `${SITE_URL}/x402/chains/${chain.slug}`,
       lastModified: ledgerDay,

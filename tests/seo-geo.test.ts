@@ -12,7 +12,6 @@ const LLM_ANSWER_LASTMOD: Record<string, string> = {
   "/x402": "2026-11-10",
   "/x402/stablecoin-payments": REV,
   "/x402/check-a-seller": "2026-11-30",
-  "/x402/chains": "2026-11-30",
 };
 
 test("回答頁とチェーン頁は静的 sitemap に入り、/sellers 入口は入らない（I4 の /sellers/{host} は可）", async () => {

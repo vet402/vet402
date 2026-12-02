@@ -379,6 +379,7 @@ export default async function X402PillarPage() {
           <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
             do x402 sellers deliver after payment
           </Link>
+          .
         </p>
 
         <h2 className="sec-head mt-8">

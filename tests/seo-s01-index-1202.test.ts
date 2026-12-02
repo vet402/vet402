@@ -17,12 +17,9 @@ const BLOG_SLUG = "do-x402-sellers-deliver-after-payment-2026-11";
 export const AI_CITATION_ANSWER_LASTMOD: Readonly<Record<string, string>> = {
   "/x402/check-a-seller": "2026-11-30",
   "/x402/seller-reputation-api": "2026-11-30",
-  "/x402/refunds": "2026-12-02",
-  "/x402/statistics": "2026-12-02",
   "/docs/mcp": "2026-11-30",
   "/x402/trust-score": "2026-11-29",
   "/observatory": "2026-11-30",
-  "/x402/chains": "2026-11-30",
   "/erc-8004": "2026-11-30",
   "/x402/agent-payment-safety": "2026-11-30",
   [`/blog/${BLOG_SLUG}`]: "2026-11-30",

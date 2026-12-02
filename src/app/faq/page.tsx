@@ -78,7 +78,7 @@ export default async function FaqPage() {
           <Link href="/blog/what-is-x402" className="doc-link">
             what is x402
           </Link>
-          . Delivery after payment is in{" "}
+          ,{" "}
           <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
             do x402 sellers deliver after payment
           </Link>

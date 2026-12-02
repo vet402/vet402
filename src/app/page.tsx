@@ -256,6 +256,7 @@ export default async function Home() {
               </Link>
             </p>
             <p className={s.body}>
+              Read more:{" "}
               <Link href="/x402/seller-reputation-api" className={s.inlineLink}>
                 x402 seller reputation API
               </Link>

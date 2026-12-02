@@ -151,6 +151,7 @@ export default async function ApiDocsPage() {
         {/* 2026-10-31 AEO: 冒頭が目次と認証の文で、「vet402 とは何か」「払う前にどう確かめるか」に答える文が無かった。 */}
         <p className="text-brand">{API_DOCS_ANSWER}</p>
         <p className="text-brand">
+          Related answers:{" "}
           <Link href="/x402/seller-reputation-api" className="doc-link">
             x402 seller reputation API
           </Link>
