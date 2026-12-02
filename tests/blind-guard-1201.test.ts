@@ -28,6 +28,7 @@ const FILE_ALLOW: Readonly<Record<string, string>> = {
   "src/lib/observatory/arc-gateway-verify.ts": "gateway verification reads the purchase it is checking, not a public listing",
   "src/lib/observatory/backtest.ts": "internal backtest counts, no payer or tx export",
   "src/lib/observatory/evm-lane-ingest.ts": "lane ingest writer, not a public reader",
+  "src/lib/observatory/keeta-lane-ingest.ts": "lane ingest writer, not a public reader",
   "src/lib/observatory/pinned-purchases.ts": "internal pin list for the buyer, not a public reader",
   "src/lib/observatory/seller-retest.ts": "retest runner, not a public reader",
 };

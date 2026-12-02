@@ -54,6 +54,8 @@ const KNOWN: Record<string, string> = {
   "eip155:97": "BSC Testnet",
   "eip155:1952": "X Layer Testnet",
   "eip155:195": "X Layer Testnet",
+  // 2026-12-02 Keeta レーン（vet402-solana remeasure・keeta:21378 mainnet NetworkID）。
+  "keeta:21378": "Keeta",
 };
 
 /** XRPL mainnet の CAIP-2（NetworkID 0）。台帳・別枠・照合はこの完全一致だけを XRPL と扱う（2026-09-17 レビュー #1）。 */
@@ -178,6 +180,9 @@ const PUBLIC_CHAIN_LABELS: Record<string, string> = {
   "hedera:mainnet": "Hedera",
   hedera: "Hedera",
   Hedera: "Hedera",
+  "keeta:21378": "Keeta",
+  keeta: "Keeta",
+  Keeta: "Keeta",
 };
 
 /** Canonical CAIP-2 for each public name. One id per chain, not the alias that happened to arrive first. */
@@ -194,6 +199,7 @@ const PUBLIC_CHAIN_NETWORKS: Record<string, string> = {
   "Avalanche C-Chain": "eip155:43114",
   "Robinhood Chain": "eip155:4663",
   Hedera: "hedera:mainnet",
+  Keeta: "keeta:21378",
 };
 
 /**

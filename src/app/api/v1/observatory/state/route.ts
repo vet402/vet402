@@ -44,7 +44,7 @@ const ADOPTION_BUDGET_MS = 1_500;
 const SETTLEMENT_INDEX_BUDGET_MS = 2_000;
 
 const COVERAGE7D_DEFINITION =
-  "Endpoints whose catalog record is active and that have an L0 check in the last 7 days, divided by endpoints whose catalog record is active. Operator endpoints and endpoints with source seller_retest_request or vet402_evm_lane are left out of both counts. This is the same definition as the 22.4% read on 2026-11-08.";
+  "Endpoints whose catalog record is active and that have an L0 check in the last 7 days, divided by endpoints whose catalog record is active. Operator endpoints and endpoints with source seller_retest_request, vet402_evm_lane, or vet402_keeta_lane are left out of both counts. This is the same definition as the 22.4% read on 2026-11-08.";
 
 const CATALOG_SNAPSHOTS_DISCLAIMER_SUFFIX =
   " catalogSnapshots also lists the PayAI facilitator discovery and the Rail402 discovery, counted for comparison. Their listings are outside the measured population (no L0 check, no purchase). A source whose read failed shows status fetch_failed with null counts in place of 0. catalogSourcesNotRead lists catalogs vet402 does not read, with the reason.";
