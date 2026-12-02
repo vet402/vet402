@@ -201,6 +201,10 @@ export default async function ObservatoryPage({
           <Link href="/#lp-paste-url" className="doc-link">
             its own page
           </Link>
+          . Whether sellers deliver after payment is on{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            do x402 sellers deliver after payment
+          </Link>
           .
         </p>
         {/* 2026-09-02 デザイン監査 P1: 1280×800 で最初の画面に操作対象が無かった（検索 y=831・

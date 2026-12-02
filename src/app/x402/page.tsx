@@ -371,6 +371,14 @@ export default async function X402PillarPage() {
           <Link href="/docs/api" className="doc-link">
             Decision API
           </Link>
+          ,{" "}
+          <Link href="/erc-8004" className="doc-link">
+            ERC-8004 reputation feedback from x402 payments
+          </Link>
+          , and{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            do x402 sellers deliver after payment
+          </Link>
         </p>
 
         <h2 className="sec-head mt-8">

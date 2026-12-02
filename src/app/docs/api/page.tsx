@@ -150,6 +150,24 @@ export default async function ApiDocsPage() {
         <div className="space-y-3">
         {/* 2026-10-31 AEO: 冒頭が目次と認証の文で、「vet402 とは何か」「払う前にどう確かめるか」に答える文が無かった。 */}
         <p className="text-brand">{API_DOCS_ANSWER}</p>
+        <p className="text-brand">
+          <Link href="/x402/seller-reputation-api" className="doc-link">
+            x402 seller reputation API
+          </Link>
+          ,{" "}
+          <Link href="/x402/trust-score" className="doc-link">
+            x402 trust score
+          </Link>
+          ,{" "}
+          <Link href="/erc-8004" className="doc-link">
+            ERC-8004 reputation feedback from x402 payments
+          </Link>
+          , and{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            do x402 sellers deliver after payment
+          </Link>
+          .
+        </p>
         {/* 2026-09-28 監査: Base URL が break-all で「https://vet」「402.com」と語の途中で
             折れていた。URL は 1 つの要素のまま折り返さない（375px 幅でも 1 行に収まる長さ）。 */}
         {/* 2026-09-29.3（監査 6 周目）: 冒頭が「Bearer API key」で、鍵なしで答える判定と resolve が鍵必須に読めた。 */}

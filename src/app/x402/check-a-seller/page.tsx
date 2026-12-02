@@ -160,6 +160,14 @@ export default async function CheckSellerPage() {
           .
         </p>
 
+        <p className="doc-p">
+          Whether sellers deliver after payment is measured in{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            do x402 sellers deliver after payment
+          </Link>
+          .
+        </p>
+
         <AeoFaqBlock faq={faq} sectionNo={6} />
       </article>
     </main>
