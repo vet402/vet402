@@ -24,6 +24,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     `Create a vet402 API key for score lookups. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} score lookups a month.`,
   path: "/signup",
+  perRouteOgImage: true,
 });
 
 export default async function SignupLayout({ children }: { children: React.ReactNode }) {
