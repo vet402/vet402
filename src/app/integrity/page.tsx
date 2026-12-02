@@ -46,7 +46,7 @@ export const metadata: Metadata = pageMetadata({
   markdown: true,
 });
 
-export const revalidate = 86400;
+export const revalidate = 60;
 
 type Term = { id: string; title: string; text: string; sources: readonly { label: string; href: string }[] };
 

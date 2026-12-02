@@ -178,7 +178,12 @@ for (const [name, r] of FAIL) {
 }
 
 test("S1-1: the decision rules version moves past 2026-11-02.3 (a held row can now count)", () => {
-  assert.notEqual(rulesVersionAt(new Date()), "2026-11-02.3");
+  const before = new Date("2026-12-14T23:59:59.000Z");
+  const after = new Date("2026-12-15T00:00:00.000Z");
+  assert.equal(rulesVersionAt(before), "2026-11-30.1");
+  assert.equal(rulesVersionAt(after), "2026-12-15.1");
+  assert.notEqual(rulesVersionAt(before), "2026-11-02.3");
+  assert.notEqual(rulesVersionAt(after), "2026-11-02.3");
 });
 
 test("S1-1: the /sellers and decision readers carry the answer head for settled 400/422 rows", () => {

@@ -37,6 +37,7 @@ import {
   type PayerOptions,
 } from "@/lib/decision/rules";
 import { buildDecision, type DecisionSubject } from "@/lib/decision/decide";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { BASE_USDC_ADDRESS, moneyOf } from "@/lib/sellers/fix-modes";
 
 const NOW = new Date("2026-09-29T00:00:00Z");
@@ -121,6 +122,27 @@ function run(s: Setup, extra: PayerOptions = {}) {
 }
 
 test("版: 2026-09-29.2 で上げ、2026-09-29.3・2026-09-29.4（売り手の側（確定）だけ BLOCK・unverified は WARN）でも上げた", () => {
+  const asOf = new Date("2026-12-02T00:00:00.000Z");
+  assert.equal(rulesVersionAt(asOf), "2026-11-30.1");
+  const r = run({ purchases: [] });
+  const subject: DecisionSubject = {
+    type: "resource",
+    id: null,
+    endpoint_id: "e",
+    observatory_id: "00000000-0000-0000-0000-000000000001",
+    canonical_url: "https://e.com/x",
+    method: "GET",
+  };
+  const b = buildDecision({
+    role: "payer",
+    subject,
+    facts: r.facts,
+    options: r.options,
+    score: null,
+    registry: { status: "off", tx_hash: null },
+    now: asOf,
+  });
+  assert.equal(b.rules_version, "2026-11-30.1");
   assert.equal(L1_PAID_UNDELIVERED_BLOCK, 2);
   assert.equal(L1_FRESH_DAYS, 30);
 });

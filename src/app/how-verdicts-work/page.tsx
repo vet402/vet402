@@ -57,7 +57,8 @@ function ReasonTable({
 }
 
 export default async function HowVerdictsWorkPage() {
-  const rulesVersion = publicRulesVersion();
+  const at = new Date();
+  const rulesVersion = publicRulesVersion(at);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const tables = verdictTableRows();
   const paidUndeliveredBlockWord = L1_PAID_UNDELIVERED_BLOCK === 2 ? "two" : String(L1_PAID_UNDELIVERED_BLOCK);

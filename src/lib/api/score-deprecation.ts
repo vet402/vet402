@@ -32,8 +32,8 @@ export const SCORE_DEPRECATION_NOTICE = {
 /** 本文の先頭に 2 キーを足す（読み手が最初に目にする位置）。既存キーの値は上書きしない。 */
 type ScoreDeprecationFields = { deprecated: true; deprecation: typeof SCORE_DEPRECATION_NOTICE; rules_version: string };
 
-export function withScoreDeprecationBody<T extends object>(body: T): Omit<ScoreDeprecationFields, keyof T> & T {
-  return { deprecated: true as const, deprecation: SCORE_DEPRECATION_NOTICE, rules_version: publicRulesVersion(), ...body };
+export function withScoreDeprecationBody<T extends object>(body: T, at: Date = new Date()): Omit<ScoreDeprecationFields, keyof T> & T {
+  return { deprecated: true as const, deprecation: SCORE_DEPRECATION_NOTICE, rules_version: publicRulesVersion(at), ...body };
 }
 
 /** ヘッダに Deprecation と Link を足す（既存の Link があれば後ろへ連ねる）。 */

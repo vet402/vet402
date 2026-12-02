@@ -17,6 +17,8 @@ import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
+const BEFORE = new Date("2026-12-14T23:59:59.000Z");
+const AFTER = new Date("2026-12-15T00:00:00.000Z");
 
 test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は正典から書き出したものと一致する", () => {
   for (const f of renderAll(ROOT)) {
@@ -35,10 +37,11 @@ test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を im
   const mcp = read("packages/mcp-server/src/index.ts");
   assert.match(mcp, /from "\.\/rules-text\.generated\.js"/);
   assert.match(mcp, /^\s+DECISION_RULES_TEXT,$/m);
-  const pubVer = publishedDecisionRulesVersion(new Date());
+  assert.equal(publishedDecisionRulesVersion(BEFORE), rulesVersionAt(BEFORE));
+  assert.equal(publishedDecisionRulesVersion(AFTER), rulesVersionAt(AFTER));
   assert.match(
     read("packages/mcp-server/src/rules-text.generated.ts"),
-    new RegExp(pubVer.replace(/\./g, "\\.")),
+    new RegExp(rulesVersionAt(BEFORE).replace(/\./g, "\\.")),
     "npx tsx scripts/gen-rules-text.ts で MCP 生成物を書き出す",
   );
 });

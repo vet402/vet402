@@ -2,6 +2,7 @@ import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 import { ERC8004_FAQ, ERC8004_PAGE_DESCRIPTION, ERC8004_TERMS } from "@/app/erc-8004/page";
 import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
+import { integrity13Active } from "@/lib/integrity/integrity-copy";
 import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
 import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
@@ -258,8 +259,9 @@ export function renderIntegrityMarkdown(at: Date = new Date()): string {
     lines.push(`| ${r.bucket} | ${conditionOf(r.bucket)} | ${r.counts} |`);
   }
   lines.push("", `An outcome that counts neither way can still keep a check from ALLOW. WARN means: ${VERDICT_DOCS.WARN}`, "", ATTRIBUTION_REVIEW_NOTE, "", "## 3. What vet402 does not do", "", `${DOES_NOT_TEXT} ALLOW, WARN and BLOCK are recommendations to the customer who asked. vet402 does not accept, refuse, delay or reverse anyone's payment. An ALLOW is the fact that the terms vet402 paid were delivered, not a promise about a different recipient or a higher price.`);
-  const uaTerm = terms.find((t) => t.id === "user-agent");
-  if (uaTerm) lines.push("", uaTerm.text);
+  if (!integrity13Active(at)) {
+    lines.push("", `Every paid purchase carries User-Agent: ${L1_USER_AGENT}.`);
+  }
   lines.push("", `Canonical HTML: ${SITE_URL}/integrity`);
   return lines.join("\n");
 }

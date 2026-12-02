@@ -51,8 +51,12 @@ const factsOf = (purchases: PurchaseInput[]) =>
     lastAttemptAt: purchases[0]?.attemptedAt ?? null,
   });
 
+const BEFORE_RULES = new Date("2026-12-14T23:59:59.000Z");
+const AFTER_RULES = new Date("2026-12-15T00:00:00.000Z");
+
 test("版: 判定の意味が変わったので rulesVersionAt を上げる", () => {
-  assert.equal(rulesVersionAt(new Date("2026-12-15T00:00:00.000Z")), "2026-12-15.1");
+  assert.equal(rulesVersionAt(BEFORE_RULES), "2026-11-30.1");
+  assert.equal(rulesVersionAt(AFTER_RULES), "2026-12-15.1");
 });
 
 test("再現（exa 型・10 行 settled/4xx）: facts は purchases と同じ集合で数え、n_inconclusive 10 / n_delivered 0", () => {

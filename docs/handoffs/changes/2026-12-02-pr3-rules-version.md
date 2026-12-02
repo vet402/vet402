@@ -13,21 +13,66 @@
 
 ### 読み手一覧
 
-| ファイル:行 | 版を決める時刻 | 2026-12-14 末 | 2026-12-15 以降 | 試験 |
-|-------------|----------------|---------------|-----------------|------|
-| `rules-version.ts` — `rulesVersionAt` | 引数 `at` | 2026-11-30.1 | 2026-12-15.1 | `blind-pr3-rules-version-gate.test.ts` (b) |
-| `rules-version-public.ts` — `publicRulesVersion` | 引数 `at`（省略=今） | 同上 | 同上 | gate (b) |
-| `rules-text.ts` — `publishedDecisionRulesVersion` / `decisionRulesTextAt` | 引数 `at` | 同上 | 同上 | `blind-pr3-1201.test.ts`, gate (b) |
-| `integrity-copy.ts` — `integrity13Active` / `methodLimitText` | 引数 `at` | legacy 文 | 1.3 文 | `blind-pr3-1201.test.ts` |
-| `decide.ts` — `rules_version` | `now` 引数 | 同上 | 同上 | 既存 API 試験 |
-| `purchase-receipt-store.ts` — 発行 | `issued` と同じ `now()` | 2026-11-30.1 | 2026-12-15.1 | gate (c) |
-| `evidence-pack.ts` — `rules_version` | `input.issuedAt` | 同上 | 同上 | gate (b) |
-| `bazaar-field.ts` — envelope | `snapshot.as_of` | 同上 | 同上 | gate (b) |
-| `decision-regression.ts` — `formula_version` | payee: `input.now`; payer: `input.now` または `RESEARCH_DATASET_RULES_AT` | 2026-11-30.1 | 境界で切替 | `decision-regression-dataset.test.ts`, gate (b) |
-| `package-period.ts` — methodology / summary | `RESEARCH_DATASET_RULES_AT` | 2026-11-30.1 | （固定） | `decision-regression-dataset.test.ts` |
-| `aeo-check-example.ts` — 例 JSON | `AEO_EXAMPLE_AS_OF`（2026-11-28） | 2026-11-30.1 | — | `seo-aeo-ag1-1129.test.ts` |
-| `scripts/decide-cli.ts` / `gen-rules-text.ts` — MCP 生成 | payer/payee の `now` / 書き出し時 `at` | 同上 | 同上 | `decide-cli.test.ts`, `rules-text-canon.test.ts` |
-| `mcp/tools.ts`, `find-handler.ts`, API routes | `publicRulesVersion(now)` | 同上 | 同上 | gate (a) import 禁止 |
+上記 API を参照するファイルは git grep で数え、**49 件**（`rules-version.ts` 除く）。表の行数と次の件数は一致する。
+
+```bash
+git grep -l -E 'rulesVersionAt|publicRulesVersion|decisionRulesTextAt|methodLimitText|publishedDecisionRulesVersion|integrity13Active' \
+  -- ':!src/lib/decision/rules-version.ts' | wc -l
+```
+
+| ファイル | 時刻の決め方（要約） | 試験 |
+|----------|----------------------|------|
+| `.github/workflows/rules-image.yml` | `rulesVersionAt(new Date())`（Docker タグ） | — |
+| `docs/claims.yaml` | 静的記述 | claims-registry |
+| `docs/handoffs/changes/2026-12-01-blind-pr3.md` | ドキュメント | — |
+| `docs/handoffs/changes/2026-12-02-pr3-rules-version.md` | ドキュメント | — |
+| `scripts/decide-cli.ts` | 判定の `now` | `decide-cli.test.ts` |
+| `scripts/gen-rules-text.ts` | 書き出し `at` | `rules-text-canon.test.ts` |
+| `src/app/api/demo/score/route.ts` | 応答時刻 | — |
+| `src/app/how-verdicts-work/page.tsx` | ページ `at` | — |
+| `src/app/integrity/page.tsx` | `integrityTermsAt(at)` / ISR 60s | `blind-pr3-public-surfaces.test.ts` |
+| `src/app/llms-full.txt/route.ts` | `decisionRulesTextAt(at)` | gate / rules-text-canon |
+| `src/app/observatory/methodology/page.tsx` | §7 `at` | `blind-pr3-1201.test.ts` |
+| `src/components/docs/ApiDocsRest.tsx` | `publishedDecisionRulesVersion(new Date())` | rules-text-canon |
+| `src/components/observatory/MethodologyL1IdentityParagraph.tsx` | 親 `at` | `blind-pr3-1201.test.ts` |
+| `src/lib/api/score-deprecation.ts` | `publicRulesVersion(at)` | `f8-version-facilitator.test.ts` |
+| `src/lib/decision/decide.ts` | `now` | API / `decision-build.test.ts` |
+| `src/lib/decision/rules-text.ts` | `at` | gate (b) |
+| `src/lib/decision/rules-version-public.ts` | `at`（省略=今） | gate (b) |
+| `src/lib/delivery/bazaar-field.ts` | `snapshot.as_of` | gate (b) |
+| `src/lib/docs/api-endpoints-data.tsx` | `at` | rules-text-canon |
+| `src/lib/find/find-handler.ts` | `as_of` から `at` | `f8-version-facilitator.test.ts` |
+| `src/lib/integrity/integrity-copy.ts` | `at` | `blind-pr3-1201.test.ts` |
+| `src/lib/integrity/integrity-page-terms.ts` | `at` | `blind-pr3-public-surfaces.test.ts` |
+| `src/lib/markdown/public-pages.ts` | `renderIntegrityMarkdown(at)` | `blind-pr3-public-surfaces.test.ts` |
+| `src/lib/mcp/tools.ts` | `deps.now` / `pool.fetchedAt` | gate (b) |
+| `src/lib/observatory/evidence-pack.ts` | `issuedAt` | gate (b) |
+| `src/lib/observatory/methodology-l1-identity-copy.ts` | `at` | `blind-pr3-1201.test.ts` |
+| `src/lib/receipts/purchase-receipt-store.ts` | `issued` | gate (c) |
+| `src/lib/research-dataset/decision-regression.ts` | `input.now` / 研究固定 | `decision-regression-dataset.test.ts` |
+| `src/lib/research-dataset/package-period.ts` | `RESEARCH_DATASET_RULES_AT` | 同上 |
+| `src/lib/x402/aeo-check-example.ts` | `AEO_EXAMPLE_AS_OF` | `seo-aeo-ag1-1129.test.ts` |
+| `tests/blind-pr3-1201.test.ts` | 境界固定 | — |
+| `tests/blind-pr3-public-surfaces.test.ts` | 境界 / main 本文 | — |
+| `tests/blind-pr3-rules-version-gate.test.ts` | 関門 (a)(b)(c) | — |
+| `tests/check-seller-cache.test.ts` | `as_of` | — |
+| `tests/client-usage.test.ts` | 固定 `at` | — |
+| `tests/decide-cli.test.ts` | 固定 `now` | — |
+| `tests/decision-build.test.ts` | `NOW` | — |
+| `tests/decision-payee-short-interval.test.ts` | 版固定 | — |
+| `tests/decision-reason-codes.test.ts` | openapi 版行 | — |
+| `tests/decision-regression-dataset.test.ts` | 研究 `at` | — |
+| `tests/decision-rules-2026-09-29-2.test.ts` | `2026-12-02Z` | — |
+| `tests/decision-rules.test.ts` | 境界 | — |
+| `tests/f8-version-facilitator.test.ts` | BEFORE/AFTER | — |
+| `tests/l1-inconclusive.test.ts` | BEFORE/AFTER | — |
+| `tests/l2-no-required-keys.test.ts` | 固定版 | — |
+| `tests/payto-change-decision.test.ts` | 固定版 | — |
+| `tests/rules-text-canon.test.ts` | BEFORE/AFTER | — |
+| `tests/s1-1-acceptance.test.ts` | BEFORE/AFTER | — |
+| `tests/seo-aeo-ag1-1129.test.ts` | `AEO_EXAMPLE_AS_OF` | — |
+
+grep に無い追加読み手: `src/app/integrity.md/route.ts`（`renderIntegrityMarkdown(new Date())`・revalidate 60）、`src/components/docs/ApiEndpointsSection.tsx`（`apiDocEndpoints(new Date())`）、静的 `docs/openapi.yaml` / `public/llms-full-prose.txt` / `packages/mcp-server/src/rules-text.generated.ts` / `tests/fixtures/decision-regression/v1.json`。
 
 ### 関門試験
 
