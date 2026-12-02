@@ -98,8 +98,8 @@ import {
 import type { Wallet as XrplWallet } from "xrpl";
 import { XRPL_MAINNET_CAIP2 } from "./chains";
 import { RLUSD_CURRENCY_HEX, RLUSD_ISSUER } from "./xrpl-constants";
-import { withDailyFallback } from "@/lib/settlements/rollup";
-import { l1TierWhere } from "./coverage";
+import { SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/rollup";
+import { l1TierWhere, SETTLEMENT_WINDOW_DAYS } from "./coverage";
 import { censusHostSql, RETEST_L2_STALE_SQL, RETEST_LISTINGS_SQL, RETEST_SELLERS_SQL } from "./retest-sellers-sql";
 import { NO_DOMAIN_TRACK_RECORD_JSON, registeredDomainOf, registeredDomainSql } from "./registered-domain";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
@@ -118,6 +118,15 @@ import {
   type L1RefreshSummary,
   type RefreshUsage,
 } from "./l1-refresh";
+import {
+  TIER_AGG_SELECTION,
+  tierAggActive,
+  tierAggGate,
+  tierAggMaxPriceUnits,
+  tierAggRemaining,
+  type L1TierAggSummary,
+  type TierAggUsage,
+} from "./l1-tier-agg";
 import { createPayerFunds, defaultPayerUsdcBalance, type PayerChain, type PayerFunds, type PayerUsdcBalanceReader } from "./payer-funds";
 // Hedera（2026-11-27）: この module は SDK を top-level で読まない（@x402/hedera は署名の中で動的に読む）。
 import {
@@ -388,6 +397,8 @@ export type L1BatchSummary = {
    * キーごと載せない（従来の応答と同じ形）。公開口には出さない。
    */
   refresh?: L1RefreshSummary;
+  /** tier_agg 枠（l1-tier-agg.ts）の内訳。枠が無効の回は載せない。 */
+  tierAgg?: L1TierAggSummary;
 };
 
 /**
@@ -442,6 +453,7 @@ export type PublicL1BatchSummary = Omit<
   | "arkivRulingUnread"
   | "arkivRulingThrew"
   | "refresh"
+  | "tierAgg"
 >;
 
 export function publicL1Summary(summary: L1BatchSummary): PublicL1BatchSummary {
@@ -497,6 +509,8 @@ type Candidate = {
    * purchaseOne が 402 の額をこれと比べ、超えれば署名せず行も書かない。それ以外の候補は undefined（従来どおり）。
    */
   refreshMaxUnits?: bigint;
+  /** tier_agg の枠候補だけ: この回に tier_agg で払ってよい残りの額（USDC 基本単位）。 */
+  tierAggMaxUnits?: bigint;
   /** 売り手依頼の 1 回きり買い直し（2026-10-30）: 402 照合と sellerRequestId。 */
   sellerRequest?: SellerRequestGate;
   sellerRequestUnpaid?: SellerRequestUnpaid;
@@ -1464,7 +1478,14 @@ export function sellerDomainOf(resourceUrl: string): string {
 
 /** census 系の候補の出どころ（raw_response_meta.selection の値）。 */
 /** "refresh"（2026-11-29・l1-refresh.ts）: 届いた日が 25 日以上前の host の買い直し。 */
-export type CensusSelection = "census" | "retest" | "seller_request" | "pinned_purchase" | typeof REFRESH_SELECTION;
+/** "tier_agg"（2026-12-03・l1-tier-agg.ts）: 決済インデックス上位の tier_agg 枠。 */
+export type CensusSelection =
+  | "census"
+  | "retest"
+  | "seller_request"
+  | "pinned_purchase"
+  | typeof REFRESH_SELECTION
+  | typeof TIER_AGG_SELECTION;
 
 /** 宣言本文を送り始めた時刻（正典は request-body.ts・既存の呼び手のための再公開）。 */
 export { DECLARED_BODY_SENT_SINCE } from "./request-body";
@@ -2466,7 +2487,72 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     ORDER BY hl.attempted_at ASC, e.id ASC
     LIMIT ${refreshLimit}
   `;
-  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql };
+  /**
+   * tier_agg の枠（2026-12-03・l1-tier-agg.ts）。直近 SETTLEMENT_WINDOW_DAYS 日の決済インデックス（source = chain_index、
+   * wash_flag = none）で endpoint を並べ、上位 topN のうち L1 の目標周期を満たし、カタログ価格が上限以下で買えるもの。
+   * purchaseWhere は掛けない（周期は last_l1 で SQL 側、予算は関門で）。coreWhere と primaryExtra は主候補と同じ。
+   */
+  const tierAggTargetsSql = (
+    daily: boolean,
+    topN: number,
+    maxPriceUnits: string,
+    intervalHours: number,
+    pickLimit: number,
+  ) => sql`
+    WITH settlement_lines AS (
+      SELECT s.endpoint_id, s.payer_id,
+        CASE WHEN s.amount ~ '^[0-9]+$' THEN s.amount::numeric ELSE 0::numeric END AS amt
+      FROM settlements s
+      WHERE s.endpoint_id IS NOT NULL
+        AND s.wash_flag = 'none'
+        AND s.source = 'chain_index'
+        AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int
+      ${
+        daily
+          ? sql`UNION ALL
+      SELECT sd.endpoint_id, sd.payer_id, sd.amount_sum::numeric AS amt
+      FROM settlement_daily sd
+      WHERE sd.endpoint_id IS NOT NULL
+        AND sd.wash_flag = 'none'
+        AND sd.source = 'chain_index'
+        AND sd.day > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int`
+          : sql``
+      }
+    ),
+    settlement_totals AS (
+      SELECT endpoint_id, coalesce(sum(amt), 0) AS amount_sum, count(DISTINCT payer_id) AS payers
+      FROM settlement_lines
+      GROUP BY endpoint_id
+    ),
+    ranked AS (
+      SELECT endpoint_id,
+        row_number() OVER (ORDER BY amount_sum DESC, payers DESC, endpoint_id) AS rk
+      FROM settlement_totals
+    ),
+    eligible AS (
+      SELECT endpoint_id, rk FROM ranked WHERE rk <= ${topN}
+    ),
+    last_l1 AS (
+      SELECT pu.endpoint_id, max(pu.attempted_at) AS last_at
+      FROM x402_l1_purchases pu
+      WHERE pu.spent_units::numeric > 0
+      GROUP BY pu.endpoint_id
+    )
+    SELECT ${baseColumns}
+    FROM eligible el
+    JOIN x402_endpoints e ON e.id = el.endpoint_id
+    LEFT JOIN last_l1 ll ON ll.endpoint_id = e.id
+    WHERE (ll.last_at IS NULL OR ll.last_at <= now() - make_interval(hours => ${intervalHours}))
+      AND e.price_amount IS NOT NULL
+      AND e.price_amount ~ '^[0-9]+$'
+      AND e.price_amount::numeric > 0
+      AND e.price_amount::numeric <= ${maxPriceUnits}::numeric
+      AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+      ${primaryExtra}
+    ORDER BY el.rk ASC
+    LIMIT ${pickLimit}
+  `;
+  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql };
 }
 
 /** Gateway 専用・POST・目録本文不明の active 行数。DB 障害時は null。 */
@@ -2897,7 +2983,7 @@ export async function runL1Batch(
   // 2026-09-19 最終確認 Note: 読み取り経路の逐語コピーは operator-sql.ts へ寄せた。
   // 買い手側に残っていたこの 1 箇所も同じ述語を通す（denylist が空なら `AND true` で、
   // 以前の「句ごと空」と結果は同じ。違いは、空なら 1 回鳴ること）。
-  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql } = l1TargetsSqlBuilders({
+  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql } = l1TargetsSqlBuilders({
     limit,
     onlyEndpointId,
     laneExclusions,
@@ -3065,25 +3151,81 @@ export async function runL1Batch(
       refreshLeft = null;
     }
   }
+  // 3.66 tier_agg の枠（2026-12-03・l1-tier-agg.ts）。旗 ON かつ設定が有効な日だけ、決済インデックス上位を候補の先頭へ。
+  // 払う経路は purchaseOne → reserveSpend（共有の日次・停止・lease はそのまま）。playground の 1 件指定では使わない。
+  const tierAggConfig = onlyEndpointId ? null : tierAggActive();
+  let tierAggLeft: { units: bigint } | null = null;
+  const tierAggUsed: TierAggUsage = { paid: 0, spentUnits: 0n };
+  let tierAggClosed = false;
+  let tierAggHead: Candidate[] = [];
+  const tierAggMaxPrice = tierAggConfig ? tierAggMaxPriceUnits(tierAggConfig) : 0n;
+  if (tierAggConfig) {
+    const tierAggSummary: L1TierAggSummary = {
+      candidates: 0,
+      paid: 0,
+      spentUnits: "0",
+      capSkipped: 0,
+      usedTodayPaid: 0,
+      usedTodayUnits: "0",
+    };
+    summary.tierAgg = tierAggSummary;
+    try {
+      const usedRaw = await db.execute(sql`
+        SELECT count(*) FILTER (WHERE spent_units::numeric > 0)::text AS paid,
+               coalesce(sum(spent_units::numeric), 0)::text AS spent
+        FROM x402_l1_purchases
+        WHERE attempted_at >= ${utcDayStart()}
+          AND jsonb_typeof(raw_response_meta) = 'object'
+          AND raw_response_meta->>'selection' = ${TIER_AGG_SELECTION}`);
+      const used = rowsOf(usedRaw)[0];
+      const paidRaw = used?.paid;
+      const spentRaw = used?.spent;
+      if (typeof paidRaw !== "string" || !/^[0-9]+$/.test(paidRaw) || typeof spentRaw !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(spentRaw)) {
+        throw new Error("tier_agg usage query returned no total");
+      }
+      const usedToday: TierAggUsage = { paid: Number(paidRaw), spentUnits: BigInt(spentRaw.split(".")[0]) };
+      tierAggSummary.usedTodayPaid = usedToday.paid;
+      tierAggSummary.usedTodayUnits = String(usedToday.spentUnits);
+      const left = tierAggRemaining(tierAggConfig, usedToday);
+      if (left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n) {
+        const pickLimit = Math.min(tierAggConfig.topN, limit);
+        const maxPriceStr = String(tierAggMaxPrice);
+        const raw = await withDailyFallback(
+          async () => await db.execute(tierAggTargetsSql(true, tierAggConfig.topN, maxPriceStr, tierAggConfig.targetIntervalH, pickLimit)),
+          async () => await db.execute(tierAggTargetsSql(false, tierAggConfig.topN, maxPriceStr, tierAggConfig.targetIntervalH, pickLimit)),
+        );
+        tierAggHead = rowsOf(raw).map((r) => ({ ...rowToCandidate(r), selection: TIER_AGG_SELECTION }));
+        tierAggSummary.candidates = tierAggHead.length;
+        tierAggLeft = { units: left.units };
+      }
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.tier_agg_read", redactedError(error));
+      tierAggHead = [];
+      tierAggLeft = null;
+    }
+  }
   // 並びは「レーン枠 → 優先ホスト → retest → census → 主候補の残り」（独立レビュー W1・2026-09-28）。方法論は
   // 優先ホスト（PRIORITY_SELLER_HOSTS）を「候補選択の先頭に固定」と書いているので、retest / census の最大 40 件を
   // その前に置かない。retest も census も 0 件の日（旗 OFF を含む）は従来の並びのまま（何も動かさない）。
   // census の最低枠（OBSERVATORY_L1_CENSUS_MIN_PER_RUN・2026-09-29）があれば、その分の census は retest より前
   // （planCensusAndRetest）。1 回のバッチが実際に回せるのは 50〜70 件なので、後ろに置くと枠があっても買われない。
   const fairHead = plan.head;
-  // 買い直しの枠（3.65）の候補は優先ホストの後ろ・retest / census の前。枠が無効の回は refreshHead が空で、並びは従来のまま。
+  // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
   const priorityHead =
-    fairHead.length > 0 || refreshHead.length > 0
+    fairHead.length > 0 || refreshHead.length > 0 || tierAggHead.length > 0
       ? candidates.filter((c) => c.isPriority && !laneIds.has(c.id))
       : [];
   const priorityIds = new Set(priorityHead.map((c) => c.id));
-  const refreshPicked = refreshHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
+  const refreshPicked = refreshHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id));
   const refreshIds = new Set(refreshPicked.map((c) => c.id));
   const head = [
     ...laneHead.head,
+    ...tierAggPicked,
     ...priorityHead,
     ...refreshPicked,
-    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id)),
+    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id) && !tierAggIds.has(c.id)),
   ];
   if (head.length > 0) {
     // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
@@ -3522,6 +3664,24 @@ export async function runL1Batch(
       }
       candidate.refreshMaxUnits = refreshLeft.units - refreshUsed.spentUnits;
     }
+    if (candidate.selection === TIER_AGG_SELECTION) {
+      const verdict =
+        tierAggLeft === null || tierAggConfig === null
+          ? "closed"
+          : tierAggGate({
+              remaining: tierAggLeft,
+              usedInBatch: tierAggUsed,
+              priceUnits: listingLedgerUnitsOf(candidate.network, candidate.priceAmount),
+              maxPriceUnits: tierAggMaxPrice,
+              closed: tierAggClosed,
+            });
+      if (verdict !== "ok" || tierAggLeft === null) {
+        summary.skipped++;
+        if (summary.tierAgg) summary.tierAgg.capSkipped++;
+        continue;
+      }
+      candidate.tierAggMaxUnits = tierAggLeft.units - tierAggUsed.spentUnits;
+    }
     try {
       // レーンの accept 優先（LANE_NETWORK・レビュー C2/C4）: レーン枠から来た候補にだけ、その
       // レーンがまだ開いていて（別枠が残る）、この endpoint にそのチェーンでの決済主張も非決済も
@@ -3601,6 +3761,14 @@ export async function runL1Batch(
         if (summary.refresh) {
           summary.refresh.paid = refreshUsed.paid;
           summary.refresh.spentUnits = String(refreshUsed.spentUnits);
+        }
+      }
+      if (candidate.selection === TIER_AGG_SELECTION) {
+        tierAggUsed.spentUnits += outcome.spent;
+        if (outcome.spent > 0n) tierAggUsed.paid++;
+        if (summary.tierAgg) {
+          summary.tierAgg.paid = tierAggUsed.paid;
+          summary.tierAgg.spentUnits = String(tierAggUsed.spentUnits);
         }
       }
       // バッチ内のレーン支出を加算する（署名した額。決済は非同期なので使ったとみなす）。
@@ -3696,6 +3864,7 @@ export async function runL1Batch(
       summary.skipped++;
       // 買い直しの候補で落ちたら、払った額が分からないので、この回の残りの買い直しは止める（翌回は台帳から数え直す）。
       if (candidate.selection === REFRESH_SELECTION) refreshClosed = true;
+      if (candidate.selection === TIER_AGG_SELECTION) tierAggClosed = true;
     }
   }
 
@@ -4770,6 +4939,9 @@ async function purchaseOne(input: {
   // 共有の日次枠の内側のさらに狭い上限（下の checkL1Budget と reserveSpend はそのまま掛かる）。
   if (candidate.refreshMaxUnits !== undefined && amount > candidate.refreshMaxUnits) {
     return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "refresh_lane_cap" };
+  }
+  if (candidate.tierAggMaxUnits !== undefined && amount > candidate.tierAggMaxUnits) {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
   }
 
   // Budget gate — BEFORE signing. The ledger, not memory, is the truth.
