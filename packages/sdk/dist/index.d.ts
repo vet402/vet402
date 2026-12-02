@@ -305,17 +305,6 @@ export type L0Status = "pass" | "fail" | "unverified";
 export type Dialect = "v1" | "v2" | "both" | "unpayable" | "mpp";
 export type L2Status = "conform" | "mismatch" | "undeclared";
 export type OfferStability = "stable" | "drifting" | "unknown";
-export type DemandShape = {
-    window_days: number;
-    distinct_payers: number;
-    settlements: number;
-    top_payer_amount_share: number | null;
-    hhi: number | null;
-    repeat_payer_share: number | null;
-    excluded_vet402_settlements: number;
-    basis: "amount" | "count";
-    note: "The shape of demand, not a finding of fraud.";
-};
 /** §8.1 売り手事実（role=payer の facts）。スコアも判定も含まない。 */
 export type SellerFacts = {
     l0: {
@@ -368,7 +357,6 @@ export type SellerFacts = {
     settlement_30d_measurement: number;
     unique_payers_30d_real: number;
     wash_dominated: boolean;
-    demand_shape?: DemandShape | null;
 };
 /** §8.2 買い手事実（role=payee の facts）。 */
 export type BuyerFacts = {

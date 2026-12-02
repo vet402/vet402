@@ -84,8 +84,10 @@ function run(purchases: PurchaseInput[], declaredSchema: unknown = null) {
   return { input, facts, d: decidePayer(facts, options) };
 }
 
-test("版: 12/15 以降は 2026-12-15.1", () =>
-  assert.equal(rulesVersionAt(new Date("2026-12-15T00:00:00.000Z")), "2026-12-15.1"));
+test("版: 12/15 より前は 2026-11-30.1、12/15 以降は 2026-12-15.1", () => {
+  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-15T00:00:00.000Z")), "2026-12-15.1");
+});
 
 // ------------------------------------------------------------------
 // 1. お金が動いていない失敗
