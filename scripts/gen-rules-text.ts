@@ -15,8 +15,11 @@
 // ============================================================
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { DECISION_RULES_TEXT, OPENAPI_REASON_CODES_TEXT } from "../src/lib/decision/rules-text";
-import { DECISION_RULES_VERSION } from "../src/lib/decision/rules";
+import {
+  decisionRulesTextAt,
+  openapiReasonCodesTextAt,
+  publishedDecisionRulesVersion,
+} from "../src/lib/decision/rules-text";
 import { FIXED_REASON_CODES, REASON_CODES } from "../src/lib/decision/reason-codes";
 import { L2_STATUSES } from "../src/lib/decision/types";
 
@@ -33,11 +36,16 @@ function markdownCodes(text: string): string {
   return text.replace(/\b((?:l0|l1|l2)_[a-z0-9_<>*]+|rules_version|degraded: true|mismatch_kind missing_keys)\b/g, "`$1`");
 }
 
-export function renderLlms(src: string): string {
+/** 静的な面へ書き出す時点の公開規則（発効日前は prior、以後は現行）。 */
+function staticPublishAt(): Date {
+  return new Date();
+}
+
+export function renderLlms(src: string, at: Date = staticPublishAt()): string {
   const a = src.indexOf(BEGIN);
   const b = src.indexOf(END);
   if (a < 0 || b < a) throw new Error(`${LLMS_FULL_PROSE}: markers not found`);
-  return `${src.slice(0, a + BEGIN.length)}${markdownCodes(DECISION_RULES_TEXT)}${src.slice(b)}`;
+  return `${src.slice(0, a + BEGIN.length)}${markdownCodes(decisionRulesTextAt(at))}${src.slice(b)}`;
 }
 
 /** YAML の折り畳み（>-）の本文へ: 幅 76 で折り返し、indent を付ける。 */
@@ -55,14 +63,15 @@ function fold(text: string, indent: string, width = 76): string {
   return lines.map((l) => `${indent}${l}`).join("\n");
 }
 
-export function renderOpenapi(src: string): string {
+export function renderOpenapi(src: string, at: Date = staticPublishAt()): string {
+  const rulesVersion = publishedDecisionRulesVersion(at);
   let s = src;
   // DecisionReasonCode: 版・enum・パターン
   const rcStart = s.indexOf("\n    DecisionReasonCode:\n");
   if (rcStart < 0) throw new Error("DecisionReasonCode not found");
   const rcEnd = rcStart + 1 + s.slice(rcStart + 1).search(/\n    [A-Za-z]/);
   let block = s.slice(rcStart, rcEnd);
-  block = block.replace(/Since \d{4}-\d{2}-\d{2}\.\d+\./, `Since ${DECISION_RULES_VERSION}.`);
+  block = block.replace(/Since \d{4}-\d{2}-\d{2}\.\d+\./, `Since ${rulesVersion}.`);
   block = block.replace(/\n      enum: \[[^\]]*\]/, `\n      enum: [${FIXED_REASON_CODES.join(", ")}]`);
   block = block.replace(
     /\n      x-vet402-patterns: \[.*\]/,
@@ -79,22 +88,24 @@ export function renderOpenapi(src: string): string {
   const rest = s.slice(bodyStart);
   const next = rest.search(/\n {0,10}[^ \n]/);
   const bodyEnd = bodyStart + (next < 0 ? rest.length : next);
-  s = s.slice(0, bodyStart) + fold(OPENAPI_REASON_CODES_TEXT, "            ") + s.slice(bodyEnd);
+  s = s.slice(0, bodyStart) + fold(openapiReasonCodesTextAt(at), "            ") + s.slice(bodyEnd);
   return s;
 }
 
-export function renderMcp(): string {
+export function renderMcp(at: Date = staticPublishAt()): string {
+  const rulesVersion = publishedDecisionRulesVersion(at);
+  const rulesText = decisionRulesTextAt(at);
   return [
     "// 生成物（手で書き換えない）: scripts/gen-rules-text.ts が src/lib/decision/rules-text.ts から書き出す。",
     "// tests/rules-text-canon.test.ts が正典との一致を固定する。",
-    `export const DECISION_RULES_VERSION = ${JSON.stringify(DECISION_RULES_VERSION)};`,
-    `export const DECISION_RULES_TEXT = ${JSON.stringify(DECISION_RULES_TEXT)};`,
+    `export const DECISION_RULES_VERSION = ${JSON.stringify(rulesVersion)};`,
+    `export const DECISION_RULES_TEXT = ${JSON.stringify(rulesText)};`,
     "",
   ].join("\n");
 }
 
 /** 各面の今の中身と、正典から作った中身。 */
-export function renderAll(root = ROOT): { path: string; current: string; expected: string }[] {
+export function renderAll(root = ROOT, at: Date = staticPublishAt()): { path: string; current: string; expected: string }[] {
   const read = (p: string) => {
     try {
       return readFileSync(join(root, p), "utf8");
@@ -105,9 +116,9 @@ export function renderAll(root = ROOT): { path: string; current: string; expecte
   const llmsFullProse = read(LLMS_FULL_PROSE);
   const openapi = read(OPENAPI);
   return [
-    { path: LLMS_FULL_PROSE, current: llmsFullProse, expected: renderLlms(llmsFullProse) },
-    { path: OPENAPI, current: openapi, expected: renderOpenapi(openapi) },
-    { path: MCP_GENERATED, current: read(MCP_GENERATED), expected: renderMcp() },
+    { path: LLMS_FULL_PROSE, current: llmsFullProse, expected: renderLlms(llmsFullProse, at) },
+    { path: OPENAPI, current: openapi, expected: renderOpenapi(openapi, at) },
+    { path: MCP_GENERATED, current: read(MCP_GENERATED), expected: renderMcp(at) },
   ];
 }
 

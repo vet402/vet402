@@ -9,7 +9,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import { EXPORT_CSV_COLUMNS, confirmedUnitsSql } from "@/lib/observatory/export-columns";
@@ -167,7 +167,7 @@ export function buildEvidencePack(input: {
     schema: EVIDENCE_PACK_SCHEMA,
     purchase_id: input.purchaseId,
     issued_at: input.issuedAt,
-    rules_version: DECISION_RULES_VERSION,
+    rules_version: rulesVersionAt(new Date(input.issuedAt)),
     methodology_url: `${SITE_URL}/observatory/methodology`,
     record_url: `${SITE_URL}/observatory/e/${observatoryId}`,
     evidence_api_url: `${SITE_URL}/api/v1/evidence/${input.purchaseId}`,

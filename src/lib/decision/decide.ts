@@ -25,7 +25,8 @@ import { lookupCallerHash } from "./lookup-caller";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { l2EvidenceOf, loadSellerFacts, type SellerFactsLoaded } from "./seller-facts";
 import { loadBuyerFacts } from "./buyer-facts";
-import { decidePayer, decidePayee, l1BasisOf, DECISION_RULES_VERSION, type L1Basis, type Recommendation, type PayerOptions } from "./rules";
+import { decidePayer, decidePayee, l1BasisOf, type L1Basis, type Recommendation, type PayerOptions } from "./rules";
+import { publicRulesVersion } from "./rules-version-public";
 import {
   attachSellerRefundsToDecision,
   prefetchSellerRefundStats,
@@ -197,7 +198,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
   const base = {
     subject: input.subject,
     policy: "allow_only" as const,
-    rules_version: DECISION_RULES_VERSION,
+    rules_version: publicRulesVersion(now),
     registry: input.registry,
     spending_halted: input.spendingHalted === true,
     scoredAt: now.toISOString(),

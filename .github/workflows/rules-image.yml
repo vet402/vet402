@@ -33,7 +33,7 @@ jobs:
       - name: Rules version and image tags
         id: meta
         run: |
-          version=$(grep -E '^export const DECISION_RULES_VERSION' src/lib/decision/rules.ts | sed -E 's/.*"([^"]+)".*/\1/')
+          version=$(npx tsx -e 'import { rulesVersionAt } from "./src/lib/decision/rules-version.ts"; console.log(rulesVersionAt(new Date()));')
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 

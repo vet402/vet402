@@ -24,7 +24,7 @@ import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { JSDOM } from "jsdom";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { handleCheck } from "@/lib/api/check-handler";
 import type { McpDeps } from "@/lib/mcp/tools";
 
@@ -216,7 +216,10 @@ test("trust-score and seller-reputation pages show curl against a real check rou
   assert.match(rep, /AEO_CHECK_RESPONSE_EXAMPLE/);
   assert.match(AEO_CHECK_CURL_GEDX402, /\/api\/v1\/check\?url=/);
   assert.match(AEO_CHECK_CURL_EXAMPLE_COM, /\/api\/v1\/check\?url=/);
-  assert.match(AEO_CHECK_RESPONSE_EXAMPLE, new RegExp(DECISION_RULES_VERSION.replace(/\./g, "\\.")));
+  assert.match(
+    AEO_CHECK_RESPONSE_EXAMPLE,
+    new RegExp(rulesVersionAt(new Date("2026-11-28T12:00:00.000Z")).replace(/\./g, "\\.")),
+  );
 });
 
 test("AEO curl examples pass the same url query through handleCheck without 400", async () => {

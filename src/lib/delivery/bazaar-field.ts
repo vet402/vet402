@@ -2,7 +2,8 @@
 // Bazaar discovery の delivery 欄（F10）。値は sellers.json スナップショットの行と 1 対 1。
 // ============================================================
 
-import { DECISION_RULES_VERSION, L1_WINDOW_DAYS } from "@/lib/decision/rules";
+import { L1_WINDOW_DAYS } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
 import { DELIVERY_RATE_FORMULA, type DeliveryRateBand } from "./delivery-rate";
 import { deliveryFeedPublicRow, type DeliveryFeedPublicRow, type DeliveryFeedRow, type DeliveryFeedSnapshot } from "./sellers-feed";
@@ -38,7 +39,7 @@ export type BazaarDeliveryField = {
 };
 
 export type BazaarDeliveryEnvelope = {
-  rules_version: typeof DECISION_RULES_VERSION;
+  rules_version: string;
   rate_formula: typeof DELIVERY_RATE_FORMULA;
   window_days: typeof L1_WINDOW_DAYS;
   as_of: string;
@@ -64,7 +65,7 @@ export function bazaarDeliveryFieldFromFeedRow(row: DeliveryFeedRow): BazaarDeli
 
 export function bazaarDeliveryEnvelope(snapshot: Pick<DeliveryFeedSnapshot, "as_of">): BazaarDeliveryEnvelope {
   return {
-    rules_version: DECISION_RULES_VERSION,
+    rules_version: rulesVersionAt(new Date(snapshot.as_of)),
     rate_formula: DELIVERY_RATE_FORMULA,
     window_days: L1_WINDOW_DAYS,
     as_of: snapshot.as_of,

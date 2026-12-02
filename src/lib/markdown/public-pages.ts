@@ -1,7 +1,10 @@
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 import { ERC8004_FAQ, ERC8004_PAGE_DESCRIPTION, ERC8004_TERMS } from "@/app/erc-8004/page";
-import { INTEGRITY_TERMS, DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
+import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
+import { integrity13Active } from "@/lib/integrity/integrity-copy";
+import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
+import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
 import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
@@ -35,7 +38,6 @@ import { publicChainLabel } from "@/lib/observatory/chains";
 import { SITE_URL } from "@/lib/site-url";
 import { citeAs, DATA_LICENSE_URL } from "@/lib/seo";
 import { BUCKET_DOCS, SELLER_CONFIRM_DAYS, ATTRIBUTION_REVIEW_NOTE, type Bucket } from "@/lib/sellers/fix-modes";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 import {
   STATISTICS_DEFINITIONS as STAT_DEFINITIONS,
@@ -229,7 +231,9 @@ export function renderGlossaryMarkdown(): string {
   return lines.join("\n");
 }
 
-export function renderIntegrityMarkdown(): string {
+export function renderIntegrityMarkdown(at: Date = new Date()): string {
+  const terms = integrityTermsAt(at);
+  const rulesVersion = publishedDecisionRulesVersion(at);
   const lines = [
     "# Integrity Terms",
     "",
@@ -238,7 +242,7 @@ export function renderIntegrityMarkdown(): string {
     "## 1. Integrity Terms",
     "",
   ];
-  INTEGRITY_TERMS.forEach((t, i) => {
+  terms.forEach((t, i) => {
     lines.push(`### 1.${i + 1} ${t.title}`, "", t.text, "");
     lines.push("Source: " + t.sources.map((s) => `${s.label} (${s.href.startsWith("/") ? SITE_URL + s.href : s.href})`).join(" · "));
     lines.push("");
@@ -246,7 +250,7 @@ export function renderIntegrityMarkdown(): string {
   lines.push(
     "## 2. Failure attribution",
     "",
-    `Each purchase row is sorted by one function into one of six outcomes. The decision API, /sellers and /api/v1/sellers/export.csv read the same result. An attempt counts for or against the seller only when it delivered or is on the seller's side. A failure goes on the seller's side only when the row itself shows vet402 was not at fault, and only once such a failure was seen at the listing on ${SELLER_CONFIRM_DAYS} or more different UTC days. The conditions below are the same text as the published rules (${DECISION_RULES_VERSION}).`,
+    `Each purchase row is sorted by one function into one of six outcomes. The decision API, /sellers and /api/v1/sellers/export.csv read the same result. An attempt counts for or against the seller only when it delivered or is on the seller's side. A failure goes on the seller's side only when the row itself shows vet402 was not at fault, and only once such a failure was seen at the listing on ${SELLER_CONFIRM_DAYS} or more different UTC days. The conditions below are the same text as the published rules (${rulesVersion}).`,
     "",
     "| Outcome | When | Counts against the seller? |",
     "| --- | --- | --- |",
@@ -255,7 +259,9 @@ export function renderIntegrityMarkdown(): string {
     lines.push(`| ${r.bucket} | ${conditionOf(r.bucket)} | ${r.counts} |`);
   }
   lines.push("", `An outcome that counts neither way can still keep a check from ALLOW. WARN means: ${VERDICT_DOCS.WARN}`, "", ATTRIBUTION_REVIEW_NOTE, "", "## 3. What vet402 does not do", "", `${DOES_NOT_TEXT} ALLOW, WARN and BLOCK are recommendations to the customer who asked. vet402 does not accept, refuse, delay or reverse anyone's payment. An ALLOW is the fact that the terms vet402 paid were delivered, not a promise about a different recipient or a higher price.`);
-  lines.push("", `Every paid purchase carries User-Agent: ${L1_USER_AGENT}.`);
+  if (!integrity13Active(at)) {
+    lines.push("", `Every paid purchase carries User-Agent: ${L1_USER_AGENT}.`);
+  }
   lines.push("", `Canonical HTML: ${SITE_URL}/integrity`);
   return lines.join("\n");
 }

@@ -16,8 +16,7 @@ import {
   keylessRatesSentence,
   keylessResolvePerMinute,
 } from "@/lib/api/keyless-limits";
-import { DECISION_RULES_TEXT, METHOD_LIMIT_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
 import {
@@ -43,6 +42,7 @@ const errorCodes = [
 ];
 
 export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolean }) {
+  const rulesVersion = publishedDecisionRulesVersion(new Date());
   return (
     <>
         <div>
@@ -498,7 +498,7 @@ app.use("/api/paid", createExpressGate({
           ))}
         </ul>
         <h3 id="reason-codes" className="scroll-mt-32 text-[1.0625rem] font-semibold text-brand-deep">
-          Reason codes (rules {DECISION_RULES_VERSION})
+          Reason codes (rules {rulesVersion})
         </h3>
         <p className="text-[0.84375rem] text-brand-lift">
           &ldquo;Verdict&rdquo; is what the code causes on its own; a dash means it explains without

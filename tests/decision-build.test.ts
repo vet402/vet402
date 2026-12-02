@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildDecision, DECISION_DISCLAIMER, DECISION_SCORE_NOTE, presentDecision, type DecisionSubject } from "@/lib/decision/decide";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import type { SellerFacts, BuyerFacts } from "@/lib/decision/types";
 
 const subject: DecisionSubject = {
@@ -46,7 +46,7 @@ test("role=payer: facts と recommendation が同居し、freshness / evidence /
   assert.ok("facts" in d && d.facts);
   assert.deepEqual(d.freshness, { l0: seller.l0.observed_at, l1: seller.l1.observed_at, l2: seller.l2.observed_at });
   assert.equal(d.evidence.find((e) => e.level === "L1")?.purchase_id, "eip155:8453:0x1");
-  assert.equal(d.rules_version, DECISION_RULES_VERSION);
+  assert.equal(d.rules_version, publicRulesVersion(NOW));
   assert.equal(d.policy, "allow_only");
   assert.equal(d.disclaimer, DECISION_DISCLAIMER);
   assert.equal(d.registry.status, "off");

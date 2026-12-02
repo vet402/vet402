@@ -1,0 +1,66 @@
+# Integrity Terms
+
+A buyer relies on vet402 to say what a seller delivered. That is worth relying on when vet402 is held to rules a reader can check. This page lists those rules, each next to the page or the code where it is implemented, and shows how one purchase is sorted and which outcomes count against a seller. It describes how vet402 runs. It does not add to or change the Terms of Service, and where the two differ, the Terms of Service apply.
+
+## 1. Integrity Terms
+
+### 1.1 A result is not for sale
+
+No operator gets a different measurement, a suppressed result, or a softer word for the same finding. Partners are told this is not for sale, and being bought from more often is not for sale either. A decision is computed from the recorded measurements and the published rules.
+
+Source: Methodology §8 (https://vet402.com/observatory/methodology) · Design Partners §1 (https://vet402.com/partners) · src/lib/decision/rules.ts (https://github.com/vet402/vet402/blob/main/src/lib/decision/rules.ts)
+
+### 1.2 Decisions follow the published rules
+
+Every decision carries rules_version (now 2026-11-30.1). The full text of those rules is published in llms-full.txt, and every reason code is listed with its effect. The rules text is built from the same constants the code applies, and scripts/gen-rules-text.ts writes it into public/llms-full-prose.txt, the file llms-full.txt includes.
+
+Source: Reason codes (https://vet402.com/docs/api#reason-codes) · llms-full.txt (https://vet402.com/llms-full.txt) · src/lib/decision/rules-text.ts (https://github.com/vet402/vet402/blob/main/src/lib/decision/rules-text.ts)
+
+### 1.3 vet402 buys under its own name
+
+Every paid purchase carries the User-Agent vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology). There is no rotation and no attempt to look like an ordinary buyer. Limit of the method: vet402 buys with a fixed, published User-Agent, so a seller could answer vet402 differently from other buyers; other buyers' settlements show that they paid, not that they received, so the decision cannot detect this.
+
+Source: Methodology (https://vet402.com/observatory/methodology) · src/lib/observatory/l1-runner.ts (https://github.com/vet402/vet402/blob/main/src/lib/observatory/l1-runner.ts)
+
+### 1.4 Changes are recorded, not hidden
+
+vet402 does not silently edit or remove a published result to look better. A correction is published with what was wrong and what changed. A purchase row that is held is kept in the ledger export with its held_reason, not removed. No code path deletes or edits rows of the correction log, though the table is not write protected against vet402 itself. Verified data protection requests are handled as the corrections page describes.
+
+Source: /corrections (https://vet402.com/corrections) · Corrections JSON (https://vet402.com/api/v1/observatory/corrections) · src/lib/observatory/delivery.ts (https://github.com/vet402/vet402/blob/main/src/lib/observatory/delivery.ts)
+
+### 1.5 Sealed days are anchored on Base
+
+Each sealed day's root of the ledger is written to Base as a transaction from one signer, with calldata vet402-anchor:v1:<day>:<root>. A root that changes after its anchor no longer matches Base. The anchors API can recompute a day from the current rows and reports a mismatch if there is one.
+
+Source: Methodology: anchors (https://vet402.com/observatory/methodology#anchors) · Anchors JSON (https://vet402.com/api/v1/observatory/anchors) · Recompute a day (https://vet402.com/api/v1/observatory/anchors/day?day=2026-11-25&view=current)
+
+### 1.6 Responses are signed with Ed25519
+
+Selected JSON responses carry a Vet402-Signature header, an Ed25519 signature over the path, a timestamp and the body. The signed routes are /api/v1/check, /api/v1/decision, /api/v1/find, /api/v1/observatory/state, /api/v1/observatory/anchors and /api/v1/delivery/sellers.json. The public key is published, so a third party can check later that a body came from vet402's key.
+
+Source: Signature spec (https://github.com/vet402/vet402/blob/main/docs/response-signatures.md) · Public keys (https://vet402.com/.well-known/vet402-keys.json)
+
+## 2. Failure attribution
+
+Each purchase row is sorted by one function into one of six outcomes. The decision API, /sellers and /api/v1/sellers/export.csv read the same result. An attempt counts for or against the seller only when it delivered or is on the seller's side. A failure goes on the seller's side only when the row itself shows vet402 was not at fault, and only once such a failure was seen at the listing on 2 or more different UTC days. The conditions below are the same text as the published rules (2026-11-30.1).
+
+| Outcome | When | Counts against the seller? |
+| --- | --- | --- |
+| delivered | settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body | Counts for the seller |
+| pending | not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded | Neither way, until it is known whether money moved |
+| seller | the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days | Counts against the seller |
+| vet402 | vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors | Neither way. The failure is vet402's |
+| unsorted | not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own | Neither way |
+| not_bought | vet402 did not sign a payment, so it is not a purchase result | Neither way. It is not a purchase result |
+
+An outcome that counts neither way can still keep a check from ALLOW. WARN means: Not cleared: evidence is missing, old, unverified, not yet settled or not sorted to a side. A failure where no money moved, or one /sellers leaves not sorted, is a WARN at most. The SDK and the middleware refuse a WARN unless you opt out.
+
+Which side a failed purchase is on is still under review. Seller-side counts and vet402-side counts are a working classification, not a finished finding about a seller.
+
+## 3. What vet402 does not do
+
+vet402 does not insure a payment, hold customer funds, or refund a failed one. ALLOW, WARN and BLOCK are recommendations to the customer who asked. vet402 does not accept, refuse, delay or reverse anyone's payment. An ALLOW is the fact that the terms vet402 paid were delivered, not a promise about a different recipient or a higher price.
+
+Every paid purchase carries User-Agent: vet402-observatory-l1/1.0 (+https://vet402.com/observatory/methodology).
+
+Canonical HTML: https://vet402.com/integrity

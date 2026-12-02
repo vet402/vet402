@@ -18,8 +18,8 @@ import {
   l2RequiredKeysOf,
   L2_MATCH_NO_REQUIRED_KEYS_GLOSS,
 } from "@/lib/observatory/l2-check";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
-import { DECISION_RULES_TEXT } from "@/lib/decision/rules-text";
+import { decisionRulesTextAt } from "@/lib/decision/rules-text";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { withSettledTier } from "@/lib/observatory/reader";
 
 const EXAMPLE = { currency_pair: "CELO/ARS", casa: "blue", quotes: {}, source: "x", note: "n" };
@@ -292,10 +292,12 @@ test("JSON 配列本文・必須キー0の見本・カタログ null → conform
 });
 
 test("rules_version 2026-11-30.1 と規則の文に L2 の新しい語", () => {
-  assert.equal(DECISION_RULES_VERSION, "2026-11-30.1");
-  assert.ok(DECISION_RULES_TEXT.includes("l2_conform_no_required_keys"));
+  const at = new Date("2026-12-14T23:59:59.000Z");
+  const rulesText = decisionRulesTextAt(at);
+  assert.equal(rulesVersionAt(at), "2026-11-30.1");
+  assert.ok(rulesText.includes("l2_conform_no_required_keys"));
   assert.ok(
-    DECISION_RULES_TEXT.includes(
+    rulesText.includes(
       "l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against",
     ),
   );

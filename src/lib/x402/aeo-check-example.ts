@@ -1,8 +1,10 @@
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
 import { SITE_URL } from "@/lib/site-url";
 
 /** Illustrative GET /api/v1/check response shape (not a live read). */
+const AEO_EXAMPLE_AS_OF = "2026-11-28T12:00:00.000Z";
+
 export const AEO_CHECK_RESPONSE_EXAMPLE = `{
   "not_in_catalog": false,
   "recommendation": "ALLOW",
@@ -13,8 +15,8 @@ export const AEO_CHECK_RESPONSE_EXAMPLE = `{
     "settled_not_delivered": 0,
     "window_days": 30
   },
-  "rules_version": "${DECISION_RULES_VERSION}",
-  "as_of": "2026-11-28T12:00:00.000Z"
+  "rules_version": "${rulesVersionAt(new Date(AEO_EXAMPLE_AS_OF))}",
+  "as_of": "${AEO_EXAMPLE_AS_OF}"
 }`;
 
 const EXAMPLE_COM = "https://example.com/paid";

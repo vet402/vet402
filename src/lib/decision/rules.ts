@@ -95,6 +95,7 @@
 //     しない。数は facts.short_interval_payment_rate に残す（retry_burst_rate は同じ値の deprecated）。語 retry_burst は出さず、古い応答を
 //     読む呼び手のために表と enum に retired で残す。sybil・ブラックリスト・<input>_unavailable の BLOCK は変えない。
 //   2026-11-13.1（L2 購入行の宣言）: 答えが変わるので版を上げた。
+//   2026-12-15（Integrity 1.3 盲検購入）: 判定の式は変えない。公開の方法の限界の文と Integrity の購入の説明が変わるので版を上げる（rules-version 表）。
 //   2026-11-30.1（A-L9 payTo）: L0 の連続 pass で payTo が変わり、新 payTo に配達実績が無いとき WARN・payto_changed_unverified。
 //     新 payTo が signed verified payee なら payto_changed_declared のみ（判定は変えない）。
 //     (1) カタログが空でも、購入の行の宣言で L2 を読む。mismatch は欠けたキーがあれば BLOCK、無ければ WARN になりうる（以前は l2_undeclared で ALLOW になりえた）。
@@ -154,9 +155,6 @@ export type L1NotCountedInput = {
 
 export type Recommendation = "ALLOW" | "WARN" | "BLOCK";
 export type Decision = { recommendation: Recommendation; reason_codes: string[] };
-
-/** 規則の版。判定の意味が変わる変更は必ず上げる（YYYY-MM-DD.n）。 */
-export const DECISION_RULES_VERSION = "2026-11-30.1";
 
 /** 2026-09-29.2: 最後の配達より後の「支払い済み・未配達」がこの回数に届いたら BLOCK（1 回は WARN）。 */
 export const L1_PAID_UNDELIVERED_BLOCK = 2;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DECISION_RULES_TEXT } from "@/lib/decision/rules-text";
+import { decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { FAQS } from "@/components/site/faq-data";
 import { getAllPosts } from "@/lib/blog";
@@ -26,6 +26,8 @@ function llmsFullProse(): string {
 }
 
 export function GET() {
+  const at = new Date();
+  const decisionRulesText = decisionRulesTextAt(at);
   const posts = getAllPosts();
   const prose = llmsFullProse();
   // 2026-09-05 LLMO: 語彙は /observatory/methodology §10 と DefinedTermSet
@@ -91,7 +93,7 @@ ${blog}
 - ${SITE_URL}/api/v1/accuracy — accuracy ledger JSON (caveats in the payload)
 - ${SITE_URL}/api/v1/resolve?q= — reverse lookup (URL / domain / address / tx / payee_id → object ids), no key
 - ${SITE_URL}/api/v1/resources/{resourceId} — one Resource with payees and links, no key
-- ${SITE_URL}/api/v1/resources/{resourceId}/decision — facts + ALLOW / WARN / BLOCK in one document, key-less at ${keylessDecisionPerMinute()}/min per IP (same body with a key); the transitional score is left out unless include_score=1 (then superseded_by: "recommendation"); every reason code is explained at ${SITE_URL}/docs/api#reason-codes; ${DECISION_RULES_TEXT} verified_terms (since 2026-09-29) carries the pay_to, asset, amount (base units, 6 decimals), network and scheme vet402 paid on the last purchase whose delivery it confirmed (null on XRPL until the issuer is recorded; 0x addresses lowercase) — if the 402 you received has a different payTo, asset, network or scheme, or a higher amount, do not pay; verified_pay_to_by_network (since 2026-11-22, role=payer) lists the payTo vet402 paid and confirmed delivery to, per network (network, pay_to, purchase_id, verified_at; newest first, at most 10; [] for role=payee or when nothing was delivered; XRPL left out) — if the network and payTo pair of the 402 you received is not in it, vet402 has not verified that recipient on that network; add amount_usd / max_per_tx_usd / min_l1_deliveries / require_vet402_allow (default true: a WARN refuses with payee_recommendation_not_allow; false waives it and needs min_l1_deliveries >= 1) to get caller_policy (your rule applied server-side, SDK words: price_above_ceiling, evidence_unavailable, payee_recommendation_block, payee_recommendation_not_allow, insufficient_delivery_evidence)
+- ${SITE_URL}/api/v1/resources/{resourceId}/decision — facts + ALLOW / WARN / BLOCK in one document, key-less at ${keylessDecisionPerMinute()}/min per IP (same body with a key); the transitional score is left out unless include_score=1 (then superseded_by: "recommendation"); every reason code is explained at ${SITE_URL}/docs/api#reason-codes; ${decisionRulesText} verified_terms (since 2026-09-29) carries the pay_to, asset, amount (base units, 6 decimals), network and scheme vet402 paid on the last purchase whose delivery it confirmed (null on XRPL until the issuer is recorded; 0x addresses lowercase) — if the 402 you received has a different payTo, asset, network or scheme, or a higher amount, do not pay; verified_pay_to_by_network (since 2026-11-22, role=payer) lists the payTo vet402 paid and confirmed delivery to, per network (network, pay_to, purchase_id, verified_at; newest first, at most 10; [] for role=payee or when nothing was delivered; XRPL left out) — if the network and payTo pair of the 402 you received is not in it, vet402 has not verified that recipient on that network; add amount_usd / max_per_tx_usd / min_l1_deliveries / require_vet402_allow (default true: a WARN refuses with payee_recommendation_not_allow; false waives it and needs min_l1_deliveries >= 1) to get caller_policy (your rule applied server-side, SDK words: price_above_ceiling, evidence_unavailable, payee_recommendation_block, payee_recommendation_not_allow, insufficient_delivery_evidence)
 - ${SITE_URL}/api/v1/judgments/{file}: daily judgments JSON (index.json, index-{00..ff}.json, {resource_id}.json), key-less, no IP cap, cached at the CDN until the next UTC day, CC-BY-4.0
 - ${SITE_URL}/api/v1/endpoints/{endpointId} — one Endpoint (sha256 id or observatory uuid), no key
 - ${SITE_URL}/api/v1/endpoints/{endpointId}/payees — endpoint → payees[], no key

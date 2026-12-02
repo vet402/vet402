@@ -518,6 +518,13 @@ function publicSurfaces(): string[] {
   // 2026-11-29 U8d: 頁 OG の title / description を src/lib/og/*-copy.ts へ分離した。
   // 同種のモジュールを作ったらここに足す。
   walk(join(ROOT, "src/lib/og"), (p) => /-copy\.ts$/.test(p));
+  // 2026-12-01 Integrity 1.3: /integrity の user-agent 項が日付で切り替わる正典。
+  out.push(relative(ROOT, join(ROOT, "src/lib/integrity/integrity-copy.ts")));
+  out.push(relative(ROOT, join(ROOT, "src/lib/observatory/methodology-l1-identity-copy.ts")));
+  out.push(relative(ROOT, join(ROOT, "src/components/observatory/MethodologyL1IdentityParagraph.tsx")));
+  out.push(relative(ROOT, join(ROOT, "src/lib/integrity/integrity-page-terms.ts")));
+  // 2026-12-01 Integrity 1.3: blind salts API が引退前の塩を出さない。
+  out.push(relative(ROOT, join(ROOT, "src/lib/observatory/blind-salts.ts")));
   return out.sort();
 }
 

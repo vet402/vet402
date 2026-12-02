@@ -1,7 +1,8 @@
 // §8.3 判定関数（純関数・版固定）
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decidePayer, decidePayee, DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { decidePayer, decidePayee } from "@/lib/decision/rules";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import type { SellerFacts, BuyerFacts } from "@/lib/decision/types";
 
 const ok: SellerFacts = {
@@ -19,7 +20,8 @@ const ok: SellerFacts = {
   wash_dominated: false,
 };
 
-test("版が固定されている", () => assert.equal(DECISION_RULES_VERSION, "2026-11-30.1"));
+test("版が固定されている", () =>
+  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1"));
 
 /** 鮮度（2026-09-29.2）の基準時刻。フィクスチャの observed_at（09-01）の翌日。 */
 const T = { now: new Date("2026-09-02T00:00:00Z") };

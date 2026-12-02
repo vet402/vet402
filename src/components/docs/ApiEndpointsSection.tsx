@@ -1,11 +1,12 @@
 import CodeBlock from "@/components/docs/CodeBlock";
 import DocBodySection from "@/components/docs/DocBodySection";
-import { API_DOC_ENDPOINTS, apiEndpointId } from "@/lib/docs/api-endpoints-data";
+import { apiDocEndpoints, apiEndpointId } from "@/lib/docs/api-endpoints-data";
 
 export default function ApiEndpointsSection() {
+  const endpoints = apiDocEndpoints(new Date());
   return (
   <>
-        {API_DOC_ENDPOINTS.map((ep) => (
+        {endpoints.map((ep) => (
           <DocBodySection
             key={apiEndpointId(ep)}
             id={apiEndpointId(ep)}

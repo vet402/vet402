@@ -1,12 +1,7 @@
 // Rules-only decision CLI. One JSON object on stdin, one JSON object on stdout.
 // No database, no network, no environment.
-import {
-  DECISION_RULES_VERSION,
-  decidePayee,
-  decidePayer,
-  type PayeeOptions,
-  type PayerOptions,
-} from "../src/lib/decision/rules";
+import { decidePayee, decidePayer, type PayeeOptions, type PayerOptions } from "../src/lib/decision/rules";
+import { rulesVersionAt } from "../src/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "../src/lib/decision/types";
 import { pathToFileURL } from "node:url";
 
@@ -51,7 +46,8 @@ export function decisionFromInput(input: Input): { recommendation: string; reaso
       ...(input.l2ConformNoRequiredKeys !== undefined ? { l2ConformNoRequiredKeys: input.l2ConformNoRequiredKeys } : {}),
       ...(now ? { now } : {}),
     };
-    return { ...decidePayer(input.facts as SellerFacts, options), rulesVersion: DECISION_RULES_VERSION };
+    const versionAt = rulesVersionAt(now ?? new Date());
+    return { ...decidePayer(input.facts as SellerFacts, options), rulesVersion: versionAt };
   }
   if (input.role === "payee") {
     const now = asNow(input.now, true);
@@ -59,7 +55,7 @@ export function decisionFromInput(input: Input): { recommendation: string; reaso
       now: now!,
       ...(input.operatorBlacklist !== undefined ? { operatorBlacklist: input.operatorBlacklist } : {}),
     };
-    return { ...decidePayee(input.facts as BuyerFacts, options), rulesVersion: DECISION_RULES_VERSION };
+    return { ...decidePayee(input.facts as BuyerFacts, options), rulesVersion: rulesVersionAt(now!) };
   }
   throw new Error("role must be payer or payee");
 }

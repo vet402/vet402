@@ -2,7 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
+
+const BEFORE = new Date("2026-12-14T23:59:59.000Z");
+const AFTER = new Date("2026-12-15T00:00:00.000Z");
 import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { deliveredRates, L1_DELIVERED_SHARE_FORMULA } from "@/lib/observatory/delivered-rates";
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
@@ -16,8 +19,10 @@ test("deliveredRates carries ratio-pct1-v1 (simple pct1, not Wilson)", () => {
 });
 
 test("deprecated score bodies carry rules_version", () => {
-  const body = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" });
-  assert.equal(body.rules_version, DECISION_RULES_VERSION);
+  const bodyBefore = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" }, BEFORE);
+  assert.equal(bodyBefore.rules_version, publicRulesVersion(BEFORE));
+  const bodyAfter = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" }, AFTER);
+  assert.equal(bodyAfter.rules_version, publicRulesVersion(AFTER));
 });
 
 test("l1FacilitatorIdSql maps unknown EVM rows to unknown", () => {
@@ -52,11 +57,18 @@ test("GET /api/v1/observatory/state exposes l1.byFacilitator and l1Rates.rate_fo
 
 test("handleFind includes rules_version and Wilson rate_formula", async () => {
   const { handleFind } = await import("@/lib/find/find-handler");
-  const res = await handleFind(new Request("http://localhost/api/v1/find?q=zzznonexistentzzz"), {
-    findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
-  });
-  assert.equal(res.status, 200);
-  const body = await res.json();
-  assert.equal(body.rules_version, DECISION_RULES_VERSION);
-  assert.equal(body.rate_formula, DELIVERY_RATE_FORMULA);
+  for (const [at, expected] of [
+    [BEFORE, publicRulesVersion(BEFORE)] as const,
+    [AFTER, publicRulesVersion(AFTER)] as const,
+  ]) {
+    const asOf = at.toISOString();
+    const res = await handleFind(new Request("http://localhost/api/v1/find?q=zzznonexistentzzz"), {
+      findAlternatives: async () => ({ fetchedAt: asOf, listings: [] }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.rules_version, expected);
+    assert.equal(body.as_of, asOf);
+    assert.equal(body.rate_formula, DELIVERY_RATE_FORMULA);
+  }
 });

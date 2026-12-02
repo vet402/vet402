@@ -9,14 +9,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
-import { DECISION_RULES_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
+const BEFORE = new Date("2026-12-14T23:59:59.000Z");
+const AFTER = new Date("2026-12-15T00:00:00.000Z");
 
 test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は正典から書き出したものと一致する", () => {
   for (const f of renderAll(ROOT)) {
@@ -27,14 +29,21 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
 
 test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を import して埋め込む", () => {
   const docs = apiDocsPageText();
-  assert.match(docs, /DECISION_RULES_TEXT/);
+  assert.match(docs, /decisionRulesTextAt/);
+  assert.match(docs, /publishedDecisionRulesVersion/);
   assert.match(docs, /VERDICT_DOCS\[v\]/);
-  assert.match(docs, /Reason codes \(rules \{DECISION_RULES_VERSION\}\)/);
-  assert.match(read("src/app/llms-full.txt/route.ts"), /\$\{DECISION_RULES_TEXT\}/);
+  assert.match(docs, /Reason codes \(rules \{rulesVersion\}\)/);
+  assert.match(read("src/app/llms-full.txt/route.ts"), /decisionRulesTextAt\(at\)/);
   const mcp = read("packages/mcp-server/src/index.ts");
   assert.match(mcp, /from "\.\/rules-text\.generated\.js"/);
   assert.match(mcp, /^\s+DECISION_RULES_TEXT,$/m);
-  assert.match(read("packages/mcp-server/dist/rules-text.generated.js"), new RegExp(DECISION_RULES_VERSION.replace(/\./g, "\\.")), "dist を再ビルドする");
+  assert.equal(publishedDecisionRulesVersion(BEFORE), rulesVersionAt(BEFORE));
+  assert.equal(publishedDecisionRulesVersion(AFTER), rulesVersionAt(AFTER));
+  assert.match(
+    read("packages/mcp-server/src/rules-text.generated.ts"),
+    new RegExp(rulesVersionAt(BEFORE).replace(/\./g, "\\.")),
+    "npx tsx scripts/gen-rules-text.ts で MCP 生成物を書き出す",
+  );
 });
 
 test("手で書いた古い規則の文が面に残っていない（旧版の版番号・消した語）", () => {
@@ -57,11 +66,13 @@ test("手で書いた古い規則の文が面に残っていない（旧版の�
 });
 
 test("区分の説明は BUCKET_DOCS の 1 か所（export.csv の列の説明・規則の文が同じ語を使う）", () => {
+  const at = new Date();
+  const rulesText = decisionRulesTextAt(at);
   for (const d of Object.values(BUCKET_DOCS)) {
     assert.ok(SELLER_EXPORT_COLUMN_NOTES.includes(d), `export の説明に無い: ${d.slice(0, 30)}`);
-    assert.ok(DECISION_RULES_TEXT.includes(d), `規則の文に無い: ${d.slice(0, 30)}`);
+    assert.ok(rulesText.includes(d), `規則の文に無い: ${d.slice(0, 30)}`);
   }
-  assert.ok(DECISION_RULES_TEXT.startsWith(`Rules ${DECISION_RULES_VERSION} `));
+  assert.ok(rulesText.startsWith(`Rules ${rulesVersionAt(at)} `));
   assert.match(VERDICT_DOCS.BLOCK, /on the seller's side/);
   assert.match(VERDICT_DOCS.WARN, /unverified/);
 });

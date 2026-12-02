@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DECISION_RULES_VERSION } from "@/lib/decision/rules";
+import { RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
 import {
   assertDecisionRegressionCase,
   type DecisionRegressionDataset,
@@ -15,7 +15,7 @@ const dataset = JSON.parse(readFileSync(FIXTURE, "utf8")) as DecisionRegressionD
 
 test("dataset pins the live formula_version", () => {
   assert.equal(dataset.schema, "vet402.decision-regression/1");
-  assert.equal(dataset.formula_version, DECISION_RULES_VERSION);
+  assert.equal(dataset.formula_version, rulesVersionAt(RESEARCH_DATASET_RULES_AT));
 });
 
 test("dataset includes ALLOW, WARN, and BLOCK", () => {

@@ -1,4 +1,4 @@
-import { DECISION_RULES_TEXT } from "@/lib/decision/rules-text";
+import { decisionRulesTextAt } from "@/lib/decision/rules-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -65,6 +65,7 @@ import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
 import { TableScroll } from "@/components/site/TableScroll";
+import { MethodologyL1IdentityParagraph } from "@/components/observatory/MethodologyL1IdentityParagraph";
 import { MEASUREMENT_PAYERS } from "@/lib/settlements/measurement-payers";
 import { SELLER_NAMED_TX_NOT_FOUND_AFTER_DAYS, SELLER_NAMED_TX_NOT_FOUND_MIN_DAYS } from "@/lib/sellers/fix-modes";
 import { BASE_DECLARED_QUERY_SINCE_LABEL, queryUnsentUntilSentence, utcSecondsLabel } from "@/lib/observatory/request-query";
@@ -100,6 +101,7 @@ export const metadata: Metadata = pageMetadata({
 export const revalidate = 3600;
 
 export default async function ObservatoryMethodologyPage() {
+  const at = new Date();
   // 2026-09-04 外部監査 E・P1-8: §2 は「unverified の主因は method の未申告」と
   // 言い続けていたが、実測ではそれが 1 件で unverified は 12,305 件だった。
   // 順位を散文で書くとまた腐るので、実測を出す。
@@ -555,7 +557,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           {/* 2026-09-29 監査 7 周目: 規則の文は rules-text.ts の正典から（手で書かない）。 */}
           The seller&apos;s side is the group these pages count as the seller&apos;s fault, and the decision API reads
-          the same sorting. {DECISION_RULES_TEXT} Each listing on the seller page shows the decision API&apos;s answer at
+          the same sorting. {decisionRulesTextAt(at)} Each listing on the seller page shows the decision API&apos;s answer at
           the time the page was read, with the codes that decided it first and the meaning of each from the reason-code
           table.
         </p>
@@ -773,25 +775,7 @@ export default async function ObservatoryMethodologyPage() {
           4217 in USDC.e, at the declared price, to the recipient L0 learned, is refused before the
           budget is reserved.
         </p>
-        <p className="doc-p">
-          <strong>vet402 buys under its own name.</strong> Every request in this pipeline (the
-          unpaid L0 probe, the unpaid read of the <code>402</code> challenge, and the paid request
-          itself) carries a <code>User-Agent</code> that says who vet402 is and links back to
-          this page: <code>vet402-observatory-l0/1.0</code>, <code>vet402-observatory-l0-recheck/1.0</code>{" "}
-          and <code>vet402-observatory-l1/1.0</code>, each with{" "}
-          <code>(+https://vet402.com/observatory/methodology)</code>. There is no rotation, no
-          disguise and no attempt to look like an ordinary buyer. A seller who wants to treat vet402
-          differently can, and can do so from the first byte of the request. A purchase that
-          succeeds for vet402 does not stand in for another buyer. The same seller can return a
-          different answer to a request that does not carry this User-Agent, and this row does
-          not show what that buyer received. Until
-          2026-09-05 this page said purchases were made &ldquo;covertly&rdquo; , that was
-          never true of the implementation, and it is corrected on{" "}
-          <Link href="/corrections" className="underline">
-            /corrections
-          </Link>
-          .
-        </p>
+        <MethodologyL1IdentityParagraph at={at} />
         <p className="doc-p">
           <strong>The priority list, and why it exists.</strong> The{" "}
           {PRIORITY_SELLER_HOSTS.length} hosts named below are not on the{" "}
@@ -1595,7 +1579,7 @@ export default async function ObservatoryMethodologyPage() {
           window. The description is the
           seller&apos;s text. The price is the listing price. The catalog rows carry no tags, so tags are
           not used. GET /api/v1/find returns the same rule. Responses name
-          rate_formula (v1.0-wilson95) and rules_version (DECISION_RULES_VERSION) so the ranking
+          rate_formula (v1.0-wilson95) and rules_version (rulesVersionAt at read time) so the ranking
           formula and verdict rules are traceable.
         </p>
 
