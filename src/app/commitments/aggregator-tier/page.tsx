@@ -86,7 +86,7 @@ export default async function AggregatorTierCommitmentPage() {
         <p className="doc-p">
           {off
             ? "Not active yet. At least one setting below is 0, so this tier adds no purchases and no spend. The scheduler has not changed."
-            : "Active with the settings below."}{" "}
+            : "The settings below are in place. The scheduler that reads them is not running yet, so this tier adds no purchases and no spend today."}{" "}
           Settings read at {readAt} (UTC).
         </p>
         <TableScroll label="Aggregator tier settings">
