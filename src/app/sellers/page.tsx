@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
+import { SELLERS_INDEX_OG_DESCRIPTION } from "@/lib/og/scored-route-og";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { boardAsOfDay, parseSellerSideFilter, searchSellers, sellerSearchRedirect, type SellerBoard } from "@/lib/sellers/board";
 import { getPurchasedHostsCached, getSellerBoardCached } from "@/lib/sellers/cached";
@@ -25,9 +26,9 @@ export async function generateMetadata(): Promise<Metadata> {
     .catch(() => null);
   return pageMetadata({
     title: day ? `Sellers on Base: purchase results as of ${day}` : "Sellers on Base: purchase results",
-    description:
-      "x402 sellers on Base: look up your domain to see what vet402 tried to buy from you, what it saw, what to fix, and whether a failure was on your side or vet402's.",
+    description: SELLERS_INDEX_OG_DESCRIPTION,
     path: "/sellers",
+    perRouteOgImage: true,
     // 2026-09-29 敵対的監査: 帰属（どちら側の失敗か）の見直しが済むまで、他社名の並ぶ頁を検索に出さない。
     noindex: true,
   });
