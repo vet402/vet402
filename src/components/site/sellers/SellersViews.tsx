@@ -482,7 +482,7 @@ export function SellersIndexView({
           <p className="doc-p">
             Seller records with a delivery in the last 30 days or a signed payee claim: {n(indexableHosts.length)}.
             {indexableHosts.length > indexableSellerHostsForSellersIntro(indexableHosts).length
-              ? " Use search for other domains on Base."
+              ? " Search by domain above for any other host on Base."
               : ""}
           </p>
           <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[0.84375rem]">
