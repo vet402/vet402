@@ -202,6 +202,25 @@ export type ActivePinnedTarget = {
   settledCount: number;
 };
 
+type ListingEndpointGroup = {
+  /** active な行の id（昇順）。買う対象は先頭 1 件。 */
+  activeIds: string[];
+  /** 同じ canonical URL・method の全行（delisted 含む）。maxPurchases の回数はここを合算する。 */
+  allIds: string[];
+};
+
+function pinnedListingKey(method: string | null | undefined, resourceUrl: string): string | null {
+  const c = canonicalUrl(resourceUrl);
+  if (c === null) return null;
+  return `${(method ?? "GET").toUpperCase()} ${c.url}`;
+}
+
+function pushSortedUnique(ids: string[], id: string) {
+  if (ids.includes(id)) return;
+  ids.push(id);
+  ids.sort();
+}
+
 /**
  * 窓の内でまだ maxPurchases に届いていない予約。カタログに行が無ければ含めない。
  */
@@ -213,38 +232,47 @@ export async function loadActivePinnedPurchaseTargets(
   const active = pinnedPurchasesActiveAt(nowMs, list);
   if (active.length === 0) return [];
   // 出品の表は 1 回だけ読む（2026-11-27: 予約 349 件で 1 件ずつ全件を読み直し、準備が 231 秒かかって
-  // 11/26 の L1 が 1 件も買えなかった）。照合は従来と同じ listingMatchesPinned・最初に当たった行。
+  // 11/26 の L1 が 1 件も買えなかった）。同じ URL・method の行が複数あるときは id 昇順で 1 行を選び、
+  // 回数はその URL の全行（inactive 上の購入も）を合算する（2026-12-03 pin-dup）。
   const raw = await db.execute(sql`
-    SELECT e.id, e.resource_url, e.method
+    SELECT e.id, e.resource_url, e.method, e.status
     FROM x402_endpoints e
-    WHERE e.status = 'active'
   `);
-  const byKey = new Map<string, string>();
+  const byKey = new Map<string, ListingEndpointGroup>();
   for (const r of rowsOf(raw)) {
     if (typeof r.id !== "string" || typeof r.resource_url !== "string") continue;
-    const c = canonicalUrl(r.resource_url);
-    if (c === null) continue;
-    const key = `${(typeof r.method === "string" ? r.method : "GET").toUpperCase()} ${c.url}`;
-    if (!byKey.has(key)) byKey.set(key, r.id);
+    const key = pinnedListingKey(typeof r.method === "string" ? r.method : "GET", r.resource_url);
+    if (key === null) continue;
+    let g = byKey.get(key);
+    if (!g) {
+      g = { activeIds: [], allIds: [] };
+      byKey.set(key, g);
+    }
+    pushSortedUnique(g.allIds, r.id);
+    if (String(r.status ?? "active") === "active") pushSortedUnique(g.activeIds, r.id);
   }
-  const matched: { entry: PinnedPurchase; endpointId: string }[] = [];
+  const matched: { entry: PinnedPurchase; endpointId: string; allEndpointIds: readonly string[] }[] = [];
   for (const entry of active) {
     const c = canonicalUrl(entry.url);
     if (c === null) continue;
-    const id = byKey.get(`${entry.method.toUpperCase()} ${c.url}`);
-    if (id) matched.push({ entry, endpointId: id });
+    const group = byKey.get(`${entry.method.toUpperCase()} ${c.url}`);
+    if (!group || group.activeIds.length === 0) continue;
+    matched.push({ entry, endpointId: group.activeIds[0]!, allEndpointIds: group.allIds });
   }
   // 件数も窓の開始ごとに 1 回で数える（数え方は countSettledSincePinFrom と同じ）。
   const counts = new Map<string, number>();
   const byFrom = new Map<string, string[]>();
-  for (const m of matched) byFrom.set(m.entry.from, [...(byFrom.get(m.entry.from) ?? []), m.endpointId]);
+  for (const m of matched) {
+    for (const id of m.allEndpointIds) byFrom.set(m.entry.from, [...(byFrom.get(m.entry.from) ?? []), id]);
+  }
   for (const [fromIso, ids] of byFrom) {
     const n = await countSettledSincePinFromMany(db, [...new Set(ids)], fromIso);
     for (const [id, v] of n) counts.set(`${fromIso} ${id}`, v);
   }
   const out: ActivePinnedTarget[] = [];
   for (const m of matched) {
-    const settledCount = counts.get(`${m.entry.from} ${m.endpointId}`) ?? 0;
+    let settledCount = 0;
+    for (const id of m.allEndpointIds) settledCount += counts.get(`${m.entry.from} ${id}`) ?? 0;
     if (settledCount >= m.entry.maxPurchases) continue;
     out.push({ entry: m.entry, endpointId: m.endpointId, settledCount });
   }
