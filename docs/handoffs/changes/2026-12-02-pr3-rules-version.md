@@ -26,6 +26,7 @@ git grep -l -E 'rulesVersionAt|publicRulesVersion|decisionRulesTextAt|methodLimi
 | `docs/claims.yaml` | 静的記述 | claims-registry |
 | `docs/handoffs/changes/2026-12-01-blind-pr3.md` | ドキュメント | — |
 | `docs/handoffs/changes/2026-12-02-pr3-rules-version.md` | ドキュメント | — |
+| `docs/handoffs/changes/2026-12-03-pr3-review-fixes.md` | ドキュメント | — |
 | `scripts/decide-cli.ts` | 判定の `now` | `decide-cli.test.ts` |
 | `scripts/gen-rules-text.ts` | 書き出し `at` | `rules-text-canon.test.ts` |
 | `src/app/api/demo/score/route.ts` | 応答時刻 | — |

@@ -20,7 +20,7 @@
 ```bash
 git grep -l -E 'rulesVersionAt|publicRulesVersion|decisionRulesTextAt|methodLimitText|publishedDecisionRulesVersion|integrity13Active' \
   -- ':!src/lib/decision/rules-version.ts' | wc -l
-# → 49
+# → 50
 ```
 
 grep に載らないが審査で挙がった読み手（表は grep 件数と一致させるため別票）: `src/app/integrity.md/route.ts`（`renderIntegrityMarkdown(new Date())`）、`src/components/docs/ApiEndpointsSection.tsx`（`apiDocEndpoints(new Date())`）、静的 `docs/openapi.yaml`・`public/llms-full-prose.txt`・`packages/mcp-server/src/rules-text.generated.ts`・`tests/fixtures/decision-regression/v1.json`。
