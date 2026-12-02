@@ -1,6 +1,6 @@
 # Signing keys: where they are and the plan to move them (A-L4 R7)
 
-Status: plan only. Nothing in this file has been carried out. Moving or creating a key needs the owner's approval.
+Status: the public key file now carries `valid_from` and `valid_until` (step 6). Steps 1 to 5, moving the private key, are still plan only. Moving or creating a key needs the owner's approval.
 
 ## Keys in use today
 
@@ -24,7 +24,7 @@ Purchase receipts reuse the response signing key. No key was added for them.
 3. Switch signing in `src/lib/signing/response-signature.ts` (`signBytesWithResponseKey` and `formatVet402SignatureHeader`) to call the key manager. Keep the environment variable path behind a flag for one release so the switch can be undone.
 4. Move the current public key to `VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK` and keep it published for at least 30 days, as `docs/response-signatures.md` already describes for rotation. Old receipts keep the kid they were signed with.
 5. Remove `VET402_RESPONSE_SIGNING_KEY` from Vercel after the 30 days.
-6. Add valid_from and valid_until to each entry in `vet402-keys.json` so a reader can tell which key was in use on a day. This is a format change of a public file and ships with a changelog entry.
+6. Done in code. Each entry in `vet402-keys.json` has `valid_from` and `valid_until` so a reader can tell which key was in use on a UTC day. The signing key reads `valid_from` from `VET402_RESPONSE_SIGNING_VALID_FROM`. Unset or not a real date means null. Its `valid_until` stays null while it signs. A previous key's dates come from its JWK JSON. The format change is recorded in `docs/handoffs/changes/2026-12-02-r05_ten_remaining.md`.
 
 ## Rotation without a key manager (until then)
 
