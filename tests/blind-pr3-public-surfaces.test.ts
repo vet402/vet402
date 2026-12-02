@@ -2,7 +2,6 @@
 // Run: npx tsx --test tests/blind-pr3-public-surfaces.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderIntegrityMarkdown } from "@/lib/markdown/public-pages";
@@ -13,14 +12,6 @@ const ROOT = join(import.meta.dirname, "..");
 const BEFORE = new Date("2026-12-14T23:59:59.999Z");
 const AFTER = new Date("2026-12-15T00:00:00.000Z");
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
-
-function stripBlindSaltsYaml(yaml: string): string {
-  const start = yaml.indexOf("\n  /api/v1/observatory/blind/salts:");
-  if (start < 0) return yaml;
-  const end = yaml.indexOf("\n  /api/v1/observatory/nearai:", start);
-  if (end < 0) throw new Error("blind/salts block not bounded");
-  return yaml.slice(0, start) + yaml.slice(end);
-}
 
 test("/integrity.md: before 2026-12-15 the body matches origin/main byte-for-byte", () => {
   const mainMd = read("tests/fixtures/integrity-markdown-origin-main.txt");
@@ -58,10 +49,10 @@ test("after 2026-12-15 integrity copy switches to 1.3", () => {
   assert.notEqual(renderIntegrityMarkdown(BEFORE), renderIntegrityMarkdown(AFTER));
 });
 
-test("docs/openapi.yaml differs from origin/main only by blind/salts path", () => {
+// 2026-12-03: this compared the file with origin/main, which can only hold before the merge (main went red on 071eae80).
+// The lasting properties stay: the salts path is documented once and the next rules version is not published early.
+test("docs/openapi.yaml documents blind/salts once and does not carry the 2026-12-15 rules version", () => {
   const local = read("docs/openapi.yaml");
-  const main = execSync("git show origin/main:docs/openapi.yaml", { cwd: ROOT, encoding: "utf8" });
-  assert.equal(stripBlindSaltsYaml(local), main);
-  assert.ok(local.includes("/api/v1/observatory/blind/salts:"));
+  assert.equal(local.split("\n  /api/v1/observatory/blind/salts:").length, 2);
   assert.doesNotMatch(local, /2026-12-15\.1/);
 });
