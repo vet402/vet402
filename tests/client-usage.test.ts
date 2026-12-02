@@ -61,7 +61,21 @@ test("clientUsageLabel: vet402-hermes/ は版だけを残す（配布物）", ()
 });
 
 test("clientUsageLabel: vet402-sdk/ と vet402-mcp/ も配布物（パッケージが名乗り始めた版からここに入る）", () => {
-  assert.deepEqual([...DISTRIBUTED_CLIENTS], ["vet402-hermes", "vet402-sdk", "vet402-mcp"]);
+  assert.deepEqual([...DISTRIBUTED_CLIENTS], [
+    "vet402-hermes",
+    "vet402-sdk",
+    "vet402-mcp",
+    "innovation-lab-vet402-check",
+    "olas-mech-vet402-check",
+    "roma-mcp-x402-check",
+    "near-x402-pay-vet402-check",
+    "game-vet402-check",
+    "elizaos-plugin-vet402-check",
+  ]);
+  for (const name of DISTRIBUTED_CLIENTS) assert.equal(clientUsageLabel(`${name}/0.1.1`), `${name}/0.1.1`);
+  assert.equal(clientUsageLabel("roma-mcp-x402-check/0.1"), "roma-mcp-x402-check/other");
+  // 名前の一部だけ同じものは別物
+  assert.equal(clientUsageLabel("game-vet402-check-fork/0.1.0"), OTHER_CLIENT);
   assert.equal(clientUsageLabel("vet402-sdk/0.5.0 (+https://vet402.com)"), "vet402-sdk/0.5.0");
   assert.equal(clientUsageLabel("vet402-sdk/0.6.0"), "vet402-sdk/0.6.0");
   assert.equal(clientUsageLabel("vet402-mcp/0.9.0"), "vet402-mcp/0.9.0");
