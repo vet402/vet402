@@ -25,7 +25,8 @@ test("/docs/mcp folds long sections to stay within the 390px height budget", () 
   assert.doesNotMatch(mcp, /id="tool-refusal"/);
   assert.match(mcp, /MCP_REFUSED_SECTION/);
   assert.match(mcp, /FAQ \(\{faq\.length\}\)/);
-  assert.match(tryChat, /Example prompts/);
+  // 2026-12-03: the example prompts are the first-call step, so they stay open.
+  assert.doesNotMatch(tryChat, /<details/);
   assert.match(mcp, /Tool reference and example call/);
 });
 
