@@ -3,7 +3,7 @@
 //
 //   request_body        declared / empty / none / 空（記録なし）
 //   request_body_sha256  宣言本文（送ったバイト列そのもの）の SHA-256。本文は出さない
-//   settlement_source    seller_claim / vet402_index / circle_gateway / 空（tx もバッチ tx もなし）
+//   settlement_source    seller_claim / vet402_index / vet402_lane_record / circle_gateway / 空（tx もバッチ tx もなし）
 //
 // 守ること:
 //  1. 「記録なし」は空で、false 側の値（empty・none・seller_claim）に倒さない。
@@ -119,7 +119,7 @@ test("ランナーは requestBodyRecord を行に書く（手書きの別形を�
 });
 
 test("settlement_source: tx を名指したのが売り手か vet402 の索引か——照合器の lateLinkOf と同じ行を選ぶ", () => {
-  assert.deepEqual([...SETTLEMENT_SOURCES], ["seller_claim", "vet402_index", "circle_gateway"]);
+  assert.deepEqual([...SETTLEMENT_SOURCES], ["seller_claim", "vet402_index", "vet402_lane_record", "circle_gateway"]);
   const TX = `0x${"1".repeat(64)}`;
   const OTHER = `0x${"2".repeat(64)}`;
   const cases: { name: string; txHash: string | null; late: unknown; want: string | null }[] = [
@@ -132,12 +132,28 @@ test("settlement_source: tx を名指したのが売り手か vet402 の索引�
     { name: "取り消し後で tx なし", txHash: null, late: { txHash: TX, rejectedTxHashes: [TX] }, want: null },
     { name: "jsonb が文字列で来ても同じ", txHash: TX, late: JSON.stringify({ txHash: TX }), want: "vet402_index" },
     { name: "lateSettlement が object でない", txHash: TX, late: [], want: "seller_claim" },
+    {
+      name: "Keeta レーン写し",
+      txHash: TX,
+      late: { source: "chain_read", txHash: TX, matchedBy: "keeta_lane_public_record" },
+      want: "vet402_lane_record",
+    },
+    {
+      name: "EVM レーン写し",
+      txHash: TX,
+      late: { source: "chain_read", txHash: TX, matchedBy: "evm_lane_public_record" },
+      want: "vet402_lane_record",
+    },
   ];
   for (const c of cases) {
     assert.equal(settlementSourceOf({ txHash: c.txHash, lateSettlement: c.late }), c.want, c.name);
     if (c.txHash !== null) {
       const verifierSaysLate = lateLinkOf({ tx_hash: c.txHash, late_settlement: c.late }) !== null;
-      assert.equal(verifierSaysLate, c.want === "vet402_index", `lateLinkOf と一致: ${c.name}`);
+      if (c.want === "vet402_lane_record") {
+        assert.equal(verifierSaysLate, false, `レーン写しは lateLinkOf の遅延回収ではない: ${c.name}`);
+      } else {
+        assert.equal(verifierSaysLate, c.want === "vet402_index", `lateLinkOf と一致: ${c.name}`);
+      }
     }
   }
   assert.equal(

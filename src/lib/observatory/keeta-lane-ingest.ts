@@ -226,7 +226,9 @@ export async function ingestKeetaLaneRemeasure(
     const payload =
       status === "settled" && http !== null && http >= 200 && http < 300 && http !== 202 && (row.bodyBytes ?? 0) > 0;
     const spent = status === "settled" ? amountAtomic : "0";
-    const tx = row.tx?.trim() || null;
+    const blockHash = row.tx?.trim() || null;
+    /** settle_failed など未確定行のブロック hash は tx_hash に載せない（seller_claim に見えないようにする）。 */
+    const tx = status === "settled" ? blockHash : null;
     const remeasureNote = file.note?.trim() || KEETA_REMEASURE_NOTE;
     const lateSettlement =
       status === "settled" && tx
@@ -238,7 +240,7 @@ export async function ingestKeetaLaneRemeasure(
           }
         : undefined;
     const dedupeKey =
-      tx ??
+      blockHash ??
       createHash("sha256")
         .update(`${network}\n${resourceKey}\n${row.at}\n${payTo}`)
         .digest("hex");
@@ -284,6 +286,7 @@ export async function ingestKeetaLaneRemeasure(
         remeasureNotOrganicDemand: true,
         sellerTx: row.sellerTx ?? null,
         dedupeKey,
+        ...(status !== "settled" && blockHash ? { unlinkedBlockHash: blockHash } : {}),
         ...(lateSettlement ? { lateSettlement } : {}),
       },
       settlementVerified: status === "settled" ? true : null,

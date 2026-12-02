@@ -22,6 +22,9 @@
           "info": {
             "input": {
               "method": "GET",
+              "pathParams": {
+                "address": "0xE9B08727131E34010b34006c660D4c1B436EC25f"
+              },
               "queryParams": {
                 "chain": "4663"
               },
@@ -53,6 +56,18 @@
                     "enum": [
                       "GET"
                     ]
+                  },
+                  "pathParams": {
+                    "properties": {
+                      "address": {
+                        "pattern": "^0x[0-9a-fA-F]{40}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "address"
+                    ],
+                    "type": "object"
                   },
                   "queryParams": {
                     "properties": {
@@ -125,6 +140,9 @@
             "info": {
               "input": {
                 "method": "GET",
+                "pathParams": {
+                  "address": "0xE9B08727131E34010b34006c660D4c1B436EC25f"
+                },
                 "queryParams": {
                   "chain": "4663"
                 },
@@ -156,6 +174,18 @@
                       "enum": [
                         "GET"
                       ]
+                    },
+                    "pathParams": {
+                      "properties": {
+                        "address": {
+                          "pattern": "^0x[0-9a-fA-F]{40}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "address"
+                      ],
+                      "type": "object"
                     },
                     "queryParams": {
                       "properties": {
@@ -204,14 +234,15 @@
           }
         },
         "resource": {
-          "description": "vet402 RWA facts JSON for one wallet on Robinhood Chain (eip155:4663). Same JSON as the free route. Payment settles in USDC on Base (eip155:8453) via the CDP x402 facilitator.",
+          "description": "Stock Token track record of one wallet on Robinhood Chain (eip155:4663), rebuilt from public chain data. Same JSON as the free route GET /api/v1/rwa/facts/:address. Settles 0.01 USDC on Base (eip155:8453) via the CDP facilitator.",
+          "iconUrl": "https://vet402.com/icon.png",
           "mimeType": "application/json",
           "serviceName": "vet402 RWA facts",
           "tags": [
             "rwa",
-            "facts",
-            "base",
-            "usdc",
+            "stock-tokens",
+            "robinhood-chain",
+            "wallet-facts",
             "x402"
           ],
           "url": "https://vet402.com/api/v1/rwa/paid/base/facts/0xE9B08727131E34010b34006c660D4c1B436EC25f"

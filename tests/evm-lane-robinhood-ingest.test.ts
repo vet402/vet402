@@ -65,7 +65,7 @@ test("ingest module is importable (implementation present)", () => {
   assert.equal(readFileSync(FIXTURE, "utf8").includes("vet402-evm-purchase"), true);
 });
 
-test("ingest implementation keeps auth_nonce null and marks chain-check tx as vet402_index", () => {
+test("ingest implementation keeps auth_nonce null and marks chain-check tx as vet402_lane_record", () => {
   const ingestSrc = readFileSync(join(process.cwd(), "src/lib/observatory/evm-lane-ingest.ts"), "utf8");
   assert.doesNotMatch(ingestSrc, /authNonce:\s*rec\.salt/, "leaf salt must not be copied into auth_nonce");
   assert.match(ingestSrc, /authNonce:\s*null/);
@@ -81,12 +81,17 @@ test("fixture salt is Merkle leaf noise, not EIP-3009 nonce (must not become aut
   for (const row of settled) {
     const late =
       row.record.settlementTx && row.record.chainCheck
-        ? { source: "chain_read", txHash: row.record.settlementTx, linkedAt: row.record.at }
+        ? {
+            source: "chain_read",
+            txHash: row.record.settlementTx,
+            linkedAt: row.record.at,
+            matchedBy: "evm_lane_public_record" as const,
+          }
         : null;
     assert.equal(
       settlementSourceOf({ txHash: row.record.settlementTx, lateSettlement: late }),
-      "vet402_index",
-      "chain-check tx is not a seller receipt",
+      "vet402_lane_record",
+      "chain-check lane tx is not settlements-index late recovery",
     );
     assert.equal(
       settledTier({ status: "settled", authNonce: null, settlementVerified: true, network: row.record.chain }),

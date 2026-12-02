@@ -28,6 +28,7 @@ import { ingestL1 } from "@/lib/settlements/ingest-l1";
 import { LATE_PRIOR_STATUSES } from "@/lib/settlements/recover-late";
 import { STELLAR_AMOUNT_PAYEE_NETWORK } from "./settled-tier";
 import { updateWithCorrection } from "./corrections";
+import { lateSettlementIsLanePublicRecord } from "./settlement-source";
 import { GATEWAY_RECONCILE_ROW_LIMIT, gatewayReadBudgetMs, reconcileArcGatewayClaims, type GatewayAuth } from "./arc-gateway-verify";
 import { fireL1RegistryHook, fireL2RegistryHook } from "@/lib/chain/registry-hook";
 import { isBlindNow } from "@/lib/observatory/blind";
@@ -172,6 +173,7 @@ export function lateLinkOf(row: { tx_hash: string; late_settlement: unknown }): 
   }
   if (typeof late !== "object" || late === null || Array.isArray(late)) return null;
   const rec = late as Record<string, unknown>;
+  if (lateSettlementIsLanePublicRecord(rec)) return null;
   if (typeof rec.txHash === "string" && rec.txHash.toLowerCase() !== row.tx_hash.toLowerCase()) return null;
   return rec;
 }

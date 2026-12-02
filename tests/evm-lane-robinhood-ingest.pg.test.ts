@@ -108,7 +108,7 @@ if (!TEST_DB) {
           }),
           "amount_payee_only",
         );
-        assert.equal(settlementSourceOf({ txHash: r.tx_hash, lateSettlement: r.late_settlement }), "vet402_index");
+        assert.equal(settlementSourceOf({ txHash: r.tx_hash, lateSettlement: r.late_settlement }), "vet402_lane_record");
       }
     });
 

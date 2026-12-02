@@ -103,9 +103,9 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-endpointsSettledIndexOnly",
     name: "Endpoints settled by index only",
     definition:
-      "Endpoints with at least one settled row where the seller returned no receipt, and every settled row's transaction was found by vet402's settlements index or named in a Circle Gateway batch.",
+      "Endpoints with at least one settled row where the seller returned no receipt, and every settled row's transaction was found by vet402's settlements index, copied from vet402's lane test-purchase record, or named in a Circle Gateway batch.",
     howCounted:
-      "Distinct endpoints in endpointsSettled with no seller_claim settled row (settlement_source vet402_index or circle_gateway).",
+      "Distinct endpoints in endpointsSettled with no seller_claim settled row (settlement_source vet402_index, vet402_lane_record, or circle_gateway).",
     source: { api: "/api/v1/observatory/state", field: "l1.endpointsSettledIndexOnly" },
     unit: "endpoints",
   },

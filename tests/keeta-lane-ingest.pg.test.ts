@@ -105,16 +105,44 @@ if (!TEST_DB) {
       assert.equal(hitRow.n, 0);
     });
 
-    await t.test("settlement_source is vet402_index on every settled Keeta row (not organic demand)", async () => {
+    await t.test("settledLateLinked unchanged by Keeta lane ingest (not vet402_index)", async () => {
+      assert.equal(
+        statsAfterIngest.l1.settledLateLinked,
+        statsBeforeIngest.l1.settledLateLinked,
+        "lane copies must not inflate settlements-index late-link count",
+      );
+    });
+
+    await t.test("settlement_source is vet402_lane_record on every settled Keeta row", async () => {
       const meta = await db.execute(sql`
         SELECT count(*)::int AS n
         FROM x402_l1_purchases pu
         WHERE pu.network = ${KEETA_CAIP2} AND pu.status = 'settled'
-          AND ${sql.raw(settlementSourceSql("pu"))} = 'vet402_index'
+          AND ${sql.raw(settlementSourceSql("pu"))} = 'vet402_lane_record'
       `);
       const metaRow = (Array.isArray(meta) ? meta[0] : (meta as { rows: Record<string, unknown>[] }).rows[0]) as { n: number };
       const n = metaRow.n;
       assert.equal(n, expect.settled);
+    });
+
+    await t.test("unsettled whale/alerts row: no tx_hash, not seller_claim", async () => {
+      const row = await db.execute(sql`
+        SELECT pu.tx_hash, ${sql.raw(settlementSourceSql("pu"))} AS settlement_source,
+               pu.raw_response_meta->>'unlinkedBlockHash' AS unlinked
+        FROM x402_l1_purchases pu
+        JOIN x402_endpoints e ON e.id = pu.endpoint_id
+        WHERE pu.network = ${KEETA_CAIP2}
+          AND e.resource_url = 'https://kta-oracle.top/whale/alerts'
+          AND pu.attempted_at = '2026-12-02T02:06:14.227Z'::timestamptz
+      `);
+      const r = (Array.isArray(row) ? row[0] : (row as { rows: Record<string, unknown>[] }).rows[0]) as {
+        tx_hash: string | null;
+        settlement_source: string | null;
+        unlinked: string | null;
+      };
+      assert.equal(r.tx_hash, null);
+      assert.equal(r.settlement_source, null);
+      assert.equal(r.unlinked, "F9D668CBC02405841DBF70714CC32197679409FDAD21150E4081695AA00A1F93");
     });
 
     const savedProxy = process.env.PROXY_HEADER_SOURCE;
@@ -132,10 +160,12 @@ if (!TEST_DB) {
       const data = lines.slice(1);
       const keetaRows = data.filter((row) => row.includes(KEETA_CAIP2));
       assert.equal(keetaRows.length, expect.published, "export.csv includes every Keeta attempt");
-      const vet402Index = keetaRows.filter((row) => row.includes(",vet402_index,")).length;
-      assert.equal(vet402Index, expect.settled, "export settlement_source vet402_index on settled Keeta rows");
+      const laneRecord = keetaRows.filter((row) => row.includes(",vet402_lane_record,")).length;
+      assert.equal(laneRecord, expect.settled, "export settlement_source vet402_lane_record on settled Keeta rows");
       const settleFailed = keetaRows.filter((row) => row.includes(",settle_failed,")).length;
       assert.equal(settleFailed, 1, "unsettled-flag sent row stays visible as settle_failed");
+      const sellerClaim = keetaRows.filter((row) => row.includes(",seller_claim,")).length;
+      assert.equal(sellerClaim, 0, "no Keeta row is seller_claim");
     } finally {
       if (savedProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
       else process.env.PROXY_HEADER_SOURCE = savedProxy;

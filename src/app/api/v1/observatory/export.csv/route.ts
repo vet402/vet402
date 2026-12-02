@@ -37,7 +37,8 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  *   request_body_sha256  declared の行の、送ったバイト列の SHA-256（2026-09-20 以降の行だけ）。
  *                        **本文そのものは出さない**——売り手の書いた文字列を再配布しない。理由は request-body.ts。
  *   settlement_source    tx_hash を名指したのが売り手のレシートか（seller_claim）、vet402 の決済索引が
- *                        貼ったものか（vet402_index・遅延回収）。tx の無い行は空。規則は settlement-source.ts。
+ *                        貼ったものか（vet402_index・遅延回収）、レーン試験購入の写しか（vet402_lane_record）。
+ *                        tx の無い行は空。規則は settlement-source.ts。
  *
  * 2026-09-21: さらに末尾に 2 列（本文の 2 列と同じ形）。既存の 14 列は変えていない。
  *   request_query         有料の要求の URL: declared（売り手の 402 が宣言した queryParams を足した）/

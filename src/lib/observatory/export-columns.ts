@@ -26,7 +26,7 @@ const COLUMNS_UNTIL_2026_09_17 = [
  * 2026-09-20 の追加。
  *   request_body        有料の要求がどんな本文で出たか（request-body.ts）
  *   request_body_sha256  宣言本文を送った行の、送ったバイト列の SHA-256（本文そのものは出さない）
- *   settlement_source    その行の tx を名指したのが売り手か vet402 の索引か（settlement-source.ts）
+ *   settlement_source    その行の tx を名指したのが売り手か vet402 の索引・レーン記録か（settlement-source.ts）
  */
 export const EXPORT_CSV_COLUMNS_SINCE_2026_09_20 = ["request_body", "request_body_sha256", "settlement_source"] as const;
 

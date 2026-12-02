@@ -56,7 +56,7 @@ test("ingest module is importable (implementation present)", () => {
   assert.equal(readFileSync(SAMPLE, "utf8").includes("vet402-remeasure"), true);
 });
 
-test("ingest marks settled rows as vet402_index via lateSettlement (not organic seller_claim)", () => {
+test("ingest marks settled rows as vet402_lane_record (not vet402_index late recovery or seller_claim)", () => {
   const file = loadKeetaRemeasureJson(SAMPLE);
   const mapped = keetaLaneIngestRowsFromFile(file).filter((r) => r.status === "settled" && r.row.tx);
   assert.ok(mapped.length > 0);
@@ -69,8 +69,8 @@ test("ingest marks settled rows as vet402_index via lateSettlement (not organic 
     };
     assert.equal(
       settlementSourceOf({ txHash: row.tx, lateSettlement: late }),
-      "vet402_index",
-      "Keeta remeasure rows are written from vet402 public record, not seller receipt",
+      "vet402_lane_record",
+      "Keeta remeasure rows are lane test-purchase copies, not settlements-index late links",
     );
     assert.equal(
       settledTier({ status: "settled", authNonce: null, settlementVerified: true, network: KEETA_CAIP2 }),
@@ -85,4 +85,16 @@ test("L0/L1 listing exclusion covers vet402_keeta_lane alongside vet402_evm_lane
   assert.match(src, new RegExp(EVM_LANE_ENDPOINT_SOURCE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.notEqual(SELLER_RETEST_REQUEST_SOURCE, KEETA_LANE_ENDPOINT_SOURCE);
   assert.equal(typeof notSellerRetestRequestSourceSql, "function");
+});
+
+test("unsettled keeta row with block hash does not look like seller_claim in export rule", () => {
+  const dec02 = loadKeetaRemeasureJson(join(FIXTURE_DIR, "keeta-2026-12-02.json"));
+  const whale = keetaLaneIngestRowsFromFile(dec02).find(
+    (r) => r.row.url === "https://kta-oracle.top/whale/alerts",
+  );
+  assert.ok(whale);
+  assert.equal(whale!.status, "settle_failed");
+  const tx = whale!.row.tx!;
+  assert.equal(settlementSourceOf({ txHash: null, lateSettlement: undefined }), null);
+  assert.equal(settlementSourceOf({ txHash: tx, lateSettlement: undefined }), "seller_claim", "tx_hash に載せた場合だけ seller_claim になる");
 });
