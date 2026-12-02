@@ -21,6 +21,7 @@ import {
   type AeoFaqItem,
 } from "@/lib/x402/aeo-faqs";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
+import { REFUNDS_Q12_ANSWER } from "@/lib/x402/refunds-answers";
 import { ERC8004_FAQ } from "@/app/erc-8004/page";
 import { getPostBySlug } from "@/lib/blog";
 import type { L1ChainStats } from "@/lib/observatory/reader";
@@ -161,9 +162,9 @@ test("HowTo JSON-LD numbers its steps from 1", () => {
 
 test("refunds Q12 answer follows the public copy rules", () => {
   const src = read("src/app/x402/refunds/page.tsx");
-  const m = src.match(/question: "An x402 seller took my payment but returned an error\. What can I do\?",\s*answer:\s*"([^"]+)"/);
-  assert.ok(m, "Q12 question and answer not found in refunds page");
-  assertPublicProse("refunds Q12", [{ question: "An x402 seller took my payment but returned an error. What can I do?", answer: m![1] }]);
+  assert.match(src, /question: "An x402 seller took my payment but returned an error\. What can I do\?"/);
+  assert.match(src, /answer: REFUNDS_Q12_ANSWER/);
+  assertPublicProse("refunds Q12", [{ question: "An x402 seller took my payment but returned an error. What can I do?", answer: REFUNDS_Q12_ANSWER }]);
 });
 
 test("payOrRefuse copy does not claim a refusal before the 402 for every URL outside the catalog", () => {

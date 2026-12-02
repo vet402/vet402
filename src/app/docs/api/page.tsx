@@ -18,6 +18,7 @@ import { buildMonth } from "@/lib/build-month";
 import { API_DOCS_ANSWER } from "@/lib/docs/api-page-text";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import QuickStart from "@/components/docs/QuickStart";
+import { docsKeyedScoreLookupCurl } from "@/lib/docs/signup-first-call";
 
 // 2026-08-13 UX監査2巡目 [m2]: このページには metadata が無く、layout の
 // default（LP と同じ長い表題）をそのまま名乗っていた。template "%s | vet402"
@@ -195,8 +196,8 @@ export default async function ApiDocsPage() {
       <section id="quickstart" className="scroll-mt-32 space-y-3">
         <h2 className="sec-head">Quickstart</h2>
         <p className="text-[0.84375rem] text-brand">
-          For a buyer agent, start with one of these two. Both read vet402 records, need no account, no key, and no
-          signature. Paste them as they are.
+          For a buyer agent, start below. Step 1 reads vet402 records with no account, no key, and no signature. Paste
+          it as it is. Step 2 needs a free API key from signup.
         </p>
 
         <div>
@@ -218,6 +219,24 @@ export default async function ApiDocsPage() {
             <code>/api/v1/resolve</code>. {keylessResolvePerMinute()} requests per minute per IP, shared with{" "}
             <code>/api/v1/resolve</code>. {KEYLESS_READ_STOP} This listing is POST on{" "}
             <code className="text-brand-deep">https://api.exa.ai/search</code>.
+          </p>
+        </div>
+
+        <div>
+          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
+            2. Score a wallet with an API key
+          </p>
+          <CodeBlock
+            label="curl: one score lookup with Bearer auth"
+            code={docsKeyedScoreLookupCurl(SITE_URL)}
+          />
+          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+            Get a free key on{" "}
+            <Link href="/signup" className="doc-link">
+              /signup
+            </Link>
+            , paste the secret into <code className="text-brand-deep">VET402_API_KEY</code>, and run
+            this line once. It counts against the monthly score lookup quota on the Free plan.
           </p>
         </div>
       </section>

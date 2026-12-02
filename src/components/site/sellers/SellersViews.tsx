@@ -48,6 +48,7 @@ import type { OtherChainAttempt } from "@/lib/sellers/board";
 
 export const SELLERS_PAGE_SIZE = 20;
 import { SELLER_DETAIL_LISTINGS_PAGE_SIZE as SELLER_LISTINGS_PAGE_SIZE } from "@/lib/sellers/detail-cache";
+import { indexableSellerHostsForSellersIntro } from "@/lib/sellers/seller-index-inline-links";
 export { SELLER_LISTINGS_PAGE_SIZE };
 
 function fmtUtc(iso: string | null): string {
@@ -479,7 +480,7 @@ export function SellersIndexView({
       {indexableHosts && indexableHosts.length > 0 ? (
         <p className="doc-p mt-4">
           Seller records with a delivery in the last 30 days or a signed payee claim ({n(indexableHosts.length)}):{" "}
-          {indexableHosts.slice(0, 12).map((h, i) => (
+          {indexableSellerHostsForSellersIntro(indexableHosts).map((h, i) => (
             <span key={h}>
               {i > 0 ? ", " : ""}
               <Link href={sellerPath(h)} className="underline">
@@ -487,7 +488,9 @@ export function SellersIndexView({
               </Link>
             </span>
           ))}
-          {indexableHosts.length > 12 ? ". Use search for other domains on Base." : "."}
+          {indexableHosts.length > indexableSellerHostsForSellersIntro(indexableHosts).length
+            ? ". Use search for other domains on Base."
+            : "."}
         </p>
       ) : null}
       <nav aria-label="Purchase results by chain" className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.84375rem]">
