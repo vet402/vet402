@@ -136,17 +136,24 @@ if (!TEST_DB) {
       assert.deepEqual(retained.drifted, []);
     });
 
-    await t.test("12/1: 凍結月の行が 1 行だけ足される", async () => {
-      const a = await anchors.anchorDay("2026-12-01");
-      const { payload } = await anchors.canonicalDayPayload(db, "2026-12-01");
+    await t.test("凍結した UTC 日の root に凍結月の行が 1 行だけ足され、それより前の日には足されない", async () => {
+      // frozen_at は DB の実時計で決まる（migration のトリガ）ので、行が入る日も実時計から決まる。
       const frozen = await mf.listFrozenMonthlyLedger(db);
       assert.equal(frozen.length, 1);
-      const expected = `${payload}\nmonthly-freeze:v1:2026-11:${frozen[0]!.contentSha256}`;
-      const heads = await anchors.getAnchors(10);
-      const prev = heads.find((h) => h.day === "2026-11-30")!.rootHash;
-      assert.equal(a.rootHash, createHash("sha256").update(prev).update("\n").update(expected).digest("hex"));
-      const v = await anchors.readDayVerificationInputs(db, "2026-12-01");
-      assert.equal(v.payload, expected);
+      const line = `monthly-freeze:v1:2026-11:${frozen[0]!.contentSha256}`;
+      const freezeDay = frozen[0]!.frozenAt.slice(0, 10);
+      assert.ok(freezeDay >= "2026-12-01", "11 月の凍結は 12/1 以降にしか走らない");
+      const days = [...new Set(["2026-12-01", freezeDay])];
+      let prev = (await anchors.getAnchors(10)).find((h) => h.day === "2026-11-30")!.rootHash;
+      for (const day of days) {
+        const a = await anchors.anchorDay(day);
+        const { payload } = await anchors.canonicalDayPayload(db, day);
+        const expected = day >= freezeDay ? `${payload}\n${line}` : payload;
+        assert.equal(a.rootHash, createHash("sha256").update(prev).update("\n").update(expected).digest("hex"), day);
+        const v = await anchors.readDayVerificationInputs(db, day);
+        assert.equal(v.payload, expected, day);
+        prev = a.rootHash;
+      }
     });
 
     await t.test("凍結のハッシュは公開の reports CSV から再現できる", async () => {
