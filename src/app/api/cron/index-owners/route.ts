@@ -30,8 +30,8 @@ export async function GET(request: NextRequest) {
       : Math.min(1_000_000, Math.max(1_000, Number.isFinite(requested) ? requested : 1_000_000));
 
     // 所有者索引と WalletSet 索引（2026-08-13・別 scope で FROM_BLOCK から前進）を同じ持ち時間で並べて回す。
-    // 追いついたと言えるのは両方が tip に届いたときだけ（caughtUp）。応答には、それぞれが進んだ
-    // ブロック数（blocksAdvanced）・予算で止まったか（stoppedByBudget）も出る。
+    // 追いついたと言えるのは owner と WalletSet ログが tip に届いたときだけ（caughtUp）。Base 状態読みの lap
+    // 完了は walletLogCaughtUp とは別。応答には進んだブロック数（blocksAdvanced）・予算で止まったかも出る。
     // 追いつかせ方は scripts/catch-up-owner-index.sh のループ。
     const { status, body, failures } = await runIdentityIndexes({ maxBlocks: BigInt(maxBlocks) });
     for (const failure of failures) logServerErrorSafe("cron.index-owners", failure);

@@ -288,22 +288,24 @@ export function currentVerdict(history: StatusHistory, now: Date): CurrentVerdic
   return { kind: "fresh", status: history.current.status, checkedAt: history.current.checkedAt, ageMs };
 }
 
-export async function getStatusHistory(windowDays = 30): Promise<StatusHistory> {
+export type StatusHistoryShell = Pick<StatusHistory, "current" | "monitoringSince" | "unreadable">;
+export type StatusHistoryDays = Pick<StatusHistory, "days" | "unreadable">;
+
+function unreadableHistoryShell(): StatusHistoryShell {
+  return { current: null, monitoringSince: null, unreadable: true };
+}
+
+function unreadableHistoryDays(): StatusHistoryDays {
+  return { days: [], unreadable: true };
+}
+
+/** Newest and oldest rows only. /status TTFB uses this before the 30-day table streams. */
+export async function getStatusHistoryShell(windowDays = 30): Promise<StatusHistoryShell> {
+  void windowDays;
   const db = getDb();
-  if (!db) return { current: null, days: [], monitoringSince: null };
+  if (!db) return { current: null, monitoringSince: null };
   try {
-    const cutoff = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
-    // 2026-11-18: 表の全行（8 月からの 23,360 行）を毎リクエスト読んで JS で絞っていた。
-    // 窓の行と、窓の外でも要る両端の 1 行ずつだけを読む。窓が空でも「最後の行」は stale の判定に要る。
-    const [inWindow, newest, oldest] = await Promise.all([
-      db
-        .select({
-          checkedAt: healthSnapshots.checkedAt,
-          status: healthSnapshots.status,
-          detail: healthSnapshots.detail,
-        })
-        .from(healthSnapshots)
-        .where(gte(healthSnapshots.checkedAt, cutoff)),
+    const [newest, oldest] = await Promise.all([
       db
         .select({ checkedAt: healthSnapshots.checkedAt, status: healthSnapshots.status })
         .from(healthSnapshots)
@@ -317,10 +319,44 @@ export async function getStatusHistory(windowDays = 30): Promise<StatusHistory> 
     ]);
     const current = newest[0] ? { status: newest[0].status as HealthStatus, checkedAt: newest[0].checkedAt } : null;
     const monitoringSince = oldest[0]?.checkedAt ?? null;
-    return { current, days: summarizeByDay(inWindow), monitoringSince };
+    return { current, monitoringSince };
   } catch (error) {
-    if (isMissingSchemaError(error)) return { current: null, days: [], monitoringSince: null };
-    logServerErrorSafe("status.history_unreadable", error);
+    if (isMissingSchemaError(error)) return { current: null, monitoringSince: null };
+    logServerErrorSafe("status.history_shell_unreadable", error);
+    return unreadableHistoryShell();
+  }
+}
+
+/** Rows inside the window, bucketed by UTC day. Streamed after the shell on /status. */
+export async function getStatusHistoryDays(windowDays = 30): Promise<StatusHistoryDays> {
+  const db = getDb();
+  if (!db) return { days: [] };
+  try {
+    const cutoff = new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000);
+    const inWindow = await db
+      .select({
+        checkedAt: healthSnapshots.checkedAt,
+        status: healthSnapshots.status,
+        detail: healthSnapshots.detail,
+      })
+      .from(healthSnapshots)
+      .where(gte(healthSnapshots.checkedAt, cutoff));
+    return { days: summarizeByDay(inWindow) };
+  } catch (error) {
+    if (isMissingSchemaError(error)) return { days: [] };
+    logServerErrorSafe("status.history_days_unreadable", error);
+    return unreadableHistoryDays();
+  }
+}
+
+export async function getStatusHistory(windowDays = 30): Promise<StatusHistory> {
+  const [shell, dayPart] = await Promise.all([getStatusHistoryShell(windowDays), getStatusHistoryDays(windowDays)]);
+  if (shell.unreadable || dayPart.unreadable) {
     return { current: null, days: [], monitoringSince: null, unreadable: true };
   }
+  return {
+    current: shell.current,
+    monitoringSince: shell.monitoringSince,
+    days: dayPart.days,
+  };
 }

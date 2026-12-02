@@ -382,7 +382,7 @@ test("cron runner: both indexes share one time budget and the body says how far 
   assert.equal(stopped.status, 200);
   const body = stopped.body as Record<string, unknown> & {
     walletIndex: Record<string, unknown>;
-    blocksAdvanced: { owner: number; wallet: number };
+    blocksAdvanced: { owner: number; wallet: number; walletState: number };
   };
   assert.equal(body.ok, true);
   assert.equal(body.caughtUp, false);
@@ -390,8 +390,11 @@ test("cron runner: both indexes share one time budget and the body says how far 
   const ownerCp = await checkpoint("identity_registry");
   const walletCp = await checkpoint(STATE_WALLET_SCOPE);
   assert.equal(body.blocksAdvanced.owner, Number(ownerCp! - START));
-  assert.ok(body.blocksAdvanced.wallet > 0, "wallet 状態読みが進む");
-  assert.ok(body.blocksAdvanced.owner > 0 && body.blocksAdvanced.wallet > 0, "2 つとも進む（片方が予算を食い切らない）");
+  assert.ok(body.blocksAdvanced.walletState > 0, "wallet 状態読みが進む");
+  assert.ok(
+    body.blocksAdvanced.owner > 0 && (body.blocksAdvanced.wallet > 0 || body.blocksAdvanced.walletState > 0),
+    "owner と wallet（ログまたは状態読み）が進む",
+  );
   assert.equal(body.toBlock, ownerCp!.toString());
   assert.ok(Number(body.walletIndex.toBlock) > 0 || walletCp !== null);
 
