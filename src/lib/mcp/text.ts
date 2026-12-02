@@ -27,10 +27,10 @@ export const SERVER_INSTRUCTIONS =
   "check_8004_agent re-reads one ERC-8004 Reputation Registry feedback and its proofOfPayment. " +
   "check_concordium_agent reads the CIS-8004 badge and vet402's verdict for one Concordium testnet agent. " +
   "Each record links to its public page at record_url, and method_url explains how vet402 measures. " +
-  "Call tools/list after initialize, then tools/call. This server does not send a tool-list notification.";
+  "Call tools/list after initialize, then tools/call. This server does not send a tool-list notification. " +
+  "Typical first calls: check_x402_seller with url https://api.exa.ai/search, find_x402_sellers with query weather, check_nearai_attestation with {}, check_payment_proof with network eip155:8453 and a Base transaction hash.";
 
 export const TOOL_EMPTY_HINT = {
-  check_x402_seller: "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
   check_my_x402_endpoint: "Pass url: any https URL on your host, such as https://api.exa.ai/search.",
   find_x402_sellers: "Pass query: words to match listing URLs and descriptions, such as weather.",
   check_concordium_agent: "Pass agent: a Concordium CIS-8004 agent token id, such as 1350, or the Concordium account that owns it.",
@@ -46,8 +46,8 @@ export const TOOL_TEXT = {
   get_purchase_receipts: {
     title: "Signed receipts of vet402 purchases",
     description:
+      "Required: exactly one of url (absolute https x402 URL) or purchase_id (uuid from export.csv). Optional limit 1 to 5. " +
       "Returns the Ed25519 signed purchase_receipt.v1 receipts vet402 issued for its own test purchases, newest first. " +
-      "Pass url (an absolute https x402 URL) for the receipts of that listing, or purchase_id for the receipts of one purchase. " +
       "A receipt records the terms the seller offered (terms_hash), what vet402 paid, the sha256 of the paid response and the outcome, at issued_at. " +
       "It does not judge whether the response content was correct. Each receipt_sha256 is a line in the ledger root payload of the UTC day anchor.day. " +
       "Checks are at https://vet402.com/docs/receipts. Up to 5 receipts per call. It changes no data, needs no API key and has no charge.",
@@ -55,9 +55,9 @@ export const TOOL_TEXT = {
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:
+      "Required: url (absolute https, for example https://api.exa.ai/search). " +
       "For an x402 URL whose 402 response an agent holds, this returns what happened when vet402 paid that URL. " +
       "Look up vet402's published purchase record for one x402 URL. Read-only. It does not pay. " +
-      "Pass url: the absolute https x402 URL. " +
       "check_x402_seller shows what happened when vet402 paid an x402 URL: whether the payment settled, whether content came back, and the transaction where vet402 recorded one. " +
       "For WARN or BLOCK, read reason_codes. " +
       "verified_terms holds the payTo, amount and network of the last purchase where content came back, so they can be set against the terms of a 402 response. " +
@@ -74,9 +74,10 @@ export const TOOL_TEXT = {
   check_my_x402_endpoint: {
     title: "Check my x402 endpoint",
     description:
+      "Required: url (any https URL on your seller host, for example https://llm.gedx402.com/v1/chat). " +
       "Look up vet402's records for the x402 listings on one seller host. Read-only. It does not pay. " +
       "Shows whether vet402 finds the endpoint in the catalogs it reads, what happened when vet402 paid it, and when vet402 can buy again. " +
-      "Pass any URL on your host. The answer covers the listings on that host as shown on the public seller page, the failure modes vet402 recorded with links to the fix-first page, and the five most recent purchases with their transactions. " +
+      "The answer covers the listings on that host as shown on the public seller page, the failure modes vet402 recorded with links to the fix-first page, and the five most recent purchases with their transactions. " +
       "To look up a URL on a host you do not run, use check_x402_seller. " +
       "It changes no data, needs no API key and has no charge. Up to 30 calls per minute per IP. " +
       `Tool reference: ${SITE}/docs/mcp#tools.`,
@@ -84,6 +85,7 @@ export const TOOL_TEXT = {
   find_x402_sellers: {
     title: "Find x402 sellers with delivered purchases",
     description:
+      "Required for a search: query (for example weather or search). Optional limit from 1 to 10 (default 5). An empty arguments object returns a short hint. " +
       "Which x402 listings match these words and have a strong delivered record in the last 30 days? Read-only. It does not pay. " +
       "Listings whose URL or description matches query, among those with at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. " +
       "Order matches GET /api/v1/find with the same words: the 95% Wilson lower bound on the delivered share, then deliveries in the last 30 days, then the latest paid test. " +
@@ -96,8 +98,8 @@ export const TOOL_TEXT = {
   check_concordium_agent: {
     title: "Concordium agent badge and vet402 verdict",
     description:
+      "Required: agent (Concordium CIS-8004 token id, for example 1350, or the Concordium account that owns it). " +
       "Look up one Concordium CIS-8004 agent on Concordium testnet. Read-only. It does not pay and signs nothing. " +
-      "Pass agent: the agent token id, such as 1350, or the Concordium account that owns it. " +
       "The answer holds badge_status from the agent registry, verdict (go, no or unproven) from the payments vet402 made to the agent, trust_summary in one line, and row_url for the transaction behind the verdict. " +
       "go means what vet402 paid for arrived. no means payments did not arrive. unproven means vet402 has no counted payment for the agent, and an agent vet402 does not know comes back as unproven. " +
       "The check is read from vet402-concordium.fly.dev, and the request carries the agent and the caller name vet402.com-mcp. " +
@@ -106,8 +108,8 @@ export const TOOL_TEXT = {
   check_8004_agent: {
     title: "Re-read ERC-8004 feedback proofOfPayment",
     description:
+      "Required: agentId (ERC-8004 token id on Base by default). Optional: chain (eip155:8453), client (0x address), feedbackIndex. " +
       "Look up one ERC-8004 feedback and whether its payment proof matches. Read-only. It does not pay. " +
-      "Pass agentId. Add client and feedbackIndex when the person names them. " +
       "check_8004_agent loads one ERC-8004 Reputation Registry feedback on Base by default (chain eip155:8453), fetches its feedbackURI JSON, re-reads proofOfPayment on chain, and returns the same verdict and checks as GET /api/v1/erc8004/check. Recipient pass comes from vet402 state (agent payTo, owner, agentWallet). Payees named inside the feedback body do not count. " +
       "Pass agentId with client to read that client's latest feedback, or with feedbackIndex to read one feedback. Pass client when more than one client left feedback at the same index. chain accepts eip155:8453 and defaults to it. verdict is verified, verified_payment_unlinked_client, payment_recipient_unverified, mismatch, no_proof, or unreadable. " +
       "Use it when an agent's reputation cites a payment. To read a seller PAYMENT-RESPONSE directly, use check_payment_proof. " +
@@ -116,6 +118,7 @@ export const TOOL_TEXT = {
   check_nearai_attestation: {
     title: "NEAR AI TEE attestation snapshot",
     description:
+      "Required: none. Pass an empty arguments object {}. " +
       "Read the latest NEAR AI Cloud TEE snapshot after vet402 re-runs the published NEAR AI Inference SDK verification steps (pinned commit 085a304). Read-only. No API key. " +
       "Before the first daily run the answer is status no_run_yet with next_run_utc (09:00 UTC) and an empty models list. " +
       "After a run it lists Gateway keyless ECDSA TLS binding, Intel PCS TDX checks, and NRAS GPU JWKS results for vllm models with attestationSupported. " +
@@ -125,6 +128,7 @@ export const TOOL_TEXT = {
   check_payment_proof: {
     title: "Read a payment response on its chain",
     description:
+      "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hex hash on that chain). " +
       "Read a seller payment receipt on its chain. Read-only. It does not pay. " +
       "Reads a seller PAYMENT-RESPONSE header, or a network and a transaction hash, on a chain vet402 reads again after a purchase. " +
       "It returns whether the transaction is on that chain, plus from, to, asset and amount in atomic units. " +
@@ -136,22 +140,30 @@ export const TOOL_TEXT = {
 
 /** 入力欄の説明（tools/list の inputSchema に載る）。 */
 export const INPUT_TEXT = {
-  receiptUrl: "The x402 URL whose purchase receipts you want, as an absolute https URL. Pass url or purchase_id.",
-  purchaseId: "One purchase id (uuid), as in export.csv. Pass url or purchase_id.",
+  receiptUrl:
+    "The x402 URL whose purchase receipts you want, as an absolute https URL (for example https://api.exa.ai/search). Pass url or purchase_id. Do not pass both.",
+  purchaseId: "One purchase id as a uuid, as in export.csv. Pass purchase_id or url. Do not pass both.",
   receiptLimit: "How many receipts to return for url, from 1 to 5. The default is 5.",
-  url: "The x402 URL, as an absolute https URL of up to 2048 characters.",
+  url:
+    "Required. The x402 URL as an absolute https URL (up to 2048 characters). Example: https://api.exa.ai/search. Bare host paths such as api.exa.ai/search are rejected.",
   method: "The HTTP method of the listing, such as GET or POST. Leave it out to look up GET first and then POST.",
-  sellerUrl: "Any https URL on your host, such as one of your x402 endpoints.",
-  query: "Words to match against listing URLs and descriptions, up to 80 characters.",
+  sellerUrl:
+    "Required. Any https URL on your seller host (up to 2048 characters). Example: https://llm.gedx402.com/v1/chat.",
+  query:
+    "Words to match against listing URLs and descriptions (1 to 80 characters). Example: weather or search. Omit the whole arguments object to get a short hint.",
   limit: "How many sellers to return, from 1 to 10. The default is 5.",
-  payment_response: "Seller PAYMENT-RESPONSE header as base64 JSON with transaction and network.",
-  payment_network: "Chain id, such as eip155:8453, or a name such as base. Pass it with transaction when payment_response is left out.",
-  payment_transaction: "Transaction hash on that chain. Pass it with network when payment_response is left out.",
-  erc8004_chain: "CAIP-2 chain id. The default is eip155:8453 (Base).",
-  erc8004_agent_id: "ERC-8004 agent token id on that chain.",
-  concordium_agent: "Concordium CIS-8004 agent token id, such as 1350, or the Concordium account that owns it.",
-  erc8004_client: "EVM address of the feedback client (0x…). Pass client or feedbackIndex.",
-  erc8004_feedback_index: "Feedback index for that client. Pass client or feedbackIndex.",
+  payment_response:
+    "Seller PAYMENT-RESPONSE header as base64 JSON whose decoded form has transaction and network strings.",
+  payment_network:
+    "Chain id when payment_response is omitted, for example eip155:8453 or base. Pass it together with transaction.",
+  payment_transaction:
+    "Transaction hash on that chain when payment_response is omitted, for example a 0x-prefixed EVM hash. Pass it together with network.",
+  erc8004_chain: "CAIP-2 chain id. Omit to use eip155:8453 (Base).",
+  erc8004_agent_id: "Required. ERC-8004 agent token id on that chain as a decimal string.",
+  concordium_agent:
+    "Required. Concordium CIS-8004 agent token id, such as 1350, or the Concordium account address that owns the agent.",
+  erc8004_client: "EVM address of the feedback client with 0x prefix. Pass client or feedbackIndex when the person names one.",
+  erc8004_feedback_index: "Feedback index for that client as a non-negative integer. Pass feedbackIndex or client when named.",
 } as const;
 
 /** 出力に載る固定文。 */
@@ -171,18 +183,23 @@ export const OUTPUT_TEXT = {
 
 /** エラーの語（isError の本文）。 */
 export const ERROR_TEXT = {
-  missing_receipt_target: "Pass exactly one of url (an absolute https x402 URL) and purchase_id (a uuid).",
+  missing_receipt_target:
+    "Pass exactly one of url (absolute https x402 URL, for example https://api.exa.ai/search) and purchase_id (uuid from export.csv).",
   invalid_purchase_id: "purchase_id must be a uuid, as in export.csv.",
-  invalid_url: "url must be an absolute https URL of up to 2048 characters.",
+  invalid_url:
+    "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.",
   missing_x402_url:
     "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
-  missing_endpoint_url: "Pass url: any https URL on your host, such as https://api.exa.ai/search.",
+  missing_endpoint_url:
+    "Pass url: any https URL on your host, such as https://llm.gedx402.com/v1/chat or https://api.exa.ai/search.",
   invalid_method: "method must be 1 to 10 letters, such as GET or POST.",
-  invalid_query: "query must be 1 to 80 characters.",
+  invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   invalid_host: "The host of url is not one vet402 can look up.",
-  invalid_payment_response: "payment_response must be base64 JSON with transaction and network.",
-  invalid_transaction: "transaction must be a hash on that chain.",
-  invalid_body: "Pass payment_response, or pass network and transaction.",
+  invalid_payment_response:
+    "payment_response must be base64 JSON whose decoded form has transaction and network strings.",
+  invalid_transaction: "transaction must be a hash on that chain, for example a 0x-prefixed EVM hash on Base.",
+  invalid_body:
+    "Pass payment_response (base64 JSON), or pass network and transaction together (for example network eip155:8453 and a transaction hash).",
   invalid_chain: "chain must be eip155:8453 when set.",
   invalid_agent_id:
     "Pass agentId: the ERC-8004 token id. Add client and feedbackIndex when the person names them. agentId must be a decimal token id.",
