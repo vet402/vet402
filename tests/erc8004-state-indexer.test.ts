@@ -6,6 +6,7 @@ import {
   foldStateMulticallBatch,
   indexErc8004StateChain,
   ERC8004_STATE_TARGETS,
+  walletLapStartScope,
   type StateFoldState,
 } from "@/lib/indexer/erc8004-state-indexer";
 import { erc8004StateCheckpointScope } from "@/lib/db/erc8004-chain-index";
@@ -202,6 +203,40 @@ test("Base wallet lap ends after the owner index's highest id, resets to 0, and 
   assert.equal(mem.rows.get(scope)?.lastBlock, 0n, "the id cursor goes back to 0 for the next lap");
   assert.equal(mem.rows.get(`${scope}:lap_start_block`)?.lastBlock, 64_000_000n);
   assert.equal(mem.rows.get("identity_registry_wallets")?.lastBlock, 64_000_000n, "resolver coverage = the lap's start block");
+});
+
+test("A finished wallet lap does not jump the resolver checkpoint past the WalletSet log cursor", async () => {
+  const baseTarget = ERC8004_STATE_TARGETS.find((t) => t.caip2 === "eip155:8453")!;
+  const mem = memoryCheckpoints();
+  mem.rows.set("identity_registry_wallets", { lastBlock: 58_572_147n, lastCursor: null, supplyEstimate: null });
+  const lapStartScope = walletLapStartScope("eip155:8453");
+  mem.rows.set(lapStartScope, { lastBlock: 64_000_000n, lastCursor: null, supplyEstimate: null });
+  const scope = erc8004StateCheckpointScope("eip155:8453");
+  mem.rows.set(scope, { lastBlock: 1_230_000n, lastCursor: "0", supplyEstimate: 1_231_827n });
+  const r = await indexErc8004StateChain(baseTarget, {
+    maxIds: 10_000,
+    timeBudgetMs: 60_000,
+    startedAt: 0,
+    deps: {
+      now: () => 0,
+      env: {},
+      makeClient: () => ({}) as never,
+      ...mem.deps,
+      aggregate3: walletOnlyAggregate([]),
+      applyChain: async () => {},
+      applyWallets: async () => {},
+      walletUpperBound: async () => 1_231_827n,
+      getBlockNumber: async () => 64_500_000n,
+    },
+  });
+  assert.equal(r.status, "ok");
+  if (r.status !== "ok") return;
+  assert.equal(r.lapComplete, true);
+  assert.equal(
+    mem.rows.get("identity_registry_wallets")?.lastBlock,
+    58_572_147n,
+    "GREATEST must not advance the resolver checkpoint until the log index has scanned that block",
+  );
 });
 
 test("A lap with no recorded start does not move the resolver checkpoint", async () => {
