@@ -329,7 +329,7 @@ export default async function ObservatoryStatePage() {
           </div>
         </details>
 
-        <h1 className="page-title mt-8">State of x402</h1>
+        <h1 className="page-title mt-6">State of x402</h1>
         {/* 2026-11-30 SEO: 11 impressions at position 5 and 0 clicks (GSC 2026-10-31..11-27). Answer first, counts with the read time. */}
         <p className="doc-p mt-4 text-brand">
           {(() => {
@@ -337,7 +337,7 @@ export default async function ObservatoryStatePage() {
             return counts ? `${counts} ${OBSERVATORY_STATE_LEAD_SCOPE}` : OBSERVATORY_STATE_LEAD_FALLBACK;
           })()}
         </p>
-        <dl className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <dt className="text-brand-deep">
               <MetricGlossaryLink id="l1-settled" />
@@ -428,7 +428,7 @@ export default async function ObservatoryStatePage() {
             </p>
           </div>
         </details>
-        <div className="mt-8 flex flex-col gap-1 sm:flex-row sm:gap-0">
+        <div className="mt-6 flex flex-col gap-1 sm:flex-row sm:gap-0">
           <p className="shrink-0 text-brand-deep sm:w-[10ch]">Abstract</p>
           <p className="min-w-0 max-w-[62ch] text-brand">
             Reports of dead endpoints and silent catalog delisting in the x402 ecosystem have so
