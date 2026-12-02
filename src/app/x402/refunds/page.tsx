@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
 
 const REFUNDS_PATH = "/x402/refunds";
 const REFUNDS_UPDATED = "2026-11-12";
@@ -69,8 +70,7 @@ export default async function RefundsPage() {
     {
       // 2026-11-30 AI citation Q12: the question as a buyer types it after a failed paid call.
       question: "An x402 seller took my payment but returned an error. What can I do?",
-      answer:
-        "Keep the transaction hash and the response. Read the scheme in the 402 you paid. Under exact with the default flow, a call whose handler failed is not settled, so check on chain whether the transfer settled. Under auth-capture, ask the seller to void or refund, and once the capture deadline passes on a hold the seller did not capture, the buyer can reclaim it. Under an upfront exact payment the transfer is final, and any refund is up to the seller. vet402 does not refund payments. It records what came back when it paid each seller, so the next payment can be checked first.",
+      answer: REFUNDS_Q12_ANSWER,
     },
     {
       question: "How often does a paid x402 call come back with nothing?",
@@ -129,6 +129,7 @@ export default async function RefundsPage() {
         </div>
 
         <h1 className="page-title mt-8">{REFUNDS_TITLE}</h1>
+        <p className="doc-p">{REFUNDS_Q12_LEAD}</p>
         <p className="doc-p">
           When an x402 payment fails or the seller does not deliver after settlement, recovery depends on the payment
           scheme the seller offered in its 402.
