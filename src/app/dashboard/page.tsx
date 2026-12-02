@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { SITE_URL } from "@/lib/site-url";
+import { SIGNUP_FIRST_CALL_PAYEE } from "@/lib/docs/signup-first-call";
 
 type Overview = {
   apiKey: { id: string; name: string | null; plan: string } | null;
@@ -190,7 +191,7 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
       ? `${window.location.origin}/api/v1`
       : `${SITE_URL}/api/v1`;
   const curl = `curl -H "Authorization: Bearer $API_KEY" \\
-  ${base}/payees/0xd8da6bf26964af9d7eed9e03e53415d37aa96045/score`;
+  ${base}/payees/${SIGNUP_FIRST_CALL_PAYEE}/score`;
   return (
     <div className="dash-card bg-zinc-900 p-6 text-zinc-100">
       <p className="font-[family-name:var(--font-display)] text-[0.84375rem] font-semibold">
@@ -209,7 +210,7 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
           </Link>
         )}
         <Link
-          href="/payee/0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
+          href={`/payee/${SIGNUP_FIRST_CALL_PAYEE}`}
           className="text-white underline"
         >
           Or see a live score in the browser
