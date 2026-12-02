@@ -18,7 +18,7 @@ import { GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-assets";
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
-import { faqPageJsonLd, statisticsFaq } from "@/lib/x402/aeo-faqs";
+import { faqPageJsonLd, statisticsFaq, statisticsHeadlineSentence } from "@/lib/x402/aeo-faqs";
 import {
   STATISTICS_DEFINITIONS,
   STATISTICS_PAGE_DESCRIPTION,
@@ -45,10 +45,6 @@ function fmt(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-function formatReadDate(iso: string): string {
-  return iso.slice(0, 10);
-}
-
 export default async function X402StatisticsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const stats = await getObservatoryStatsCached().catch(() => null);
@@ -56,10 +52,7 @@ export default async function X402StatisticsPage() {
   const readAt = stats?.readAt ?? null;
   const rows = stats?.l1.byChain ?? [];
 
-  const answerLead =
-    live && stats
-      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid purchases. ${fmt(stats.l1.settled)} settled and ${fmt(stats.l1.delivered)} delivered, as of ${formatReadDate(stats.readAt)}.`
-      : null;
+  const answerLead = live && stats && readAt ? statisticsHeadlineSentence(stats.l1, readAt) : null;
 
   const dataset = live && readAt
     ? datasetJsonLd({

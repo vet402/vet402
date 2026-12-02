@@ -215,37 +215,6 @@ function hostnameOf(url: string): string | null {
 // ① check_x402_seller
 // ------------------------------------------------------------
 
-export function emptyCheckSellerHint(asOf: string): CheckSellerOutput {
-  return {
-    evidence_age: null,
-    canonical_url: null,
-    method: null,
-    not_in_catalog: true,
-    recommendation: null,
-    reason_codes: [],
-    reasons: [],
-    delivery: null,
-    l0_status: null,
-    verified_terms: null,
-    verified_pay_to_by_network: [],
-    spending_halted: null,
-    refunds: null,
-    freshness: null,
-    l1_purchases: [],
-    same_host_listings: [],
-    listing_sources: listingSources(),
-    note: TOOL_EMPTY_HINT.check_x402_seller,
-    record_url: null,
-    method_url: METHOD_URL,
-    diagnose_url: null,
-    as_of: asOf,
-    truncated: false,
-    next_action: null,
-    rules_version: PUBLIC_RULES_VERSION,
-    alternatives: [],
-  };
-}
-
 async function alternativesForCheck(
   deps: CheckSellerDeps,
   subject: {
@@ -815,8 +784,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     },
     async (args) =>
       guarded(state, TOOL_NAMES.checkSeller, async () => {
-        const now = (deps.now ?? (() => new Date()))();
-        if (!args.url?.trim()) return ok(emptyCheckSellerHint(now.toISOString()));
+        if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         return ok(await checkSeller(deps, { url: args.url, method: args.method }));
       }),

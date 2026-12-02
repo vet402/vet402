@@ -97,6 +97,7 @@ test("internal links: home and /sellers use indexable host list", () => {
   assert.match(read("src/app/sellers/page.tsx"), /indexableHosts=/);
   const views = read("src/components/site/sellers/SellersViews.tsx");
   assert.match(views, /delivery in the last 30 days or a signed payee claim/);
+  assert.match(views, /indexableSellerHostsForSellersIntro/);
   // Hosts outside the gate stay clickable for the seller but pass no link signal.
   assert.match(views, /rel=\{sellerLinkRel\(/);
   assert.match(views, /"nofollow"/);
