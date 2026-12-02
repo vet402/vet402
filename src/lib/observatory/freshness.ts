@@ -53,7 +53,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     cacheControl: null,
     maxStaleSec: 300,
     mechanism:
-      "no `Cache-Control`; each server instance reuses a decision it computed for up to 5 minutes (`DECISION_CACHE_TTL_MS`), so a copy can be up to 5 minutes old",
+      "no `Cache-Control`. Each server instance reuses a decision it computed for up to 5 minutes (`DECISION_CACHE_TTL_MS`), so a copy can be up to 5 minutes old",
   },
   {
     ...cc(

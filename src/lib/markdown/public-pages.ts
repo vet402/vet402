@@ -22,6 +22,7 @@ import {
   VOCABULARY_GROUP_LABELS,
 } from "@/lib/observatory/vocabulary";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { statisticsHeadlineSentence } from "@/lib/x402/aeo-faqs";
 import { getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
 import {
   ERC8004_OBSERVATORY_CHAINS,
@@ -264,8 +265,8 @@ export async function renderStatisticsMarkdown(): Promise<string> {
   const live = stats !== null;
   const readAt = stats?.readAt ?? null;
   const answerLead =
-    live && stats
-      ? `vet402 has attempted ${fmt(stats.l1.attempts)} paid x402 purchases; ${fmt(stats.l1.settled)} settled on-chain and ${fmt(stats.l1.delivered)} came back delivered, as of ${readAt!.slice(0, 10)}.`
+    live && stats && readAt
+      ? statisticsHeadlineSentence(stats.l1, readAt)
       : "The ledger could not be read for this rendering, so no counts are shown.";
 
   const lines = [
