@@ -139,8 +139,9 @@ beforeEach(async () => {
   rpc.onGetLogs = () => {
     clock += MS_PER_GETLOGS;
   };
-  rpc.onEthCall = () => {};
   rpc.hangGetLogs = () => false;
+  rpc.beforeGetLogs = () => {};
+  rpc.onEthCall = () => {};
   clock = 0;
 });
 
@@ -373,21 +374,24 @@ test("owner: a segment with too many events is closed at the end of a read windo
 
 test("cron runner: both indexes share one time budget and the body says how far each moved, whether the budget stopped it, and caughtUp", { skip }, async () => {
   const { runIdentityIndexes } = await import("@/lib/indexer/identity-index-run");
-  // 並列の 3 索引は本番では壁時計を共有する。注入時計だけだと getLogs が一瞬で予算を食い、
-  // 状態読みが 0 id で time_budget になり得る（CI の wallet 状態読みが進む）。仮想時計は RPC のたびに
-  // 進めるが、now() は壁時計より先に進まない。
-  const tick = () => {
-    clock += MS_PER_GETLOGS;
+  // 3 つの索引は 1 つの注入時計を共有し、時計を進めるのは eth_getLogs だけ。getLogs が先に 50 秒ぶん進めると、
+  // 状態読みは 1 件も書かずに time_budget で終わる（CI で順番しだいに落ちた）。状態読みの最初の1束が
+  // agents.wallet に書かれてから getLogs に答える（1周が終わると checkpoint は 0 に戻るので、それは見ない）。3 秒で書かれなければ、そのまま答えて断言で落とす。
+  let stateBatchWritten = false;
+  rpc.beforeGetLogs = async () => {
+    const until = Date.now() + 3_000;
+    while (!stateBatchWritten && Date.now() < until) {
+      if ((await walletRows()).length > 0) stateBatchWritten = true;
+      else await new Promise((r) => setTimeout(r, 5));
+    }
+    stateBatchWritten = true; // 待つのは最初の1回だけ
   };
-  const wall0 = Date.now();
-  const parallelNow = () => Math.min(clock, Date.now() - wall0);
-  rpc.onEthCall = tick;
   const stopped = await runIdentityIndexes({
     maxBlocks: 250_000n,
     segmentBlocks: SEG,
-    timeBudgetMs: 80,
+    timeBudgetMs: 50_000,
     hardStopMs: 1_000_000, writeDeadlineMs: 1_000_000,
-    now: parallelNow,
+    now,
   });
   assert.equal(stopped.status, 200);
   const body = stopped.body as Record<string, unknown> & {
@@ -408,27 +412,14 @@ test("cron runner: both indexes share one time budget and the body says how far 
   assert.equal(body.toBlock, ownerCp!.toString());
   assert.ok(Number(body.walletIndex.toBlock) > 0 || walletCp !== null);
 
-  try {
-    clock = 0;
-    const wall1 = Date.now();
-    const catchUpNow = () => Math.min(clock, Date.now() - wall1);
-    const done = await runIdentityIndexes({
-      maxBlocks: 250_000n,
-      segmentBlocks: SEG,
-      timeBudgetMs: 1_000_000,
-      hardStopMs: 1_000_000,
-      writeDeadlineMs: 1_000_000,
-      now: catchUpNow,
-    });
-    const doneBody = done.body as Record<string, unknown>;
-    assert.equal(doneBody.ok, true);
-    assert.equal(doneBody.caughtUp, true);
-    assert.equal(doneBody.stoppedByBudget, false);
-    assert.equal(await checkpoint("identity_registry"), TIP);
-    assert.deepEqual(await walletRows(), EXPECTED_WALLET_ROWS, "wallet 状態読みで agents.wallet が揃う");
-  } finally {
-    rpc.onEthCall = () => {};
-  }
+  clock = 0;
+  const done = await runIdentityIndexes({ maxBlocks: 250_000n, segmentBlocks: SEG, timeBudgetMs: 1_000_000, hardStopMs: 1_000_000, writeDeadlineMs: 1_000_000, now });
+  const doneBody = done.body as Record<string, unknown>;
+  assert.equal(doneBody.ok, true);
+  assert.equal(doneBody.caughtUp, true);
+  assert.equal(doneBody.stoppedByBudget, false);
+  assert.equal(await checkpoint("identity_registry"), TIP);
+  assert.deepEqual(await walletRows(), EXPECTED_WALLET_ROWS, "wallet 状態読みで agents.wallet が揃う");
 });
 
 test("owner: a segment whose writes cross the write deadline is not checkpointed, and the run still answers", { skip }, async () => {
