@@ -139,10 +139,10 @@ test("settlement_source: tx を名指したのが売り手か vet402 の索引�
       want: "vet402_lane_record",
     },
     {
-      name: "EVM レーン写し",
+      name: "EVM レーン写し（Robinhood・公開本番と同じ vet402_index）",
       txHash: TX,
       late: { source: "chain_read", txHash: TX, matchedBy: "evm_lane_public_record" },
-      want: "vet402_lane_record",
+      want: "vet402_index",
     },
   ];
   for (const c of cases) {
