@@ -255,6 +255,21 @@ export default async function Home() {
                 For operators
               </Link>
             </p>
+            <p className={s.body}>
+              Read more:{" "}
+              <Link href="/x402/seller-reputation-api" className={s.inlineLink}>
+                x402 seller reputation API
+              </Link>
+              ,{" "}
+              <Link href="/x402/trust-score" className={s.inlineLink}>
+                x402 trust score
+              </Link>
+              , and{" "}
+              <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.inlineLink}>
+                do x402 sellers deliver after payment
+              </Link>
+              .
+            </p>
           </div>
 
           {receipt ? (
@@ -409,13 +424,12 @@ export default async function Home() {
             ERC-8004 agents
           </h2>
           <p className={s.body}>
-            ERC-8004 registers AI agents on chain. vet402 matches them to payTo addresses from its purchase ledger.
-          </p>
-          <div className={s.sectionAction}>
-            <Link href="/erc-8004" className={s.btnQuiet}>
-              ERC-8004 overview
+            ERC-8004 registers AI agents on chain. vet402 matches them to payTo addresses from its purchase ledger.{" "}
+            <Link href="/erc-8004" className={s.inlineLink}>
+              ERC-8004 reputation feedback from x402 payments
             </Link>
-          </div>
+            .
+          </p>
         </section>
 
         <section className={s.section} aria-labelledby="lp-use-vet402">

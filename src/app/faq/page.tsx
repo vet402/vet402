@@ -79,6 +79,10 @@ export default async function FaqPage() {
             what is x402
           </Link>
           ,{" "}
+          <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className="doc-link">
+            do x402 sellers deliver after payment
+          </Link>
+          ,{" "}
           <Link href="/x402/stablecoin-payments" className="doc-link">
             how AI agents pay with stablecoins
           </Link>

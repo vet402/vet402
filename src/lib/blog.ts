@@ -43,7 +43,7 @@ export const BLOG_POSTS: BlogPost[] = [
     seoTitle: "Do x402 sellers deliver after payment? Nov 2026",
     seoDescription: "98.2 percent of counted settled x402 payments vet402 made from 2026-11-01 to 2026-11-28 delivered. Where the misses sat, and how to repeat the count.",
     publishedAt: "2026-11-29",
-    updatedAt: "2026-11-29",
+    updatedAt: "2026-11-30",
     // 2026-11-29 SEO: 数字は公開の export.csv（x-vet402-retrieved-at 2026-11-29T13:47:16.887Z）から数え、
     // 同じ数を台帳の DB に読み取り専用の SQL で当てて一致を確かめた（遅れて結ばれた決済で後から少し動く）。
     // 届かなかった売り手の名前は出さない。

@@ -20,7 +20,8 @@ test("home indexed sellers: count and /sellers only (no per-host links)", () => 
 test("home lower sections: headings, body copy, and clear CTAs", () => {
   const page = read("src/app/page.tsx");
   assert.match(page, /id="lp-erc8004"/);
-  assert.match(page, /href="\/erc-8004" className=\{s\.btnQuiet\}/);
+  assert.match(page, /href="\/erc-8004" className=\{s\.inlineLink\}/);
+  assert.match(page, /ERC-8004 reputation feedback from x402 payments/);
   assert.doesNotMatch(page, /See the ERC-8004 overview/);
   assert.match(page, /USE_VET402_CARDS/);
   assert.match(page, /linksTwo/);

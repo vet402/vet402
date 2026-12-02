@@ -8,6 +8,11 @@ import { LLM_QUESTIONS } from "@/components/site/x402-answers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
 
 const REV = "2026-10-26";
+const LLM_ANSWER_LASTMOD: Record<string, string> = {
+  "/x402": "2026-11-10",
+  "/x402/stablecoin-payments": REV,
+  "/x402/check-a-seller": "2026-11-30",
+};
 
 test("回答頁とチェーン頁は静的 sitemap に入り、/sellers 入口は入らない（I4 の /sellers/{host} は可）", async () => {
   const urls = await sitemap();
@@ -15,8 +20,8 @@ test("回答頁とチェーン頁は静的 sitemap に入り、/sellers 入口�
     if (q.path.startsWith("/blog/")) continue;
     const hit = urls.find((e) => e.url.endsWith(q.path));
     assert.ok(hit, q.path);
-    // 2026-11-10: /x402 は主柱ページとして別の日付で足した。
-    assert.equal(String(hit.lastModified).slice(0, 10), q.path === "/x402" ? "2026-11-10" : REV);
+    const expected = LLM_ANSWER_LASTMOD[q.path] ?? REV;
+    assert.equal(String(hit.lastModified).slice(0, 10), expected);
   }
   for (const chain of GUIDE_CHAINS) {
     const hit = urls.find((e) => e.url.endsWith(`/x402/chains/${chain.slug}`));

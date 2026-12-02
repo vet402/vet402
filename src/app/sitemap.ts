@@ -101,7 +101,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // /memo is the long document the front page used to be, linked from /, indexable with a self canonical.
     { url: `${SITE_URL}/memo`, lastModified: REV_2026_11_08, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/docs/api`, lastModified: REV_2026_10_31, changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/docs/mcp`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/mcp`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/docs/receipts`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/connect`, lastModified: "2026-11-08", changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/for/agent-developers`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
@@ -116,7 +116,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-08-15: 観測所（L0/L1/L2）は本番稼働中だが sitemap から漏れていた。
     // 動的な /observatory/e/:id は /payee/:address と同じ理由（無限に生成できる）
     // で列挙しない — 各頁は自己参照 canonical を持ち、robots も許可済み。
-    { url: `${SITE_URL}/observatory`, lastModified: REV_2026_10_26, changeFrequency: "daily", priority: 0.8 },
+    { url: `${SITE_URL}/observatory`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.8 },
     {
       url: `${SITE_URL}/observatory/state`,
       lastModified: REV_2026_10_26,
@@ -169,10 +169,10 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-11-30: Solana monthly delivery reports. Only data files with status "final" are listed (a draft is noindex).
     ...solanaReportSitemapRows(),
     { url: `${SITE_URL}/x402/stablecoin-payments`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/check-a-seller`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/x402/trust-score`, lastModified: REV_2026_11_28, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/check-a-seller`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/x402/trust-score`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/refunds`, lastModified: ledgerDay, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/glossary`, lastModified: REV_2026_11_24, changeFrequency: "monthly", priority: 0.7 },
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
@@ -180,7 +180,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/reliability`, lastModified: "2026-11-30", changeFrequency: "daily", priority: 0.7 },
     { url: `${SITE_URL}/how-verdicts-work`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/security`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_24, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/commitments`, lastModified: "2026-12-01", changeFrequency: "monthly", priority: 0.55 },
