@@ -38,12 +38,17 @@ test("/status は shell と chain freshness を 60 秒キャッシュから読�
   const src = read("src/app/status/page.tsx");
   const cache = read("src/lib/health/status-cached-reads.ts");
   const history = read("src/components/site/status/StatusThirtyDayHistory.tsx");
+  const snapshot = read("src/lib/health/snapshot.ts");
   assert.match(src, /export const dynamic = "force-dynamic"/);
   assert.match(src, /primeStatusPageReads\(\)/);
   assert.match(src, /getStatusHistoryShellCached\(/);
   assert.match(src, /getChainFreshnessCached\(/);
   assert.match(src, /Status row read/);
   assert.match(src, /Chain rows read/);
+  assert.match(
+    src,
+    /Counts are published as observed, with no assumed 100% on quiet days\./,
+  );
   assert.match(src, /<Suspense[\s\S]*StatusThirtyDayHistory/);
   assert.match(history, /Daily rows read/);
   assert.match(history, /getStatusHistoryDaysCached/);
@@ -56,6 +61,23 @@ test("/status は shell と chain freshness を 60 秒キャッシュから読�
   assert.match(cache, /getStatusHistoryDays/);
   assert.match(cache, /primeStatusPageReads/);
   assert.match(cache, /cache\(getChainFreshnessCachedInner\)/);
+
+  const pageStart = src.indexOf("export default async function StatusPage");
+  const pageBody = src.slice(pageStart);
+  const pageFn = pageBody.slice(0, pageBody.indexOf("return ("));
+  assert.match(pageFn, /await getStatusHistoryShellCached\(/);
+  assert.equal(pageFn.includes("await getStatusHistoryDaysCached"), false);
+  assert.equal(pageFn.includes("await getChainFreshnessCached"), false);
+  assert.equal(pageFn.includes("await getStatusHistory("), false);
+
+  const shellFn = snapshot.slice(
+    snapshot.indexOf("export async function getStatusHistoryShell"),
+    snapshot.indexOf("export async function getStatusHistoryDays"),
+  );
+  assert.equal((shellFn.match(/\.limit\(1\)/g) ?? []).length, 2);
+  assert.doesNotMatch(shellFn, /gte\(healthSnapshots\.checkedAt/);
+  const daysFn = snapshot.slice(snapshot.indexOf("export async function getStatusHistoryDays"));
+  assert.match(daysFn, /\.where\(gte\(healthSnapshots\.checkedAt, cutoff\)\)/);
 });
 
 test("playground の page は描画中に observatory の重い読みを await しない", () => {
