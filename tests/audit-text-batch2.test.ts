@@ -95,8 +95,8 @@ test("A-07 gates a payment on getDecision and does not pay from the wallet score
   assert.match(signup, /A free API key adds score lookups for your agent\. Seller checks need no key\./);
   assert.match(signup, /The observatory, a resource decision, and payee lookup/);
   assert.equal(signup.includes("Score a payee before you pay"), false);
-  assert.match(signup, /signupFirstScoreLookupCurl/);
-  assert.match(signup, /Run your first score lookup/);
+  assert.match(signup, /baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb\/decision\?role=payer/);
+  assert.match(signup, /Read a resource decision/);
   const sdk = read("packages/sdk/src/index.ts");
   assert.match(sdk, /return new SpendGuard\(policy, \(payee\) => this\.getPayeeScore\(payee\)\)/);
 });

@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  SIGNUP_FIRST_CALL_PAYEE,
+  SIGNUP_FIRST_CALL_RESOURCE_ID,
   docsKeyedScoreLookupCurl,
-  signupFirstScoreLookupCurl,
+  signupFirstResourceDecisionCurl,
 } from "@/lib/docs/signup-first-call";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
@@ -20,30 +20,28 @@ function assertPublicEnglish(text: string, label: string) {
   assert.doesNotMatch(text, /;/, label);
 }
 
-test("signupFirstScoreLookupCurl embeds the issued key and hits payee score", () => {
+test("signupFirstResourceDecisionCurl embeds the issued key and hits payer decision", () => {
   const key = "vouch_test_key_abc";
-  const curl = signupFirstScoreLookupCurl(key, "https://vet402.com/api/v1");
+  const curl = signupFirstResourceDecisionCurl(key, "https://vet402.com/api/v1");
   assert.match(curl, /Authorization: Bearer vouch_test_key_abc/);
-  assert.match(curl, new RegExp(`/payees/${SIGNUP_FIRST_CALL_PAYEE}/score`));
-  assert.doesNotMatch(curl, /\/decision\?role=payer/);
+  assert.match(curl, new RegExp(`/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision\\?role=payer`));
+  assert.doesNotMatch(curl, /\/payees\/.*\/score/);
 });
 
-test("post-signup success is one copy step then run (no dashboard or docs detour)", () => {
+test("post-signup success starts with resource decision and restores billing and keys links", () => {
   const client = read("src/app/signup/SignupPageClient.tsx");
-  assert.match(client, /signupFirstScoreLookupCurl/);
-  assert.doesNotMatch(client, /\/resources\/baad6a17/);
-  assert.match(client, /Run your first score lookup/);
+  assert.match(
+    client,
+    /baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb\/decision\?role=payer/,
+  );
+  assert.match(client, /Read a resource decision/);
   const successStart = client.indexOf("if (apiKey)");
   const success = client.slice(successStart, client.indexOf("  return (\n    <main", successStart + 1));
-  assert.equal(
-    (success.match(/<Link href/g) ?? []).length,
-    2,
-    "success view links only to API reference and dashboard",
-  );
   assert.match(success, /href="\/docs\/api"/);
-  assert.doesNotMatch(success, /href="\/dashboard\/billing"/);
-  assert.doesNotMatch(success, /href="\/dashboard\/keys"/);
-  assert.doesNotMatch(success, /href=`\/payee\//);
+  assert.match(success, /href="\/dashboard\/billing"/);
+  assert.match(success, /href="\/dashboard\/keys"/);
+  assert.match(success, /\/payee\/\$\{SAMPLE_WALLET\}/);
+  assert.match(success, /the secret is not recoverable later/);
 });
 
 test("post-signup copy still wires WO-2 success fragment and monthly score quota", () => {
@@ -86,12 +84,13 @@ test("docs quickstart lists keyed score lookup with a signup link before resolve
   assert.match(intro, /Step 2 needs a free API key/);
 });
 
-test("funnel step budget: form needs email, terms, submit, then one curl copy", () => {
+test("funnel step budget: form needs email, terms, submit, then one decision curl copy", () => {
   const client = read("src/app/signup/SignupPageClient.tsx");
   const form = client.slice(client.indexOf("<form"), client.indexOf("</form>") + "</form>".length);
   assert.match(form, /name="email"/);
   assert.match(form, /name="acceptedTerms"/);
   assert.equal((form.match(/type="submit"/g) ?? []).length, 1);
-  assert.match(client, /signupFirstScoreLookupCurl\(apiKey, base\)/);
+  assert.match(client, /Authorization: Bearer \$\{apiKey\}/);
+  assert.match(client, /decision\?role=payer/);
   assert.equal((client.match(/<h2 className="sec-head">/g) ?? []).length, 1, "success view exposes one numbered action");
 });
