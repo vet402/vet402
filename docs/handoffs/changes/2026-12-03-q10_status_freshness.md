@@ -1,0 +1,5 @@
+## 2026-12-03 /status 初回 TTFB の点検不合格の塞ぎ
+
+- **何を**: `origin/main` へ rebase。Abstract の `Counts are published as observed, with no assumed 100% on quiet days.` を維持（`tests/pmf85-pages-ttfb.test.ts` で固定）。初回 TTFB の「0.8 秒以下」は CI で時刻計測せず、(a) `StatusPage` が shell 読み（`getStatusHistoryShell` の 2×`limit(1)` のみ）だけを await する構造、(b) 30 日読みに 2 秒の人工遅延を入れても `renderToReadableStream` で shell マークが先に stream されること、を `tests/pmf85-pages-ttfb.test.ts` と `tests/status-page-shell-stream.test.ts` で固定。
+- **なぜ**: output/1202 の q10 点検 S8・S9 FAIL。数値 TTFB は環境依存のため試験は構造＋streaming で押さえ、実測は申し送りに書く。
+- **影響**: 本番未デプロイのため vet402 部門の本番 cold TTFB は従来どおり別途。手元 cold TTFB（`npm run build` + `APP_ENV=production` + `DATABASE_URL=postgres:///vouch_test` + ダミー必須 secret、`env -u POSTGRES_URL`、各回 `next start` 再起動後 1 本目 `curl -w time_starttransfer`）: **0.008961 / 0.008181 / 0.007777 / 0.008784 / 0.007061 s**（2026-12-03 JST、いずれも HTTP 200）。本番 DB・`.env*` は未使用。

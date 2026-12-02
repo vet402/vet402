@@ -7,17 +7,15 @@ import { STATUS_OG_DESCRIPTION, STATUS_OG_TITLE } from "@/lib/og/scored-route-og
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
-import {
-  currentVerdict,
-  rollupSevenDaySamples,
-  sevenUtcDaysEndingYesterday,
-  STATUS_STALE_AFTER_MS,
-  type CurrentVerdict,
-} from "@/lib/health/snapshot";
-import { formatPct1 } from "@/lib/util/pct";
+import { currentVerdict, STATUS_STALE_AFTER_MS, type CurrentVerdict } from "@/lib/health/snapshot";
 import { type ChainFreshness } from "@/lib/health/chain-freshness";
-import { getChainFreshnessCached, getStatusHistoryCached } from "@/lib/health/status-cached-reads";
+import {
+  getChainFreshnessCached,
+  getStatusHistoryShellCached,
+  primeStatusPageReads,
+} from "@/lib/health/status-cached-reads";
 import { CurrentIndexFreshness } from "@/components/site/status/CurrentIndexFreshness";
+import { StatusThirtyDayHistory } from "@/components/site/status/StatusThirtyDayHistory";
 
 /**
  * /status — B5, 2026-08-15. The record of vet402's own uptime, published the
@@ -60,13 +58,6 @@ export const metadata: Metadata = pageMetadata({
 
 export const dynamic = "force-dynamic";
 
-function VerdictWord({ ok, degraded, error }: { ok: number; degraded: number; error: number }) {
-  if (error > 0) return <span className="text-block-ink font-semibold">error</span>;
-  if (degraded > 0) return <span className="text-warn-ink">degraded</span>;
-  if (ok > 0) return <span className="text-brand-deep">ok</span>;
-  return <span className="text-brand-lift">no observations</span>;
-}
-
 function fmtAge(ms: number): string {
   const min = Math.floor(ms / 60_000);
   if (min < 60) return `${min} min`;
@@ -105,10 +96,6 @@ function IntervalCell({ row }: { row: ChainFreshness }) {
   if (row.interval === "drift") return <span className="text-warn-ink">{pair} (differs from assumed)</span>;
   if (row.interval === "unknown") return <span className="text-brand-lift">not measured</span>;
   return <span>{pair}</span>;
-}
-
-function fmtDay(date: string): string {
-  return date;
 }
 
 function fmtDateTime(d: Date): string {
@@ -169,20 +156,15 @@ async function FreshnessTable() {
 }
 
 export default async function StatusPage() {
-  const history = await getStatusHistoryCached(30);
+  primeStatusPageReads();
+  const shell = await getStatusHistoryShellCached(30);
   const renderedAt = new Date();
-  const verdict = currentVerdict(history, renderedAt);
+  const verdict = currentVerdict({ ...shell, days: [] }, renderedAt);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Status", path: "/status" },
   ]);
-
-  // Sort newest first for the table; summarizeByDay returns oldest-first.
-  const daysNewestFirst = [...history.days].reverse();
-  const sevenDayWindow = sevenUtcDaysEndingYesterday(renderedAt);
-  const sevenDay = rollupSevenDaySamples(history.days, sevenDayWindow);
-  const sevenDayPct = formatPct1(sevenDay.degraded, sevenDay.total);
 
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -260,7 +242,7 @@ export default async function StatusPage() {
             <>No sample has been recorded yet.</>
           )}{" "}
           <span className="text-brand-lift">
-            History read {fmtDateTime(new Date(history.readAt))}. Page built {fmtDateTime(renderedAt)}.
+            Status row read {fmtDateTime(new Date(shell.readAt))}. Page built {fmtDateTime(renderedAt)}.
           </span>
         </p>
 
@@ -286,8 +268,8 @@ export default async function StatusPage() {
           <span>Last 30 days, by day</span>
         </h2>
         <p className="doc-p">
-          {history.monitoringSince ? (
-            <>Monitoring since {fmtDateTime(history.monitoringSince)}.</>
+          {shell.monitoringSince ? (
+            <>Monitoring since {fmtDateTime(shell.monitoringSince)}.</>
           ) : (
             <>No monitoring history yet. This page went live 2026-08-15.</>
           )}{" "}
@@ -295,76 +277,15 @@ export default async function StatusPage() {
           &quot;ok.&quot;
         </p>
 
-        {history.unreadable ? (
+        {shell.unreadable ? (
           <p className="doc-p text-brand-lift">
             The history could not be read when this page was built. It will reappear once the
-            database answers again; nothing here is assumed in the meantime.
-          </p>
-        ) : daysNewestFirst.length === 0 ? (
-          <p className="doc-p text-brand-lift">
-            No samples in the last 30 days. Traffic drives the sampling, so a quiet window can be
-            empty here even when nothing is wrong. See{" "}
-            <Link href="/observatory/methodology" className="underline">
-              the methodology
-            </Link>{" "}
-            for what this page can and cannot claim.
+            database answers again. Nothing here is assumed in the meantime.
           </p>
         ) : (
-          <>
-            <p className="doc-p">
-              Last 7 days: {sevenDay.degraded} of {sevenDay.total} samples degraded ({sevenDayPct}),{" "}
-              {sevenDay.error} errors.
-            </p>
-            <TableScroll label="Daily status samples over the last 30 days">
-              <table className="fact-table">
-                <caption className="sr-only">Daily status samples over the last 30 days</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Day</th>
-                    <th scope="col">Worst observed</th>
-                    <th scope="col" className="num">
-                      Samples
-                    </th>
-                    <th scope="col" className="num">
-                      ok
-                    </th>
-                    <th scope="col" className="num">
-                      degraded
-                    </th>
-                    <th scope="col" className="num">
-                      error
-                    </th>
-                    <th scope="col">Cause</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {daysNewestFirst.map((d) => (
-                    <tr key={d.date}>
-                      <td className="whitespace-nowrap">{fmtDay(d.date)}</td>
-                      <td>
-                        <VerdictWord ok={d.ok} degraded={d.degraded} error={d.error} />
-                      </td>
-                      <td className="num">{d.total}</td>
-                      <td className="num">{d.ok}</td>
-                      <td className="num">{d.degraded}</td>
-                      <td className="num">{d.error}</td>
-                      <td>
-                        {d.degraded > 0 ? (
-                          d.causes.length > 0 ? (
-                            d.causes.join(", ")
-                          ) : (
-                            <span className="text-brand-lift" aria-hidden="true">-</span>
-                          )
-                        ) : (
-                          <span className="text-brand-lift" aria-hidden="true">-</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableScroll>
-          </>
+          <Suspense fallback={<p className="doc-p text-brand-lift">Reading daily samples…</p>}>
+            <StatusThirtyDayHistory renderedAt={renderedAt} />
+          </Suspense>
         )}
 
         <h2 className="sec-head">

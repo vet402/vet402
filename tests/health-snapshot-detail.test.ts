@@ -212,12 +212,14 @@ test("/status ページは detail / latency / instance を読まない——admi
   assert.doesNotMatch(page, /instance/i);
 });
 
-test("getStatusHistory は detail を読むが latency / instance は読まない——Cause 列用に detail だけサーバー側で要約する", () => {
+test("getStatusHistoryDays は detail を読むが latency / instance は読まない——Cause 列用に detail だけサーバー側で要約する", () => {
   const snapshot = readFileSync(join(process.cwd(), "src/lib/health/snapshot.ts"), "utf8");
-  const history = snapshot.slice(snapshot.indexOf("export async function getStatusHistory"));
-  assert.match(history, /detail: healthSnapshots\.detail/);
-  assert.doesNotMatch(history, /latencyMs/);
-  assert.doesNotMatch(history, /instance/);
+  const days = snapshot.slice(snapshot.indexOf("export async function getStatusHistoryDays"));
+  assert.match(days, /detail: healthSnapshots\.detail/);
+  assert.doesNotMatch(days, /latencyMs/);
+  assert.doesNotMatch(days, /instance/);
+  const shell = snapshot.slice(snapshot.indexOf("export async function getStatusHistoryShell"));
+  assert.doesNotMatch(shell.slice(0, shell.indexOf("export async function getStatusHistoryDays")), /detail/);
 });
 
 // ------------------------------------------------------------
