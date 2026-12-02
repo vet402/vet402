@@ -3680,7 +3680,9 @@ export async function runL1Batch(
         if (summary.tierAgg) summary.tierAgg.capSkipped++;
         continue;
       }
-      candidate.tierAggMaxUnits = tierAggLeft.units - tierAggUsed.spentUnits;
+      // 402 が言う額は目録と違いうる。1 回の上限と、この枠の残りの小さい方で署名前に止める。
+      const tierAggLeftUnits = tierAggLeft.units - tierAggUsed.spentUnits;
+      candidate.tierAggMaxUnits = tierAggMaxPrice < tierAggLeftUnits ? tierAggMaxPrice : tierAggLeftUnits;
     }
     try {
       // レーンの accept 優先（LANE_NETWORK・レビュー C2/C4）: レーン枠から来た候補にだけ、その
