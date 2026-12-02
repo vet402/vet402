@@ -13,7 +13,7 @@
 
 ### 読み手一覧
 
-上記 API を参照するファイルは git grep で数え、**49 件**（`rules-version.ts` 除く）。表の行数と次の件数は一致する。
+上記 API を参照するファイルは git grep で数え、**50 件**（`rules-version.ts` 除く）。表の行数と grep の件数は一致する（申し送り `2026-12-03-pr3-review-fixes.md` の表を正）。
 
 ```bash
 git grep -l -E 'rulesVersionAt|publicRulesVersion|decisionRulesTextAt|methodLimitText|publishedDecisionRulesVersion|integrity13Active' \

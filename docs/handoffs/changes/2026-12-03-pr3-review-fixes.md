@@ -15,7 +15,7 @@
 ### 見つけたもの
 
 - **`purchase-receipts.pg.test`**: `vouch_test` に `scripts/sql/2026-12-01-purchase-receipts.sql` を当てると 42P01 は消える。1 本目の INSERT は `origin/main` でも同じ `purchase_receipts_insert_clock`（P0001）で落ちるため **環境／DB 時計** であり枝起因ではない。
-- **読み手表**: 下記 git grep と **49 件一致**（版表 `rules-version.ts` を除く）。
+- **読み手表**: 下記 git grep と **50 件一致**（版表 `rules-version.ts` を除く）。
 
 ```bash
 git grep -l -E 'rulesVersionAt|publicRulesVersion|decisionRulesTextAt|methodLimitText|publishedDecisionRulesVersion|integrity13Active' \
