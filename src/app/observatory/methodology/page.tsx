@@ -1018,8 +1018,11 @@ export default async function ObservatoryMethodologyPage() {
           then goes through the same re-read as a seller&apos;s claim before it reads{" "}
           <code>settled</code>. The seller did not name that transaction; vet402 did, and the record
           says so: the ledger export carries <code>settlement_source</code> as{" "}
-          <code>seller_claim</code>, <code>vet402_index</code> or <code>circle_gateway</code>, the endpoint page marks the row,
-          and the count is live as <code>l1.settledLateLinked</code>.{" "}
+          <code>seller_claim</code>, <code>vet402_index</code> or{" "}
+          <code>circle_gateway</code>, the endpoint page marks the row,
+          and the count is live as <code>l1.settledLateLinked</code>{" "}
+          (Keeta lane copies use <code>vet402_lane_record</code> and are not in that
+          count).{" "}
           {l1Tiers && l1Tiers.settled > 0 ? (
             <>
               At the current reading, {l1Tiers.settledLateLinked.toLocaleString()} of{" "}

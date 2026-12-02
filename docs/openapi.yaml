@@ -1238,13 +1238,16 @@ paths:
           response carried a settlement receipt naming it), `vet402_index`
           (no receipt came back; vet402's own settlements index found the
           transfer by payer, payee, exact amount and time window, and the row
-          then went through the same on-chain re-read), or `circle_gateway`
+          then went through the same on-chain re-read), `vet402_lane_record`
+          (vet402 copied the row from its Keeta lane test-purchase record;
+          repeat remeasurement, not organic demand), or `circle_gateway`
           (a Circle Gateway batch transaction stored beside the row). This value is absent while the Arc Gateway lane flag is off. That
           value can be set when `tx_hash` is empty, because the batch
           transaction is not the row's own `tx_hash`. Blank when the row has
           no `tx_hash` and no Circle Gateway batch transaction. The settled
           count of `vet402_index` rows is `l1.settledLateLinked` on
-          `/api/v1/observatory/state`.
+          `/api/v1/observatory/state` (Keeta lane copies use
+          `vet402_lane_record` and are not in that count).
         - `request_query` — which URL the paid request went to: `declared`
           (the query arguments the seller's own 402 declares in
           `extensions.bazaar.info.input.queryParams`, appended to the listed
@@ -5460,7 +5463,8 @@ paths:
                           exact amount, time window) before the same on-chain re-read. A
                           different axis from the two evidence strengths — not part of
                           their sum. The ledger export marks these rows
-                          `settlement_source=vet402_index`. Since 2026-09-20.
+                          `settlement_source=vet402_index` (Keeta lane copies use
+                          `vet402_lane_record` and are not in this count). Since 2026-09-20.
                       settledCircleGateway:
                         type: integer
                         description: >-
@@ -6105,11 +6109,12 @@ paths:
                         settlementSource:
                           type: string
                           nullable: true
-                          enum: [seller_claim, vet402_index, circle_gateway, null]
+                          enum: [seller_claim, vet402_index, vet402_lane_record, circle_gateway, null]
                           description: >-
                             Who named `txHash`: the seller's settlement receipt
                             (`seller_claim`), vet402's own settlements index after no
-                            receipt came back (`vet402_index`), or a Circle Gateway
+                            receipt came back (`vet402_index`), vet402's Keeta lane
+                            test-purchase record (`vet402_lane_record`), or a Circle Gateway
                             batch transaction stored beside the row (`circle_gateway`).
                             This value is absent while the Arc Gateway lane flag is off.
                             `circle_gateway` can be set when `txHash` is empty, because

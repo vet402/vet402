@@ -65,7 +65,7 @@ const COLUMN_META: Record<(typeof EXPORT_CSV_COLUMNS)[number], { meaning: string
   },
   settlement_source: {
     meaning:
-      "Who named tx_hash. seller_claim means the paid response carried a settlement receipt. vet402_index means the settlements index found the transfer. circle_gateway means a Circle Gateway batch transaction stored beside the row. Blank when the row has no tx_hash and no Circle Gateway batch transaction.",
+      "Who named tx_hash. seller_claim means the paid response carried a settlement receipt. vet402_index means the settlements index found the transfer after no receipt came back. vet402_lane_record means vet402 copied the row from its Keeta lane test-purchase record (repeat remeasurement, not organic demand); the seller did not name tx_hash in a settlement receipt. circle_gateway means a Circle Gateway batch transaction stored beside the row. Blank when the row has no tx_hash and no Circle Gateway batch transaction.",
     unit: null,
   },
   request_query: {

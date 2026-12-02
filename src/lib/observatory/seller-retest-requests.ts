@@ -9,6 +9,7 @@
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
+import { KEETA_LANE_ENDPOINT_SOURCE } from "./keeta-lane-ingest";
 import { BASE_CAIP2, BASE_USDC, CELO_CAIP2 } from "./x402-payer";
 
 /** x402_endpoints.source — 目録同期（cdp_bazaar / circle_discovery）の diff・reconcile 対象外。 */
@@ -26,10 +27,10 @@ export const SELLER_RETEST_BASE_BLOCK_NUMBER = "53279000";
 
 /**
  * L0 候補・L1 候補・公開掲載数から外す endpoint source（x402_endpoints e）。
- * seller_retest_request（依頼レーン）と vet402_evm_lane（公開 EVM 購入記録の写し）の両方。
+ * seller_retest_request（依頼レーン）と vet402_evm_lane / vet402_keeta_lane（公開レーン購入記録の写し）の三つ。
  */
 export function notSellerRetestRequestSourceSql(): SQL {
-  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE}`;
+  return sql`e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE}`;
 }
 
 /**
