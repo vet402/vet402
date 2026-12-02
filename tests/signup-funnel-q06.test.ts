@@ -80,6 +80,10 @@ test("docs quickstart lists keyed score lookup with a signup link before resolve
   const curl = docsKeyedScoreLookupCurl("https://vet402.com");
   assert.match(curl, /\$VET402_API_KEY/);
   assert.match(curl, /\/payees\/.*\/score/);
+  const introEnd = docs.indexOf("1. Check an x402 seller", qs);
+  const intro = docs.slice(qs, introEnd);
+  assert.doesNotMatch(intro, /Both.*need no account, no key/i, "quickstart lead must not lump keyed step 2 with keyless");
+  assert.match(intro, /Step 2 needs a free API key/);
 });
 
 test("funnel step budget: form needs email, terms, submit, then one curl copy", () => {

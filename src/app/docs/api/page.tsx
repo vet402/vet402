@@ -196,8 +196,8 @@ export default async function ApiDocsPage() {
       <section id="quickstart" className="scroll-mt-32 space-y-3">
         <h2 className="sec-head">Quickstart</h2>
         <p className="text-[0.84375rem] text-brand">
-          For a buyer agent, start with one of these two. Both read vet402 records, need no account, no key, and no
-          signature. Paste them as they are.
+          For a buyer agent, start below. Step 1 reads vet402 records with no account, no key, and no signature. Paste
+          it as it is. Step 2 needs a free API key from signup.
         </p>
 
         <div>
