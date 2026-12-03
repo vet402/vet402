@@ -1,0 +1,5 @@
+## 2026-12-03 鍵つきの /check と /decision?url= を decision_usage_daily に数える
+
+- **何を**: `handleKeylessCheckRoute` が、`rest:check` と `rest:decision` で有効な鍵があり、応答が新鮮な判定の 200（ALLOW / WARN / BLOCK。`Idempotent-Replay` でも `not_in_catalog` でもない）で、`usage.network` を `usageChainOf` した値が空でないときだけ、`recordDecisionUsage` を呼ぶ。鍵の id は `resolveValidApiKeyId`（これまでの `requestHasValidApiKey` と同じ `authenticateApiRequest`）を 1 回だけ待ち、日次枠とその id を共有する。書き込みは従来どおり `runAfterResponse`。カタログの `network` が `celo` でも保存値は `eip155:42220`。プライバシー頁の Keyed decision counts に、鍵つきの seller check（`GET /api/v1/check` と `GET /api/v1/decision`）も同じ表だと書き、改訂日を 2026-12-03 にした。
+- **なぜ**: 外の統合は `/api/v1/check` を呼ぶ。鍵つきでも `decision_usage_daily` に入らず、Celo の月次表の relations が空のままだった。
+- **影響**: `api_usage` の課金と `/pricing` の「/check は月の枠に数えない」は変えていない。鍵なし・無効な鍵・429・402・400・503・network が取れない応答は増えない。`POST /api/v1/check/batch` と `POST /api/v1/check/presign` は触っていない。batch は要素ごとの `api_usage` のまま、presign は判定の集計ではない。resources の decision route の数え方（新鮮な 200 だけ、replay は足さない）は変えていない。本番 DB と `.env*` は未使用。push していない。

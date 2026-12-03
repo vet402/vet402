@@ -1,0 +1,237 @@
+// 鍵つきの GET /api/v1/check と GET /api/v1/decision?url= を decision_usage_daily に足す（2026-12-03）。
+// 課金（api_usage）は増やさない。鍵なし・無効な鍵・429・402・400・network の無い 200 は増やさない。
+// resources の decision は今までどおり、新鮮な 200 だけを同じ表に足す（replay は足さない）。
+//
+// Run: TEST_DATABASE_URL=postgres:///vouch_test \
+//   npx tsx --test --test-force-exit --test-concurrency=1 tests/keyed-check-usage.pg.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+
+if (!TEST_DB) {
+  test("keyed check usage (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+
+  test("keyed /check and /decision?url= increment decision_usage_daily for a fresh Celo verdict", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { syncCatalog } = await import("@/lib/observatory/catalog-sync");
+    const { parseCatalogItem } = await import("@/lib/observatory/catalog-source");
+    const { decisionCache } = await import("@/lib/decision/cache");
+    const { GET: checkGET } = await import("@/app/api/v1/check/route");
+    const { GET: decisionUrlGET } = await import("@/app/api/v1/decision/route");
+    const { GET: resourceDecisionGET } = await import("@/app/api/v1/resources/[resourceId]/decision/route");
+    const { NextRequest } = await import("next/server");
+    const { sql } = await import("drizzle-orm");
+    const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
+    const { utcDay } = await import("@/lib/api/keyless-week");
+
+    const db = getDb()!;
+    const rows = (raw: unknown) =>
+      [...((Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[])];
+
+    for (const file of ["2026-10-26-decision-usage-chain.sql", "2026-12-01-keyless-daily-usage.sql"]) {
+      execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql", file)], {
+        stdio: "pipe",
+      });
+    }
+    assert.ok(readFileSync(join(process.cwd(), "scripts/sql/2026-10-26-decision-usage-chain.sql"), "utf8").includes("decision_usage_daily"));
+
+    const pending: Array<() => Promise<void>> = [];
+    setAfterResponseSchedulerForTest((task) => pending.push(task));
+    const prevDaily = process.env.KEYLESS_DAILY_X402;
+    const prevPayTo = process.env.PAID_CHECK_BASE_PAYTO;
+    const prevPepper = process.env.API_KEY_PEPPER;
+    delete process.env.KEYLESS_DAILY_X402;
+    process.env.API_KEY_PEPPER = process.env.API_KEY_PEPPER ?? "keyed-check-usage-pepper";
+    process.env.PROXY_HEADER_SOURCE = "generic";
+    t.after(() => {
+      setAfterResponseSchedulerForTest(null);
+      decisionCache.clear();
+      if (prevDaily === undefined) delete process.env.KEYLESS_DAILY_X402;
+      else process.env.KEYLESS_DAILY_X402 = prevDaily;
+      if (prevPayTo === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
+      else process.env.PAID_CHECK_BASE_PAYTO = prevPayTo;
+      if (prevPepper === undefined) delete process.env.API_KEY_PEPPER;
+      else process.env.API_KEY_PEPPER = prevPepper;
+    });
+    const drain = async () => {
+      while (pending.length) await pending.shift()!();
+    };
+
+    const CELO_URL = "https://keyed-check-celo.example/api";
+    const accepts = [{ amount: "1000", asset: "0x" + "ce".repeat(20), network: "eip155:42220", payTo: "0x" + "11".repeat(20) }];
+    await db.execute(sql`TRUNCATE client_usage_daily, decision_usage_daily, decision_usage_monthly_published, ip_rate_limits, x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_resource_aliases`);
+    await syncCatalog({
+      fetchResult: {
+        items: [parseCatalogItem({ resource: CELO_URL, accepts, extensions: { bazaar: { info: { input: { method: "GET" } } } } })],
+        totalCount: 1,
+        fetchedCount: 1,
+        complete: true,
+      },
+      today: "2026-12-03",
+    });
+    const listed = rows(await db.execute(sql`SELECT id::text AS id, resource_id, canonical_url, network FROM x402_endpoints WHERE resource_url = ${CELO_URL}`));
+    const celo = listed[0];
+    assert.ok(celo, "celo listing was synced");
+    await db.execute(sql`UPDATE x402_endpoints SET network = 'celo' WHERE id = ${String(celo.id)}::uuid`);
+    const url = String(celo.canonical_url);
+    const obs = String(celo.id);
+    const resourceId = String(celo.resource_id);
+    const scoredAt = "2026-12-03T00:00:00.000Z";
+    const result = {
+      recommendation: "ALLOW",
+      reason_codes: ["l0_pass"],
+      reasons: [],
+      facts: { l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, last_attempt_at: null } },
+      evidence: [],
+      rules_version: "test",
+      degraded: false,
+      evidence_age: null,
+      scoredAt,
+      freshness: { l0: null, l1: null, l2: null },
+      spending_halted: false,
+      verified_terms: null,
+      verified_pay_to_by_network: [],
+      refunds: null,
+      alternatives: [],
+    };
+    for (const halt of [0, 1]) {
+      decisionCache.set(`${obs}|payer|-|0|0|${halt}`, { result: result as never, expiresAt: Date.now() + 60_000 });
+      decisionCache.set(`${obs}|payer|-|0|0|noscore|${halt}`, { result: result as never, expiresAt: Date.now() + 60_000 });
+    }
+
+    const key = await createApiKey({ name: "keyed-check-usage" });
+    const today = new Date().toISOString().slice(0, 10);
+    let ipSeq = 80;
+    const nextIp = () => `198.51.100.${++ipSeq}`;
+    const usageFor = async (keyId: string) =>
+      rows(
+        await db.execute(sql`
+          SELECT day::text AS day, chain, count::int AS count
+          FROM decision_usage_daily
+          WHERE api_key_id = ${keyId}::uuid
+          ORDER BY chain
+        `),
+      );
+    const billed = async (keyId: string) =>
+      Number(
+        rows(await db.execute(sql`SELECT coalesce(sum(count), 0)::int AS n FROM api_usage WHERE api_key_id = ${keyId}::uuid`))[0]?.n ?? 0,
+      );
+    const clientChecks = async () =>
+      Number(
+        rows(await db.execute(sql`SELECT coalesce(sum(count), 0)::int AS n FROM client_usage_daily WHERE route = 'rest:check'`))[0]?.n ?? 0,
+      );
+
+    const call = async (path: "check" | "decision", extra: Record<string, string> = {}, rawUrl = url) => {
+      const headers: Record<string, string> = { "x-forwarded-for": nextIp(), "user-agent": "curl/8.0.0", ...extra };
+      const target =
+        path === "check"
+          ? `http://localhost/api/v1/check?url=${encodeURIComponent(rawUrl)}`
+          : `http://localhost/api/v1/decision?url=${encodeURIComponent(rawUrl)}`;
+      const res = path === "check" ? await checkGET(new NextRequest(target, { headers })) : await decisionUrlGET(new NextRequest(target, { headers }));
+      const body = await res.json().catch(() => null);
+      return { status: res.status, body, headers: res.headers };
+    };
+
+    assert.deepEqual(await usageFor(key.id), []);
+    assert.equal(await billed(key.id), 0);
+
+    const keyedCheck = await call("check", { authorization: `Bearer ${key.key}` });
+    await drain();
+    assert.equal(keyedCheck.status, 200, JSON.stringify(keyedCheck.body).slice(0, 400));
+    assert.equal(keyedCheck.body?.recommendation, "ALLOW");
+    assert.equal(keyedCheck.body?.not_in_catalog, false);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 1 }]);
+    assert.equal(await billed(key.id), 0, "keyed /check does not bill api_usage");
+    assert.equal(await clientChecks(), 0, "a keyed /check is not a keyless client_usage row");
+
+    const keyless = await call("check");
+    await drain();
+    assert.equal(keyless.status, 200, JSON.stringify(keyless.body).slice(0, 400));
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 1 }]);
+    assert.equal(await clientChecks(), 1);
+
+    const keyedDecision = await call("decision", { authorization: `Bearer ${key.key}` });
+    await drain();
+    assert.equal(keyedDecision.status, 200, JSON.stringify(keyedDecision.body).slice(0, 400));
+    assert.equal(keyedDecision.body?.recommendation, "ALLOW");
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.equal(await billed(key.id), 0, "keyed /decision?url= does not bill api_usage");
+
+    const invalid = await call("check", { authorization: "Bearer vouch_live_not_a_real_key" });
+    await drain();
+    assert.equal(invalid.status, 200, JSON.stringify(invalid.body).slice(0, 400));
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+
+    const badUrl = await call("check", { authorization: `Bearer ${key.key}` }, "http://insecure.example/x");
+    await drain();
+    assert.equal(badUrl.status, 400);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+
+    const missing = await call("check", { authorization: `Bearer ${key.key}` }, "https://keyed-check-missing.example/nope");
+    await drain();
+    assert.equal(missing.status, 200, JSON.stringify(missing.body).slice(0, 400));
+    assert.equal(missing.body?.not_in_catalog, true);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+
+    await db.execute(sql`
+      INSERT INTO ip_rate_limits (bucket_key, count, reset_at)
+      VALUES ('resolve:203.0.113.90', 60, now() + interval '1 minute')
+      ON CONFLICT (bucket_key) DO UPDATE SET count = 60, reset_at = now() + interval '1 minute'
+    `);
+    const limited = await call("check", { authorization: `Bearer ${key.key}`, "x-forwarded-for": "203.0.113.90" });
+    await drain();
+    assert.equal(limited.status, 429);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+
+    process.env.KEYLESS_DAILY_X402 = "1";
+    process.env.PAID_CHECK_BASE_PAYTO = "0x1111111111111111111111111111111111111111";
+    const overIp = "203.0.113.91";
+    const overHash = await keylessDailyIpHash(overIp);
+    await db.execute(sql`
+      INSERT INTO keyless_daily_usage (ip_hash, day, count)
+      VALUES (${overHash}, ${utcDay()}::date, 100)
+      ON CONFLICT (ip_hash, day) DO UPDATE SET count = 100
+    `);
+    const over = await call("decision", { "x-forwarded-for": overIp });
+    await drain();
+    delete process.env.KEYLESS_DAILY_X402;
+    if (prevPayTo === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
+    else process.env.PAID_CHECK_BASE_PAYTO = prevPayTo;
+    assert.equal(over.status, 402, JSON.stringify(over.body).slice(0, 300));
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+
+    const resource = async (extra: Record<string, string> = {}) => {
+      const headers: Record<string, string> = { "x-forwarded-for": nextIp(), "user-agent": "curl/8.0.0", ...extra };
+      const res = await resourceDecisionGET(
+        new NextRequest(`http://localhost/api/v1/resources/${resourceId}/decision?role=payer`, { headers }),
+        { params: Promise.resolve({ resourceId }) },
+      );
+      const body = await res.json().catch(() => null);
+      return { status: res.status, body, headers: res.headers };
+    };
+    const keyedResource = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
+    await drain();
+    assert.equal(keyedResource.status, 200, JSON.stringify(keyedResource.body).slice(0, 400));
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    assert.ok((await billed(key.id)) >= 1, "resources decision still bills api_usage");
+    const replay = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
+    await drain();
+    assert.equal(replay.status, 200);
+    assert.equal(replay.headers.get("Idempotent-Replay"), "true");
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    const keylessResource = await resource();
+    await drain();
+    assert.equal(keylessResource.status, 200);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+  });
+}

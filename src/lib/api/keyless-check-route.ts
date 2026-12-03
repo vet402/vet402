@@ -13,7 +13,8 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
-import { keylessDailyHttpGate, requestHasValidApiKey } from "@/lib/keyless-daily/gate";
+import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { keylessDailyHttpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 warmResponseSigningKey();
@@ -22,6 +23,24 @@ const KEYLESS_POLICY = rateLimitPolicyHeader(RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYL
 
 function withPolicy(headers: Record<string, string>): Record<string, string> {
   return { ...headers, "RateLimit-Policy": KEYLESS_POLICY };
+}
+
+const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
+
+/** 新鮮な判定の 200 だけ。replay・not_in_catalog・network 無しは空文字。 */
+async function freshDecisionChain(res: Response, network: string | undefined): Promise<string> {
+  if (res.status !== 200) return "";
+  if (res.headers.get("Idempotent-Replay") === "true") return "";
+  const chain = usageChainOf(network ?? "");
+  if (!chain) return "";
+  try {
+    const body = (await res.clone().json()) as { recommendation?: unknown; not_in_catalog?: unknown };
+    if (body.not_in_catalog === true) return "";
+    if (typeof body.recommendation !== "string" || !FRESH_RECOMMENDATIONS.has(body.recommendation)) return "";
+  } catch {
+    return "";
+  }
+  return chain;
 }
 
 /**
@@ -51,6 +70,14 @@ export async function handleKeylessCheckRoute(
   }
 
   const keyless = isKeylessRequest(request.headers);
+  // check と decision?url= だけ。鍵の照合はこの promise を 1 回だけ待つ（日次枠と集計で共有）。
+  const tracksKeyedDecision = usageRoute === "rest:check" || usageRoute === "rest:decision";
+  let keyIdPromise: Promise<string | null> | null = null;
+  const loadKeyId = (): Promise<string | null> => {
+    if (!tracksKeyedDecision) return Promise.resolve(null);
+    keyIdPromise ??= resolveValidApiKeyId(request);
+    return keyIdPromise;
+  };
 
   const usage: { network?: string } = {};
   const deps = {
@@ -61,7 +88,7 @@ export async function handleKeylessCheckRoute(
   };
   const runHandler = () => handler(request, deps);
   if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
-    const hasValidKey = await requestHasValidApiKey(request);
+    const hasValidKey = (await loadKeyId()) !== null;
     const daily = await keylessDailyHttpGate(
       request,
       withPolicy(gate.headers),
@@ -76,6 +103,9 @@ export async function handleKeylessCheckRoute(
       headers.set("Cache-Control", "private, no-store");
       return new Response(daily.body, { status: daily.status, headers });
     }
+  } else if (tracksKeyedDecision) {
+    // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
+    void loadKeyId();
   }
   const res = await handler(request, deps);
   if (res.status === 200 && keyless) {
@@ -90,6 +120,15 @@ export async function handleKeylessCheckRoute(
   headers.set("Cache-Control", "private, no-store");
   if (usageRoute === "rest:presign") {
     appendServerTiming(headers, `rl;dur=${rlMs.toFixed(1)}`);
+  }
+  // 書き込みは recordDecisionUsage の runAfterResponse。200 のときだけ、もう走っている鍵の照合を待つ。
+  // 鍵が無い応答は本文を読まない。
+  if (tracksKeyedDecision && res.status === 200) {
+    const apiKeyId = await loadKeyId();
+    if (apiKeyId) {
+      const chain = await freshDecisionChain(res, usage.network);
+      if (chain) recordDecisionUsage(apiKeyId, chain);
+    }
   }
   return new Response(res.body, { status: res.status, headers });
 }

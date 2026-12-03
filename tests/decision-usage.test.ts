@@ -229,6 +229,10 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
     privacy.match(/Keyed decision counts are kept without an expiry date[\s\S]*?<\/p>/)?.[0] ?? "",
   ].join("\n");
   assert.match(privacy, /Keyed decision counts are kept without an expiry date/);
+  assert.match(
+    privacy,
+    /Seller checks made with an API key on <code>GET \/api\/v1\/check<\/code> and <code>GET \/api\/v1\/decision<\/code> are counted in the same table/,
+  );
   assert.doesNotMatch(added, /\b(we|our|us)\b/i);
   assert.doesNotMatch(added, /;/);
   assert.doesNotMatch(added, /—|–|--/);

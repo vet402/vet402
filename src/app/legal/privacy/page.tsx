@@ -200,11 +200,12 @@ export default async function PrivacyPage() {
             </li>
             {/* 2026-10-26 Takeshi 承認。レビュー: 公開は持ち主の人数。締まった月だけを、
                 翌月 3 日 00:00 UTC 以降の最初の読み取りで固定する。削除すると鍵 id は新しい
-                uuid に替わり、relation_snapshot と日ごとの件数は残る。api_usage は課金の記録として残る。 */}
+                uuid に替わり、relation_snapshot と日ごとの件数は残る。api_usage は課金の記録として残る。
+                2026-12-03: 鍵つきの seller check（GET /api/v1/check と GET /api/v1/decision）も同じ表。課金は変えない。 */}
             <li>
               <strong>Keyed decision counts</strong> (<code>decision_usage_daily</code>): for decision
               answers made with an API key, a count per key, per UTC day and per chain of the listing
-              looked up. The row holds no email address and no name, and it is kept apart from the
+              looked up. Seller checks made with an API key on <code>GET /api/v1/check</code> and <code>GET /api/v1/decision</code> are counted in the same table, per key, per UTC day and per chain. The row holds no email address and no name, and it is kept apart from the
               usage meter for billing. An operator may label a key by hand as <code>self</code>,{" "}
               <code>related</code>, <code>external</code> or <code>prezenti_grantee</code>{" "}
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from

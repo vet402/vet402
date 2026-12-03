@@ -86,15 +86,26 @@ export async function keylessDailyMcpGate(
 }
 
 /**
+ * Id of a real API key, or null. Empty, MPP (`Payment …`) and unknown Authorization
+ * values are null, so they stay under the daily cap. One call is one lookup.
+ */
+export async function resolveValidApiKeyId(request: Request): Promise<string | null> {
+  const auth = (request.headers.get("authorization") ?? "").trim();
+  if (auth === "" || auth.startsWith("Payment ")) return null;
+  try {
+    const result = await authenticateApiRequest(request);
+    if (!result.ok) return null;
+    const id = result.ctx.apiKeyId;
+    return id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * True only for a real API key. Empty, MPP (`Payment …`) and unknown Authorization
  * values are all false, so they stay under the daily cap.
  */
 export async function requestHasValidApiKey(request: Request): Promise<boolean> {
-  const auth = (request.headers.get("authorization") ?? "").trim();
-  if (auth === "" || auth.startsWith("Payment ")) return false;
-  try {
-    return (await authenticateApiRequest(request)).ok;
-  } catch {
-    return false;
-  }
+  return (await resolveValidApiKeyId(request)) !== null;
 }
