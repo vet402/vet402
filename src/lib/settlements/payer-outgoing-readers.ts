@@ -58,7 +58,9 @@ import {
   AVALANCHE_TRANSFER_READ_MARGIN_BLOCKS,
   BNB_TRANSFER_READ_CHUNK_BLOCKS,
   CELO_TRANSFER_READ_CHUNK_BLOCKS,
+  AVALANCHE_BLOCK_SECONDS,
   locateEvmBlock,
+  locateEvmBlockBinarySearch,
   STELLAR_LATE_READ_MAX_PAGES,
   STELLAR_LATE_READ_OPERATIONS_PER_PAGE,
   type ChainTransfer,
@@ -204,46 +206,7 @@ export type BlockscoutIndexedHeadMs = (chainId: number, budgetMs?: number) => Pr
 
 export type BasePayerBlockscoutFetch = PayerTokenTransferPageFetch;
 
-/**
- * 時刻 t 以下でいちばん新しいブロック（照合専用・recover-late の locateEvmBlock は触らない）。
- */
-export async function locateEvmBlockBinarySearch(
-  c: Pick<EvmLogClient, "getBlock">,
-  head: { number: bigint; timestamp: bigint },
-  t: Date,
-  expired: () => void,
-  chainName: string,
-  maxIters = PAYER_RECONCILE_LOCATE_BINARY_SEARCH_MAX_ITERS,
-): Promise<bigint> {
-  const targetMs = t.getTime();
-  const headMs = Number(head.timestamp) * 1000;
-  if (targetMs >= headMs) return head.number;
-  let lo = 0n;
-  let hi = head.number;
-  let iters = 0;
-  while (lo < hi && iters < maxIters) {
-    expired();
-    iters++;
-    const mid = lo + (hi - lo + 1n) / 2n;
-    const block = await c.getBlock({ blockNumber: mid });
-    const blockMs = Number(block.timestamp) * 1000;
-    if (blockMs <= targetMs) lo = mid;
-    else hi = mid - 1n;
-  }
-  expired();
-  if (lo < hi) {
-    throw new Error(
-      `could not locate the ${chainName} block for the window (binary search iteration cap); head_block=${head.number} head_time=${new Date(headMs).toISOString()}`,
-    );
-  }
-  const chosen = await c.getBlock({ blockNumber: lo });
-  if (Number(chosen.timestamp) * 1000 > targetMs) {
-    throw new Error(
-      `could not locate the ${chainName} block for the window; head_block=${head.number} head_time=${new Date(headMs).toISOString()}`,
-    );
-  }
-  return lo;
-}
+export { locateEvmBlockBinarySearch };
 
 type TransferPageReadOpts = { /** Alchemy は満たないページでも pageKey で続けうる。 */ alchemyPagination?: boolean };
 
@@ -449,7 +412,7 @@ const AVALANCHE_PAYER_OUTGOING_CFG: EvmOutgoingConfig = {
   token: AVALANCHE_USDC_ADDRESS as Address,
   chunkBlocks: AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS,
   marginBlocks: AVALANCHE_TRANSFER_READ_MARGIN_BLOCKS,
-  blockSeconds: 0.97,
+  blockSeconds: AVALANCHE_BLOCK_SECONDS,
   toleranceSeconds: 30,
   chainName: "Avalanche",
   client: () => rpcClient(avalanche, process.env.AVALANCHE_RPC_URL?.trim(), 20_000),

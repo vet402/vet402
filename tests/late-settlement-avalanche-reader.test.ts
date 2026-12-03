@@ -581,6 +581,48 @@ test("Avalanche reader: a window that ended more than an hour ago trusts the ind
   });
 });
 
+test("Avalanche reader: a steady 0.934s chain is located eight days behind the tip", async () => {
+  // 2026-12-03 本番: 見積もりが実測 0.934 秒/ブロックから外れると、3 回補正では許容 30 秒に入らない。
+  // 窓の両端の最初の見積もりブロックだけ 120 秒進め、直線の 3 回が往復して外れたままになるようにしてある。
+  // 二分探索が無ければこの窓は読めない。
+  const seconds = 0.934;
+  const head = 90_000_000n;
+  const headMs = Date.parse("2026-12-02T12:00:00Z");
+  const targetMs = headMs - 8 * 24 * 60 * 60 * 1000;
+  const linearProbes = new Set(["89259828", "89261884"]);
+  const timeOf = (n: bigint) => headMs - Number(head - n) * seconds * 1000 + (linearProbes.has(n.toString()) ? 120_000 : 0);
+  const txBlock = head - BigInt(Math.round((headMs - targetMs) / (seconds * 1000)));
+  const hash = `0x${"a9".repeat(32)}`;
+  const rpc = fakeAvax({
+    head,
+    timeOf,
+    logs: [{ blockNumber: txBlock, transactionHash: hash, args: { from: PAYER, to: PAY_TO, value: 6000n } }],
+  });
+  const from = new Date(targetMs - 2 * 60_000);
+  const to = new Date(targetMs + 30 * 60_000);
+  let out: ChainTransfer[] | null;
+  try {
+    out = await avaxRpcReader(rpc.client)({ network: ARB, payer: PAYER, payTo: PAY_TO, from, to, timeoutMs: 20_000 });
+  } catch (e) {
+    assert.fail(`a 0.934s chain must still yield the window, got ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const hit = out?.find((t) => t.txHash === hash);
+  assert.ok(hit, "the transfer on the target block is inside the window");
+  assert.ok(Math.abs(Date.parse(hit.blockTime) - targetMs) <= 30_000);
+  assert.ok(rpc.blockReads.length > 10, `the binary search has to run when the 3 corrections miss, reads=${rpc.blockReads.length}`);
+});
+
+test("the production Avalanche late reader falls back to a binary search when the estimate misses", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/lib/settlements/recover-late.ts", import.meta.url), "utf8");
+  const start = src.indexOf("function makeAvalancheTransferReaderViaRpc");
+  const end = src.indexOf("function boundedAvalancheClient");
+  assert.ok(start > 0 && end > start);
+  const body = src.slice(start, end);
+  assert.match(body, /locateEvmBlockBinarySearch\(/, "the RPC reader cron uses must search when the 3 corrections miss");
+  assert.match(src, /\[AVALANCHE_CAIP2\]:\s*readers\.avalanche \?\? makeAvalancheTransferReader\(\)/);
+});
+
 test("chain transfer reader: Avalanche rows go to the Avalanche reader, Celo to Celo, everything else to the Base reader", async () => {
   const seen: string[] = [];
   const base: TransferReader = async (q) => (seen.push(`base:${q.network}`), q.network === "eip155:8453" || q.network === "base" ? [] : null);
