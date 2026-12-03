@@ -1248,7 +1248,7 @@
 .lp .recordFoot a,
 .lp .heroNote a {
   text-decoration-line: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 22%, transparent);
+  text-decoration-color: var(--lp-rule);
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
