@@ -116,7 +116,8 @@ export default async function PrivacyPage() {
             </li>
             <li>
               <strong>Waitlist entries</strong> (<code>waitlist_entries</code>): the email address
-              you entered, which offering you registered interest in, and the free-text note you
+              you entered, which offering you registered interest in, the listing host you entered
+              if you entered one (stored at the start of the note), and the free-text note you
               added if you added one
             </li>
             {researchIntakeEnabled() ? (

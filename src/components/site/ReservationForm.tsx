@@ -1,0 +1,94 @@
+"use client";
+
+import { useState } from "react";
+import type { WaitlistInterest } from "@/lib/waitlist/input";
+
+/** Reservation form. Saves a row. Sends no mail and takes no payment. */
+export default function ReservationForm({
+  interest,
+  initialHost = "",
+}: {
+  interest: Extract<WaitlistInterest, "seller_plan" | "risk_data">;
+  initialHost?: string;
+}) {
+  const [email, setEmail] = useState("");
+  const [host, setHost] = useState(initialHost);
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "done" | "error">("idle");
+
+  async function submit() {
+    setState("sending");
+    try {
+      const res = await fetch("/api/v1/waitlist", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email,
+          interest,
+          host: host.trim(),
+          note,
+        }),
+      });
+      setState(res.ok ? "done" : "error");
+    } catch {
+      setState("error");
+    }
+  }
+
+  if (state === "done") {
+    return (
+      <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
+        Recorded. vet402 does not send mail from this list and does not take payment here.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-6 flex max-w-[62ch] flex-col gap-3">
+      <label className="block text-[0.84375rem]">
+        <span className="doc-caption block">Email</span>
+        <input
+          type="email"
+          className="doc-input mt-1 w-full"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoComplete="email"
+        />
+      </label>
+      <label className="block text-[0.84375rem]">
+        <span className="doc-caption block">Listing host (optional)</span>
+        <input
+          type="text"
+          className="doc-input mt-1 w-full"
+          value={host}
+          onChange={(e) => setHost(e.target.value)}
+          maxLength={253}
+          spellCheck={false}
+        />
+      </label>
+      <label className="block text-[0.84375rem]">
+        <span className="doc-caption block">Note (optional)</span>
+        <input
+          type="text"
+          className="doc-input mt-1 w-full"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+        />
+      </label>
+      <button
+        type="button"
+        onClick={submit}
+        disabled={state === "sending" || email.length === 0}
+        className="doc-input w-fit cursor-pointer font-semibold disabled:cursor-wait disabled:opacity-60"
+      >
+        {state === "sending" ? "Recording…" : "Record interest"}
+      </button>
+      {state === "error" && (
+        <p className="text-[0.84375rem] font-semibold text-brand-deep" aria-live="polite">
+          Could not record that. Check the email and the host, then retry.
+        </p>
+      )}
+    </div>
+  );
+}

@@ -42,7 +42,7 @@ export default async function PricingPage() {
           dangerouslySetInnerHTML={{ __html: safeJsonLd(webPage) }}
         />
         <h1 className="page-title mt-8">vet402 pricing</h1>
-        <PricingSection className="mt-8" titleId="pricing-standalone-title" />
+        <PricingSection className="mt-8" titleId="pricing-standalone-title" sellerPlanLine />
         <AggregatorContract />
         <PricingPageDetails />
       </article>

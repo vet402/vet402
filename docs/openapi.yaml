@@ -4807,8 +4807,9 @@ paths:
               required: [email, interest]
               properties:
                 email: { type: string, format: email }
-                interest: { type: string, enum: [premium_data, design_partner, other] }
+                interest: { type: string, enum: [premium_data, design_partner, other, seller_plan, risk_data] }
                 note: { type: string, maxLength: 500 }
+                host: { type: string, maxLength: 253 }
       responses:
         "201": { description: Recorded }
         "400": { $ref: "#/components/responses/BadRequest" }

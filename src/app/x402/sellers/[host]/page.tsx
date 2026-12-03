@@ -27,6 +27,7 @@ import type { SellerDetail } from "@/lib/sellers/board";
 import { sellerPath } from "@/components/site/sellers/SellersViews";
 import { TableScroll } from "@/components/site/TableScroll";
 import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInterest";
+import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 
 type Props = { params: Promise<{ host: string }> };
 
@@ -102,6 +103,7 @@ export function ReputationSellerArticle({
           ))}
 
         <h1 className="page-title mt-8">{headline}</h1>
+        <SellerPlanLine host={host} />
         <p className="doc-p">
           <Link href={sellerPath(host)} className="underline">
             Full purchase record for {host}

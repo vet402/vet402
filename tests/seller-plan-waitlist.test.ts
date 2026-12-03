@@ -1,0 +1,208 @@
+// Seller plan and risk-data reservations (2026-12-03). Count interest. Take no payment.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NextRequest } from "next/server";
+import sitemap from "@/app/sitemap";
+import { SellerPlanArticle } from "@/app/sellers/plan/page";
+import { RiskDataArticle } from "@/app/data/risk/page";
+import { SellerPlanLine } from "@/components/site/SellerPlanLine";
+import { PricingSection } from "@/components/site/PricingSection";
+import { __setDbForTests } from "@/lib/db/client";
+import { hostFromWaitlistNote, packWaitlistNote } from "@/lib/waitlist/input";
+import { SITE_URL } from "@/lib/site-url";
+
+const read = (rel: string) => readFileSync(rel, "utf8");
+
+const PAYMENT_MOUTH = /stripe|checkout|x402|pay now|subscribe|buy now/i;
+
+function post(body: unknown, ip: string) {
+  return import("@/app/api/v1/waitlist/route").then(({ POST }) =>
+    POST(
+      new NextRequest("http://localhost/api/v1/waitlist", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": ip,
+        },
+        body: JSON.stringify(body),
+      }),
+    ),
+  );
+}
+
+test("waitlist accepts seller_plan and risk_data, rejects a bad host, and stores host on the note", async () => {
+  const priorProxy = process.env.PROXY_HEADER_SOURCE;
+  process.env.PROXY_HEADER_SOURCE = "generic";
+  const seen: { row: { email?: string; interest?: string; note?: string | null } | null } = { row: null };
+  try {
+    const badHost = await post(
+      { email: "seller@example.com", interest: "seller_plan", host: "https://example.com/pay" },
+      "203.0.113.10",
+    );
+    assert.equal(badHost.status, 400);
+    assert.equal((await badHost.json()).error, "invalid_input");
+
+    const tooLong = await post(
+      { email: "seller@example.com", interest: "seller_plan", host: `${"a".repeat(254)}.com` },
+      "203.0.113.11",
+    );
+    assert.equal(tooLong.status, 400);
+
+    const spaced = await post(
+      { email: "seller@example.com", interest: "risk_data", host: "not a host" },
+      "203.0.113.12",
+    );
+    assert.equal(spaced.status, 400);
+
+    const unknown = await post(
+      { email: "seller@example.com", interest: "seller_platinum", host: "example.com" },
+      "203.0.113.13",
+    );
+    assert.equal(unknown.status, 400);
+
+    const noDb = await post(
+      { email: "seller@example.com", interest: "seller_plan", host: "API.Example.com" },
+      "203.0.113.14",
+    );
+    assert.equal(noDb.status, 503);
+
+    const riskNoHost = await post(
+      { email: "risk@example.com", interest: "risk_data", note: "bundle" },
+      "203.0.113.15",
+    );
+    assert.notEqual(riskNoHost.status, 400);
+
+    __setDbForTests({
+      insert() {
+        return {
+          values(row: { email?: string; interest?: string; note?: string | null }) {
+            if (row && typeof row === "object" && "email" in row) seen.row = row;
+            return {
+              onConflictDoNothing: async () => undefined,
+              onConflictDoUpdate() {
+                return { returning: async () => [] };
+              },
+            };
+          },
+        };
+      },
+    });
+
+    const saved = await post(
+      { email: "Seller@Example.com", interest: "seller_plan", host: "API.Example.com", note: "please measure" },
+      "203.0.113.16",
+    );
+    assert.equal(saved.status, 201);
+    assert.equal(seen.row?.email, "seller@example.com");
+    assert.equal(seen.row?.interest, "seller_plan");
+    assert.equal(seen.row?.note, packWaitlistNote("api.example.com", "please measure"));
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), "api.example.com");
+
+    const savedRisk = await post(
+      { email: "risk@example.com", interest: "risk_data" },
+      "203.0.113.17",
+    );
+    assert.equal(savedRisk.status, 201);
+    assert.equal(seen.row?.interest, "risk_data");
+    assert.equal(seen.row?.note, null);
+
+    const blankHost = await post(
+      { email: "seller@example.com", interest: "premium_data", host: "", note: "still here" },
+      "203.0.113.18",
+    );
+    assert.equal(blankHost.status, 201);
+    assert.equal(seen.row?.interest, "premium_data");
+    assert.equal(seen.row?.note, "still here");
+  } finally {
+    __setDbForTests(null);
+    if (priorProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
+    else process.env.PROXY_HEADER_SOURCE = priorProxy;
+  }
+});
+
+test("packed host round-trips and stays inside the note limit", () => {
+  const host = "shop.example";
+  const packed = packWaitlistNote(host, "n".repeat(500));
+  assert.ok(packed);
+  assert.ok(packed.length <= 500);
+  assert.equal(hostFromWaitlistNote(packed), host);
+  assert.equal(packWaitlistNote(null, "plain note"), "plain note");
+  assert.equal(hostFromWaitlistNote("plain note"), null);
+});
+
+test("seller plan and risk data pages render the reservation and no payment mouth", () => {
+  const seller = renderToStaticMarkup(
+    createElement(SellerPlanArticle, { initialHost: "shop.example" }),
+  );
+  assert.match(seller, /\$99\/month per seller \(planned\)/);
+  assert.match(seller, /Paying does not change a verdict/);
+  assert.match(seller, /href="\/integrity#no-paid-results"/);
+  assert.match(seller, /href="\/dashboard\/seller"/);
+  assert.match(seller, /value="shop\.example"/);
+  assert.match(seller, /Record interest/);
+  assert.doesNotMatch(seller, PAYMENT_MOUTH);
+  assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
+
+  const risk = renderToStaticMarkup(createElement(RiskDataArticle, {}));
+  assert.match(risk, /has not published a price/);
+  assert.match(risk, /href="\/api\/v1\/observatory\/export\.csv"/);
+  assert.match(risk, /href="\/docs\/receipts"/);
+  assert.match(risk, /href="\/api\/v1\/observatory\/anchors"/);
+  assert.doesNotMatch(risk, /\$99/);
+  assert.doesNotMatch(risk, PAYMENT_MOUTH);
+  assert.doesNotMatch(risk, /\bcontact\b/i);
+  assert.match(read("src/app/data/risk/page.tsx"), /interest="risk_data"/);
+
+  const pages = [
+    "src/app/sellers/plan/page.tsx",
+    "src/app/data/risk/page.tsx",
+    "src/components/site/ReservationForm.tsx",
+    "src/components/site/SellerPlanLine.tsx",
+  ];
+  for (const file of pages) {
+    assert.doesNotMatch(read(file), PAYMENT_MOUTH, file);
+  }
+});
+
+test("seller pages and pricing link to the seller plan", () => {
+  const line = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example" }));
+  assert.match(line, /Is this your listing\? See the seller plan/);
+  assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
+
+  assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);
+  assert.match(read("src/app/x402/sellers/[host]/page.tsx"), /<SellerPlanLine host=\{host\}/);
+
+  const priced = renderToStaticMarkup(
+    PricingSection({ titleId: "seller-plan-pricing", sellerPlanLine: true }),
+  );
+  assert.match(priced, /Seller plan, reservations open/);
+  assert.match(priced, /href="\/sellers\/plan"/);
+  assert.match(priced, /\$99\/month per seller \(planned\)/);
+  const plain = renderToStaticMarkup(PricingSection({ titleId: "seller-plan-plain" }));
+  assert.doesNotMatch(plain, /Seller plan, reservations open/);
+  assert.match(read("src/app/pricing/page.tsx"), /sellerPlanLine/);
+});
+
+test("sitemap and llms.txt list the new pages", async () => {
+  const urls = (await sitemap()).map((entry) => entry.url);
+  assert.ok(urls.includes(`${SITE_URL}/sellers/plan`));
+  assert.ok(urls.includes(`${SITE_URL}/data/risk`));
+  const llms = read("public/llms.txt");
+  assert.ok(llms.includes(`${SITE_URL}/sellers/plan`));
+  assert.ok(llms.includes(`${SITE_URL}/data/risk`));
+});
+
+test("openapi and the docs card list the new interests and host", () => {
+  const spec = read("docs/openapi.yaml");
+  const interestLine = spec.split("\n").find((line) => line.includes("premium_data, design_partner"));
+  assert.ok(interestLine, "waitlist interest enum");
+  assert.match(interestLine, /seller_plan/);
+  assert.match(interestLine, /risk_data/);
+  assert.match(spec, /host: \{ type: string, maxLength: 253 \}/);
+  const docs = read("src/lib/docs/api-endpoints-data.tsx");
+  assert.match(docs, /seller_plan/);
+  assert.match(docs, /risk_data/);
+});
