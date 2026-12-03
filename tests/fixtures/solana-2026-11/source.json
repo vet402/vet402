@@ -1,0 +1,9 @@
+{
+  "month": "2026-11",
+  "fullCsvSha256": "97a1a9a5164240123938c0427308dff87b8e85c3d6cfeffc9ef33c2429efe91c",
+  "fullRowCount": 5193,
+  "keptRowCount": 491,
+  "keep": "status == settled and network starts with solana",
+  "columns": "every frozen column, same order, no header row",
+  "filteredCsvBytes": 192392
+}

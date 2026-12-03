@@ -1,0 +1,1 @@
+purchase_id,attempted_at,latency_ms,observed_at,resource_key,network,delivery,delivery_reason,http_status_paid,body_bytes,payload_non_empty,held_reason,tx_hash,buyer,payer

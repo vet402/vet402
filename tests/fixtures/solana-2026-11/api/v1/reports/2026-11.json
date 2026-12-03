@@ -1,0 +1,39 @@
+{
+  "v": 1,
+  "sort": [
+    "attempted_at",
+    "purchase_id"
+  ],
+  "month": "2026-11",
+  "columns": [
+    "attempted_at",
+    "resource_key",
+    "network",
+    "status",
+    "amount_units",
+    "spent_units",
+    "tx_hash",
+    "http_status_paid",
+    "latency_ms",
+    "l2_schema",
+    "held_reason",
+    "request_body",
+    "request_body_sha256",
+    "settlement_source",
+    "request_query",
+    "request_query_sha256",
+    "confirmed_units",
+    "purchase_id",
+    "l2_reading",
+    "response_sha256",
+    "response_bytes",
+    "delivery",
+    "delivery_reason",
+    "payload_non_empty"
+  ],
+  "frozenAt": "2026-12-01T10:30:34.159635Z",
+  "rowCount": 491,
+  "periodStart": "2026-11-01",
+  "contentSha256": "ea5f6f465647c7d328744e66e82d203be3e03a0ed3e3675f93086f6eb7ea657c",
+  "periodEndExclusive": "2026-12-01"
+}

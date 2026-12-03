@@ -7,6 +7,12 @@ Usage:
   python3 reproduce-solana-month.py 2026-11            # frozen month (on or after the freeze)
   python3 reproduce-solana-month.py 2026-11 --live     # before the freeze: cut the live export to the UTC window
   python3 reproduce-solana-month.py 2026-11 --emit content/reports/solana-2026-11.json --status final
+  python3 reproduce-solana-month.py 2026-11 --from-dir tests/fixtures/solana-2026-11
+
+--from-dir reads each URL from a file in that directory. The file is the URL path.
+A query string is appended as __q_<query> (delivery.csv?days=366 becomes
+delivery.csv__q_days=366). Response headers the checks need are a JSON object in
+the sibling <file>.headers. With no --from-dir, the script still reads https://vet402.com.
 
 Frozen month:
   1. GET /api/v1/reports/<M>.json and /api/v1/reports/<M>.csv (no header row).
@@ -31,14 +37,50 @@ Definitions (same as the report page):
 
 The output names no seller: no host, address or transaction is printed.
 """
-import argparse, csv, hashlib, io, json, sys, urllib.error, urllib.request
+import argparse, csv, hashlib, io, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 BASE = "https://vet402.com"
 UA = "report-recount/1.0.0 (+https://github.com/vet402/vet402)"
+FROM_DIR = None
 csv.field_size_limit(1 << 30)
 
 
+def local_body_path(root, url):
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.netloc != "vet402.com":
+        sys.exit(f"no local file mapped for {url}")
+    if parts.query and ("/" in parts.query or ".." in parts.query or "\x00" in parts.query):
+        sys.exit(f"refusing query for {url}")
+    rel = parts.path.lstrip("/")
+    if parts.query:
+        rel += "__q_" + parts.query
+    root_real = os.path.realpath(root)
+    full = os.path.realpath(os.path.join(root_real, rel))
+    if full != root_real and not full.startswith(root_real + os.sep):
+        sys.exit(f"refusing path for {url}")
+    return full
+
+
+def read_local(root, url):
+    path = local_body_path(root, url)
+    if not os.path.isfile(path):
+        sys.exit(f"missing local body for {url}\n{path}")
+    with open(path, "rb") as f:
+        body = f.read()
+    headers = {}
+    header_path = path + ".headers"
+    if os.path.isfile(header_path):
+        with open(header_path, encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            sys.exit(f"headers file is not an object: {header_path}")
+        headers = {str(k).lower(): "" if v is None else str(v) for k, v in raw.items()}
+    return body, headers
+
+
 def get(url):
+    if FROM_DIR is not None:
+        return read_local(FROM_DIR, url)
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=180) as r:
         return r.read(), {k.lower(): v for k, v in r.headers.items()}
@@ -117,13 +159,16 @@ def solana_rows_sha256(rows, cols):
 
 
 def main():
+    global FROM_DIR
     ap = argparse.ArgumentParser()
     ap.add_argument("month")
     ap.add_argument("--live", action="store_true", help="before the freeze: use the live export")
     ap.add_argument("--emit", help="write the report data file (JSON) to this path")
     ap.add_argument("--status", choices=["draft", "final"], default="draft")
     ap.add_argument("--published", help="YYYY-MM-DD, written to the data file with --status final")
+    ap.add_argument("--from-dir", help="read each URL from a file in this directory instead of the network")
     a = ap.parse_args()
+    FROM_DIR = a.from_dir
     start, end = month_window(a.month)
     delivery, delivery_at = read_delivery()
     live_rows, live_cols, live_at = read_live_export()
