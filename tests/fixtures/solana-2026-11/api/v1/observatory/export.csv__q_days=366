@@ -1,0 +1,1 @@
+attempted_at,resource_key,network,status,amount_units,spent_units,tx_hash,http_status_paid,latency_ms,l2_schema,held_reason,request_body,request_body_sha256,settlement_source,request_query,request_query_sha256,confirmed_units,purchase_id,l2_reading,response_sha256,response_bytes

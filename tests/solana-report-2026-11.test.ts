@@ -3,8 +3,9 @@
 // the sitemap and llms.txt. On the publication day the file is regenerated from the frozen month.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
@@ -20,7 +21,16 @@ import {
 
 const MONTH = "2026-11";
 const PAGE = "src/app/x402/report/solana/2026-11/page.tsx";
+const FIXTURE = "tests/fixtures/solana-2026-11";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+
+function assertMonthNotEstablished(out: SpawnSyncReturns<string>) {
+  assert.equal(out.status, 0, out.stderr || out.stdout);
+  const line = out.stdout.split("\n").find((l) => l.startsWith("month_not_established "));
+  assert.ok(line);
+  const emitted = JSON.parse(line!.slice("month_not_established ".length));
+  assert.deepEqual(emitted, getSolanaReport(MONTH)!.monthNotEstablished);
+}
 
 test("the data file renders: counts add up and the rate comes from them", () => {
   const d = getSolanaReport(MONTH);
@@ -38,16 +48,52 @@ test("the data file renders: counts add up and the rate comes from them", () => 
 });
 
 test("reproduce script emits month_not_established matching the data file", () => {
+  const csv = read(`${FIXTURE}/api/v1/reports/${MONTH}.csv`);
+  assert.ok(Buffer.byteLength(csv, "utf8") <= 300 * 1024, `fixture csv is ${Buffer.byteLength(csv, "utf8")} bytes`);
+  const note = JSON.parse(read(`${FIXTURE}/source.json`)) as { fullCsvSha256: string; keptRowCount: number };
+  const report = getSolanaReport(MONTH)!;
+  assert.equal(note.fullCsvSha256, report.source.contentSha256);
+  assert.equal(note.keptRowCount, report.monthFigures.settled);
   const out = spawnSync(
     "python3",
-    ["scripts/reports/reproduce-solana-month.py", MONTH],
-    { cwd: process.cwd(), encoding: "utf8", timeout: 180_000 },
+    ["scripts/reports/reproduce-solana-month.py", MONTH, "--from-dir", FIXTURE],
+    { cwd: process.cwd(), encoding: "utf8", timeout: 60_000 },
   );
-  assert.equal(out.status, 0, out.stderr || out.stdout);
-  const line = out.stdout.split("\n").find((l: string) => l.startsWith("month_not_established "));
-  assert.ok(line);
-  const emitted = JSON.parse(line!.slice("month_not_established ".length));
-  assert.deepEqual(emitted, getSolanaReport(MONTH)!.monthNotEstablished);
+  assertMonthNotEstablished(out);
+});
+
+test(
+  "reproduce script emits month_not_established matching the data file from https://vet402.com",
+  {
+    skip:
+      process.env.VET402_LIVE_TESTS === "1"
+        ? false
+        : "set VET402_LIVE_TESTS=1 to read https://vet402.com",
+  },
+  () => {
+    const out = spawnSync(
+      "python3",
+      ["scripts/reports/reproduce-solana-month.py", MONTH],
+      { cwd: process.cwd(), encoding: "utf8", timeout: 180_000 },
+    );
+    assertMonthNotEstablished(out);
+  },
+);
+
+test("reproduce script --from-dir exits when the local body is missing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "solana-from-dir-"));
+  try {
+    const out = spawnSync(
+      "python3",
+      ["scripts/reports/reproduce-solana-month.py", MONTH, "--from-dir", dir],
+      { cwd: process.cwd(), encoding: "utf8", timeout: 15_000 },
+    );
+    assert.equal(typeof out.status, "number");
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr ?? "", /missing local body/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the path sits under the monthly report", () => {
