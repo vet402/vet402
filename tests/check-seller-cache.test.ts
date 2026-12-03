@@ -456,17 +456,50 @@ test("check のキャッシュヒットとミスで network は captureUsageNetw
       usageNetwork: "eip155:8453",
     };
   }) as unknown as McpDeps["resolveForRoute"];
-  deps.captureUsageNetwork = () => {
+  deps.decide = (async () => {
+    return {
+      recommendation: "ALLOW",
+      reason_codes: [],
+      reasons: [],
+      facts: {
+        l0: { status: "pass", observed_at: null, dialect: null, fail_reason: null },
+        l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null },
+        l2: { status: "undeclared" },
+      },
+      verified_terms: {
+        purchase_id: "p",
+        pay_to: "0x1111111111111111111111111111111111111111",
+        asset: "0x" + "aa".repeat(20),
+        amount: "1000",
+        decimals: 6,
+        network: "eip155:42220",
+        scheme: "exact",
+        protocol: "x402",
+        verified_at: "2026-11-18T10:00:00.000Z",
+      },
+      scoredAt: "2026-11-18T10:00:00.000Z",
+      freshness: { l0: null, l1: null, l2: null },
+      spending_halted: false,
+      evidence_age: null,
+      rules_version: CACHE_RULES_VERSION,
+    };
+  }) as unknown as McpDeps["decide"];
+  const captured: string[] = [];
+  deps.captureUsageNetwork = (network) => {
     networks++;
+    captured.push(network);
   };
   const read = makeGetCheckSellerCached(storingCache());
   await read(deps, { url: URL_A });
   assert.equal(reads, 1);
   assert.equal(networks, 1, "cache miss passes network once");
+  assert.deepEqual(captured, ["eip155:42220"], "verdict chain wins over listing primary");
   networks = 0;
+  captured.length = 0;
   await read(deps, { url: URL_A });
   assert.equal(reads, 1);
   assert.equal(networks, 1, "cache hit passes network once");
+  assert.deepEqual(captured, ["eip155:42220"], "cached payload keeps verdict chain");
 });
 
 test("handleKeylessCheckRoute hits check on every call while checkSeller stays warm", async () => {

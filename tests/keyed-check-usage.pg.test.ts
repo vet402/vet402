@@ -68,7 +68,14 @@ if (!TEST_DB) {
     };
 
     const CELO_URL = "https://keyed-check-celo.example/api";
-    const accepts = [{ amount: "1000", asset: "0x" + "ce".repeat(20), network: "eip155:42220", payTo: "0x" + "11".repeat(20) }];
+    const BASE_ACCEPT = {
+      amount: "1000",
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      network: "eip155:8453",
+      payTo: "0x" + "22".repeat(20),
+    };
+    const CELO_ACCEPT = { amount: "1000", asset: "0x" + "ce".repeat(20), network: "eip155:42220", payTo: "0x" + "11".repeat(20) };
+    const accepts = [BASE_ACCEPT, CELO_ACCEPT];
     await db.execute(sql`TRUNCATE client_usage_daily, decision_usage_daily, decision_usage_monthly_published, ip_rate_limits, x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_resource_aliases`);
     await syncCatalog({
       fetchResult: {
@@ -82,7 +89,7 @@ if (!TEST_DB) {
     const listed = rows(await db.execute(sql`SELECT id::text AS id, resource_id, canonical_url, network FROM x402_endpoints WHERE resource_url = ${CELO_URL}`));
     const celo = listed[0];
     assert.ok(celo, "celo listing was synced");
-    await db.execute(sql`UPDATE x402_endpoints SET network = 'celo' WHERE id = ${String(celo.id)}::uuid`);
+    assert.equal(String(celo.network), "eip155:8453", "catalog primary accept is Base (production-like)");
     const url = String(celo.canonical_url);
     const obs = String(celo.id);
     const resourceId = String(celo.resource_id);
@@ -99,8 +106,18 @@ if (!TEST_DB) {
       scoredAt,
       freshness: { l0: null, l1: null, l2: null },
       spending_halted: false,
-      verified_terms: null,
-      verified_pay_to_by_network: [],
+      verified_terms: {
+        purchase_id: "celo-p1",
+        pay_to: CELO_ACCEPT.payTo,
+        asset: CELO_ACCEPT.asset,
+        amount: CELO_ACCEPT.amount,
+        decimals: 6,
+        network: "eip155:42220",
+        scheme: "exact",
+        protocol: "x402",
+        verified_at: scoredAt,
+      },
+      verified_pay_to_by_network: [{ network: "eip155:42220", pay_to: CELO_ACCEPT.payTo, purchase_id: "celo-p1", verified_at: scoredAt }],
       refunds: null,
       alternatives: [],
     };
@@ -154,34 +171,40 @@ if (!TEST_DB) {
     assert.equal(await billed(key.id), 0, "keyed /check does not bill api_usage");
     assert.equal(await clientChecks(), 0, "a keyed /check is not a keyless client_usage row");
 
+    const keyedCheckCached = await call("check", { authorization: `Bearer ${key.key}` });
+    await drain();
+    assert.equal(keyedCheckCached.status, 200, JSON.stringify(keyedCheckCached.body).slice(0, 400));
+    assert.equal(keyedCheckCached.body?.verified_terms?.network, "eip155:42220");
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }], "cache hit keeps Celo chain");
+
     const keyless = await call("check");
     await drain();
     assert.equal(keyless.status, 200, JSON.stringify(keyless.body).slice(0, 400));
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 1 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
     assert.equal(await clientChecks(), 1);
 
     const keyedDecision = await call("decision", { authorization: `Bearer ${key.key}` });
     await drain();
     assert.equal(keyedDecision.status, 200, JSON.stringify(keyedDecision.body).slice(0, 400));
     assert.equal(keyedDecision.body?.recommendation, "ALLOW");
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
     assert.equal(await billed(key.id), 0, "keyed /decision?url= does not bill api_usage");
 
     const invalid = await call("check", { authorization: "Bearer vouch_live_not_a_real_key" });
     await drain();
     assert.equal(invalid.status, 200, JSON.stringify(invalid.body).slice(0, 400));
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
 
     const badUrl = await call("check", { authorization: `Bearer ${key.key}` }, "http://insecure.example/x");
     await drain();
     assert.equal(badUrl.status, 400);
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
 
     const missing = await call("check", { authorization: `Bearer ${key.key}` }, "https://keyed-check-missing.example/nope");
     await drain();
     assert.equal(missing.status, 200, JSON.stringify(missing.body).slice(0, 400));
     assert.equal(missing.body?.not_in_catalog, true);
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
 
     await db.execute(sql`
       INSERT INTO ip_rate_limits (bucket_key, count, reset_at)
@@ -191,7 +214,7 @@ if (!TEST_DB) {
     const limited = await call("check", { authorization: `Bearer ${key.key}`, "x-forwarded-for": "203.0.113.90" });
     await drain();
     assert.equal(limited.status, 429);
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
 
     process.env.KEYLESS_DAILY_X402 = "1";
     process.env.PAID_CHECK_BASE_PAYTO = "0x1111111111111111111111111111111111111111";
@@ -208,7 +231,7 @@ if (!TEST_DB) {
     if (prevPayTo === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
     else process.env.PAID_CHECK_BASE_PAYTO = prevPayTo;
     assert.equal(over.status, 402, JSON.stringify(over.body).slice(0, 300));
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 2 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
 
     const resource = async (extra: Record<string, string> = {}) => {
       const headers: Record<string, string> = { "x-forwarded-for": nextIp(), "user-agent": "curl/8.0.0", ...extra };
@@ -222,16 +245,25 @@ if (!TEST_DB) {
     const keyedResource = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
     await drain();
     assert.equal(keyedResource.status, 200, JSON.stringify(keyedResource.body).slice(0, 400));
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    assert.deepEqual(await usageFor(key.id), [
+      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:8453", count: 1 },
+    ]);
     assert.ok((await billed(key.id)) >= 1, "resources decision still bills api_usage");
     const replay = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
     await drain();
     assert.equal(replay.status, 200);
     assert.equal(replay.headers.get("Idempotent-Replay"), "true");
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    assert.deepEqual(await usageFor(key.id), [
+      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:8453", count: 1 },
+    ]);
     const keylessResource = await resource();
     await drain();
     assert.equal(keylessResource.status, 200);
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    assert.deepEqual(await usageFor(key.id), [
+      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:8453", count: 1 },
+    ]);
   });
 }
