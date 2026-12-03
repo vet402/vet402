@@ -137,6 +137,53 @@ test("loadActivePinnedPurchaseTargets: two queries for many pins (endpoints once
   assert.deepEqual(await loadActivePinnedPurchaseTargets(db, Date.parse("2026-01-01T00:00:00.000Z"), pins), []);
 });
 
+test("loadActivePinnedPurchaseTargets: duplicate url+method rows aggregate maxPurchases (2026-12-03 pin-dup)", async () => {
+  const pins: PinnedPurchase[] = [{ ...SAMPLE, url: "https://dup.example/same" }];
+  const idLow = "00000000-0000-0000-0000-000000000001";
+  const idHigh = "00000000-0000-0000-0000-000000000002";
+  const endpoints = [
+    { id: idHigh, resource_url: pins[0]!.url, method: "GET", status: "active" },
+    { id: idLow, resource_url: pins[0]!.url, method: "GET", status: "active" },
+  ];
+  const db = {
+    execute: async (q: unknown) => {
+      const text = JSON.stringify(q);
+      if (text.includes("x402_endpoints")) return { rows: endpoints };
+      return { rows: [{ id: idHigh, n: 1 }] };
+    },
+  } as unknown as Parameters<typeof loadActivePinnedPurchaseTargets>[0];
+  const now = Date.parse("2027-01-11T12:00:00.000Z");
+  assert.equal((await loadActivePinnedPurchaseTargets(db, now, pins)).length, 0, "purchase on sibling row blocks pin");
+
+  const dbDelisted = {
+    execute: async (q: unknown) => {
+      const text = JSON.stringify(q);
+      if (text.includes("x402_endpoints")) {
+        return {
+          rows: [
+            { id: idHigh, resource_url: pins[0]!.url, method: "GET", status: "delisted" },
+            { id: idLow, resource_url: pins[0]!.url, method: "GET", status: "active" },
+          ],
+        };
+      }
+      return { rows: [{ id: idHigh, n: 1 }] };
+    },
+  } as unknown as Parameters<typeof loadActivePinnedPurchaseTargets>[0];
+  assert.equal((await loadActivePinnedPurchaseTargets(dbDelisted, now, pins)).length, 0, "delisted row purchase still counts");
+
+  const dbFresh = {
+    execute: async (q: unknown) => {
+      const text = JSON.stringify(q);
+      if (text.includes("x402_endpoints")) return { rows: endpoints };
+      return { rows: [] };
+    },
+  } as unknown as Parameters<typeof loadActivePinnedPurchaseTargets>[0];
+  const under = await loadActivePinnedPurchaseTargets(dbFresh, now, pins);
+  assert.equal(under.length, 1);
+  assert.equal(under[0]!.endpointId, idLow, "lowest active id is the pin target");
+  assert.equal(under[0]!.settledCount, 0);
+});
+
 // ---- 2026-11-26 の再発防止: 予約の件数に比例して準備の問い合わせが増えない（349 件・1,000 件） ----
 const manyPins = (n: number): PinnedPurchase[] =>
   Array.from({ length: n }, (_, i) => ({ ...SAMPLE, url: `https://example.com/api/q${i}` }));
