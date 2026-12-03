@@ -586,6 +586,8 @@ const DETECTION_FLOOR: Record<string, number> = {
   "src/lib/og/decisions-copy.ts": 2,
   "src/lib/og/impact-copy.ts": 1,
   "src/app/corrections/page.tsx": 21,
+  // 2026-12-03: the Integrity 1.3 text now takes its change date from the release, so the template splits and its sentences are scanned (7).
+  "src/lib/integrity/integrity-copy.ts": 7,
   "src/app/docs/api/page.tsx": 0,
   "src/components/docs/ApiDocsRest.tsx": 37,
   "src/lib/docs/api-endpoints-data.tsx": 24,

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { rulesVersionAt, RESEARCH_DATASET_RULES_AT } from "@/lib/decision/rules-version";
+import { rulesVersionAt, RESEARCH_DATASET_RULES_AT, type Integrity13Release } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { publishedDecisionRulesVersion, decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { buildEvidencePack } from "@/lib/observatory/evidence-pack";
@@ -16,9 +16,15 @@ import { renderMcp } from "../scripts/gen-rules-text";
 
 const ROOT = join(import.meta.dirname, "..");
 const VERSION_TABLE = "src/lib/decision/rules-version.ts";
-const PINNED_NEW = "2026-12-15.1";
+const STRAY_VERSION = "2026-12-15.1";
+const SAMPLE: Integrity13Release = {
+  effectiveAtUtc: "2030-06-01T00:00:00.000Z",
+  version: "2030-06-01.1",
+};
 const BEFORE = new Date("2026-12-14T23:59:59.000Z");
 const AFTER = new Date("2026-12-15T00:00:00.000Z");
+const SAMPLE_BEFORE = new Date("2030-05-31T23:59:59.000Z");
+const SAMPLE_AFTER = new Date("2030-06-01T00:00:00.000Z");
 const PRIOR = "2026-11-30.1";
 
 function walkTsFiles(dir: string, out: string[] = []): string[] {
@@ -42,7 +48,7 @@ test("(a) src に新版文字列の直書き・rules からの版定数 import �
     const rel = file.slice(ROOT.length + 1);
     if (rel === VERSION_TABLE) continue;
     const text = readFileSync(file, "utf8");
-    if (text.includes(PINNED_NEW)) bad.push(`${rel}: contains ${PINNED_NEW}`);
+    if (text.includes(STRAY_VERSION)) bad.push(`${rel}: contains ${STRAY_VERSION}`);
     if (/import\b[^;]*\bDECISION_RULES_VERSION\b/.test(text)) {
       bad.push(`${rel}: imports DECISION_RULES_VERSION`);
     }
@@ -53,7 +59,7 @@ test("(a) src に新版文字列の直書き・rules からの版定数 import �
   assert.deepEqual(bad, []);
 });
 
-test("(b) 境界時刻で読み手が prior / new を返す", () => {
+test("(b) hold: 2026-12-15 を過ぎても読み手は prior のまま", () => {
   const readers: { name: string; prior: string; after: string }[] = [
     { name: "rulesVersionAt", prior: rulesVersionAt(BEFORE), after: rulesVersionAt(AFTER) },
     { name: "publicRulesVersion", prior: publicRulesVersion(BEFORE), after: publicRulesVersion(AFTER) },
@@ -149,24 +155,43 @@ test("(b) 境界時刻で読み手が prior / new を返す", () => {
   for (const r of readers) {
     if (r.name === "decisionRulesTextAt") {
       assert.match(r.prior, new RegExp(`^Rules ${PRIOR.replace(/\./g, "\\.")}`));
-      assert.match(r.after, new RegExp(`^Rules ${PINNED_NEW.replace(/\./g, "\\.")}`));
+      assert.match(r.after, new RegExp(`^Rules ${PRIOR.replace(/\./g, "\\.")}`));
       continue;
     }
-    if (r.name === "research-dataset-at") {
+    if (r.name === "research-dataset-at" || r.name === "aeo-check-example") {
       assert.equal(r.prior, PRIOR);
       assert.equal(r.after, PRIOR);
       continue;
     }
-    if (r.name === "aeo-check-example") {
-      assert.equal(r.prior, PRIOR);
-      continue;
-    }
     assert.equal(r.prior, PRIOR, r.name);
-    assert.equal(r.after, PINNED_NEW, r.name);
+    assert.equal(r.after, PRIOR, r.name);
   }
 });
 
-test("(c) 12/14 発行の受領証に 2026-12-15.1 が入らない", () => {
+test("(b2) scheduled release: boundary readers flip with the same release object", () => {
+  assert.equal(rulesVersionAt(SAMPLE_BEFORE, SAMPLE), PRIOR);
+  assert.equal(rulesVersionAt(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
+  assert.equal(publicRulesVersion(SAMPLE_AFTER), PRIOR);
+  assert.equal(publishedDecisionRulesVersion(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
+  assert.match(decisionRulesTextAt(SAMPLE_AFTER, SAMPLE), new RegExp(`^Rules ${SAMPLE.version.replace(/\./g, "\\.")}`));
+  assert.equal(
+    buildEvidencePack({
+      purchaseId: "p",
+      issuedAt: SAMPLE_AFTER.toISOString(),
+      row: { observatory_endpoint_id: "1", resource_key: "h", attempted_at: SAMPLE_AFTER.toISOString() },
+      monthlyFreeze: {
+        month: "2030-06",
+        status: "frozen",
+        summary_url: "https://vet402.com/api/v1/reports/2030-06.json",
+        csv_url: "https://vet402.com/api/v1/reports/2030-06.csv",
+      },
+    }).rules_version,
+    PRIOR,
+    "evidence-pack stamps production schedule until INTEGRITY_1_3_RELEASE is set in src",
+  );
+});
+
+test("(c) hold 中の受領証に将来版が入らない", () => {
   const issued = new Date("2026-12-14T12:00:00.000Z");
   const body = buildPurchaseReceiptBody(
     {
@@ -194,5 +219,33 @@ test("(c) 12/14 発行の受領証に 2026-12-15.1 が入らない", () => {
     { issuedAt: issued.toISOString(), supersedes: null, rulesVersion: rulesVersionAt(issued) },
   );
   assert.equal(body.rules_version, PRIOR);
-  assert.notEqual(body.rules_version, PINNED_NEW);
+  assert.notEqual(body.rules_version, STRAY_VERSION);
+
+  const issuedLater = new Date("2026-12-15T12:00:00.000Z");
+  const bodyLater = buildPurchaseReceiptBody(
+    {
+      type: "purchase_receipt.v1",
+      purchase_id: "0b8c2a52-6f5e-4c1a-9d2e-1f0a3b4c5d6f",
+      resource_key: "seller.example/api",
+      method: "GET",
+      network: "eip155:8453",
+      asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      scheme: "exact",
+      amount_quoted: "1000",
+      pay_to: `0x${"c".repeat(40)}`,
+      outcome: "settled",
+      amount_paid: "1000",
+      delivery: "delivered",
+      response_basis: "full_body",
+      response_sha256: "a".repeat(64),
+      response_bytes: 10,
+      content_type_match: true,
+      http_status: 200,
+      payer_ref: { kind: "address", value: `0x${"a".repeat(40)}` },
+      tx_ref: { kind: "tx", value: `0x${"1".repeat(64)}` },
+      attempted_at: "2026-12-01T12:00:00.000000Z",
+    },
+    { issuedAt: issuedLater.toISOString(), supersedes: null, rulesVersion: rulesVersionAt(issuedLater) },
+  );
+  assert.equal(bodyLater.rules_version, PRIOR);
 });

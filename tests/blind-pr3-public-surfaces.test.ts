@@ -33,25 +33,24 @@ test("/integrity: before 2026-12-15 term prose matches origin/main", () => {
   }
 });
 
-test("/integrity routes revalidate at 60s so 1.3 copy can roll within a minute after 2026-12-15", () => {
+test("/integrity routes revalidate at 60s so 1.3 copy can roll within a minute after release", () => {
   assert.match(read("src/app/integrity.md/route.ts"), /export const revalidate = 60;/);
   assert.match(read("src/app/integrity/page.tsx"), /export const revalidate = 60;/);
 });
 
-test("after 2026-12-15 integrity copy switches to 1.3", () => {
+test("hold: production stays on legacy integrity through 2026-12-15 and after", () => {
   assert.equal(integrity13Active(BEFORE), false);
-  assert.equal(integrity13Active(AFTER), true);
+  assert.equal(integrity13Active(AFTER), false);
   const beforeUa = integrityUserAgentTerm(BEFORE);
   const afterUa = integrityUserAgentTerm(AFTER);
   assert.equal(beforeUa.title, "vet402 buys under its own name");
-  assert.equal(afterUa.title, "How vet402 buys");
-  assert.ok(afterUa.text.includes("not listed while in use"));
-  assert.notEqual(renderIntegrityMarkdown(BEFORE), renderIntegrityMarkdown(AFTER));
+  assert.equal(afterUa.title, "vet402 buys under its own name");
+  assert.equal(renderIntegrityMarkdown(BEFORE), renderIntegrityMarkdown(AFTER));
 });
 
 // 2026-12-03: this compared the file with origin/main, which can only hold before the merge (main went red on 071eae80).
 // The lasting properties stay: the salts path is documented once and the next rules version is not published early.
-test("docs/openapi.yaml documents blind/salts once and does not carry the 2026-12-15 rules version", () => {
+test("docs/openapi.yaml documents blind/salts once and does not carry a future rules version", () => {
   const local = read("docs/openapi.yaml");
   assert.equal(local.split("\n  /api/v1/observatory/blind/salts:").length, 2);
   assert.doesNotMatch(local, /2026-12-15\.1/);

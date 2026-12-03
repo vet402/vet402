@@ -78,12 +78,15 @@ test("方法論は名乗って買うことを本文で述べている", async ()
   const { methodologyL1IdentityHeading, methodologyL1IdentityBodyPlain } = await import(
     "../src/lib/observatory/methodology-l1-identity-copy"
   );
-  const { INTEGRITY_1_3_EFFECTIVE_MS } = await import("../src/lib/decision/rules-version");
-  const before = new Date(INTEGRITY_1_3_EFFECTIVE_MS - 60_000);
-  const after = new Date(INTEGRITY_1_3_EFFECTIVE_MS);
-  assert.equal(methodologyL1IdentityHeading(before), "vet402 buys under its own name");
-  assert.match(methodologyL1IdentityBodyPlain(before), /vet402-observatory-l1\/1\.0/);
-  assert.equal(methodologyL1IdentityHeading(after), "How vet402 buys");
+  const sample = {
+    effectiveAtUtc: "2030-03-01T00:00:00.000Z",
+    version: "2030-03-01.1",
+  };
+  const before = new Date("2030-02-28T23:59:00.000Z");
+  const after = new Date("2030-03-01T00:00:00.000Z");
+  assert.equal(methodologyL1IdentityHeading(before, sample), "vet402 buys under its own name");
+  assert.match(methodologyL1IdentityBodyPlain(before, sample), /vet402-observatory-l1\/1\.0/);
+  assert.equal(methodologyL1IdentityHeading(after, sample), "How vet402 buys");
   assert.ok(
     read("src/app/observatory/methodology/page.tsx").includes("MethodologyL1IdentityParagraph"),
     "methodology page must render dated L1 identity copy",

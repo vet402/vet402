@@ -4,7 +4,7 @@
 // ============================================================
 import { createHash, randomBytes } from "node:crypto";
 import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { BLIND_COMMIT_FROM_DAY } from "@/lib/observatory/blind";
+import { INTEGRITY_1_3_RELEASE, integrity13ActiveAt, type Integrity13Release } from "@/lib/decision/rules-version";
 import { isAutomatedAccessProhibited } from "@/lib/observatory/automated-access";
 import type { getDb } from "@/lib/db/client";
 
@@ -12,9 +12,6 @@ export const BLIND_PURCHASES_FLAG_ENV = "BLIND_PURCHASES_ENABLED";
 export const HIDDEN_SAMPLE_SHARE_ENV = "HIDDEN_SAMPLE_SHARE";
 export const HIDDEN_WALLET_ROTATION_DAYS_ENV = "HIDDEN_WALLET_ROTATION_DAYS";
 export const BLIND_WALLET_KEY_ENV = "OBSERVATORY_BLIND_WALLET_PRIVATE_KEY";
-
-/** 盲検購入を開始できる最初の瞬間（UTC）。試験で固定。 */
-export const BLIND_PURCHASES_BEGIN_AT = new Date(`${BLIND_COMMIT_FROM_DAY}T00:00:00.000Z`);
 
 /** 公開の vet402 UA（盲検では使わない）。 */
 export const VET402_L1_USER_AGENT =
@@ -56,14 +53,21 @@ export function loadBlindWalletAccount(env: NodeJS.ProcessEnv = process.env): Pr
   return pk ? privateKeyToAccount(pk) : null;
 }
 
-export function blindPurchasesDateGateOpen(now: Date = new Date()): boolean {
-  return now.getTime() >= BLIND_PURCHASES_BEGIN_AT.getTime();
+export function blindPurchasesDateGateOpen(
+  now: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): boolean {
+  return integrity13ActiveAt(now, release);
 }
 
 /** 盲検の基礎条件（出品・ネットワークは呼び手が足す）。 */
-export function blindPurchasesBaseEligible(env: NodeJS.ProcessEnv = process.env, now: Date = new Date()): boolean {
+export function blindPurchasesBaseEligible(
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): boolean {
   if (!blindPurchasesFlagEnabled(env)) return false;
-  if (!blindPurchasesDateGateOpen(now)) return false;
+  if (!blindPurchasesDateGateOpen(now, release)) return false;
   if (hiddenSampleShare(env) <= 0) return false;
   if (!loadBlindWalletAccount(env)) return false;
   return true;
@@ -107,6 +111,8 @@ export async function resolveBlindPurchasePlan(input: {
   sampleEntropy?: Buffer;
   /** 試験用。真偽を渡すと DB を読まない。 */
   automatedAccessProhibited?: boolean;
+  /** 試験用。発効日の門。 */
+  integrity13Release?: Integrity13Release | null;
 }): Promise<BlindPurchasePlan> {
   const env = input.env ?? process.env;
   const now = input.now ?? new Date();
@@ -119,7 +125,8 @@ export async function resolveBlindPurchasePlan(input: {
     payerLabel: defaultPayer,
     userAgent: VET402_L1_USER_AGENT,
   };
-  if (!blindPurchasesBaseEligible(env, now)) return base;
+  const release = input.integrity13Release ?? INTEGRITY_1_3_RELEASE;
+  if (!blindPurchasesBaseEligible(env, now, release)) return base;
   if (!isBaseEvmPurchaseNetwork(input.acceptNetwork)) return base;
   const accessProhibited =
     typeof input.automatedAccessProhibited === "boolean"

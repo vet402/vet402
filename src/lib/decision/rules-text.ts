@@ -12,7 +12,7 @@
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
 import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
-import { rulesVersionAt } from "./rules-version";
+import { INTEGRITY_1_3_RELEASE, rulesVersionAt, type Integrity13Release } from "./rules-version";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 
 const KIB = Math.round(L1_PAID_BODY_CAP_BYTES / 1024);
@@ -49,13 +49,19 @@ function rulesCoreText(rulesVersion: string): string {
 }
 
 /** @deprecated Prefer rulesVersionAt from rules-version.ts */
-export function publishedDecisionRulesVersion(at: Date = new Date()): string {
-  return rulesVersionAt(at);
+export function publishedDecisionRulesVersion(
+  at: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): string {
+  return rulesVersionAt(at, release);
 }
 
 /** 判定の規則の文（版・BLOCK・WARN・ALLOW の骨組み）。 */
-export function decisionRulesTextAt(at: Date = new Date()): string {
-  return rulesCoreText(publishedDecisionRulesVersion(at));
+export function decisionRulesTextAt(
+  at: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): string {
+  return rulesCoreText(publishedDecisionRulesVersion(at, release));
 }
 
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
@@ -75,8 +81,11 @@ export const METHOD_LIMIT_TEXT_LEGACY =
 export const METHOD_LIMIT_TEXT_1_3 =
   "Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.";
 
-export function methodLimitText(at: Date = new Date()): string {
-  return integrity13Active(at) ? METHOD_LIMIT_TEXT_1_3 : METHOD_LIMIT_TEXT_LEGACY;
+export function methodLimitText(
+  at: Date = new Date(),
+  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
+): string {
+  return integrity13Active(at, release) ? METHOD_LIMIT_TEXT_1_3 : METHOD_LIMIT_TEXT_LEGACY;
 }
 
 /** openapi の DecisionResult.reason_codes の説明（scripts/gen-rules-text.ts が書き出す）。 */
