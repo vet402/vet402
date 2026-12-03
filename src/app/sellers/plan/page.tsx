@@ -1,0 +1,84 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { headers } from "next/headers";
+import ReservationForm from "@/components/site/ReservationForm";
+import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
+import { reservationHostFromQuery } from "@/lib/waitlist/input";
+import { safeJsonLd } from "@/lib/util/json-ld";
+
+const PATH = "/sellers/plan";
+const DESCRIPTION =
+  "A planned seller plan at $99/month per seller. vet402 records a reservation on this page and does not take payment here. Paying does not change a verdict.";
+
+export const metadata: Metadata = pageMetadata({
+  title: "Seller plan",
+  description: DESCRIPTION,
+  path: PATH,
+});
+
+type Props = { searchParams: Promise<{ host?: string | string[] }> };
+
+export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }) {
+  return (
+    <article className="sheet">
+      <h1 className="page-title mt-8">Seller plan</h1>
+      <p className="doc-p mt-8">
+        vet402 is taking reservations for a seller plan at $99/month per seller (planned). This page records an
+        email. vet402 does not take payment here.
+      </p>
+      <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
+        Paying does not change a verdict.{" "}
+        <Link href="/integrity#no-paid-results" className="doc-link">
+          Integrity Terms
+        </Link>
+      </p>
+      <h2 className="sec-head mt-10">What the plan covers</h2>
+      <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
+        <li>On request, vet402 measures that listing again.</li>
+        <li>A notice within one hour after a delivery failure, by webhook or by email.</li>
+        <li>
+          Dispute handling for that seller ahead of other sellers, with the signed statement beside the record.
+        </li>
+        <li>
+          The seller dashboard at{" "}
+          <Link href="/dashboard/seller" className="doc-link">
+            /dashboard/seller
+          </Link>{" "}
+          for revenue, delivery, and disputes.
+        </li>
+      </ul>
+      <h2 className="sec-head mt-10">Reserve a place</h2>
+      <p className="doc-p">
+        vet402 does not charge a card on this form and does not send mail from this list.
+      </p>
+      <ReservationForm interest="seller_plan" initialHost={initialHost} />
+    </article>
+  );
+}
+
+export default async function SellerPlanPage({ searchParams }: Props) {
+  const query = await searchParams;
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const breadcrumb = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "Seller plan", path: PATH },
+  ]);
+  const webPage = webPageJsonLd({ name: "Seller plan", description: DESCRIPTION, path: PATH });
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
+      />
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(webPage) }}
+      />
+      <SellerPlanArticle initialHost={reservationHostFromQuery(query.host)} />
+    </main>
+  );
+}

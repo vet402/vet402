@@ -45,6 +45,8 @@ export type PricingSectionProps = {
   /** id of the heading, so the section can be named by aria-labelledby. */
   titleId?: string;
   className?: string;
+  /** /pricing only. One line under the tier table for the planned seller plan. */
+  sellerPlanLine?: boolean;
 };
 
 export function PricingSection({
@@ -52,6 +54,7 @@ export function PricingSection({
   title = "Pricing",
   titleId = "pricing-title",
   className,
+  sellerPlanLine = false,
 }: PricingSectionProps = {}) {
   return (
     <section id="pricing" aria-labelledby={titleId} className={className ? `scroll-mt-24 ${className}` : "scroll-mt-24"}>
@@ -157,6 +160,15 @@ export function PricingSection({
           );
         })}
       </dl>
+
+      {sellerPlanLine ? (
+        <p className="doc-p mt-4">
+          Seller plan, reservations open.{" "}
+          <Link href="/sellers/plan" className="doc-link">
+            $99/month per seller (planned)
+          </Link>
+        </p>
+      ) : null}
 
       <div className="mt-7 space-y-2">
         <h3 className="font-[family-name:var(--font-display)] text-[0.9375rem] font-semibold text-brand-deep">
