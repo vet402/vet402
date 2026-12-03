@@ -5,6 +5,8 @@
 // 鍵ありは decision_usage_daily（日・api_key_id・chain）。api_usage の課金とは別。
 // 応答の後に 1 文で upsert し、失敗はログへ出して捨てる。判定の応答は変えない。
 // 数えるのは新鮮な 200 だけ。replay・400・404・401・503 は呼び手が数えない。
+// 2026-12-03: 鍵つきの GET /api/v1/check と GET /api/v1/decision?url= も、新鮮な判定の 200 で同じ表に足す。
+// api_usage の課金は変えない。batch と presign は数えない。
 //
 // 公開の月次表は、締まった月だけ。今の UTC の月と未来の月は 400（month_not_closed）。
 // 月が締まって 3 日たったあと（翌月 3 日 00:00 UTC 以降）の最初の読み取りで、
