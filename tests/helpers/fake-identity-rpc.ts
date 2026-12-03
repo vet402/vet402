@@ -77,6 +77,10 @@ export type FakeRpc = {
   onGetLogs: (call: GetLogsCall) => void;
   /** true を返した eth_getLogs には、いつまでも答えない（close で接続ごと切る）。 */
   hangGetLogs: (call: GetLogsCall) => boolean;
+  /** eth_getLogs を処理する前に待つ（並列に走る索引の、どれが先に時計を進めるかをテストが決める）。既定は待たない。 */
+  beforeGetLogs: () => Promise<void> | void;
+  /** eth_call を 1 回受けるたびに呼ぶ。 */
+  onEthCall: () => void;
   close: () => Promise<void>;
 };
 
@@ -117,7 +121,7 @@ function encodeLog(log: FakeLog, logIndex: number, registry: Address) {
 
 export async function startFakeIdentityRpc(chain: FakeChain, registry: Address): Promise<FakeRpc> {
   const calls: GetLogsCall[] = [];
-  const rpc: FakeRpc = { url: "", calls, onGetLogs: () => {}, hangGetLogs: () => false, close: async () => {} };
+  const rpc: FakeRpc = { url: "", calls, onGetLogs: () => {}, hangGetLogs: () => false, beforeGetLogs: () => {}, onEthCall: () => {}, close: async () => {} };
   const HANG = Symbol("hang");
 
   function handle(req: { id: unknown; method: string; params?: unknown[] }): unknown {
@@ -150,6 +154,7 @@ export async function startFakeIdentityRpc(chain: FakeChain, registry: Address):
         return ok(out);
       }
       case "eth_call": {
+        rpc.onEthCall();
         const call = (req.params?.[0] ?? {}) as { data?: Hex; input?: Hex };
         const decoded = decodeFunctionData({ abi: multicall3Abi, data: (call.data ?? call.input)! });
         if (decoded.functionName !== "aggregate3") {
@@ -183,8 +188,10 @@ export async function startFakeIdentityRpc(chain: FakeChain, registry: Address):
   const server: Server = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
-    request.on("end", () => {
+    request.on("end", async () => {
       const parsed = JSON.parse(body);
+      const methods = (Array.isArray(parsed) ? parsed : [parsed]).map((r: { method: string }) => r.method);
+      if (methods.includes("eth_getLogs")) await rpc.beforeGetLogs();
       const answer = Array.isArray(parsed) ? parsed.map(handle) : handle(parsed);
       if (answer === HANG || (Array.isArray(answer) && answer.includes(HANG))) return; // 答えない
       response.setHeader("content-type", "application/json");

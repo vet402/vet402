@@ -950,6 +950,99 @@ test("Arc payer getLogs retries -32005 rate limit", async () => {
   assert.ok(calls >= 3, `expected retries, got ${calls} getLogs calls`);
 });
 
+test("Arc payer outgoing: linear locate miss ends as read_failed without binary search fallback", async () => {
+  /** 公開 Arc RPC・head 34279238・窓先端 72h 手前で locateEvmBlock が 3 回で収束しない塊（2026-12-03 再現）。 */
+  const headNum = 34_279_238n;
+  const headTs = 1_796_221_850n;
+  const arcLocatePerturbation = new Map<bigint, bigint>([
+    [33_771_002n, 1_795_963_556n],
+    [33_769_220n, 1_795_962_197n],
+    [33_770_109n, 1_795_962_874n],
+  ]);
+  const arcBlockTimestamp = (n: bigint): bigint =>
+    arcLocatePerturbation.get(n) ?? headTs - BigInt(Math.round(Number(headNum - n) * 0.507));
+  const client = {
+    getChainId: async () => 5042,
+    getBlock: async (q: { blockTag?: string; blockNumber?: bigint }) => {
+      if (q.blockTag === "latest") return { number: headNum, timestamp: headTs };
+      const n = q.blockNumber ?? headNum;
+      return { number: n, timestamp: arcBlockTimestamp(n) };
+    },
+    getLogs: async () => [],
+  };
+  const reader = makeEvmPayerOutgoingReader({
+    network: ARC_CAIP2,
+    chainId: 5042,
+    token: "0x3600000000000000000000000000000000000000",
+    chunkBlocks: ARC_TRANSFER_READ_CHUNK_BLOCKS,
+    marginBlocks: ARC_TRANSFER_READ_MARGIN_BLOCKS,
+    blockSeconds: 0.51,
+    toleranceSeconds: 30,
+    chainName: "Arc",
+    client: () => client as never,
+    chunkedGetLogs: { concurrency: 1, rateLimitMaxRetries: 3, delayMs: 0 },
+  });
+  const out = await reader({
+    network: ARC_CAIP2,
+    payer: EVM_PAYER,
+    from: new Date(1_795_962_650 * 1000),
+    to: new Date(1_796_049_050 * 1000),
+    timeoutMs: 5_000,
+  });
+  assert.equal(out.ok, false);
+  if (!out.ok) assert.match(out.detail, /could not locate the Arc block/);
+});
+
+test("Arc payer outgoing: binary search after linear locate oscillates (~72h window edge)", async () => {
+  const headNum = 34_279_238n;
+  const headTs = 1_796_221_850n;
+  const arcLocatePerturbation = new Map<bigint, bigint>([
+    [33_771_002n, 1_795_963_556n],
+    [33_769_220n, 1_795_962_197n],
+    [33_770_109n, 1_795_962_874n],
+  ]);
+  const arcBlockTimestamp = (n: bigint): bigint =>
+    arcLocatePerturbation.get(n) ?? headTs - BigInt(Math.round(Number(headNum - n) * 0.507));
+  const client = {
+    getChainId: async () => 5042,
+    getBlock: async (q: { blockTag?: string; blockNumber?: bigint }) => {
+      if (q.blockTag === "latest") return { number: headNum, timestamp: headTs };
+      const n = q.blockNumber ?? headNum;
+      return { number: n, timestamp: arcBlockTimestamp(n) };
+    },
+    getLogs: async () => [],
+  };
+  const reader = makeEvmPayerOutgoingReader({
+    network: ARC_CAIP2,
+    chainId: 5042,
+    token: "0x3600000000000000000000000000000000000000",
+    chunkBlocks: ARC_TRANSFER_READ_CHUNK_BLOCKS,
+    marginBlocks: ARC_TRANSFER_READ_MARGIN_BLOCKS,
+    blockSeconds: 0.51,
+    toleranceSeconds: 30,
+    chainName: "Arc",
+    client: () => client as never,
+    chunkedGetLogs: { concurrency: 1, rateLimitMaxRetries: 3, delayMs: 0 },
+    binarySearchOnLocateFailure: true,
+  });
+  const out = await reader({
+    network: ARC_CAIP2,
+    payer: EVM_PAYER,
+    from: new Date(1_795_962_650 * 1000),
+    to: new Date(1_796_049_050 * 1000),
+    timeoutMs: 5_000,
+  });
+  assert.equal(out.ok, true);
+});
+
+test("the production Arc payer reader turns on the binary search fallback", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../src/lib/settlements/payer-outgoing-readers.ts", import.meta.url), "utf8");
+  const arc = src.slice(src.indexOf('chainName: "Arc"'));
+  const block = arc.slice(0, arc.indexOf("},\n  ") > 0 ? arc.indexOf("chunkedGetLogs") : 400);
+  assert.match(block, /binarySearchOnLocateFailure: true/, "Arc reader in EVM_READERS must fall back to the binary search");
+});
+
 test("Robinhood payer outgoing: binary search after flat locate estimate", async () => {
   const headTs = 1_700_000_000n;
   const headNum = 50_000n;
