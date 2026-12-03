@@ -5,6 +5,7 @@ import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
 import { aggTierConfig, aggTierPurchasingOff } from "@/lib/observatory/agg-tier-config";
+import { tierAggSchedulerEnabled } from "@/lib/observatory/tier-agg-scheduler";
 
 /**
  * /commitments/aggregator-tier — まとめ役ティアの約束文書（2026-11-30・TEN_OUT_OF_TEN A-L2 R1・R2）。
@@ -35,6 +36,7 @@ export default async function AggregatorTierCommitmentPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const config = aggTierConfig();
   const off = aggTierPurchasingOff(config);
+  const schedulerOn = tierAggSchedulerEnabled();
   const readAt = new Date().toISOString();
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -86,7 +88,9 @@ export default async function AggregatorTierCommitmentPage() {
         <p className="doc-p">
           {off
             ? "Not active yet. At least one setting below is 0, so this tier adds no purchases and no spend. The scheduler has not changed."
-            : "The settings below are in place. The scheduler that reads them is not running yet, so this tier adds no purchases and no spend today."}{" "}
+            : schedulerOn
+              ? "Active with the settings below."
+              : "The settings below are in place. The scheduler that reads them is not running yet, so this tier adds no purchases and no spend today."}{" "}
           Settings read at {readAt} (UTC).
         </p>
         <TableScroll label="Aggregator tier settings">
