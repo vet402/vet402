@@ -55,7 +55,7 @@ export function integrityUserAgentTerm(
       "These purchases do not carry the vet402 User-Agent while the wallet is in use. " +
       "The User-Agent is published with the wallet when it retires. " +
       "Blind purchase rows join past-day rollups only after the wallet retires. " +
-      "Changed on 2026-12-15. See the changelog.",
+      `Changed on ${(release?.effectiveAtUtc ?? "").slice(0, 10)}. See the changelog.`,
     sources: USER_AGENT_SOURCES,
   };
 }

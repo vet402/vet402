@@ -72,3 +72,8 @@ test("scheduled release: one line flips rules version, integrity, method limit, 
   assert.equal(blindPurchasesBaseEligible(envOn, SAMPLE_BEFORE, SAMPLE), false);
   assert.equal(blindPurchasesBaseEligible(envOn, SAMPLE_AFTER, SAMPLE), true);
 });
+test("the 1.3 Integrity text names the release date it switched on, not a fixed day", () => {
+  const term = integrityUserAgentTerm(SAMPLE_AFTER, SAMPLE);
+  assert.ok(term.text.includes(`Changed on ${SAMPLE.effectiveAtUtc.slice(0, 10)}.`));
+  assert.doesNotMatch(term.text, /2026-12-15/);
+});
