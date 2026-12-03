@@ -571,7 +571,7 @@
 .sectionAction {
   margin-top: 20px;
 }
-/* 2026-12-04 owner: the last button sat on the footer rule. */
+/* 2026-12-04: the last button sat on the footer rule. */
 .sectionLast {
   padding-bottom: 72px;
 }
@@ -1236,7 +1236,7 @@
   }
 }
 
-/* 2026-12-04 owner: too many underlines read as clutter. At rest, links on the home page carry no
+/* 2026-12-04: many underlines read as clutter. At rest, links on the home page carry no
    underline. Links inside running sentences keep a faint hairline so they still read as links.
    Hover and keyboard focus always show a full underline. */
 .lp a,

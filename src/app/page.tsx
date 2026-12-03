@@ -118,7 +118,7 @@ const FOOT_MAIN = [
   { label: "Docs", href: "/docs/api" },
   { label: "The memo", href: "/memo" },
   { label: "GitHub", href: "https://github.com/vet402/vet402" },
-  // 2026-12-04 owner: Privacy sits in the same row as GitHub.
+  // 2026-12-04: Privacy sits in the same row as GitHub.
   { label: "Privacy", href: "/legal/privacy" },
 ] as const;
 
