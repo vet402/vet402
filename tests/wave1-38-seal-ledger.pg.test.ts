@@ -274,7 +274,7 @@ if (!TEST_DB) {
       await seedChains();
       const body = (await traceable()) as Body;
       assert.equal(body.license, "CC-BY-4.0");
-      assert.match(body.cite, /^vet402 Inc.\. /);
+      assert.match(body.cite, /^vet402 Inc\. /);
     });
 
     await t.test("3.8-6a-1: the state API keeps the two settled tiers apart and Stellar is not nonce bound", async () => {
