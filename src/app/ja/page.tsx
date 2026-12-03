@@ -1,0 +1,96 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { homeLedgerOf } from "@/components/site/HomeLedger";
+import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { fmt } from "@/lib/observatory/home-example";
+import { pageMetadata } from "@/lib/seo";
+import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
+import { SITE_URL } from "@/lib/site-url";
+
+export const metadata: Metadata = pageMetadata({
+  title: "vet402：x402 決済の公開台帳",
+  description:
+    "vet402 は x402 出品者を自社資金で購入し、決済後に応答が届いたかを公開台帳として記録するサービスです。",
+  path: "/ja",
+  languages: {
+    en: SITE_URL,
+    ja: `${SITE_URL}/ja`,
+    "x-default": SITE_URL,
+  },
+});
+
+export default async function JaPage() {
+  const stats = await getObservatoryStatsCached().catch(() => null);
+  const ledger = homeLedgerOf(stats);
+  const readAt = stats?.readAt ?? null;
+  const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
+  const notDelivered = ledger ? Math.max(0, ledger.settled - ledger.delivered - inconclusiveSettled) : null;
+
+  return (
+    <main className="px-4 py-12 sm:px-6 md:px-8">
+      <article className="mx-auto max-w-xl space-y-8 text-[0.9375rem] leading-relaxed text-brand" lang="ja">
+        <header className="space-y-3">
+          <p className="text-[0.84375rem] text-brand-lift">
+            <Link href="/" hrefLang="en" className="doc-link">
+              English
+            </Link>
+          </p>
+          <h1 className="page-title text-brand-deep">vet402 とは</h1>
+          <p>
+            vet402 は、エージェント向け x402 決済について、出品者を自社資金で購入し、決済後の応答を計測して公開する台帳です。
+          </p>
+          <p>エージェントが支払う前に、過去の購入記録と ALLOW・WARN・BLOCK の推奨を参照できます。</p>
+          <p>ここに載る数値は測定結果であり、支払いや配達を保証するものではありません。</p>
+        </header>
+
+        {ledger && readAt ? (
+          <section aria-labelledby="ja-counts">
+            <h2 id="ja-counts" className="font-[family-name:var(--font-display)] text-lg font-semibold text-brand-deep">
+              公開台帳（4 項目）
+            </h2>
+            <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-hair pt-4">
+              <div>
+                <dt className="text-brand-lift">決済（settled）</dt>
+                <dd className="tabular-nums text-brand-deep">{fmt(ledger.settled)}</dd>
+              </div>
+              <div>
+                <dt className="text-brand-lift">配達（delivered）</dt>
+                <dd className="tabular-nums text-brand-deep">{fmt(ledger.delivered)}</dd>
+              </div>
+              <div>
+                <dt className="text-brand-lift">未配達（決済後に届かなかった分）</dt>
+                <dd className="tabular-nums text-brand-deep">{notDelivered === null ? "読み取れません" : fmt(notDelivered)}</dd>
+              </div>
+              <div>
+                <dt className="text-brand-lift">判定保留（4xx）</dt>
+                <dd className="tabular-nums text-brand-deep">{fmt(inconclusiveSettled)}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-[0.84375rem] text-brand-lift">
+              取得時刻（UTC）: <time dateTime={readAt}>{readAt.replace(/\.\d{3}Z$/, "Z")}</time>。{" "}
+              <a href="/api/v1/observatory/state" className="doc-link">
+                state API
+              </a>{" "}
+              と同じ集計です。
+            </p>
+          </section>
+        ) : (
+          <p className="text-brand-lift">台帳の数値は現在読み取れません。</p>
+        )}
+
+        <section aria-labelledby="ja-operator">
+          <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-lg font-semibold text-brand-deep">
+            運営
+          </h2>
+          <p className="mt-2">運営者: 株式会社vet402</p>
+          <p className="mt-1">
+            連絡先:{" "}
+            <a href={SUPPORT_MAILTO} className="doc-link">
+              {SUPPORT_EMAIL}
+            </a>
+          </p>
+        </section>
+      </article>
+    </main>
+  );
+}

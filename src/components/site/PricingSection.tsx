@@ -139,27 +139,30 @@ export function PricingSection({
         </table>
       </TableScroll>
 
-      <dl className="mt-6 min-[800px]:hidden">
+      <ul className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 min-[800px]:hidden">
         {PLAN_ORDER.map((id) => {
           const plan = BILLING_PLANS[id];
           return (
-            <div key={id} className="border-t border-hair py-4 first:border-t-brand-deep">
-              <dt className="flex items-baseline justify-between gap-3 font-[family-name:var(--font-display)] font-semibold text-brand-deep">
+            <li
+              key={id}
+              className="flex flex-col border border-hair px-4 py-4 first:border-brand-deep sm:first:border-hair"
+            >
+              <h3 className="flex items-baseline justify-between gap-3 font-[family-name:var(--font-display)] text-[0.9375rem] font-semibold text-brand-deep">
                 <span>{plan.name}</span>
                 <span className="whitespace-nowrap tabular-nums">{plan.priceLabel}</span>
-              </dt>
-              <dd className="mt-2 space-y-1 text-[0.84375rem] text-brand">
-                <p>{SELLER_CHECK} on seller check</p>
-                <p className="text-brand-deep">{fmt(plan.monthlyLimit)} score lookups / month</p>
-                <p className="text-brand-deep">
-                  {fmt(plan.webhookLimit)} webhook endpoints / key, {fmt(plan.watchlistLimit)} watchlist targets / key
-                </p>
-                <p>Score history API: {scoreHistoryLabel(id)}</p>
-              </dd>
-            </div>
+              </h3>
+              <ul className="mt-3 space-y-1 text-[0.84375rem] text-brand">
+                <li>{SELLER_CHECK}</li>
+                <li className="text-brand-deep">{fmt(plan.monthlyLimit)} score lookups / month</li>
+                <li className="text-brand-deep">
+                  {fmt(plan.webhookLimit)} webhooks / key, {fmt(plan.watchlistLimit)} watchlist targets / key
+                </li>
+                <li>Score history API: {scoreHistoryLabel(id)}</li>
+              </ul>
+            </li>
           );
         })}
-      </dl>
+      </ul>
 
       {sellerPlanLine ? (
         <p className="doc-p mt-4">

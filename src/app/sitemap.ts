@@ -98,6 +98,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${SITE_URL}/`, lastModified: REV_2026_11_16, changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/ja`, lastModified: "2026-12-03", changeFrequency: "weekly", priority: 0.7 },
     // /memo is the long document the front page used to be, linked from /, indexable with a self canonical.
     { url: `${SITE_URL}/memo`, lastModified: REV_2026_11_08, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/docs/api`, lastModified: REV_2026_10_31, changeFrequency: "monthly", priority: 0.9 },

@@ -231,6 +231,10 @@
   text-decoration: underline;
   text-decoration-color: var(--lp-ink-4);
   text-underline-offset: 3px;
+  padding: 4px 2px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
 }
 .forTypeLink:hover {
   color: var(--lp-ink);
@@ -469,6 +473,8 @@
   text-decoration: underline;
   text-decoration-color: var(--lp-ink-4);
   text-underline-offset: 3px;
+  padding: 4px 2px;
+  margin: -2px 0;
 }
 .recordFoot a:hover,
 .inlineLink:hover {
@@ -1195,6 +1201,31 @@
   .pasteForm {
     margin-top: 12px;
   }
+}
+
+.verdictSampleScroll {
+  overflow-x: auto;
+  margin-top: 16px;
+  border: 1px solid var(--lp-rule);
+}
+.verdictSampleTable {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+.verdictSampleTable th,
+.verdictSampleTable td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--lp-rule);
+  text-align: left;
+  vertical-align: top;
+}
+.verdictSampleTable thead th {
+  border-top: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--lp-ink-3);
 }
 
 /* One quiet fade on the first screen. Content is visible by default. */
