@@ -140,6 +140,8 @@ beforeEach(async () => {
     clock += MS_PER_GETLOGS;
   };
   rpc.hangGetLogs = () => false;
+  rpc.beforeGetLogs = () => {};
+  rpc.onEthCall = () => {};
   clock = 0;
 });
 
@@ -372,6 +374,18 @@ test("owner: a segment with too many events is closed at the end of a read windo
 
 test("cron runner: both indexes share one time budget and the body says how far each moved, whether the budget stopped it, and caughtUp", { skip }, async () => {
   const { runIdentityIndexes } = await import("@/lib/indexer/identity-index-run");
+  // 3 つの索引は 1 つの注入時計を共有し、時計を進めるのは eth_getLogs だけ。getLogs が先に 50 秒ぶん進めると、
+  // 状態読みは 1 件も書かずに time_budget で終わる（CI で順番しだいに落ちた）。状態読みの最初の1束が
+  // agents.wallet に書かれてから getLogs に答える（1周が終わると checkpoint は 0 に戻るので、それは見ない）。3 秒で書かれなければ、そのまま答えて断言で落とす。
+  let stateBatchWritten = false;
+  rpc.beforeGetLogs = async () => {
+    const until = Date.now() + 3_000;
+    while (!stateBatchWritten && Date.now() < until) {
+      if ((await walletRows()).length > 0) stateBatchWritten = true;
+      else await new Promise((r) => setTimeout(r, 5));
+    }
+    stateBatchWritten = true; // 待つのは最初の1回だけ
+  };
   const stopped = await runIdentityIndexes({
     maxBlocks: 250_000n,
     segmentBlocks: SEG,
