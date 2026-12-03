@@ -1,6 +1,7 @@
 # vet402
 
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
+[![kzmttkc/vet402 MCP server](https://glama.ai/mcp/servers/kzmttkc/vet402/badges/score.svg)](https://glama.ai/mcp/servers/kzmttkc/vet402)
 
 **Independent Verification of the x402 Agent-Payment Economy**
 
