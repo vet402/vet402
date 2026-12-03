@@ -563,7 +563,7 @@ test("usageNetworkFromMatchingListings: 一致する出品が複数チェーン�
 test("MCP check_x402_seller: network が分かるとき client_usage_daily_network にも足す", async () => {
   const { checkSeller } = await import("@/lib/mcp/tools");
   const { rulesVersionAt } = await import("@/lib/decision/rules-version");
-  const rulesVersion = rulesVersionAt(new Date("2026-12-14T23:59:59.000Z"));
+  const rulesVersion = rulesVersionAt(new Date("2026-12-04T23:59:59.000Z"));
   const { recordMcpUsage, mcpClientUsageLabel } = await import("@/lib/api/client-usage");
   const tasks: Array<() => Promise<void>> = [];
   setAfterResponseSchedulerForTest((task) => tasks.push(task));

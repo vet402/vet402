@@ -38,7 +38,7 @@ const TEST_SIGNER_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 const URL_A = "https://api.example.org/x";
 const URL_B = "https://api.other.org/y";
 const OBS_ID = "00000000-0000-0000-0000-000000000001";
-const CACHE_RULES_VERSION = rulesVersionAt(new Date("2026-12-14T23:59:59.000Z"));
+const CACHE_RULES_VERSION = rulesVersionAt(new Date("2026-12-04T23:59:59.000Z"));
 
 function countingDeps(asOf: string, extra?: Partial<McpDeps>): McpDeps & { counts: { resolve: number } } {
   const counts = { resolve: 0 };

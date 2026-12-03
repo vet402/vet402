@@ -153,7 +153,7 @@ function partsAndAggCte(day: string) {
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${l1RollupPopulationWhere(dayStart, nextStart)}
-        -- 隠す行は数えない。盲検の行は 2026-12-15 より前には無いので、それより前の日を書き直しても件数は変わらない。
+        -- 隠す行は数えない。盲検の行は 2026-12-05 より前には無いので、それより前の日を書き直しても件数は変わらない。
         AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY 1
     ),

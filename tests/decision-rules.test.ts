@@ -21,7 +21,7 @@ const ok: SellerFacts = {
 };
 
 test("版が固定されている", () =>
-  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1"));
+  assert.equal(rulesVersionAt(new Date("2026-12-04T23:59:59.000Z")), "2026-11-30.1"));
 
 /** 鮮度（2026-09-29.2）の基準時刻。フィクスチャの observed_at（09-01）の翌日。 */
 const T = { now: new Date("2026-09-02T00:00:00Z") };

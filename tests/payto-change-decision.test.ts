@@ -48,7 +48,8 @@ const signal: PaytoChangeSignals = {
 };
 
 test("rules_version bumped for payto_changed_unverified", () => {
-  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-04T23:59:59.000Z")), "2026-11-30.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-05T00:00:00.000Z")), "2026-12-05.1");
 });
 
 test("payto_changed_unverified adds WARN without BLOCK", () => {
