@@ -15,6 +15,7 @@ import {
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
+import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { formatPct1 } from "@/lib/util/pct";
 import { withdrawnAbbrTitle, withdrawnChainNote, withdrawnStateLabel } from "@/lib/observatory/l0-verdict";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -363,6 +364,7 @@ export default async function ObservatoryStatePage() {
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.inconclusiveSettled.toLocaleString()}</dd>
           </div>
         </dl>
+        <L1DeliveredRatesTable delivered={stats.l1.delivered} rates={rates} className="mt-4" />
         <p className="doc-p mt-4 text-brand">
           Read at <span className="text-signal">{stats.readAt}</span>. Same four counts appear on the{" "}
           <Link href="/" className="doc-link">
