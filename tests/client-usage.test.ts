@@ -599,7 +599,7 @@ test("MCP check_x402_seller: network が分かるとき client_usage_daily_netwo
           },
           endpoints: [],
         },
-        usageNetwork: "eip155:42220",
+        usageNetwork: "eip155:8453",
       }),
       captureUsageNetwork: (network) => {
         usageNetwork = network;
@@ -612,6 +612,17 @@ test("MCP check_x402_seller: network が分かるとき client_usage_daily_netwo
           l0: { status: "pass", observed_at: null, dialect: null, fail_reason: null },
           l1: { n_attempts: 0, n_delivered: 0, n_settled: 0, last_attempt_at: null },
           l2: { status: "undeclared" },
+        },
+        verified_terms: {
+          purchase_id: "p1",
+          pay_to: "0x1111111111111111111111111111111111111111",
+          asset: "0x" + "aa".repeat(20),
+          amount: "1000",
+          decimals: 6,
+          network: "eip155:42220",
+          scheme: "exact",
+          protocol: "x402",
+          verified_at: "2026-11-26T12:00:00.000Z",
         },
         scoredAt: "2026-11-26T12:00:00.000Z",
         freshness: { l0: null, l1: null, l2: null },

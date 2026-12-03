@@ -249,6 +249,25 @@ function emitUsageNetwork(deps: Pick<McpDeps, "captureUsageNetwork">, network: s
   if (chain) deps.captureUsageNetwork?.(chain);
 }
 
+/**
+ * 鍵つき decision_usage と鍵なし client_usage の network。
+ * 判定の verified_terms → その出品の L1 購入 → 掲載の主網（resolve の endpoint.network）の順。
+ */
+export function usageNetworkFromSellerVerdict(
+  verifiedTerms: { network?: string | null } | null | undefined,
+  l1Purchases: ReadonlyArray<{ network?: string | null }>,
+  listingNetwork: string | null | undefined,
+): string | null | undefined {
+  const fromVt = usageChainOf(verifiedTerms?.network);
+  if (fromVt) return fromVt;
+  for (const p of l1Purchases) {
+    const chain = usageChainOf(p.network);
+    if (chain) return chain;
+  }
+  const chain = usageChainOf(listingNetwork);
+  return chain || null;
+}
+
 /** check_my_x402_endpoint 用。URL に一致する掲載が 1 チェーンに定まるときだけ network を返す。 */
 export function usageNetworkFromMatchingListings(
   listings: ReadonlyArray<{ resourceUrl: string; network: string | null | undefined }>,
@@ -280,13 +299,14 @@ export async function checkSeller(
   const resolveOpts = { ...(method ? { method } : {}), skipDomainEndpointsOnResourceHit: true } satisfies ResolveOpts;
   const miss = timing?.miss ?? (timing ? (timing.miss = {}) : undefined);
   let resolved: Awaited<ReturnType<typeof resolveFn>>;
+  let listingNetwork: string | undefined;
   if (miss) {
     const tResolve = performance.now();
     miss.db_resolve_cold = takeResolveModuleCold();
     const read = async () => {
       if (deps.resolveForRoute) {
         const bundle = await deps.resolveForRoute(input.url, resolveOpts);
-        if (bundle.usageNetwork) deps.captureUsageNetwork?.(bundle.usageNetwork);
+        listingNetwork = bundle.usageNetwork;
         return bundle.result;
       }
       return deps.resolve(input.url, resolveOpts);
@@ -303,7 +323,7 @@ export async function checkSeller(
   } else if (deps.resolveForRoute) {
     const bundle = await deps.resolveForRoute(input.url, resolveOpts);
     resolved = bundle.result;
-    if (bundle.usageNetwork) deps.captureUsageNetwork?.(bundle.usageNetwork);
+    listingNetwork = bundle.usageNetwork;
   } else {
     resolved = await deps.resolve(input.url, resolveOpts);
   }
@@ -350,6 +370,8 @@ export async function checkSeller(
     }
     const host = hostnameOf(input.url);
     const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
+    // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
+    emitUsageNetwork(deps, listingNetwork);
     return fitBudget<CheckSellerOutput>(
       {
         evidence_age: null,
@@ -463,6 +485,7 @@ export async function checkSeller(
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
     fitBudget(out, ["l1_purchases", "reason_codes"]);
   }
+  emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   return out;
 }
 
