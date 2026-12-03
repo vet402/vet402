@@ -17,6 +17,8 @@ import { sellerEdgePublicOverhead } from "@/lib/seller-edge/public-overhead";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { ERC8004_ABOUT, getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
+import { citeAs } from "@/lib/seo";
+import { SITE_URL } from "@/lib/site-url";
 import { publicCatalogSnapshots } from "@/lib/observatory/catalog-snapshot-status";
 import { CATALOG_SOURCES_NOT_READ } from "@/lib/observatory/listing-sources";
 import { getSettlementIndexCached } from "@/lib/observatory/settlement-index-status";
@@ -155,7 +157,7 @@ export async function GET(request: NextRequest) {
         license: "CC-BY-4.0",
         licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
         retrievedAt,
-        cite: `KIZUNA Creation. vet402 observatory. Dataset, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/state`,
+        cite: citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, retrievedAt),
       },
       {
         headers: {

@@ -130,7 +130,7 @@ if (!TEST_DB) {
       );
       for (const d of body.missingHeadDays) assert.equal(d.status, "no_head_for_day");
       assert.equal(body.license, "CC-BY-4.0");
-      assert.match(body.cite, /KIZUNA Creation/);
+      assert.match(body.cite, /vet402 Inc./);
     });
 
     await t.test("ヘッドが無い日の day ファイルは 404 で、後から root を作らない", async () => {

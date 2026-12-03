@@ -30,7 +30,7 @@
   },
   "description": "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
   "license": "MIT",
-  "author": "KIZUNA Creation",
+  "author": "vet402 Inc.",
   "homepage": "https://vet402.com/docs/mcp",
   "repository": {
     "type": "git",

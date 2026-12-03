@@ -477,7 +477,7 @@ examples/
 
 ## License
 
-[MIT](./LICENSE) © KIZUNA Creation. The published `@vet402/*` packages carry the same license.
+[MIT](./LICENSE) © vet402 Inc. The published `@vet402/*` packages carry the same license.
 
 The **measurements** are licensed separately: [CC BY 4.0](./LICENSE-DATA) — the observatory
 snapshot (`/api/v1/observatory/state`), the daily series (`/api/v1/observatory/history`), the
@@ -485,7 +485,7 @@ L1 purchase ledger (`/api/v1/observatory/export.csv`), the L0 export
 (`/api/v1/observatory/l0/export.csv`) and the sellers export (`/api/v1/sellers/export.csv`) may be redistributed and built on,
 commercially or not, provided the source is named:
 
-> KIZUNA Creation. vet402 observatory. Dataset, retrieved YYYY-MM-DD.
+> vet402 Inc. vet402 observatory. Dataset, retrieved YYYY-MM-DD.
 > https://vet402.com/api/v1/observatory/state
 
 The retrieval date is part of the citation — every one of these numbers moves. The JSON carries

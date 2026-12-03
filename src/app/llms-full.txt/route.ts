@@ -108,7 +108,7 @@ ${blog}
 
 ## Who builds vet402
 
-${CREDENTIALS.builder.builderName} builds vet402 alone. The site is published by ${CREDENTIALS.builder.publisher}, a sole proprietorship in Japan. Track record (the same record as ${SITE_URL}/about and the funding rows of ${SITE_URL}/legal/notice#relationships):
+${CREDENTIALS.builder.builderName} builds vet402 alone. The site is published by ${CREDENTIALS.builder.publisher}, a company established in Japan (株式会社vet402). Track record (the same record as ${SITE_URL}/about and the funding rows of ${SITE_URL}/legal/notice#relationships):
 
 ${credentialLines().join("\n")}
 

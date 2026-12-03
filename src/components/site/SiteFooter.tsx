@@ -10,7 +10,7 @@
  * see legal_requirements.md #4). Mode B withholds the operator's *personal*
  * identifiers (legal name, address, phone) — those stay disclosure-on-request.
  * It does not withhold the trade name: per brand.md (2026-07-31 Takeshi ruling,
- * which postdates legal_requirements.md), every product carries KIZUNA Creation
+ * which postdates legal_requirements.md), every product carries vet402 Inc.
  * as the maker. Vouch has no locale switching — it is English throughout — so
  * it follows Banto's English-locale page, which renders the credit in ASCII
  * parens. Contact remains email-only. Paid plans are billed from the
@@ -173,7 +173,7 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
           </ul>
         </nav>
 
-        {/* 免責は 1 文。2026-10-01 オーナー指示で運営者名（KIZUNA Creation）をフッタから外した（将来戻す可能性あり）。
+        {/* 免責は 1 文。2026-10-01 オーナー指示で運営者名をフッタから外した（将来戻す可能性あり）。
             運営者の情報は /legal/notice に残る。 */}
         <p className="mt-5 max-w-[72ch] text-[0.84375rem] leading-relaxed text-brand-lift">
           © {year} vet402. Results are measurements for agent and service operators, not a guarantee,
