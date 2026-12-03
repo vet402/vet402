@@ -21,7 +21,7 @@ From the repository root:
 docker build -f Dockerfile.rules -t vet402-rules .
 ```
 
-The image base is the tag `node:24-slim`. The Dockerfile installs only `tsx`, at the version recorded in `package-lock.json`. It copies `package.json`, `package-lock.json`, `tsconfig.json`, `src/lib/decision/rules.ts`, `src/lib/decision/types.ts`, and `scripts/decide-cli.ts`.
+The image base is the tag `node:24-slim`. The Dockerfile installs only `tsx`, at the version recorded in `package-lock.json`. It copies `package.json`, `package-lock.json`, `tsconfig.json`, `src/lib/decision/rules.ts`, `src/lib/decision/rules-version.ts`, `src/lib/decision/types.ts`, and `scripts/decide-cli.ts`.
 
 ## Run
 
