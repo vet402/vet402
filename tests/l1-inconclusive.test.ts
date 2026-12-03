@@ -51,12 +51,12 @@ const factsOf = (purchases: PurchaseInput[]) =>
     lastAttemptAt: purchases[0]?.attemptedAt ?? null,
   });
 
-const BEFORE_RULES = new Date("2026-12-14T23:59:59.000Z");
-const AFTER_RULES = new Date("2026-12-15T00:00:00.000Z");
+const BEFORE_RULES = new Date("2026-12-04T23:59:59.000Z");
+const AFTER_RULES = new Date("2026-12-05T00:00:00.000Z");
 
-test("版: Integrity 1.3 hold 中は 2026-11-30.1 のまま", () => {
+test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-05.1", () => {
   assert.equal(rulesVersionAt(BEFORE_RULES), "2026-11-30.1");
-  assert.equal(rulesVersionAt(AFTER_RULES), "2026-11-30.1");
+  assert.equal(rulesVersionAt(AFTER_RULES), "2026-12-05.1");
 });
 
 test("再現（exa 型・10 行 settled/4xx）: facts は purchases と同じ集合で数え、n_inconclusive 10 / n_delivered 0", () => {

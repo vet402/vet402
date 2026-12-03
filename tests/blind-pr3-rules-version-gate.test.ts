@@ -17,12 +17,13 @@ import { renderMcp } from "../scripts/gen-rules-text";
 const ROOT = join(import.meta.dirname, "..");
 const VERSION_TABLE = "src/lib/decision/rules-version.ts";
 const STRAY_VERSION = "2026-12-15.1";
+const V13 = "2026-12-05.1";
 const SAMPLE: Integrity13Release = {
   effectiveAtUtc: "2030-06-01T00:00:00.000Z",
   version: "2030-06-01.1",
 };
-const BEFORE = new Date("2026-12-14T23:59:59.000Z");
-const AFTER = new Date("2026-12-15T00:00:00.000Z");
+const BEFORE = new Date("2026-12-04T23:59:59.000Z");
+const AFTER = new Date("2026-12-05T00:00:00.000Z");
 const SAMPLE_BEFORE = new Date("2030-05-31T23:59:59.000Z");
 const SAMPLE_AFTER = new Date("2030-06-01T00:00:00.000Z");
 const PRIOR = "2026-11-30.1";
@@ -59,7 +60,7 @@ test("(a) src に新版文字列の直書き・rules からの版定数 import �
   assert.deepEqual(bad, []);
 });
 
-test("(b) hold: 2026-12-15 を過ぎても読み手は prior のまま", () => {
+test("(b) release: before 2026-12-05 stays on prior; at and after 2026-12-05 uses 2026-12-05.1", () => {
   const readers: { name: string; prior: string; after: string }[] = [
     { name: "rulesVersionAt", prior: rulesVersionAt(BEFORE), after: rulesVersionAt(AFTER) },
     { name: "publicRulesVersion", prior: publicRulesVersion(BEFORE), after: publicRulesVersion(AFTER) },
@@ -155,7 +156,7 @@ test("(b) hold: 2026-12-15 を過ぎても読み手は prior のまま", () => {
   for (const r of readers) {
     if (r.name === "decisionRulesTextAt") {
       assert.match(r.prior, new RegExp(`^Rules ${PRIOR.replace(/\./g, "\\.")}`));
-      assert.match(r.after, new RegExp(`^Rules ${PRIOR.replace(/\./g, "\\.")}`));
+      assert.match(r.after, new RegExp(`^Rules ${V13.replace(/\./g, "\\.")}`));
       continue;
     }
     if (r.name === "research-dataset-at" || r.name === "aeo-check-example") {
@@ -164,14 +165,14 @@ test("(b) hold: 2026-12-15 を過ぎても読み手は prior のまま", () => {
       continue;
     }
     assert.equal(r.prior, PRIOR, r.name);
-    assert.equal(r.after, PRIOR, r.name);
+    assert.equal(r.after, V13, r.name);
   }
 });
 
 test("(b2) scheduled release: boundary readers flip with the same release object", () => {
   assert.equal(rulesVersionAt(SAMPLE_BEFORE, SAMPLE), PRIOR);
   assert.equal(rulesVersionAt(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
-  assert.equal(publicRulesVersion(SAMPLE_AFTER), PRIOR);
+  assert.equal(publicRulesVersion(SAMPLE_AFTER), V13);
   assert.equal(publishedDecisionRulesVersion(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
   assert.match(decisionRulesTextAt(SAMPLE_AFTER, SAMPLE), new RegExp(`^Rules ${SAMPLE.version.replace(/\./g, "\\.")}`));
   assert.equal(
@@ -186,13 +187,13 @@ test("(b2) scheduled release: boundary readers flip with the same release object
         csv_url: "https://vet402.com/api/v1/reports/2030-06.csv",
       },
     }).rules_version,
-    PRIOR,
-    "evidence-pack stamps production schedule until INTEGRITY_1_3_RELEASE is set in src",
+    V13,
+    "evidence-pack stamps production INTEGRITY_1_3_RELEASE schedule",
   );
 });
 
-test("(c) hold 中の受領証に将来版が入らない", () => {
-  const issued = new Date("2026-12-14T12:00:00.000Z");
+test("(c) release: receipt rules_version matches production schedule", () => {
+  const issued = new Date("2026-12-04T12:00:00.000Z");
   const body = buildPurchaseReceiptBody(
     {
       type: "purchase_receipt.v1",
@@ -221,7 +222,7 @@ test("(c) hold 中の受領証に将来版が入らない", () => {
   assert.equal(body.rules_version, PRIOR);
   assert.notEqual(body.rules_version, STRAY_VERSION);
 
-  const issuedLater = new Date("2026-12-15T12:00:00.000Z");
+  const issuedLater = new Date("2026-12-05T12:00:00.000Z");
   const bodyLater = buildPurchaseReceiptBody(
     {
       type: "purchase_receipt.v1",
@@ -247,5 +248,6 @@ test("(c) hold 中の受領証に将来版が入らない", () => {
     },
     { issuedAt: issuedLater.toISOString(), supersedes: null, rulesVersion: rulesVersionAt(issuedLater) },
   );
-  assert.equal(bodyLater.rules_version, PRIOR);
+  assert.equal(bodyLater.rules_version, V13);
+  assert.notEqual(bodyLater.rules_version, STRAY_VERSION);
 });

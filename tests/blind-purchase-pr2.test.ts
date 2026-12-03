@@ -38,10 +38,11 @@ const SAMPLE: Integrity13Release = {
 };
 const GATE_OPEN = new Date(SAMPLE.effectiveAtUtc);
 
-test("date gate: hold keeps gate closed; scheduled release opens at effective UTC", () => {
-  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-14T23:59:59.000Z")), false);
-  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-15T00:00:00.000Z")), false);
-  assert.equal(blindPurchasesBaseEligible(envOn, new Date("2026-12-14T12:00:00.000Z")), false);
+test("date gate: before production effective UTC stays closed; at and after opens", () => {
+  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-04T23:59:59.000Z")), false);
+  assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-05T00:00:00.000Z")), true);
+  assert.equal(blindPurchasesBaseEligible(envOn, new Date("2026-12-04T12:00:00.000Z")), false);
+  assert.equal(blindPurchasesBaseEligible(envOn, new Date("2026-12-05T00:00:00.000Z")), true);
   assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-14T23:59:59.000Z"), SAMPLE), false);
   assert.equal(blindPurchasesDateGateOpen(new Date("2026-12-15T00:00:00.000Z"), SAMPLE), true);
 });

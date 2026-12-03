@@ -292,7 +292,7 @@ test("JSON 配列本文・必須キー0の見本・カタログ null → conform
 });
 
 test("rules_version 2026-11-30.1 と規則の文に L2 の新しい語", () => {
-  const at = new Date("2026-12-14T23:59:59.000Z");
+  const at = new Date("2026-12-04T23:59:59.000Z");
   const rulesText = decisionRulesTextAt(at);
   assert.equal(rulesVersionAt(at), "2026-11-30.1");
   assert.ok(rulesText.includes("l2_conform_no_required_keys"));

@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 
-const BEFORE = new Date("2026-12-14T23:59:59.000Z");
-const AFTER = new Date("2026-12-15T00:00:00.000Z");
+const BEFORE = new Date("2026-12-04T23:59:59.000Z");
+const AFTER = new Date("2026-12-05T00:00:00.000Z");
 import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { deliveredRates, L1_DELIVERED_SHARE_FORMULA } from "@/lib/observatory/delivered-rates";
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
@@ -23,7 +23,9 @@ test("deprecated score bodies carry rules_version", () => {
   assert.equal(bodyBefore.rules_version, publicRulesVersion(BEFORE));
   const bodyAfter = withScoreDeprecationBody({ trustScore: 1, recommendation: "ALLOW" }, AFTER);
   assert.equal(bodyAfter.rules_version, publicRulesVersion(AFTER));
-  assert.equal(bodyAfter.rules_version, bodyBefore.rules_version, "Integrity 1.3 hold keeps one rules version");
+  assert.notEqual(bodyAfter.rules_version, bodyBefore.rules_version);
+  assert.equal(bodyBefore.rules_version, "2026-11-30.1");
+  assert.equal(bodyAfter.rules_version, "2026-12-05.1");
 });
 
 test("l1FacilitatorIdSql maps unknown EVM rows to unknown", () => {

@@ -28,7 +28,7 @@ const buyer = (rate: number | null): BuyerFacts => ({
 });
 
 test("版: 2026-11-30.1（12/15 前の公開面）", () =>
-  assert.equal(rulesVersionAt(new Date("2026-12-14T23:59:59.000Z")), "2026-11-30.1"));
+  assert.equal(rulesVersionAt(new Date("2026-12-04T23:59:59.000Z")), "2026-11-30.1"));
 
 test("短い間隔の支払いの割合は判定を動かさず、理由コードにも出ない", () => {
   for (const rate of [null, 0, 0.3, 0.31, 0.5, 1]) {
@@ -100,7 +100,7 @@ test("公開の説明: /docs/api と llms.txt は新しい名前を説明し、/
 });
 
 test("公開の規則の文は版を名乗る（llms.txt・MCP が同じ文を読む）", () => {
-  const at = new Date("2026-12-14T23:59:59.000Z");
+  const at = new Date("2026-12-04T23:59:59.000Z");
   assert.match(decisionRulesTextAt(at), /Rules 2026-11-30\.1 /);
 });
 

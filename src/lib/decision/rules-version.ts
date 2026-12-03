@@ -9,7 +9,10 @@ export type Integrity13Release = {
 };
 
 /** null = Integrity 1.3 は未発効（hold）。日付と版を同時にセットする。 */
-export const INTEGRITY_1_3_RELEASE: Integrity13Release | null = null;
+export const INTEGRITY_1_3_RELEASE: Integrity13Release | null = {
+  effectiveAtUtc: "2026-12-05T00:00:00.000Z",
+  version: "2026-12-05.1",
+};
 
 const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00:00:00.000Z" } as const;
 
@@ -55,9 +58,9 @@ export function integrity13ActiveAt(
 
 /**
  * 研究データセット・回帰 JSON に刻む版の基準時刻。main が 2026-11-30.1 を固定していたのと同じバイトにする。
- * 12/15 発効前の任意の時刻でよいが、凍結成果物の意味を固定するため 2026-12-14 末 UTC を使う。
+ * Integrity 1.3 発効前の任意の時刻でよいが、凍結成果物の意味を固定するため 2026-12-04 末 UTC を使う。
  */
-export const RESEARCH_DATASET_RULES_AT = new Date("2026-12-14T23:59:59.999Z");
+export const RESEARCH_DATASET_RULES_AT = new Date("2026-12-04T23:59:59.999Z");
 
 export function rulesVersionAt(
   at: Date,

@@ -17,8 +17,8 @@ import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
-const BEFORE = new Date("2026-12-14T23:59:59.000Z");
-const AFTER = new Date("2026-12-15T00:00:00.000Z");
+const BEFORE = new Date("2026-12-04T23:59:59.000Z");
+const AFTER = new Date("2026-12-05T00:00:00.000Z");
 
 test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は正典から書き出したものと一致する", () => {
   for (const f of renderAll(ROOT)) {

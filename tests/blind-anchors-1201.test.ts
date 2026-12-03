@@ -44,7 +44,7 @@ function fakeDb(rows: Record<string, unknown>[]) {
   return { execute: async () => rows } as unknown as Parameters<typeof canonicalDayPayload>[0];
 }
 
-test("day before 2026-12-15: canonicalDayPayload keeps the database row bytes", async () => {
+test("day before 2026-12-05: canonicalDayPayload keeps the database row bytes", async () => {
   const rows = [{ ...baseRow }];
   const { payload, count } = await canonicalDayPayload(fakeDb(rows), "2026-12-14");
   assert.equal(count, 1);
@@ -52,7 +52,7 @@ test("day before 2026-12-15: canonicalDayPayload keeps the database row bytes", 
   assert.equal(payload.includes(PAYER), true);
 });
 
-test("hold: canonicalDayPayload on 2026-12-20 keeps raw payer bytes", async () => {
+test("release: canonicalDayPayload on 2026-12-20 omits blind row and binds blind_commitment", async () => {
   const row = {
     ...baseRow,
     attempted_at: ATTEMPTED,
@@ -63,9 +63,12 @@ test("hold: canonicalDayPayload on 2026-12-20 keeps raw payer bytes", async () =
     blind_salt: "test-salt",
   };
   const { payload, count } = await canonicalDayPayload(fakeDb([row]), "2026-12-20");
-  assert.equal(count, 1);
-  assert.equal(payload.includes(PAYER), true);
-  assert.equal(payload.includes("blind_commitment"), false);
+  const parsed = JSON.parse(payload) as { rows: unknown[]; blind_commitment?: string };
+  assert.equal(count, 0);
+  assert.equal(parsed.rows.length, 0);
+  assert.ok(parsed.blind_commitment);
+  assert.equal(payload.includes(PAYER), false);
+  assert.equal(payload.includes("test-salt"), false);
 });
 
 test("scheduled release: a blind row is omitted and bound by one aggregate commitment", async () => {

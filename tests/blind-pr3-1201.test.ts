@@ -51,19 +51,21 @@ test("methodology L1 identity matches Integrity 1.3 on the effective date", () =
   assert.match(methodologyL1IdentityBodyPlain(AFTER, SAMPLE), /Blind purchase rows join past-day rollups only after the wallet retires/);
 });
 
-test("/docs/api decision note follows effective date for rules text and method limit", () => {
+test("/docs/api decision note follows production effective date for rules text and method limit", () => {
+  const prodBefore = new Date("2026-12-04T23:59:59.000Z");
+  const prodAfter = new Date("2026-12-05T00:00:00.000Z");
   const decisionPath = "/api/v1/resources/:resourceId/decision?role=payer|payee&payer=…&caller_dialect=v1|v2&allow_without_l1=false&amount_usd=…&max_per_tx_usd=1&min_l1_deliveries=0&require_vet402_allow=true";
   const renderNote = (at: Date) => {
     const note = apiDocEndpoints(at).find((ep) => ep.path === decisionPath)?.note;
     assert.ok(note, "decision endpoint note");
     return renderToStaticMarkup(note as ReactElement);
   };
-  const noteBefore = renderNote(BEFORE);
-  const noteAfter = renderNote(AFTER);
-  assert.match(noteBefore, new RegExp(`Rules ${rulesVersionAt(BEFORE).replace(/\./g, "\\.")} `));
+  const noteBefore = renderNote(prodBefore);
+  const noteAfter = renderNote(prodAfter);
+  assert.match(noteBefore, new RegExp(`Rules ${rulesVersionAt(prodBefore).replace(/\./g, "\\.")} `));
   assert.match(noteBefore, /vet402 buys with a fixed, published User-Agent/);
-  assert.match(noteAfter, new RegExp(`Rules ${rulesVersionAt(AFTER).replace(/\./g, "\\.")} `));
-  assert.match(noteAfter, /vet402 buys with a fixed, published User-Agent/);
+  assert.match(noteAfter, new RegExp(`Rules ${rulesVersionAt(prodAfter).replace(/\./g, "\\.")} `));
+  assert.match(noteAfter, /most purchases use a fixed, published User-Agent/);
 });
 
 test("on or after effective instant: Integrity 1.3 text, method limit, rules version", () => {

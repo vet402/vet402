@@ -9,16 +9,16 @@ import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { integrity13Active, integrityUserAgentTerm } from "@/lib/integrity/integrity-copy";
 
 const ROOT = join(import.meta.dirname, "..");
-const BEFORE = new Date("2026-12-14T23:59:59.999Z");
-const AFTER = new Date("2026-12-15T00:00:00.000Z");
+const BEFORE = new Date("2026-12-04T23:59:59.999Z");
+const AFTER = new Date("2026-12-05T00:00:00.000Z");
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
-test("/integrity.md: before 2026-12-15 the body matches origin/main byte-for-byte", () => {
+test("/integrity.md: before 2026-12-05 the body matches origin/main byte-for-byte", () => {
   const mainMd = read("tests/fixtures/integrity-markdown-origin-main.txt");
   assert.equal(renderIntegrityMarkdown(BEFORE), mainMd);
 });
 
-test("/integrity: before 2026-12-15 term prose matches origin/main", () => {
+test("/integrity: before 2026-12-05 term prose matches origin/main", () => {
   const mainTerms = JSON.parse(read("tests/fixtures/integrity-terms-origin-main.json")) as {
     id: string;
     title: string;
@@ -38,14 +38,15 @@ test("/integrity routes revalidate at 60s so 1.3 copy can roll within a minute a
   assert.match(read("src/app/integrity/page.tsx"), /export const revalidate = 60;/);
 });
 
-test("hold: production stays on legacy integrity through 2026-12-15 and after", () => {
+test("release: legacy integrity before 2026-12-05; Integrity 1.3 on and after", () => {
   assert.equal(integrity13Active(BEFORE), false);
-  assert.equal(integrity13Active(AFTER), false);
+  assert.equal(integrity13Active(AFTER), true);
   const beforeUa = integrityUserAgentTerm(BEFORE);
   const afterUa = integrityUserAgentTerm(AFTER);
   assert.equal(beforeUa.title, "vet402 buys under its own name");
-  assert.equal(afterUa.title, "vet402 buys under its own name");
-  assert.equal(renderIntegrityMarkdown(BEFORE), renderIntegrityMarkdown(AFTER));
+  assert.equal(afterUa.title, "How vet402 buys");
+  assert.notEqual(renderIntegrityMarkdown(BEFORE), renderIntegrityMarkdown(AFTER));
+  assert.match(afterUa.text, /Changed on 2026-12-05\./);
 });
 
 // 2026-12-03: this compared the file with origin/main, which can only hold before the merge (main went red on 071eae80).
