@@ -17,6 +17,15 @@ test("next.config headers() still sets HSTS on the catch-all rule", async () => 
   assert.equal(hsts.value, HSTS);
 });
 
+test("next.config headers() sets Cross-Origin-Opener-Policy on the catch-all rule", async () => {
+  const rules = await nextConfig.headers!();
+  const catchAll = rules.find((rule) => rule.source === "/:path*");
+  assert.ok(catchAll);
+  const coop = catchAll!.headers.find((header) => header.key === "Cross-Origin-Opener-Policy");
+  assert.ok(coop, "Cross-Origin-Opener-Policy is missing");
+  assert.equal(coop.value, "same-origin");
+});
+
 test("proxy still sets a per-request CSP on the home page and signup", async () => {
   const { proxy } = await import("@/proxy");
   const home = await proxy(new NextRequest("http://localhost/"));
