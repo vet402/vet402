@@ -118,9 +118,9 @@ const FOOT_MAIN = [
   { label: "Docs", href: "/docs/api" },
   { label: "The memo", href: "/memo" },
   { label: "GitHub", href: "https://github.com/vet402/vet402" },
+  // 2026-12-04 owner: Privacy sits in the same row as GitHub.
+  { label: "Privacy", href: "/legal/privacy" },
 ] as const;
-
-const FOOT_LEGAL = [{ label: "Privacy", href: "/legal/privacy" }] as const;
 
 export default async function Home() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -451,7 +451,7 @@ export default async function Home() {
           </ul>
         </section>
 
-        <section className={s.section} aria-labelledby="home-pricing">
+        <section className={`${s.section} ${s.sectionLast}`} aria-labelledby="home-pricing">
           <h2 id="home-pricing" className={s.h2}>
             Pricing
           </h2>
@@ -475,8 +475,8 @@ export default async function Home() {
 
       <footer className={s.wrap}>
         <div className={s.foot}>
-          {[FOOT_MAIN, FOOT_LEGAL].map((links, row) => (
-            <ul key={row} className={row ? `${s.footLinks} ${s.footLegal}` : s.footLinks}>
+          {[FOOT_MAIN].map((links, row) => (
+            <ul key={row} className={s.footLinks}>
               {links.map((f) =>
                 f.href.startsWith("http") ? (
                   <li key={f.href}>
@@ -493,7 +493,7 @@ export default async function Home() {
             </ul>
           ))}
           <p className={s.footNote}>
-            vet402 is run by KIZUNA Creation. Figures on this page are measurements, shown with the time they were read.
+            vet402 is run by vet402 Inc. Figures on this page are measurements, shown with the time they were read.
           </p>
         </div>
       </footer>
