@@ -16,8 +16,8 @@ export default function OneClawPaySection() {
           1Claw
         </a>{" "}
         keeps the signing key in a vault and lets a person set a per-payment cap, a daily cap and a payTo allowlist
-        for <code>1claw pay</code>. The check below runs first and refuses a BLOCK seller, or any seller vet402 has
-        not seen deliver, before the vault is asked to sign.
+        for <code>1claw pay</code>. The check below runs first. It refuses a BLOCK seller, and stops on WARN or no record unless
+        ALLOW_UNVERIFIED=1 is set, before the vault is asked to sign.
       </p>
       <CodeBlock label="Shell: check, then 1claw pay" code={ONECLAW_GATE_SCRIPT} />
       <p className="max-w-[62ch] text-brand">

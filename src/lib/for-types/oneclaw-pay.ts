@@ -11,16 +11,17 @@ URL="$1"
 ENC=$(python3 -c 'import sys,urllib.parse as u
 print(u.quote(sys.argv[1],safe=""))' "$URL")
 CHECK=$(curl -sfL "${SITE_URL}/api/v1/check?url=$ENC")
-REC=$(printf '%s' "$CHECK" | jq -r '.recommendation // "NONE"')
-HALT=$(printf '%s' "$CHECK" | jq -r '.spending_halted // false')
-if [ "$REC" = "BLOCK" ] || [ "$HALT" = "true" ]
+REC=$(printf '%s' "$CHECK" | jq -r '.recommendation // "none"')
+WHY=$(printf '%s' "$CHECK" | jq -r 'if .not_in_catalog then "not_in_catalog"
+  else (.reason_codes // []) | join(",") end')
+if [ "$REC" = "BLOCK" ]
 then
-  echo "vet402: $REC. Not paying $URL" >&2
+  echo "vet402: BLOCK ($WHY). Not paying $URL" >&2
   exit 1
 fi
 if [ "$REC" != "ALLOW" ] && [ "\${ALLOW_UNVERIFIED:-0}" != "1" ]
 then
-  echo "vet402: $REC (no delivered record). Set ALLOW_UNVERIFIED=1 to pay anyway" >&2
+  echo "vet402: $REC ($WHY). Set ALLOW_UNVERIFIED=1 to pay anyway" >&2
   exit 1
 fi
 exec 1claw pay --agent "$AGENT_ID" "$URL"`;

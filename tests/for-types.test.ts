@@ -100,6 +100,7 @@ test("wallets page shows the 1claw pay gate with check before the pay line", asy
   const payAt = ONECLAW_GATE_SCRIPT.indexOf("1claw pay --agent");
   assert.ok(checkAt > 0 && payAt > checkAt, "check runs before 1claw pay");
   assert.match(ONECLAW_GATE_SCRIPT, /"\$REC" = "BLOCK"/);
+  assert.match(ONECLAW_GATE_SCRIPT, /not_in_catalog/);
   assert.match(ONECLAW_GATE_SCRIPT, /\$\{ALLOW_UNVERIFIED:-0\}/);
   assert.match(ONECLAW_PAY_DOCS_URL, /^https:\/\/docs\.1claw\.co\//);
   const page = readFileSync("src/app/for/wallets/page.tsx", "utf8");
