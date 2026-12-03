@@ -101,8 +101,8 @@
 //
 // 2026-10-26（Avalanche レーン）: 同じ形の直読みを eip155:43114 にも通す。Celo のレーンの選び方・nonce の束縛・
 // 行ごとの窓・応答なしを先に読む順は変えない。トークンはネイティブ USDC。RPC は AVALANCHE_RPC_URL 必須
-// （公開 RPC へ黙って倒れない）。ブロック間隔は 2026-10-26 実測 969.578 ms。窓の見積もりは 0.97 秒で、ブロックの実時刻で直す。
-// 1 行の窓（≈ 1,980 ブロック）は 100 ブロックずつ読む（公開 RPC の eth_getLogs 上限。101 は断る）。
+// （公開 RPC へ黙って倒れない）。ブロック間隔は 2026-12-03 実測 0.934 秒。見積もりが許容に入らなければ二分探索に倒す。
+// 1 行の窓（≈ 2,060 ブロック）は 100 ブロックずつ読む（公開 RPC の eth_getLogs 上限。101 は断る）。
 //
 // 2026-11-03（数字の監査・結論 #1）: 台帳が settle_failed・confirmed_units 0 と書いた行のうち 15 行（$0.404）は、チェーン上で
 // この購入の一回性の値つきで金が動いていた。Tempo 10（TransferWithMemo の memo = auth_nonce）・Arc 2（EIP-3009 の nonce）・
@@ -1052,7 +1052,9 @@ function nonceShapeOf(lane: ChainReadLane): { sql: string; re: RegExp } {
  * レーンの network の行・窓が閉じた行・まだ読んでいない行（raw_response_meta.lateChainRead が無い）だけ。2xx の行を先に、
  * 新しい順に limit 行。同じ payer・payTo・額の近くの行（窓が重なる行）も同じ組として読み、chooseLinks で決める
  * （nonceBound のレーンは chooseLinks ではなく nonce で決める・linksByNonce）。
- * 読めた行には lateChainRead（読んだ時刻と見つけた本数）を付け、次からは読まない。読めなければ印を付けない。
+ * 読めた行には lateChainRead（読んだ時刻と見つけた本数）を付け、次からは読まない。読めなかった組は印を付けない。
+ * ただしブロックを特定できなかった組だけ locateMisses を数える（decided も tries も spentReads も exactTransfers も変えない）。
+ * 未読の組が先に並び、locateMisses が CHAIN_READ_MAX_TRIES に達した組はもう選ばない。
  */
 async function linkFromChain(
   db: Db,
@@ -1095,6 +1097,8 @@ async function linkFromChain(
       AND coalesce((pu.raw_response_meta->'lateChainRead'->>'tries')::int, 0) < ${CHAIN_READ_MAX_TRIES}::int
       -- 2026-11-03: 認可は使われたのに貼れなかった行（spentReads）は CHAIN_READ_MAX_TRIES 回で読むのをやめる（鳴らして残す）。
       AND coalesce((pu.raw_response_meta->'lateChainRead'->>'spentReads')::int, 0) < ${CHAIN_READ_MAX_TRIES}::int
+      -- ブロックを特定できなかった組（locateMisses）も同じ上限で読むのをやめる。読めなかった事実であり、tries とは別。
+      AND coalesce((pu.raw_response_meta->'lateChainRead'->>'locateMisses')::int, 0) < ${CHAIN_READ_MAX_TRIES}::int
       -- 2026-11-03: 0 件の読みを重ねて決めるレーンは、前回の 0 件から ZERO_READ_SPACING_HOURS たった行だけ。
       AND (pu.raw_response_meta->'lateChainRead'->>'zeroReadAt' IS NULL
            OR (pu.raw_response_meta->'lateChainRead'->>'zeroReadAt')::timestamptz < now() - make_interval(hours => ${ZERO_READ_SPACING_HOURS}::int))
@@ -1153,10 +1157,11 @@ async function linkFromChain(
   const linked: LinkedRow[] = [];
   let read = 0;
   // 読めなかった組（理由ごとに組と行を数える）。rowWindows のレーンだけ、最後に理由ごとに 1 行ログに出す。
-  const unread = new Map<string, { groups: number; rows: number; error: unknown }>();
+  const unread = new Map<string, { groups: number; rows: number; error: unknown; deferred: boolean }>();
   const noteUnread = (reason: string, rows: number, error?: unknown) => {
-    const u = unread.get(reason) ?? { groups: 0, rows: 0, error };
-    unread.set(reason, { groups: u.groups + 1, rows: u.rows + rows, error: u.error ?? error });
+    const deferred = isLocateMiss(error);
+    const u = unread.get(reason) ?? { groups: 0, rows: 0, error, deferred };
+    unread.set(reason, { groups: u.groups + 1, rows: u.rows + rows, error: u.error ?? error, deferred: u.deferred || deferred });
   };
   /** 認可の状態で決めるレーンで、この回に「使われた」と読めた行（spentReads を数える対象）。 */
   const spentIds = new Set<string>();
@@ -1236,6 +1241,7 @@ async function linkFromChain(
       return null;
     });
     if (transfers === null) {
+      if (isLocateMiss(readFailure)) await noteLocateMiss(db, list.map((b) => b.purchase_id));
       if (readFailure === null) noteUnread("the transfer reader could not read (no RPC url set, an RPC on another chain id, or a node behind the window)", list.length);
       else if (isTimeout(readFailure)) noteUnread("the transfer read ran out of time", list.length);
       else noteUnread("the transfer read failed", list.length, readFailure);
@@ -1374,9 +1380,12 @@ async function linkFromChain(
     unreadRows += u.rows;
     if (!lane.rowWindows) continue;
     const cause = u.error instanceof Error ? `: ${u.error.message}` : u.error != null ? `: ${String(u.error)}` : "";
+    const lead = u.deferred
+      ? `${u.groups} group(s), ${u.rows} row(s) missed locating a block and are deferred behind unread rows`
+      : `${u.groups} group(s), ${u.rows} row(s) left unchanged for the next run`;
     logServerErrorSafe(
       `settlements.recover_late.chain_read_unread ${lane.key}`,
-      new Error(`${u.groups} group(s), ${u.rows} row(s) left unchanged for the next run — ${reason}${cause}`),
+      new Error(`${lead} — ${reason}${cause}`),
     );
   }
   return { linked, read, unread: unreadRows };
@@ -1385,6 +1394,28 @@ async function linkFromChain(
 /** withTimeout が切った読みか（理由をログで「時間切れ」と分ける）。 */
 function isTimeout(error: unknown): boolean {
   return error instanceof Error && /^timed out after /.test(error.message);
+}
+
+/** 時刻からブロックを特定できなかった読み（null や時間切れや別の RPC 障害とは混ぜない）。 */
+function isLocateMiss(error: unknown): boolean {
+  return error instanceof Error && /could not locate the \S+ block/.test(error.message);
+}
+
+/**
+ * ブロックを特定できなかった組を、次の回では未読の組の後ろへ回す。
+ * decided は false のまま、tries / spentReads / exactTransfers は増やさない（読めた回の印と混ぜない）。
+ */
+async function noteLocateMiss(db: Db, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db.execute(sql`
+    UPDATE x402_l1_purchases
+    SET raw_response_meta = coalesce(raw_response_meta, '{}'::jsonb) || jsonb_build_object(
+          'lateChainRead',
+          coalesce(raw_response_meta->'lateChainRead', '{}'::jsonb) || jsonb_build_object(
+            'at', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+            'decided', false,
+            'locateMisses', coalesce((raw_response_meta->'lateChainRead'->>'locateMisses')::int, 0) + 1))
+    WHERE id IN (SELECT (jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))::uuid)`);
 }
 
 /**
@@ -1878,14 +1909,15 @@ function boundedArbitrumClient(timeoutMs: number | undefined): ArbitrumTransferC
 }
 
 /**
- * Avalanche のブロック間隔（秒）。2026-10-26T10:42:23.389Z 実測（https://api.avax.network/ext/bc/C/rpc）:
- * ヘッド 98596954 と 172,800 ブロック前の時刻差 167,543 秒 → 969.578 ms。0.97 で見積もり、ブロックの実時刻で直す。
+ * Avalanche のブロック間隔（秒）。2026-10-26 の実測は 0.970 秒だった。2026-12-03 の本番では 0.934 秒で、
+ * 0.97 のまま 3 回補正すると 8 日離れた窓で残り約 35 秒になり、許容 30 秒を超えて特定できなかった。
+ * 見積もりが許容に入らないときは locateEvmBlockBinarySearch に倒す。
  */
-const AVALANCHE_BLOCK_SECONDS = 0.97;
+export const AVALANCHE_BLOCK_SECONDS = 0.934;
 /**
  * Avalanche の eth_getLogs を 1 回で問う包含ブロック数。2026-10-26T10:43:41.960Z 実測（ヘッド 98597030）:
  * 包含 100 ブロックは答え、101 ブロックは -32602「maximum of 100 blocks」で断る。絞り込みでも上限は上がらない。
- * 1 行の窓（2 分前〜30 分後 ≈ 1,920 秒 / 0.97 ≈ 1,980 ブロック + 余裕）は 100 ブロックずつに割る。
+ * 1 行の窓（2 分前〜30 分後 ≈ 1,920 秒 / 0.934 ≈ 2,060 ブロック + 余裕）は 100 ブロックずつに割る。
  */
 export const AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS = 100n;
 const AVALANCHE_BLOCK_LOCATE_TOLERANCE_SECONDS = 30;
@@ -2027,18 +2059,34 @@ function makeAvalancheTransferReaderViaRpc(client?: AvalancheTransferClient): Tr
     const headMs = Number(head.timestamp) * 1000;
     if (headMs < to.getTime()) return null;
     const locate = async (t: Date): Promise<bigint> => {
+      const miss = new Error("could not locate the Avalanche block for the window");
       let n = head.number - BigInt(Math.max(0, Math.ceil((headMs - t.getTime()) / (AVALANCHE_BLOCK_SECONDS * 1000))));
+      let located = false;
       for (let i = 0; i < 3; i++) {
         expired();
         if (n < 0n) n = 0n;
         if (n > head.number) n = head.number;
         const block = await c.getBlock({ blockNumber: n });
         const driftSeconds = Math.round((Number(block.timestamp) * 1000 - t.getTime()) / 1000);
-        if (Math.abs(driftSeconds) <= AVALANCHE_BLOCK_LOCATE_TOLERANCE_SECONDS) return n;
+        if (Math.abs(driftSeconds) <= AVALANCHE_BLOCK_LOCATE_TOLERANCE_SECONDS) {
+          located = true;
+          break;
+        }
         if ((n === 0n && driftSeconds > 0) || (n === head.number && driftSeconds < 0)) break;
         n -= BigInt(Math.trunc(driftSeconds / AVALANCHE_BLOCK_SECONDS));
       }
-      throw new Error("could not locate the Avalanche block for the window");
+      if (located) return n;
+      try {
+        n = await locateEvmBlockBinarySearch(c, head, t, expired, "Avalanche");
+      } catch (e) {
+        if (e instanceof Error && /time limit/.test(e.message)) throw e;
+        throw miss;
+      }
+      expired();
+      const chosen = await c.getBlock({ blockNumber: n });
+      const driftSeconds = Math.round((Number(chosen.timestamp) * 1000 - t.getTime()) / 1000);
+      if (Math.abs(driftSeconds) <= AVALANCHE_BLOCK_LOCATE_TOLERANCE_SECONDS) return n;
+      throw miss;
     };
     const [fromAt, toAt] = await Promise.all([locate(from), locate(to)]);
     const first = fromAt - AVALANCHE_TRANSFER_READ_MARGIN_BLOCKS;
@@ -2357,6 +2405,50 @@ function boundedArcClient(timeoutMs: number | undefined): ArcTransferClient | nu
     chain: arc as unknown as typeof base,
     transport: http(url, { timeout: Math.max(1_000, Math.trunc(timeoutMs ?? 20_000)), retryCount: 0 }),
   }) as unknown as ArcTransferClient;
+}
+
+/** 二分探索の打ち切り。40 回で 2^40 ブロックまで届く（払い手照合の上限と同じ）。 */
+export const EVM_BLOCK_LOCATE_BINARY_SEARCH_MAX_ITERS = 40;
+
+/**
+ * 時刻 t 以下でいちばん新しいブロック。locateEvmBlock 自身は呼ばない（3 回の見積もりが外れた読み手だけが使う）。
+ */
+export async function locateEvmBlockBinarySearch(
+  c: Pick<ReturnType<typeof getLogScanClient>, "getBlock">,
+  head: { number: bigint; timestamp: bigint },
+  t: Date,
+  expired: () => void,
+  chainName: string,
+  maxIters = EVM_BLOCK_LOCATE_BINARY_SEARCH_MAX_ITERS,
+): Promise<bigint> {
+  const targetMs = t.getTime();
+  const headMs = Number(head.timestamp) * 1000;
+  if (targetMs >= headMs) return head.number;
+  let lo = 0n;
+  let hi = head.number;
+  let iters = 0;
+  while (lo < hi && iters < maxIters) {
+    expired();
+    iters++;
+    const mid = lo + (hi - lo + 1n) / 2n;
+    const block = await c.getBlock({ blockNumber: mid });
+    const blockMs = Number(block.timestamp) * 1000;
+    if (blockMs <= targetMs) lo = mid;
+    else hi = mid - 1n;
+  }
+  expired();
+  if (lo < hi) {
+    throw new Error(
+      `could not locate the ${chainName} block for the window (binary search iteration cap); head_block=${head.number} head_time=${new Date(headMs).toISOString()}`,
+    );
+  }
+  const chosen = await c.getBlock({ blockNumber: lo });
+  if (Number(chosen.timestamp) * 1000 > targetMs) {
+    throw new Error(
+      `could not locate the ${chainName} block for the window; head_block=${head.number} head_time=${new Date(headMs).toISOString()}`,
+    );
+  }
+  return lo;
 }
 
 /**

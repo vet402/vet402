@@ -650,5 +650,45 @@ if (!TEST_DB) {
       assert.equal(late.CHAIN_READ_BUDGET_MS, 45_000, "Base の持ち時間は変えていない");
       assert.equal(late.ARBITRUM_CHAIN_READ_BUDGET_MS, 30_000);
     });
+
+    await t.test("11: locate に失敗した 5 組が先に選ばれても、2 回目には読める組へ届いて印が付く。失敗した組は決まったことにしない", async () => {
+      await reset();
+      const readablePayTo = "0x" + "11".repeat(20);
+      const readableId = await seedRow({ payTo: readablePayTo, attemptedAt: new Date("2026-10-01T00:00:00Z"), nonce: nonce("aa") });
+      const failedIds: string[] = [];
+      for (let i = 1; i <= 5; i++) {
+        failedIds.push(
+          await seedRow({
+            payTo: "0x" + (0x20 + i).toString(16).padStart(40, "0"),
+            attemptedAt: new Date(Date.parse("2026-10-20T00:00:00Z") + i * 86_400_000),
+            nonce: nonce(i.toString(16).padStart(2, "0")),
+          }),
+        );
+      }
+      const calls: string[] = [];
+      const readTransfers: TransferReader = async (q) => {
+        calls.push(q.payTo.toLowerCase());
+        if (q.payTo.toLowerCase() === readablePayTo) return [];
+        throw new Error("could not locate the Avalanche block for the window");
+      };
+      const readNonces: NonceReader = async () => [];
+      const opts = { readTransfers, readNonces, chainReadLimit: 5, lanes: ["avalanche"] as const };
+      await late.recoverLateSettlements(opts);
+      assert.equal(calls.includes(readablePayTo), false, "1 回目は新しい 5 組で枠が埋まり、読める組は呼ばれない");
+      assert.equal((await get(readableId)).rawResponseMeta && "lateChainRead" in ((await get(readableId)).rawResponseMeta as object), false);
+      calls.length = 0;
+      await late.recoverLateSettlements(opts);
+      assert.equal(calls[0], readablePayTo, "2 回目は未読の組が先");
+      const readMark = (await get(readableId)).rawResponseMeta as { lateChainRead?: { decided?: boolean; tries?: number } };
+      assert.equal(readMark.lateChainRead?.decided, true);
+      assert.equal(readMark.lateChainRead?.tries, 1);
+      for (const id of failedIds) {
+        const mark = ((await get(id)).rawResponseMeta as { lateChainRead?: { decided?: boolean; tries?: number; exactTransfers?: number; locateMisses?: number } }).lateChainRead;
+        assert.equal(mark?.decided, false, id);
+        assert.equal(mark?.tries ?? 0, 0, id);
+        assert.equal(mark?.exactTransfers, undefined, id);
+        assert.ok((mark?.locateMisses ?? 0) >= 1, id);
+      }
+    });
   });
 }
