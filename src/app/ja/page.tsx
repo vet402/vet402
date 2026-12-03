@@ -68,9 +68,9 @@ export default async function JaPage() {
             </dl>
             <p className="mt-3 text-[0.84375rem] text-brand-lift">
               取得時刻（UTC）: <time dateTime={readAt}>{readAt.replace(/\.\d{3}Z$/, "Z")}</time>。{" "}
-              <a href="/api/v1/observatory/state" className="doc-link">
+              <Link href="/api/v1/observatory/state" prefetch={false} className="doc-link">
                 state API
-              </a>{" "}
+              </Link>{" "}
               と同じ集計です。
             </p>
           </section>
