@@ -4,7 +4,7 @@
   "version": "0.5.0",
   "description": "Pay an x402 resource only when the evidence says the seller delivers. Bundles the pay-or-refuse agent skill and the @vet402/mcp-server MCP server (pay_if_trusted holds the signer: on anything other than ALLOW no signature can exist). Evidence can come from vet402's delivery ledger or, with your own key, from The Graph's x402 Base subgraph alone.",
   "author": {
-    "name": "vet402 (KIZUNA Creation)",
+    "name": "vet402 (vet402 Inc.)",
     "url": "https://vet402.com"
   },
   "homepage": "https://vet402.com",

@@ -31,7 +31,7 @@ export type NearAiPublicSnapshot = {
 };
 
 const CITE =
-  "KIZUNA Creation. vet402 NEAR AI TEE attestation observatory. Dataset. https://vet402.com/api/v1/observatory/nearai";
+  "vet402 Inc. vet402 NEAR AI TEE attestation observatory. Dataset. https://vet402.com/api/v1/observatory/nearai";
 
 export function buildPublicSnapshot(
   output: NearAiProbeOutput,

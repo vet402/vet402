@@ -68,7 +68,7 @@ export async function GET(request: NextRequest) {
       }),
     );
     const retrievedAt = new Date().toISOString();
-    const cite = `KIZUNA Creation. vet402 observatory ledger corrections, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/ledger-corrections`;
+    const cite = `vet402 Inc. vet402 observatory ledger corrections, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/ledger-corrections`;
     return NextResponse.json(
       {
         corrections,

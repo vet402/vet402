@@ -25,6 +25,12 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
   },
+  // 2026-12-03 評価 P2-12: outbound links already use rel=noopener; no cross-origin
+  // window.opener flows in the app (grep 2026-12-03). Isolates the browsing context.
+  {
+    key: "Cross-Origin-Opener-Policy",
+    value: "same-origin",
+  },
 ];
 
 const nextConfig: NextConfig = {

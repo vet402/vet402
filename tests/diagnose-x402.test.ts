@@ -169,6 +169,32 @@ test("header and body fail when the body carries accepts under an unreadable ver
   assert.equal(body.verdict, "BLOCK");
 });
 
+test("header and body pass when a v2 header and a v1 body carry the same terms (issue 101)", () => {
+  const header = challenge([accept({ amount: "20000" })]);
+  const headers = new Headers({ "payment-required": Buffer.from(header).toString("base64") });
+  const bodyText = JSON.stringify({
+    x402Version: 1,
+    accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "20000", resource: SELLER, asset: BASE_USDC, payTo: PAY, maxTimeoutSeconds: 300 }],
+  });
+  const body = judge(bodyText, { headers });
+  assert.equal(one(body, "header_body"), "pass");
+  assert.equal(one(body, "network_caip2"), "pass");
+  assert.notEqual(body.verdict, "BLOCK");
+  assert.equal(body.recommended_accept?.network, "eip155:8453");
+});
+
+test("header and body still fail when a v1 body names a different payTo than the v2 header", () => {
+  const header = challenge([accept({ amount: "20000" })]);
+  const headers = new Headers({ "payment-required": Buffer.from(header).toString("base64") });
+  const bodyText = JSON.stringify({
+    x402Version: 1,
+    accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "20000", resource: SELLER, asset: BASE_USDC, payTo: "0x2222222222222222222222222222222222222222", maxTimeoutSeconds: 300 }],
+  });
+  const body = judge(bodyText, { headers });
+  assert.equal(one(body, "header_body"), "fail");
+  assert.equal(body.verdict, "BLOCK");
+});
+
 test("resource_url pass and fail", () => {
   assert.equal(one(clean(), "resource_url"), "pass");
   const bad = judge(challenge([accept()], { resource: { url: "https://evil.example/other" } }));
