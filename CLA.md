@@ -5,7 +5,7 @@ Contributor License Agreement v2.2. This is a license to your contribution,
 not a transfer of ownership — you keep full rights to use your own work.*
 
 Thank you for your interest in contributing to **vet402** (the "Project"),
-operated by **KIZUNA Creation** ("Us"/"We"). This agreement clarifies the
+operated by **vet402 Inc.** ("Us"/"We"). This agreement clarifies the
 intellectual-property license granted with Contributions from any person.
 
 **How to accept:** by submitting a pull request to this repository and

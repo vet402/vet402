@@ -93,7 +93,7 @@ export default async function AboutPage() {
           <h2 className="sec-head">Who builds vet402</h2>
           <p>
             I&apos;m {builder.builderName}, and I build vet402 on my own.
-            The site is published by {builder.publisher}, my sole proprietorship in Japan.
+            The site is published by {builder.publisher}, a company established in Japan (株式会社vet402).
           </p>
         </section>
 

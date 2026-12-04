@@ -149,7 +149,7 @@ The reads below need no authentication and are published under CC BY 4.0 (https:
 - `GET /api/v1/sellers/export.csv`: the /sellers classification (since 2026-09-29): one row per active Base listing (records opened for a seller's re-test request included), classified by its latest purchase row with the same function /sellers uses, so counting rows by `outcome` (`delivered` | `pending` | `seller` | `vet402` | `unsorted` | `not_bought` | `not_tried`) gives the page's totals. Also `fix_mode`, `side_label`, `confirmed_seller`, `held_reason`, the latest row's time, status, network, HTTP status and `purchase_id`, `in_ledger_export`, and `attribution_review` (`under_review` on seller rows). Served noindex, like the page, while its attribution is under review. 6/min, cached up to 45 minutes (see Freshness)
 - `GET /api/v1/judgments/{file}`: daily judgments JSON (`index.json`, `index-{00..ff}.json`, `{resource_id}.json`), key-less, no IP cap, cached at the CDN until the next UTC day, CC-BY-4.0
 
-Cite as: KIZUNA Creation. vet402 observatory. Dataset, retrieved YYYY-MM-DD. https://vet402.com/api/v1/observatory/state. The retrieval date is not optional. Every one of these numbers moves. Method, denominators and what each status means: https://vet402.com/observatory/methodology
+Cite as: vet402 Inc. vet402 observatory. Dataset, retrieved YYYY-MM-DD. https://vet402.com/api/v1/observatory/state. The retrieval date is not optional. Every one of these numbers moves. Method, denominators and what each status means: https://vet402.com/observatory/methodology
 
 Every response that carries a score or a published rate carries a `disclaimer` string in the payload, so the caveat travels with the number rather than living only on the web page.
 

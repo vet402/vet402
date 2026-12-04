@@ -55,16 +55,16 @@ export default async function PrivacyPage() {
           <h2 className="sec-head">Who is responsible for your data</h2>
           <p>
             The controller of the personal data described here — the business that decides why and
-            how it is processed — is KIZUNA Creation, a sole proprietorship established in Japan,
+            how it is processed — is vet402 Inc., a company established in Japan (株式会社vet402),
             which operates vet402. Contact the controller at{" "}
             <a className="doc-link" href={SUPPORT_MAILTO}>
               {SUPPORT_EMAIL}
             </a>
-            . In Japan, KIZUNA Creation is the business handling personal information under the Act
+            . In Japan, vet402 Inc. is the business handling personal information under the Act
             on the Protection of Personal Information (APPI).
           </p>
           <p>
-            vet402 is operated by KIZUNA Creation. See the{" "}
+            vet402 is operated by vet402 Inc. See the{" "}
             <a className="doc-link" href="/legal/notice">
               Legal Notice
             </a>{" "}
@@ -567,7 +567,7 @@ export default async function PrivacyPage() {
           <h2 className="sec-head">How vet402 protects your data</h2>
           <ul className="list-disc space-y-1 pl-5">
             <li>
-              <strong>Responsibility.</strong> KIZUNA Creation is responsible for handling personal
+              <strong>Responsibility.</strong> vet402 Inc. is responsible for handling personal
               data in vet402, and access to the production database and hosting accounts is limited
               to the operator&apos;s accounts.
             </li>

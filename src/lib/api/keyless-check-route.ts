@@ -16,6 +16,7 @@ import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { keylessDailyHttpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { applyPublicReadCors } from "@/lib/api/public-read-cors";
 
 warmResponseSigningKey();
 
@@ -66,7 +67,8 @@ export async function handleKeylessCheckRoute(
     const h = new Headers(gate.response.headers);
     h.set("RateLimit-Policy", KEYLESS_POLICY);
     h.set("Cache-Control", "private, no-store");
-    return new Response(gate.response.body, { status: gate.response.status, headers: h });
+    const blocked = new Response(gate.response.body, { status: gate.response.status, headers: h });
+    return usageRoute === "rest:check" ? applyPublicReadCors(blocked) : blocked;
   }
 
   const keyless = isKeylessRequest(request.headers);
@@ -130,5 +132,6 @@ export async function handleKeylessCheckRoute(
       if (chain) recordDecisionUsage(apiKeyId, chain);
     }
   }
-  return new Response(res.body, { status: res.status, headers });
+  const out = new Response(res.body, { status: res.status, headers });
+  return usageRoute === "rest:check" ? applyPublicReadCors(out) : out;
 }

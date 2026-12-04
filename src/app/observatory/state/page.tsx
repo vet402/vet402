@@ -6,6 +6,7 @@ import { OBSERVATORY_STATE_OG_DESCRIPTION, OBSERVATORY_STATE_OG_TITLE } from "@/
 import { OBSERVATORY_STATE_LEAD_FALLBACK, OBSERVATORY_STATE_LEAD_SCOPE } from "@/lib/og/zero-click-1130-copy";
 import { ledgerCountsSentence } from "@/lib/x402/aeo-faqs";
 import {
+  citeAs,
   pageMetadata,
   breadcrumbJsonLd,
   datasetJsonLd,
@@ -409,7 +410,7 @@ export default async function ObservatoryStatePage() {
           </summary>
           <div className="space-y-3 border-t border-hair px-3 py-3">
             <p className="doc-p m-0">
-              {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
+              {citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, stats.readAt)}
             </p>
             <p className="doc-p m-0">
               This citation names the state aggregate, read at {stats.readAt}. It covers the headline totals, the L1

@@ -93,3 +93,19 @@ test("the /for pointer to pricing names only rows the pricing table has", () => 
     assert.ok(pricing.includes(row), `pricing has the row ${row}`);
   }
 });
+
+test("wallets page shows the 1claw pay gate with check before the pay line", async () => {
+  const { ONECLAW_GATE_SCRIPT, ONECLAW_PAY_DOCS_URL } = await import("@/lib/for-types/oneclaw-pay");
+  const checkAt = ONECLAW_GATE_SCRIPT.indexOf("/api/v1/check?url=");
+  const payAt = ONECLAW_GATE_SCRIPT.indexOf("1claw pay --agent");
+  assert.ok(checkAt > 0 && payAt > checkAt, "check runs before 1claw pay");
+  assert.match(ONECLAW_GATE_SCRIPT, /"\$REC" = "BLOCK"/);
+  assert.match(ONECLAW_GATE_SCRIPT, /not_in_catalog/);
+  assert.match(ONECLAW_GATE_SCRIPT, /\$\{ALLOW_UNVERIFIED:-0\}/);
+  assert.match(ONECLAW_PAY_DOCS_URL, /^https:\/\/docs\.1claw\.co\//);
+  const page = readFileSync("src/app/for/wallets/page.tsx", "utf8");
+  assert.match(page, /<OneClawPaySection \/>/);
+  const section = readFileSync("src/components/for-types/OneClawPaySection.tsx", "utf8");
+  const prose = section.replace(/<code>.*?<\/code>/g, "").replace(/^\s*(import|\/\/).*$/gm, "");
+  assert.doesNotMatch(prose, /\b(we|our|us)\b|—|–|\bcertified\b|\bguaranteed\b|\bsafe\b/i);
+});
