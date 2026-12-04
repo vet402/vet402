@@ -36,6 +36,18 @@ function publicProse(src: string): string {
   return parts.join("\n");
 }
 
+test("usageNetworkFromSellerVerdict: verified_terms を優先し、無ければ L1 購入、最後に掲載の主網", async () => {
+  const { usageNetworkFromSellerVerdict } = await import("@/lib/mcp/tools");
+  assert.equal(
+    usageNetworkFromSellerVerdict({ network: "eip155:42220" }, [{ network: "eip155:8453" }], "eip155:8453"),
+    "eip155:42220",
+  );
+  assert.equal(usageNetworkFromSellerVerdict(null, [{ network: "celo" }], "base"), "eip155:42220");
+  assert.equal(usageNetworkFromSellerVerdict(null, [], "celo"), "eip155:42220");
+  assert.equal(usageNetworkFromSellerVerdict(null, [], "eip155:8453"), "eip155:8453");
+  assert.equal(usageNetworkFromSellerVerdict(null, [], null), null);
+});
+
 test("usageChainOf は CAIP-2 を残し、celo を eip155:42220 に寄せ、空は空文字、長さだけ切る", () => {
   assert.equal(usageChainOf(null), "");
   assert.equal(usageChainOf(""), "");

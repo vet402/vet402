@@ -1,0 +1,7 @@
+## 2026-12-03 鍵つき /check の decision_usage が判定チェーンではなく掲載の主網で数えられていた
+
+- **何を**: `checkSeller`（GET /api/v1/check・GET /api/v1/decision?url=・MCP `check_x402_seller`）が `resolveForRoute` の endpoint 主網をその場で `captureUsageNetwork` していたのをやめ、判定が返したあと `usageNetworkFromSellerVerdict` で 1 回だけ渡す。優先順は `verified_terms.network` → その出品の L1 購入の `network` → 掲載の主網（resolve の `usageNetwork`）。キャッシュに載せる `usageNetwork` も同じ読み取り経路なので、ヒット時も同じ値になる。
+- **なぜ**: 2026-12-03 本番で、Celo の出品（応答の `verified_terms.network` は `eip155:42220`）を自社鍵で `/check` したのに `decision_usage_daily` が `eip155:8453` に 1 件入った。カタログの主 accept が Base で `x402_endpoints.network` が Base のままの形が多く、M2 のチェーン別集計がずれる。
+- **影響**: 鍵なしの `client_usage_daily` も同じ `captureUsageNetwork` 経路なので、主網と判定チェーンが違う出品は判定側に寄る。`GET /api/v1/resources/.../decision` は従来どおり endpoint 行の `network`（今回は触っていない）。本番の既存行は直していない。2026-12-03・自社試験鍵（`owner_relation=self`）の 1 行は本番 DB に `eip155:8453` のまま残る（自社鍵のため公開 M2 には入らない）。push していない。- **MCP**: `src/app/api/mcp/route.ts:242` の `check_x402_seller` も同じ `checkSeller`（キャッシュ経由）の `captureUsageNetwork` を受けるので、REST と同じ判定チェーンになる（tests/client-usage.test.ts の MCP 試験で掲載主網 Base・verified_terms Celo → `eip155:42220` を断言）。
+- **判定が無い時**（resource はあるが decision が無い not_in_catalog）は、以前どおり掲載の主網を渡す（鍵なし client_usage の挙動を変えない。鍵つきは not_in_catalog を数えない）。
+- **再現**: 直しを外すと tests/keyed-check-usage.pg.test.ts が `actual: eip155:8453 / expected: eip155:42220` で落ち、単体3件（check-seller-cache・client-usage MCP・decision-usage）も落ちる。直しで全部通る。
