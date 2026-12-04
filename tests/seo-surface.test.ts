@@ -193,6 +193,39 @@ test("security.txt names the same support inbox the site uses", () => {
   assert.ok(!txt.includes("kzmttkc314@gmail.com"), "personal inbox must not be the disclosure contact");
 });
 
+const SECURITY_TXT_CANONICAL = "https://vet402.com/.well-known/security.txt";
+
+test("security.txt satisfies RFC 9116 mandatory fields and canonical URL", () => {
+  const txt = read("public/.well-known/security.txt");
+  const lines = txt
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  const fields = new Map<string, string[]>();
+  for (const line of lines) {
+    const i = line.indexOf(":");
+    assert.ok(i > 0, `malformed line: ${line}`);
+    const key = line.slice(0, i).trim();
+    const val = line.slice(i + 1).trim();
+    if (!fields.has(key)) fields.set(key, []);
+    fields.get(key)!.push(val);
+  }
+  assert.ok(fields.has("Contact"), "Contact is mandatory (RFC 9116 §2.5.3)");
+  assert.ok(fields.get("Contact")!.some((v) => v.startsWith("mailto:")));
+  assert.ok(fields.has("Expires"), "Expires is mandatory (RFC 9116 §2.5.5)");
+  const expires = fields.get("Expires")![0]!;
+  assert.ok(!Number.isNaN(Date.parse(expires)), `Expires must be a valid date: ${expires}`);
+  assert.ok(Date.parse(expires) > Date.now(), "Expires must be in the future");
+  const canonical = fields.get("Canonical") ?? [];
+  assert.equal(canonical.length, 1, "Canonical must appear once");
+  assert.equal(canonical[0], SECURITY_TXT_CANONICAL, "Canonical must name this file");
+  assert.ok(!/^Canonical: https:\/\/vet402\s*$/m.test(txt), "Canonical must not omit .com");
+  const policy = fields.get("Policy") ?? [];
+  assert.ok(policy.some((p) => p === "https://vet402.com/security"), "Policy must point at /security");
+  const ack = fields.get("Acknowledgments") ?? [];
+  assert.ok(ack.length >= 1, "Acknowledgments must be present");
+});
+
 test("FAQ does not tell a machine that scoring-chain Base is the whole product", () => {
   const faq = read("src/components/site/faq-data.ts");
   assert.ok(/observatory/i.test(faq), "FAQ must mention the observatory when it talks about chains");
