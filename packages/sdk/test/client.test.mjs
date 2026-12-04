@@ -138,3 +138,16 @@ test("a non-2xx answer throws VouchApiError carrying code and status", async () 
     },
   );
 });
+
+// 2026-12-04: the README's first example calls createVouchClient() with no argument (key-less check).
+test("createVouchClient() with no argument builds a key-less client", async () => {
+  const { createVouchClient } = await import("../dist/index.js");
+  const calls = [];
+  const vouch = createVouchClient();
+  assert.ok(vouch);
+  const withFetch = createVouchClient({ fetch: async (url, init) => (calls.push([String(url), init?.headers]), new Response(JSON.stringify({ resource: null }), { status: 200, headers: { "content-type": "application/json" } })) });
+  await withFetch.resolve("https://seller.example/paid");
+  assert.equal(calls.length, 1);
+  const auth = calls[0][1] instanceof Headers ? calls[0][1].get("authorization") : calls[0][1]?.authorization ?? calls[0][1]?.Authorization;
+  assert.ok(!auth, "no Authorization header without a key");
+});
