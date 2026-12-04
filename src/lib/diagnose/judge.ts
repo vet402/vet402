@@ -231,7 +231,11 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 
   const body = parseChallengeText(input.bodyText);
   const header = headerChallenge(input.headers);
-  const chosen = body?.versionOk ? body : header.parsed?.versionOk ? header.parsed : null;
+  const headerStatus = headerBodyStatus(input.bodyText, body, header);
+  // When the PAYMENT-REQUIRED header agrees with the body, judge the header: a seller serving both versions
+  // spells the body in v1 (network "base") and the header in v2 (CAIP-2), and a v2 client pays from the header.
+  const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
+  const chosen = headerAgrees ? header.parsed : body?.versionOk ? body : header.parsed?.versionOk ? header.parsed : null;
   if (!chosen) {
     return bodyOf(
       input,
@@ -256,7 +260,6 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
     readinessKind = fail ? "fail" : unread ? "unread" : "pass";
   }
 
-  const headerStatus = headerBodyStatus(input.bodyText, body, header);
   const resource = resourceStatus(chosen, input.requestedUrl);
   const conflict = headerStatus === "fail" || resource === "fail";
   const candidates = conflict ? [] : accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness));
