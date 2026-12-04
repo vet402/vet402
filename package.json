@@ -4,7 +4,7 @@
   "private": true,
   "description": "vet402 pays x402 APIs itself and publishes which paid requests came back with a non-empty 2xx, so you can check a seller before your agent pays it.",
   "license": "MIT",
-  "author": "KIZUNA Creation",
+  "author": "vet402 Inc.",
   "homepage": "https://vet402.com",
   "repository": {
     "type": "git",

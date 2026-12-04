@@ -283,7 +283,7 @@ function zenodoMetadata(summary: MonthlyFreezeSummary): Record<string, unknown> 
       upload_type: "dataset",
       publication_date: pubDate,
       description: `<p>Frozen purchase ledger rows for UTC month ${month}. Column definitions match GET /api/v1/observatory/export.csv.${deliveryColumnsLine(summary).replace(/`/g, "")} resource_key is left empty on rows of a seller with no delivered row in this month. Methodology: https://vet402.com/observatory/methodology. Summary JSON: https://vet402.com/api/v1/reports/${month}.json</p>`,
-      creators: [{ name: "KIZUNA Creation", affiliation: "vet402" }],
+      creators: [{ name: "vet402 Inc.", affiliation: "vet402" }],
       access_right: "open",
       license: "CC-BY-4.0",
       keywords: ["x402", "vet402", "monthly-freeze", month],

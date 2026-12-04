@@ -105,7 +105,7 @@ export function bundleReadme(retrievedDay: string | null): string {
 
 This directory is a keyless copy of public vet402 observatory files for one retrieval. The measurements are CC BY 4.0. See LICENSE-DATA in the vet402 repository. Full terms: https://creativecommons.org/licenses/by/4.0/
 
-Attribute the source as: KIZUNA Creation. vet402 observatory. Dataset, retrieved ${day}. https://vet402.com/api/v1/observatory/export.csv
+Attribute the source as: vet402 Inc. vet402 observatory. Dataset, retrieved ${day}. https://vet402.com/api/v1/observatory/export.csv
 
 ## Files
 
