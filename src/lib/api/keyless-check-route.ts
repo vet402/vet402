@@ -111,7 +111,7 @@ export async function handleKeylessCheckRoute(
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }
-  const res = await runHandler();
+  const res = keyHint ? await handleCheck(request, deps, { keyHint: true }) : await handler(request, deps);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
