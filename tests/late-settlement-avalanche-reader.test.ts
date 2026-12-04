@@ -15,6 +15,7 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  AVALANCHE_INDEX_EMPTY_TRUST_AFTER_MS,
   AVALANCHE_INDEX_TRUST_AFTER_MS,
   AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS,
   makeAvalancheTransferReader,
@@ -668,4 +669,40 @@ test("Avalanche reader: a 429 that does not go away is an error, never an empty 
     throw rateLimited();
   };
   await assert.rejects(avaxRpcReader(rpc.client)({ ...query, timeoutMs: 8_000 }), /429/);
+});
+
+
+// 2026-12-04 (owner decision): an empty index window counts as "read and found nothing" only when the index has a payer row
+// newer than the window end AND the window ended at least a day ago. Otherwise the RPC decides, as before.
+test("Avalanche reader: an empty index window a day old, with a payer row after it, is [] and the RPC is not asked", async () => {
+  await withoutAlchemy(async () => {
+    assert.equal(AVALANCHE_INDEX_EMPTY_TRUST_AFTER_MS, 24 * 60 * 60 * 1000);
+    const end = Date.now() - 25 * 60 * 60 * 1000;
+    const rpc = fakeAvax({ logs: [] });
+    const reader = makeAvalancheTransferReader(rpc.client, async () =>
+      routescanPage([routescanLateRow(`0x${"ee".repeat(32)}`, Math.floor(end / 1000) + 600, { to: "0x00000000000000000000000000000000000000aa", value: "1" })]),
+    );
+    const out = await reader({ network: ARB, payer: PAYER, payTo: PAY_TO, from: new Date(end - 32 * 60 * 1000), to: new Date(end), timeoutMs: 10_000 });
+    assert.deepEqual(out, []);
+    assert.equal(rpc.getLogsCalls.length, 0);
+  });
+});
+
+test("Avalanche reader: an empty index window is not trusted without a payer row after it, or before a day has passed", async () => {
+  await withoutAlchemy(async () => {
+    const saved = process.env.AVALANCHE_RPC_URL;
+    delete process.env.AVALANCHE_RPC_URL;
+    try {
+      const old = Date.now() - 25 * 60 * 60 * 1000;
+      const noNewer = makeAvalancheTransferReader(undefined, async () => routescanPage([]));
+      assert.equal(await noNewer({ network: ARB, payer: PAYER, payTo: PAY_TO, from: new Date(old - 32 * 60 * 1000), to: new Date(old), timeoutMs: 10_000 }), null);
+      const recent = Date.now() - 2 * 60 * 60 * 1000;
+      const young = makeAvalancheTransferReader(undefined, async () =>
+        routescanPage([routescanLateRow(`0x${"ee".repeat(32)}`, Math.floor(recent / 1000) + 600, { to: "0x00000000000000000000000000000000000000aa", value: "1" })]),
+      );
+      assert.equal(await young({ network: ARB, payer: PAYER, payTo: PAY_TO, from: new Date(recent - 32 * 60 * 1000), to: new Date(recent), timeoutMs: 10_000 }), null);
+    } finally {
+      if (saved !== undefined) process.env.AVALANCHE_RPC_URL = saved;
+    }
+  });
 });

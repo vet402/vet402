@@ -1966,6 +1966,14 @@ const ALCHEMY_ZERO_TO = "0x0000000000000000000000000000000000000000";
 export const AVALANCHE_INDEX_TRUST_AFTER_MS = 60 * 60 * 1000;
 
 /**
+ * 2026-12-04（オーナー決定「索引を信じる案」）: 索引が窓の中に送金を 1 本も返さないとき、それを「窓を読み切って無かった」と
+ * 認める条件。本番の AVALANCHE_RPC_URL が eth_getLogs に 429 を返し続け、0 本の窓は RPC で確かめられないまま毎日読み残っていた。
+ * 認めるのは (a) 索引が払い手の行で窓の終わりより新しい物を返した（窓の終わりまで取り込んだ証拠）かつ (b) 窓の終わりから
+ * これだけ経った、の両方を満たすときだけ。片方なら従来どおり RPC が決める。
+ */
+export const AVALANCHE_INDEX_EMPTY_TRUST_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/**
  * Avalanche のネイティブ USDC（0xB97E…8a6E）の Transfer（from → to）を時刻の窓で読む読み手（2026-10-26・linkFromChain の Avalanche のレーン）。
  * 2026-11-27: 照合（payer-outgoing-readers）と同じ順で読む。Alchemy（鍵があるとき）→ Routescan tokentx → RPC getLogs。
  * 索引の読みは from = 払い手・to = payTo で絞る（共有の readPayerTokenTransfersInWindow）。トークンはネイティブ USDC だけ。
@@ -2005,10 +2013,14 @@ export function makeAvalancheTransferReader(
       }
       return page;
     };
-    const indexAnswer = (read: { ok: true; transfers: PayerTokenTransferInWindow[] } | { ok: false; detail: string }) =>
-      read.ok && read.transfers.length > 0 && (newestSec > toSec || Date.now() - to.getTime() >= AVALANCHE_INDEX_TRUST_AFTER_MS)
-        ? indexedTransfersToChainTransfers(read.transfers)
-        : null;
+    const indexAnswer = (read: { ok: true; transfers: PayerTokenTransferInWindow[] } | { ok: false; detail: string }): ChainTransfer[] | null => {
+      if (!read.ok) return null;
+      if (read.transfers.length > 0) {
+        return newestSec > toSec || Date.now() - to.getTime() >= AVALANCHE_INDEX_TRUST_AFTER_MS ? indexedTransfersToChainTransfers(read.transfers) : null;
+      }
+      // 0 本: 索引が窓の終わりより先まで取り込んでいて、しかも窓の終わりから 1 日経ったときだけ「無かった」と答える。
+      return newestSec > toSec && Date.now() - to.getTime() >= AVALANCHE_INDEX_EMPTY_TRUST_AFTER_MS ? [] : null;
+    };
     if (isAlchemyEnabled(AVALANCHE_CHAIN_ID)) {
       try {
         const viaAlchemy = await readPayerTokenTransfersInWindow(
