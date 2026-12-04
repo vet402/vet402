@@ -35,7 +35,7 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
       <h2 className="sec-head mt-10">Ask for a free re-measure</h2>
       <p className="doc-p">
         Free, once per listing, with no plan. vet402 buys from the listing again with its own wallet and adds that
-        purchase to the public record, whatever comes back. The verdict rules are the same as for every other seller.
+        purchase to the public record, whatever comes back. Asking does not change how the verdict is read.
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
       <h2 className="sec-head mt-10">What the plan covers</h2>
