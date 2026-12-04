@@ -53,7 +53,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/middleware",
-    version: "0.5.2",
+    version: "0.5.3",
     description:
       "Check an x402 payment counterparty before settlement: ALLOW, WARN, or BLOCK from vet402 decision records. Express, Next.js, and Hono adapters. Fail-closed by default.",
     homepage: "https://vet402.com/x402/agent-payment-safety",

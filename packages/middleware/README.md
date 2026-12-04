@@ -26,6 +26,8 @@ reads Vouch before it settles.
 npm install @vet402/middleware
 ```
 
+The gate reads a wallet or payee score from vet402, which needs an API key. Get a free key at [vet402.com/signup](https://vet402.com/signup) (Free includes 3,000 lookups a month) and export it as `VOUCH_API_KEY`. Without a key the server answers 401 `missing_api_key`, and the fail-closed default then blocks the payment.
+
 > **Which default do you have?** Check with `npm ls @vet402/middleware`.
 > **0.1.0** ships the old lenient default (a `WARN` passes downstream) and has
 > no `policy` option — set `blockOn: ["BLOCK", "WARN"]` to get the fail-closed
