@@ -130,6 +130,8 @@ type PageMetaInput = {
    * opengraph-image.tsx for this path wins (2026-11-29 U8a).
    */
   perRouteOgImage?: boolean;
+  /** hreflang map (absolute URLs). */
+  languages?: Record<string, string>;
 };
 
 // BreadcrumbList の JSON-LD を組む（2026-08-14 AEO）。回答エンジン・検索が
@@ -159,6 +161,7 @@ export function pageMetadata({
   imageAlt,
   markdown = false,
   perRouteOgImage = false,
+  languages,
 }: PageMetaInput): Metadata {
   const url = path === "/" ? SITE_URL : `${SITE_URL}${path}`;
   const alt = imageAlt ?? OG_IMAGE_ALT;
@@ -180,6 +183,7 @@ export function pageMetadata({
     alternates: {
       canonical: url,
       types: alternateTypes,
+      ...(languages ? { languages } : {}),
     },
     openGraph: {
       title,

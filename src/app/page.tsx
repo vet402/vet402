@@ -18,7 +18,9 @@ import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc } from "@/lib/observatory/home-example";
+import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
 import { PasteCheck } from "@/components/site/home/PasteCheck";
+import { HomeVerdictSamples } from "@/components/site/home/HomeVerdictSamples";
 import HomePurchaseSparkline from "@/components/site/home/HomePurchaseSparkline";
 import { HomeIndexedSellers } from "@/components/site/home/HomeIndexedSellers";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
@@ -30,6 +32,11 @@ export const metadata = pageMetadata({
   description: HOME_OG_DESCRIPTION,
   path: "/",
   perRouteOgImage: true,
+  languages: {
+    en: SITE_URL,
+    ja: `${SITE_URL}/ja`,
+    "x-default": SITE_URL,
+  },
 });
 
 export const viewport: Viewport = {
@@ -126,9 +133,10 @@ const FOOT_MAIN = [
 
 export default async function Home() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const [stats, example] = await Promise.all([
+  const [stats, example, verdictSamples] = await Promise.all([
     getObservatoryStatsCached().catch(() => null),
     getHomeExampleCached().catch(() => null),
+    getHomeVerdictSamplesCached().catch(() => null),
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
@@ -417,6 +425,8 @@ export default async function Home() {
             </p>
           )}
         </section>
+
+        {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
 
         <section aria-labelledby="lp-entries" className={s.section}>
           <h2 id="lp-entries" className="sr-only">

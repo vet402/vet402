@@ -1,0 +1,218 @@
+// One ALLOW / WARN / BLOCK row each for the home page (eval item 9). BLOCK shows resource_id only.
+import { unstable_cache } from "next/cache";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import {
+  assembleSellerFacts,
+  l1NotCountedOf,
+  l1TimelineOf,
+  type ProbeInput,
+  type PurchaseInput,
+} from "@/lib/decision/seller-facts";
+import { decidePayer, type Recommendation } from "@/lib/decision/rules";
+import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
+import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
+import { isDelivered } from "@/lib/observatory/delivery";
+import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
+import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
+
+export type HomeVerdictSampleRow = {
+  recommendation: Recommendation;
+  /** ALLOW/WARN: canonical URL. BLOCK: sha256 resource_id (no hostname). */
+  subjectLabel: string;
+  href: string;
+  delivered: number;
+  attempts: number;
+  topReason: string | null;
+};
+
+export type HomeVerdictSamples = {
+  readAt: string;
+  rows: HomeVerdictSampleRow[];
+};
+
+function rowsOf(raw: unknown): Record<string, unknown>[] {
+  return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+}
+
+function str(v: unknown): string | null {
+  return typeof v === "string" && v !== "" ? v : null;
+}
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  if (typeof v === "string") {
+    try {
+      const p = JSON.parse(v) as unknown;
+      return typeof p === "object" && p !== null && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+async function recentProbesByEndpoint(db: NonNullable<ReturnType<typeof getDb>>, endpointIds: string[]): Promise<Map<string, ProbeInput[]>> {
+  const out = new Map<string, ProbeInput[]>();
+  if (endpointIds.length === 0) return out;
+  const idList = sql.join(endpointIds.map((id) => sql`${id}::uuid`), sql`, `);
+  const raw = await db.execute(sql`
+    WITH ranked AS (
+      SELECT endpoint_id::text AS endpoint_id, verdict, probed_at, dialect, fail_reason,
+             price_consistent, metadata_consistent,
+             row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC) AS rn
+      FROM x402_l0_probes
+      WHERE endpoint_id IN (${idList}) AND probed_at > now() - interval '30 days'
+    )
+    SELECT endpoint_id, verdict, to_char(probed_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS probed_at,
+           dialect, fail_reason, price_consistent, metadata_consistent
+    FROM ranked
+    WHERE rn <= 2
+    ORDER BY endpoint_id, probed_at DESC
+  `);
+  for (const r of rowsOf(raw)) {
+    const id = String(r.endpoint_id);
+    const probe: ProbeInput = {
+      probedAt: String(r.probed_at),
+      verdict: String(r.verdict),
+      dialect: str(r.dialect),
+      failReason: str(r.fail_reason),
+      priceAmount: r.price_consistent === false ? "changed" : "declared",
+      priceAsset: null,
+      payTo: r.metadata_consistent === false ? "changed" : "declared",
+    };
+    const list = out.get(id) ?? [];
+    list.push(probe);
+    out.set(id, list);
+  }
+  return out;
+}
+
+function decideForListing(
+  probes: ProbeInput[],
+  purchases: PurchaseInput[],
+  declaredSchema: unknown,
+  method: string | null,
+  declaredInput: unknown,
+) {
+  const lastAttemptAt = purchases[0]?.attemptedAt ?? null;
+  const lastSigned = purchases.find((p) => p.txHash)?.attemptedAt ?? null;
+  const factsInput = {
+    probes,
+    l0VerdictsBeforeWindow: [] as string[],
+    purchases,
+    settlements30d: { raw: 0, real: 0, test: 0, uniquePayersReal: 0 },
+    payees: [] as string[],
+    declaredSchema,
+    method,
+    declaredInput,
+    lastAttemptAt,
+    lastSignedAttemptAt: lastSigned,
+    lastDeliveredAt: null,
+    lastDeliveryOutsideWindow: null,
+  };
+  const l1Timeline = l1TimelineOf(factsInput);
+  const l1NotCounted = l1NotCountedOf(factsInput);
+  const facts = assembleSellerFacts(factsInput, { l1Timeline });
+  return decidePayer(facts, {
+    allowWithoutL1: false,
+    operatorBlacklist: false,
+    dataDepth: "moderate",
+    l1Timeline,
+    l1NotCounted,
+  });
+}
+
+export function sampleRow(
+  recommendation: Recommendation,
+  resourceUrl: string,
+  method: string,
+  delivered: number,
+  attempts: number,
+  topReason: string | null,
+): HomeVerdictSampleRow | null {
+  if (recommendation === "BLOCK") {
+    // BLOCK names no seller: only the sha256 resource_id. No canonical URL means no hash, so no row
+    // (never fall back to any part of the URL text).
+    if (!canonicalUrl(resourceUrl)) return null;
+    const id = toResourceId(method, resourceUrl);
+    if (!/^[a-f0-9]{64}$/.test(id)) return null;
+    return {
+      recommendation,
+      subjectLabel: id,
+      href: `/api/v1/resources/${id}/decision?role=payer`,
+      delivered,
+      attempts,
+      topReason,
+    };
+  }
+  return {
+    recommendation,
+    subjectLabel: resourceUrl,
+    href: `/api/v1/check?url=${encodeURIComponent(resourceUrl)}${method !== "GET" ? `&method=${encodeURIComponent(method)}` : ""}`,
+    delivered,
+    attempts,
+    topReason,
+  };
+}
+
+export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | null> {
+  const db = getDb();
+  if (!db) return null;
+  const readAt = new Date().toISOString();
+  const { flat } = await loadFeedWindowRows(db);
+  const { byEp, sidesMap } = groupFeedWindowRows(flat);
+  const endpointIds = [...byEp.keys()].sort();
+  const probesMap = await recentProbesByEndpoint(db, endpointIds);
+  const want = new Set<Recommendation>(["ALLOW", "WARN", "BLOCK"]);
+  const found = new Map<Recommendation, HomeVerdictSampleRow>();
+
+  for (const endpointId of endpointIds) {
+    if (want.size === 0) break;
+    const bucket = byEp.get(endpointId);
+    if (!bucket) continue;
+    const { meta, purchases: pRows } = bucket;
+    const sides = sidesMap.get(endpointId);
+    const purchases: PurchaseInput[] = pRows.map((r) => purchaseInputFromL1WindowRow(r, sides));
+    if (purchases.length === 0) continue;
+    const resourceUrl = String(meta.resource_url);
+    const method = str(meta.method) ?? "GET";
+    const decision = decideForListing(
+      probesMap.get(endpointId) ?? [],
+      purchases,
+      asRecord(meta.declared_schema_min),
+      method,
+      asRecord(meta.declared_input),
+    );
+    const recommendation = decision.recommendation;
+    if (!want.has(recommendation) || found.has(recommendation)) continue;
+    const delivered = purchases.filter((p) => isDelivered(p)).length;
+    const attempts = purchases.filter((p) => p.txHash).length;
+    const topReason = decision.reason_codes[0] ?? null;
+    const row = sampleRow(recommendation, resourceUrl, method, delivered, attempts, topReason);
+    if (!row) continue;
+    found.set(recommendation, row);
+    want.delete(recommendation);
+  }
+
+  if (found.size === 0) return null;
+  const order: Recommendation[] = ["ALLOW", "WARN", "BLOCK"];
+  return {
+    readAt,
+    rows: order.flatMap((r) => (found.has(r) ? [found.get(r)!] : [])),
+  };
+}
+
+const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v1"], {
+  revalidate: PUBLIC_READ_REVALIDATE,
+  tags: ["observatory"],
+});
+
+export async function getHomeVerdictSamplesCached(): Promise<HomeVerdictSamples | null> {
+  try {
+    return await readHomeVerdictSamplesCached();
+  } catch (error) {
+    logServerErrorSafe("home_verdict_samples", error);
+    return null;
+  }
+}
