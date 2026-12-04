@@ -1000,7 +1000,7 @@ function assertWallet(wallet: string): void {
   if (!WALLET_RE.test(wallet)) throw new Error("invalid_wallet_address");
 }
 
-export function createVouchClient(options: VouchClientOptions): VouchClient {
+export function createVouchClient(options: VouchClientOptions = {}): VouchClient {
   return new VouchClient(options);
 }
 

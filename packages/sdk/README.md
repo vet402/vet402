@@ -15,31 +15,47 @@ TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zer
 npm install @vet402/sdk
 ```
 
-Get a key at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys),
-export it as `VOUCH_API_KEY`, and this runs as-is. `apiKey` is optional
-(2026-09-07): without it the client sends no `Authorization` header and
-`getDecision` still answers, key-less at 60 requests/min per IP (429
-`rate_limited` beyond that). Scores, webhooks, watchlist and attest still
-need a key — the server answers 401 `missing_api_key`, passed through as-is.
+### Check a seller before paying (no key)
+
+Resolve the seller URL, then read vet402's recommendation for it. This needs no key and no account, so it runs as-is after `npm install`.
 
 ```typescript
 import { createVouchClient } from "@vet402/sdk";
 
-// apiUrl defaults to https://vet402.com/api/v1 — pass it only to point at
+const vouch = createVouchClient();
+
+const found = await vouch.resolve("https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search");
+const resourceId = found.resource?.resource_id; // undefined when vet402 has no listing for the URL
+if (resourceId) {
+  const d = await vouch.getDecision(resourceId, { role: "payer" });
+  console.log(d.recommendation, d.reason_codes); // ALLOW | WARN | BLOCK, from vet402's own purchases. Live values, they move.
+}
+```
+
+Without a key, `getDecision` answers 60 requests a minute per IP (429 `rate_limited` beyond that). To pay only when the check passes, see [Check, then pay](#check-then-pay).
+
+### With a key: scores and attest
+
+Scores, webhooks, watchlist and attest need a key. Get one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys) and export it as `VOUCH_API_KEY`. Without it the server answers 401 `missing_api_key`, passed through as-is.
+
+```typescript
+import { createVouchClient } from "@vet402/sdk";
+
+// apiUrl defaults to https://vet402.com/api/v1. Pass it only to point at
 // another deployment (a local dev server, say).
 const vouch = createVouchClient({ apiKey: process.env.VOUCH_API_KEY! });
 
 // Seller side: "should I accept payment from this wallet?"
 const score = await vouch.getWalletScore("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
-console.log(score.trustScore, score.recommendation); // 0–100 and ALLOW | WARN | BLOCK — live values, they move
+console.log(score.trustScore, score.recommendation); // 0–100 and ALLOW | WARN | BLOCK. Live values, they move.
 
 // Buyer side: "should my agent pay this wallet?"
 const payee = await vouch.getPayeeScore("0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045");
 console.log(payee.score, payee.recommendation, payee.dataDepth);
 
 // After an x402 payment settles, feed it back (weights future scores).
-// `payOrRefuse` may send `authNonce` and `source` on the attest body; the server accepts them
-// on the wire but does not persist them as nonce binding — track the payment by txHash / memo instead.
+// `payOrRefuse` may send `authNonce` and `source` on the attest body. The server accepts them
+// on the wire but does not persist them as nonce binding, so track the payment by txHash or memo instead.
 await vouch.attestX402Payment({
   wallet: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
   txHash: "0x" + "11".repeat(32),
@@ -393,6 +409,11 @@ fee payer named in the 402 is the one who can submit it, while its blockhash is 
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.10.7
+
+- `createVouchClient()` takes no argument for key-less use. Before, calling it with nothing threw `Cannot read properties of undefined`.
+- The README starts with the key-less seller check (`resolve`, then `getDecision`). The key-only scores follow it.
 
 ### 0.10.0
 
