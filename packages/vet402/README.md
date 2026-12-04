@@ -24,7 +24,7 @@ A free API key: [vet402.com/signup](https://vet402.com/signup). `check` works wi
 ## From the terminal
 
 ```bash
-npx vet402 check https://api.example.com/v1/quote
+npx vet402 check https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search
 ```
 
 Prints `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN` with the reasons and the public record. Exit code 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error. `--json` prints the full result. No key, no wallet, nothing is paid.
@@ -42,7 +42,7 @@ One unpaid L0 probe of **your** URL. Does not call vet402.com, does not pay, and
 ```typescript
 import { check } from "vet402";
 
-const r = await check("https://api.example.com/v1/quote");
+const r = await check("https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search");
 console.log(r.recommendation); // ALLOW | WARN | BLOCK, or UNKNOWN when vet402 has no record of the URL
 ```
 
