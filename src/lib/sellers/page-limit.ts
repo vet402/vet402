@@ -6,9 +6,16 @@
 import { NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
+import { isPrefetchRequest, PREFETCH_RL_LIMIT } from "@/lib/api/prefetch-request";
 
 export const SELLERS_RL_LIMIT = 30;
 export const SELLERS_RL_WINDOW_MS = 60_000;
+/**
+ * リンク先読み・RSC 先読み（_rsc）は通常の頁とは別の枠で数える（2026-12-03 外部評価 項目 4）。
+ * /sellers の一覧は行ごとに /sellers/<host> へのリンクを持ち、画面に入ったリンクを Next が先読みするので、
+ * 同じ枠だとスクロールだけで 30 回を使い切り、次の実際のクリックが 429 になりえた。上限は /payee・/agent と同じ。
+ */
+export const SELLERS_PREFETCH_RL_LIMIT = PREFETCH_RL_LIMIT;
 
 /** /sellers とその下の頁か（/sellers-foo は含まない）。 */
 export function isSellersPath(pathname: string): boolean {
@@ -80,8 +87,14 @@ li{margin:.5rem 0}
 
 /** 通ってよければ null、上限なら 429（枠の判定不能なら 503）の HTML 頁。 */
 export async function sellersRateLimitResponse(request: Request): Promise<NextResponse | null> {
+  const prefetch = isPrefetchRequest(request);
   const ip = getClientIp(request) ?? "unknown";
-  const limited = await consumeIpRateLimit(`sellers-page:${ip}`, SELLERS_RL_LIMIT, SELLERS_RL_WINDOW_MS);
+  const limit = prefetch ? SELLERS_PREFETCH_RL_LIMIT : SELLERS_RL_LIMIT;
+  const limited = await consumeIpRateLimit(
+    prefetch ? `sellers-page-prefetch:${ip}` : `sellers-page:${ip}`,
+    limit,
+    SELLERS_RL_WINDOW_MS,
+  );
   if (limited.allowed) return null;
   const wait = limited.retryAfter ?? 60;
   let path = "/sellers";
@@ -90,7 +103,10 @@ export async function sellersRateLimitResponse(request: Request): Promise<NextRe
   } catch {
     // 相対 URL などは既定の /sellers に戻す
   }
-  return new NextResponse(rateLimitPageHtml({ waitSeconds: wait, unavailable: limited.unavailable, path }), {
+  const tooManyLead = prefetch
+    ? "This network prefetched seller pages more than " + limit + " times in the last minute."
+    : undefined;
+  return new NextResponse(rateLimitPageHtml({ waitSeconds: wait, unavailable: limited.unavailable, path, tooManyLead }), {
     status: limited.unavailable ? 503 : 429,
     headers: {
       ...ipRateLimitHeaders(limited),
