@@ -37,7 +37,9 @@ export async function POST(request: NextRequest) {
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const interest = typeof body.interest === "string" ? body.interest : "";
   const hostRead = readWaitlistHost(body);
-  if (!EMAIL_RE.test(email) || !isWaitlistInterest(interest) || !hostRead.ok) {
+  // 2026-12-04: a free re-measure request must name the listing host.
+  const missingRetestHost = interest === "seller_retest" && hostRead.ok && hostRead.host === null;
+  if (!EMAIL_RE.test(email) || !isWaitlistInterest(interest) || !hostRead.ok || missingRetestHost) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }
   const note = packWaitlistNote(hostRead.host, typeof body.note === "string" ? body.note : null);

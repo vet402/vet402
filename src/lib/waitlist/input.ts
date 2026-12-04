@@ -10,6 +10,7 @@ export const WAITLIST_INTERESTS = [
   "other",
   "seller_plan",
   "risk_data",
+  "seller_retest",
 ] as const;
 
 export type WaitlistInterest = (typeof WAITLIST_INTERESTS)[number];

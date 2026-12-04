@@ -32,6 +32,12 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
           Integrity Terms
         </Link>
       </p>
+      <h2 className="sec-head mt-10">Ask for a free re-measure</h2>
+      <p className="doc-p">
+        Free, once per listing, with no plan. vet402 buys from the listing again with its own wallet and adds that
+        purchase to the public record, whatever comes back. The verdict rules are the same as for every other seller.
+      </p>
+      <ReservationForm interest="seller_retest" initialHost={initialHost} />
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
         <li>On request, vet402 measures that listing again.</li>
