@@ -114,10 +114,10 @@ test("[guard] 3.7-5: publicApiUsage never copies adoption.sdkDownloads or npm fi
 // 3.7-6 retrievedAt、ライセンス、cite
 // ------------------------------------------------------------------
 
-test("[guard] 3.7-6: state keeps CC BY 4.0, KIZUNA cite, and publicApiUsage keeps retrievedAt", async () => {
+test("[guard] 3.7-6: state keeps CC BY 4.0, operator cite, and publicApiUsage keeps retrievedAt", async () => {
   const { res, body } = await stateGet();
   assert.equal(res.status, 200);
   assert.equal(body.license, "CC-BY-4.0");
-  assert.match(body.cite, /KIZUNA Creation/);
+  assert.match(body.cite, /vet402 Inc./);
   assert.match(body.publicApiUsage.retrievedAt, /^\d{4}-\d{2}-\d{2}T/);
 });

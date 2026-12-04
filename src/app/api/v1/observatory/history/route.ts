@@ -75,7 +75,7 @@ export async function GET(request: NextRequest) {
         license: "CC-BY-4.0",
         licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
         retrievedAt,
-        cite: `KIZUNA Creation. vet402 observatory. Dataset, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/history?days=${days}`,
+        cite: `vet402 Inc. vet402 observatory. Dataset, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/history?days=${days}`,
       },
       {
         headers: {

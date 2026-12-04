@@ -4,24 +4,15 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { rateLimitPageHtml } from "@/lib/sellers/page-limit";
+import { isPrefetchRequest, PREFETCH_RL_LIMIT } from "@/lib/api/prefetch-request";
 
 export const PUBLIC_SCORE_RL_LIMIT = 10;
 export const PUBLIC_SCORE_RL_WINDOW_MS = 60_000;
-/**
- * 先読みは別の広い枠で数える。先読みのヘッダは呼び手が自由に付けられるので、枠を外す理由にはしない
- * （11/22 証明の監査 whitehat-R5-2 / adversary-N2。前は数えずに通していた）。
- */
-export const PUBLIC_SCORE_PREFETCH_RL_LIMIT = 60;
+/** 先読みの別枠の上限（共通の定義は src/lib/api/prefetch-request.ts）。 */
+export const PUBLIC_SCORE_PREFETCH_RL_LIMIT = PREFETCH_RL_LIMIT;
 
-/** Next のリンク先読み・RSC 先読みを枠に数えない（adversary-4）。 */
-export function isPublicScorePrefetch(request: Request): boolean {
-  const h = request.headers;
-  if (h.get("next-router-prefetch") === "1") return true;
-  const purpose = (h.get("purpose") ?? h.get("sec-purpose") ?? "").toLowerCase();
-  if (purpose.includes("prefetch")) return true;
-  if (h.get("rsc") === "1" && h.get("next-router-prefetch") != null) return true;
-  return false;
-}
+/** Next のリンク先読み・RSC 先読みか（判定は src/lib/api/prefetch-request.ts）。 */
+export const isPublicScorePrefetch = isPrefetchRequest;
 
 /** 採点頁の path か（API の /api/v1/payees は含まない）。 */
 export function isPublicScorePagePath(pathname: string): boolean {

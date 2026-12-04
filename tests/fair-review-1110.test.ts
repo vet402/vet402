@@ -239,7 +239,7 @@ test("[fix] 公平-2 6c-2: anchors の GET はヘッドが無いとき 200 を�
     const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
     assert.deepEqual(body.missingHeadDays, [{ day: yesterday, status: "no_head_for_day" }]);
     assert.equal(body.license, "CC-BY-4.0");
-    assert.match(body.cite, /KIZUNA Creation/);
+    assert.match(body.cite, /vet402 Inc./);
     assert.equal(typeof body.retrievedAt, "string");
     assert.doesNotMatch(body.recompute, FORBIDDEN_PUBLIC_ENGLISH);
   } finally {
@@ -370,7 +370,7 @@ test("[fix] 公平-2 訂正 HTTP: 空と違うトークンの self は 403、自
       assert.equal(t.signatureValid, true);
       assert.equal(t.signerAddress, privateKeyToAccount(THIRD_PARTY_PK).address.toLowerCase());
       assert.equal(body.license, "CC-BY-4.0");
-      assert.match(body.cite, /KIZUNA Creation/);
+      assert.match(body.cite, /vet402 Inc./);
       assert.doesNotMatch(body.verify, FORBIDDEN_PUBLIC_ENGLISH);
 
       // 保存した行が後から書き換えられたら、GET はその行を有効と言わない。

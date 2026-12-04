@@ -134,13 +134,13 @@ test("A-14 fills cite from the response clock and marks the last history day unf
   const historyRoute = read("src/app/api/v1/observatory/history/route.ts");
   assert.equal(stateRoute.includes("retrieved {retrievedAt}"), false);
   assert.equal(historyRoute.includes("retrieved {retrievedAt}"), false);
-  assert.match(stateRoute, /retrieved \$\{retrievedAt\}/);
+  assert.match(stateRoute, /citeAs\("observatory", `\$\{SITE_URL\}\/api\/v1\/observatory\/state`, retrievedAt\)/);
   assert.match(historyRoute, /retrieved \$\{retrievedAt\}/);
   assert.match(historyRoute, /license: "CC-BY-4\.0"/);
   assert.match(historyRoute, /licenseUrl: "https:\/\/creativecommons\.org\/licenses\/by\/4\.0\/"/);
   assert.match(historyRoute, /history\?days=\$\{days\}/);
   const page = read("src/app/observatory/state/page.tsx");
-  assert.match(page, /retrieved \$\{stats\.readAt\}/);
+  assert.match(page, /citeAs\("observatory", `\$\{SITE_URL\}\/api\/v1\/observatory\/state`, stats\.readAt\)/);
   assert.match(page, /retrievedAt: stats\.readAt/);
   assert.match(page, /This citation names the state aggregate/);
   assert.match(page, /chain table in section 2/);
@@ -163,7 +163,7 @@ test("A-14 fills cite from the response clock and marks the last history day unf
   const cite = registry.claims.find((c) => c.id === "method_every_number_moves_cite_with_retrieval_date");
   assert.ok(cite?.check);
   const filled =
-    "KIZUNA Creation. vet402 observatory. Dataset, retrieved 2026-10-21T04:35:00.000Z. https://vet402.com/api/v1/observatory/state";
+    "vet402 Inc. vet402 observatory. Dataset, retrieved 2026-10-21T04:35:00.000Z. https://vet402.com/api/v1/observatory/state";
   assert.equal(evaluateAssertion(cite.check.assert, { cite: filled }).ok, true);
   assert.equal(
     evaluateAssertion(cite.check.assert, { cite: filled.replace("2026-10-21T04:35:00.000Z", "{retrievedAt}") }).ok,

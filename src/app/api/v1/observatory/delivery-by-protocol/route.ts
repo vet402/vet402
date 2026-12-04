@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     if (!body) {
       return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
     }
-    const cite = `KIZUNA Creation. vet402 observatory delivery by protocol, retrieved ${body.retrievedAt}. https://vet402.com/api/v1/observatory/delivery-by-protocol`;
+    const cite = `vet402 Inc. vet402 observatory delivery by protocol, retrieved ${body.retrievedAt}. https://vet402.com/api/v1/observatory/delivery-by-protocol`;
     return NextResponse.json(
       {
         ...body,

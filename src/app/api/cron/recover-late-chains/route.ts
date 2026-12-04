@@ -6,11 +6,11 @@ import { readAuthorizationNonces, readAuthorizationState } from "@/lib/observato
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
-// 遅延回収のチェーン直読み——Tempo・Arc・Solana・Stellar のレーン（2026-11-03・数字の監査 結論 #1 型 (a); Stellar は 2026-11-26）。
+// 遅延回収のチェーン直読み——Tempo・Arc・Solana・Stellar・Avalanche のレーン（2026-11-03・数字の監査 結論 #1 型 (a); Stellar は 2026-11-26）。
 //
 // なぜ index-settlements と分けるか: あちらは索引の段（EVM 120 + Solana 60 + XRPL 20 秒）と Base の直読み（45 秒）の後ろに
 // Celo / BNB / Arbitrum / Avalanche の直読みを並べていて、締切（285 秒）までの残りで頭打ちになる。そこへこれらを足すと、
-// 索引が長引いた日は一度も読まれない。ここは自分の 300 秒を持ち、4 本のレーンに 30 秒ずつ（締切で頭打ち）を配る。
+// 索引が長引いた日は一度も読まれない。ここは自分の 300 秒を持ち、5 本のレーンに 30 秒ずつ（締切で頭打ち）を配る。
 // 索引の段（SQL だけ・索引に載った着金を貼る）と売り手の名指した tx の昇格も走るが、どちらも冪等で、同じ日に 2 回走っても
 // 貼る行は 1 回しか貼れない（部分一意 index・RECOVERABLE_ROW の読み直し）。
 //
@@ -20,7 +20,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 export const maxDuration = 300;
 
 /** この cron が走らせるレーン。index-settlements の lanes と重ねない。 */
-const RECOVER_LATE_CHAINS_LANES = ["tempo", "arc", "solana", "stellar"] as const;
+// 2026-12-04: Avalanche を index-settlements から移した。あちらの最後の段で締切までに順番が来ず、一度も読んでいなかった
+// （本番で読んだ行 0・未読 38）。AVALANCHE_RPC_URL が無ければ読まない（行を変えない）のは同じ。
+const RECOVER_LATE_CHAINS_LANES = ["tempo", "arc", "solana", "stellar", "avalanche"] as const;
 
 export async function GET(request: NextRequest) {
   if (!authorizeCron(request)) {

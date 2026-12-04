@@ -138,14 +138,15 @@ function normUrl(value: string): string {
 /** ヘッダと本文が同じ挑戦か。表記ゆれ（0x の大文字、既知の網の別名）は同じと見る。 */
 export function challengeFinger(challenge: ParsedChallenge): string {
   return JSON.stringify({
-    resources: resourceUrls(challenge).map(normUrl).sort(),
+    // v2 names the resource once at the top, v1 on each accept; compare the set and fall back to the top one.
+    resources: [...new Set(resourceUrls(challenge).map(normUrl))].sort(),
     accepts: challenge.accepts.map((accept) => ({
       scheme: accept.scheme.toLowerCase(),
       amount: accept.amount,
       asset: normToken(accept.asset),
       network: normNetwork(accept.network),
       payTo: normToken(accept.payTo),
-      resource: accept.resource ? normUrl(accept.resource) : "",
+      resource: accept.resource ? normUrl(accept.resource) : challenge.topResource ? normUrl(challenge.topResource) : "",
     })),
   });
 }

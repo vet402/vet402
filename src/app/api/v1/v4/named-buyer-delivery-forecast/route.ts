@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
       retrievedAt,
       license: "CC-BY-4.0",
       licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-      cite: `KIZUNA Creation. vet402 named-buyer delivery forecast, retrieved ${retrievedAt}. https://vet402.com/api/v1/v4/named-buyer-delivery-forecast`,
+      cite: `vet402 Inc. vet402 named-buyer delivery forecast, retrieved ${retrievedAt}. https://vet402.com/api/v1/v4/named-buyer-delivery-forecast`,
     },
     { headers: shared },
   );

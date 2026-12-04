@@ -34,7 +34,7 @@
   },
   "description": "Coinbase AgentKit action provider that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
-  "author": "KIZUNA Creation",
+  "author": "vet402 Inc.",
   "homepage": "https://vet402.com/x402/agent-payment-safety",
   "repository": {
     "type": "git",

@@ -14,6 +14,8 @@ import { HOME_OG_DESCRIPTION, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { deliveredRates } from "@/lib/observatory/delivered-rates";
+import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc } from "@/lib/observatory/home-example";
 import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
@@ -125,9 +127,9 @@ const FOOT_MAIN = [
   { label: "Docs", href: "/docs/api" },
   { label: "The memo", href: "/memo" },
   { label: "GitHub", href: "https://github.com/vet402/vet402" },
+  // 2026-12-04: Privacy sits in the same row as GitHub.
+  { label: "Privacy", href: "/legal/privacy" },
 ] as const;
-
-const FOOT_LEGAL = [{ label: "Privacy", href: "/legal/privacy" }] as const;
 
 export default async function Home() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -148,6 +150,15 @@ export default async function Home() {
   const sellerLine = decision
     ? sellerRecordParts(decision.l1.delivered, decision.l1.attempts, decision.l1.windowDays)
     : null;
+  const l1Rates =
+    stats && stats.l1.attempts > 0
+      ? deliveredRates({
+          attempts: stats.l1.attempts,
+          delivered: stats.l1.delivered,
+          inconclusive: stats.l1.inconclusive,
+          awaitingReread: stats.l1.awaitingReread ?? 0,
+        })
+      : null;
   const organization = organizationJsonLd(
     "Independent verification of the x402 agent-payment economy. vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results. The records cover x402 payments for AI agents, including USDC where that is the pinned asset.",
   );
@@ -376,6 +387,13 @@ export default async function Home() {
                   <dd>{fmt(inconclusiveSettled)}</dd>
                 </div>
               </dl>
+              {l1Rates ? (
+                <L1DeliveredRatesTable
+                  delivered={stats!.l1.delivered}
+                  rates={l1Rates}
+                  className="mt-4"
+                />
+              ) : null}
               <p className={s.readAt}>
                 Read from the {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <Link href="/observatory/state" className={s.inlineLink}>
@@ -461,7 +479,7 @@ export default async function Home() {
           </ul>
         </section>
 
-        <section className={s.section} aria-labelledby="home-pricing">
+        <section className={`${s.section} ${s.sectionLast}`} aria-labelledby="home-pricing">
           <h2 id="home-pricing" className={s.h2}>
             Pricing
           </h2>
@@ -485,8 +503,8 @@ export default async function Home() {
 
       <footer className={s.wrap}>
         <div className={s.foot}>
-          {[FOOT_MAIN, FOOT_LEGAL].map((links, row) => (
-            <ul key={row} className={row ? `${s.footLinks} ${s.footLegal}` : s.footLinks}>
+          {[FOOT_MAIN].map((links, row) => (
+            <ul key={row} className={s.footLinks}>
               {links.map((f) =>
                 f.href.startsWith("http") ? (
                   <li key={f.href}>
@@ -503,7 +521,7 @@ export default async function Home() {
             </ul>
           ))}
           <p className={s.footNote}>
-            vet402 is run by KIZUNA Creation. Figures on this page are measurements, shown with the time they were read.
+            vet402 is run by vet402 Inc. Figures on this page are measurements, shown with the time they were read.
           </p>
         </div>
       </footer>

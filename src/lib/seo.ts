@@ -21,6 +21,7 @@
 // が担う。既存の blog/[slug] も同じ流儀（<title> の "%s | vet402" と二重に
 // ならないよう素のタイトルを OG に入れている）。
 import type { Metadata } from "next";
+import { OPERATOR_LEGAL_NAME_JA, operatorCitePrefix } from "@/lib/operator";
 import { SITE_URL } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
 
@@ -77,6 +78,7 @@ export function publisherOrg() {
     "@type": "Organization" as const,
     "@id": ORGANIZATION_ID,
     name: "vet402",
+    legalName: OPERATOR_LEGAL_NAME_JA,
     url: SITE_URL,
     logo: { "@type": "ImageObject" as const, url: `${SITE_URL}/brand/icon-512.png` },
   };
@@ -88,6 +90,7 @@ export function organizationJsonLd(description: string) {
     "@type": "Organization",
     "@id": ORGANIZATION_ID,
     name: "vet402",
+    legalName: OPERATOR_LEGAL_NAME_JA,
     alternateName: ORG_ALTERNATE_NAME,
     url: SITE_URL,
     description,
@@ -240,7 +243,7 @@ export const OBSERVATORY_SNAPSHOT_REPO_URL = "https://github.com/vet402/vet402-o
  * 型と埋めた文を同一とは扱わない（tests/dataset-json-ld.test.ts）。
  */
 export function citeAs(datasetName: string, contentUrl: string, retrievedAt = "YYYY-MM-DD"): string {
-  return `KIZUNA Creation. vet402 ${datasetName}. Dataset, retrieved ${retrievedAt}. ${contentUrl}`;
+  return `${operatorCitePrefix()} vet402 ${datasetName}. Dataset, retrieved ${retrievedAt}. ${contentUrl}`;
 }
 
 export type DatasetDistribution = {
