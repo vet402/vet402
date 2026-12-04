@@ -18,7 +18,7 @@ WHAT YOU MAY DO
   you name the source. Full terms: https://creativecommons.org/licenses/by/4.0/
 
 HOW TO ATTRIBUTE
-  KIZUNA Creation. vet402 observatory. Dataset, retrieved YYYY-MM-DD.
+  vet402 Inc. vet402 observatory. Dataset, retrieved YYYY-MM-DD.
   https://vet402.com/api/v1/observatory/state
 
   The retrieval date is part of the citation, not an optional extra. Every
@@ -36,4 +36,4 @@ WHY A SEPARATE LICENCE
   is not withdrawn from an operator whose endpoint we measured. Corrections are
   published under https://vet402.com/corrections and inherit these terms.
 
-Copyright (c) 2026 KIZUNA Creation
+Copyright (c) 2026 vet402 Inc.

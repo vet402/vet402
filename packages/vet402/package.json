@@ -36,7 +36,7 @@
   },
   "description": "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
   "license": "MIT",
-  "author": "KIZUNA Creation",
+  "author": "vet402 Inc.",
   "homepage": "https://vet402.com/connect",
   "repository": {
     "type": "git",

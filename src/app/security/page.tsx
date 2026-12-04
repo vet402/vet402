@@ -59,8 +59,8 @@ export default async function SecurityPage() {
         <section className="space-y-2">
           <h2 className="sec-head">Who runs it</h2>
           <p className="doc-p">
-            vet402 is operated by one person, {operator}. The service is published from Japan as a sole
-            proprietorship ({CREDENTIALS.builder.publisher}). There is no separate security team or on-call roster
+            vet402 is operated by one person, {operator}. The service is published from Japan by{" "}
+            {CREDENTIALS.builder.publisher} (株式会社vet402). There is no separate security team or on-call roster
             beyond that operator.
           </p>
         </section>

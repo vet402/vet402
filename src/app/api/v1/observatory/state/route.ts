@@ -17,12 +17,15 @@ import { sellerEdgePublicOverhead } from "@/lib/seller-edge/public-overhead";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { ERC8004_ABOUT, getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
+import { citeAs } from "@/lib/seo";
+import { SITE_URL } from "@/lib/site-url";
 import { publicCatalogSnapshots } from "@/lib/observatory/catalog-snapshot-status";
 import { CATALOG_SOURCES_NOT_READ } from "@/lib/observatory/listing-sources";
 import { getSettlementIndexCached } from "@/lib/observatory/settlement-index-status";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { mergePublicReadCorsHeaders, publicReadOptionsResponse } from "@/lib/api/public-read-cors";
 
 /**
  * GET /api/v1/observatory/state — "State of x402", as data.
@@ -57,7 +60,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`observatory-state:${ip}`, RL_LIMIT, RL_WINDOW_MS);
-  const perCaller = withNoindex(ipRateLimitHeaders(limited));
+  const perCaller = withNoindex(mergePublicReadCorsHeaders(ipRateLimitHeaders(limited)));
   const shared = withNoindex(sharedCacheRateLimitHeaders(limited));
   if (!limited.allowed) {
     return signedJson(request, { error: "rate_limited" }, { status: 429, headers: perCaller });
@@ -155,11 +158,12 @@ export async function GET(request: NextRequest) {
         license: "CC-BY-4.0",
         licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
         retrievedAt,
-        cite: `KIZUNA Creation. vet402 observatory. Dataset, retrieved ${retrievedAt}. https://vet402.com/api/v1/observatory/state`,
+        cite: citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, retrievedAt),
       },
       {
         headers: {
           ...shared,
+          ...mergePublicReadCorsHeaders({}),
           // Counts move as probes finish, including within minutes (coverage moved
           // inside six minutes on 2026-10-20). This 15 min shared cache sits in
           // front of scans. It is not a claim that the body stays frozen until
@@ -173,6 +177,9 @@ export async function GET(request: NextRequest) {
     return signedJson(request, { error: "observatory_unavailable" }, { status: 503, headers: perCaller });
   }
 }
-const __disallowed = exportDisallowedMethodHandlers(["GET"]);
-export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
+export async function OPTIONS() {
+  return publicReadOptionsResponse();
+}
+const __disallowed = exportDisallowedMethodHandlers(["GET", "OPTIONS"]);
+export const { POST, PUT, PATCH, DELETE } = __disallowed;
 export const HEAD = headFromGet(GET);

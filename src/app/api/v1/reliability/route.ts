@@ -45,7 +45,7 @@ export async function GET(request: NextRequest) {
       humanReadable: `${SITE_URL}/reliability`,
       license: "CC-BY-4.0",
       licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-      cite: `KIZUNA Creation. vet402 L1 reliability (${report.windowDays}d window). Dataset, computed ${report.computedAt}. ${SITE_URL}/api/v1/reliability`,
+      cite: `vet402 Inc. vet402 L1 reliability (${report.windowDays}d window). Dataset, computed ${report.computedAt}. ${SITE_URL}/api/v1/reliability`,
     };
     return signedJson(request, body, {
       headers: {

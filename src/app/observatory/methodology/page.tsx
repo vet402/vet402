@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import {
+  citeAs,
   pageMetadata,
   breadcrumbJsonLd,
   publisherOrg,
@@ -1456,10 +1457,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           Every number here moves, so a measurement without its retrieval date is not a
           measurement. Cite it as:{" "}
-          <code>
-            KIZUNA Creation. vet402 observatory. Dataset, retrieved YYYY-MM-DD.
-            https://vet402.com/api/v1/observatory/state
-          </code>{" "}
+          <code>{citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`)}</code>{" "}
           The JSON carries <code>license</code>, <code>licenseUrl</code>, <code>retrievedAt</code>{" "}
           and <code>cite</code> in the response body, and the CSV, which has nowhere to put a
           comment, carries <code>x-vet402-license</code>, <code>x-vet402-retrieved-at</code>,{" "}

@@ -39,6 +39,45 @@ test("/sellers: 上限までは通し、超えたら 429 と Retry-After（他�
   assert.notEqual(other.status, 429, "the limit is only on /sellers");
 });
 
+test("/sellers: next/link prefetch uses a separate bucket (same rules as public score pages)", async () => {
+  const { SELLERS_RL_LIMIT, SELLERS_PREFETCH_RL_LIMIT, sellersRateLimitResponse } = await import(
+    "@/lib/sellers/page-limit"
+  );
+  assert.equal(SELLERS_PREFETCH_RL_LIMIT, 60);
+  // Trust x-real-ip for this test only, so its bucket is not the "unknown" one the test above used up.
+  const prevSource = process.env.PROXY_HEADER_SOURCE;
+  process.env.PROXY_HEADER_SOURCE = "generic";
+  try {
+  for (let i = 0; i < SELLERS_RL_LIMIT + 5; i++) {
+    const res = await sellersRateLimitResponse(
+      new Request("http://localhost/sellers/foo", {
+        headers: { "next-router-prefetch": "1", "x-real-ip": "203.0.113.77" },
+      }),
+    );
+    assert.equal(res, null, "prefetch must not consume the normal page bucket");
+  }
+  const normal = await sellersRateLimitResponse(
+    new Request("http://localhost/sellers/foo", { headers: { "x-real-ip": "203.0.113.77" } }),
+  );
+  assert.equal(normal, null, "after prefetches only, a normal sellers request should still pass");
+  // The prefetch bucket is still a limit: past 60 in the window, a prefetch gets 429.
+  let last: Response | null = null;
+  for (let i = SELLERS_RL_LIMIT + 5; i <= SELLERS_PREFETCH_RL_LIMIT; i++) {
+    last = await sellersRateLimitResponse(
+      new Request("http://localhost/sellers/foo", {
+        headers: { "next-router-prefetch": "1", "x-real-ip": "203.0.113.77" },
+      }),
+    );
+  }
+  assert.ok(last, "prefetch past its own ceiling is limited");
+  assert.equal(last.status, 429);
+  assert.ok(Number(last.headers.get("retry-after")) >= 1);
+  } finally {
+    if (prevSource === undefined) delete process.env.PROXY_HEADER_SOURCE;
+    else process.env.PROXY_HEADER_SOURCE = prevSource;
+  }
+});
+
 test("429 の頁: 戻る導線は /sellers の下だけ・パスはエスケープする・判定不能は別の文言", async () => {
   const { rateLimitPageHtml } = await import("@/lib/sellers/page-limit");
   const evil = rateLimitPageHtml({ waitSeconds: 5, path: "//evil.example/x" });

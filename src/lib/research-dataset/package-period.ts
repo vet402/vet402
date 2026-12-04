@@ -380,7 +380,7 @@ function researchReadme(
 
 This directory is a versioned ${bundleKind} bundle of frozen vet402 purchase rows for research and evaluation. The measurements are CC BY 4.0. See LICENSE-DATA in the vet402 repository. Full terms: https://creativecommons.org/licenses/by/4.0/
 
-Attribute the source as: KIZUNA Creation. vet402 observatory. Dataset ${period.id}, retrieved YYYY-MM-DD. https://vet402.com/api/v1/observatory/export.csv
+Attribute the source as: vet402 Inc. vet402 observatory. Dataset ${period.id}, retrieved YYYY-MM-DD. https://vet402.com/api/v1/observatory/export.csv
 
 Use the date you downloaded this bundle as the retrieval date.
 

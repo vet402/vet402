@@ -6,6 +6,7 @@ import { OBSERVATORY_STATE_OG_DESCRIPTION, OBSERVATORY_STATE_OG_TITLE } from "@/
 import { OBSERVATORY_STATE_LEAD_FALLBACK, OBSERVATORY_STATE_LEAD_SCOPE } from "@/lib/og/zero-click-1130-copy";
 import { ledgerCountsSentence } from "@/lib/x402/aeo-faqs";
 import {
+  citeAs,
   pageMetadata,
   breadcrumbJsonLd,
   datasetJsonLd,
@@ -15,6 +16,7 @@ import {
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
+import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { formatPct1 } from "@/lib/util/pct";
 import { withdrawnAbbrTitle, withdrawnChainNote, withdrawnStateLabel } from "@/lib/observatory/l0-verdict";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -363,6 +365,7 @@ export default async function ObservatoryStatePage() {
             <dd className="num mt-1 text-xl font-semibold text-brand">{stats.l1.inconclusiveSettled.toLocaleString()}</dd>
           </div>
         </dl>
+        <L1DeliveredRatesTable delivered={stats.l1.delivered} rates={rates} className="mt-4" />
         <p className="doc-p mt-4 text-brand">
           Read at <span className="text-signal">{stats.readAt}</span>. Same four counts appear on the{" "}
           <Link href="/" className="doc-link">
@@ -407,7 +410,7 @@ export default async function ObservatoryStatePage() {
           </summary>
           <div className="space-y-3 border-t border-hair px-3 py-3">
             <p className="doc-p m-0">
-              {`KIZUNA Creation. vet402 observatory. Dataset, retrieved ${stats.readAt}. ${SITE_URL}/api/v1/observatory/state`}
+              {citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, stats.readAt)}
             </p>
             <p className="doc-p m-0">
               This citation names the state aggregate, read at {stats.readAt}. It covers the headline totals, the L1

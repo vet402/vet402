@@ -14,6 +14,8 @@ import { HOME_OG_DESCRIPTION, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { deliveredRates } from "@/lib/observatory/delivered-rates";
+import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc } from "@/lib/observatory/home-example";
 import { PasteCheck } from "@/components/site/home/PasteCheck";
@@ -140,6 +142,15 @@ export default async function Home() {
   const sellerLine = decision
     ? sellerRecordParts(decision.l1.delivered, decision.l1.attempts, decision.l1.windowDays)
     : null;
+  const l1Rates =
+    stats && stats.l1.attempts > 0
+      ? deliveredRates({
+          attempts: stats.l1.attempts,
+          delivered: stats.l1.delivered,
+          inconclusive: stats.l1.inconclusive,
+          awaitingReread: stats.l1.awaitingReread ?? 0,
+        })
+      : null;
   const organization = organizationJsonLd(
     "Independent verification of the x402 agent-payment economy. vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results. The records cover x402 payments for AI agents, including USDC where that is the pinned asset.",
   );
@@ -368,6 +379,13 @@ export default async function Home() {
                   <dd>{fmt(inconclusiveSettled)}</dd>
                 </div>
               </dl>
+              {l1Rates ? (
+                <L1DeliveredRatesTable
+                  delivered={stats!.l1.delivered}
+                  rates={l1Rates}
+                  className="mt-4"
+                />
+              ) : null}
               <p className={s.readAt}>
                 Read from the {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <Link href="/observatory/state" className={s.inlineLink}>
