@@ -256,6 +256,28 @@ a:hover {
 }
 
 @media (prefers-color-scheme: dark) {
+  /* 2026-12-04: the rules below draw the header text light, but the header kept its light ground (bg-ground),
+     so "402" and the menu links were light on light. Give the header the dark ground they assume. */
+  .site-header {
+    background-color: #090909;
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+  .site-header .text-brand {
+    color: #a3a3a3;
+  }
+  .site-header .site-header-mobile-nav {
+    background-color: #090909;
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+  .site-header .site-header-mobile-link {
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+  /* A black button on the dark header has no edge, so the call to action turns light, as .btn does on the front page. */
+  .site-header .site-header-signup-cta {
+    border-color: #f7f7f7;
+    background-color: #f7f7f7;
+    color: #090909;
+  }
   .site-header nav a,
   .site-header .text-brand-lift {
     color: #d1d1d1;
