@@ -10,6 +10,18 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { attachVerdictReceipt, checkCanonicalInput, receiptVerdictOf } from "@/lib/receipts/verdict-receipt";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
+import { BILLING_PLANS } from "@/lib/billing/plans";
+
+/**
+ * 2026-12-04（グラント戦略の依頼）: 鍵なしの GET /api/v1/check の 200 だけに、無料の鍵への道を 1 か所足す。
+ * 署名の前に本文へ入れる（後から足すと vet402-signature が合わなくなる）。既存のキーは変えない。
+ */
+export const CHECK_API_KEY_HINT = {
+  get: "https://vet402.com/signup",
+  adds: `This seller check needs no key. A free key adds payee and wallet scores (${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} lookups a month), a watchlist and webhooks.`,
+} as const;
+
+export type CheckHandlerOptions = { keyHint?: boolean };
 
 const ALLOWED_QUERY = ["url", "method"] as const;
 const CHECK_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -42,7 +54,7 @@ function successHeaders(retrievedAt: string, extra: Record<string, string> = {})
   };
 }
 
-export async function handleCheck(request: Request, deps: CheckSellerDeps): Promise<Response> {
+export async function handleCheck(request: Request, deps: CheckSellerDeps, options: CheckHandlerOptions = {}): Promise<Response> {
   const t0 = performance.now();
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
@@ -89,10 +101,11 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps): Prom
       method: method ?? undefined,
     });
     const verdict = receiptVerdictOf(out.recommendation);
-    const body = await attachVerdictReceipt(
+    const withReceipt = await attachVerdictReceipt(
       out,
       verdict ? { canonicalInput: checkCanonicalInput(urlRaw, method), verdict, asOf: out.as_of } : null,
     );
+    const body = options.keyHint ? { ...withReceipt, api_key: CHECK_API_KEY_HINT } : withReceipt;
     const retrievedAt = out.as_of;
     const res = signedJson(request, body, {
       headers: withNoindex(successHeaders(retrievedAt, baseHeaders)),

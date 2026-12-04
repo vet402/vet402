@@ -954,3 +954,28 @@ test("concurrent stale reads of one key share one checkSeller call", async () =>
   assert.equal(a.as_of, asOf);
   assert.equal(b.as_of, asOf);
 });
+
+// 2026-12-04: a key-less GET /api/v1/check names the free key once (api_key), inside the signed body.
+// The existing keys stay as they are, and a request with a key gets no hint.
+test("key-less /check carries api_key with the signup URL, a keyed one does not, and the other keys are unchanged", async () => {
+  await withGenericClientIp(async () => {
+    const deps = countingDeps("2026-11-18T10:00:00.000Z");
+    __setCheckSellerCacheForTests(storingCache());
+    setMcpDepsForTest(deps);
+    const url = `https://vet402.com/api/v1/check?url=${encodeURIComponent(URL_A)}`;
+    const keyless = await getCheck(new NextRequest(url, { headers: { "x-forwarded-for": "198.51.100.91" } }));
+    assert.equal(keyless.status, 200);
+    const a = (await keyless.json()) as Record<string, unknown>;
+    const hint = a.api_key as { get?: string; adds?: string } | undefined;
+    assert.equal(hint?.get, "https://vet402.com/signup");
+    assert.match(hint?.adds ?? "", /needs no key/);
+    const keyed = await getCheck(
+      new NextRequest(url, { headers: { "x-forwarded-for": "198.51.100.92", authorization: "Bearer vk_test_not_real" } }),
+    );
+    assert.equal(keyed.status, 200);
+    const b = (await keyed.json()) as Record<string, unknown>;
+    assert.equal("api_key" in b, false);
+    const { api_key: _hint, ...rest } = a;
+    assert.deepEqual(Object.keys(rest).sort(), Object.keys(b).sort());
+  });
+});
