@@ -154,7 +154,7 @@ import { usdcOwnerDelta, type SolanaTokenBalance } from "@/lib/observatory/settl
 import { evmIndexLedgerAmount } from "@/lib/settlements/index-evm";
 import { solanaUsdcTokenAccount } from "@/lib/settlements/index-solana";
 import { updateWithCorrection } from "@/lib/observatory/corrections";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { logServerErrorSafe, redactSecretsForLog } from "@/lib/util/log-safe";
 
 /**
  * 試行時刻からどれだけ後までを「この購入の決済」と見るか。
@@ -326,6 +326,8 @@ export type LateSettlementSummary = {
   chainRowsReadAvalanche?: number;
   /** Avalanche のレーンで、この回は読めなかった行の数（行は変えていない）。 */
   chainRowsUnreadAvalanche?: number;
+  /** 2026-12-04: レーンごとの読めなかった理由（行数つき・URL と秘密は伏せる）。読めなかった行の無いレーンは載せない。 */
+  chainUnreadReasons?: Partial<Record<ChainReadLaneKey, string[]>>;
   /** recoveredFromChain のうち Tempo のレーンで貼った数（2026-11-03・memo で持ち主を決めた行だけ）。 */
   recoveredFromChainTempo?: number;
   /** chainRowsRead のうち Tempo のレーンで読んだ行の数。 */
@@ -509,8 +511,8 @@ export async function recoverLateSettlements(
     stellar: options.stellarChainReadBudgetMs ?? STELLAR_CHAIN_READ_BUDGET_MS,
   };
   const wanted = options.lanes ? new Set<ChainReadLaneKey>(options.lanes) : null;
-  const none = { linked: [] as LinkedRow[], read: 0, unread: 0 };
-  const byLane = {} as Record<ChainReadLaneKey, { linked: LinkedRow[]; read: number; unread: number }>;
+  const none = { linked: [] as LinkedRow[], read: 0, unread: 0, unreadReasons: [] as string[] };
+  const byLane = {} as Record<ChainReadLaneKey, { linked: LinkedRow[]; read: number; unread: number; unreadReasons: string[] }>;
   for (const lane of CHAIN_READ_LANES) {
     const runs = (wanted === null || wanted.has(lane.key)) && options.readTransfers && (!lane.nonceBound || options.readNonces);
     if (!runs) {
@@ -555,6 +557,9 @@ export async function recoverLateSettlements(
     recoveredFromChainAvalanche: byLane.avalanche.linked.length,
     chainRowsReadAvalanche: byLane.avalanche.read,
     chainRowsUnreadAvalanche: byLane.avalanche.unread,
+    chainUnreadReasons: Object.fromEntries(
+      CHAIN_READ_LANES.filter((l) => byLane[l.key].unreadReasons.length > 0).map((l) => [l.key, byLane[l.key].unreadReasons]),
+    ),
     recoveredFromChainTempo: byLane.tempo.linked.length,
     chainRowsReadTempo: byLane.tempo.read,
     chainRowsUnreadTempo: byLane.tempo.unread,
@@ -1065,9 +1070,9 @@ async function linkFromChain(
   errors: { count: number } = { count: 0 },
   readNonces?: NonceReader,
   readAuthorizationState?: AuthorizationStateReader,
-): Promise<{ linked: LinkedRow[]; read: number; unread: number }> {
+): Promise<{ linked: LinkedRow[]; read: number; unread: number; unreadReasons: string[] }> {
   // nonce で決めるレーンは、nonce の読み手が無ければ何もしない（行を選ばない＝印も付けない）。
-  if (lane.nonceBound && !readNonces) return { linked: [], read: 0, unread: 0 };
+  if (lane.nonceBound && !readNonces) return { linked: [], read: 0, unread: 0, unreadReasons: [] };
   const startedAt = Date.now();
   const shape = nonceShapeOf(lane);
   const zeroReadsToDecide = Math.max(1, Math.trunc(lane.zeroReadsToDecide ?? 1));
@@ -1376,10 +1381,13 @@ async function linkFromChain(
   // 読めなかった組は何も変えていない（次回また選ばれる）。黙って持ち越さず、理由ごとに 1 行残す。URL は
   // logServerErrorSafe が伏せる（RPC の誤りの本文には鍵入りの URL が入る）。
   let unreadRows = 0;
+  const unreadReasons: string[] = [];
   for (const [reason, u] of unread) {
     unreadRows += u.rows;
-    if (!lane.rowWindows) continue;
     const cause = u.error instanceof Error ? `: ${u.error.message}` : u.error != null ? `: ${String(u.error)}` : "";
+    // 2026-12-04: 理由を cron の応答にも返す（ログが見られない人にも、なぜ読めなかったかが分かるように）。URL と秘密は伏せる。
+    unreadReasons.push(unreadReasonLine(u.rows, reason, cause));
+    if (!lane.rowWindows) continue;
     const lead = u.deferred
       ? `${u.groups} group(s), ${u.rows} row(s) missed locating a block and are deferred behind unread rows`
       : `${u.groups} group(s), ${u.rows} row(s) left unchanged for the next run`;
@@ -1388,7 +1396,18 @@ async function linkFromChain(
       new Error(`${lead} — ${reason}${cause}`),
     );
   }
-  return { linked, read, unread: unreadRows };
+  return { linked, read, unread: unreadRows, unreadReasons };
+}
+
+/** cron の応答に載せる読めなかった理由の 1 行（URL と秘密を伏せ、300 字で切る）。 */
+export function unreadReasonLine(rows: number, reason: string, cause: string): string {
+  let text: string;
+  try {
+    text = redactSecretsForLog(`${rows} row(s): ${reason}${cause}`);
+  } catch {
+    text = `${rows} row(s): ${reason}`;
+  }
+  return text.length > 300 ? `${text.slice(0, 299)}…` : text;
 }
 
 /** withTimeout が切った読みか（理由をログで「時間切れ」と分ける）。 */
