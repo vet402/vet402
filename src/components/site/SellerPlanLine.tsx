@@ -8,7 +8,7 @@ export function SellerPlanLine({ host }: { host: string }) {
   return (
     <p className="doc-p text-[0.84375rem]">
       <Link href={`/sellers/plan?host=${encodeURIComponent(safe)}`} className="doc-link">
-        Is this your listing? See the seller plan
+        Is this your listing? Ask for a free re-measure, or see the seller plan
       </Link>
     </p>
   );

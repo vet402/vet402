@@ -116,6 +116,17 @@ test("waitlist accepts seller_plan and risk_data, rejects a bad host, and stores
     assert.equal(blankHost.status, 201);
     assert.equal(seen.row?.interest, "premium_data");
     assert.equal(seen.row?.note, "still here");
+
+    // 2026-12-04: a free re-measure request names the listing host, or it is refused.
+    const retestNoHost = await post({ email: "seller@example.com", interest: "seller_retest" }, "203.0.113.31");
+    assert.equal(retestNoHost.status, 400);
+    const retest = await post(
+      { email: "seller@example.com", interest: "seller_retest", host: "shop.example" },
+      "203.0.113.32",
+    );
+    assert.equal(retest.status, 201);
+    assert.equal(seen.row?.interest, "seller_retest");
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), "shop.example");
   } finally {
     __setDbForTests(null);
     if (priorProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
@@ -145,6 +156,9 @@ test("seller plan and risk data pages render the reservation and no payment mout
   assert.match(seller, /Record interest/);
   assert.doesNotMatch(seller, PAYMENT_MOUTH);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
+  assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
+  assert.match(seller, /Ask for a free re-measure/);
+  assert.match(read("src/components/site/SellerPlanLine.tsx"), /Ask for a free re-measure, or see the seller plan/);
 
   const risk = renderToStaticMarkup(createElement(RiskDataArticle, {}));
   assert.match(risk, /has not published a price/);
@@ -169,7 +183,7 @@ test("seller plan and risk data pages render the reservation and no payment mout
 
 test("seller pages and pricing link to the seller plan", () => {
   const line = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example" }));
-  assert.match(line, /Is this your listing\? See the seller plan/);
+  assert.match(line, /Is this your listing\? Ask for a free re-measure, or see the seller plan/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);
