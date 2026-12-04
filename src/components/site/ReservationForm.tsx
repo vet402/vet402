@@ -41,7 +41,7 @@ export default function ReservationForm({
     return (
       <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
         {retest
-          ? "Recorded. vet402 will buy from this listing again and add the result to its public record. No mail is sent and nothing is charged."
+          ? "Recorded. vet402 reads each request and, when it can pay the listing, buys from it again and adds the result to its public record. No mail is sent and nothing is charged."
           : "Recorded. vet402 does not send mail from this list and does not take payment here."}
       </p>
     );
