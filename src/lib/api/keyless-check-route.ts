@@ -88,7 +88,9 @@ export async function handleKeylessCheckRoute(
       usage.network = network;
     },
   };
-  const runHandler = () => handler(request, deps);
+  // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
+  const keyHint = usageRoute === "rest:check" && keyless && handler === handleCheck;
+  const runHandler = () => (keyHint ? handleCheck(request, deps, { keyHint: true }) : handler(request, deps));
   if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
     const hasValidKey = (await loadKeyId()) !== null;
     const daily = await keylessDailyHttpGate(
@@ -109,7 +111,7 @@ export async function handleKeylessCheckRoute(
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }
-  const res = await handler(request, deps);
+  const res = keyHint ? await handleCheck(request, deps, { keyHint: true }) : await handler(request, deps);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
