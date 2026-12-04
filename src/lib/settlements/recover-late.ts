@@ -2064,6 +2064,28 @@ export function makeAvalancheTransferReader(
   };
 }
 
+/** HTTP 429 か（RPC の回数制限）。viem の HttpRequestError は status を持ち、本文にも Status: 429 が入る。 */
+function isRpcRateLimited(error: unknown): boolean {
+  const e = error as { status?: unknown; message?: unknown; cause?: { status?: unknown } } | null;
+  return e?.status === 429 || e?.cause?.status === 429 || /\bStatus: 429\b|too many requests|rate limit/i.test(String(e?.message ?? ""));
+}
+
+/**
+ * 2026-12-04: 本番の AVALANCHE_RPC_URL が eth_getLogs に 429 を返し、recover-late-chains の初回で 6 行中 5 行が読めなかった。
+ * 429 だけを、持ち時間の内側で 0.5・1・2 秒待って問い直す。時間が無いとき・ほかの誤りはそのまま投げる（空の窓にしない）。
+ */
+async function askPastRateLimit<T>(fn: () => Promise<T>, deadline: number): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      const waitMs = 500 * 2 ** i;
+      if (i >= 3 || !isRpcRateLimited(error) || Date.now() + waitMs > deadline) throw error;
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+}
+
 function makeAvalancheTransferReaderViaRpc(client?: AvalancheTransferClient): TransferReader {
   return async ({ network, payer, payTo, from, to, timeoutMs }) => {
     if (network !== AVALANCHE_CAIP2) return null;
@@ -2073,7 +2095,7 @@ function makeAvalancheTransferReaderViaRpc(client?: AvalancheTransferClient): Tr
     const expired = () => {
       if (Date.now() > deadline) throw new Error("transfer read ran past its time limit");
     };
-    const [chainId, head] = await Promise.all([c.getChainId(), c.getBlock({ blockTag: "latest" })]);
+    const [chainId, head] = await Promise.all([askPastRateLimit(() => c.getChainId(), deadline), askPastRateLimit(() => c.getBlock({ blockTag: "latest" }), deadline)]);
     if (chainId !== AVALANCHE_CHAIN_ID) return null;
     const headMs = Number(head.timestamp) * 1000;
     if (headMs < to.getTime()) return null;
@@ -2085,7 +2107,7 @@ function makeAvalancheTransferReaderViaRpc(client?: AvalancheTransferClient): Tr
         expired();
         if (n < 0n) n = 0n;
         if (n > head.number) n = head.number;
-        const block = await c.getBlock({ blockNumber: n });
+        const block = await askPastRateLimit(() => c.getBlock({ blockNumber: n }), deadline);
         const driftSeconds = Math.round((Number(block.timestamp) * 1000 - t.getTime()) / 1000);
         if (Math.abs(driftSeconds) <= AVALANCHE_BLOCK_LOCATE_TOLERANCE_SECONDS) {
           located = true;
@@ -2118,19 +2140,23 @@ function makeAvalancheTransferReaderViaRpc(client?: AvalancheTransferClient): Tr
     for (let lo = fromBlock; lo <= toBlock; lo += AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS) {
       expired();
       const hi = lo + AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS - 1n < toBlock ? lo + AVALANCHE_TRANSFER_READ_CHUNK_BLOCKS - 1n : toBlock;
-      const logs = await c.getLogs({
-        address: AVALANCHE_USDC_ADDRESS,
-        event: TRANSFER_LOG,
-        args: { from: payer as Address, to: payTo as Address },
-        fromBlock: lo,
-        toBlock: hi,
-      });
+      const logs = await askPastRateLimit(
+        () =>
+          c.getLogs({
+            address: AVALANCHE_USDC_ADDRESS,
+            event: TRANSFER_LOG,
+            args: { from: payer as Address, to: payTo as Address },
+            fromBlock: lo,
+            toBlock: hi,
+          }),
+        deadline,
+      );
       for (const l of logs) {
         if (l.blockNumber === null || !l.transactionHash || typeof l.args.value !== "bigint") {
           throw new Error("an Avalanche transfer log came back without a block, a hash or a value");
         }
         expired();
-        if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await c.getBlock({ blockNumber: l.blockNumber })).timestamp) * 1000);
+        if (!times.has(l.blockNumber)) times.set(l.blockNumber, Number((await askPastRateLimit(() => c.getBlock({ blockNumber: l.blockNumber! }), deadline)).timestamp) * 1000);
         out.push({
           txHash: l.transactionHash,
           from: String(l.args.from),

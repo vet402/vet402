@@ -638,3 +638,34 @@ test("chain transfer reader: Avalanche rows go to the Avalanche reader, Celo to 
   assert.equal(await reader({ ...query, network: "eip155:5042" }), null, "Arc goes to the Arc reader (null without ARC_RPC_URL), never to Base");
   assert.deepEqual(seen, ["avalanche:eip155:43114", "celo:eip155:42220", "base:eip155:8453", "base:eip155:137", "arc:eip155:5042"]);
 });
+
+// 2026-12-04: the production AVALANCHE_RPC_URL answered eth_getLogs with HTTP 429 (5 of 6 rows unread on the first run of
+// recover-late-chains). A 429 is waited out and asked again inside the reader's time; it never becomes an empty window.
+function rateLimited(): Error {
+  return Object.assign(new Error("HTTP request failed.\n\nStatus: 429"), { status: 429 });
+}
+
+test("Avalanche reader: a 429 on getLogs is waited out and asked again, and the transfer is still found", async () => {
+  const rpc = fakeAvax({ logs: [settled] });
+  const c = rpc.client as unknown as { getLogs: (q: GetLogsCall) => Promise<Log[]> };
+  const inner = c.getLogs;
+  let limited = 0;
+  c.getLogs = async (q: GetLogsCall) => {
+    if (limited < 2) {
+      limited++;
+      throw rateLimited();
+    }
+    return inner(q);
+  };
+  const out = await avaxRpcReader(rpc.client)(query);
+  assert.equal(limited, 2);
+  assert.deepEqual(out?.map((t) => t.txHash), [TX]);
+});
+
+test("Avalanche reader: a 429 that does not go away is an error, never an empty window", async () => {
+  const rpc = fakeAvax({ logs: [] });
+  (rpc.client as unknown as { getLogs: () => Promise<Log[]> }).getLogs = async () => {
+    throw rateLimited();
+  };
+  await assert.rejects(avaxRpcReader(rpc.client)({ ...query, timeoutMs: 8_000 }), /429/);
+});
