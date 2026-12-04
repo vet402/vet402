@@ -22,6 +22,12 @@
   --lp-btn-bg: #000000;
   --lp-btn-ink: #ffffff;
   --lp-focus: #000000;
+  /* Elevation (better-ui): a 1px ring, lift and ambient depth, greyscale only. */
+  --lp-shadow-card:
+    0 0 0 1px rgba(0, 0, 0, 0.07),
+    0 1px 2px -1px rgba(0, 0, 0, 0.08),
+    0 4px 12px -2px rgba(0, 0, 0, 0.06),
+    0 16px 32px -12px rgba(0, 0, 0, 0.08);
 
   background: var(--lp-bg);
   color: var(--lp-ink-2);
@@ -46,6 +52,7 @@
     --lp-btn-bg: #f7f7f7;
     --lp-btn-ink: #090909;
     --lp-focus: #f7f7f7;
+    --lp-shadow-card: 0 0 0 1px rgba(255, 255, 255, 0.1);
   }
 }
 
@@ -159,8 +166,10 @@
   color: var(--lp-ink-3);
   text-decoration: none;
 }
-.nav a:hover {
-  color: var(--lp-ink);
+@media (hover: hover) {
+  .nav a:hover {
+    color: var(--lp-ink);
+  }
 }
 @media (min-width: 768px) {
   .nav {
@@ -236,9 +245,11 @@
   display: inline-flex;
   align-items: center;
 }
-.forTypeLink:hover {
-  color: var(--lp-ink);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .forTypeLink:hover {
+    color: var(--lp-ink);
+    text-decoration-color: currentColor;
+  }
 }
 .forTypeSep {
   color: var(--lp-ink-4);
@@ -262,9 +273,11 @@
   text-decoration-color: var(--lp-ink-4);
   text-underline-offset: 3px;
 }
-.actionLink:hover {
-  color: var(--lp-ink);
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .actionLink:hover {
+    color: var(--lp-ink);
+    text-decoration-color: currentColor;
+  }
 }
 .actionsSecondary {
   margin-top: 20px;
@@ -307,21 +320,38 @@
   font-size: 1rem;
   font-weight: 600;
   text-decoration: none;
-  transition: opacity 160ms ease;
+  transition: opacity 160ms ease, transform 160ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active,
+.btnQuiet:active,
+.pasteRow .pasteGo:active {
+  transform: scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn:active,
+  .btnQuiet:active,
+  .pasteRow .pasteGo:active {
+    transform: none;
+  }
 }
 .btn {
   background: var(--lp-btn-bg);
   color: var(--lp-btn-ink);
 }
-.btn:hover {
-  opacity: 0.86;
+@media (hover: hover) {
+  .btn:hover {
+    opacity: 0.86;
+  }
 }
 .btnQuiet {
   border: 1px solid var(--lp-rule);
   color: var(--lp-ink);
 }
-.btnQuiet:hover {
-  background: var(--lp-surface);
+@media (hover: hover) {
+  .btnQuiet:hover {
+    background: var(--lp-surface);
+  }
 }
 @media (prefers-color-scheme: dark) {
   .btnQuiet {
@@ -344,9 +374,10 @@
 .record {
   grid-area: card;
   margin: 7px 0 0;
-  border: 1px solid var(--lp-rule);
+  border: 1px solid transparent; /* forced-colors mode drops box-shadow and paints this border */
   border-radius: 14px;
-  background-color: var(--lp-surface);
+  background-color: var(--lp-bg);
+  box-shadow: var(--lp-shadow-card);
   overflow: hidden;
 }
 .recordHead {
@@ -476,9 +507,11 @@
   padding: 4px 2px;
   margin: -2px 0;
 }
-.recordFoot a:hover,
-.inlineLink:hover {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .recordFoot a:hover,
+  .inlineLink:hover {
+    text-decoration-color: currentColor;
+  }
 }
 
 /* Numbers row, read from the state API. */
@@ -846,8 +879,10 @@
   color: var(--lp-ink);
   text-decoration: none;
 }
-.links a:hover .linkTag {
-  color: var(--lp-ink-2);
+@media (hover: hover) {
+  .links a:hover .linkTag {
+    color: var(--lp-ink-2);
+  }
 }
 .linkName {
   display: block;
@@ -865,8 +900,10 @@
   text-decoration-color: var(--lp-ink-4);
   text-underline-offset: 3px;
 }
-.links a:hover .linkCta {
-  text-decoration-color: currentColor;
+@media (hover: hover) {
+  .links a:hover .linkCta {
+    text-decoration-color: currentColor;
+  }
 }
 
 /* Close and footer. */
@@ -910,8 +947,10 @@
   color: var(--lp-ink-3);
   text-decoration: none;
 }
-.footLinks a:hover {
-  color: var(--lp-ink);
+@media (hover: hover) {
+  .footLinks a:hover {
+    color: var(--lp-ink);
+  }
 }
 .footLegal {
   font-size: 0.875rem;
@@ -976,9 +1015,13 @@
   border-left: 1px solid var(--lp-rule);
   border-radius: 0 11px 11px 0;
   cursor: pointer;
+  transition: opacity 160ms ease, transform 160ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
-.pasteRow .pasteGo:hover {
-  opacity: 0.86;
+@media (hover: hover) {
+  .pasteRow .pasteGo:hover {
+    opacity: 0.86;
+  }
 }
 .pasteGo:focus-visible,
 .pasteTab:focus-visible,
@@ -991,9 +1034,10 @@
 }
 .pasteResult {
   margin-top: 16px;
-  border: 1px solid var(--lp-rule);
+  border: 1px solid transparent; /* forced-colors mode drops box-shadow and paints this border */
   border-radius: 14px;
-  background: var(--lp-surface);
+  background: var(--lp-bg);
+  box-shadow: var(--lp-shadow-card);
   overflow: hidden;
 }
 .pasteStatus {
@@ -1283,22 +1327,36 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
-.lp a:hover,
 .lp a:focus-visible,
-.lp .inlineLink:hover,
 .lp .inlineLink:focus-visible {
   text-decoration-line: underline;
   text-decoration-color: currentColor;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
 }
+@media (hover: hover) {
+  .lp a:hover,
+  .lp .inlineLink:hover {
+    text-decoration-line: underline;
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+}
 .lp .linkCta {
   text-decoration-line: none;
 }
-.lp .links a:hover .linkCta,
 .lp .links a:focus-visible .linkCta {
   text-decoration-line: underline;
   text-decoration-color: currentColor;
   text-decoration-thickness: 1px;
   text-underline-offset: 4px;
+}
+@media (hover: hover) {
+  .lp .links a:hover .linkCta {
+    text-decoration-line: underline;
+    text-decoration-color: currentColor;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
 }
