@@ -30,7 +30,7 @@ type PkgSpec = {
 const PACKAGES: PkgSpec[] = [
   {
     dir: "packages/sdk",
-    version: "0.10.6",
+    version: "0.10.7",
     description:
       "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
     homepage: "https://vet402.com",
@@ -38,7 +38,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/vet402",
-    version: "0.1.8",
+    version: "0.1.9",
     description:
       "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
     homepage: "https://vet402.com/connect",
