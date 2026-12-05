@@ -622,12 +622,16 @@ export async function ingestDeliveryLedger(
 
     const endpointId = await upsertLedgerEndpoint(db, g);
     for (const r of fresh) {
-      const inserted = await db
-        .insert(x402L1Purchases)
-        .values({ endpointId, attemptedAt: r.attemptedAt, ...r.values })
-        .onConflictDoNothing()
-        .returning();
-      if (inserted.length > 0) {
+      // 購入の表は列を名指さずに返させない（tests/l1-purchase-evidence.pg.test.ts の守り）。
+      // fresh は既にある (network, tx) を除いた後なので、衝突は同時に別の書き手がいたときだけ（そのときも行は増えない）。
+      const before = await existingTxs(db, String(r.values.network), [String(r.values.txHash)]);
+      if (before.size === 0) {
+        await db
+          .insert(x402L1Purchases)
+          .values({ endpointId, attemptedAt: r.attemptedAt, ...r.values })
+          .onConflictDoNothing();
+      }
+      if (before.size === 0) {
         outcome.inserted++;
         res.inserted++;
       } else {
