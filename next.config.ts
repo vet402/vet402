@@ -101,6 +101,8 @@ const nextConfig: NextConfig = {
       { source: "/ai.txt", destination: "/llms.txt" },
       // 2026-10-28: MCP の入口の公開 URL（https://vet402.com/mcp）。実体は src/app/api/mcp/route.ts。
       { source: "/mcp", destination: "/api/mcp" },
+      // 2026-12-05: MCP Server Card（SEP-2127）。<streamable-http-url>/server-card が推奨の場所。実体は src/app/api/mcp/server-card/route.ts。
+      { source: "/mcp/server-card", destination: "/api/mcp/server-card" },
       { source: "/api/v1/reports/:month.json", destination: "/api/v1/reports/:month" },
       { source: "/api/v1/reports/:month.csv", destination: "/api/v1/reports/csv/:month" },
     ];

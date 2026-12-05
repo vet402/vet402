@@ -2407,6 +2407,27 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/mcp/server-card:
+    get:
+      operationId: mcpServerCard
+      tags: [MCP]
+      summary: MCP Server Card (SEP-2127). Public URL https://vet402.com/mcp/server-card
+      description: |
+        Since 2026-12-05. Static metadata for the hosted MCP server, for
+        discovery before a client connects: name, version, title, docs,
+        repository, icon and the Streamable HTTP endpoint with the protocol
+        revisions it accepts. `https://vet402.com/mcp/server-card` is rewritten
+        to this path. The same card is also served at
+        `/.well-known/mcp/server-card.json`, and `/.well-known/ai-catalog.json`
+        links to it. Tools are not listed in the card. Read them with
+        `tools/list` on the MCP endpoint. Media type
+        `application/mcp-server-card+json`. CORS open, `Cache-Control: public,
+        max-age=3600`, `ETag` with `If-None-Match` answered by 304.
+      security: []
+      responses:
+        "200": { description: The Server Card }
+        "304": { description: Not modified (If-None-Match matched the ETag) }
+
   /api/v1/check:
     get:
       operationId: checkX402Seller

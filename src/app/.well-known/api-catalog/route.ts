@@ -50,6 +50,7 @@ export function GET() {
       },
       {
         anchor: `${SITE_URL}/mcp`,
+        "service-desc": [{ href: `${SITE_URL}/mcp/server-card`, type: "application/mcp-server-card+json" }],
         "service-doc": [{ href: `${SITE_URL}/docs/mcp`, type: "text/html" }],
       },
     ],
