@@ -38,7 +38,9 @@ export async function POST(request: NextRequest) {
   const interest = typeof body.interest === "string" ? body.interest : "";
   const hostRead = readWaitlistHost(body);
   // 2026-12-04: a free re-measure request must name the listing host.
-  const missingRetestHost = interest === "seller_retest" && hostRead.ok && hostRead.host === null;
+  // 2026-12-05: a seller watch request names the seller host too.
+  const missingRetestHost =
+    (interest === "seller_retest" || interest === "seller_watch") && hostRead.ok && hostRead.host === null;
   if (!EMAIL_RE.test(email) || !isWaitlistInterest(interest) || !hostRead.ok || missingRetestHost) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }

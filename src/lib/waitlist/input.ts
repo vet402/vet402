@@ -11,6 +11,9 @@ export const WAITLIST_INTERESTS = [
   "seller_plan",
   "risk_data",
   "seller_retest",
+  // 2026-12-05 H-WATCH-CTA: a buyer asks to be told when a seller's delivery record changes. Alerts by URL or host
+  // do not exist yet. The row measures demand before vet402 builds them.
+  "seller_watch",
 ] as const;
 
 export type WaitlistInterest = (typeof WAITLIST_INTERESTS)[number];
