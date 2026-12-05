@@ -10,6 +10,7 @@ import {
   keylessPaymentProofPerMinute,
   keylessResolvePerMinute,
 } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { decisionRulesTextAt, methodLimitText } from "@/lib/decision/rules-text";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import { SITE_URL } from "@/lib/site-url";
@@ -227,7 +228,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/decision?url=https%3A%2F%2Fapi.example.com%2Fx402",
-    note: `Key-less alias of GET /api/v1/check with the same JSON body and the same per-IP limit. Use either path. Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller.`,
+    note: `Same JSON body as GET /api/v1/check and the same per-minute limit per IP (${keylessResolvePerMinute()} requests per minute). Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} decision calls per IP each UTC day are free. After that the call answers 402 keyless_daily_limit, and one call costs $0.002 in USDC paid through x402 on Base or MPP on Solana. With an API key the daily cap does not apply and each 200 draws one unit from the monthly quota, shown in X-RateLimit-Limit, X-RateLimit-Used and X-RateLimit-Remaining. A keyed call that does not answer 200 gives its unit back. Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller.`,
     response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
