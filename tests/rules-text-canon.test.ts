@@ -41,7 +41,8 @@ test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を im
   assert.equal(publishedDecisionRulesVersion(AFTER), rulesVersionAt(AFTER));
   assert.match(
     read("packages/mcp-server/src/rules-text.generated.ts"),
-    new RegExp(rulesVersionAt(BEFORE).replace(/\./g, "\\.")),
+    // 生成物は書き出した時点の版を持つ（2026-12-05: BEFORE 固定だと発効の後に静的な面の検査と食い違って必ず落ちた）。
+    new RegExp(rulesVersionAt(new Date()).replace(/\./g, "\\.")),
     "npx tsx scripts/gen-rules-text.ts で MCP 生成物を書き出す",
   );
 });
