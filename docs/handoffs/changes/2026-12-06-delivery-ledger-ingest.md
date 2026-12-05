@@ -60,18 +60,35 @@
 
 入れたまま（売り手ごとの面）: decide の facts（seller-facts・l1-window-purchases）、/check と MCP、記録頁と purchases API（reader.ts getEndpointDetail / getEndpointPurchases・mcp/reads）、/sellers 系（sellers/reader・board。Base の出品だけ）、sellers.json フィード、find、kys、graph、history-flags、erc8004 系、refund-reader、evidence-pack、receipts。evm/keeta の写しと同じ扱い。
 
-## 本番で流すコマンド（執行部が流す）
+## 本番で流す手順（psql だけ・執行部が流す）
+
+この環境では本番の DATABASE_URL を node / npx / tsx に渡せない（2026-11-10 の事故の後のフック）。本番へは psql にシェル変数で渡すだけにする。`PROD_DB` はシェル変数（ファイルに書かない）。
+
+1. 目録の鍵を read-only の SELECT で取る:
 
 ```bash
-# 1. dry-run（書かない）。対象 URL 数・入れる件数・もうある件数を見る
-DATABASE_URL='…' npx tsx scripts/ingest-delivery-ledger.ts
-# 2. まず xona だけ
-DATABASE_URL='…' npx tsx scripts/ingest-delivery-ledger.ts --url https://api.xona-agent.com/token/pumpfun-trending --apply
-# 3. 全部
-DATABASE_URL='…' npx tsx scripts/ingest-delivery-ledger.ts --apply
+psql "$PROD_DB" -At -F$'\t' -c "SELECT coalesce(canonical_url, resource_url) AS url, coalesce(method, 'GET') AS method, coalesce(resource_id, '') AS rid FROM x402_endpoints WHERE source <> 'vet402_delivery_ledger'" > keys.tsv
+```
+
+2. 書き込む SQL を作る（DB に繋がない。xona だけなら `--url https://api.xona-agent.com/token/pumpfun-trending` を足す）:
+
+```bash
+env -u DATABASE_URL npx tsx scripts/ingest-delivery-ledger.ts --catalog-keys keys.tsv --emit-sql ledger.sql
+```
+
+出力の `targetUrls`・`purchaseInserts`・`perUrl` を見る（鍵が 0 行なら止まる。全部が対象に見えるのを防ぐ）。
+
+3. 中身を確かめる: 先頭が `BEGIN;`、末尾が `COMMIT;`。出品は `INSERT … ON CONFLICT (resource_key, source) DO UPDATE`、購入は `(network, lower(tx_hash))` が既にある行を `WHERE NOT EXISTS` で飛ばす `INSERT … SELECT`（出品の id は resource_key と source で引き直す）。`grep -c '^INSERT INTO x402_l1_purchases' ledger.sql` が `purchaseInserts` と同じ。
+
+4. psql で流す（何度流しても同じ。途中で失敗したら全部戻る）:
+
+```bash
+psql "$PROD_DB" -v ON_ERROR_STOP=1 -f ledger.sql
 ```
 
 確かめ: `curl -s 'https://vet402.com/api/v1/check?url=https://api.xona-agent.com/token/pumpfun-trending&method=GET'` が `not_in_catalog: false`・`recommendation: "BLOCK"`。/api/v1/observatory/state の `l1.attempts` ほかが流す前と同じ。
+
+ドライバ経由の `--apply`（DATABASE_URL を渡せる試験 DB 用）も残してある。emit した SQL が `--apply` と同じ行を作ることは `tests/delivery-ledger-ingest.pg.test.ts` の「emit-sql」が確かめる。
 
 dry-run の予測（2026-12-06 に公開の /check で数えた。本番 DB の dry-run が正）: method のある 102 URL のうち目録に無いのは 24 URL・2,307 件（xona 119 件・全部 HTTP 500）。method の無い Tempo（MPP）記録 1,058 件・51 URL は写さない（うち 10 URL は GET/POST とも目録に無い）。
 
@@ -87,5 +104,7 @@ npx tsc --noEmit -p .
 env -u DATABASE_URL npx tsx --test tests/delivery-ledger-ingest.test.ts
 TEST_DATABASE_URL=postgres://localhost/<試験DB> npx tsx --test --test-force-exit --test-concurrency=1 tests/delivery-ledger-ingest.pg.test.ts
 ```
+
+emit-sql の pg 試験: 同じ記録を `--apply` 相当（ingestDeliveryLedger）と、emit した SQL（postgres の simple query で 1 本流す）で別々に書き、x402_endpoints（resource_key・resource_url・source・method・network・pay_to・price_*・raw_accepts・status・delisted_at・canonical_url・resource_id・endpoint_hash・payee_id）と x402_l1_purchases（id と時刻以外の写した列すべて）が一致すること、2 回流しても行数が増えないこと、`--url` で絞れることを確かめる。SQL の 1 列を変えると「same endpoint and purchase columns」が落ちることを確かめた。ローカルで psql の道（keys を psql で取る → --emit-sql → psql -f）を実データ 9,981 件で 2 回流し、2 回目に行数が増えないことも見た。
 
 pg 試験は、dry-run が書かないこと・目録にある URL を写さないこと・2 回目の apply が 0 件・公開の総数（state の l1・byChain・lifecycle・/reliability・export.csv・delivery.csv）が動かないこと・xona 相当が decide と check_x402_seller で BLOCK（not_in_catalog false）・届いた URL が BLOCK でないことを確かめる。述語を外す（常に真にする）と「public totals do not move」が落ち、`requestQuery` を書かないと BLOCK の 2 件が落ちることを確かめた。

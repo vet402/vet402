@@ -558,7 +558,11 @@ async function upsertLedgerEndpoint(db: Db, g: LedgerUrlGroup): Promise<string> 
  * 既定は書かない（apply=false）: 対象 URL・入れる件数・もうある件数を数えるだけ（DB は読むだけ）。
  * apply=true で、対象 URL の出品を upsert し、まだ無い tx の行を入れる。
  */
-export async function ingestDeliveryLedger(db: Db, groups: readonly LedgerUrlGroup[], opts: { apply: boolean }): Promise<LedgerIngestResult> {
+export async function ingestDeliveryLedger(
+  db: Db,
+  groups: readonly LedgerUrlGroup[],
+  opts: { apply: boolean; catalogKeys?: CatalogKeys | null },
+): Promise<LedgerIngestResult> {
   const res: LedgerIngestResult = {
     apply: opts.apply,
     groups: groups.length,
@@ -586,7 +590,7 @@ export async function ingestDeliveryLedger(db: Db, groups: readonly LedgerUrlGro
       lastAttemptAt: g.rows[g.rows.length - 1]?.attemptedAt.toISOString() ?? null,
     };
     res.perUrl.push(outcome);
-    if (await otherSourceListingExists(db, g)) {
+    if (opts.catalogKeys ? catalogKeysContain(opts.catalogKeys, g) : await otherSourceListingExists(db, g)) {
       res.inCatalogUrls++;
       res.recordsInCatalogUrls += g.rows.length;
       continue;
@@ -638,4 +642,163 @@ export async function ingestDeliveryLedger(db: Db, groups: readonly LedgerUrlGro
 /** 既定の記録ディレクトリ（~/vet402-solana/data/records）と、その親（dataset の置場）。 */
 export function ledgerDataDirOf(recordsDir: string): string {
   return dirname(recordsDir.replace(/\/+$/, ""));
+}
+
+// ------------------------------------------------------------
+// psql だけで本番へ適用する道（2026-12-06 追加）。
+// この環境では本番の DATABASE_URL を node / tsx に渡せない（2026-11-10 に試験が本番を書いた事故の後のフック）。
+// 本番へは psql にシェル変数で渡すだけなので、
+//   1. 目録の鍵を read-only の SELECT で取る（CATALOG_KEYS_SQL・psql -At -F$'\t'）
+//   2. --catalog-keys で読み、--emit-sql で書き込む内容を 1 本の SQL にする（DB に繋がない）
+//   3. 中身を確かめて psql で流す
+// emit した SQL は --apply（ingestDeliveryLedger）と同じ行を作る（tests/delivery-ledger-ingest.pg.test.ts）。
+// ------------------------------------------------------------
+
+/**
+ * 目録の鍵を取る read-only の SELECT（この source 以外の出品の canonical URL・method・resource_id）。
+ * 使い方: psql "$PROD_DB" -At -F$'\t' -c "<この文>" > keys.tsv
+ */
+export const CATALOG_KEYS_SQL =
+  `SELECT coalesce(canonical_url, resource_url) AS url, coalesce(method, 'GET') AS method, coalesce(resource_id, '') AS rid ` +
+  `FROM x402_endpoints WHERE source <> '${DELIVERY_LEDGER_ENDPOINT_SOURCE}'`;
+
+export type CatalogKeys = {
+  /** `${method} ${canonical_url}` */
+  urlMethods: Set<string>;
+  resourceIds: Set<string>;
+  lines: number;
+  /** 形の違う行（3 列でない）。 */
+  badLines: number;
+};
+
+/** CATALOG_KEYS_SQL の psql -At -F$'\t' 出力を読む。 */
+export function parseCatalogKeys(text: string): CatalogKeys {
+  const keys: CatalogKeys = { urlMethods: new Set(), resourceIds: new Set(), lines: 0, badLines: 0 };
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    const cols = line.replace(/\r$/, "").split("\t");
+    if (cols.length !== 3) {
+      keys.badLines++;
+      continue;
+    }
+    keys.lines++;
+    const [url, method, rid] = cols as [string, string, string];
+    keys.urlMethods.add(`${method.toUpperCase()} ${url}`);
+    if (rid !== "") keys.resourceIds.add(rid);
+  }
+  return keys;
+}
+
+/** otherSourceListingExists と同じ条件を鍵の一覧で見る。 */
+export function catalogKeysContain(keys: CatalogKeys, g: Pick<LedgerUrlGroup, "method" | "canonicalUrl" | "resourceUrl">): boolean {
+  const ids = [resourceId(g.method, g.resourceUrl), ...resourceIdAliases(g.method, g.resourceUrl)];
+  if (ids.some((id) => keys.resourceIds.has(id))) return true;
+  return keys.urlMethods.has(`${g.method} ${g.canonicalUrl}`);
+}
+
+/** SQL の文字列リテラル（standard_conforming_strings = on 前提: ' を重ねるだけ）。NUL は Postgres の text に入らないので拒む。 */
+export function sqlText(v: string | null | undefined): string {
+  if (v === null || v === undefined) return "NULL";
+  if (v.includes("\u0000")) throw new Error("delivery-ledger-ingest: NUL in a SQL literal");
+  return `'${v.replace(/'/g, "''")}'`;
+}
+
+function sqlInt(v: number | null): string {
+  if (v === null) return "NULL";
+  if (!Number.isSafeInteger(v)) throw new Error(`delivery-ledger-ingest: not an integer ${v}`);
+  return `${v}::int`;
+}
+
+function sqlBool(v: boolean | null): string {
+  return v === null ? "NULL::boolean" : v ? "TRUE" : "FALSE";
+}
+
+function sqlTs(v: Date | null): string {
+  return v === null ? "NULL::timestamptz" : `${sqlText(v.toISOString())}::timestamptz`;
+}
+
+function sqlJson(v: unknown): string {
+  return v === null || v === undefined ? "NULL::jsonb" : `${sqlText(JSON.stringify(v))}::jsonb`;
+}
+
+/** upsertLedgerEndpoint と同じ値（条件は最新の記録の支払い）。 */
+function endpointValuesOf(g: LedgerUrlGroup) {
+  const last = g.rows[g.rows.length - 1]!;
+  const v = last.values;
+  return {
+    resourceKey: last.resourceKey,
+    resourceUrl: g.resourceUrl,
+    method: g.method,
+    network: v.network,
+    payTo: v.payTo,
+    priceAmount: v.amountUnits,
+    priceAsset: v.asset,
+    rawAccepts: [{ scheme: "exact", network: v.network, amount: v.amountUnits, asset: v.asset, payTo: v.payTo }],
+    canonicalUrl: canonicalUrl(g.resourceUrl)?.url ?? null,
+    resourceId: last.resourceId,
+    endpointHash: endpointHash(g.resourceUrl),
+    payeeId: payeeId(v.network, v.payTo),
+  };
+}
+
+export type EmitSqlResult = {
+  sql: string;
+  groups: number;
+  targetUrls: number;
+  inCatalogUrls: number;
+  /** 書き出した購入の INSERT の数（もうある tx は流したときに NOT EXISTS で飛ぶ）。 */
+  purchaseInserts: number;
+  perUrl: { method: string; url: string; target: boolean; records: number }[];
+};
+
+/**
+ * 書き込む内容を 1 本の SQL にする（DB に繋がない）。BEGIN; … COMMIT;。
+ * 出品: INSERT … ON CONFLICT (resource_key, source) DO UPDATE（RETURNING は使わない）。
+ * 購入: 出品の id は (resource_key, source) で引き直し、(network, lower(tx_hash)) が既にある行は WHERE NOT EXISTS で飛ばす。
+ * 何度流しても同じ。
+ */
+export function emitDeliveryLedgerSql(groups: readonly LedgerUrlGroup[], keys: CatalogKeys, meta: { generatedAt?: Date; note?: string } = {}): EmitSqlResult {
+  const out: string[] = [];
+  const res: EmitSqlResult = { sql: "", groups: groups.length, targetUrls: 0, inCatalogUrls: 0, purchaseInserts: 0, perUrl: [] };
+  out.push(`-- vet402 delivery ledger ingest (scripts/ingest-delivery-ledger.ts --emit-sql)`);
+  out.push(`-- generated ${(meta.generatedAt ?? new Date()).toISOString()}${meta.note ? ` ${meta.note.replace(/\n/g, " ")}` : ""}`);
+  out.push(`-- source = ${DELIVERY_LEDGER_ENDPOINT_SOURCE}; idempotent (endpoint upsert by resource_key+source, purchases skip existing (network, lower(tx_hash)))`);
+  out.push("BEGIN;");
+  const src = sqlText(DELIVERY_LEDGER_ENDPOINT_SOURCE);
+  for (const g of groups) {
+    const target = !catalogKeysContain(keys, g);
+    res.perUrl.push({ method: g.method, url: g.canonicalUrl, target, records: g.rows.length });
+    if (!target) {
+      res.inCatalogUrls++;
+      continue;
+    }
+    res.targetUrls++;
+    const e = endpointValuesOf(g);
+    const rk = sqlText(e.resourceKey);
+    out.push("");
+    out.push(`-- ${g.method} ${g.canonicalUrl} (${g.rows.length} records)`);
+    out.push(
+      `INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, delisted_at, canonical_url, resource_id, endpoint_hash, payee_id)\n` +
+        `VALUES (${rk}, ${sqlText(e.resourceUrl)}, ${src}, ${sqlText(e.method)}, ${sqlText(e.network)}, ${sqlText(e.payTo)}, ${sqlText(e.priceAmount)}, ${sqlText(e.priceAsset)}, ${sqlJson(e.rawAccepts)}, 'active', NULL, ${sqlText(e.canonicalUrl)}, ${sqlText(e.resourceId)}, ${sqlText(e.endpointHash)}, ${sqlText(e.payeeId)})\n` +
+        `ON CONFLICT (resource_key, source) DO UPDATE SET resource_url = EXCLUDED.resource_url, method = EXCLUDED.method, network = EXCLUDED.network, pay_to = EXCLUDED.pay_to, ` +
+        `price_amount = EXCLUDED.price_amount, price_asset = EXCLUDED.price_asset, raw_accepts = EXCLUDED.raw_accepts, status = EXCLUDED.status, delisted_at = NULL, last_seen_at = now(), ` +
+        `canonical_url = EXCLUDED.canonical_url, resource_id = EXCLUDED.resource_id, endpoint_hash = EXCLUDED.endpoint_hash, payee_id = EXCLUDED.payee_id;`,
+    );
+    for (const r of g.rows) {
+      const v = r.values;
+      out.push(
+        `INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, network, asset, pay_to, amount_units, spent_units, payer, tx_hash, auth_nonce, http_status_paid, latency_ms, payload_non_empty, content_type_match, l2_schema, raw_response_meta, settlement_verified, settlement_verified_at, settlement_verify_reason)\n` +
+          `SELECT e.id, ${sqlTs(r.attemptedAt)}, ${sqlText(v.status)}, ${sqlText(v.network)}, ${sqlText(v.asset)}, ${sqlText(v.payTo)}, ${sqlText(v.amountUnits)}, ${sqlText(v.spentUnits)}, ${sqlText(v.payer)}, ${sqlText(v.txHash)}, NULL, ` +
+          `${sqlInt(v.httpStatusPaid)}, NULL::int, ${sqlBool(v.payloadNonEmpty)}, NULL::boolean, ${sqlText(v.l2Schema)}, ${sqlJson(v.rawResponseMeta)}, ${sqlBool(v.settlementVerified)}, ${sqlTs(v.settlementVerifiedAt)}, ${sqlText(v.settlementVerifyReason)}\n` +
+          `FROM x402_endpoints e WHERE e.resource_key = ${rk} AND e.source = ${src}\n` +
+          `  AND NOT EXISTS (SELECT 1 FROM x402_l1_purchases p WHERE p.network = ${sqlText(v.network)} AND lower(p.tx_hash) = lower(${sqlText(v.txHash)}));`,
+      );
+      // blind-allow: emitted writer SQL; the NOT EXISTS reads only the tx key for idempotency, nothing is published
+      res.purchaseInserts++;
+    }
+  }
+  out.push("");
+  out.push("COMMIT;");
+  res.sql = `${out.join("\n")}\n`;
+  return res;
 }

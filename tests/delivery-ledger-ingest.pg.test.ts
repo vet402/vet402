@@ -120,7 +120,10 @@ if (!TEST_DB) {
       assert.equal(dry.toInsert, 7);
       assert.equal(dry.inserted, 0);
       assert.equal(await exportCountOf(), rawCountBefore, "dry-run wrote rows");
-      const eps = await db.execute(sql`SELECT count(*)::int AS n FROM x402_endpoints WHERE source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE}`);
+      const eps = await db.execute(sql`
+        SELECT count(*)::int AS n FROM x402_endpoints
+        WHERE source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE} AND coalesce(canonical_url, resource_url) IN (${XONA}, ${EARLY}, ${WERNER})
+      `);
       assert.equal(Number(((Array.isArray(eps) ? eps : (eps as { rows?: unknown[] }).rows ?? [])[0] as { n: number }).n), 0);
     });
 
@@ -211,5 +214,101 @@ if (!TEST_DB) {
       assert.equal(out.recommendation, "BLOCK");
       assert.ok(out.l1_purchases.length > 0);
     });
+  });
+
+  test("emit-sql: the psql file makes the same rows as --apply, and a second run adds none", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const ing = await import("@/lib/observatory/delivery-ledger-ingest");
+    const postgres = (await import("postgres")).default;
+    const db = getDb()!;
+    const rowsOf = (raw: unknown) => (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+
+    const loaded = ing.loadLedgerRecords(RECORDS);
+    const planned = ing.groupLedgerRecords({ records: loaded.records, dataDir: ing.ledgerDataDirOf(RECORDS) });
+    const allTx = planned.groups.flatMap((g) => g.rows.map((r) => r.values.txHash));
+
+    const reset = async () => {
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE network = ${SOLANA} AND tx_hash IN (${sql.join(allTx.map((x) => sql`${x}`), sql`, `)})`);
+      await db.execute(sql`
+        DELETE FROM x402_l1_purchases WHERE endpoint_id IN (
+          SELECT id FROM x402_endpoints WHERE source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE}
+            AND coalesce(canonical_url, resource_url) IN (${XONA}, ${EARLY}, ${WERNER}))
+      `);
+      await db.execute(sql`
+        DELETE FROM x402_endpoints WHERE source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE}
+          AND coalesce(canonical_url, resource_url) IN (${XONA}, ${EARLY}, ${WERNER})
+      `);
+    };
+
+    // 目録の鍵は psql -At -F$'\t' と同じ形にする（前の試験が werner を目録に入れてある）。
+    const keysTsv = rowsOf(await db.execute(sql.raw(ing.CATALOG_KEYS_SQL)))
+      .map((r) => Object.values(r).map((v) => (v === null ? "" : String(v))).join("\t"))
+      .join("\n");
+    const keys = ing.parseCatalogKeys(keysTsv);
+    assert.ok(keys.lines > 0);
+    assert.equal(ing.catalogKeysContain(keys, { method: "GET", canonicalUrl: WERNER, resourceUrl: WERNER }), true, "werner is a catalog key");
+
+    const snapshot = async () => {
+      const eps = rowsOf(
+        await db.execute(sql`
+          SELECT resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, raw_accepts, status, delisted_at,
+                 canonical_url, resource_id, endpoint_hash, payee_id
+          FROM x402_endpoints WHERE source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE}
+            AND coalesce(canonical_url, resource_url) IN (${XONA}, ${EARLY}, ${WERNER})
+          ORDER BY resource_key
+        `),
+      );
+      const pus = rowsOf(
+        await db.execute(sql`
+          SELECT e.resource_key, p.attempted_at::text AS attempted_at, p.status, p.network, p.asset, p.pay_to, p.amount_units, p.spent_units,
+                 p.payer, p.tx_hash, p.auth_nonce, p.http_status_paid, p.latency_ms, p.payload_non_empty, p.content_type_match, p.l2_schema,
+                 p.raw_response_meta, p.settlement_verified, p.settlement_verified_at::text AS settlement_verified_at, p.settlement_verify_reason,
+                 p.raw_settlement, p.blind_until
+          FROM x402_l1_purchases p JOIN x402_endpoints e ON e.id = p.endpoint_id
+          WHERE e.source = ${ing.DELIVERY_LEDGER_ENDPOINT_SOURCE}
+            AND coalesce(e.canonical_url, e.resource_url) IN (${XONA}, ${EARLY}, ${WERNER})
+          ORDER BY p.tx_hash
+        `),
+      );
+      return { eps, pus };
+    };
+
+    await reset();
+    const applied = await ing.ingestDeliveryLedger(db, planned.groups, { apply: true, catalogKeys: keys });
+    assert.equal(applied.inserted, 7);
+    const viaApply = await snapshot();
+    assert.equal(viaApply.eps.length, 2);
+    assert.equal(viaApply.pus.length, 7);
+
+    const emitted = ing.emitDeliveryLedgerSql(planned.groups, keys);
+    assert.equal(emitted.targetUrls, 2);
+    assert.equal(emitted.purchaseInserts, 7);
+    const pg = postgres(TEST_DB!, { max: 1, onnotice: () => {} });
+    try {
+      await reset();
+      await pg.unsafe(emitted.sql).simple();
+      const viaSql = await snapshot();
+      await t.test("same endpoint and purchase columns", () => {
+        assert.deepEqual(viaSql.eps, viaApply.eps);
+        assert.deepEqual(viaSql.pus, viaApply.pus);
+      });
+      await pg.unsafe(emitted.sql).simple();
+      const again = await snapshot();
+      await t.test("a second run adds no rows", () => {
+        assert.equal(again.eps.length, 2);
+        assert.equal(again.pus.length, 7);
+      });
+      // --apply の後に SQL を流しても増えない（同じ鍵）。
+      await ing.ingestDeliveryLedger(db, planned.groups, { apply: true, catalogKeys: keys });
+      assert.equal((await snapshot()).pus.length, 7);
+      // --url の絞り込み: xona だけの SQL。
+      const onlyXona = ing.groupLedgerRecords({ records: loaded.records, dataDir: ing.ledgerDataDirOf(RECORDS), onlyUrl: XONA });
+      const xonaSql = ing.emitDeliveryLedgerSql(onlyXona.groups, keys);
+      assert.equal(xonaSql.targetUrls, 1);
+      assert.equal(xonaSql.purchaseInserts, 5);
+      assert.equal(xonaSql.sql.includes(EARLY), false);
+    } finally {
+      await pg.end();
+    }
   });
 }

@@ -252,3 +252,64 @@ test("per-seller readers do not apply the public-total exclusion (the ledger row
     assert.equal(text.includes("notDeliveryLedgerPurchaseSql"), false, file);
   }
 });
+
+// ------------------------------------------------------------
+// psql だけで本番へ適用する道（--catalog-keys / --emit-sql）。DB を通した一致は .pg.test.ts。
+// ------------------------------------------------------------
+
+test("catalog keys: the SELECT in the script comment and the handoff is CATALOG_KEYS_SQL verbatim", async () => {
+  const { CATALOG_KEYS_SQL } = await import("@/lib/observatory/delivery-ledger-ingest");
+  assert.match(CATALOG_KEYS_SQL, /^SELECT /);
+  assert.match(CATALOG_KEYS_SQL, /source <> 'vet402_delivery_ledger'/);
+  assert.doesNotMatch(CATALOG_KEYS_SQL, /\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b/i, "read-only");
+  for (const file of ["scripts/ingest-delivery-ledger.ts", "docs/handoffs/changes/2026-12-06-delivery-ledger-ingest.md"]) {
+    assert.ok(readFileSync(join(ROOT, file), "utf8").includes(CATALOG_KEYS_SQL), `${file} carries the SELECT verbatim`);
+  }
+});
+
+test("catalog keys: psql -At -F tab output is parsed; a listed URL+method or resource_id is in the catalog", async () => {
+  const { parseCatalogKeys, catalogKeysContain } = await import("@/lib/observatory/delivery-ledger-ingest");
+  const { resourceId } = await import("@/lib/ids/canonical");
+  const keys = parseCatalogKeys(
+    [`https://werner.ddns.net/price\tGET\t`, `https://other.example/x\tPOST\t${resourceId("GET", "https://earlythunder.com/api/x402/v1/scores")}`, "broken line", ""].join("\n"),
+  );
+  assert.equal(keys.lines, 2);
+  assert.equal(keys.badLines, 1);
+  const g = (url: string, method: "GET" | "POST" = "GET") => ({ method, canonicalUrl: url, resourceUrl: url });
+  assert.equal(catalogKeysContain(keys, g("https://werner.ddns.net/price")), true);
+  assert.equal(catalogKeysContain(keys, g("https://werner.ddns.net/price", "POST")), false);
+  assert.equal(catalogKeysContain(keys, g("https://earlythunder.com/api/x402/v1/scores")), true, "by resource_id");
+  assert.equal(catalogKeysContain(keys, g(XONA)), false);
+});
+
+test("emit-sql: SQL literals are escaped; NUL is refused", async () => {
+  const { sqlText } = await import("@/lib/observatory/delivery-ledger-ingest");
+  assert.equal(sqlText("O'Brien"), "'O''Brien'");
+  assert.equal(sqlText("a\\b"), "'a\\b'", "backslash stays literal (standard_conforming_strings)");
+  assert.equal(sqlText(null), "NULL");
+  assert.throws(() => sqlText("a\u0000b"));
+});
+
+test("emit-sql: one transaction, upsert by (resource_key, source) without RETURNING, purchases skip existing tx, --url narrows", async () => {
+  const { emitDeliveryLedgerSql, parseCatalogKeys } = await import("@/lib/observatory/delivery-ledger-ingest");
+  const keys = parseCatalogKeys("https://werner.ddns.net/price\tGET\t\n");
+  const { planned, loaded } = loadFixture();
+  const out = emitDeliveryLedgerSql(planned.groups, keys, { generatedAt: new Date("2026-12-06T00:00:00Z") });
+  assert.equal(out.targetUrls, 2);
+  assert.equal(out.inCatalogUrls, 1);
+  assert.equal(out.purchaseInserts, 7);
+  const lines = out.sql.split("\n").filter((l) => l !== "" && !l.startsWith("--"));
+  assert.equal(lines[0], "BEGIN;");
+  assert.equal(lines[lines.length - 1], "COMMIT;");
+  assert.equal((out.sql.match(/ON CONFLICT \(resource_key, source\) DO UPDATE/g) ?? []).length, 2);
+  assert.doesNotMatch(out.sql, /RETURNING/);
+  assert.equal((out.sql.match(/AND NOT EXISTS \(SELECT 1 FROM x402_l1_purchases p WHERE p\.network = /g) ?? []).length, 7);
+  assert.equal(out.sql.includes("werner.ddns.net"), false);
+  assert.match(out.sql, /'\{"deliveryLedgerIngest":true,/);
+  assert.match(out.sql, /::jsonb/);
+  const xona = groupLedgerRecords({ records: loaded.records, dataDir: ledgerDataDirOf(RECORDS), onlyUrl: XONA });
+  const one = emitDeliveryLedgerSql(xona.groups, keys);
+  assert.equal(one.targetUrls, 1);
+  assert.equal(one.purchaseInserts, 5);
+  assert.equal(one.sql.includes("earlythunder"), false);
+});
