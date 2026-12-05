@@ -29,8 +29,15 @@ jobs:
         id: check
         run: |
           set +e
-          BODY=$(curl -sSL -m 30 https://vet402.com/api/v1/accuracy)
-          CURL_RC=$?
+          # 2026-12-05: one cold read took longer than 30 s (curl exit 28 on 12-04) while
+          # the last scan was 2 days old, so a slow read opened a false "stopped recording"
+          # issue. Read up to 3 times, 60 s each, before calling it a request failure.
+          for attempt in 1 2 3; do
+            BODY=$(curl -sSL -m 60 https://vet402.com/api/v1/accuracy)
+            CURL_RC=$?
+            [ "$CURL_RC" -eq 0 ] && break
+            sleep 20
+          done
           if [ "$CURL_RC" -ne 0 ]; then
             echo "reason=request failed (curl exit $CURL_RC)" >> "$GITHUB_OUTPUT"
             echo "ok=false" >> "$GITHUB_OUTPUT"
