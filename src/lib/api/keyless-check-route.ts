@@ -15,7 +15,9 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
-import { keylessDailyHttpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { keylessDailyHttpGate, resolveValidApiKeyContext } from "@/lib/keyless-daily/gate";
+import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
+import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
 import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { applyPublicReadCors } from "@/lib/api/public-read-cors";
 
@@ -75,11 +77,37 @@ export async function handleKeylessCheckRoute(
   const keyless = isKeylessRequest(request.headers);
   // check と decision?url= だけ。鍵の照合はこの promise を 1 回だけ待つ（日次枠と集計で共有）。
   const tracksKeyedDecision = usageRoute === "rest:check" || usageRoute === "rest:decision";
-  let keyIdPromise: Promise<string | null> | null = null;
-  const loadKeyId = (): Promise<string | null> => {
+  let keyCtxPromise: Promise<AuthenticatedContext | null> | null = null;
+  const loadKeyCtx = (): Promise<AuthenticatedContext | null> => {
     if (!tracksKeyedDecision) return Promise.resolve(null);
-    keyIdPromise ??= resolveValidApiKeyId(request);
-    return keyIdPromise;
+    keyCtxPromise ??= resolveValidApiKeyContext(request);
+    return keyCtxPromise;
+  };
+  const loadKeyId = async (): Promise<string | null> => (await loadKeyCtx())?.apiKeyId ?? null;
+
+  // 2026-12-05 オーナー: 鍵つきの decision?url= は /signup と /docs の説明どおり、1 回 1 単位を月の枠から引く。
+  // 枠は handler の前に引き、200 でなければ戻す（resources の decision と同じ）。/check は鍵が要らない読みなので引かない。
+  let quota: { ctx: AuthenticatedContext; rateLimit: RateLimitResult } | null = null;
+  if (usageRoute === "rest:decision") {
+    const ctx = await loadKeyCtx();
+    if (ctx) {
+      const limited = await applyRateLimit(ctx, 1);
+      if (!limited.ok) {
+        const h = new Headers(limited.error.headers);
+        h.set("Cache-Control", "private, no-store");
+        return new Response(limited.error.body, { status: limited.error.status, headers: h });
+      }
+      quota = { ctx, rateLimit: limited.rateLimit };
+    }
+  }
+  // 戻すのは失敗の時だけなので、応答の前に待つ（戻る前に次の呼び出しが枠を読まないように）。refundRateLimit は投げない。
+  const settleQuota = async (status: number, headers: Headers) => {
+    if (!quota) return;
+    if (status === 200) {
+      for (const [k, v] of Object.entries(rateLimitHeaders(quota.rateLimit))) headers.set(k, v);
+    } else {
+      await refundRateLimitUnits(quota.ctx, 1, quota.rateLimit);
+    }
   };
 
   const usage: { network?: string } = {};
@@ -108,6 +136,7 @@ export async function handleKeylessCheckRoute(
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
+      await settleQuota(daily.status, headers);
       return new Response(daily.body, { status: daily.status, headers });
     }
   } else if (tracksKeyedDecision) {
@@ -139,6 +168,7 @@ export async function handleKeylessCheckRoute(
       if (chain) recordDecisionUsage(apiKeyId, chain);
     }
   }
+  await settleQuota(res.status, headers);
   const out = new Response(res.body, { status: res.status, headers });
   return usageRoute === "rest:check" ? applyPublicReadCors(out) : out;
 }
