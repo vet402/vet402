@@ -19,6 +19,7 @@ import { SELLER_REQUEST_PRESIGN_PREFIX } from "@/lib/observatory/seller-retest-r
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 
@@ -309,6 +310,7 @@ export async function getPurchaseLifecycleCounts(db: NonNullable<ReturnType<type
       SELECT ${sql.raw(stageExpr)} AS stage, p.status, ${sql.raw(revokedSub)} AS revoked_at
       FROM x402_l1_purchases p
       WHERE ${sql.raw(publicPurchaseVisible("p"))}
+        AND ${sql.raw(notDeliveryLedgerPurchaseSql("p"))}
     )
     SELECT
       count(*)::int AS total,
@@ -332,6 +334,7 @@ export async function getPurchaseLifecycleCounts(db: NonNullable<ReturnType<type
       SELECT ${sql.raw(stageExpr)} AS stage, p.status
       FROM x402_l1_purchases p
       WHERE ${sql.raw(publicPurchaseVisible("p"))}
+        AND ${sql.raw(notDeliveryLedgerPurchaseSql("p"))}
     ) u
     WHERE stage = 'unknown'
     GROUP BY status

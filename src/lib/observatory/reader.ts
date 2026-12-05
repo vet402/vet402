@@ -32,7 +32,12 @@ import { isOperatorPayTo } from "./operator";
 import { isOperatorExclusionConfigured, operatorExclusionPredicate, operatorMatchPredicate } from "./operator-sql";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { chainIdentity, chainLabel, isMainnet, isTestnet, networkFilterIds, toCaip2 } from "./chains";
-import { l1PublicAggregateMetricsSelectPlain, l1PublicAggregateStatusInClause, PAID_ATTEMPT_STATUSES } from "./l1-public-aggregate";
+import {
+  l1PublicAggregateMetricsSelectPlain,
+  l1PublicAggregateStatusInClause,
+  notDeliveryLedgerPurchaseSql,
+  PAID_ATTEMPT_STATUSES,
+} from "./l1-public-aggregate";
 import { deliveredPredicate, heldReasonSql, inconclusivePredicate, inconclusiveSettledPredicate, judgedSettledCount } from "./delivery";
 import { emptyL1AnswerCheckStats, readL1AnswerCheckStats, type L1AnswerCheckStats } from "./answer-check/state-aggregate";
 import { l2ReadingLabelOf, l2ReadingOf, type L2Detail } from "./l2-check";
@@ -1277,6 +1282,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                to_char(min(attempted_at) FILTER (WHERE status = 'settle_claimed' AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS awaiting_reread_oldest
         FROM x402_l1_purchases
         WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql())}
           AND status IN (${sql.raw(l1PublicAggregateStatusInClause())})
       `);
       const l1List = (Array.isArray(l1Raw) ? l1Raw : (l1Raw as { rows?: unknown[] }).rows ?? []) as {
@@ -1350,6 +1356,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("amount_payee_only"))})::int AS settled_amount_payee_only
         FROM x402_l1_purchases
         WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql())}
           AND status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY network
       `);
@@ -1402,6 +1409,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS inconclusive_settled
         FROM x402_l1_purchases pu
         WHERE ${sql.raw(publicPurchaseVisible("pu"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
           AND pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY 1
         ORDER BY attempts DESC
@@ -1429,6 +1437,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       const lastRaw = await db.execute(sql`
         SELECT max(attempted_at)::text AS last_attempt_at FROM x402_l1_purchases
         WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql())}
       `);
       const lastRows = (
         Array.isArray(lastRaw) ? lastRaw : (lastRaw as { rows?: unknown[] }).rows ?? []
@@ -1462,6 +1471,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         FROM x402_l1_purchases p
         LEFT JOIN observed_purchases o ON lower(o.tx_hash) = lower(p.tx_hash)
         WHERE ${sql.raw(publicPurchaseVisible("p"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql("p"))}
           AND p.status = 'settled'
       `);
       const winRows = (Array.isArray(winRaw) ? winRaw : (winRaw as { rows?: unknown[] }).rows ?? []) as {

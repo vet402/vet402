@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import { type getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_CSV_COLUMN_NOTES,
@@ -164,6 +165,7 @@ async function fetchDeliveryFeedBatch(
       AND pu.attempted_at >= now() - make_interval(days => ${DELIVERY_FEED_WINDOW_DAYS}::int)
       AND ${afterCond}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${limit}
   `);
@@ -228,6 +230,7 @@ export function deliveryFeedExplainSql(): string {
     WHERE pu.status = 'settled'
       AND pu.attempted_at >= now() - make_interval(days => ${DELIVERY_FEED_WINDOW_DAYS})
       AND ${publicPurchaseVisible("pu")}
+      AND ${notDeliveryLedgerPurchaseSql("pu")}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT 1`;
 }

@@ -8,6 +8,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { toCaip2 } from "@/lib/observatory/chains";
 import { RAW_RETENTION_DAYS } from "./rollup";
 import { buildRow, rowsOf, upsertSettlement } from "./upsert";
@@ -69,6 +70,8 @@ export async function ingestL1(
        AND op.observed_by = 'observatory-l1-verified:' || pu.id::text
       WHERE pu.status = 'settled' AND pu.tx_hash IS NOT NULL AND pu.network IS NOT NULL
         AND ${sql.raw(publicPurchaseVisible("pu"))}
+        -- 2026-12-06: vet402-solana の公開データの台帳の写しは settlements へ入れない（公開の総数を動かさない）。
+        AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
         ${onlyPurchaseRowId ? sql`AND pu.id = ${onlyPurchaseRowId}::uuid` : sql`AND pu.attempted_at > ${retentionSince}`}
       -- 並び: まだ settlements に無い行 → 入っているが台帳時刻（chain）になっていない行 → 新しい順。
       -- tx_hash で引く（purchase_id は正規化した表記なので、v1 の base・solana などの表記と合わない）。

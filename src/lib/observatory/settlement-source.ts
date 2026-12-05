@@ -4,7 +4,8 @@
 //   seller_claim      売り手が有料応答の決済レシートで名指した tx。
 //   vet402_index      売り手は名指していない。vet402 自身の決済索引（settlements）が、払い元・宛先・額・
 //                     時刻の窓の一致から見つけて行に貼った tx（recover-late.ts の遅延回収）。
-//   vet402_lane_record  vet402 が Keeta 公開レーン試験購入記録（keeta_lane_public_record）から台帳へ写した tx（自然需要ではない）。
+//   vet402_lane_record  vet402 が Keeta 公開レーン試験購入記録（keeta_lane_public_record）、または vet402-solana の公開データの
+//                     台帳（delivery_ledger_public_record・2026-12-06）から台帳へ写した tx（自然需要ではない）。
 //   circle_gateway    Circle Gateway のバッチ tx（raw_response_meta.circleGateway.batchTx）。
 //
 // どちらも `settled` になるには同じ照合器（settlement-verifier）を通る——nonce の束縛まで含めて。
@@ -19,7 +20,10 @@
 // 照合器は金に近い経路なので import せず、tests/export-request-body.test.ts が同じ表で両者の一致を固定する。
 // ============================================================
 
-export const LANE_PUBLIC_RECORD_MATCHED_BY = ["keeta_lane_public_record"] as const;
+export const LANE_PUBLIC_RECORD_MATCHED_BY = ["keeta_lane_public_record", "delivery_ledger_public_record"] as const;
+
+/** SQL の IN 句（LANE_PUBLIC_RECORD_MATCHED_BY と同じ配列から作る。値は定数で、外からの文字列は入らない）。 */
+const LANE_PUBLIC_RECORD_MATCHED_BY_SQL = LANE_PUBLIC_RECORD_MATCHED_BY.map((m) => `'${m}'`).join(", ");
 
 export const SETTLEMENT_SOURCES = [
   "seller_claim",
@@ -97,7 +101,7 @@ function assertAlias(fn: string, alias: string): string {
 /** 「vet402 の索引が貼った tx をいま持っている」（レーン試験購入の写しは含めない）。 */
 function lateLinkedSql(p: string): string {
   const late = `${p}raw_response_meta->'lateSettlement'`;
-  const laneExclude = `coalesce(${late}->>'matchedBy', '') <> 'keeta_lane_public_record'`;
+  const laneExclude = `coalesce(${late}->>'matchedBy', '') NOT IN (${LANE_PUBLIC_RECORD_MATCHED_BY_SQL})`;
   return (
     `${p}tx_hash IS NOT NULL AND ${p}tx_hash <> ''` +
     ` AND jsonb_typeof(${late}) = 'object'` +
@@ -111,7 +115,7 @@ function lanePublicRecordSql(p: string): string {
   return (
     `${p}tx_hash IS NOT NULL AND ${p}tx_hash <> ''` +
     ` AND jsonb_typeof(${late}) = 'object'` +
-    ` AND ${late}->>'matchedBy' = 'keeta_lane_public_record'`
+    ` AND ${late}->>'matchedBy' IN (${LANE_PUBLIC_RECORD_MATCHED_BY_SQL})`
   );
 }
 

@@ -9,6 +9,7 @@ import { type getDb } from "@/lib/db/client";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_VALUE_DEFINITIONS,
@@ -169,6 +170,7 @@ export async function loadDeliveryExportRows(
     WHERE pu.status = 'settled'
       AND pu.attempted_at >= now() - make_interval(days => ${days}::int)
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${DELIVERY_CSV_MAX_ROWS + 1}
   `);

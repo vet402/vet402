@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { payeeId as toPartyId, parsePartyId } from "@/lib/ids/canonical";
 import { classifyWash, type WashContext } from "./wash";
 import { MEASUREMENT_PAYER_IDS } from "./measurement-payers";
@@ -36,6 +37,7 @@ export async function loadWashClassifier(): Promise<WashClassifier> {
       SELECT DISTINCT network, payer FROM x402_l1_purchases
       WHERE payer IS NOT NULL AND network IS NOT NULL
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+        AND ${sql.raw(notDeliveryLedgerPurchaseSql())}
     `),
   );
   for (const p of payers) testWallets.add(toPartyId(p.network, p.payer));

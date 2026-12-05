@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getDb } from "@/lib/db/client";
@@ -71,6 +72,7 @@ export async function GET(request: NextRequest) {
               FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
               WHERE pu.attempted_at > to_timestamp(${cursor / 1000})
                 AND ${sql.raw(publicPurchaseVisible("pu"))}
+                AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
             ) ev ORDER BY at ASC LIMIT 100
           `);
           const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as {

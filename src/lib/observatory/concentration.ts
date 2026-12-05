@@ -10,6 +10,8 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
+import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "@/lib/observatory/delivery-ledger-source";
 import { inconclusivePredicate } from "@/lib/observatory/delivery";
 import { getDb } from "@/lib/db/client";
 
@@ -33,7 +35,7 @@ export async function computeConcentration(): Promise<Concentration | null> {
   const raw = await db.execute(sql`
     WITH act AS (
       SELECT split_part(resource_key, '/', 1) AS host, pay_to, id
-      FROM x402_endpoints WHERE status = 'active' AND pay_to IS NOT NULL
+      FROM x402_endpoints WHERE status = 'active' AND pay_to IS NOT NULL AND source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}
     ), by_host AS (
       SELECT host, count(DISTINCT pay_to) AS n FROM act GROUP BY host
     ), by_payto AS (
@@ -44,6 +46,7 @@ export async function computeConcentration(): Promise<Concentration | null> {
              count(*) FILTER (WHERE pu.status = 'settled') AS settled
       FROM x402_l1_purchases pu JOIN act ON act.id = pu.endpoint_id
       WHERE ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
       GROUP BY act.pay_to
     )
     SELECT

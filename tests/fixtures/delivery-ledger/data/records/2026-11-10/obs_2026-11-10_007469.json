@@ -1,0 +1,65 @@
+{
+ "type": "x402-observation",
+ "version": 0,
+ "id": "obs_2026-11-10_007469",
+ "observer": {
+  "id": "did:web:vet402.com#obs-key-2026-09",
+  "address": "0x6232335B5264f7aa62a51f8ACc4676D22511Ff3C",
+  "sequence": 7469
+ },
+ "issuedAt": 1794368400,
+ "verdict": {
+  "code": "DELIVERED",
+  "reason": "Payment settled; HTTP 200, non-empty body.",
+  "recheck": null,
+  "checks": {
+   "paymentSettled": true,
+   "httpStatus": 200,
+   "bodyNonEmpty": true,
+   "declaredFormatMatched": null,
+   "sellerReceiptValid": null,
+   "responseHashMatchesSeller": null
+  }
+ },
+ "resourceUrl": "https://earlythunder.com/api/x402/v1/scores",
+ "payment": {
+  "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "scheme": "x402-exact",
+  "transaction": "5313bpZrXsh7rwA8bE1C55X7RMjGB3d9ZGwz1UY81VpKa11VyJFa5aq894jgZfLt6vMxzQTCkr4vaw2MTJAMGf21",
+  "payer": "9VaAPD1CPE4i8pquaRwE7LvZXMmvGdgffD4Q8xJgaQRu",
+  "payTo": "9uZrHXS1T7kV1b7MKSS9ognUMTHCTSjP7mmur3yg3dN7",
+  "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  "amount": "10000",
+  "decimals": 6,
+  "assetSymbol": "USDC",
+  "settledAt": null
+ },
+ "request": {
+  "method": "GET",
+  "url_hash": "0x81b36ad6f7ef137877616379879407a1e842a725d96be02de5fd3bf36fd94ae4",
+  "params_hash": "0xedc98774cfec008e9b6a7f373122511d523ef91b0a04912078753c5dd728b48d",
+  "params_salted": true,
+  "ts": "2026-11-10T17:01:15.320Z"
+ },
+ "response": {
+  "status": 200,
+  "responseHash": null,
+  "responseHashAlg": null,
+  "responseHashEncoding": null,
+  "responseHashNote": "hash not recorded (the daily remeasure run does not hash the response)",
+  "contentType": null,
+  "bytes": null,
+  "receivedAt": null,
+  "latencyMs": null
+ },
+ "source": {
+  "dataset": "remeasure-solana-2026-11-10",
+  "row": "rows[236]"
+ },
+ "anchor": {
+  "status": "anchored",
+  "day": "2026-11-10",
+  "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+  "tx": "564q8TigWWdv7Zvgoh2MXDmLC4j8j1CvPsWness4AxEg3GkMa17nTEbGgqSi89nsmcJoR35MXYeg8DPvxjjDhN4e"
+ }
+}

@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { explorerAddressUrl, isWalletAddressFor, paymentChainLabel, toCaip2 } from "@/lib/observatory/chains";
 import { rowsOf } from "@/lib/settlements/upsert";
 
@@ -166,6 +167,7 @@ export async function readWalletGroups(db: Pick<AppDb, "execute">): Promise<Wall
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status NOT IN (${sql.raw(EXCLUDED_SQL)})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     GROUP BY 1, 2
   `);
   return rowsOf<WalletGroupRow>(raw);

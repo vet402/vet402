@@ -8,10 +8,11 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { operatorExclusionPredicate } from "./operator-sql";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { PAID_ATTEMPT_STATUSES } from "./reader";
 
 export const MEASUREMENT_AGE_DEFINITION =
-  "L0 counts active catalog endpoints by time since the latest L0 probe on each record, using the same active population as coverage7d. Operator endpoints and endpoints with source seller_retest_request, vet402_evm_lane, or vet402_keeta_lane are left out of the population. Buckets are mutually exclusive: within24h (latest probe within 24 hours), within7d (after 24 hours up to 7 days), within30d (after 7 days up to 30 days), older (more than 30 days), and never (no probe on record). p50Hours and p90Hours are over endpoints with at least one probe, in hours since that latest probe. L1 groups paid purchase rows by resource_key where at least one row has a paid attempt status in the state API sense. p50Days and p90Days are days since the latest such attempt per key. purchasedWithin30d counts keys whose latest attempt is within 30 days. Percentiles are nearest-rank, so each one is an observed value.";
+  "L0 counts active catalog endpoints by time since the latest L0 probe on each record, using the same active population as coverage7d. Operator endpoints and endpoints with source seller_retest_request, vet402_evm_lane, vet402_keeta_lane, or vet402_delivery_ledger are left out of the population. Buckets are mutually exclusive: within24h (latest probe within 24 hours), within7d (after 24 hours up to 7 days), within30d (after 7 days up to 30 days), older (more than 30 days), and never (no probe on record). p50Hours and p90Hours are over endpoints with at least one probe, in hours since that latest probe. L1 groups paid purchase rows by resource_key where at least one row has a paid attempt status in the state API sense. p50Days and p90Days are days since the latest such attempt per key. purchasedWithin30d counts keys whose latest attempt is within 30 days. Percentiles are nearest-rank, so each one is an observed value.";
 
 export type L0MeasurementAge = {
   /** Same active denominator as coverage7d.activeEndpoints. */
@@ -177,6 +178,7 @@ export async function getMeasurementAge(): Promise<MeasurementAge> {
           JOIN x402_endpoints e ON e.id = pu.endpoint_id
           WHERE pu.status IN (${paidStatusesSql()})
             AND ${sql.raw(publicPurchaseVisible("pu"))}
+            AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
           GROUP BY e.resource_key
         )
         SELECT

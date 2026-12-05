@@ -17,6 +17,7 @@ import { isPublicExplorerTxUrl, publicChainLabel, traceablePublicChains } from "
 import { formatSettledReceipt, type HomeReceipt, readHomeExample } from "@/lib/observatory/home-example";
 import { settledTier, settledTierPredicate, type SettledTier } from "@/lib/observatory/settled-tier";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { heldReasonSql } from "@/lib/observatory/delivery";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
@@ -124,6 +125,7 @@ async function readCandidates(): Promise<TraceableReceipt[] | null> {
         WHERE pu.status = 'settled'
           AND pu.tx_hash IS NOT NULL AND btrim(pu.tx_hash) <> ''
           AND ${sql.raw(publicPurchaseVisible("pu"))}
+          AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
           AND e.resource_key IS NOT NULL AND e.resource_key <> ''
           AND (${sql.raw(source)}) IS DISTINCT FROM 'circle_gateway'
       ) x

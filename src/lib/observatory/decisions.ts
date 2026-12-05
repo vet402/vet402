@@ -31,6 +31,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { settlementSourceSql, type SettlementSource } from "@/lib/observatory/settlement-source";
 
 export const DECISION_DEFINITION =
@@ -131,6 +132,7 @@ export async function getDecisionFeed(days: number, limit = 200): Promise<Decisi
       AND pu.status IN (${sql.join(DECISION_STATUSES.map((st) => sql`${st}`), sql`, `)})
       AND ${sql.raw(notPayerUnfundedPredicate("pu"))}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at DESC
     LIMIT ${cap}
   `);
@@ -157,6 +159,7 @@ export async function getDecisionFeed(days: number, limit = 200): Promise<Decisi
       AND pu.status IN (${sql.join(DECISION_STATUSES.map((st) => sql`${st}`), sql`, `)})
       AND ${sql.raw(notPayerUnfundedPredicate("pu"))}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     GROUP BY pu.status
   `);
   const countRows = (Array.isArray(countRaw) ? countRaw : (countRaw as { rows?: unknown[] }).rows ?? []) as Record<
@@ -202,6 +205,7 @@ export async function getLatestSettledReceipts(limit = 5): Promise<SettledReceip
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE pu.status = 'settled' AND pu.tx_hash IS NOT NULL
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at DESC
     LIMIT ${cap}
   `);

@@ -14,6 +14,7 @@ import { responseBytesSql, responseSha256Sql } from "@/lib/observatory/paid-resp
 import { requestBodySha256Sql, requestBodyKindSql } from "@/lib/observatory/request-body";
 import { requestQuerySha256Sql, requestQueryKindSql } from "@/lib/observatory/request-query";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { settlementSourceSql } from "@/lib/observatory/settlement-source";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
@@ -144,6 +145,7 @@ export async function readLedgerExportRows(
     WHERE ${timeFilter}
       AND pu.status NOT IN ('budget_denied', 'halted', 'request_error', 'in_flight')
       AND ${sql.raw(publicPurchaseVisible("pu"))}
+      AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     ${limitSql}
   `);

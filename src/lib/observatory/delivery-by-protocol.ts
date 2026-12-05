@@ -18,6 +18,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { getDb } from "@/lib/db/client";
 import { deliveredPredicate, notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
@@ -179,6 +180,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
       WHERE pu.status = 'settled'
         AND ${sql.raw(notPayerUnfundedPredicate("pu"))}
         AND ${sql.raw(publicPurchaseVisible("pu"))}
+        AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ) t
     GROUP BY bucket
   `);

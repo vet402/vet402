@@ -3,6 +3,7 @@
 // reader.ts の l1 集計（1255 行付近）と同じ status の IN 句・delivery 述語。
 // ============================================================
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
 import {
   deliveredPredicate,
   inconclusivePredicate,
@@ -25,6 +26,20 @@ export const PAID_ATTEMPT_STATUSES = [
   "settle_claimed",
   "settle_claim_refuted",
 ] as const;
+
+/**
+ * 公開の L1 総数から、vet402-solana の公開データの台帳を写した出品（source = vet402_delivery_ledger）の購入を外す
+ * 述語（2026-12-06）。台帳は別の測定系（毎日の測り直し・応答のハッシュ無し）なので、公開済みの総数を動かさない。
+ * 売り手ごとの判定（decide の facts・/check・記録頁・purchases API）はこの述語を使わず、行を読む。
+ * alias は購入表の別名（無ければ表名で修飾する。相関サブクエリの中で列が x402_endpoints に吸われないように）。
+ */
+export function notDeliveryLedgerPurchaseSql(alias = ""): string {
+  if (alias !== "" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) {
+    throw new Error(`notDeliveryLedgerPurchaseSql: alias must be a plain identifier, got ${JSON.stringify(alias)}`);
+  }
+  const col = `${alias === "" ? "x402_l1_purchases" : alias}.endpoint_id`;
+  return `NOT EXISTS (SELECT 1 FROM x402_endpoints dle WHERE dle.id = ${col} AND dle.source = '${DELIVERY_LEDGER_ENDPOINT_SOURCE}')`;
+}
 
 export function l1PublicAggregateStatusInClause(): string {
   return PAID_ATTEMPT_STATUSES.map((s) => `'${s}'`).join(", ");
@@ -64,5 +79,6 @@ export function reliabilitySql(windowDays: number | null, groupByNetwork = false
   return `SELECT ${head}${metrics}
         FROM x402_l1_purchases
         WHERE ${publicPurchaseVisible("x402_l1_purchases")}
+          AND ${notDeliveryLedgerPurchaseSql()}
           AND status IN (${statusIn})${window}${group}`;
 }
