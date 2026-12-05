@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { authenticateApiRequest } from "@/lib/api/guard";
+import { authenticateApiRequest, type AuthenticatedContext } from "@/lib/api/guard";
 import { getClientIp } from "@/lib/api/client-ip";
 import { keylessDailyIpHash } from "@/lib/api/keyless-callers";
 import { utcDay } from "@/lib/api/keyless-week";
@@ -90,13 +90,20 @@ export async function keylessDailyMcpGate(
  * values are null, so they stay under the daily cap. One call is one lookup.
  */
 export async function resolveValidApiKeyId(request: Request): Promise<string | null> {
+  return (await resolveValidApiKeyContext(request))?.apiKeyId ?? null;
+}
+
+/**
+ * The authenticated key (id, owner, plan), or null under the same rules as resolveValidApiKeyId.
+ * GET /api/v1/decision?url= uses the plan to draw one unit from the monthly quota (2026-12-05).
+ */
+export async function resolveValidApiKeyContext(request: Request): Promise<AuthenticatedContext | null> {
   const auth = (request.headers.get("authorization") ?? "").trim();
   if (auth === "" || auth.startsWith("Payment ")) return null;
   try {
     const result = await authenticateApiRequest(request);
     if (!result.ok) return null;
-    const id = result.ctx.apiKeyId;
-    return id ? id : null;
+    return result.ctx.apiKeyId ? result.ctx : null;
   } catch {
     return null;
   }
