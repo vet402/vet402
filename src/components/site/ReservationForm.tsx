@@ -8,7 +8,7 @@ export default function ReservationForm({
   interest,
   initialHost = "",
 }: {
-  interest: Extract<WaitlistInterest, "seller_plan" | "risk_data" | "seller_retest">;
+  interest: Extract<WaitlistInterest, "seller_plan" | "risk_data" | "seller_retest" | "seller_watch">;
   initialHost?: string;
 }) {
   const [email, setEmail] = useState("");
@@ -37,12 +37,16 @@ export default function ReservationForm({
 
   // 2026-12-04: a free re-measure needs the listing host. vet402 buys from it again and the record shows the result.
   const retest = interest === "seller_retest";
+  const watch = interest === "seller_watch";
+  const needsHost = retest || watch;
   if (state === "done") {
     return (
       <p className="mt-6 max-w-[62ch] font-semibold text-brand-deep" aria-live="polite">
         {retest
           ? "Recorded. vet402 reads each request and, when it can pay the listing, buys from it again and adds the result to its public record. No mail is sent and nothing is charged."
-          : "Recorded. vet402 does not send mail from this list and does not take payment here."}
+          : watch
+            ? "Recorded. Seller alerts do not exist yet. If vet402 builds them, it writes to this address once. Nothing is charged."
+            : "Recorded. vet402 does not send mail from this list and does not take payment here."}
       </p>
     );
   }
@@ -60,7 +64,7 @@ export default function ReservationForm({
         />
       </label>
       <label className="block text-[0.84375rem]">
-        <span className="doc-caption block">{retest ? "Listing host" : "Listing host (optional)"}</span>
+        <span className="doc-caption block">{needsHost ? "Seller host" : "Listing host (optional)"}</span>
         <input
           type="text"
           className="doc-input mt-1 w-full"
@@ -83,10 +87,10 @@ export default function ReservationForm({
       <button
         type="button"
         onClick={submit}
-        disabled={state === "sending" || email.length === 0 || (retest && host.trim().length === 0)}
+        disabled={state === "sending" || email.length === 0 || (needsHost && host.trim().length === 0)}
         className="doc-input w-fit cursor-pointer font-semibold disabled:cursor-wait disabled:opacity-60"
       >
-        {state === "sending" ? "Recording…" : retest ? "Ask for a re-measure" : "Record interest"}
+        {state === "sending" ? "Recording…" : retest ? "Ask for a re-measure" : watch ? "Tell me when alerts exist" : "Record interest"}
       </button>
       {state === "error" && (
         <p className="text-[0.84375rem] font-semibold text-brand-deep" aria-live="polite">

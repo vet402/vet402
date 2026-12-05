@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import sitemap from "@/app/sitemap";
 import { SellerPlanArticle } from "@/app/sellers/plan/page";
 import { RiskDataArticle } from "@/app/data/risk/page";
+import { WatchArticle, watchHostFromQuery } from "@/app/watch/page";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import { PricingSection } from "@/components/site/PricingSection";
 import { __setDbForTests } from "@/lib/db/client";
@@ -127,6 +128,17 @@ test("waitlist accepts seller_plan and risk_data, rejects a bad host, and stores
     assert.equal(retest.status, 201);
     assert.equal(seen.row?.interest, "seller_retest");
     assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), "shop.example");
+
+    // 2026-12-05 H-WATCH-CTA: a seller watch request names the seller host too.
+    const watchNoHost = await post({ email: "buyer@example.com", interest: "seller_watch" }, "203.0.113.33");
+    assert.equal(watchNoHost.status, 400);
+    const watch = await post(
+      { email: "buyer@example.com", interest: "seller_watch", host: "api.seller.example" },
+      "203.0.113.34",
+    );
+    assert.equal(watch.status, 201);
+    assert.equal(seen.row?.interest, "seller_watch");
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), "api.seller.example");
   } finally {
     __setDbForTests(null);
     if (priorProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
@@ -219,4 +231,17 @@ test("openapi and the docs card list the new interests and host", () => {
   const docs = read("src/lib/docs/api-endpoints-data.tsx");
   assert.match(docs, /seller_plan/);
   assert.match(docs, /risk_data/);
+});
+
+test("/watch says alerts do not exist yet, fills the host from ?url=, and has no payment mouth", () => {
+  assert.equal(watchHostFromQuery({ url: "https://api.seller.example/v1/quote?x=1" }), "api.seller.example");
+  assert.equal(watchHostFromQuery({ host: "api.seller.example" }), "api.seller.example");
+  assert.equal(watchHostFromQuery({ url: "not a url at all" }), "");
+  const html = renderToStaticMarkup(createElement(WatchArticle, { initialHost: "api.seller.example" }));
+  assert.match(html, /does not send seller alerts yet/);
+  assert.match(html, /value="api\.seller\.example"/);
+  assert.match(html, /Tell me when alerts exist/);
+  assert.doesNotMatch(html, PAYMENT_MOUTH);
+  assert.match(read("src/app/watch/page.tsx"), /interest="seller_watch"/);
+  assert.match(read("src/app/watch/page.tsx"), /noindex: true/);
 });
