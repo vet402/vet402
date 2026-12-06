@@ -6804,6 +6804,86 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
 
+  /api/v1/usage/weekly:
+    get:
+      operationId: getWeeklyClientUsage
+      tags: [Usage]
+      summary: Calls per client for one UTC week, from key-less to keyed to paid
+      description: |
+        One UTC week starting Monday, one row per client name. keyless_calls counts
+        200 answers made without an API key (client_usage_daily). keyed_calls counts
+        200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,
+        GET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).
+        new_keys counts API keys whose first authenticated call fell in the week, under
+        the client of the first keyed call recorded for that key, or unattributed when
+        none was recorded. paid_calls and paid_amount_atomic count calls paid over x402
+        or MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats
+        the week's totals from the payment ledger, which has no client name.
+        Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
+        left out. Client names come from the caller's User-Agent and can be spoofed.
+        The response holds no key id, owner, User-Agent or IP.
+        Key-less. 60 requests per minute.
+      security: []
+      parameters:
+        - in: query
+          name: week
+          required: false
+          schema: { type: string, format: date }
+          description: Monday of the UTC week as YYYY-MM-DD, from 2026 through 2100. Defaults to the current week.
+      responses:
+        "200":
+          description: Counts for that week. The current week is still counting (closed is false).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [week_start, week_end, closed, as_of, clients, totals, paid_ledger, excluded_clients, note]
+                properties:
+                  week_start: { type: string, format: date }
+                  week_end: { type: string, format: date }
+                  closed: { type: boolean }
+                  as_of: { type: string, format: date-time }
+                  clients:
+                    type: array
+                    items:
+                      type: object
+                      required: [client, keyless_calls, keyed_calls, new_keys, paid_calls, paid_amount_atomic]
+                      properties:
+                        client: { type: string, example: "elizaos-plugin-vet402-check/0.1.2" }
+                        keyless_calls: { type: integer }
+                        keyed_calls: { type: integer }
+                        new_keys: { type: integer }
+                        paid_calls: { type: integer }
+                        paid_amount_atomic: { type: string }
+                  totals:
+                    type: object
+                    properties:
+                      keyless_calls: { type: integer }
+                      keyed_calls: { type: integer }
+                      new_keys: { type: integer }
+                      paid_calls: { type: integer }
+                      paid_amount_atomic: { type: string }
+                  paid_ledger:
+                    type: object
+                    nullable: true
+                    properties:
+                      calls: { type: integer }
+                      own_wallet_calls: { type: integer }
+                      amount_atomic: { type: string }
+                  excluded_clients: { type: array, items: { type: string } }
+                  note: { type: string }
+        "400":
+          description: "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { description: Rate limited }
+        "503":
+          description: "`not_applied` when the weekly usage tables are not in the database yet (missing lists them). `unavailable` when the tables could not be read."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+
   /api/v1/health:
     get:
       operationId: getHealthV1
@@ -9424,6 +9504,9 @@ components:
             - month_invalid
             - month_not_closed
             - month_not_published_yet
+            - week_invalid
+            - week_not_started
+            - not_applied
         details:
           type: object
           description: Present for `invalid_request` — Zod validation error detail (flattened).

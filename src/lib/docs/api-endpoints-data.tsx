@@ -1048,6 +1048,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/usage/weekly",
+    note: "Calls per client name for one UTC week starting Monday: keyless_calls (200 answers without an API key), keyed_calls (200 answers with a valid key on check, decision, resolve and resource decision), new_keys (keys whose first authenticated call fell in the week, under the client of their first recorded keyed call, or unattributed), and paid_calls with paid_amount_atomic (x402 or MPP payments that got an answer, in USDC base units with 6 decimals). Clients self-monitor, crawler, site and rate_limited are left out. Client names come from the User-Agent and can be spoofed. The response holds no key id, owner, User-Agent or IP. week is a Monday as YYYY-MM-DD and defaults to the current week. Key-less. 60 requests per minute per IP.",
+    response: `HTTP 200. week_start, week_end, closed, as_of, clients, totals, paid_ledger, excluded_clients, note. HTTP 400 week_invalid or week_not_started. HTTP 503 not_applied when the weekly tables are not in the database yet, or unavailable.`,
+  },
+  {
+    method: "GET",
     path: "/api/health",
     note: "Liveness for an uptime poller. Anonymous (no deep): the body is {\"status\":\"ok\"}, warn, or error, from a probe of both scoring engines. warn answers HTTP 200. error answers HTTP 503. The plain call is key-less. ?deep=1 returns per-check detail and requires the admin bearer token. Without that token the response is 403. runDeepHealthChecks sets status to ok or degraded. HTTP 200 and HTTP 503 can both carry status degraded: a non-critical degraded check is HTTP 200, and a critical check is HTTP 503 with status degraded. When the payee probe status is error, the composed body status is error and the HTTP status is 503.",
     response: `Anonymous: HTTP 200 when status is ok or warn. HTTP 503 when status is error. ?deep=1 with the admin token: HTTP 200 or HTTP 503, and the body can carry degraded. runDeepHealthChecks status is ok or degraded. Payee probe error composes body status error on HTTP 503.`,

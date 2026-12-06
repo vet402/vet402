@@ -14,8 +14,9 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
-import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { applyPublicReadCors } from "@/lib/api/public-read-cors";
 
 warmResponseSigningKey();
@@ -102,6 +103,8 @@ export async function handleKeylessCheckRoute(
       { hasValidKey },
     );
     if (daily) {
+      // 2026-12-07: 超過分を払って答えた 200 だけ、client の名前で有料の日次に足す（決済の経路は変えない・応答のヘッダだけ読む）。
+      recordPaidClientUsage(request.headers, OVERAGE_ROUTE_DECISION, daily, overagePriceAtomic());
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
@@ -130,6 +133,8 @@ export async function handleKeylessCheckRoute(
   if (tracksKeyedDecision && res.status === 200) {
     const apiKeyId = await loadKeyId();
     if (apiKeyId) {
+      // 2026-12-07: 鍵つきの 200 を、鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
+      recordKeyedClientUsage(request.headers, usageRoute as "rest:check" | "rest:decision", apiKeyId);
       const chain = await freshDecisionChain(res, usage.network);
       if (chain) recordDecisionUsage(apiKeyId, chain);
     }

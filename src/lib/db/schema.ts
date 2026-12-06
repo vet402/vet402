@@ -1739,6 +1739,48 @@ export const clientUsageDailyNetwork = pgTable(
 );
 
 /**
+ * client_usage_keyed_daily（2026-12-07）— 有効な鍵で 200 を返した呼び出しを、鍵なしと同じ client の名前で日次に数える
+ * （src/lib/api/client-usage-keyed.ts）。migration は scripts/sql/2026-12-07-client-usage-keyed-paid.sql。
+ * UA の生の文字列・IP・鍵の値の列は持たない。
+ */
+export const clientUsageKeyedDaily = pgTable(
+  "client_usage_keyed_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    client: text("client").notNull(),
+    route: text("route").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.client, t.route] })],
+);
+
+/** api_key_entry（2026-12-07）— 鍵ごとの入口。記録を始めた後の最初の鍵つきの呼び出しの client と UTC 日（1 鍵 1 行）。 */
+export const apiKeyEntry = pgTable(
+  "api_key_entry",
+  {
+    apiKeyId: uuid("api_key_id").primaryKey(),
+    client: text("client").notNull(),
+    route: text("route").notNull(),
+    firstDay: date("first_day", { mode: "string" }).notNull(),
+  },
+  (t) => [index("api_key_entry_first_day_idx").on(t.firstDay)],
+);
+
+/** client_usage_paid_daily（2026-12-07）— x402 / MPP で払われて答えた呼び出しの client ごとの件数と額（最小単位）。 */
+export const clientUsagePaidDaily = pgTable(
+  "client_usage_paid_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    client: text("client").notNull(),
+    route: text("route").notNull(),
+    rail: text("rail").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+    amountAtomic: numeric("amount_atomic").notNull().default("0"),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.client, t.route, t.rail] })],
+);
+
+/**
  * site_events_daily（2026-11-09）— 公開頁の閲覧とクリック系イベントを、日・イベント・頁グループ・参照元ラベルごとに数える表。
  * ブラウザは vet402.com 自身へ sendBeacon する（src/lib/analytics.ts）。サーバは src/lib/site-events.ts で集計する。
  * 第三者計装契約終了後、first-party で同じ用途の日次件数だけを持つ。

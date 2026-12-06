@@ -22,10 +22,11 @@ import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
 import { recordClientUsage } from "@/lib/api/client-usage";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { attachVerdictReceipt, decisionReceiptSignInput } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
-import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -184,6 +185,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
       { startedAtMs },
     );
     if (gated) {
+      // 2026-12-07: 超過分を払って答えた 200 だけ、client の名前で有料の日次に足す（決済の経路は変えない）。
+      recordPaidClientUsage(request.headers, OVERAGE_ROUTE_RESOURCE_DECISION, gated, overagePriceAtomic());
       const headers = new Headers(gated.headers);
       for (const [k, v] of Object.entries(caller.headers)) headers.set(k, v);
       return finish(caller, new NextResponse(gated.body, { status: gated.status, headers }));
@@ -332,7 +335,11 @@ async function executeResourceDecisionGet(
       // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
       scheduleKeylessCallerRecord(request.headers);
     }
-    else recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));
+    else {
+      recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));
+      // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
+      recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
+    }
     const res = finish(caller, await jsonDecision(result));
     res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
     return res;

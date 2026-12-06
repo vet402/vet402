@@ -5,6 +5,8 @@ import { resolveForRoute } from "@/lib/resolve/lookup";
 import { ACCEPTED_QUERY_FORMS, classifyQuery, explainInvalidQuery } from "@/lib/resolve/classify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isKeylessRequest, recordClientUsage } from "@/lib/api/client-usage";
+import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
+import { resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
 
@@ -56,6 +58,8 @@ export async function GET(request: NextRequest) {
     // このルートは Authorization を読まない（鍵つきでも同じ IP 枠・同じ答え）が、SDK と MCP サーバは鍵が設定されて
     // いれば resolve にも Authorization を付ける。付いている呼び出しは「鍵なし」の数に入れない（独立した点検・高）。
     if (isKeylessRequest(request.headers)) recordClientUsage(request.headers, "resolve", usageNetwork);
+    // 2026-12-07: 鍵つきは応答の後に鍵を 1 回照合し、有効な鍵のときだけ client_usage_keyed_daily に足す（答えは変えない）。
+    else recordKeyedClientUsageAfterAuth(request, "resolve", resolveValidApiKeyId);
     return NextResponse.json(result, { headers: gate.cacheHeaders });
   } catch (error) {
     logServerErrorSafe("resolve", error);
