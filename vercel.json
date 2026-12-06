@@ -162,6 +162,10 @@
       "schedule": "0 12 * * *"
     },
     {
+      "path": "/api/cron/l1-long-wait",
+      "schedule": "30 13 * * *"
+    },
+    {
       "path": "/api/cron/verify-settlements",
       "schedule": "0 14 * * *"
     },

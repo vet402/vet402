@@ -62,13 +62,41 @@ export const L1_XRPL_NETWORK = XRPL_MAINNET_CAIP2;
 export const L1_XRPL_PAID_TIMEOUT_SINCE = "2026-11-16";
 
 /**
+ * 長い待ちを許す売り手（l1-long-wait-sellers.ts の一覧）の支払い付きの要求の待ち（2026-12-06・SAFE_PAY C1）。
+ * 毎日の L1 バッチ（L1_BATCH_BUDGET_MS 210 秒）には入れない。別の経路（/api/cron/l1-long-wait）が
+ * 1 回 L1_LONG_WAIT_MAX_PER_RUN 件まで、この待ちで買う。無払いの要求は L1_REQUEST_TIMEOUT_MS のまま。
+ */
+export const L1_LONG_WAIT_PAID_TIMEOUT_MS = 60_000;
+
+/** 長い待ちの経路が 1 回に買う件数の上限。 */
+export const L1_LONG_WAIT_MAX_PER_RUN = 2;
+
+/**
+ * 長い待ちの経路の壁時計の予算。1 件の最悪は 20 秒＋60 秒＋余白 23 秒＝103 秒で、
+ * 190 秒＋103 秒＝293 秒が maxDuration 300 秒の内側（毎日のバッチの 210＋88＝298 秒と同じ見積もり方）。
+ * 2 件目は残りが 103 秒以上あるときだけ始める。
+ */
+export const L1_LONG_WAIT_BATCH_BUDGET_MS = 190_000;
+
+/**
  * 支払い付きの要求を待つミリ秒。network が Celo または XRPL mainnet のときだけ 45 秒。
  * Arbitrum（L1_ARBITRUM_NETWORK）と Avalanche（L1_AVALANCHE_NETWORK）は既定の timeoutMs。
  * timeoutMs / celoPaidTimeoutMs / xrplPaidTimeoutMs はテストの差し込み（本番は定数）。
+ * longWaitPaidTimeoutMs は長い待ちの経路だけが渡す（網の待ちより長ければそれを使う）。
  */
 export function l1PaidTimeoutMs(
   network: string | null | undefined,
-  options: { timeoutMs?: number; celoPaidTimeoutMs?: number; xrplPaidTimeoutMs?: number } = {},
+  options: { timeoutMs?: number; celoPaidTimeoutMs?: number; xrplPaidTimeoutMs?: number; longWaitPaidTimeoutMs?: number } = {},
+): number {
+  const base = l1PaidTimeoutByNetworkMs(network, options);
+  // 長い待ちの経路（runL1Batch の longWaitPaidTimeoutMs）だけが渡す。網の待ちより短くはしない。
+  const longWait = options.longWaitPaidTimeoutMs;
+  return typeof longWait === "number" && longWait > base ? longWait : base;
+}
+
+function l1PaidTimeoutByNetworkMs(
+  network: string | null | undefined,
+  options: { timeoutMs?: number; celoPaidTimeoutMs?: number; xrplPaidTimeoutMs?: number },
 ): number {
   const timeoutMs = options.timeoutMs ?? L1_REQUEST_TIMEOUT_MS;
   if (network === L1_CELO_NETWORK) return options.celoPaidTimeoutMs ?? L1_CELO_PAID_TIMEOUT_MS;

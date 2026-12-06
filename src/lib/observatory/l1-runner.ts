@@ -1136,6 +1136,8 @@ export function paidTimeoutForBudget(
   timeoutMs: number,
   celoPaidTimeoutMs: number = L1_CELO_PAID_TIMEOUT_MS,
   xrplPaidTimeoutMs: number = L1_XRPL_PAID_TIMEOUT_MS,
+  /** 長い待ちの経路（runL1Batch の longWaitPaidTimeoutMs）だけが渡す。どの網の候補もこの待ちを見込む。 */
+  longWaitPaidTimeoutMs?: number,
 ): number {
   const celoLane = candidate.laneChain === "celo" || candidate.network === CELO_CAIP2;
   const xrplLane = candidate.laneChain === "xrpl" || candidate.network === XRPL_MAINNET_CAIP2;
@@ -1146,6 +1148,7 @@ export function paidTimeoutForBudget(
   if (xrplLane) {
     paid = Math.max(paid, l1PaidTimeoutMs(XRPL_MAINNET_CAIP2, { timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs }));
   }
+  if (typeof longWaitPaidTimeoutMs === "number") paid = Math.max(paid, longWaitPaidTimeoutMs);
   return paid;
 }
 
@@ -2631,6 +2634,11 @@ export async function runL1Batch(
     now?: () => number;
     /** Test seam: 売り手依頼リスト。省略時は sellerRetestCatalogForBatch()（本番と同じ）。 */
     sellerRetestCatalog?: readonly SellerRetestRequest[];
+    /**
+     * 2026-12-06（SAFE_PAY C1）: 長い待ちの経路（l1-long-wait.ts）だけが渡す支払い付きの要求の待ち。
+     * onlyEndpointId と一緒でなければ投げる（毎日のバッチの待ちと予算は変えない）。無払いの要求は timeoutMs のまま。
+     */
+    longWaitPaidTimeoutMs?: number;
   } = {},
 ): Promise<L1BatchSummary> {
   const now = options.now ?? Date.now;
@@ -2648,7 +2656,11 @@ export async function runL1Batch(
     xrplPaidTimeoutMs = L1_XRPL_PAID_TIMEOUT_MS,
     onlyEndpointId,
     batchBudgetMs = L1_BATCH_BUDGET_MS,
+    longWaitPaidTimeoutMs,
   } = options;
+  if (longWaitPaidTimeoutMs !== undefined && !onlyEndpointId) {
+    throw new Error("longWaitPaidTimeoutMs needs onlyEndpointId (the daily batch keeps its own waits)");
+  }
   const deadline = createDeadline(batchBudgetMs);
   const getSolanaBlockhash = options.getSolanaBlockhash ?? defaultSolanaBlockhash;
   const getXrplSigningInputs = options.getXrplSigningInputs ?? defaultXrplSigningInputs;
@@ -3571,7 +3583,7 @@ export async function runL1Batch(
     // flight are never interrupted — the whole point is that a signed
     // authorization must always reach its ledger row.
     // Celo / XRPL レーンの候補は支払い付きを 45 秒として見込む（無払いは timeoutMs のまま）。ほかは従来どおり。
-    const paidBudgetMs = paidTimeoutForBudget(candidate, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs);
+    const paidBudgetMs = paidTimeoutForBudget(candidate, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs);
     if (!canStartAnotherPurchase(deadline.remaining(), timeoutMs, paidBudgetMs)) {
       summary.stoppedForDeadline = true;
       summary.notAttempted = candidates.length - index;
@@ -3716,7 +3728,7 @@ export async function runL1Batch(
         summary.skipped++;
         continue;
       }
-      const purchaseInput = { candidate, xrplLanePreferred, stellarLanePreferred, arcGatewayPreferred, account, solanaKeypair, getSolanaBlockhash, xrplPayer, xrplWallet, getXrplSigningInputs, stellarPayer, stellarAddress: stellarAccount?.address ?? null, createStellarPayment, hederaAccountId: hederaReady ? (hederaAccount?.accountId ?? null) : null, createHederaPayment, readHederaRate, hederaTotal, fetchImpl, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, db, spentToday, payerFunds, onPayerUnfunded, tempoEnabled: laneSelectable.get("tempo") ?? false, mppxCharge: options.mppxCharge, readArcGatewayAvailable, commitArcGateway, signArcGateway: options.signArcGateway ?? signArcGatewayPayment, checkArkivRuling };
+      const purchaseInput = { candidate, xrplLanePreferred, stellarLanePreferred, arcGatewayPreferred, account, solanaKeypair, getSolanaBlockhash, xrplPayer, xrplWallet, getXrplSigningInputs, stellarPayer, stellarAddress: stellarAccount?.address ?? null, createStellarPayment, hederaAccountId: hederaReady ? (hederaAccount?.accountId ?? null) : null, createHederaPayment, readHederaRate, hederaTotal, fetchImpl, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs, db, spentToday, payerFunds, onPayerUnfunded, tempoEnabled: laneSelectable.get("tempo") ?? false, mppxCharge: options.mppxCharge, readArcGatewayAvailable, commitArcGateway, signArcGateway: options.signArcGateway ?? signArcGatewayPayment, checkArkivRuling };
       let outcome = await purchaseOne({ ...purchaseInput, preferNetworks });
       // Celo の残高が足りない／読めない（署名していない・行も予約も無い）。以後の Celo レーンの優先を閉じる。
       // いまの候補が「Celo を優先された Base 先頭の出品」なら、優先なしでもう 1 回だけ通す——壁の並びどおり Base の
@@ -4368,6 +4380,8 @@ async function purchaseOne(input: {
   celoPaidTimeoutMs: number;
   /** XRPL の支払い付き要求の待ち。ほかの要求は timeoutMs。 */
   xrplPaidTimeoutMs: number;
+  /** 長い待ちの経路だけ（runL1Batch の longWaitPaidTimeoutMs）。省略は網ごとの待ち。 */
+  longWaitPaidTimeoutMs?: number;
   db: NonNullable<ReturnType<typeof getDb>>;
   spentToday: bigint;
   payerFunds: PayerFunds;
@@ -4407,7 +4421,7 @@ async function purchaseOne(input: {
   /** kind が attempted 以外のとき、飛ばした理由（snake_case 英語・売り手依頼レーンの記録用）。 */
   skipReason?: string;
 }> {
-  const { candidate, preferNetworks, xrplLanePreferred, stellarLanePreferred, arcGatewayPreferred, account, solanaKeypair, getSolanaBlockhash, xrplPayer, xrplWallet, getXrplSigningInputs, stellarPayer, stellarAddress, createStellarPayment, hederaAccountId, createHederaPayment, readHederaRate, hederaTotal, fetchImpl, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, db, spentToday, payerFunds, onPayerUnfunded, tempoEnabled, mppxCharge, readArcGatewayAvailable, commitArcGateway, signArcGateway } = input;
+  const { candidate, preferNetworks, xrplLanePreferred, stellarLanePreferred, arcGatewayPreferred, account, solanaKeypair, getSolanaBlockhash, xrplPayer, xrplWallet, getXrplSigningInputs, stellarPayer, stellarAddress, createStellarPayment, hederaAccountId, createHederaPayment, readHederaRate, hederaTotal, fetchImpl, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs, db, spentToday, payerFunds, onPayerUnfunded, tempoEnabled, mppxCharge, readArcGatewayAvailable, commitArcGateway, signArcGateway } = input;
   // 空の method は GET（SQL の候補の条件 nullif(e.method, '') と揃える。'' のままだと Request が投げる）。
   const method = (candidate.method || "GET").toUpperCase();
   const startedAt = Date.now();
@@ -5646,7 +5660,7 @@ async function purchaseOne(input: {
     // still recorded, with the body error kept in rawResponseMeta.bodyError.
     const paidController = new AbortController();
     // Celo / XRPL の支払い付き要求だけ 45 秒。無払いの firstTimer と、ほかのチェーンは timeoutMs。
-    const paidTimeoutMs = l1PaidTimeoutMs(accept.network, { timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs });
+    const paidTimeoutMs = l1PaidTimeoutMs(accept.network, { timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs });
     const paidTimer = setTimeout(() => paidController.abort(), paidTimeoutMs);
     // 2026-09-19（独立レビュー W-4）: safe-fetch が別オリジンの境界で資格情報を落としたら、
     // その事実をここで受け取る（最初の 1 回だけ）。下の status の判定で使う。
