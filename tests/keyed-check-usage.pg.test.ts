@@ -1,5 +1,6 @@
 // 鍵つきの GET /api/v1/check と GET /api/v1/decision?url= を decision_usage_daily に足す（2026-12-03）。
-// 課金（api_usage）は増やさない。鍵なし・無効な鍵・429・402・400・network の無い 200 は増やさない。
+// /check は課金（api_usage）を増やさない。/decision?url= は 2026-12-05 から 200 で月の枠を 1 単位引き、200 でなければ戻す。
+// 鍵なし・無効な鍵・429・402・400・network の無い 200 は decision_usage_daily を増やさない。
 // resources の decision は今までどおり、新鮮な 200 だけを同じ表に足す（replay は足さない）。
 //
 // Run: TEST_DATABASE_URL=postgres:///vouch_test \
@@ -188,7 +189,9 @@ if (!TEST_DB) {
     assert.equal(keyedDecision.status, 200, JSON.stringify(keyedDecision.body).slice(0, 400));
     assert.equal(keyedDecision.body?.recommendation, "ALLOW");
     assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
-    assert.equal(await billed(key.id), 0, "keyed /decision?url= does not bill api_usage");
+    assert.equal(await billed(key.id), 1, "keyed /decision?url= draws one unit from the monthly quota (2026-12-05)");
+    assert.equal(keyedDecision.headers.get("x-ratelimit-limit"), "3000");
+    assert.equal(keyedDecision.headers.get("x-ratelimit-used"), "1");
 
     const invalid = await call("check", { authorization: "Bearer vouch_live_not_a_real_key" });
     await drain();
@@ -199,6 +202,11 @@ if (!TEST_DB) {
     await drain();
     assert.equal(badUrl.status, 400);
     assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+
+    const badDecision = await call("decision", { authorization: `Bearer ${key.key}` }, "http://insecure.example/x");
+    await drain();
+    assert.equal(badDecision.status, 400);
+    assert.equal(await billed(key.id), 1, "a keyed /decision?url= that is not 200 gives its unit back");
 
     const missing = await call("check", { authorization: `Bearer ${key.key}` }, "https://keyed-check-missing.example/nope");
     await drain();
@@ -227,11 +235,15 @@ if (!TEST_DB) {
     `);
     const over = await call("decision", { "x-forwarded-for": overIp });
     await drain();
+    const keyedOver = await call("decision", { "x-forwarded-for": overIp, authorization: `Bearer ${key.key}` });
+    await drain();
+    assert.equal(keyedOver.status, 200, "a key lifts the daily cap: " + JSON.stringify(keyedOver.body).slice(0, 300));
+    assert.equal(await billed(key.id), 2, "past the daily cap the key draws on the monthly quota");
     delete process.env.KEYLESS_DAILY_X402;
     if (prevPayTo === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
     else process.env.PAID_CHECK_BASE_PAYTO = prevPayTo;
     assert.equal(over.status, 402, JSON.stringify(over.body).slice(0, 300));
-    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 3 }]);
+    assert.deepEqual(await usageFor(key.id), [{ day: today, chain: "eip155:42220", count: 4 }]);
 
     const resource = async (extra: Record<string, string> = {}) => {
       const headers: Record<string, string> = { "x-forwarded-for": nextIp(), "user-agent": "curl/8.0.0", ...extra };
@@ -246,23 +258,23 @@ if (!TEST_DB) {
     await drain();
     assert.equal(keyedResource.status, 200, JSON.stringify(keyedResource.body).slice(0, 400));
     assert.deepEqual(await usageFor(key.id), [
-      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:42220", count: 4 },
       { day: today, chain: "eip155:8453", count: 1 },
     ]);
-    assert.ok((await billed(key.id)) >= 1, "resources decision still bills api_usage");
+    assert.equal(await billed(key.id), 3, "resources decision still bills api_usage");
     const replay = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
     await drain();
     assert.equal(replay.status, 200);
     assert.equal(replay.headers.get("Idempotent-Replay"), "true");
     assert.deepEqual(await usageFor(key.id), [
-      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:42220", count: 4 },
       { day: today, chain: "eip155:8453", count: 1 },
     ]);
     const keylessResource = await resource();
     await drain();
     assert.equal(keylessResource.status, 200);
     assert.deepEqual(await usageFor(key.id), [
-      { day: today, chain: "eip155:42220", count: 3 },
+      { day: today, chain: "eip155:42220", count: 4 },
       { day: today, chain: "eip155:8453", count: 1 },
     ]);
   });
