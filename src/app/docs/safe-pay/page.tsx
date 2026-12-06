@@ -97,11 +97,11 @@ export default function SafePayDocsPage() {
             the last 30 days, instead of failing.
           </p>
           <p className="text-[0.84375rem] text-brand">
-            safePay is in @vet402/sdk from 0.10.8. Until that version is on npm, build packages/sdk from the{" "}
-            <a href="https://github.com/vet402/vet402/tree/main/packages/sdk" className="underline">
-              repository
-            </a>
-            . The full option list is in the SDK README under Pay safely.
+            safePay is in{" "}
+            <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
+              @vet402/sdk
+            </a>{" "}
+            from 0.10.8 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
