@@ -371,3 +371,51 @@ test("x402atlas Celo requests carry the required query and match the 402 read on
     assert.equal(over.ok, false, c.id);
   }
 });
+
+test("kristo signal request matches the 402 read on 2026-12-06 and the September payTo is refused by the signing gate", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC, MAX_PER_PURCHASE_UNITS, selectAccept } = await import("@/lib/observatory/x402-payer");
+  const req = SELLER_RETEST_REQUESTS.find((r) => r.id === "kristo-2026-12-06-signal");
+  assert.ok(req);
+  assert.equal(req!.network, BASE_CAIP2);
+  assert.equal(req!.method, "GET");
+  assert.equal(req!.body, undefined);
+  assert.equal(req!.expiresOn, "2027-01-06");
+  // 1 回の実行は表の先頭から 10 件。先頭に置いて、失敗の続く前の依頼に押し出されないようにする。
+  assert.equal(SELLER_RETEST_REQUESTS[0]?.id, "kristo-2026-12-06-signal");
+  assert.equal(sellerRequestUnpaidOf(req!, "0x0000000000000000000000000000000000000001").url, "https://kristo-intelligence-api.onrender.com/api/v1/signal");
+  const gate = sellerRequestGateOf(req!);
+  assert.equal(gate.maxAmountUnits, 10000n);
+  assert.ok(gate.maxAmountUnits <= MAX_PER_PURCHASE_UNITS);
+  // 2026-12-06 に直接読んだ 402 の accept そのまま。
+  const accept = {
+    scheme: "exact",
+    network: BASE_CAIP2,
+    amount: "10000",
+    payTo: "0xB4FcF8ef52b5DC275924AeD2baE94FE6cb7fC844",
+    asset: BASE_USDC,
+    maxTimeoutSeconds: 60,
+    extra: { name: "USD Coin", version: "2" },
+  };
+  const verdict = validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate);
+  assert.equal(verdict.ok, true);
+  const accepts = sellerRequestAccepts([accept], gate);
+  assert.equal(accepts.length, 1);
+  // purchaseOne の selectAccept に渡るのは依頼行の price と payTo（ensureSellerRetestEndpoint が書く）。
+  const sel = selectAccept(accepts, { declaredAmount: req!.amountUnits ?? null, declaredPayTo: req!.payTo, declaredNetwork: BASE_CAIP2 });
+  assert.equal(sel.reason, null);
+  assert.equal(sel.accept?.amount, "10000");
+  // 額が 1 単位でも上がれば買わない。
+  const over = validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: "10001" }] }, gate);
+  assert.equal(over.ok, false);
+  // 9/23 の 402 の payTo（EIP-55 のチェックサムが合わない大小混在）は署名の関門で落ちる（当時の no_eligible_accept）。
+  const sept = { ...accept, amount: "3000", payTo: "0xd4cdA900839C0FED4374EE37EA0DBE8e4c6fd08f" };
+  assert.equal(selectAccept([sept], { declaredAmount: "3000", declaredPayTo: "0xd4cda900839c0fed4374ee37ea0dbe8e4c6fd08f" }).reason, "no_eligible_accept");
+  assert.equal(
+    selectAccept([{ ...sept, payTo: sept.payTo.toLowerCase() }], { declaredAmount: "3000", declaredPayTo: "0xd4cda900839c0fed4374ee37ea0dbe8e4c6fd08f" }).reason,
+    null,
+  );
+});

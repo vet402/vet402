@@ -78,6 +78,24 @@ const GOLDSKY_DOMAIN = "edge.goldsky.com";
 
 /** 本番の Goldsky 9 ルート（2026-10-30 Elliott Charbonneau 依頼）。 */
 export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
+  // Kristo Intelligence の無料の測り直し（2026-12-06 売り手の申し込み・seller_retest）。目録（cdp_bazaar）にある URL だが、
+  // 9 月の 3 回（9/05・9/16・9/23）は no_eligible_accept で一度も払えていない。9/23 の 402 の payTo は EIP-55 の
+  // チェックサムが合わない大小混在（0xd4cdA900839C0FED…）で、署名の関門 isSignableEvmAccept（viem isAddress の strict）が落とした。
+  // 今の 402（2026-12-06 に直接読んだ）は Base USDC の exact 1 つ・payTo 0xB4FcF8ef…（チェックサム一致）・10000・maxTimeoutSeconds 60・
+  // extra { name: "USD Coin", version: "2" }。目録の pay_to・price も同じ。依頼レーンの endpoint 行は source = seller_retest_request
+  // の別行（(resource_key, source) で一意）なので目録の行とは重ならず、公開の掲載数からは除かれる（notSellerRetestRequestSourceSql）。
+  // 表の先頭に置く: 1 回の実行は先頭から SELLER_RETEST_MAX_PER_RUN（10）件だけで、失敗の続く前の依頼に押し出されないように。
+  {
+    id: "kristo-2026-12-06-signal",
+    requestedOn: "2026-12-06",
+    sellerDomain: "kristo-intelligence-api.onrender.com",
+    url: "https://kristo-intelligence-api.onrender.com/api/v1/signal",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xB4FcF8ef52b5DC275924AeD2baE94FE6cb7fC844",
+    expiresOn: "2027-01-06",
+    amountUnits: "10000",
+  },
   {
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
     // the CDP Bazaar no longer lists it, so the catalog lane will not buy it. One purchase to record it like any seller.
