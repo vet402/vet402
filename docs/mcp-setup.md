@@ -15,6 +15,7 @@ There is nothing to clone or build — your MCP client launches it with `npx`.
 | `explain_trust_score` | Human-readable score breakdown |
 | `attest_x402_payment` | Write a settlement attestation after payment verification |
 | `pay_if_trusted` | Pay an x402 resource **only if** the decision is `ALLOW` — the signer is unreachable on any other outcome (2026-09-05) |
+| `safe_pay` | Pay an x402 URL through `safePay` from `@vet402/sdk` with the wallet in this server's env. A WARN, BLOCK or unknown seller is replaced by an alternative only when its input shape matches. At most one payment succeeds and the total stays under `maxUsd` (0.3.5, 2026-12-06) |
 | `check_resource_decision` | Pre-payment decision for one x402 resource — `ALLOW_PAY` / `REFUSE` with the L0–L2 facts that produced it (0.2.0). Takes `amountUsd` / `maxPerTxUsd` / `minL1Deliveries` / `requireVet402Allow` and returns the server-applied `caller_policy` (2026-09-07). Pass `method` as GET or POST. `diagnose_at` uses that method when the URL is not in the catalog. The default is GET. |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK with one fix line per check. This tool does not pay and does not sign. |
 
@@ -59,6 +60,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`
    - `attest_x402_payment` (after payment verification)
    - `check_resource_decision`
    - `pay_if_trusted`
+   - `safe_pay`
    - `diagnose_x402_url` (read one unpaid 402, no payment and no signature)
 
 ## Verify before wiring it into a client

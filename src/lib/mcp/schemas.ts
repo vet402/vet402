@@ -247,6 +247,55 @@ export const verdictAlternativeSchema = z
   })
   .strict();
 
+/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). The same reads as check_x402_seller, laid out as the plan safePay follows. */
+export const safePayPlanInput = z.object({
+  url: z.string().optional().describe(INPUT_TEXT.url),
+  method: z
+    .string()
+    .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
+    .optional()
+    .describe(INPUT_TEXT.method),
+});
+
+export const safePayPlanAlternativeSchema = z
+  .object({
+    host: z.string(),
+    resource_url: z.string(),
+    network: z.string().nullable(),
+    delivered_count: z.number().int(),
+    last_delivered_at: z.string(),
+    input_shape_hash: z.string().nullable(),
+    same_input_shape: z.boolean().nullable().describe("true when input_shape_hash equals the checked listing's. null when either side has none."),
+    pay_automatically: z.boolean().describe("true when safePay would pay this listing without asking: the same input shape, and a network that matches the checked listing or is unknown."),
+  })
+  .strict();
+
+export const safePayPlanOutput = z
+  .object({
+    url: z.string(),
+    canonical_url: z.string().nullable(),
+    not_in_catalog: z.boolean(),
+    recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(),
+    pay_original: z.boolean().describe("true when safePay pays this URL itself (vet402 says ALLOW)."),
+    pay_to: z.string().nullable(),
+    network: z.string().nullable(),
+    asset: z.string().nullable(),
+    last_delivered_price_usd: z.number().nullable(),
+    suggested_max_usd: z.number().nullable().describe("A maxUsd for safePay: the price of the last delivered purchase. null when vet402 saw no delivery."),
+    input_shape_hash: z.string().nullable(),
+    alternatives: z.array(safePayPlanAlternativeSchema),
+    steps: z.array(z.string()),
+    signer: z.literal("caller"),
+    sdk_call: z.string(),
+    record_url: z.string().nullable(),
+    method_url: z.string(),
+    as_of: z.string(),
+    rules_version: z.string(),
+  })
+  .strict();
+
+export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
+
 export const decisionHostRefundsSchema = z
   .object({
     window_days: z.number().int(),

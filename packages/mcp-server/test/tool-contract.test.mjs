@@ -123,6 +123,8 @@ test("the AST actually found the tools (no vacuous pass)", () => {
     "explain_trust_score",
     // ETHOnline 2026 / WINDOW_PLAN §2 #2: 判定を返すだけでなく signer を握る唯一のツール
     "pay_if_trusted",
+    // SAFE_PAY A4 (2026-12-06): safePay from @vet402/sdk with the wallet in this server's own env
+    "safe_pay",
   ]);
 });
 

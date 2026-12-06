@@ -67,6 +67,7 @@ test("tools/list descriptions start with required arguments", async () => {
     "check_my_x402_endpoint",
     "find_x402_sellers",
     "get_purchase_receipts",
+    "safe_pay_plan",
     "check_payment_proof",
     "check_8004_agent",
     "check_concordium_agent",
@@ -107,6 +108,7 @@ const FIRST_FAILS: FirstFailCase[] = [
   { tool: "check_payment_proof", args: {}, code: "invalid_body", hint: /eip155:8453/ },
   { tool: "check_payment_proof", args: { network: "eip155:8453" }, code: "invalid_body", hint: /transaction/ },
   { tool: "get_purchase_receipts", args: {}, code: "missing_receipt_target", hint: /export\.csv/ },
+  { tool: "safe_pay_plan", args: {}, code: "missing_x402_url", hint: /api\.exa\.ai\/search/ },
   { tool: "check_8004_agent", args: {}, code: "invalid_agent_id", hint: /agentId/ },
   { tool: "check_concordium_agent", args: {}, code: "invalid_concordium_agent", hint: /1350/ },
 ];

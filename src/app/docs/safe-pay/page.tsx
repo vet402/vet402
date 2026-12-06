@@ -1,0 +1,196 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import CodeBlock from "@/components/docs/CodeBlock";
+import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
+import { WideColumn } from "@/components/site/WideColumn";
+import { buildMonth } from "@/lib/build-month";
+import { DOCS_SAFE_PAY_DESCRIPTION, DOCS_SAFE_PAY_TITLE, SAFE_PAY_KEEPS, SAFE_PAY_RULES } from "@/lib/docs/safe-pay-page-text";
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = pageMetadata({
+  title: DOCS_SAFE_PAY_TITLE,
+  description: DOCS_SAFE_PAY_DESCRIPTION,
+  path: "/docs/safe-pay",
+  perRouteOgImage: true,
+});
+
+const TOC: TocItem[] = [
+  { href: "#why", label: "Why one place" },
+  { href: "#function", label: "In your pay function" },
+  { href: "#fetch", label: "As a fetch wrapper" },
+  { href: "#rules", label: "What it does" },
+  { href: "#result", label: "Read the result" },
+  { href: "#plan", label: "Plan without the SDK" },
+  { href: "#report", label: "Report a result" },
+];
+
+const PAY_FUNCTION = `import { safePay } from "@vet402/sdk";
+
+// The one place your runtime pays an x402 URL for a user or an agent.
+// account is the payer's own signer (any object with address and signTypedData).
+export async function payX402(job: { url: string; init?: RequestInit; maxUsd: number }, account) {
+  const result = await safePay(job.url, job.init, { account, maxUsd: job.maxUsd });
+
+  if (result.status === "paid" || result.status === "no_payment_required") {
+    // finalUrl may be another seller with the same input shape.
+    return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt };
+  }
+  // Nothing more was paid. Hand the choice back to the user or agent.
+  return { ok: false, status: result.status, reasons: result.reasonCodes, alternatives: result.alternatives };
+}`;
+
+const FETCH_WRAPPER = `import { wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
+
+// Same call shape as fetch. Swap it in where the runtime already calls a paying fetch.
+const payingFetch = wrapFetchWithSafePay(fetch, account, {
+  maxUsd: 0.05,
+  onResult: (r) => log({ url: r.finalUrl, attempts: r.attempts, spentUsd: r.spentUsd }),
+});
+
+try {
+  const res = await payingFetch("https://api.example.com/v1/quote", { method: "POST", body });
+  return await res.json();
+} catch (e) {
+  if (e instanceof SafePayError) return { stopped: e.result.status, alternatives: e.result.alternatives };
+  throw e;
+}`;
+
+const PLAN_CALL = `# Hosted MCP, no key: the plan safePay would follow, for your own signer
+curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
+  -H 'accept: application/json, text/event-stream' \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe_pay_plan","arguments":{"url":"https://api.example.com/v1/quote"}}}'`;
+
+const REPORT_CALL = `curl -s -X POST https://vet402.com/api/v1/safepay/reports \\
+  -H 'content-type: application/json' \\
+  -d "{\\"receipt\\": $(jq -c .receipt result.json)}"`;
+
+export default function SafePayDocsPage() {
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <DocsToc items={TOC} />
+      <WideColumn />
+      <article className="sheet sheet-wide mt-6 space-y-10">
+        <div>
+          <div className="page-meta">
+            <div className="page-meta-col">
+              <span>@vet402/sdk safePay</span>
+              <span>x402</span>
+              <span>
+                Key: <span className="text-signal">stays with the payer</span>
+              </span>
+            </div>
+            <div className="page-meta-col">
+              <span>vet402</span>
+              <span>{buildMonth()}</span>
+            </div>
+          </div>
+          <h1 className="page-title mt-8">{DOCS_SAFE_PAY_TITLE}</h1>
+          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{DOCS_SAFE_PAY_DESCRIPTION}</p>
+        </div>
+
+        <section id="why" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Why one place</h2>
+          <p className="text-[0.84375rem] text-brand">
+            A runtime that pays x402 sellers for its users has one function where a 402 turns into a signed payment.
+            Put safePay there and each payment the runtime makes is checked against vet402&apos;s purchase record first.
+            When vet402 stops a payment, the job can still finish with another seller vet402 saw deliver the same use in
+            the last 30 days, instead of failing.
+          </p>
+          <p className="text-[0.84375rem] text-brand">
+            safePay is in @vet402/sdk from 0.10.8. Until that version is on npm, build packages/sdk from the{" "}
+            <a href="https://github.com/vet402/vet402/tree/main/packages/sdk" className="underline">
+              repository
+            </a>
+            . The full option list is in the SDK README under Pay safely.
+          </p>
+          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+            {SAFE_PAY_KEEPS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="function" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">In your pay function</h2>
+          <p className="text-[0.84375rem] text-brand">
+            Replace the call that pays with safePay. Pass the payer&apos;s signer and the most the job may spend.
+          </p>
+          <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
+        </section>
+
+        <section id="fetch" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">As a fetch wrapper</h2>
+          <p className="text-[0.84375rem] text-brand">
+            When the runtime already wraps fetch to pay 402s, wrapFetchWithSafePay(fetch, account) has the same shape. It
+            resolves with the answer when one arrived and throws SafePayError with the full result otherwise.
+          </p>
+          <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
+        </section>
+
+        <section id="rules" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">What it does</h2>
+          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+            {SAFE_PAY_RULES.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="result" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Read the result</h2>
+          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+            <li>
+              <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed or degraded.
+            </li>
+            <li>
+              <code className="text-brand-deep">attempts</code>: each URL tried, vet402&apos;s verdict, whether it was
+              signed and paid, the transaction and the USD signed.
+            </li>
+            <li>
+              <code className="text-brand-deep">delivery</code>: whether the answer arrived (a 2xx status, a body, and the
+              content type the seller declared), and whether the body fits a declared output schema.
+            </li>
+            <li>
+              <code className="text-brand-deep">receipt</code>: the transaction, the seller&apos;s 402, the answer&apos;s
+              status and body hash and vet402&apos;s verdict, signed by the payer&apos;s wallet as EIP-712 typed data.
+            </li>
+            <li>
+              <code className="text-brand-deep">refundRequest</code>: when a signed payment did not deliver, a ready text
+              and the evidence for the seller. The runtime sends it, or passes it to its user.
+            </li>
+          </ul>
+        </section>
+
+        <section id="plan" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Plan without the SDK</h2>
+          <p className="text-[0.84375rem] text-brand">
+            A runtime in another language can read the same plan and sign with its own code. The hosted MCP tool
+            safe_pay_plan returns the payee, the price of the last delivered purchase as suggested_max_usd, and each
+            alternative with same_input_shape and pay_automatically. GET /api/v1/check returns the same alternatives
+            and inputShapeHash. See the{" "}
+            <Link href="/docs/mcp" className="underline">
+              MCP docs
+            </Link>{" "}
+            and the{" "}
+            <Link href="/docs/api" className="underline">
+              API reference
+            </Link>
+            .
+          </p>
+          <CodeBlock label="safe_pay_plan" code={PLAN_CALL} />
+        </section>
+
+        <section id="report" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Report a result</h2>
+          <p className="text-[0.84375rem] text-brand">
+            A runtime may send a receipt to POST /api/v1/safepay/reports. vet402 counts a report when the receipt
+            signature checks and the transaction is found on chain, once per transaction. The seller page shows the
+            counts of delivered and not delivered reports, with no body and no buyer. Until the report store is open, the
+            route answers 503 with not_accepting_yet and keeps nothing.
+          </p>
+          <CodeBlock label="Send a safePay receipt" code={REPORT_CALL} />
+        </section>
+      </article>
+    </main>
+  );
+}

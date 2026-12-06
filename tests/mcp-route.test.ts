@@ -78,6 +78,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "check_my_x402_endpoint",
     "check_payment_proof",
     "get_purchase_receipts",
+    "safe_pay_plan",
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
   assert.deepEqual(tools.map((t) => t.name).sort(), expected.sort());

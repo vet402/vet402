@@ -52,6 +52,18 @@ export const TOOL_TEXT = {
       "It does not judge whether the response content was correct. Each receipt_sha256 is a line in the ledger root payload of the UTC day anchor.day. " +
       "Checks are at https://vet402.com/docs/receipts. Up to 5 receipts per call. It changes no data, needs no API key and has no charge.",
   },
+  safe_pay_plan: {
+    title: "Plan a safe x402 payment without handing over a key",
+    description:
+      "Required: url (absolute https, for example https://api.exa.ai/search). " +
+      "Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. " +
+      "pay_original is true when vet402 says ALLOW for the URL. pay_to, network and asset are the terms of the last purchase where content came back, and suggested_max_usd is its price, to pass as maxUsd. " +
+      "alternatives lists listings from other sellers that delivered the same use in the last 30 days when vet402 says WARN or BLOCK. same_input_shape is true when a listing's input_shape_hash equals this listing's, and pay_automatically is true when safePay would pay it without asking. " +
+      "Any other alternative needs your own decision before a payment. steps says the order in plain words, and sdk_call is the SDK line that runs it. " +
+      "A URL that vet402 has no record of comes back with not_in_catalog set to true and pay_original false. " +
+      "It changes no data, needs no API key and has no charge. Up to 120 calls per minute per IP. " +
+      `How safePay works is at ${SITE}/docs/safe-pay.`,
+  },
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:

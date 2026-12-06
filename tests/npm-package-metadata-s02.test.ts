@@ -45,7 +45,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/mcp-server",
-    version: "0.3.4",
+    version: "0.3.5",
     description:
       "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",

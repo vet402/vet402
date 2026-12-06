@@ -7,6 +7,7 @@ import { explainTrustScore } from "./explain.js";
 import { sanitizeToolError } from "./tool-errors.js";
 import { assertMcpPayPolicy, payIfTrusted, type PayIfTrustedSigner } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, UNCONFIGURED_SVM_SIGNER } from "./payer.js";
+import { runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import {
   mergePolicyFromEnv,
@@ -28,7 +29,7 @@ import {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.3.4",
+    version: "0.3.5",
 });
 
 
@@ -588,6 +589,54 @@ server.tool(
     } catch (error) {
       if (reservedUsd !== null) releaseSessionSpend(reservedUsd);
       return scoreToolFailure(error);
+    }
+  },
+);
+
+server.tool(
+  "safe_pay",
+  [
+    "Pay an x402 URL with the wallet set in this server's own env, through safePay from @vet402/sdk.",
+    "The key never leaves this machine. vet402 answers the checks and never signs.",
+    "",
+    "What it does: vet402 checks the URL first. ALLOW pays it. When vet402 says WARN or BLOCK, or has no record,",
+    "it tries the alternatives vet402 names for the same use, in vet402's order, but pays one automatically only",
+    "when its inputShapeHash equals the checked listing's (the same request fits both). Any other alternative",
+    "comes back in alternatives with notPaidBecause, for you to decide. At most one payment succeeds.",
+    "",
+    "Read status first: paid | no_payment_required | refused | failed | degraded. paid means the answer arrived.",
+    "failed with a signed attempt means money may have moved, so nothing else was tried. degraded means vet402",
+    "could not be read in time and nothing more was paid. attempts lists every URL tried, its verdict, signed,",
+    "txHash and amountUsd. spent_usd is the total signed in this call and never exceeds max_usd.",
+    "",
+    "After a payment, delivery says whether the answer arrived (2xx, a body, and the declared content type),",
+    "receipt is an EIP-712 receipt signed by your own wallet, and refund_request is a ready text for the seller",
+    "when a signed payment did not deliver. vet402 stores none of it and sends nothing.",
+    `response carries the answer's status and the first ${SAFE_PAY_BODY_PREVIEW_CHARS} characters of its body.`,
+    "",
+    `maxUsd is capped by ${MAX_PER_TX_USD_ENV} in this server's env (default $${DEFAULT_MAX_PER_TX_USD}) and by VOUCH_SESSION_MAX_USD.`,
+    "Tool input can lower the limit, never raise it. Without VOUCH_PAYER_PRIVATE_KEY and viem the tool refuses",
+    "with payer_not_configured before anything is read. Paying runs on Base in USDC.",
+  ].join("\n"),
+  {
+    url: z.string().max(2048).describe("The https URL that answers 402"),
+    method: z.enum(["GET", "POST"]).optional().describe("HTTP method. Default GET"),
+    body: z.string().max(65536).optional().describe("Request body for POST, sent as is"),
+    contentType: z.string().max(200).optional().describe("Content type of body. Default application/json"),
+    maxUsd: z.number().positive().optional().describe(`Total USD this call may sign across every attempt. Default and upper limit: ${MAX_PER_TX_USD_ENV} in the server env (default 1)`),
+    fallback: z.enum(["same-use", "off"]).optional().describe("same-use (default) tries vet402's alternatives with the same input shape. off makes one attempt"),
+    maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
+  },
+  async ({ url, method, body, contentType, maxUsd, fallback, maxAttempts }) => {
+    try {
+      const signer = await resolvePayer();
+      const out = await runSafePayTool({ url, method, body, contentType, maxUsd, fallback, maxAttempts }, { env: process.env, signer, fetch });
+      return { content: [{ type: "text" as const, text: JSON.stringify(out, null, 2) }] };
+    } catch (error) {
+      return {
+        content: [{ type: "text" as const, text: sanitizeToolError(error) }],
+        isError: true,
+      };
     }
   },
 );

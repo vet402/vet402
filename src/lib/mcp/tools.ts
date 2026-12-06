@@ -61,6 +61,9 @@ import {
   checkSellerOutput,
   findSellersInput,
   findSellersOutput,
+  safePayPlanInput,
+  safePayPlanOutput,
+  type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
   SELLER_TEXT_MAX_CHARS,
   type CheckEndpointOutput,
@@ -106,6 +109,7 @@ export const TOOL_NAMES = {
   checkConcordium: "check_concordium_agent",
   checkNearAi: "check_nearai_attestation",
   getReceipts: "get_purchase_receipts",
+  safePayPlan: "safe_pay_plan",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -489,6 +493,77 @@ export async function checkSeller(
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   return out;
+}
+
+// ------------------------------------------------------------
+// safe_pay_plan (SAFE_PAY A4, 2026-12-06)
+// ------------------------------------------------------------
+
+/** The network names safePay's default Base payer accepts (CHAIN_PROFILES.base in @vet402/sdk). */
+const SAFE_PAY_DEFAULT_NETWORKS = new Set(["eip155:8453", "base"]);
+
+/**
+ * The plan safePay follows for one URL, built from the same reads as check_x402_seller. Keyless: it names
+ * who to pay, the alternatives safePay would pay automatically, and a maxUsd. The caller's wallet signs.
+ */
+export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPlanOutput {
+  const vt = seller.verified_terms;
+  const price = vt && /^[0-9]+$/.test(vt.amount) ? Number(vt.amount) / 1_000_000 : null;
+  const subjectHash = seller.inputShapeHash;
+  const subjectNetwork = vt?.network ?? null;
+  const alternatives = seller.alternatives.map((a) => {
+    const same = subjectHash === null || a.inputShapeHash === null ? null : a.inputShapeHash === subjectHash;
+    const networkOk =
+      a.network === null ? true : subjectNetwork !== null ? a.network === subjectNetwork : SAFE_PAY_DEFAULT_NETWORKS.has(a.network);
+    return {
+      host: a.host,
+      resource_url: a.resourceUrl,
+      network: a.network,
+      delivered_count: a.deliveredCount,
+      last_delivered_at: a.lastDeliveredAt,
+      input_shape_hash: a.inputShapeHash,
+      same_input_shape: same,
+      pay_automatically: same === true && networkOk,
+    };
+  });
+  const payOriginal = seller.recommendation === "ALLOW";
+  const auto = alternatives.filter((a) => a.pay_automatically).length;
+  const steps = seller.not_in_catalog
+    ? ["vet402 has no record of this URL, so safePay stops before signing.", "Open diagnose_url from check_x402_seller to read the live 402."]
+    : payOriginal
+      ? [
+          "safePay checks the URL with vet402 and gets ALLOW.",
+          "Your wallet signs one payment to pay_to, up to suggested_max_usd.",
+          "safePay checks that the answer arrived and signs a receipt with your wallet.",
+        ]
+      : [
+          `safePay checks the URL with vet402 and gets ${seller.recommendation ?? "no verdict"}, so it does not pay this URL.`,
+          auto > 0
+            ? `It tries the ${auto} alternative listing(s) marked pay_automatically, in this order, and stops after the first one that delivers.`
+            : "No alternative has the same input shape, so safePay pays nothing and returns the alternatives for your decision.",
+          "Each payment is signed by your own wallet, and the total stays under the maxUsd you pass.",
+        ];
+  return {
+    url,
+    canonical_url: seller.canonical_url,
+    not_in_catalog: seller.not_in_catalog,
+    recommendation: seller.recommendation,
+    pay_original: payOriginal,
+    pay_to: vt?.pay_to ?? null,
+    network: vt?.network ?? null,
+    asset: vt?.asset ?? null,
+    last_delivered_price_usd: price,
+    suggested_max_usd: price,
+    input_shape_hash: subjectHash,
+    alternatives,
+    steps,
+    signer: "caller",
+    sdk_call: `safePay(${JSON.stringify(url)}, init, { account, maxUsd: ${price ?? 1} })`,
+    record_url: seller.record_url,
+    method_url: METHOD_URL,
+    as_of: seller.as_of,
+    rules_version: seller.rules_version,
+  };
 }
 
 function copyPurchase(p: L1PurchaseOut): L1PurchaseOut {
@@ -948,6 +1023,23 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           keys_url: PURCHASE_RECEIPT_JWKS_URL,
           retrieved_at: (deps.now ?? (() => new Date()))().toISOString(),
         });
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.safePayPlan,
+    {
+      title: TOOL_TEXT.safe_pay_plan.title,
+      description: TOOL_TEXT.safe_pay_plan.description,
+      inputSchema: safePayPlanInput,
+      outputSchema: safePayPlanOutput,
+      annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.safePayPlan, async () => {
+        if (!args.url?.trim()) return fail("missing_x402_url");
+        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
+        const seller = await checkSeller(deps, { url: args.url, method: args.method });
+        return ok(safePayPlanOf(args.url, seller));
       }),
   );
   if (!FIND_TOOL_ENABLED) return;

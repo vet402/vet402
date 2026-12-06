@@ -14,6 +14,6 @@
  * reports stays a literal in `index.ts` (the repo-level `tests/docs-surface-parity.test.ts` reads it
  * there), so a release bumps three places: `package.json`, `index.ts` and this constant.
  */
-export const MCP_VERSION = "0.3.4";
+export const MCP_VERSION = "0.3.5";
 
 export const MCP_USER_AGENT = `vet402-mcp/${MCP_VERSION}`;
