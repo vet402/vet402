@@ -1,0 +1,442 @@
+/**
+ * safePay(url, init, options): pay through vet402, and when vet402 stops the payment, try a seller
+ * vet402 has seen deliver the same use.
+ *
+ * This file adds no second judgment on whether to sign. Every payment goes through pay(), which
+ * goes through payOrRefuse. safePay only decides which URL to hand to pay() next and when to stop.
+ *
+ * Rules (SAFE_PAY_ROADMAP A1 to A6, B1 to B3):
+ * - The first URL is the caller's. When pay() refuses it because vet402 said WARN or BLOCK, or has no
+ *   record of it, safePay reads the alternatives vet402 attached to that decision.
+ * - An alternative is paid automatically only when vet402 gave both the original listing and the
+ *   alternative row an `inputShapeHash` (a hash of the declared input shape alone) and the two are
+ *   equal. Every other alternative is returned in `alternatives` for the caller to decide.
+ * - At most one payment succeeds. Once an answer arrives, nothing else is tried.
+ * - When pay() returns "failed" with `signed: true`, a payment may be on chain, so safePay stops and
+ *   counts that amount against `maxUsd`.
+ * - `maxUsd` caps the total of every payment signed in this call. `maxAttempts` caps pay() calls.
+ * - When vet402 is slow or unreadable, safePay returns "degraded" and pays nothing more by default.
+ * - Requests to vet402's API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
+ * - After a payment, the answer is checked for delivery (B1), a receipt is signed by the buyer's
+ *   wallet (B2), and an undelivered payment gets a refund request the caller can send (B3).
+ *   vet402 stores none of this and sends nothing.
+ */
+import { CHAIN_PROFILES } from "./chain-profile.js";
+import { DEFAULT_API_URL } from "./index.js";
+import { pay } from "./pay.js";
+import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
+import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
+import { sha256Hex, signSafePayReceipt, ZERO_BYTES32 } from "./safe-pay-receipt.js";
+import { SDK_SAFEPAY_USER_AGENT, SDK_USER_AGENT } from "./user-agent.js";
+import { toPayArgs } from "./vet402-fetch.js";
+/** Default cap on pay() calls in one safePay call, the original URL included. */
+export const DEFAULT_SAFE_PAY_MAX_ATTEMPTS = 3;
+/** Default wall-clock limit for each vet402 read (resolve and decision) inside safePay. */
+export const DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS = 5_000;
+const USDC_UNITS = 1_000_000;
+function isObject(v) {
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+function hashOf(v) {
+    return typeof v === "string" && v.trim() !== "" ? v : null;
+}
+/** The largest whole number of micro-USD whose USD value pay() would accept under `usd`. */
+function usdToMicrosFloor(usd) {
+    let m = Math.floor(usd * USDC_UNITS);
+    while ((m + 1) / USDC_UNITS <= usd)
+        m += 1;
+    while (m > 0 && m / USDC_UNITS > usd)
+        m -= 1;
+    return m;
+}
+function microsOfAmount(amount) {
+    if (typeof amount !== "string" || !/^[0-9]+$/.test(amount))
+        return null;
+    const n = Number(amount);
+    return Number.isSafeInteger(n) ? n : null;
+}
+function timedOut() {
+    return new DOMException("vet402 read took longer than checkTimeoutMs", "TimeoutError");
+}
+function withDeadline(p, ms) {
+    let timer;
+    return Promise.race([
+        p,
+        new Promise((_, reject) => {
+            timer = setTimeout(() => reject(timedOut()), ms);
+        }),
+    ]).finally(() => clearTimeout(timer));
+}
+/**
+ * The fetch handed to pay(). It changes nothing a seller sees. On vet402's API it renames the SDK
+ * as `vet402-sdk/<v> safePay`, bounds the resolve and decision reads, and keeps a copy of the
+ * decision so safePay can read the alternatives without a second request.
+ */
+function capturingFetch(base, apiBase, resource, checkTimeoutMs, expectInputShapeHash, cap) {
+    return async (input, init) => {
+        const target = input instanceof Request ? input.url : String(input);
+        if (!target.startsWith(`${apiBase}/`)) {
+            const res = await base(input, init);
+            if (target === resource && res.status === 402)
+                cap.paymentRequired = res.headers.get("payment-required");
+            return res;
+        }
+        const headers = new Headers(init?.headers);
+        if (headers.get("user-agent") === SDK_USER_AGENT)
+            headers.set("user-agent", SDK_SAFEPAY_USER_AGENT);
+        const next = { ...init, headers };
+        const isResolve = target.startsWith(`${apiBase}/resolve?`);
+        const isDecision = target.startsWith(`${apiBase}/resources/`) && target.includes("/decision?");
+        if (!isResolve && !isDecision)
+            return base(input, next);
+        let res;
+        let text;
+        try {
+            res = await withDeadline(base(input, next), checkTimeoutMs);
+            text = await withDeadline(res.text(), checkTimeoutMs);
+        }
+        catch (err) {
+            cap.degraded = true;
+            throw err;
+        }
+        let body = null;
+        try {
+            body = JSON.parse(text);
+        }
+        catch {
+            body = null;
+        }
+        if (isDecision) {
+            if (res.status === 404 && isObject(body) && body.error === "not_found") {
+                cap.noRecord = true;
+            }
+            else if (!res.ok || !isObject(body)) {
+                cap.degraded = true;
+            }
+            else {
+                if (body.degraded === true)
+                    cap.degraded = true;
+                cap.decision = body;
+                if (expectInputShapeHash !== null && hashOf(body.inputShapeHash) !== expectInputShapeHash) {
+                    // The alternative's own decision no longer has the input shape the row promised. Stop before
+                    // pay() can sign: an unreadable decision is a refusal in payOrRefuse.
+                    cap.shapeChanged = true;
+                    return new Response("vet402 decision input shape changed", { status: 503 });
+                }
+            }
+        }
+        else if (!res.ok || !isObject(body)) {
+            cap.degraded = true;
+        }
+        return new Response(text, { status: res.status, statusText: res.statusText, headers: res.headers });
+    };
+}
+function networkMatches(rowNetwork, network) {
+    if (rowNetwork === null)
+        return true;
+    const p = CHAIN_PROFILES[network];
+    return rowNetwork === p.network || rowNetwork === p.v1Slug;
+}
+function candidateOf(row) {
+    if (typeof row.resourceUrl !== "string")
+        return null;
+    let u;
+    try {
+        u = new URL(row.resourceUrl);
+    }
+    catch {
+        return null;
+    }
+    if (u.protocol !== "https:")
+        return null;
+    return {
+        host: typeof row.host === "string" ? row.host : u.host,
+        resourceUrl: row.resourceUrl,
+        network: typeof row.network === "string" ? row.network : null,
+        deliveredCount: typeof row.deliveredCount === "number" ? row.deliveredCount : 0,
+        lastDeliveredAt: typeof row.lastDeliveredAt === "string" ? row.lastDeliveredAt : "",
+        inputShapeHash: hashOf(row.inputShapeHash),
+    };
+}
+function refundText(r) {
+    const amountUsd = microsOfAmount(r.amount);
+    const price = amountUsd === null ? "the requested amount" : `${(amountUsd / USDC_UNITS).toFixed(6)} USDC`;
+    const lines = [
+        `I paid ${price} for ${r.resource}${r.network ? ` on ${r.network}` : ""}.`,
+        r.txHash ? `The payment transaction is ${r.txHash}.` : "The seller did not name a transaction for the payment.",
+        `The paid answer did not arrive (${r.reason}).`,
+        "Please send the answer or refund the payment to the paying address.",
+        "The signed receipt and the 402 that asked for the payment are attached.",
+    ];
+    return { subject: `Refund request for ${r.resource}`, text: lines.join("\n") };
+}
+async function appendJsonl(path, row) {
+    // node:fs is loaded only when a store is set, so browsers and edge runtimes can use safePay.
+    const { appendFile, mkdir } = await import("node:fs/promises");
+    const { dirname } = await import("node:path");
+    await mkdir(dirname(path), { recursive: true });
+    await appendFile(path, JSON.stringify(row) + "\n", "utf8");
+}
+function validateOptions(options) {
+    if (!options || options.account === undefined || options.account === null)
+        throw new Error("invalid_payer: pass account");
+    const maxUsd = options.maxUsd ?? DEFAULT_MAX_PER_TX_USD;
+    if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0)
+        throw new Error("invalid_max_usd: pass a positive number");
+    const maxAttempts = options.maxAttempts ?? DEFAULT_SAFE_PAY_MAX_ATTEMPTS;
+    if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) {
+        throw new Error("invalid_max_attempts: pass an integer from 1 through 10");
+    }
+    const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
+    if (!Number.isInteger(checkTimeoutMs) || checkTimeoutMs < 1 || checkTimeoutMs > 2_147_483_647) {
+        throw new Error("invalid_check_timeout_ms: pass an integer from 1 through 2147483647");
+    }
+    const fallback = options.fallback ?? "same-use";
+    if (fallback !== "same-use" && fallback !== "off")
+        throw new Error('invalid_fallback: pass "same-use" or "off"');
+    const onDegraded = options.onDegraded ?? "stop";
+    if (onDegraded !== "stop" && onDegraded !== "next")
+        throw new Error('invalid_on_degraded: pass "stop" or "next"');
+    return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs };
+}
+export async function safePay(url, init, options) {
+    if (typeof url !== "string" && !(url instanceof URL)) {
+        throw new Error("invalid_url: pass the URL as a string or URL, and put the method, headers and body in init");
+    }
+    const original = String(url);
+    if (new URL(original).protocol !== "https:")
+        throw new Error("invalid_url: the seller URL must use https");
+    const { maxMicros, maxAttempts, checkTimeoutMs } = validateOptions(options);
+    const fallback = options.fallback ?? "same-use";
+    const onDegraded = options.onDegraded ?? "stop";
+    const network = options.network ?? "base";
+    if (!Object.hasOwn(CHAIN_PROFILES, network))
+        throw new Error("invalid_network");
+    const baseFetch = options.fetch ?? globalThis.fetch;
+    const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+    const method = (init?.method ?? "GET").toUpperCase();
+    const attempts = [];
+    const skipped = [];
+    let queue = [];
+    let subjectHash = null;
+    let spentMicros = 0;
+    let reasonCodes = [];
+    const extra = [];
+    let status = "refused";
+    let last = null;
+    const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct, onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, ...payExtras } = options;
+    const runOne = async (target, role, expect) => {
+        const cap = { degraded: false, noRecord: false, shapeChanged: false, decision: null, paymentRequired: null };
+        const remaining = maxMicros - spentMicros;
+        const result = await pay(target, init, {
+            ...payExtras,
+            account: options.account,
+            maxUsd: remaining / USDC_UNITS,
+            fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
+        });
+        let signedMicros = 0;
+        if (result.signed) {
+            // Count what was signed. When the amount cannot be read, count the whole remaining budget.
+            signedMicros = Math.min(microsOfAmount(result.receipt?.amount) ?? remaining, remaining);
+            spentMicros += signedMicros;
+        }
+        const outcome = result.status === "refused" && cap.shapeChanged ? "input_shape_changed"
+            : result.status === "refused" && cap.degraded ? "degraded"
+                : result.status;
+        attempts.push({
+            url: target,
+            role,
+            recommendation: result.recommendation,
+            paid: result.status === "paid",
+            signed: result.signed,
+            txHash: result.txHash,
+            amountUsd: signedMicros / USDC_UNITS,
+            outcome,
+            reasonCodes: result.reasonCodes,
+        });
+        reasonCodes = result.reasonCodes;
+        last = { result, url: target, cap };
+        return { result, cap, outcome };
+    };
+    // --- 1. The caller's URL ---
+    const first = await runOne(original, "original", null);
+    const firstRec = first.result.recommendation;
+    const stoppedByVerdict = first.result.status === "refused" &&
+        !first.result.signed &&
+        !first.cap.degraded &&
+        (first.cap.noRecord || firstRec === "WARN" || firstRec === "BLOCK");
+    if (first.outcome === "degraded") {
+        status = "degraded";
+    }
+    else if (first.result.status !== "refused" || first.result.signed) {
+        status = first.result.status;
+    }
+    else if (stoppedByVerdict) {
+        subjectHash = hashOf(first.cap.decision?.inputShapeHash);
+        const rows = Array.isArray(first.cap.decision?.alternatives) ? first.cap.decision.alternatives : [];
+        const seen = new Set([original]);
+        for (const raw of rows) {
+            if (!isObject(raw))
+                continue;
+            const c = candidateOf(raw);
+            if (c === null || seen.has(c.resourceUrl))
+                continue;
+            seen.add(c.resourceUrl);
+            if (fallback === "off")
+                skipped.push({ ...c, notPaidBecause: "not_tried" });
+            else if (!networkMatches(c.network, network))
+                skipped.push({ ...c, notPaidBecause: "network_differs" });
+            else if (subjectHash === null || c.inputShapeHash === null)
+                skipped.push({ ...c, notPaidBecause: "input_shape_unknown" });
+            else if (c.inputShapeHash !== subjectHash)
+                skipped.push({ ...c, notPaidBecause: "input_shape_differs" });
+            else
+                queue.push(c);
+        }
+    }
+    // --- 2. Alternatives with the same input shape, in vet402's order ---
+    if (status === "refused" && fallback === "same-use") {
+        while (queue.length > 0) {
+            if (attempts.length >= maxAttempts) {
+                extra.push("max_attempts");
+                break;
+            }
+            if (maxMicros - spentMicros <= 0) {
+                extra.push("budget_exhausted");
+                break;
+            }
+            const c = queue.shift();
+            const r = await runOne(c.resourceUrl, "alternative", subjectHash);
+            if (r.result.status === "paid" || r.result.status === "no_payment_required" || r.result.signed) {
+                status = r.result.status;
+                break;
+            }
+            if (r.outcome === "degraded" && onDegraded === "stop") {
+                status = "degraded";
+                break;
+            }
+            // Refused with nothing signed: safe to try the next one.
+        }
+        for (const c of queue)
+            skipped.push({ ...c, notPaidBecause: "not_tried" });
+        queue = [];
+    }
+    // --- 3. After the payment: delivery, receipt, refund request ---
+    const done = last;
+    let response = null;
+    let finalUrl = null;
+    let delivery = null;
+    let receipt = null;
+    let refundRequest = null;
+    let receiptStoreError = null;
+    if (done !== null && (done.result.status !== "refused" || done.result.signed)) {
+        const pr = done.result;
+        let bodyBytes = null;
+        if (pr.response !== null) {
+            try {
+                bodyBytes = new Uint8Array(await pr.response.arrayBuffer());
+            }
+            catch {
+                bodyBytes = new Uint8Array(0);
+            }
+            response = new Response(bodyBytes.byteLength === 0 && (pr.response.status === 204 || pr.response.status === 304) ? null : bodyBytes, {
+                status: pr.response.status,
+                statusText: pr.response.statusText,
+                headers: pr.response.headers,
+            });
+            finalUrl = done.url;
+        }
+        const challenge = decodePaymentRequired(done.cap.paymentRequired);
+        const declared = readDeclaredOutput(challenge, pr.receipt?.payTo ?? null);
+        delivery = judgeDelivery(pr.response === null ? null : { status: pr.response.status, contentType: pr.response.headers.get("content-type"), body: bodyBytes ?? new Uint8Array(0) }, declared);
+        const bodySha256 = bodyBytes !== null && bodyBytes.byteLength > 0 ? await sha256Hex(bodyBytes) : null;
+        if (pr.signed) {
+            const challengeSha256 = done.cap.paymentRequired === null ? ZERO_BYTES32 : await sha256Hex(done.cap.paymentRequired);
+            const payer = typeof options.account.address === "string" ? options.account.address : "";
+            const message = {
+                resource: done.url,
+                method,
+                network: pr.receipt?.network ?? CHAIN_PROFILES[network].network,
+                asset: pr.receipt?.asset ?? "",
+                payTo: pr.receipt?.payTo ?? "",
+                amount: pr.receipt?.amount ?? "",
+                payer,
+                txHash: pr.txHash ?? "",
+                challengeSha256,
+                responseStatus: pr.response?.status ?? 0,
+                bodySha256: bodySha256 ?? ZERO_BYTES32,
+                verdict: pr.recommendation ?? "",
+                delivered: delivery.delivered,
+                issuedAt: Math.floor(Date.now() / 1000),
+            };
+            // A payer that is not an EVM address cannot sign this typed data, so it gets the unsigned copy.
+            receipt = await signSafePayReceipt(/^0x[0-9a-fA-F]{40}$/.test(payer) ? options.account : {}, message, done.cap.paymentRequired);
+            if (options.receiptStore !== undefined) {
+                try {
+                    await appendJsonl(options.receiptStore, receipt);
+                }
+                catch (err) {
+                    receiptStoreError = err instanceof Error ? err.message : String(err);
+                }
+            }
+            if (!delivery.delivered) {
+                const words = refundText({ resource: done.url, amount: pr.receipt?.amount ?? null, network: pr.receipt?.network ?? null, txHash: pr.txHash, reason: delivery.reason });
+                refundRequest = {
+                    resource: done.url,
+                    payTo: pr.receipt?.payTo ?? null,
+                    network: pr.receipt?.network ?? null,
+                    amount: pr.receipt?.amount ?? null,
+                    txHash: pr.txHash,
+                    reason: delivery.reason,
+                    ...words,
+                    evidence: { receipt, paymentRequired: done.cap.paymentRequired, responseStatus: pr.response?.status ?? null, bodySha256 },
+                };
+                if (options.onUndelivered) {
+                    try {
+                        await options.onUndelivered(refundRequest);
+                    }
+                    catch {
+                        extra.push("on_undelivered_threw");
+                    }
+                }
+            }
+        }
+    }
+    return {
+        status,
+        finalUrl,
+        response,
+        attempts,
+        alternatives: skipped,
+        spentUsd: spentMicros / USDC_UNITS,
+        delivery,
+        receipt,
+        refundRequest,
+        reasonCodes: [...reasonCodes, ...extra],
+        receiptStoreError,
+    };
+}
+export class SafePayError extends Error {
+    result;
+    constructor(result) {
+        super(`vet402 safePay ${result.status}: ${result.reasonCodes.join(", ") || "no answer"}`);
+        this.name = "SafePayError";
+        this.result = result;
+    }
+}
+/**
+ * Returns a function with the same call shape as fetch, the way x402's `wrapFetchWithPayment(fetch, account)`
+ * does. Each call runs safePay() for that URL. It resolves with the answer when one arrived (paid or free)
+ * and throws {@link SafePayError} with the full result on `.result` otherwise. `onResult` sees every result.
+ */
+export function wrapFetchWithSafePay(fetchImpl, account, options = {}) {
+    const { onResult, ...rest } = options;
+    return async (input, init) => {
+        const args = await toPayArgs(input, init);
+        const result = await safePay(args.url, args.init, { ...rest, account, fetch: fetchImpl });
+        onResult?.(result);
+        if (result.response !== null && (result.status === "paid" || result.status === "no_payment_required"))
+            return result.response;
+        throw new SafePayError(result);
+    };
+}

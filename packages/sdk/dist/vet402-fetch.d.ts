@@ -17,6 +17,11 @@ export type Vet402AbortError = DOMException & {
     readonly vet402PayResult: PayResult;
     cause: unknown;
 };
+/** Turns fetch arguments into pay() arguments. Also used by wrapFetchWithSafePay. */
+export declare function toPayArgs(input: RequestInfo | URL, init?: RequestInit): Promise<{
+    url: string;
+    init: RequestInit | undefined;
+}>;
 /**
  * Returns a function with the same call shape as fetch. Each call runs pay() for that URL.
  * A 2xx Response means the seller answered after payment or asked for no payment. It does not

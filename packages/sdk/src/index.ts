@@ -70,6 +70,44 @@ export {
   type PayResult,
   type PayStatus,
 } from "./pay.js";
+// safePay(): pay(), and when vet402 stops the payment, a seller with the same input shape. Plus the
+// delivery check, the buyer-signed receipt and a refund request the caller can send.
+export {
+  safePay,
+  wrapFetchWithSafePay,
+  SafePayError,
+  DEFAULT_SAFE_PAY_MAX_ATTEMPTS,
+  DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS,
+  type SafePayOptions,
+  type SafePayResult,
+  type SafePayStatus,
+  type SafePayAttempt,
+  type SafePayAttemptOutcome,
+  type SafePayCandidate,
+  type SafePayRefundRequest,
+} from "./safe-pay.js";
+export {
+  signSafePayReceipt,
+  verifySafePayReceipt,
+  sha256Hex,
+  SAFE_PAY_RECEIPT_DOMAIN,
+  SAFE_PAY_RECEIPT_TYPES,
+  SAFE_PAY_RECEIPT_PRIMARY_TYPE,
+  ERC1271_MAGIC_VALUE,
+  type SafePayReceipt,
+  type SafePayReceiptMessage,
+  type SafePayReceiptVerification,
+  type VerifySafePayReceiptOptions,
+} from "./safe-pay-receipt.js";
+export {
+  judgeDelivery,
+  readDeclaredOutput,
+  decodePaymentRequired,
+  contentTypeMatches,
+  shapeMismatch,
+  type SafePayDelivery,
+  type DeclaredOutput,
+} from "./safe-pay-delivery.js";
 export {
   createVet402Fetch,
   MAX_REQUEST_BODY_BYTES,

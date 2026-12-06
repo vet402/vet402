@@ -9,6 +9,11 @@ export { payOrRefuse, isDecisionStale, readDemoDecisions, readL1Decisions, appen
 SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, } from "./pay-or-refuse.js";
 // pay(): the standard path. Checks the seller with vet402, then pays through payOrRefuse.
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, } from "./pay.js";
+// safePay(): pay(), and when vet402 stops the payment, a seller with the same input shape. Plus the
+// delivery check, the buyer-signed receipt and a refund request the caller can send.
+export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, } from "./safe-pay.js";
+export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, } from "./safe-pay-receipt.js";
+export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMatches, shapeMismatch, } from "./safe-pay-delivery.js";
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, } from "./vet402-fetch.js";
 export { sellerLint, sellerLintExitCode, sellerLintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, } from "./seller-lint.js";
 // x402 auth-capture（E4・2026-11-11）。届かなかった hold を期限後に**買い手の財布が**取り戻す関数と、エスクローの状態の読み。
@@ -309,7 +314,7 @@ function assertWallet(wallet) {
     if (!WALLET_RE.test(wallet))
         throw new Error("invalid_wallet_address");
 }
-export function createVouchClient(options) {
+export function createVouchClient(options = {}) {
     return new VouchClient(options);
 }
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, } from "./vet402-read-hook.js";

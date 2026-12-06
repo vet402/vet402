@@ -15,8 +15,14 @@
  * statically without pulling anything into the refuse path.
  */
 /** Kept equal to `package.json`'s `version` by `test/user-agent.test.mjs`. */
-export const SDK_VERSION = "0.10.5";
+export const SDK_VERSION = "0.10.8";
 export const SDK_USER_AGENT = `vet402-sdk/${SDK_VERSION}`;
+/**
+ * safePay's requests to vet402's API name the call as well: `vet402-sdk/<version> safePay`. The server
+ * still reads the name and version (a space may follow the version), so these calls count as
+ * vet402-sdk and can also be counted apart.
+ */
+export const SDK_SAFEPAY_USER_AGENT = `${SDK_USER_AGENT} safePay`;
 /**
  * True where `fetch` belongs to a browser (a page, a worker, a webview).
  * Browsers either ignore a `User-Agent` set from script or treat it as a

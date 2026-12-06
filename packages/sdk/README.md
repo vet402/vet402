@@ -233,6 +233,69 @@ const response = await vet402Fetch("https://api.example.com/v1/quote");
 - `Request` bodies are read up to `MAX_REQUEST_BODY_BYTES` (10 MiB). Larger bodies cancel the stream and throw `invalid_body: request body is larger than 10 MiB` before the seller is called. POST, PUT and PATCH with a zero-length body are sent as empty bytes, not dropped. GET and HEAD send no body. `invalid_url` and `invalid_body` from `pay()` are plain `Error`s.
 - A returned `Response` means the same thing as `PayResult.response` after `pay()`. A 2xx body does not by itself prove delivery when `pay()` would not either.
 
+## Pay safely
+
+`safePay` finishes the job when vet402 stops a payment. It calls `pay()` first. When vet402 says WARN or BLOCK, or has no record of the URL, `safePay` tries the sellers vet402 attached to that decision, in vet402's order. These are other sellers vet402 saw deliver the same use in the last 30 days.
+
+```typescript
+import { safePay } from "@vet402/sdk";
+
+const result = await safePay("https://api.example.com/v1/quote", undefined, { account, maxUsd: 0.05 });
+if (result.response) console.log(result.finalUrl, await result.response.json());
+else console.log(result.status, result.reasonCodes, result.alternatives);
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `fallback` | `"same-use"` | `"off"` makes one `pay()` call and returns the alternatives untried |
+| `maxAttempts` | 3 | `pay()` calls in this call, the original URL included |
+| `maxUsd` | 1 | Total USD every payment signed in this call may add up to |
+| `checkTimeoutMs` | 5000 | Limit for each vet402 read. Past it the result is `"degraded"` |
+| `onDegraded` | `"stop"` | `"next"` skips an alternative vet402 could not answer for |
+| `receiptStore` | none | JSONL path. Each receipt is appended as one line |
+| `onUndelivered` | none | Called with the refund request when a paid answer did not arrive |
+
+Every other `pay()` option (`network`, `allowWarn`, `apiKey`, `fetch` ...) passes through.
+
+What `safePay` will and will not do:
+
+- It pays an alternative on its own only when vet402 gave both the original listing and the alternative an `inputShapeHash` (a hash of the declared input shape alone) and the two are equal. Any other alternative comes back in `alternatives` with the reason (`input_shape_unknown`, `input_shape_differs`, `network_differs`, `not_tried`) for you to decide. A vet402 server that sends no `inputShapeHash` means nothing is paid on its own.
+- Each alternative goes through `pay()`, so it needs its own ALLOW. If its own decision shows another input shape than the row promised, it is refused before signing.
+- At most one payment succeeds. Once an answer arrives, nothing else is tried.
+- When `pay()` returns `failed` with `signed: true`, a payment may be on chain. `safePay` stops there and counts that amount, so a retry cannot pay twice.
+- When vet402 is slow or cannot be read, the result is `"degraded"` and nothing more is signed.
+- `attempts[]` lists every `pay()` call with its URL, verdict, `paid`, `signed`, `txHash`, `amountUsd` and outcome. `spentUsd` is the total signed and never exceeds `maxUsd`.
+- Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
+- `pay()` and `payChecked()` behave exactly as before.
+
+### Delivery, receipt and refund request
+
+After a payment `safePay` checks the answer and returns `delivery: { delivered, shapeMatches, reason }`. Delivered means a 2xx status, a body, and a `Content-Type` that matches the type in the seller's 402. When the 402 also declares an output schema, `shapeMatches` says whether the body fits it.
+
+For every signed payment, `receipt` holds the transaction, the seller's 402, the answer's status, the sha256 of the body and vet402's verdict, signed by your own wallet as EIP-712 typed data (domain `vet402 safePay receipt`, version `1`). vet402 never stores it. A wallet without `signTypedData`, or one that refuses, gets the same receipt with `signature: null` and `unsigned_reason`.
+
+```typescript
+import { verifySafePayReceipt } from "@vet402/sdk";
+
+const check = await verifySafePayReceipt(result.receipt);
+// { valid: true, method: "ecdsa", reason: "ok" }
+```
+
+`verifySafePayReceipt` needs `viem`. For a smart account (ERC-1271) pass a client that can read the chain, for example a viem `PublicClient`: `verifySafePayReceipt(receipt, { client })`. Without that client a smart account's receipt is not reported as valid.
+
+When a payment was signed and the answer did not arrive, `refundRequest` holds a plain English message to the seller and the evidence (receipt, transaction, the 402). vet402 sends nothing. You decide whether and how to send it, for example from `onUndelivered`.
+
+### `wrapFetchWithSafePay`
+
+The same shape as x402's `wrapFetchWithPayment(fetch, account)`, so it drops in where that wrapper was. It resolves with the answer and throws `SafePayError` (full result on `.result`) when no answer arrived.
+
+```typescript
+import { wrapFetchWithSafePay } from "@vet402/sdk";
+
+const fetchSafely = wrapFetchWithSafePay(fetch, account, { maxUsd: 0.05 });
+const response = await fetchSafely("https://api.example.com/v1/quote");
+```
+
 ## `payOrRefuse` on Solana (0.7.0)
 
 `payOrRefuse` gates a payment **before** a signature exists: on anything other than `ALLOW` the
@@ -409,6 +472,12 @@ fee payer named in the 402 is the one who can submit it, while its blockhash is 
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.10.8
+
+- Adds `safePay`, which tries a seller with the same input shape when vet402 stops a payment. See [Pay safely](#pay-safely).
+- Adds `wrapFetchWithSafePay`, the delivery check (`judgeDelivery`), the buyer-signed receipt (`signSafePayReceipt`, `verifySafePayReceipt`) and the refund request.
+- `pay()`, `payChecked()` and `createVet402Fetch` are unchanged.
 
 ### 0.10.7
 

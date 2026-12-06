@@ -114,7 +114,8 @@ async function readRequestBody(signal: AbortSignal | null | undefined, req: Requ
   return out;
 }
 
-async function toPayArgs(
+/** Turns fetch arguments into pay() arguments. Also used by wrapFetchWithSafePay. */
+export async function toPayArgs(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<{ url: string; init: RequestInit | undefined }> {

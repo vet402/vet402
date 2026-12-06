@@ -103,7 +103,8 @@ async function readRequestBody(signal, req) {
     }
     return out;
 }
-async function toPayArgs(input, init) {
+/** Turns fetch arguments into pay() arguments. Also used by wrapFetchWithSafePay. */
+export async function toPayArgs(input, init) {
     const callerSignal = resolveCallerSignal(input, init);
     const req = new Request(input, init);
     throwIfAborted(callerSignal);

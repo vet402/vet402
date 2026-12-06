@@ -2,6 +2,9 @@ import { SpendGuard, type SpendGuardPolicy } from "./spend-guard.js";
 export { SpendGuard, DEFAULT_MAX_SCORE_AGE_MS, DECISION_FRESHNESS_SKEW_MS, type SpendGuardPolicy, type SpendGuardTrustPolicy, type SpendEvaluateInput, type SpendDenyReason, type SpendDecision, type SpendApprovalPrompt, type SpendApprovalHandler, } from "./spend-guard.js";
 export { payOrRefuse, isDecisionStale, readDemoDecisions, readL1Decisions, appendDecision, DEFAULT_DECISION_STORE, BASE_CHAIN, BASE_CHAIN_ID, BASE_USDC, DEFAULT_MAX_PER_TX_USD, PAY_REFUSE_REASONS, SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, type PayRail, type SvmPayOptions, type SvmPayerAccount, type SvmTransactionLike, type SvmKeypairLike, type PayOrRefuseBaseInput, type PayOrRefuseInput, type PayOrRefusePayeeInput, type PayOrRefuseNamedPayeeInput, type EnsGateInput, type PayEnsEvidence, type PayOrRefuseResult, type PayReceipt, type PayDecisionRecord, type PayPolicy, type PayEvidencePolicy, type PayEvidenceRow, type PayEvidenceSource, type PayRefuseReason, type PayerAccount, type X402Accept, type X402Settlement, type StoredDecision, type DecisionStoreOptions, type Eip3009Authorization, } from "./pay-or-refuse.js";
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, type PayOptions, type PayResult, type PayStatus, } from "./pay.js";
+export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, type SafePayOptions, type SafePayResult, type SafePayStatus, type SafePayAttempt, type SafePayAttemptOutcome, type SafePayCandidate, type SafePayRefundRequest, } from "./safe-pay.js";
+export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, type SafePayReceipt, type SafePayReceiptMessage, type SafePayReceiptVerification, type VerifySafePayReceiptOptions, } from "./safe-pay-receipt.js";
+export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMatches, shapeMismatch, type SafePayDelivery, type DeclaredOutput, } from "./safe-pay-delivery.js";
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, type Vet402AbortError, } from "./vet402-fetch.js";
 export { sellerLint, sellerLintExitCode, sellerLintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, type SellerLintOptions, type SellerLintDeclaration, type SellerLintResult, type SellerLintDialect, } from "./seller-lint.js";
 export { reclaimAuthCapture, readAuthCaptureState, outcomeFromState, AUTH_CAPTURE_SCHEME, AUTH_CAPTURE_ESCROW_V1_1, AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_SPEC_URL, MAX_CAPTURE_WINDOW_SECONDS, DEFAULT_DELIVERY_TIMEOUT_MS, type AuthCaptureOptions, type AuthCaptureReceipt, type AuthCaptureOutcome, type AuthCapturePaymentInfo, type AuthCaptureStateReader, type AuthCaptureDeliveryFailure, type AuthCaptureRecovery, } from "./auth-capture.js";
@@ -305,6 +308,17 @@ export type L0Status = "pass" | "fail" | "unverified";
 export type Dialect = "v1" | "v2" | "both" | "unpayable" | "mpp";
 export type L2Status = "conform" | "mismatch" | "undeclared";
 export type OfferStability = "stable" | "drifting" | "unknown";
+export type DemandShape = {
+    window_days: number;
+    distinct_payers: number;
+    settlements: number;
+    top_payer_amount_share: number | null;
+    hhi: number | null;
+    repeat_payer_share: number | null;
+    excluded_vet402_settlements: number;
+    basis: "amount" | "count";
+    note: "The shape of demand, not a finding of fraud.";
+};
 /** §8.1 売り手事実（role=payer の facts）。スコアも判定も含まない。 */
 export type SellerFacts = {
     l0: {
@@ -357,6 +371,7 @@ export type SellerFacts = {
     settlement_30d_measurement: number;
     unique_payers_30d_real: number;
     wash_dominated: boolean;
+    demand_shape?: DemandShape | null;
 };
 /** §8.2 買い手事実（role=payee の facts）。 */
 export type BuyerFacts = {
@@ -736,7 +751,7 @@ export declare class VouchClient {
     }>;
     private request;
 }
-export declare function createVouchClient(options: VouchClientOptions): VouchClient;
+export declare function createVouchClient(options?: VouchClientOptions): VouchClient;
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, type Vet402ReadHookOptions, type Vet402ReadSnapshot, type Vet402LocalRecord, type Vet402ReadStatus, } from "./vet402-read-hook.js";
 export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, type Vet402SpanRecord, } from "./vet402-otel.js";
 export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402ResourceCheckResult, } from "./vet402-resource-check.js";
