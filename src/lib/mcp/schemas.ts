@@ -242,7 +242,7 @@ export const verdictAlternativeSchema = z
       .string()
       .nullable()
       .describe(
-        "Since 2026-12-06. sha256 of this listing's input shape only (method, query and body field names, types, required). Equal to the checked listing's inputShapeHash means the same request fits both. null when the listing declares no readable input.",
+        "Since 2026-12-06. sha256 of this listing's input shape only (method, query and body field names, types, required). Equal to the checked listing's inputShapeHash means the same request fits both. null when the listing declares no readable input or no query/body field.",
       ),
   })
   .strict();
@@ -359,7 +359,7 @@ export const checkSellerOutput = z
       .string()
       .nullable()
       .describe(
-        "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or is not in the catalog.",
+        "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or no query/body field or is not in the catalog.",
       ),
   })
   .strict();

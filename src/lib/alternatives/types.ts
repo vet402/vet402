@@ -14,7 +14,7 @@ export type VerdictAlternative = {
   lastDeliveredAt: string;
   /**
    * Since 2026-12-06. sha256 of the listing's input shape only (method, query and body field
-   * names, types, required; see input-shape.ts). null when the listing declares no readable input.
+   * names, types, required; see input-shape.ts). null when the listing declares no readable input or no query/body field.
    * safePay pays an alternative automatically only when this equals the checked listing's hash.
    */
   inputShapeHash: string | null;

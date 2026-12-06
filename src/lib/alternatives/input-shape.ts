@@ -15,6 +15,11 @@
 // Keys are sorted before hashing, so two schemas that differ only in key order
 // hash the same. No input section (or a schema we cannot read) gives null.
 //
+// 2026-12-07: a listing whose query and body declare no field at all (the
+// boilerplate `queryParams: {type: object, properties: {}}`) also gives null.
+// Every such listing hashed the same, so "takes no input" passed for "same use"
+// and safePay would have paid e.g. a UUID seller for a chain-networks listing.
+//
 // safePay (packages/sdk) pays an alternative automatically only when its
 // inputShapeHash equals the checked listing's. A different or null hash means
 // the request might not fit, so the SDK hands the candidates back instead.
@@ -116,11 +121,24 @@ function canonicalJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** sha256 hex of the canonical input shape. null when the listing declares no readable input. */
+/** No field to send: no properties, no required, no items, and an object type (or none). */
+function declaresNoField(f: FieldShape | null): boolean {
+  if (f === null) return true;
+  if (f.properties && Object.keys(f.properties).length > 0) return false;
+  if (f.required && f.required.length > 0) return false;
+  if (f.items !== undefined) return false;
+  return f.type === null || (f.type.length === 1 && f.type[0] === "object");
+}
+
+/**
+ * sha256 hex of the canonical input shape. null when the listing declares no readable input,
+ * or when its query and body declare no field (no input is not a shared use; see the header).
+ */
 export function inputShapeHash(declaredSchema: unknown, method: string | null | undefined): string | null {
   try {
     const shape = inputShapeOf(declaredSchema, method);
     if (!shape) return null;
+    if (declaresNoField(shape.query) && declaresNoField(shape.body)) return null;
     return createHash("sha256").update(canonicalJson(shape), "utf8").digest("hex");
   } catch {
     return null;

@@ -131,7 +131,7 @@ export type DecisionResult = {
   /**
    * Since 2026-12-06 (SAFE_PAY A2). sha256 of the listing's declared input shape only (method, query and
    * body field names, types, required). Same value as inputShapeHash on each alternative. null when the
-   * listing declares no readable input, and always null for role=payee.
+   * listing declares no readable input or no query/body field, and always null for role=payee.
    */
   inputShapeHash: string | null;
 };

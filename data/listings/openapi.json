@@ -1016,7 +1016,7 @@
             "type": "object"
           },
           "inputShapeHash": {
-            "description": "Since 2026-12-06. sha256 (hex) of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null outside the catalog or when the listing declares no readable input.",
+            "description": "Since 2026-12-06. sha256 (hex) of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null outside the catalog or when the listing declares no readable input or no query/body field.",
             "nullable": true,
             "type": "string"
           },
@@ -1457,7 +1457,7 @@
             "type": "object"
           },
           "inputShapeHash": {
-            "description": "Since 2026-12-06 (role=payer). sha256 (hex) of the listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null for role=payee or when the listing declares no readable input.",
+            "description": "Since 2026-12-06 (role=payer). sha256 (hex) of the listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null for role=payee or when the listing declares no readable input or no query/body field.",
             "nullable": true,
             "type": "string"
           },
@@ -4326,7 +4326,7 @@
             "type": "string"
           },
           "inputShapeHash": {
-            "description": "Since 2026-12-06. sha256 (hex) of this listing's input shape only: method, query and body field names, their types, and required, with keys sorted. Descriptions, examples, bounds and the output schema do not change it. Equal to the checked listing's inputShapeHash means the same request fits both listings. null when the listing declares no readable input.",
+            "description": "Since 2026-12-06. sha256 (hex) of this listing's input shape only: method, query and body field names, their types, and required, with keys sorted. Descriptions, examples, bounds and the output schema do not change it. Equal to the checked listing's inputShapeHash means the same request fits both listings. null when the listing declares no readable input or no query/body field.",
             "nullable": true,
             "type": "string"
           },
