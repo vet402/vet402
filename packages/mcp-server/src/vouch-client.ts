@@ -195,7 +195,11 @@ export type DecisionResult = {
     network: string | null;
     deliveredCount: number;
     lastDeliveredAt: string;
+    /** sha256 of this listing's input shape alone (since 2026-12-06). Equal to the checked listing's `inputShapeHash` means the same request fits both. null when the listing declares no readable input. */
+    inputShapeHash: string | null;
   }[];
+  /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
+  inputShapeHash?: string | null;
 };
 
 /** Mirrors docs/openapi.yaml CallerPolicy (tests/openapi-schema-parity.test.ts). */

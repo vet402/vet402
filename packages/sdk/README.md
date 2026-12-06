@@ -473,6 +473,10 @@ it once. Keep it out of logs that others can read.
 
 ## Changes
 
+### 0.10.9
+
+- `DecisionResult` and each `alternatives` row carry `inputShapeHash` (a hash of the declared input shape alone). `safePay` already read it at runtime, and now the type names it.
+
 ### 0.10.8
 
 - Adds `safePay`, which tries a seller with the same input shape when vet402 stops a payment. See [Pay safely](#pay-safely).
