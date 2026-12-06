@@ -159,7 +159,7 @@ export default async function SellerDisputesPage() {
                     <time dateTime={d.receivedOn}>{d.receivedOn}</time>
                   </td>
                   <td>
-                    <code className="[overflow-wrap:anywhere]">{d.hostSuffix}</code>
+                    <code className="whitespace-nowrap">{d.hostSuffix}</code>
                   </td>
                   <td>
                     <code>{d.failReason}</code>
