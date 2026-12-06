@@ -16,6 +16,7 @@ import { usageChainOf } from "@/lib/api/decision-usage";
 import { classifyQuery, type QueryKind } from "./classify";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { canonicalIdForAlias } from "./aliases";
+import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { LISTING_SOURCES, NOT_LISTED_DOC_URL, type ListingSource } from "@/lib/observatory/listing-sources";
 
 /** この Node プロセスで resolve の計測が初めて走った要求か（1 なら cold）。 */
@@ -236,8 +237,90 @@ function bestRowForResourceId(rows: readonly EndpointRow[], resourceIdHex: strin
   return matching[0] ?? null;
 }
 
+// ---- クエリ付きの URL を出品に結び付ける（2026-12-07）----
+// SDK の pay()・payChecked()・safePay() は実際に払う URL（`?address=0x…` など）で /resolve を引く。出品の
+// resource_id はクエリ込みの正規形から作るので、目録にクエリなしで載った出品には完全一致が当たらず、
+// クエリ付きの問いが全部「記録なし」になっていた（safePay の代わりの売り手も出ない）。
+// 規則はここ 1 か所。resolve・check・decision?url=・presign は全部 resolveRaw を通るので同じに結び付く:
+//   1. クエリ込みの正規形の resource_id で完全一致（今までどおり。クエリ込みで登録された出品はここで当たる）。
+//   2. 外れて、問いの正規形にクエリがあるときだけ、同じ resource_key（host+path・catalog-source の
+//      normalizeResourceKey）の出品のうち、出品の正規形のクエリが**全部そのままの値で**問いに含まれるものを選ぶ。
+//      複数あれば、クエリの名前が多い（＝より狭い）出品を先に使う。クエリなしの出品は空の集合なので常に候補になる。
+//   値の違うクエリ（`?type=b` と `?type=a`）や、出品にあって問いに無い名前があれば結び付けない。
+//   別の出品のクエリと取り違えない。可変のクエリ（sig 等）は canonicalUrl が先に外す。
+// 返す EndpointRef の canonical_url は結び付いた出品のもの（問いの URL ではない）。
+
+type QueryPairs = [string, string][];
+
+function canonicalParts(rawUrl: string): { base: string; pairs: QueryPairs } | null {
+  const c = canonicalUrl(rawUrl);
+  if (!c) return null;
+  const u = new URL(c.url);
+  return { base: `${u.origin}${u.pathname === "/" ? "" : u.pathname}`, pairs: [...u.searchParams] };
+}
+
+/** 出品のクエリ（name=value の組）が全部、問いのクエリに含まれるか。同じ名前が複数あれば数も見る。 */
+function queryPairsContained(listing: QueryPairs, request: QueryPairs): boolean {
+  const left = new Map<string, number>();
+  for (const [k, v] of request) left.set(`${k}\u0000${v}`, (left.get(`${k}\u0000${v}`) ?? 0) + 1);
+  for (const [k, v] of listing) {
+    const key = `${k}\u0000${v}`;
+    const n = left.get(key) ?? 0;
+    if (n === 0) return false;
+    left.set(key, n - 1);
+  }
+  return true;
+}
+
+/**
+ * 規則 2 の選び方（純関数・試験あり）。`rows` は問いと同じ resource_key の出品。`method` が null なら GET と POST だけを見て、
+ * 同じ狭さなら GET を先に使う（§6.1 の既定）。そのあと掲載中・最後に見た日の新しい順。当たりが無ければ null。
+ */
+export function pickListingForQueryUrl<R extends { canonical_url: string; method: string; resource_id: string | null; status: string; last_seen: string | null }>(
+  requestUrl: string,
+  method: string | null,
+  rows: readonly R[],
+): R | null {
+  const req = canonicalParts(requestUrl);
+  if (!req || req.pairs.length === 0) return null;
+  const methods = method ? [method.toUpperCase()] : ["GET", "POST"];
+  let best: { row: R; size: number; methodRank: number } | null = null;
+  for (const row of rows) {
+    if (!row.resource_id || !SHA256_HEX_RE.test(row.resource_id)) continue;
+    const methodRank = methods.indexOf(row.method.toUpperCase());
+    if (methodRank < 0) continue;
+    const listing = canonicalParts(row.canonical_url);
+    if (!listing || listing.base !== req.base) continue;
+    if (!queryPairsContained(listing.pairs, req.pairs)) continue;
+    const size = listing.pairs.length;
+    const better =
+      best === null ||
+      size > best.size ||
+      (size === best.size && methodRank < best.methodRank) ||
+      (size === best.size &&
+        methodRank === best.methodRank &&
+        ((row.status === "active" ? 1 : 0) > (best.row.status === "active" ? 1 : 0) ||
+          ((row.status === "active") === (best.row.status === "active") && (row.last_seen ?? "") > (best.row.last_seen ?? ""))));
+    if (better) best = { row, size, methodRank };
+  }
+  return best?.row ?? null;
+}
+
+/** 規則 2 の DB 読み。問いにクエリが無いときは読まない（完全一致の外れはそのまま外れ）。 */
+async function listingRowForQueryUrl(url: string, method: string | null): Promise<EndpointRow | null> {
+  const req = canonicalParts(url);
+  if (!req || req.pairs.length === 0) return null;
+  const db = getDb();
+  if (!db) return null;
+  const key = normalizeResourceKey(req.base);
+  const rows = rowsOf<EndpointRow>(
+    await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_key = ${key} LIMIT 50`)),
+  );
+  return pickListingForQueryUrl(url, method, rows);
+}
+
 async function resourceHit(method: string, url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const row = await resourceRow(toResourceId(method, url));
+  const row = (await resourceRow(toResourceId(method, url))) ?? (await listingRowForQueryUrl(url, method));
   return row ? rowToResourceHit(row) : null;
 }
 
@@ -249,8 +332,16 @@ export function preferGetResourceHit(
   return getHit ?? postHit;
 }
 
-/** method 無しの URL 逆引き。GET と POST を 1 本で読み、見つかった行だけ分ける（2026-11-28 依頼 Z）。 */
+/** 正規形の URL を method 無しで逆引きする。完全一致（GET → POST）が外れたら規則 2（クエリ付きの問いだけ）。 */
 export async function resourceHitDefaultMethods(url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  const exact = await resourceHitDefaultMethodsExact(url);
+  if (exact) return exact;
+  const row = await listingRowForQueryUrl(url, null);
+  return row ? rowToResourceHit(row) : null;
+}
+
+/** 1 つの URL での method 無しの逆引き。GET と POST を 1 本で読み、見つかった行だけ分ける（2026-11-28 依頼 Z）。 */
+async function resourceHitDefaultMethodsExact(url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
   const getId = toResourceId("GET", url);
   const postId = toResourceId("POST", url);
   const db = getDb();
