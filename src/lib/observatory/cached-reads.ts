@@ -49,6 +49,7 @@ import {
   type UnverifiedBreakdown,
 } from "@/lib/observatory/reader";
 import { getMeasurementAge, type MeasurementAge } from "@/lib/observatory/measurement-age";
+import { readBazaarPriceDriftFromEnv, type BazaarPriceDrift } from "@/lib/observatory/bazaar-price-drift";
 
 /** 頁が描いた集計の読んだ時刻。キャッシュが埋まった時刻で、描画のたびに進まない。 */
 export type ObservatoryStatsRead = ObservatoryStats & { readAt: string };
@@ -144,3 +145,19 @@ export async function getObservatoryOverviewCached(query: ObservatoryOverviewQue
   const entries = Object.entries(query).filter(([, v]) => v !== undefined && v !== null).sort(([a], [b]) => a.localeCompare(b));
   return overviewFromCache(await overviewCached(JSON.stringify(Object.fromEntries(entries))));
 }
+
+/**
+ * /x402/bazaar-price-drift（2026-12-06）: 掲載価格と 402 の価格のずれ。readAt は DB を読んだ時刻。
+ * DB が無ければ null（頁は「読めなかった」と書き、数字を出さない）。
+ */
+export type BazaarPriceDriftRead = BazaarPriceDrift & { readAt: string };
+
+export const getBazaarPriceDriftCached: () => Promise<BazaarPriceDriftRead | null> = unstable_cache(
+  async () => {
+    const readAt = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const d = await readBazaarPriceDriftFromEnv();
+    return d ? { ...d, readAt } : null;
+  },
+  ["observatory:bazaar-price-drift:v1"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+);

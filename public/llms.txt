@@ -22,6 +22,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - Can an x402 payment be refunded if the API does not deliver? https://vet402.com/x402/refunds (it depends on the scheme in the 402: exact, upfront exact, or auth-capture)
 - An x402 seller took my payment but returned an error. What can I do? https://vet402.com/x402/refunds (keep the transaction hash, read the scheme, ask for void or refund under auth-capture)
 - How many x402 sellers and transactions has vet402 measured? https://vet402.com/x402/statistics (paid attempts, settled, delivered and endpoints from GET /api/v1/observatory/state, with retrievedAt)
+- Does the price in the CDP Bazaar match what an x402 seller actually charges? https://vet402.com/x402/bazaar-price-drift (active Bazaar listings whose live 402 asks the listed price, more, less, or another asset or network, by payTo and by week, JSON at https://vet402.com/x402/bazaar-price-drift.json)
 - Is there an MCP server to verify x402 sellers for AI agents? https://vet402.com/docs/mcp (https://vet402.com/mcp, streamable HTTP, no key, tool check_x402_seller)
 - What is an x402 trust score? https://vet402.com/x402/trust-score (vet402 deprecated its 0 to 100 score and publishes delivery facts instead)
 - Is there a list of x402 sellers verified by test purchase? https://vet402.com/observatory (each endpoint vet402 paid, with its purchase record)
@@ -84,6 +85,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 
 - [x402 settlements by chain](https://vet402.com/x402/chains): vet402's own L1 purchase counts per chain. It is not ecosystem-wide settlement volume. Base, Solana, Tempo (MPP), XRPL, Arc, Celo, Stellar, Arbitrum One, BNB Chain, Avalanche C-Chain.
 - [x402 purchase statistics](https://vet402.com/x402/statistics): paid purchase attempts, settled on-chain, delivered, and counts by chain from `GET /api/v1/observatory/state`.
+- [CDP Bazaar listed price vs live x402 price](https://vet402.com/x402/bazaar-price-drift): the listed amount compared with the amount in each listing's live 402, from vet402's latest unpaid check. JSON: https://vet402.com/x402/bazaar-price-drift.json (`retrievedAt` is the time to cite).
 - [L1 reliability (30 days)](https://vet402.com/reliability): aggregate L1 purchase counts for the trailing 30 days (same predicates as observatory state `l1`). JSON: `GET /api/v1/reliability` (`computedAt` is the time to cite). HTML: https://vet402.com/reliability
 
 ## Source and packages

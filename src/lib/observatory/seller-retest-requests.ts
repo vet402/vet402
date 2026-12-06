@@ -11,7 +11,11 @@ import { sql, type SQL } from "drizzle-orm";
 import { DELIVERY_LEDGER_ENDPOINT_SOURCE } from "./delivery-ledger-source";
 import { EVM_LANE_ENDPOINT_SOURCE } from "./evm-lane-ingest";
 import { KEETA_LANE_ENDPOINT_SOURCE } from "./keeta-lane-ingest";
-import { BASE_CAIP2, BASE_USDC, CELO_CAIP2 } from "./x402-payer";
+// 2026-12-06: 値は x402-payer.ts と同じ（tests/seller-retest-public.test.ts が一致を固定）。x402-payer を import すると、
+// 売り手頁（/sellers・支払いのコードを読まない・tests/sellers-no-payment-imports.test.ts）がこの一覧を読めない。
+const BASE_CAIP2 = "eip155:8453";
+const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const CELO_CAIP2 = "eip155:42220";
 
 /** x402_endpoints.source — 目録同期（cdp_bazaar / circle_discovery）の diff・reconcile 対象外。 */
 export const SELLER_RETEST_REQUEST_SOURCE = "seller_retest_request";
@@ -71,6 +75,11 @@ export type SellerRetestRequest = {
   expiresOn: string;
   /** 期待する前払い額（USDC 6 桁・既定 5000 = 0.005 USDC）。 */
   amountUnits?: string;
+  /**
+   * 2026-12-06: 売り手の申し込みでない 1 回（vet402 が自分で決めた買い直し・Prezenti M3 の Celo の 1 回など）は "vet402"。
+   * 省略は売り手の申し込み。売り手頁の「測り直しの申し込み」には売り手の申し込みだけを出す（seller-retest-public.ts）。
+   */
+  requestedBy?: "seller" | "vet402";
 };
 
 const GOLDSKY_PAY_TO = "0x87aB362fEF2106d24762289410a18e7c42304C68";
@@ -100,6 +109,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
     // the CDP Bazaar no longer lists it, so the catalog lane will not buy it. One purchase to record it like any seller.
     id: "brave-2026-11-17-web-search",
+    requestedBy: "vet402",
     requestedOn: "2026-11-17",
     sellerDomain: "search.agent.s.brave.app",
     url: "https://search.agent.s.brave.app/res/v1/web/search?q=x402",
@@ -248,6 +258,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   /** Prezenti M3 のための Celo の1回。売り手の依頼ではない。402 は 2026-11-12 14:3x JST に読んで照合（accepts は Celo・Arc・Base の3つ）。 */
   {
     id: "blockscout-2026-11-12-celo-addresses",
+    requestedBy: "vet402",
     requestedOn: "2026-11-12",
     sellerDomain: "api.blockscout.com",
     url: "https://api.blockscout.com/42220/api/v2/addresses",
@@ -259,6 +270,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   },  /** blockscout の買い直し（2026-11-12）。前の回は宣言の見本（型の名前）をクエリに入れて 422 だった。今は型の名前の見本は送らない。 */
   {
     id: "blockscout-2026-11-13-celo-addresses-noquery",
+    requestedBy: "vet402",
     requestedOn: "2026-11-12",
     sellerDomain: "api.blockscout.com",
     url: "https://api.blockscout.com/42220/api/v2/addresses",
@@ -271,6 +283,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   /** Prezenti M3 のための Celo の1回（目録の外。売り手の依頼ではない）。USAT と USDC の2つを受ける。払うのは USDC だけ。402 は 2026-11-12 14:4x JST に読んで Celo USDC の accept を照合。 */
   {
     id: "agent-embassy-2026-11-12-celo-verify",
+    requestedBy: "vet402",
     requestedOn: "2026-11-12",
     sellerDomain: "agent-embassy-celo.fly.dev",
     url: "https://agent-embassy-celo.fly.dev/v1/check/verify",
@@ -285,6 +298,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   /** Prezenti M3 のための Celo の1回（目録の外。売り手の依頼ではない）。402 は 2026-11-12 14:4x JST に読んで Celo USDC の accept を照合。 */
   {
     id: "open-rails-2026-11-12-celo-block",
+    requestedBy: "vet402",
     requestedOn: "2026-11-12",
     sellerDomain: "open-rails-data-agent.shablony-pro.workers.dev",
     url: "https://open-rails-data-agent.shablony-pro.workers.dev/celo/block",
@@ -297,6 +311,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   /** Prezenti M3 のための Celo の1回（目録の外。売り手の依頼ではない）。402 は 2026-11-12 14:4x JST に読んで Celo USDC の accept を照合。 */
   {
     id: "paycrawl-2026-11-12-celo-article",
+    requestedBy: "vet402",
     requestedOn: "2026-11-12",
     sellerDomain: "paycrawl-gateway.raghu250407.workers.dev",
     url: "https://paycrawl-gateway.raghu250407.workers.dev/agent/page/article-1",
@@ -309,6 +324,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   /** Prezenti M3 のための Celo の1回（目録の外。売り手の依頼ではない）。cUSD・USDC・USDT・USA₮ を受ける。払うのは USDC だけ。402 は 2026-11-13 10:3x JST に読んで Celo USDC の accept（10000）を照合。 */
   {
     id: "landingen24h-2026-11-13-celo-ar-dolar",
+    requestedBy: "vet402",
     requestedOn: "2026-11-13",
     sellerDomain: "landingen24h.com",
     url: "https://landingen24h.com/celo/ar/dolar",
@@ -330,6 +346,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   // 402 は 2026-11-27 04:25 UTC に読んで Celo の USDC の accept（payTo 0x2632a66e…・2000 と 5000）を照合。
   {
     id: "x402atlas-2026-11-27-celo-erc20-balance",
+    requestedBy: "vet402",
     requestedOn: "2026-11-27",
     sellerDomain: "x402atlas.xyz",
     url: "https://x402atlas.xyz/api/chain/erc20-balance?address=0xc9c7b38c0942914fc8ea12063bc92dcd3b581670&contract=0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -341,6 +358,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   },
   {
     id: "x402atlas-2026-11-27-celo-erc721-tokens",
+    requestedBy: "vet402",
     requestedOn: "2026-11-27",
     sellerDomain: "x402atlas.xyz",
     url: "https://x402atlas.xyz/api/chain/erc721-tokens?contract=0xBC4CA0EdA7647A8aB7C2061c2E118A18a936f13D&owner=0x46efbaedc92067e6d60e84ed6395099723252496&limit=1",

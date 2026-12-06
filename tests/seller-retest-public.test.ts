@@ -1,0 +1,63 @@
+// 2026-12-06: 売り手頁の「測り直しの申し込み」。売り手の申し込みだけを、その host の頁に出す。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { displayRetestUrl, publicRetestRequestsForHost } from "@/lib/observatory/seller-retest-public";
+import { SELLER_RETEST_PAYER_PLACEHOLDER, SELLER_RETEST_REQUESTS } from "@/lib/observatory/seller-retest-requests";
+import { retestNoPurchaseSentence, retestOutcomeSentence } from "@/app/sellers/[host]/RetestRequestsSection";
+
+const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+
+test("the list's chain constants equal the payer's (the list no longer imports x402-payer)", async () => {
+  const payer = await import("@/lib/observatory/x402-payer");
+  const src = read("src/lib/observatory/seller-retest-requests.ts");
+  assert.ok(src.includes(`const BASE_CAIP2 = "${payer.BASE_CAIP2}";`));
+  assert.ok(src.includes(`const BASE_USDC = "${payer.BASE_USDC}";`));
+  assert.ok(src.includes(`const CELO_CAIP2 = "${payer.CELO_CAIP2}";`));
+  assert.ok(!/from\s+["']\.\/x402-payer["']/.test(src));
+  const kristo = SELLER_RETEST_REQUESTS.find((r) => r.id === "kristo-2026-12-06-signal");
+  assert.equal(kristo?.network, payer.BASE_CAIP2);
+});
+
+test("a host with seller requests gets them, newest first", () => {
+  const goldsky = publicRetestRequestsForHost("edge.goldsky.com");
+  assert.equal(goldsky.length, 9);
+  assert.ok(goldsky.every((r) => r.requestedOn === "2026-10-30"));
+  const kristo = publicRetestRequestsForHost("Kristo-Intelligence-API.onrender.com");
+  assert.deepEqual(
+    kristo.map((r) => [r.id, r.requestedOn, r.displayUrl]),
+    [["kristo-2026-12-06-signal", "2026-12-06", "https://kristo-intelligence-api.onrender.com/api/v1/signal"]],
+  );
+});
+
+test("one-off purchases vet402 chose itself are not shown as seller requests", () => {
+  for (const host of ["search.agent.s.brave.app", "api.blockscout.com", "x402atlas.xyz", "agent-embassy-celo.fly.dev"]) {
+    assert.deepEqual(publicRetestRequestsForHost(host), [], host);
+  }
+  assert.deepEqual(publicRetestRequestsForHost("no-requests.example"), []);
+  assert.deepEqual(publicRetestRequestsForHost(""), []);
+});
+
+test("placeholders are shown as {payer} and {usdc}, never as the raw marker", () => {
+  assert.equal(displayRetestUrl(`https://x.example/a?address=${SELLER_RETEST_PAYER_PLACEHOLDER}`), "https://x.example/a?address={payer}");
+  for (const r of publicRetestRequestsForHost("edge.goldsky.com")) assert.ok(!r.displayUrl.includes("__"), r.displayUrl);
+});
+
+test("outcome sentences", () => {
+  const p = { endpointId: "e", attemptedAt: "2026-12-06T01:02:03Z", httpStatusPaid: 200, delivered: true, status: "settled" };
+  assert.match(retestOutcomeSentence(p), /^Delivered\. .*HTTP 200 with a body\.$/);
+  assert.match(retestOutcomeSentence({ ...p, delivered: false, httpStatusPaid: 500 }), /settled on-chain.*HTTP 500/);
+  assert.match(retestOutcomeSentence({ ...p, delivered: false, status: "no_eligible_accept", httpStatusPaid: null }), /^The 402 offered no payment option/);
+  assert.equal(retestOutcomeSentence({ ...p, delivered: false, status: "something_new" }), "Recorded as something_new.");
+  assert.match(retestNoPurchaseSentence({ expiresOn: "2026-12-01" }, "2026-12-06"), /closed on 2026-12-01/);
+  assert.match(retestNoPurchaseSentence({ expiresOn: "2027-01-06" }, "2026-12-06"), /open until 2027-01-06/);
+});
+
+test("the seller page renders the section in both page kinds and shows no mail text or dispute body", () => {
+  const page = read("src/app/sellers/[host]/page.tsx");
+  assert.match(page, /<RetestRequestsSection host=\{detail\.host\} \/>/);
+  assert.match(page, /<RetestRequestsSection host=\{data\.other\.host\} \/>/);
+  const section = read("src/app/sellers/[host]/RetestRequestsSection.tsx");
+  assert.ok(!/tx_hash|txHash|dispute/i.test(section.replace(/\/\*[\s\S]*?\*\//g, "")));
+});

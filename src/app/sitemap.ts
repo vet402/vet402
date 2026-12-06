@@ -191,6 +191,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/commitments/aggregator-tier`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/x402/chains`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/x402/statistics`, lastModified: ledgerDay, changeFrequency: "daily", priority: 0.85 },
+    // 2026-12-06: 掲載価格と 402 の価格のずれ（数字は頁を描くたびに DB から読む）。
+    { url: `${SITE_URL}/x402/bazaar-price-drift`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.8 },
     ...GUIDE_CHAINS.map((chain) => ({
       url: `${SITE_URL}/x402/chains/${chain.slug}`,
       lastModified: ledgerDay,

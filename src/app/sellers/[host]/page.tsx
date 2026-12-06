@@ -39,6 +39,7 @@ import { primaryListingUrl } from "@/lib/verdict/card-data";
 import SellerRefundSection from "@/components/site/sellers/SellerRefundSection";
 import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
+import RetestRequestsSection from "./RetestRequestsSection";
 
 /**
  * /sellers/[host] — one seller's Base listings, each with its latest purchase, what vet402 saw,
@@ -141,6 +142,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <SellerPlanLine host={data.other.host} />
         <SellerOtherChainsView other={data.other} />
+        <RetestRequestsSection host={data.other.host} />
         <TrackView event="seller_page_view" props={{ host, kind: "other_chains" }} />
       </main>
     );
@@ -223,6 +225,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
             <SellerCalledVsDeliveredSection host={detail.host} />
             <SellerRefundSection host={detail.host} />
             <SellerErc8004Section host={detail.host} />
+            <RetestRequestsSection host={detail.host} />
             <SellerHostBadgeSection host={detail.host} />
             <SellerDeliveryCalendar detail={detail} />
           </>
