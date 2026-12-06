@@ -39,6 +39,13 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         Asking does not change how the verdict is read.
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
+      <p className="doc-p">
+        Need the purchase within 24 hours? Each seller page has a priority re-measure:{" "}
+        <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
+          {initialHost ? `the page for ${initialHost}` : "find your seller page"}
+        </Link>
+        .
+      </p>
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
         <li>On request, vet402 measures that listing again.</li>

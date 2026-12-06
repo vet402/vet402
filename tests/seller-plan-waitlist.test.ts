@@ -167,6 +167,9 @@ test("seller plan and risk data pages render the reservation and no payment mout
   assert.match(seller, /value="shop\.example"/);
   assert.match(seller, /Record interest/);
   assert.doesNotMatch(seller, PAYMENT_MOUTH);
+  // 2026-12-07 オーナー「推奨で」: 有料の口は置かず、売り手頁の優先測り直しへの案内だけを置く。
+  assert.match(seller, /Need the purchase within 24 hours\? Each seller page has a priority re-measure/);
+  assert.match(seller, /href="\/sellers\/shop\.example"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
   assert.match(seller, /Ask for a free re-measure/);
