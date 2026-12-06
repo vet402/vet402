@@ -26,7 +26,21 @@ import { VERDICT_ALTERNATIVES_WINDOW_DAYS, type VerdictAlternativesIndex, type V
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
-const MAX_INDEX_ROWS = 1200;
+/**
+ * Memory guard only. 2026-12-07: 1200 cut the pool to the alphabetically first half (about 2500
+ * delivered ALLOW sellers, most with one delivery), so later hosts were never offered.
+ */
+export const MAX_INDEX_ROWS = 10_000;
+
+/** Delivered count, then latest delivery, then URL (same order as rank.ts), cut at the memory guard. */
+export function capIndexRows(rows: VerdictAlternativesIndexRow[], max: number = MAX_INDEX_ROWS): VerdictAlternativesIndexRow[] {
+  const sorted = [...rows].sort((a, b) => {
+    if (b.deliveredCount !== a.deliveredCount) return b.deliveredCount - a.deliveredCount;
+    if (a.lastDeliveredAt !== b.lastDeliveredAt) return a.lastDeliveredAt < b.lastDeliveredAt ? 1 : -1;
+    return a.resourceUrl.localeCompare(b.resourceUrl);
+  });
+  return sorted.slice(0, max);
+}
 
 function rowsOf(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
@@ -216,12 +230,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
     });
   }
 
-  rows.sort((a, b) => {
-    if (b.deliveredCount !== a.deliveredCount) return b.deliveredCount - a.deliveredCount;
-    return a.resourceUrl.localeCompare(b.resourceUrl);
-  });
-
-  const kept = rows.slice(0, MAX_INDEX_ROWS);
+  const kept = capIndexRows(rows);
   const fullHashes = await fullDeclarationHashes(
     db,
     kept.map((r) => r.endpointId),

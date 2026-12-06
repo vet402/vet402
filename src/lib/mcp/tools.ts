@@ -27,8 +27,8 @@ import { parseSellerHostParam } from "@/lib/sellers/host";
 import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
-import { verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
-import type { AlternativeGate } from "@/lib/alternatives/confirm";
+import { settledVerdictAlternativesOf, verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
@@ -232,16 +232,17 @@ async function alternativesForCheck(
   if (!wantsVerdictAlternatives(subject.recommendation) || !deps.verdictAlternativesIndex) return [];
   try {
     const index = await deps.verdictAlternativesIndex();
-    return verdictAlternativesOf(
-      {
-        recommendation: subject.recommendation,
-        observatoryId: subject.observatoryId,
-        resourceUrl: subject.canonicalUrl,
-        declarationHash: subject.declarationHash,
-      },
-      index,
-      deps.verdictAlternativesGate,
-    );
+    const altSubject = {
+      recommendation: subject.recommendation,
+      observatoryId: subject.observatoryId,
+      resourceUrl: subject.canonicalUrl,
+      declarationHash: subject.declarationHash,
+    };
+    // The first check of a listing (the one safePay makes) waits a short budget for the candidates' decisions.
+    if (deps.verdictAlternativesGate) {
+      return await settledVerdictAlternativesOf(altSubject, index, deps.verdictAlternativesGate, ALTERNATIVE_CONFIRM_BUDGET_MS);
+    }
+    return verdictAlternativesOf(altSubject, index);
   } catch (error) {
     logServerErrorSafe("check.alternatives", error);
     return [];

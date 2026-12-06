@@ -10,8 +10,8 @@ import { lookupManualList } from "@/lib/db/customer-lists";
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
 import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
-import { verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
-import { productionAlternativeGate } from "@/lib/alternatives/confirm";
+import { settledVerdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
@@ -230,13 +230,14 @@ async function executeResourceDecisionGet(
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
-    // F19: alternatives never break or slow the decision. Memory only, and any failure answers [].
+    // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
+    // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
     let alternatives: DecisionResult["alternatives"] = [];
     if (roleRaw === "payer" && wantsVerdictAlternatives(result.recommendation)) {
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
-        alternatives = verdictAlternativesOf(
+        alternatives = await settledVerdictAlternativesOf(
           {
             recommendation: result.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
@@ -245,6 +246,7 @@ async function executeResourceDecisionGet(
           },
           index,
           productionAlternativeGate,
+          ALTERNATIVE_CONFIRM_BUDGET_MS,
         );
       } catch (error) {
         logServerErrorSafe("decision.alternatives", error);
