@@ -330,6 +330,19 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "ok": true }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/safepay/reports",
+    note: "Report a safePay result with the receipt the buyer's own wallet signed (EIP-712, domain vet402 safePay receipt, version 1). No API key. vet402 counts a report when the signature is the payer's (ecrecover, or ERC-1271 on Base), the payer is not a vet402 wallet, and the transaction is found on chain moving the receipt's amount from the payer to payTo. One count per transaction (a repeat answers 200 with reason duplicate_tx). Not counted: 422 with reason unsigned, signature_invalid, vet402_wallet, no_transaction, unsupported_network, tx_not_confirmed or chain_mismatch. The seller page shows the counts of delivered and not delivered reports, with no body and no buyer. Until the report store is open, it answers 503 not_accepting_yet and keeps nothing. 10 requests per minute per IP. Guide: /docs/safe-pay.",
+    request: `{ "receipt": { "version": 1, "domain": { "name": "vet402 safePay receipt", "version": "1" }, "primaryType": "SafePayReceipt", "message": { … }, "signature": "0x…" } }`,
+    response: `{ "counted": true, "reason": null, "delivered": true, "host": "seller.example" }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/sellers/priority-retest",
+    note: "Paid priority re-measure of one catalogued listing: L0 within 1 hour and L1 within 24 hours. Not open: it answers 503 with priced false and the free request page, https://vet402.com/sellers/plan.",
+    response: `{ "priced": false, "accepting": false, "reason": "not_priced", "free_request": "https://vet402.com/sellers/plan" }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/kys?host=shop.example",
     note: "Know Your Seller read for one host name. Key-less. vet402 returns a single JSON document of public records vet402 already publishes for that host. It is not identity verification. host must be a bare hostname (lowercase after normalization). Scheme, port, path, whitespace or an IP address return 400 invalid_host. Active listing count zero returns 404 not_in_catalog. Fields include listings, payTo, firstSeenAt, l1, outcomes, erc8004, corrections, as_of, record_url, method_url, record_sha256, and optionally receipt. 30 requests per minute per IP. Cache-Control public, s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.",
