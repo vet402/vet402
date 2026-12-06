@@ -20,6 +20,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { validateStellarDestinationAddress } from "@x402/stellar";
 import { DAILY_BUDGET_USD } from "./budget";
 import { toCaip2 } from "./chains";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { redactUrls } from "./redact";
 import { MAX_AUTHORIZATION_WINDOW_SECONDS, MAX_PER_PURCHASE_UNITS, selectAccept, type ChallengeAccept } from "./x402-payer";
 
@@ -289,8 +290,16 @@ export function selectStellarAccept(
     declaredPayTo: string | null;
     /** secondary だけ。カタログが宣言した stellar:pubnet の USDC accept の payTo。 */
     declaredPayTos?: readonly string[];
-    /** secondary の宣言額の免除に使う（e.network）。主ネットワークの選択では渡さない。 */
+    /**
+     * secondary の宣言額の免除に使う（e.network）。主ネットワークの選択では、declaredAsset と組で
+     * 宣言額「以下」の規則（2026-12-06）にだけ使う。
+     */
     declaredNetwork?: string | null;
+    /**
+     * カタログの宣言資産（2026-12-06・price-at-or-below.ts）。宣言網と両方そろい accept と同じなら、
+     * 0 < 壁の額 ≤ 宣言額 を一致と読み、壁の額で払う。無ければ宣言額との完全一致だけ（従来どおり）。
+     */
+    declaredAsset?: string | null;
   },
 ): StellarAcceptSelection {
   if (!isStellarL1Enabled()) {
@@ -320,7 +329,16 @@ export function selectStellarAccept(
   for (const accept of eligible) {
     const stellarUnits = parseStellarUnits(accept.amount)!;
     const amountUnits = stellarUnitsToLedgerUnits(stellarUnits);
-    if (!declaredMatches(options.declaredAmount, stellarUnits)) continue;
+    // 2026-12-06: 同じ資産・同じ網で宣言額（7 桁）以下なら一致と読み、壁の額で払う（price-at-or-below.ts）。
+    const atOrBelow = offeredAtOrBelowListing({
+      declaredAmount: options.declaredAmount,
+      declaredAsset: options.declaredAsset,
+      declaredNetwork: options.declaredNetwork,
+      offeredAmount: accept.amount,
+      offeredAsset: accept.asset,
+      offeredNetwork: accept.network,
+    });
+    if (!declaredMatches(options.declaredAmount, stellarUnits) && !atOrBelow) continue;
     if (stellarUnits > maxStellarUnits) continue;
     return {
       accept,

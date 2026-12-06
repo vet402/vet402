@@ -83,6 +83,7 @@ import {
   selectAccept,
   signX402Payment,
 } from "./x402-payer";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { checkOfferReceipt } from "./offer-receipt";
 import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { ARKIV_RULING_GATE_TIMEOUT_MS, checkArkivRuling as defaultCheckArkivRuling, createBatchRulingBreaker, type ArkivRulingCheck } from "./arkiv-ruling-gate";
@@ -484,6 +485,11 @@ type Candidate = {
   resourceUrl: string;
   method: string | null;
   priceAmount: string | null;
+  /**
+   * カタログの宣言資産（e.price_asset・2026-12-06）。宣言額「以下」の壁を一致と読む規則（price-at-or-below.ts）は、
+   * 資産と網が宣言と同じときだけ開く。null・未取得なら完全一致だけ（従来どおり）。
+   */
+  priceAsset?: string | null;
   payTo: string | null;
   network: string | null;
   declaredSchema: unknown;
@@ -2134,7 +2140,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   // censusTargetsSql（下）が包んで決める（1 ホスト 1 件・最安）。ここでは並びも LIMIT も付けない。
   // baseColumns・coreWhereOf は 2026-11-29 に targetsSql の中から出した（買い直しの枠 refreshTargetsSql と同じ列・同じ条件を使うため）。
   // SQL の文字列は従来と 1 文字も変えていない（インデントもそのまま）。
-  const baseColumns = sql`e.id, e.resource_url, e.method, e.price_amount, e.pay_to, e.network, e.declared_schema, e.source,
+  const baseColumns = sql`e.id, e.resource_url, e.method, e.price_amount, e.price_asset, e.pay_to, e.network, e.declared_schema, e.source,
            (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS is_priority,
            (${settledCountSql(sql`e.id`)} >= ${MATURE_SETTLED_MIN}) AS is_mature,
            -- レーンの accept 優先（2026-09-17）: このエンドポイントで決済済み／決済主張のある network と、
@@ -3451,6 +3457,7 @@ export async function runL1Batch(
             resource_url: ep.resourceUrl,
             method: ep.method,
             price_amount: ep.priceAmount,
+            price_asset: ep.priceAsset,
             pay_to: ep.payTo,
             network: ep.network,
             declared_schema: ep.declaredSchema,
@@ -3884,6 +3891,7 @@ function rowToCandidate(r: Record<string, unknown>): Candidate {
     resourceUrl: String(r.resource_url),
     method: (r.method as string | null) ?? null,
     priceAmount: (r.price_amount as string | null) ?? null,
+    priceAsset: typeof r.price_asset === "string" ? r.price_asset : null,
     payTo: (r.pay_to as string | null) ?? null,
     network: (r.network as string | null) ?? null,
     declaredSchema: r.declared_schema ?? null,
@@ -4636,7 +4644,7 @@ async function purchaseOne(input: {
     : challenge;
 
   // 同じネットワークの 402 額が 1 回の上限（またはその日の残り）を超えるとき、selectAccept は
-  // 目録と違う額を price_mismatch にするだけで、ここより前では「払ってよい額」を見ていない。
+  // 目録と違う額（2026-12-06 から: 目録より高い額）を price_mismatch にするだけで、ここより前では「払ってよい額」を見ていない。
   // 目録が上限以下でも、壁の額が上限を超えていれば署名しない・行も書かない。
   if (candidate.tierAggMaxUnits !== undefined && candidate.network) {
     const capUnits = candidate.tierAggMaxUnits;
@@ -4651,7 +4659,18 @@ async function purchaseOne(input: {
       if (typeof amountRaw !== "string" && typeof amountRaw !== "number") return false;
       try {
         const units = BigInt(amountRaw);
-        const matchesCatalog = candidate.priceAmount === null || String(amountRaw) === candidate.priceAmount;
+        // 2026-12-06: 同じ資産で宣言額以下の壁も目録どおりと読む（selectAccept と同じ述語・price-at-or-below.ts）。
+        const matchesCatalog =
+          candidate.priceAmount === null ||
+          String(amountRaw) === candidate.priceAmount ||
+          offeredAtOrBelowListing({
+            declaredAmount: candidate.priceAmount,
+            declaredAsset: candidate.priceAsset ?? null,
+            declaredNetwork: candidate.network,
+            offeredAmount: amountRaw,
+            offeredAsset: (raw as { asset?: unknown }).asset,
+            offeredNetwork: (raw as { network?: unknown }).network,
+          });
         return units > 0n && units <= capUnits && matchesCatalog;
       } catch {
         return false;
@@ -4672,7 +4691,12 @@ async function purchaseOne(input: {
   }
 
   const mppSelection = isTempo
-    ? selectMppChallenge(mppChallenges, { declaredAmount: candidate.priceAmount, declaredPayTo: candidate.payTo })
+    ? selectMppChallenge(mppChallenges, {
+        declaredAmount: candidate.priceAmount,
+        declaredPayTo: candidate.payTo,
+        declaredAsset: candidate.priceAsset ?? null,
+        declaredNetwork: candidate.network,
+      })
     : null;
   // XRPL の secondary accept（2026-09-18）。レーンとして優先された Base 先頭の候補に限り、壁の 402 に
   // 宣言どおりの XRPL の RLUSD accept があれば XRPL レールへ入る。通らなければ従来どおり EVM の
@@ -4730,6 +4754,8 @@ async function purchaseOne(input: {
       ? stellarPayer!.selectStellarAccept(challengeForSelect.accepts, {
           declaredAmount: candidate.priceAmount,
           declaredPayTo: candidate.payTo,
+          declaredAsset: candidate.priceAsset ?? null,
+          declaredNetwork: candidate.network,
         })
       : null;
   // Gateway は、他の有効チェーンに署名できる accept がある出品では選ばない（native_present は下の selectAccept へ落とす）。
@@ -4742,6 +4768,7 @@ async function purchaseOne(input: {
           declaredAmount: candidate.priceAmount,
           declaredPayTo: candidate.payTo,
           declaredNetwork: candidate.network,
+          declaredAsset: candidate.priceAsset ?? null,
           gatewayDeclaredPayTos: candidate.gatewayDeclaredPayTos,
         })
       : null;
@@ -4786,17 +4813,23 @@ async function purchaseOne(input: {
         declaredAmount: candidate.priceAmount,
         declaredPayTo: candidate.payTo,
         payerAddress: solanaKeypair?.publicKey.toBase58() ?? null,
+        declaredAsset: candidate.priceAsset ?? null,
+        declaredNetwork: candidate.network,
       })
     : isXrplPrimary
       ? xrplPayer!.selectXrplAccept(challengeForSelect.accepts, {
           declaredAmount: candidate.priceAmount,
           declaredPayTo: candidate.payTo,
+          declaredAsset: candidate.priceAsset ?? null,
+          declaredNetwork: candidate.network,
         })
       : selectAccept(challengeForSelect.accepts, {
           declaredAmount: candidate.priceAmount,
           declaredPayTo: candidate.payTo,
           // 宣言額はカタログの先頭 accept（e.network）の値。別チェーンの accept とは比べない。
           declaredNetwork: candidate.network,
+          // 宣言資産（2026-12-06）: 宣言網・宣言資産の accept は宣言額以下なら壁の額で払う（price-at-or-below.ts）。
+          declaredAsset: candidate.priceAsset ?? null,
           preferNetworks,
           // 優先された別チェーン（Arc・Celo）の accept の payTo は、カタログがそのチェーンについて宣言した集合と照合する
           // （2026-09-19）。優先していない accept（Base）の照合先は従来どおり candidate.payTo。
@@ -5138,6 +5171,7 @@ async function purchaseOne(input: {
         declaredAmount: candidate.priceAmount,
         declaredPayTo: candidate.payTo,
         declaredNetwork: candidate.network,
+        declaredAsset: candidate.priceAsset ?? null,
         preferNetworks: [],
         declaredPayTosByNetwork: { [ARC_CAIP2]: candidate.arcDeclaredPayTos, [CELO_CAIP2]: candidate.celoDeclaredPayTos, [BNB_CAIP2]: candidate.bnbDeclaredPayTos, [ARBITRUM_CAIP2]: candidate.arbitrumDeclaredPayTos, [AVALANCHE_CAIP2]: candidate.avalancheDeclaredPayTos },
       });

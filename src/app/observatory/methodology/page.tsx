@@ -65,6 +65,7 @@ import {
 import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
+import { PRICE_AT_OR_BELOW_SINCE } from "@/lib/observatory/price-at-or-below";
 import { TableScroll } from "@/components/site/TableScroll";
 import { MethodologyL1IdentityParagraph } from "@/components/observatory/MethodologyL1IdentityParagraph";
 import { MEASUREMENT_PAYERS } from "@/lib/settlements/measurement-payers";
@@ -233,6 +234,17 @@ export default async function ObservatoryMethodologyPage() {
           price, asset, network and receiving address agree with what the catalog declares, and
           the latency, each with a timestamp and a response digest kept as evidence.
         </p>
+        {/* 2026-12-06: 宣言額以下は一致（src/lib/observatory/price-at-or-below.ts）。L0 と L1 が同じ述語を使う。 */}
+        <p className="doc-p" id="price-at-or-below">
+          <strong>A price at or below the listing.</strong> Since {PRICE_AT_OR_BELOW_SINCE} an accept in
+          the asset the catalog declares, on the network it declares, that asks more than 0 and no more
+          than the declared amount agrees with the listing. A buyer then pays no more than the listing
+          shows, so this is not recorded as <code>price_mismatch</code>, and an L1 purchase pays the
+          amount the <code>402</code> asks. An amount above the listing, another asset, another network
+          or 0 is still a <code>price_mismatch</code>, and the per-purchase ceiling applies as before.
+          Before that date the rule covered Hedera HBAR, whose sellers recompute the HBAR amount from a
+          USD price per request. Other listings needed the exact declared amount.
+        </p>
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
@@ -341,7 +353,9 @@ export default async function ObservatoryMethodologyPage() {
           without the values compared , is measured again first. The scheduled C1 probe run
           puts those endpoints ahead of the rest of its list, up to {RULE_CHANGE_PRIORITY_PER_HOST} per host per
           run with the hosts taken in turn, and a one-off pass re-probes the rest at no more than
-          one request per second to any one domain. vet402 does not re-label the recorded rows instead.
+          one request per second to any one domain. Since {PRICE_AT_OR_BELOW_SINCE} the same applies to a
+          published fail resting on a <code>price_mismatch</code> whose recorded <code>402</code> offered
+          the declared asset on the declared network at an amount above 0 and below the listing. vet402 does not re-label the recorded rows instead.
           they do not hold what the current rules look at (whether a <code>400</code> carried a
           payment challenge, how long the body was, the values compared). The old rows stay. When
           the re-probe changes the published verdict, the change is written to the{" "}
@@ -472,10 +486,10 @@ export default async function ObservatoryMethodologyPage() {
           otherwise. The row has to show each of these, checked in this order: (a) vet402 signed a
           payment. A row where it did not (no <code>402</code> to the unpaid request, a{" "}
           <code>402</code> offering no option vet402 can sign such as an <code>upto</code> scheme, or
-          a price or <code>payTo</code> that differs from the listing) is marked{" "}
+          a price above the listing or a <code>payTo</code> that differs from it) is marked{" "}
           <em>not bought: vet402 did not pay</em> and is not an L1 result. (b) It signed the{" "}
-          <code>exact</code> scheme for USDC at the price and <code>payTo</code> the listing declares;
-          the signed amount, asset and <code>payTo</code> are on the row. (c) Its payer wallet held at
+          <code>exact</code> scheme for USDC at the price the listing declares (or, since {PRICE_AT_OR_BELOW_SINCE}, at a lower amount the <code>402</code> asked) and the <code>payTo</code> it declares.
+          The signed amount, asset and <code>payTo</code> are on the row. (c) Its payer wallet held at
           least the price when it signed. Since {utcSecondsLabel(PAYER_FUNDS_GATE_SINCE)} the runner reads the balance before
           signing and does not sign when it is short; for earlier purchases on Base the balance is rebuilt
           from the wallet&apos;s own USDC transfers on-chain. The payer on Base has been{" "}

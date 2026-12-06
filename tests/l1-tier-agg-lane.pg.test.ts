@@ -332,7 +332,12 @@ if (!TEST_DB) {
       await addSettlement(F2.url, "2000000", "f1");
       const w = wall(listings);
       const s = await run(w);
-      assert.equal(w.seen.some((c) => c.url === F2.url && c.paid), false);
+      // 2026-12-06（price-at-or-below.ts）: F2 の壁 15000 は目録 60000 より安いので、通常の枠は壁の額で買ってよい
+      // （以前は price_mismatch で通常の枠も止まっていた）。tier_agg の枠では署名しないことだけをここで見る。
+      const f2Rows = (await todayRows()).filter((r) => r.url === F2.url && r.spent > 0n);
+      assert.equal(f2Rows.some((r) => r.selection === "tier_agg"), false, "tier_agg の枠は上限超の 402 に署名しない");
+      assert.ok(f2Rows.every((r) => r.spent === 15_000n), `払うのは壁の額だけ: ${JSON.stringify(f2Rows.map((r) => String(r.spent)))}`);
+      assert.ok(w.seen.filter((c) => c.url === F2.url && c.paid).length <= f2Rows.length, "記帳の無い支払いの要求は無い");
       assert.equal((await tierAggUrls()).includes(F2.url), false);
       assert.ok(BigInt(s.tierAgg?.spentUnits ?? "0") <= 10_000n);
     });

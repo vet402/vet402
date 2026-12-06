@@ -29,6 +29,7 @@
 import { parseSellerJson } from "./json-depth";
 import { isAddress, keccak256, toBytes, type Account } from "viem";
 import { MAX_PER_PURCHASE_UNITS, type ChallengeAccept } from "./x402-payer";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 
 export const TEMPO_CHAIN_ID = 4217;
 export const TEMPO_MAINNET_CAIP2 = "eip155:4217";
@@ -258,7 +259,17 @@ export type MppRefusal = Extract<MppSelection, { accept: null }>;
  */
 export function selectMppChallenge(
   challenges: readonly MppChallenge[],
-  options: { declaredAmount: string | null; declaredPayTo: string | null; now?: number },
+  options: {
+    declaredAmount: string | null;
+    declaredPayTo: string | null;
+    now?: number;
+    /**
+     * カタログの宣言資産・宣言網（2026-12-06・price-at-or-below.ts）。両方そろい accept と同じなら、
+     * 0 < 壁の額 ≤ 宣言額 を一致と読み、壁の額で払う。無ければ宣言額との完全一致だけ（従来どおり）。
+     */
+    declaredAsset?: string | null;
+    declaredNetwork?: string | null;
+  },
 ): MppSelection {
   const now = options.now ?? Date.now();
   const refuse = (reason: MppRefusal["reason"], detail: MppRefusal["detail"]): MppRefusal => ({ accept: null, reason, detail });
@@ -302,6 +313,16 @@ export function selectMppChallenge(
   const eligible = declaredPayTo === null ? live : live.filter((c) => c.request!.recipient!.toLowerCase() === declaredPayTo);
   if (eligible.length === 0) return refuse("payto_mismatch", "recipient_mismatch");
 
+  const priceMatches = (c: MppChallenge): boolean =>
+    c.request!.amount === options.declaredAmount ||
+    offeredAtOrBelowListing({
+        declaredAmount: options.declaredAmount,
+        declaredAsset: options.declaredAsset,
+        declaredNetwork: options.declaredNetwork,
+        offeredAmount: c.request!.amount,
+        offeredAsset: c.request!.currency,
+        offeredNetwork: `eip155:${c.request!.methodDetails.chainId}`,
+      });
   for (const c of eligible) {
     let amount: bigint;
     try {
@@ -310,7 +331,7 @@ export function selectMppChallenge(
       continue;
     }
     if (amount <= 0n) continue;
-    if (options.declaredAmount !== null && c.request!.amount !== options.declaredAmount) continue;
+    if (options.declaredAmount !== null && !priceMatches(c)) continue;
     if (amount > MAX_PER_PURCHASE_UNITS) continue;
     const accept = mppChallengeToAccept(c);
     if (accept) return { accept, reason: null, detail: null };
@@ -324,7 +345,7 @@ export function selectMppChallenge(
     }
   });
   if (allOverCap) return refuse("over_cap", "over_cap");
-  if (options.declaredAmount !== null && eligible.some((c) => c.request!.amount !== options.declaredAmount)) {
+  if (options.declaredAmount !== null && eligible.some((c) => !priceMatches(c))) {
     return refuse("price_mismatch", "amount_mismatch");
   }
   return refuse("no_eligible_accept", "no_tempo_charge");

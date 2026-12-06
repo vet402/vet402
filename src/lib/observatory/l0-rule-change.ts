@@ -24,6 +24,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict, type ProbeResult } from "./l0-probe";
 import { updateWithCorrection } from "./corrections";
 import { getDb } from "@/lib/db/client";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { afterRuleChangeProbeInsert } from "./probe-transition";
 
 /** 旧規則の fail 行の種類。 */
@@ -34,6 +35,12 @@ export const LEGACY_RULE_FAIL_KINDS = [
   "mismatch_values_unrecorded",
   /** 4,000 バイトで切って読んだ疑いのある accepts_invalid（本文の先頭が x402 の封筒だった）。 */
   "accepts_invalid_body_cut",
+  /**
+   * 2026-12-06 の規則（price-at-or-below.ts）より前の price_mismatch で、記録した accept のどれかが宣言と同じ資産・
+   * 同じ網・0 < 額 < 宣言額だった行。今の規則ではその accept は一致なので、この行は今の規則の fail ではない。
+   * 同額は数えない（同じ資産の同額は旧規則でも一致で、price_mismatch の行にはならない。変わったのは「安い」だけ）。
+   */
+  "price_at_or_below_listing",
 ] as const;
 export type LegacyRuleFailKind = (typeof LEGACY_RULE_FAIL_KINDS)[number];
 
@@ -74,6 +81,30 @@ export function legacyRuleFailKind(row: ProbeRowForRuleCheck): LegacyRuleFailKin
   if ((row.failReason === "price_mismatch" || row.failReason === "metadata_mismatch") && !hasKey(meta, "declared")) {
     return "mismatch_values_unrecorded";
   }
+  // 2026-12-06: 記録した比べた値（declared / offered）だけで今の規則を当てられる（再分類ではなく、測り直しの優先にだけ使う）。
+  // offered は l0-probe の offeredSummary（先頭 4 件・network は CAIP-2 に寄せ済み）。
+  if (row.failReason === "price_mismatch" && meta && typeof meta.declared === "object" && meta.declared !== null && Array.isArray(meta.offered)) {
+    const d = meta.declared as Record<string, unknown>;
+    const declaredAmount = typeof d.amount === "string" ? d.amount : null;
+    const declaredAsset = typeof d.asset === "string" ? d.asset : null;
+    const declaredNetwork = typeof d.network === "string" ? d.network : null;
+    const hit = (meta.offered as unknown[]).some((o) => {
+      if (typeof o !== "object" || o === null) return false;
+      const r = o as Record<string, unknown>;
+      return (
+        String(r.amount) !== declaredAmount &&
+        offeredAtOrBelowListing({
+          declaredAmount,
+          declaredAsset,
+          declaredNetwork,
+          offeredAmount: r.amount,
+          offeredAsset: r.asset,
+          offeredNetwork: r.network,
+        })
+      );
+    });
+    if (hit) return "price_at_or_below_listing";
+  }
   if (row.failReason === "accepts_invalid" && legacy) {
     const head = meta && typeof meta.bodyHead === "string" ? meta.bodyHead : "";
     if (head.length >= 500 && /"(x402Version|accepts)"/.test(head)) return "accepts_invalid_body_cut";
@@ -97,6 +128,22 @@ export function legacyRuleFailKindSql(p: string): SQL {
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'bodyBytes')
          AND length(${a}.raw_response_meta->>'bodyHead') >= 500
          AND (${a}.raw_response_meta->>'bodyHead') ~ '"(x402Version|accepts)"' THEN 'accepts_invalid_body_cut'
+    WHEN ${a}.fail_reason = 'price_mismatch'
+         AND jsonb_typeof(${a}.raw_response_meta->'declared') = 'object'
+         AND jsonb_typeof(${a}.raw_response_meta->'offered') = 'array'
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(${a}.raw_response_meta->'offered') o
+           WHERE jsonb_typeof(o) = 'object'
+             AND coalesce(o->>'asset', '') <> ''
+             AND lower(o->>'asset') = lower(${a}.raw_response_meta->'declared'->>'asset')
+             AND lower(o->>'network') = lower(${a}.raw_response_meta->'declared'->>'network')
+             AND (CASE
+                   WHEN (o->>'amount') ~ '^[0-9]{1,30}$' AND (${a}.raw_response_meta->'declared'->>'amount') ~ '^[0-9]{1,30}$'
+                   THEN (o->>'amount')::numeric > 0
+                        AND (${a}.raw_response_meta->'declared'->>'amount')::numeric > 0
+                        AND (o->>'amount')::numeric < (${a}.raw_response_meta->'declared'->>'amount')::numeric
+                   ELSE false END)
+         ) THEN 'price_at_or_below_listing'
     ELSE NULL END)`;
 }
 
@@ -154,6 +201,23 @@ export function politenessKeyOf(resourceUrl: string): string {
   return labels.slice(-take).join(".");
 }
 
+const NOTE_2026_09_29 =
+  "2026-09-29 audit round 6: the published fail rested on probes recorded before the 2026-09-29 rule change " +
+  "(an unpaid POST's 400/422 counted as no_402, a 402 body read only to 4,000 bytes, or a mismatch recorded without the values compared). " +
+  "Re-measured with the current probe; this is the published verdict after that probe.";
+const NOTE_2026_12_06 =
+  "2026-12-06 rule change: the published fail rested on a price_mismatch whose 402 offered the declared asset on the declared network " +
+  "at an amount above 0 and below the listing. Since 2026-12-06 such an amount agrees with the listing, because a buyer pays no more than it shows. " +
+  "Re-measured with the current probe. This is the published verdict after that probe.";
+
+/** 訂正ログの説明。2026-12-06 の種類だけなら、その規則変更の文。他の種類を含めば 2026-09-29 の文（従来どおり）。 */
+function ruleChangeNote(kinds: readonly LegacyRuleFailKind[]): string {
+  const set = new Set(kinds);
+  if (set.size > 0 && [...set].every((k) => k === "price_at_or_below_listing")) return NOTE_2026_12_06;
+  if (set.has("price_at_or_below_listing")) return `${NOTE_2026_09_29} ${NOTE_2026_12_06}`;
+  return NOTE_2026_09_29;
+}
+
 /** 公開判定の before / after から訂正ログの行を作る（変わらなければ null）。 */
 export function ruleChangeCorrection(input: {
   endpointId: string;
@@ -180,10 +244,7 @@ export function ruleChangeCorrection(input: {
       publishedVerdict: input.after,
       failReason: input.newFailReason,
       trigger: RULE_CHANGE_REPROBE_TRIGGER,
-      note:
-        "2026-09-29 audit round 6: the published fail rested on probes recorded before the 2026-09-29 rule change " +
-        "(an unpaid POST's 400/422 counted as no_402, a 402 body read only to 4,000 bytes, or a mismatch recorded without the values compared). " +
-        "Re-measured with the current probe; this is the published verdict after that probe.",
+      note: ruleChangeNote(input.kinds),
     },
   };
 }

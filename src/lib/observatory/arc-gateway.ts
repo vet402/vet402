@@ -7,6 +7,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import { declaredInputBodySql } from "./declared-input-summary";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { isAddress, keccak256, sha256, toBytes, type Account, type Hex } from "viem";
 import { chainDailyCapUnits, type CappedChain } from "./budget";
 import {
@@ -267,6 +268,11 @@ export function selectArcGatewayAccept(
     declaredPayTo: string | null;
     declaredNetwork: string | null;
     gatewayDeclaredPayTos: readonly string[];
+    /**
+     * カタログの宣言資産（2026-12-06・price-at-or-below.ts）。宣言網と両方そろい accept と同じなら、
+     * 0 < 壁の額 ≤ 宣言額 を一致と読み、壁の額で払う。無ければ宣言額との完全一致だけ（従来どおり）。
+     */
+    declaredAsset?: string | null;
   },
 ): GatewayAcceptSelection {
   if (options.nativeArcSignable) return { accept: null, reason: "native_present" };
@@ -292,6 +298,18 @@ export function selectArcGatewayAccept(
   const declaredUnits = declaredLedgerUnits(options.declaredAmount, declaredNetwork);
   const relativeCap = declaredUnits === null ? null : declaredUnits < MAX_PER_PURCHASE_UNITS ? declaredUnits : MAX_PER_PURCHASE_UNITS;
 
+  // 2026-12-06（price-at-or-below.ts）: 宣言が Arc のとき、同じ資産で 0 < 壁の額 ≤ 宣言額 も一致と読み、壁の額で払う。
+  const declaredArcMatches = (a: ChallengeAccept): boolean =>
+    a.amount === options.declaredAmount ||
+    offeredAtOrBelowListing({
+      declaredAmount: options.declaredAmount,
+      declaredAsset: options.declaredAsset,
+      declaredNetwork,
+      offeredAmount: a.amount,
+      offeredAsset: a.asset,
+      offeredNetwork: a.network,
+    });
+
   for (const accept of eligible) {
     let amount: bigint;
     try {
@@ -302,7 +320,7 @@ export function selectArcGatewayAccept(
     if (amount <= 0n) continue;
     if (amount > MAX_PER_PURCHASE_UNITS) continue;
     if (onDeclaredArc) {
-      if (options.declaredAmount !== null && accept.amount !== options.declaredAmount) continue;
+      if (options.declaredAmount !== null && !declaredArcMatches(accept)) continue;
     } else if (relativeCap === null) {
       // No readable declared price, so the other-chain exemption is closed.
       if (options.declaredAmount !== null && accept.amount !== options.declaredAmount) continue;
@@ -322,7 +340,7 @@ export function selectArcGatewayAccept(
   const priceOff = eligible.some((a) => {
     try {
       const amount = BigInt(a.amount);
-      if (onDeclaredArc) return options.declaredAmount !== null && a.amount !== options.declaredAmount;
+      if (onDeclaredArc) return options.declaredAmount !== null && !declaredArcMatches(a);
       if (relativeCap === null) return options.declaredAmount !== null && a.amount !== options.declaredAmount;
       return amount > relativeCap;
     } catch {

@@ -38,6 +38,7 @@ import { parseSellerJson } from "./json-depth";
 import { randomBytes } from "node:crypto";
 import { isAddress, type Account } from "viem";
 import { chainLabel, publicChainLabel } from "./chains";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import {
   captureOfferReceiptExtension,
   type OfferReceiptCapture,
@@ -682,7 +683,8 @@ function bnbAcceptUnbuildable(accept: ChallengeAccept): boolean {
  * The money gate. Only scheme `exact` + (eip3009 | unspecified) on an ENABLED
  * pinned EVM chain (EVM_PAY_CHAINS) in that chain's canonical USDC is eligible;
  * then the RECIPIENT must be the one the catalog
- * declared, the amount must equal the CATALOG-declared price (when one exists),
+ * declared, the amount must equal the CATALOG-declared price (when one exists;
+ * since 2026-12-06 an amount below it in the declared asset on the declared network also passes),
  * and it must sit under the hard ceiling. Order of refusals matters for honest
  * reporting: an eligible accept at the wrong price is `price_mismatch` (a
  * finding about the seller), not `no_eligible_accept`.
@@ -711,6 +713,13 @@ export function selectAccept(
      * price loop). Omitted ⇒ every accept is compared, as before 2026-09-17.
      */
     declaredNetwork?: string | null;
+    /**
+     * The catalog's declared asset (`e.price_asset`, 2026-12-06). With `declaredNetwork`, it opens the
+     * at-or-below rule (price-at-or-below.ts): an accept on the declared network, in the declared asset,
+     * asking more than 0 and no more than the declared amount is paid at the wall's amount. Omitted or
+     * null ⇒ the declared price is an exact match, as before.
+     */
+    declaredAsset?: string | null;
     /**
      * Networks whose eligible accepts are tried first (2026-09-17, lane preference).
      * Everything else keeps the challenge's own order. Never widens eligibility.
@@ -843,6 +852,20 @@ export function selectAccept(
   const overRelativeCap = (a: ChallengeAccept, amount: bigint): boolean =>
     options.declaredAmount !== null && exemptFromDeclaredPrice(a) && amount > relativeCapUnits;
 
+  // 2026-12-06: the wall may ask LESS than the listing (same asset, same network, more than 0). The buyer then pays
+  // no more than it saw, so that accept is not a price finding and is paid at the wall's amount. More than the
+  // listing, another asset, another network or 0 stays a mismatch (the exact string match below).
+  const priceMatchesDeclared = (a: ChallengeAccept): boolean =>
+    a.amount === options.declaredAmount ||
+    offeredAtOrBelowListing({
+      declaredAmount: options.declaredAmount,
+      declaredAsset: options.declaredAsset,
+      declaredNetwork: options.declaredNetwork,
+      offeredAmount: a.amount,
+      offeredAsset: a.asset,
+      offeredNetwork: a.network,
+    });
+
   for (const accept of ordered) {
     let amount: bigint;
     try {
@@ -868,7 +891,7 @@ export function selectAccept(
     // 比べられない額（宣言が BNB 以外で、accept が 18 桁の USD1）は払わない。比較を飛ばして払うと、
     // 値段の関門が消えて 1 件の上限だけで払う（2026-10-19 独立点検の高）。売り手の所見にもしない（下の分類）。
     if (priceDeclaredFor(accept) && !comparable(accept)) continue;
-    if (priceDeclaredFor(accept) && accept.amount !== options.declaredAmount) continue;
+    if (priceDeclaredFor(accept) && !priceMatchesDeclared(accept)) continue;
     if (overRelativeCap(accept, ledger)) continue;
     if (ledger > MAX_PER_PURCHASE_UNITS) continue;
     return isBnbAccept(accept) ? { accept, reason: null, amountUnits: ledger } : { accept, reason: null };
@@ -893,7 +916,7 @@ export function selectAccept(
       return false;
     }
   });
-  if (eligible.some((a) => priceDeclaredFor(a) && comparable(a) && a.amount !== options.declaredAmount) || relativeOver) {
+  if (eligible.some((a) => priceDeclaredFor(a) && comparable(a) && !priceMatchesDeclared(a)) || relativeOver) {
     // A seller charging other than it advertised is the more specific finding
     // unless everything was simply over the ceiling.
     const allOverCap = eligible.every((a) => {

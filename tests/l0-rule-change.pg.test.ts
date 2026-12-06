@@ -32,6 +32,9 @@ if (!TEST_DB) {
       }),
     ).toString("base64");
 
+  const PRICE_DECLARED = { amount: "3000", asset: "0xUSDC", network: "eip155:8453", payTo: "0xpay" };
+  const PRICE_OFFERED = { amount: "3000", asset: "0xusdc", network: "eip155:8453", payTo: "0xpay" };
+
   const LONG_V1_HEAD = `{"x402Version":1,"error":"X-PAYMENT header is required","accepts":[{"scheme":"exact","description":"${"d".repeat(480)}`.slice(0, 500);
 
   async function setup() {
@@ -76,6 +79,13 @@ if (!TEST_DB) {
       { verdict: "unverified", method: "POST", status: 400, reason: "request_shape", meta: { status: 400, bodyBytes: 2 } },
       { verdict: "pass", method: "GET", status: 402, reason: null, meta: { status: 402, bodyBytes: 9 } },
       { method: "GET", status: null, reason: "timeout", meta: { error: "timeout" } },
+      // 2026-12-06（price-at-or-below.ts）: 記録した accept が宣言より安い（同じ資産・網）price_mismatch。同額は数えない。
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [{ ...PRICE_OFFERED, amount: "3001" }, { ...PRICE_OFFERED, amount: "2000" }] } },
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [{ ...PRICE_OFFERED, amount: "3001" }] } },
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [{ ...PRICE_OFFERED, amount: "0" }, { ...PRICE_OFFERED, amount: "abc" }] } },
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [{ ...PRICE_OFFERED, amount: "2000", network: "eip155:5042" }] } },
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [{ ...PRICE_OFFERED, amount: "2000", asset: "" }] } },
+      { method: "GET", status: 402, reason: "price_mismatch", meta: { status: 402, bodyBytes: 9, declared: PRICE_DECLARED, offered: [PRICE_OFFERED] } },
     ];
     for (const [i, c] of cases.entries()) await probe(id, 100 + i, c);
     const got = rows<{ verdict: string; fail_reason: string | null; method: string; http_status: number | null; raw_response_meta: Record<string, unknown>; kind: string | null }>(
@@ -89,7 +99,7 @@ if (!TEST_DB) {
     }
     assert.deepEqual(
       got.map((g) => g.kind).filter(Boolean),
-      ["post_400_422_no_402", "post_400_422_no_402", "mismatch_values_unrecorded", "accepts_invalid_body_cut"],
+      ["post_400_422_no_402", "post_400_422_no_402", "mismatch_values_unrecorded", "accepts_invalid_body_cut", "price_at_or_below_listing"],
     );
   });
 

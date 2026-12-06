@@ -29,6 +29,7 @@ import {
 // 同じ 2 関数を web3.js だけで実装し、tests/spl-token-lite.test.ts がライブラリとのバイト一致を検査する。
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "./spl-token-lite";
 import { MAX_PER_PURCHASE_UNITS, type ChallengeAccept } from "./x402-payer";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 
 export const SOLANA_MAINNET_CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 /** Canonical USDC mint on Solana mainnet (decimals 6 — same base units as Base USDC). */
@@ -97,6 +98,12 @@ export function selectSolanaAccept(
      * ある accept を退ける（2026-09-04 監査 P1-1）。
      */
     payerAddress?: string | null;
+    /**
+     * カタログの宣言資産・宣言網（2026-12-06・price-at-or-below.ts）。両方そろい accept と同じなら、
+     * 0 < 壁の額 ≤ 宣言額 を一致と読み、壁の額で払う。無ければ宣言額との完全一致だけ（従来どおり）。
+     */
+    declaredAsset?: string | null;
+    declaredNetwork?: string | null;
   },
 ): SolanaAcceptSelection {
   const protocolEligible = (accepts as ChallengeAccept[])
@@ -136,6 +143,16 @@ export function selectSolanaAccept(
   });
   if (sponsored.length === 0) return { accept: null, reason: "no_fee_payer" };
 
+  const priceMatches = (a: ChallengeAccept): boolean =>
+    a.amount === options.declaredAmount ||
+    offeredAtOrBelowListing({
+        declaredAmount: options.declaredAmount,
+        declaredAsset: options.declaredAsset,
+        declaredNetwork: options.declaredNetwork,
+        offeredAmount: a.amount,
+        offeredAsset: a.asset,
+        offeredNetwork: a.network,
+      });
   for (const accept of sponsored) {
     let amount: bigint;
     try {
@@ -144,7 +161,7 @@ export function selectSolanaAccept(
       continue;
     }
     if (amount <= 0n) continue;
-    if (options.declaredAmount !== null && accept.amount !== options.declaredAmount) continue;
+    if (options.declaredAmount !== null && !priceMatches(accept)) continue;
     if (amount > MAX_PER_PURCHASE_UNITS) continue;
     return { accept, reason: null };
   }
@@ -159,7 +176,7 @@ export function selectSolanaAccept(
   if (allOverCap) return { accept: null, reason: "over_cap" };
   if (
     options.declaredAmount !== null &&
-    sponsored.some((a) => a.amount !== options.declaredAmount)
+    sponsored.some((a) => !priceMatches(a))
   ) {
     return { accept: null, reason: "price_mismatch" };
   }

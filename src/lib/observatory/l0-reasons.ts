@@ -37,7 +37,9 @@ export const L0_REASON_CODES: readonly L0ReasonCode[] = [
   {
     code: "price_mismatch",
     verdict: "fail",
-    meaning: "No accept in the 402 carried the amount and asset the catalog listing declares. The record shows both sides.",
+    // 2026-12-06（price-at-or-below.ts）: 宣言額以下の同じ資産・同じ網の accept は一致と読む。
+    meaning:
+      "No accept in the 402 carried the asset the catalog listing declares at an amount at or below the declared amount. Since 2026-12-06 an accept in the declared asset on the declared network that asks more than 0 and no more than the declared amount counts as a match, because a buyer pays no more than the listing shows. An amount above the listing, another asset, another network or 0 is a mismatch. The record shows both sides.",
   },
   {
     code: "metadata_mismatch",

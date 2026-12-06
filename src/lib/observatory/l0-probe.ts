@@ -30,6 +30,7 @@ import { UnsafeTargetError, createSafeFetchImpl } from "@/lib/net/safe-fetch";
 import { redactCredentials } from "./redact";
 import { parseChallenge, type ChallengeAccept as EnvelopeAccept } from "./x402-payer";
 import { toCaip2 } from "./chains";
+import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { PATH_TEMPLATE_REASON, isPathTemplate } from "./path-template";
 import { MPP_DIRECTORY_SOURCE, TEMPO_MAINNET_CAIP2, mppChallengeToAccept, parseMppChallengesFromHeaders } from "./mpp-payer";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
@@ -553,27 +554,26 @@ export async function probeEndpoint(
   const declaredMeta = target.payTo !== null || target.network !== null;
   const declaredNetwork = toCaip2(target.network);
 
-  // Hedera の HBAR（2026-11-27）: 売り手は USD の値段から HBAR を毎回計算し直す（実測: 目録 5,802,334・壁 5,473,255
-  // tinybar、どちらも $0.003）。宣言の網が Hedera で資産が HBAR の accept に限り、壁の額が宣言以下なら一致と読む
-  // （L1 の selectHederaAccept と同じ規則。宣言より高い額は今までどおり price_mismatch）。
-  const hbarRepriced = (a: { amount: unknown; asset: string; network: string }): boolean =>
-    (declaredNetwork === "hedera:mainnet" || declaredNetwork === "hedera:testnet") &&
-    toCaip2(a.network) === declaredNetwork &&
-    a.asset === "0.0.0" &&
-    target.priceAsset === "0.0.0" &&
-    target.priceAmount !== null &&
-    /^[0-9]{1,19}$/.test(target.priceAmount) &&
-    /^[0-9]{1,19}$/.test(String(a.amount)) &&
-    BigInt(String(a.amount)) > 0n &&
-    BigInt(String(a.amount)) <= BigInt(target.priceAmount);
-  const priceConsistent = declaredPrice
-    ? accepts.some(
-        (a) =>
-          ((target.priceAmount === null || String(a.amount) === target.priceAmount) &&
-            (target.priceAsset === null || lower(a.asset) === lower(target.priceAsset))) ||
-          hbarRepriced(a),
-      )
-    : null;
+  // 宣言額「以下」は一致（2026-12-06・price-at-or-below.ts）。同じ資産・同じ網で 0 < 壁の額 ≤ 宣言額なら、買い手は
+  // 見た額より多く払わないので price_mismatch にしない（L1 の各 payer と同じ述語）。Hedera の HBAR（2026-11-27 の
+  // hbarRepriced: 売り手が USD から毎回 tinybar を計算し直す）はこの規則の特例だったので、ここへ畳んだ。
+  // 宣言より高い額・資産違い・網違い・0 は今までどおり price_mismatch。
+  const priceExact = (a: { amount: unknown; asset: string }): boolean =>
+    (target.priceAmount === null || String(a.amount) === target.priceAmount) &&
+    (target.priceAsset === null || lower(a.asset) === lower(target.priceAsset));
+  const priceMatches = (a: { amount: unknown; asset: string; network: string }): boolean =>
+    priceExact(a) ||
+    offeredAtOrBelowListing({
+      declaredAmount: target.priceAmount,
+      declaredAsset: target.priceAsset,
+      declaredNetwork,
+      offeredAmount: a.amount,
+      offeredAsset: a.asset,
+      offeredNetwork: a.network,
+    });
+  const priceConsistent = declaredPrice ? accepts.some(priceMatches) : null;
+  // 宣言額以下で一致と読んだ（完全一致の accept が 1 件も無い）とき。Hedera の再計算もここに入る。
+  const priceAtOrBelowOnly = priceConsistent === true && !accepts.some(priceExact);
 
   const metadataConsistent = declaredMeta
     ? accepts.some(
@@ -591,7 +591,10 @@ export async function probeEndpoint(
     : null;
 
   // 2026-09-29: 不一致のときは、何と何を比べたかを残す（公開頁の 1 行説明に出す）。
-  if (priceConsistent === false || metadataConsistent === false) {
+  // 2026-12-06: 宣言額以下で一致と読んだ行（priceAtOrBelowOnly）にも残す。残さないと、declared と offered の額で
+  // 掲載と実際の価格のずれを数える公開頁で「安い」が「掲載どおり」に化ける。完全一致の行は今までどおり残さない。
+  if (priceConsistent === false || metadataConsistent === false || priceAtOrBelowOnly) {
+    if (priceAtOrBelowOnly) meta.priceMatch = "at_or_below_listing";
     meta.declared = {
       amount: target.priceAmount,
       asset: target.priceAsset,
@@ -637,8 +640,7 @@ export async function probeEndpoint(
   if (dialect === "mpp") {
     const matched = accepts.find(
       (a) =>
-        (target.priceAmount === null || String(a.amount) === target.priceAmount) &&
-        (target.priceAsset === null || lower(a.asset) === lower(target.priceAsset)) &&
+        priceMatches(a) &&
         (target.payTo === null || lower(a.payTo) === lower(target.payTo)) &&
         (declaredNetwork === null || toCaip2(a.network) === declaredNetwork),
     );

@@ -36,6 +36,7 @@
 import { createHash } from "node:crypto";
 import { Wallet, hashes, isValidClassicAddress } from "xrpl";
 import { XRPL_MAINNET_CAIP2, toCaip2 } from "./chains";
+import { sameAsset, sameNetwork } from "./price-at-or-below";
 import { MAX_AUTHORIZATION_WINDOW_SECONDS, MAX_PER_PURCHASE_UNITS, selectAccept, type ChallengeAccept } from "./x402-payer";
 import { RLUSD_CURRENCY_HEX, RLUSD_ISSUER } from "./xrpl-constants";
 
@@ -199,7 +200,17 @@ function xrplProtocolEligible(accepts: readonly unknown[]): { eligible: Challeng
 
 export function selectXrplAccept(
   accepts: readonly unknown[],
-  options: { declaredAmount: string | null; declaredPayTo: string | null },
+  options: {
+    declaredAmount: string | null;
+    declaredPayTo: string | null;
+    /** 宣言網（e.network・2026-12-06）。declaredAsset と組で宣言額「以下」の規則にだけ使う。 */
+    declaredNetwork?: string | null;
+    /**
+     * カタログの宣言資産（2026-12-06・price-at-or-below.ts）。宣言網と両方そろい accept と同じなら、
+     * 0 < 壁の額 ≤ 宣言額 を一致と読み、壁の額で払う。無ければ宣言額との完全一致だけ（従来どおり）。
+     */
+    declaredAsset?: string | null;
+  },
 ): XrplAcceptSelection {
   const { eligible: protocolEligible, detail: refusalDetail } = xrplProtocolEligible(accepts);
   if (protocolEligible.length === 0) {
@@ -215,19 +226,27 @@ export function selectXrplAccept(
 
   // 価格はカタログの宣言と **units で** 比べる（"0.010" と "0.01" は同じ額）。宣言が読めなければ不一致。
   const declaredUnits = options.declaredAmount === null ? null : rlusdToUnits(options.declaredAmount);
-  const priceMatches = (units: bigint) =>
-    options.declaredAmount === null || (declaredUnits !== null && units === declaredUnits);
+  // 2026-12-06（price-at-or-below.ts）: 同じ資産・同じ網で 0 < 壁の額 ≤ 宣言額 も一致と読み、壁の額で払う。
+  // XRPL の額は小数の文字列なので、units（6 桁）に直してから比べる（共有の述語は整数の基本単位しか読まない）。
+  const atOrBelow = (a: ChallengeAccept, units: bigint): boolean =>
+    declaredUnits !== null &&
+    units > 0n &&
+    units <= declaredUnits &&
+    sameAsset(options.declaredAsset, a.asset) &&
+    sameNetwork(options.declaredNetwork, a.network);
+  const priceMatches = (a: ChallengeAccept, units: bigint) =>
+    options.declaredAmount === null || (declaredUnits !== null && units === declaredUnits) || atOrBelow(a, units);
 
   for (const accept of eligible) {
     const units = rlusdToUnits(accept.amount)!;
-    if (!priceMatches(units)) continue;
+    if (!priceMatches(accept, units)) continue;
     if (units > MAX_PER_PURCHASE_UNITS) continue;
     return { accept, reason: null, detail: null, amountUnits: units };
   }
 
   const allOverCap = eligible.every((a) => rlusdToUnits(a.amount)! > MAX_PER_PURCHASE_UNITS);
   if (allOverCap) return { accept: null, reason: "over_cap", detail: null };
-  if (options.declaredAmount !== null && eligible.some((a) => !priceMatches(rlusdToUnits(a.amount)!))) {
+  if (options.declaredAmount !== null && eligible.some((a) => !priceMatches(a, rlusdToUnits(a.amount)!))) {
     return { accept: null, reason: "price_mismatch", detail: null };
   }
   return { accept: null, reason: "no_eligible_accept", detail: null };
