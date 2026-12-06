@@ -71,6 +71,7 @@ import { PRICE_AT_OR_BELOW_SINCE } from "@/lib/observatory/price-at-or-below";
 import { TableScroll } from "@/components/site/TableScroll";
 import { MethodologyL1IdentityParagraph } from "@/components/observatory/MethodologyL1IdentityParagraph";
 import { MEASUREMENT_PAYERS } from "@/lib/settlements/measurement-payers";
+import { SELLER_DECLARED_WALLETS } from "@/lib/settlements/seller-declared-wallets";
 import { SELLER_NAMED_TX_NOT_FOUND_AFTER_DAYS, SELLER_NAMED_TX_NOT_FOUND_MIN_DAYS } from "@/lib/sellers/fix-modes";
 import { BASE_DECLARED_QUERY_SINCE_LABEL, queryUnsentUntilSentence, utcSecondsLabel } from "@/lib/observatory/request-query";
 import { DELIVERY_VALUE_DEFINITIONS, DELIVERY_VALUES_SOURCE_NOTE } from "@/lib/observatory/delivery-values";
@@ -1430,6 +1431,53 @@ export default async function ObservatoryMethodologyPage() {
                   <td>
                     {p.basis} <q>{p.sourceQuote}</q>
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+
+        <h3 className="doc-p font-semibold" id="seller-declared-wallets">
+          Wallets a seller declared as its own
+        </h3>
+        <p className="doc-p">
+          A seller can pay its own listing from a wallet of its own, for example to test it. Such a payment is
+          stored as <code>wash_flag</code> <code>self_deal</code> when the seller tells vet402 that the paying
+          wallet belongs to the seller. It then leaves <code>settlement_30d_real</code> and is counted in the
+          census as <code>wash.self_deal</code>. Each row below is one payer and one payee. Payments from the same
+          wallet to a different payee keep their own flag. Rows already in the index take the new flag when the
+          backfill for this list runs.
+        </p>
+        <TableScroll label="Seller declared wallets">
+          <table className="fact-table">
+            <caption className="sr-only">Payer wallets a seller declared as its own</caption>
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Chain</th>
+                <th scope="col">Payer</th>
+                <th scope="col">Payee</th>
+                <th scope="col">Source</th>
+                <th scope="col">Added</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SELLER_DECLARED_WALLETS.map((w) => (
+                <tr key={`${w.payerId}>${w.payeeId}`}>
+                  <td>{w.name}</td>
+                  <td>
+                    <code>{w.chain}</code>
+                  </td>
+                  <td>
+                    <code>{w.payer}</code>
+                  </td>
+                  <td>
+                    <code>{w.payee}</code>
+                  </td>
+                  <td>
+                    {w.source}. <q>{w.quote}</q>
+                  </td>
+                  <td>{w.addedOn}</td>
                 </tr>
               ))}
             </tbody>

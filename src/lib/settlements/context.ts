@@ -3,6 +3,7 @@
 //   testWallets   : 公開してよい L1 測定ウォレット（盲検中の payer は引退まで入れない）
 //                   + OBSERVATORY_TEST_WALLETS（chain:address をカンマ区切り）
 //   sameCluster   : funder_wallets で同じ funder を持つ（同一ファウンダー）
+//                   + 売り手が自分の財布だと申告した組（seller-declared-wallets.ts）
 //                   ※ ERC-8004 owner の同一性は agent→wallet の解決が要るため
 //                     ここでは扱わない（開示: census.definition に明記）
 //   reverseWithin : settlements に逆方向（payee→payer）の行が窓内にある
@@ -15,6 +16,7 @@ import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggreg
 import { payeeId as toPartyId, parsePartyId } from "@/lib/ids/canonical";
 import { classifyWash, type WashContext } from "./wash";
 import { MEASUREMENT_PAYER_IDS } from "./measurement-payers";
+import { isSellerDeclaredPair } from "./seller-declared-wallets";
 import type { WashFlag } from "./types";
 import { rowsOf } from "./upsert";
 
@@ -55,6 +57,7 @@ export async function loadWashClassifier(): Promise<WashClassifier> {
 
   const addressOf = (id: string) => parsePartyId(id)?.address.toLowerCase() ?? null;
   const sameCluster = (payerId: string, payeeId: string) => {
+    if (isSellerDeclaredPair(payerId, payeeId)) return true;
     const a = addressOf(payerId);
     const b = addressOf(payeeId);
     if (!a || !b) return false;

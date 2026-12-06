@@ -2,7 +2,8 @@
 // §7.2 wash_flag。純関数——同一管理下・往復・測定ウォレットの判定に必要な
 // 外部知識（funder クラスタ・8004 owner・逆方向の決済）は呼び手が閉包で渡す。
 //
-//   self_deal:    payer と payee が同一管理下（同一 EOA・同一ファウンダー・同一 8004 owner）
+//   self_deal:    payer と payee が同一管理下（同一 EOA・同一ファウンダー・同一 8004 owner・
+//                 売り手が自分の財布だと申告した組 seller-declared-wallets.ts）
 //   circular:     短時間（24h）で往復
 //   test:         vet402 自身の測定ウォレット（L1 payer と OBSERVATORY_TEST_WALLETS）
 //   measurement:  公開一覧の他社の測定・点検サービス（measurement-payers.ts）
@@ -14,6 +15,7 @@
 // ============================================================
 import type { WashFlag } from "./types";
 import { isMeasurementPayer } from "./measurement-payers";
+import { isSellerDeclaredPair } from "./seller-declared-wallets";
 
 export const CIRCULAR_WINDOW_HOURS = 24;
 
@@ -50,6 +52,7 @@ export function classifyWash(
   if (s.payerId && listedMeasurement(ctx, s.payerId)) return "measurement";
   if (!s.payerId || !s.payeeId) return "none";
   if (s.payerId === s.payeeId) return "self_deal";
+  if (isSellerDeclaredPair(s.payerId, s.payeeId)) return "self_deal";
   if (ctx.sameCluster(s.payerId, s.payeeId)) return "self_deal";
   if (s.blockTime && ctx.reverseWithinHours(s.payerId, s.payeeId, s.blockTime, CIRCULAR_WINDOW_HOURS)) {
     return "circular";

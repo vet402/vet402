@@ -79,3 +79,33 @@ test("measurement は self_deal と circular より先", () => {
 test("eip155 の大文字住所も一覧に当たる", () => {
   assert.equal(classifyWash({ ...base, payerId: CROSS_MIXED }, ctx()), "measurement");
 });
+
+// 2026-12-07: 売り手が自分の財布だと申告した組（seller-declared-wallets.ts）。
+const FMF_WALLET = "eip155:8453:0xd6cd400d93f01d97f737a85e16867c2aeb1003e5";
+const FMF_PAY_TO = "eip155:8453:0xb2070a4a874e7141e551890a3642bf7b24a1a148";
+
+test("売り手が申告した (payer, payee) の組は self_deal。大文字小文字は問わない", () => {
+  assert.equal(classifyWash({ ...base, payerId: FMF_WALLET, payeeId: FMF_PAY_TO }, ctx()), "self_deal");
+  assert.equal(
+    classifyWash({ ...base, payerId: FMF_WALLET.toUpperCase().replace("EIP155", "eip155"), payeeId: FMF_PAY_TO }, ctx()),
+    "self_deal",
+  );
+});
+
+test("申告の財布でも payee が違えば none のまま（申告の範囲は自分の出品だけ）", () => {
+  assert.equal(classifyWash({ ...base, payerId: FMF_WALLET, payeeId: base.payeeId }, ctx()), "none");
+  assert.equal(classifyWash({ ...base, payerId: FMF_WALLET, payeeId: "eip155:84532:0xb2070a4a874e7141e551890a3642bf7b24a1a148" }, ctx()), "none");
+});
+
+test("申告の組でも test と measurement が先", () => {
+  const pair = { ...base, payerId: FMF_WALLET, payeeId: FMF_PAY_TO };
+  assert.equal(classifyWash(pair, ctx({ testWallets: new Set([FMF_WALLET]) })), "test");
+  assert.equal(classifyWash(pair, ctx({ measurementPayers: new Set([FMF_WALLET]) })), "measurement");
+});
+
+test("申告の組は往復（circular）より先に self_deal", () => {
+  assert.equal(
+    classifyWash({ ...base, payerId: FMF_WALLET, payeeId: FMF_PAY_TO }, ctx({ reverseWithinHours: () => true })),
+    "self_deal",
+  );
+});
