@@ -128,6 +128,12 @@ export type DecisionResult = {
    * Filled on the HTTP route for role=payer when recommendation is WARN or BLOCK. Otherwise [].
    */
   alternatives: VerdictAlternative[];
+  /**
+   * Since 2026-12-06 (SAFE_PAY A2). sha256 of the listing's declared input shape only (method, query and
+   * body field names, types, required). Same value as inputShapeHash on each alternative. null when the
+   * listing declares no readable input, and always null for role=payee.
+   */
+  inputShapeHash: string | null;
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";
@@ -179,6 +185,8 @@ export type BuildInput =
       l2ContentType?: string | null;
       /** 2026-11-02.2: L2 を決めた購入の ID（seller-facts l2PurchaseIdOf）。省略時は facts.l1.last_purchase_id。 */
       l2PurchaseId?: string | null;
+      /** 2026-12-06: seller-facts inputShapeHash. Omitted means null. */
+      inputShapeHash?: string | null;
       now?: Date;
     }
   | {
@@ -266,6 +274,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       // （require_vet402_allow=false の呼び手も払わない）。売り手への判定ではない。
       degraded: f.l0.status === "unverified",
       alternatives: [],
+      inputShapeHash: input.inputShapeHash ?? null,
     };
   }
   const d = decidePayee(input.facts, { now, operatorBlacklist: input.operatorBlacklist });
@@ -297,6 +306,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     score: null,
     degraded: input.facts.sybil.unavailable.length > 0,
     alternatives: [],
+    inputShapeHash: null,
   };
 }
 
@@ -490,6 +500,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         verifiedPayToByNetwork: loaded.verifiedPayToByNetwork ?? [],
         l2ContentType: loaded.l2ContentType,
         l2PurchaseId: loaded.l2PurchaseId,
+        inputShapeHash: loaded.inputShapeHash ?? null,
       });
       if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
       if (refundsP && req.missTiming) {

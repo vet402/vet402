@@ -238,6 +238,12 @@ export const verdictAlternativeSchema = z
     network: z.string().nullable(),
     deliveredCount: z.number().int(),
     lastDeliveredAt: z.string(),
+    inputShapeHash: z
+      .string()
+      .nullable()
+      .describe(
+        "Since 2026-12-06. sha256 of this listing's input shape only (method, query and body field names, types, required). Equal to the checked listing's inputShapeHash means the same request fits both. null when the listing declares no readable input.",
+      ),
   })
   .strict();
 
@@ -299,6 +305,12 @@ export const checkSellerOutput = z
       .array(verdictAlternativeSchema)
       .describe(
         "Since 2026-11-29. Up to three listings from other sellers for the same use, each with a full ALLOW decision and a delivery in the last 30 days. Empty when recommendation is ALLOW, the URL is not in the catalog, or no confirmed match exists yet.",
+      ),
+    inputShapeHash: z
+      .string()
+      .nullable()
+      .describe(
+        "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or is not in the catalog.",
       ),
   })
   .strict();

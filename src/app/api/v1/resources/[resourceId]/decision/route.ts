@@ -248,7 +248,8 @@ async function executeResourceDecisionGet(
         alternatives = [];
       }
     }
-    const body: DecisionResult = { ...result, alternatives };
+    // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
+    const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };
     return NextResponse.json(
       await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,

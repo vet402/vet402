@@ -322,5 +322,6 @@ function seededDecision(): DecisionResult {
     cacheExpiresAt: "2026-11-28T00:05:00.000Z",
     disclaimer: "test",
     alternatives: [],
+    inputShapeHash: null,
   };
 }

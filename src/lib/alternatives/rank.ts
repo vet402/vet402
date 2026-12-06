@@ -58,6 +58,7 @@ export function toVerdictAlternative(row: VerdictAlternativesIndexRow): VerdictA
     network: row.network,
     deliveredCount: row.deliveredCount,
     lastDeliveredAt: row.lastDeliveredAt,
+    inputShapeHash: row.inputShapeHash ?? null,
   };
 }
 

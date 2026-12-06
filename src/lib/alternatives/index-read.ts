@@ -21,6 +21,7 @@ import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { groupFeedWindowRows, loadFeedWindowRows, type Db as FeedDb } from "@/lib/delivery/sellers-feed";
 import { declarationHashOfStored, keysForListing } from "./match";
+import { inputShapeHash } from "./input-shape";
 import { VERDICT_ALTERNATIVES_WINDOW_DAYS, type VerdictAlternativesIndex, type VerdictAlternativesIndexRow } from "./types";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -88,8 +89,12 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
  * Same hash as facts.l2.declaration_hash in seller-facts.ts: sha256 of JSON.stringify(declared_schema).
  * Read only for indexed (ALLOW, delivered) rows. The schema itself is hashed and dropped, never cached.
  */
-async function fullDeclarationHashes(db: Db, endpointIds: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+async function fullDeclarationHashes(
+  db: Db,
+  endpointIds: string[],
+  methods: Map<string, string | null>,
+): Promise<Map<string, { schemaHash: string; inputShapeHash: string | null }>> {
+  const out = new Map<string, { schemaHash: string; inputShapeHash: string | null }>();
   for (let i = 0; i < endpointIds.length; i += 500) {
     const chunk = endpointIds.slice(i, i + 500);
     if (chunk.length === 0) continue;
@@ -101,7 +106,11 @@ async function fullDeclarationHashes(db: Db, endpointIds: string[]): Promise<Map
     `);
     for (const r of rowsOf(raw)) {
       if (r.declared_schema === null || r.declared_schema === undefined) continue;
-      out.set(String(r.endpoint_id), declarationHashOfStored(r.declared_schema));
+      const id = String(r.endpoint_id);
+      out.set(id, {
+        schemaHash: declarationHashOfStored(r.declared_schema),
+        inputShapeHash: inputShapeHash(r.declared_schema, methods.get(id) ?? null),
+      });
     }
   }
   return out;
@@ -161,6 +170,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
   const probesMap = await recentProbesByEndpoint(db, endpointIds);
 
   const rows: VerdictAlternativesIndexRow[] = [];
+  const methods = new Map<string, string | null>();
   for (const [endpointId, { meta, purchases: pRows }] of byEp) {
     const sides = sidesMap.get(endpointId);
     const purchases: PurchaseInput[] = pRows.map((r) => purchaseInputFromL1WindowRow(r, sides));
@@ -191,6 +201,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
     // summary and would make unrelated listings look the same).
     const { categoryKey } = keysForListing(resourceUrl, null);
     const schemaHash: string | null = null;
+    methods.set(endpointId, method);
     rows.push({
       endpointId,
       host: sellerHostOfResourceKey(normalizeResourceKey(resourceUrl)),
@@ -201,6 +212,7 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
       recommendation,
       schemaHash,
       categoryKey,
+      inputShapeHash: null,
     });
   }
 
@@ -213,8 +225,13 @@ export async function readVerdictAlternativesIndex(db: FeedDb): Promise<VerdictA
   const fullHashes = await fullDeclarationHashes(
     db,
     kept.map((r) => r.endpointId),
+    methods,
   );
-  for (const r of kept) r.schemaHash = fullHashes.get(r.endpointId) ?? null;
+  for (const r of kept) {
+    const h = fullHashes.get(r.endpointId);
+    r.schemaHash = h?.schemaHash ?? null;
+    r.inputShapeHash = h?.inputShapeHash ?? null;
+  }
 
   return {
     asOf,

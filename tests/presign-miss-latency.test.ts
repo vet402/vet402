@@ -73,6 +73,7 @@ function baseOutput(verified: boolean): CheckSellerOutput {
     next_action: null,
     rules_version: "2026-11-13.1",
     alternatives: [],
+    inputShapeHash: null,
   });
 }
 

@@ -142,6 +142,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         next_action: null,
         rules_version: CACHE_RULES_VERSION,
         alternatives: [],
+        inputShapeHash: null,
       });
       return { out: payload, cacheReadAt: staleReadAt };
     };
@@ -268,6 +269,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       next_action: verdictNextStep("ALLOW"),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
+      inputShapeHash: null,
     }),
     cacheReadAt: new Date(Date.now() - (CHECK_SELLER_CACHE_SECONDS + 30) * 1000).toISOString(),
   };
@@ -322,6 +324,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           next_action: verdictNextStep("ALLOW"),
           rules_version: CACHE_RULES_VERSION,
           alternatives: [],
+          inputShapeHash: null,
         }),
         cacheReadAt: staleAt,
       };
@@ -662,6 +665,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     next_action: verdictNextStep("ALLOW"),
     rules_version: CACHE_RULES_VERSION,
     alternatives: [],
+    inputShapeHash: null,
   };
   const frozen = checkSellerFreezeForCache(sample);
   assert.deepEqual(frozen, sample);
@@ -742,6 +746,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       next_action: verdictNextStep("ALLOW"),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
+      inputShapeHash: null,
     }),
     cacheReadAt: prefetchedAt,
   });
@@ -774,6 +779,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       next_action: verdictNextStep("ALLOW"),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
+      inputShapeHash: null,
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
   })) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
@@ -875,6 +881,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       next_action: verdictNextStep("ALLOW"),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
+      inputShapeHash: null,
     }),
     cacheReadAt: "2026-11-18T09:58:00.000Z",
   })) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
@@ -913,6 +920,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       next_action: verdictNextStep("ALLOW"),
       rules_version: CACHE_RULES_VERSION,
       alternatives: [],
+      inputShapeHash: null,
     }),
     cacheReadAt: asOf,
   });

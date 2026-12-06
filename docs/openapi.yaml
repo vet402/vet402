@@ -7514,7 +7514,7 @@ components:
         the last 30 days. One listing per seller host, and the checked seller's host is
         never listed. Ranked by delivered count, then last delivery time, then URL.
         No facilitator, chain, wallet or price term goes into the order.
-      required: [host, resourceUrl, network, deliveredCount, lastDeliveredAt]
+      required: [host, resourceUrl, network, deliveredCount, lastDeliveredAt, inputShapeHash]
       properties:
         host: { type: string, description: Seller host (same rule as /sellers). }
         resourceUrl: { type: string, description: https catalog URL of the listing. }
@@ -7526,6 +7526,15 @@ components:
           type: string
           format: date-time
           description: Timestamp of the latest delivered purchase in the window (UTC).
+        inputShapeHash:
+          type: string
+          nullable: true
+          description: >-
+            Since 2026-12-06. sha256 (hex) of this listing's input shape only: method, query and
+            body field names, their types, and required, with keys sorted. Descriptions, examples,
+            bounds and the output schema do not change it. Equal to the checked listing's
+            inputShapeHash means the same request fits both listings. null when the listing
+            declares no readable input.
 
     CheckSellerDocument:
       type: object
@@ -7613,6 +7622,14 @@ components:
             Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK.
             Empty for ALLOW, outside the catalog, or when no confirmed match exists yet
             (a new server instance fills the list within a few minutes).
+        inputShapeHash:
+          type: string
+          nullable: true
+          description: >-
+            Since 2026-12-06. sha256 (hex) of the checked listing's input shape only (method,
+            query and body field names, types, required, keys sorted). Compare it with
+            inputShapeHash on each alternative. null outside the catalog or when the listing
+            declares no readable input.
 
     VerifiedPayTo:
       type: object
@@ -7953,6 +7970,14 @@ components:
             Since 2026-11-29 (role=payer). Up to three ALLOW listings from other sellers
             for the same use when recommendation is WARN or BLOCK. Empty for ALLOW, payee
             role, or when no confirmed match exists yet.
+        inputShapeHash:
+          type: string
+          nullable: true
+          description: >-
+            Since 2026-12-06 (role=payer). sha256 (hex) of the listing's input shape only
+            (method, query and body field names, types, required, keys sorted). Compare it
+            with inputShapeHash on each alternative. null for role=payee or when the listing
+            declares no readable input.
     CallerPolicy:
       type: object
       description: >-

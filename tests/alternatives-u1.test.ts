@@ -24,6 +24,7 @@ function poolRow(
     schemaHash: partial.schemaHash ?? schemaHash,
     categoryKey: partial.categoryKey ?? categoryKey,
     ...partial,
+    inputShapeHash: partial.inputShapeHash ?? null,
   };
 }
 

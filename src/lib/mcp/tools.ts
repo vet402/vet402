@@ -405,6 +405,7 @@ export async function checkSeller(
         next_action: null,
         rules_version: publicRulesVersion(now),
         alternatives: [],
+        inputShapeHash: null,
       },
       ["same_host_listings"],
     );
@@ -480,6 +481,7 @@ export async function checkSeller(
       canonicalUrl: resource.canonical_url,
       declarationHash: facts?.l2?.declaration_hash ?? null,
     }),
+    inputShapeHash: decision.inputShapeHash ?? null,
   };
   fitBudget(out, ["reasons"]);
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {

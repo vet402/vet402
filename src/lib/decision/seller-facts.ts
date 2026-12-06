@@ -30,6 +30,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
+import { inputShapeHash } from "@/lib/alternatives/input-shape";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
@@ -797,6 +798,8 @@ export type SellerFactsLoaded = {
   l2ConformNoRequiredKeys?: boolean;
   /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
   paytoChange?: PaytoChangeSignals;
+  /** 2026-12-06 (SAFE_PAY A2): sha256 of the declared input shape (alternatives/input-shape.ts). null without a readable input. */
+  inputShapeHash?: string | null;
   endpoint: {
     id: string;
     resourceId: string | null;
@@ -1095,6 +1098,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow),
     l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow),
     paytoChange,
+    inputShapeHash: inputShapeHash(declaredSchema, ep.raw_method),
     endpoint: {
       id: ep.id,
       resourceId: ep.resource_id,
