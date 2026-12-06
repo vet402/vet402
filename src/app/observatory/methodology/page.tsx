@@ -1474,9 +1474,7 @@ export default async function ObservatoryMethodologyPage() {
                   <td>
                     <code>{w.payee}</code>
                   </td>
-                  <td>
-                    {w.source}. <q>{w.quote}</q>
-                  </td>
+                  <td>{w.publicSource}</td>
                   <td>{w.addedOn}</td>
                 </tr>
               ))}

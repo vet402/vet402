@@ -24,6 +24,7 @@ test("一覧は fmf の 1 組。申告の出所と文と日付を持つ", () => 
   assert.equal(w.payeeId, FMF_PAY_TO);
   assert.equal(w.source, "Seller email to support@vet402.com, 2026-12-06 19:45 UTC");
   assert.equal(w.quote, "That wallet is ours, so please don't count its calls as buyer demand.");
+  assert.equal(w.publicSource, "Seller email to vet402, 2026-12-06");
   assert.equal(w.addedOn, "2026-12-07");
   for (const x of SELLER_DECLARED_WALLETS) {
     assert.equal(x.payer, x.payer.toLowerCase());
@@ -105,12 +106,36 @@ test("公開文: 方法論の節と census の定義が一覧を指す。we / ou
     CENSUS_DEFINITION.indexOf("self_deal (same EOA"),
     CENSUS_DEFINITION.indexOf("circular (reverse"),
   );
-  const bits = [section, added, ...SELLER_DECLARED_WALLETS.flatMap((w) => [w.name, w.source])];
+  const bits = [section, added, ...SELLER_DECLARED_WALLETS.flatMap((w) => [w.name, w.publicSource])];
   for (const s of bits) {
     assert.equal(/\b(we|our|us)\b/i.test(s), false, s.slice(0, 180));
     assert.equal(/[;—–]|--/.test(s), false, s.slice(0, 180));
     assert.equal(/, not the\b/i.test(s), false, s.slice(0, 180));
   }
+});
+
+test("私信の quote と宛先・時刻つきの source は公開面に出ない（内部の記録だけ）", () => {
+  const surfaces = [
+    readFileSync(join(ROOT, "src/app/observatory/methodology/page.tsx"), "utf8"),
+    CENSUS_DEFINITION,
+    readFileSync(join(ROOT, "src/lib/docs/api-endpoints-data.tsx"), "utf8"),
+    readFileSync(join(ROOT, "public/llms.txt"), "utf8"),
+    readFileSync(join(ROOT, "public/llms-full-prose.txt"), "utf8"),
+  ];
+  for (const text of surfaces) {
+    assert.equal(/\bw\.quote\b|\.quote\}/.test(text), false);
+    assert.equal(/\bw\.source\b/.test(text), false);
+    for (const w of SELLER_DECLARED_WALLETS) {
+      assert.equal(text.includes(w.quote), false);
+      assert.equal(text.includes(w.source), false);
+      assert.equal(text.includes("support@vet402.com, 2026-12-06"), false);
+    }
+  }
+  const page = surfaces[0];
+  const start = page.indexOf('id="seller-declared-wallets"');
+  const section = page.slice(start, page.indexOf('sec-no">9.', start));
+  assert.match(section, /\{w\.publicSource\}/);
+  assert.equal(/<q>/.test(section), false);
 });
 
 function sqlText(query: unknown): string {
