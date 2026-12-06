@@ -437,8 +437,8 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   },
   {
     key: "price_mismatch",
-    title: "Not bought: the 402's amount was not the listing's price",
-    what: "vet402 pays the price the listing declares. The amount in the 402 was a different number, so vet402 did not sign.",
+    title: "Not bought: the 402 asked more than the listing's price",
+    what: "vet402 pays up to the price the listing declares. The 402 asked for more, or in another asset or on another network, so vet402 did not sign. Since 2026-12-06 a lower amount in the same asset is paid at the 402's amount.",
     fix: NOT_PAID,
     side: "not_bought",
     effort: 1,
