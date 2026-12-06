@@ -56,36 +56,42 @@ test("key order does not change the hash", () => {
 
 test("output side, descriptions and defaults do not change the hash", () => {
   const a = inputShapeHash(BASE, "GET");
-  const changed = clone(BASE) as Record<string, any>;
-  changed.properties.output = { type: "object", properties: { totally: { type: "number" } } };
-  changed.properties.input.properties.queryParams.properties.tx.description = "a different text";
-  changed.properties.input.properties.queryParams.properties.tx.default = "0xabc";
-  changed.properties.input.properties.queryParams.properties.chain.maxLength = 20;
+  const changed = clone(BASE);
+  (changed.properties as Record<string, unknown>).output = { type: "object", properties: { totally: { type: "number" } } };
+  const qp = changed.properties.input.properties.queryParams.properties;
+  qp.tx.description = "a different text";
+  (qp.tx as Record<string, unknown>).default = "0xabc";
+  (qp.chain as Record<string, unknown>).maxLength = 20;
   assert.equal(inputShapeHash(changed, "GET"), a);
 });
 
 test("input field names, types, required and method change the hash", () => {
   const a = inputShapeHash(BASE, "GET");
-  const renamed = clone(BASE) as Record<string, any>;
-  renamed.properties.input.properties.queryParams.properties.hash = renamed.properties.input.properties.queryParams.properties.tx;
-  delete renamed.properties.input.properties.queryParams.properties.tx;
+  const renamed = clone(BASE);
+  const props = renamed.properties.input.properties.queryParams.properties as Record<string, unknown>;
+  props.hash = props.tx;
+  delete props.tx;
   assert.notEqual(inputShapeHash(renamed, "GET"), a, "field name");
 
-  const retyped = clone(BASE) as Record<string, any>;
+  const retyped = clone(BASE);
   retyped.properties.input.properties.queryParams.properties.chain.type = "number";
   assert.notEqual(inputShapeHash(retyped, "GET"), a, "field type");
 
-  const required = clone(BASE) as Record<string, any>;
+  const required = clone(BASE);
   required.properties.input.properties.queryParams.required = ["tx", "chain"];
   assert.notEqual(inputShapeHash(required, "GET"), a, "required");
 
   assert.notEqual(inputShapeHash(BASE, "POST"), a, "method");
 
-  const withBody = clone(BASE) as Record<string, any>;
-  withBody.properties.input.properties.body = { type: "object", properties: { rows: { type: "array", items: { type: "object", properties: { x: { type: "number" } } } } } };
+  const withBody = clone(BASE);
+  const x: Record<string, unknown> = { type: "number" };
+  (withBody.properties.input.properties as Record<string, unknown>).body = {
+    type: "object",
+    properties: { rows: { type: "array", items: { type: "object", properties: { x } } } },
+  };
   const bodyA = inputShapeHash(withBody, "GET");
   assert.notEqual(bodyA, a, "body added");
-  withBody.properties.input.properties.body.properties.rows.items.properties.x.type = "string";
+  x.type = "string";
   assert.notEqual(inputShapeHash(withBody, "GET"), bodyA, "nested body field type");
 });
 
