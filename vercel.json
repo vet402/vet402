@@ -166,6 +166,10 @@
       "schedule": "30 13 * * *"
     },
     {
+      "path": "/api/cron/priority-retest",
+      "schedule": "17 * * * *"
+    },
+    {
       "path": "/api/cron/verify-settlements",
       "schedule": "0 14 * * *"
     },

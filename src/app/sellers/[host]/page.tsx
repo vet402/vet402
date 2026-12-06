@@ -41,6 +41,7 @@ import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import RetestRequestsSection from "./RetestRequestsSection";
 import DisputesSection from "./DisputesSection";
+import DeliveryProofLine from "./DeliveryProofLine";
 
 /**
  * /sellers/[host] — one seller's Base listings, each with its latest purchase, what vet402 saw,
@@ -145,6 +146,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
         <SellerOtherChainsView other={data.other} />
         <DisputesSection host={data.other.host} />
         <RetestRequestsSection host={data.other.host} />
+        <DeliveryProofLine host={data.other.host} listingUrl={null} />
         <TrackView event="seller_page_view" props={{ host, kind: "other_chains" }} />
       </main>
     );
@@ -229,6 +231,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
             <SellerErc8004Section host={detail.host} />
             <DisputesSection host={detail.host} />
             <RetestRequestsSection host={detail.host} />
+            <DeliveryProofLine host={detail.host} listingUrl={cardListingUrl} />
             <SellerHostBadgeSection host={detail.host} />
             <SellerDeliveryCalendar detail={detail} />
           </>

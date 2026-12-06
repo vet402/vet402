@@ -8,7 +8,8 @@ export default function SellerHostBadgeSection({ host }: { host: string }) {
     <div className="mt-6 scroll-mt-24" id="badge">
       <p className="doc-p">Add this badge to your docs</p>
       <p className="doc-caption">
-        It shows what vet402 received when it paid {host}, and links to this record.
+        It shows what vet402 received when it paid {host}, and links to this record. The delivery proof line on
+        this page links the signed receipts of vet402&apos;s purchases and the counts of safePay buyer reports.
       </p>
       <p className="mt-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}

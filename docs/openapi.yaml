@@ -3284,6 +3284,79 @@ paths:
           description: invalid_json or invalid_input.
         "429": { description: Rate limited }
 
+  /api/v1/safepay/reports:
+    post:
+      operationId: reportSafePayReceipt
+      tags: [Decision]
+      summary: Report a safePay result with the buyer-signed receipt, no API key
+      description: |
+        A buyer that paid through safePay in @vet402/sdk may send the EIP-712
+        receipt its own wallet signed (domain "vet402 safePay receipt",
+        version 1). vet402 counts the report when the signature is the
+        payer's (ecrecover, or ERC-1271 on Base), the payer is not a vet402
+        wallet, and the transaction is found on chain moving the receipt's
+        amount from the payer to payTo. One count per transaction. The seller
+        page shows the counts of delivered and not delivered reports, with no
+        body and no buyer. Until the report store is open, it answers 503
+        not_accepting_yet and keeps nothing. 10 requests per minute per IP.
+        How it works is at https://vet402.com/docs/safe-pay.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [receipt]
+              properties:
+                receipt:
+                  type: object
+                  description: The receipt field of a safePay result, as returned.
+      responses:
+        "200":
+          description: Counted (counted true), or the same transaction was counted before (reason duplicate_tx).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  counted: { type: boolean }
+                  reason: { type: string, nullable: true, enum: [duplicate_tx] }
+                  delivered: { type: boolean }
+                  host: { type: string }
+        "400":
+          description: invalid_receipt.
+        "422":
+          description: Not counted. reason is unsigned, signature_invalid, vet402_wallet, no_transaction, unsupported_network, tx_not_confirmed or chain_mismatch.
+        "429": { description: Rate limited }
+        "503":
+          description: not_accepting_yet (the report store is not open), chain_unavailable or temporarily_unavailable.
+
+  /api/v1/sellers/priority-retest:
+    post:
+      operationId: requestPriorityRetest
+      tags: [Observatory]
+      summary: Paid priority re-measure of one listing (not open)
+      description: |
+        A paid request to measure one catalogued listing again, L0 within 1
+        hour and L1 within 24 hours. Not open: it answers 503 with priced
+        false and the free request page. The free re-measure request stays at
+        https://vet402.com/sellers/plan.
+      security: []
+      responses:
+        "503":
+          description: Not open.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  priced: { type: boolean }
+                  accepting: { type: boolean }
+                  reason: { type: string, enum: [not_priced] }
+                  free_request: { type: string }
+        "429": { description: Rate limited }
+
   /api/v1/receipts:
     get:
       operationId: listPurchaseReceipts

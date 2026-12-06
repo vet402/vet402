@@ -1015,6 +1015,11 @@
             "nullable": true,
             "type": "object"
           },
+          "inputShapeHash": {
+            "description": "Since 2026-12-06. sha256 (hex) of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null outside the catalog or when the listing declares no readable input.",
+            "nullable": true,
+            "type": "string"
+          },
           "l0_status": {
             "enum": [
               "pass",
@@ -1346,7 +1351,7 @@
         "type": "string"
       },
       "DecisionReasonCode": {
-        "description": "Since 2026-11-13.1. The reason codes of `DecisionResult.reason_codes`: the fixed words in `enum`, plus the families in `x-vet402-patterns` (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the verdict, what it means for the payer and whether the seller can fix it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).",
+        "description": "Since 2026-12-05.1. The reason codes of `DecisionResult.reason_codes`: the fixed words in `enum`, plus the families in `x-vet402-patterns` (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the verdict, what it means for the payer and whether the seller can fix it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).",
         "enum": [
           "l0_pass",
           "l0_fail",
@@ -1375,6 +1380,8 @@
           "l2_mismatch",
           "l2_mismatch_unexplained",
           "offer_drifting",
+          "payto_changed_unverified",
+          "payto_changed_declared",
           "wash_dominated",
           "dialect_mismatch",
           "data_thin",
@@ -1448,6 +1455,11 @@
           "freshness": {
             "description": "Observation times of l0 / l1 / l2 (ISO 8601 or null).",
             "type": "object"
+          },
+          "inputShapeHash": {
+            "description": "Since 2026-12-06 (role=payer). sha256 (hex) of the listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null for role=payee or when the listing declares no readable input.",
+            "nullable": true,
+            "type": "string"
           },
           "l1_basis": {
             "description": "What the L1 part of the recommendation read (rules 2026-09-29.2). Null for role=payee. Counts are over the 30-day window; times are ISO 8601 UTC. ALLOW needs a delivery within fresh_days.",
@@ -1551,7 +1563,7 @@
             "type": "string"
           },
           "reason_codes": {
-            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-11-13.1 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: vet402 buys with a fixed, published User-Agent, so a seller could answer vet402 differently from other buyers; other buyers' settlements show that they paid, not that they received, so the decision cannot detect this.",
+            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-12-05.1 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.",
             "items": {
               "type": "string"
             },
@@ -1770,6 +1782,106 @@
           "scoredAt",
           "cacheExpiresAt",
           "disclaimer"
+        ],
+        "type": "object"
+      },
+      "DeliveryByProtocolBucket": {
+        "properties": {
+          "delivered": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "deliveryRate": {
+            "description": "Null below minSample settled rows in the bucket.",
+            "nullable": true,
+            "type": "number"
+          },
+          "listings": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "protocol": {
+            "enum": [
+              "x402_v1",
+              "x402_v2",
+              "mpp",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "settled": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "protocol",
+          "settled",
+          "delivered",
+          "deliveryRate",
+          "listings"
+        ],
+        "type": "object"
+      },
+      "DemandShape": {
+        "description": "Concentration of real demand over the window (wash_flag none). Information only. It does not change the recommendation or any score.",
+        "properties": {
+          "basis": {
+            "description": "amount when every row has a usable amount. count when any row lacks amount.",
+            "enum": [
+              "amount",
+              "count"
+            ],
+            "type": "string"
+          },
+          "distinct_payers": {
+            "description": "Distinct payers in the real-demand set.",
+            "type": "integer"
+          },
+          "excluded_vet402_settlements": {
+            "description": "Settlements from vet402 measurement wallets (wash_flag test) left out of the shape.",
+            "type": "integer"
+          },
+          "hhi": {
+            "description": "Herfindahl index of payer shares (same basis as top_payer_amount_share). 0 to 1, four decimal places. null when settlements is 0.",
+            "nullable": true,
+            "type": "number"
+          },
+          "note": {
+            "enum": [
+              "The shape of demand, not a finding of fraud."
+            ],
+            "type": "string"
+          },
+          "repeat_payer_share": {
+            "description": "Share of payers with two or more settlements in the window. 0 to 1, four decimal places. null when settlements is 0.",
+            "nullable": true,
+            "type": "number"
+          },
+          "settlements": {
+            "description": "Settlement count in the real-demand set.",
+            "type": "integer"
+          },
+          "top_payer_amount_share": {
+            "description": "Largest payer share by amount or by count (see basis). 0 to 1, four decimal places. null when settlements is 0.",
+            "nullable": true,
+            "type": "number"
+          },
+          "window_days": {
+            "description": "Rolling window length in UTC days (30 for seller facts).",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "window_days",
+          "distinct_payers",
+          "settlements",
+          "top_payer_amount_share",
+          "hhi",
+          "repeat_payer_share",
+          "excluded_vet402_settlements",
+          "basis",
+          "note"
         ],
         "type": "object"
       },
@@ -2060,6 +2172,12 @@
             "description": "Stable machine-readable error code. Request/body validation failures\n(malformed JSON, failed schema checks, empty/oversized batches, etc.)\nalways use `invalid_request`.\n",
             "enum": [
               "chain_unreadable",
+              "invalid_item",
+              "too_many_items",
+              "invalid_host",
+              "not_in_catalog",
+              "invalid_after",
+              "invalid_delivery",
               "invalid_body",
               "body_too_large",
               "invalid_challenge",
@@ -2307,7 +2425,7 @@
             "type": "string"
           },
           "source": {
-            "description": "Which ledger this row was observed in. `vet402` is our own L0-L2 measurement record; `subgraph` is The Graph's x402 subgraph, read by the caller. The SDK's `policy.evidence.source` accepts a third value, `both`, but that says which sources to READ - it is never the source of a row, because a row from \"both\" would be two ledgers merged into one.",
+            "description": "Which ledger this row was observed in. `vet402` is vet402's own L0-L2 measurement record; `subgraph` is The Graph's x402 subgraph, read by the caller. The SDK's `policy.evidence.source` accepts a third value, `both`, but that says which sources to READ - it is never the source of a row, because a row from \"both\" would be two ledgers merged into one.",
             "enum": [
               "vet402",
               "subgraph"
@@ -2581,7 +2699,7 @@
             "$ref": "#/components/schemas/DataDepth"
           },
           "degraded": {
-            "description": "**Read this before you act on `recommendation`.** True when at least one input could not be read at all, so this body is a fail-closed refusal, not a measurement. `dataDepth` answers \"how much history does this wallet have?\"; this answers \"did we manage to look?\".\nA client MUST NOT treat a `degraded: true` body as ALLOW, whatever `recommendation` and `score` say. The engine already forces BLOCK here and refuses to cache the verdict; @vet402/sdk (SpendGuard, `payee_score_degraded`) and @vet402/middleware (`score_degraded`) both deny on this field alone, and so does the Python client in the repository (`packages/python-sdk`, not published to PyPI). The `@vouchscore/*` packages are the former, deprecated names of the same npm packages. Always present.",
+            "description": "**Read this before you act on `recommendation`.** True when at least one input could not be read at all, so this body is a fail-closed refusal, not a measurement. `dataDepth` answers \"how much history does this wallet have?\"; this answers \"did vet402 manage to look?\".\nA client MUST NOT treat a `degraded: true` body as ALLOW, whatever `recommendation` and `score` say. The engine already forces BLOCK here and refuses to cache the verdict; @vet402/sdk (SpendGuard, `payee_score_degraded`) and @vet402/middleware (`score_degraded`) both deny on this field alone, and so does the Python client in the repository (`packages/python-sdk`, not published to PyPI). The `@vouchscore/*` packages are the former, deprecated names of the same npm packages. Always present.",
             "type": "boolean"
           },
           "disclaimer": {
@@ -2849,6 +2967,195 @@
           "cacheExpiresAt",
           "handlerMicros"
         ],
+        "type": "object"
+      },
+      "PurchaseReceipt": {
+        "description": "purchase_receipt.v1. receipt_sha256 is sha256 of the UTF-8 bytes of\nvet402-purchase-receipt.v1. followed by JCS (RFC 8785) of receipt.\nsignature.value is Ed25519 over the same bytes, base64url.\n",
+        "properties": {
+          "anchor": {
+            "properties": {
+              "anchors_url": {
+                "type": "string"
+              },
+              "day": {
+                "example": "2026-12-02",
+                "type": "string"
+              },
+              "day_payload_url": {
+                "type": "string"
+              },
+              "line": {
+                "example": "purchase-receipt:v1:<receipt_sha256>",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "receipt": {
+            "properties": {
+              "amount_paid": {
+                "description": "Base units vet402 re-read on chain as transferred (confirmed_units in export.csv)",
+                "type": "string"
+              },
+              "amount_quoted": {
+                "description": "Base units vet402 was asked to pay",
+                "nullable": true,
+                "type": "string"
+              },
+              "asset": {
+                "nullable": true,
+                "type": "string"
+              },
+              "attempted_at": {
+                "as in the daily ledger payload": null,
+                "description": "UTC to the microsecond",
+                "type": "string"
+              },
+              "content_type_match": {
+                "nullable": true,
+                "type": "boolean"
+              },
+              "delivery": {
+                "enum": [
+                  "delivered",
+                  "no_body_observed",
+                  "not_established"
+                ],
+                "nullable": true,
+                "type": "string"
+              },
+              "http_status": {
+                "nullable": true,
+                "type": "integer"
+              },
+              "issued_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "method": {
+                "nullable": true,
+                "type": "string"
+              },
+              "network": {
+                "nullable": true,
+                "type": "string"
+              },
+              "outcome": {
+                "description": "The status column of export.csv",
+                "type": "string"
+              },
+              "pay_to": {
+                "nullable": true,
+                "type": "string"
+              },
+              "payer_ref": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "address"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "purchase_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "resource_key": {
+                "description": "Host and path",
+                "the same value as resource_key in export.csv": null,
+                "type": "string"
+              },
+              "response_basis": {
+                "enum": [
+                  "full_body",
+                  "truncated",
+                  "partial",
+                  "not_read"
+                ],
+                "type": "string"
+              },
+              "response_bytes": {
+                "nullable": true,
+                "type": "integer"
+              },
+              "response_sha256": {
+                "nullable": true,
+                "type": "string"
+              },
+              "rules_version": {
+                "type": "string"
+              },
+              "scheme": {
+                "nullable": true,
+                "type": "string"
+              },
+              "supersedes": {
+                "nullable": true,
+                "type": "string"
+              },
+              "terms_hash": {
+                "description": "x402-terms.v1: followed by sha256 of JCS of v, resource_key, method, network, asset, scheme, amount and pay_to",
+                "type": "string"
+              },
+              "tx_ref": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "tx"
+                    ],
+                    "type": "string"
+                  },
+                  "value": {
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "type": {
+                "enum": [
+                  "purchase_receipt.v1"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "receipt_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "signature": {
+            "properties": {
+              "alg": {
+                "enum": [
+                  "ed25519"
+                ],
+                "type": "string"
+              },
+              "kid": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": {
+            "enum": [
+              "purchase_receipt.v1"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ReasonEvidenceRef": {
@@ -3306,6 +3613,15 @@
             "nullable": true,
             "type": "number"
           },
+          "demand_shape": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DemandShape"
+              }
+            ],
+            "description": "Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud. It does not change the recommendation.",
+            "nullable": true
+          },
           "l0": {
             "properties": {
               "dialect": {
@@ -3341,7 +3657,7 @@
             "description": "Counts are over the 30-day window, except last_attempt_at, which reads the full history.",
             "properties": {
               "last_attempt_at": {
-                "description": "When vet402 last attempted an L1 purchase against this resource (ISO 8601 UTC; null before the first attempt). Distinct from observed_at, which is when we last *paid*: an attempt that ended before the signature (no eligible accept, over cap, spending halted) still sets this. Over the full history, not the 30-day window, so an older attempt does not read as \"never attempted\".",
+                "description": "When vet402 last attempted an L1 purchase against this resource (ISO 8601 UTC; null before the first attempt). Distinct from observed_at, which is when vet402 last *paid*: an attempt that ended before the signature (no eligible accept, over cap, spending halted) still sets this. Over the full history, not the 30-day window, so an older attempt does not read as \"never attempted\".",
                 "format": "date-time",
                 "nullable": true,
                 "type": "string"
@@ -3357,7 +3673,7 @@
                 "type": "integer"
               },
               "n_inconclusive": {
-                "description": "Signed paid attempts held rather than counted against the seller: the paid request answered 4xx and the payment settled (since 2026-09-08); the paid request answered a 4xx other than 402 with no settlement receipt, or answered 402 or 5xx between 2026-09-13T00:00Z and 2026-09-15T23:49Z while vet402's own Base payer wallet was out of USDC (both since 2026-09-17). Counted in n_attempts (and in n_settled when settled) — the same set the per-endpoint purchases route reports as inconclusiveCount — and held out of the delivery judgement. The decision counts n_attempts − l1_basis.n_not_counted (n_not_counted includes these rows and, since 2026-09-29, the attempts named by the l1_not_counted_* reason codes); when that is 0 the reason code is l1_inconclusive (a gap in our measurement, not evidence against the seller), so l1_inconclusive can appear with n_inconclusive 0.",
+                "description": "Signed paid attempts held rather than counted against the seller: the paid request answered 4xx and the payment settled (since 2026-09-08); the paid request answered a 4xx other than 402 with no settlement receipt, or answered 402 or 5xx between 2026-09-13T00:00Z and 2026-09-15T23:49Z while vet402's own Base payer wallet was out of USDC (both since 2026-09-17). Counted in n_attempts (and in n_settled when settled) — the same set the per-endpoint purchases route reports as inconclusiveCount — and held out of the delivery judgement. The decision counts n_attempts − l1_basis.n_not_counted (n_not_counted includes these rows and, since 2026-09-29, the attempts named by the l1_not_counted_* reason codes); when that is 0 the reason code is l1_inconclusive (a gap in vet402's measurement, not evidence against the seller), so l1_inconclusive can appear with n_inconclusive 0.",
                 "type": "integer"
               },
               "n_probe_error": {
@@ -4009,6 +4325,11 @@
             "description": "Seller host (same rule as /sellers).",
             "type": "string"
           },
+          "inputShapeHash": {
+            "description": "Since 2026-12-06. sha256 (hex) of this listing's input shape only: method, query and body field names, their types, and required, with keys sorted. Descriptions, examples, bounds and the output schema do not change it. Equal to the checked listing's inputShapeHash means the same request fits both listings. null when the listing declares no readable input.",
+            "nullable": true,
+            "type": "string"
+          },
           "lastDeliveredAt": {
             "description": "Timestamp of the latest delivered purchase in the window (UTC).",
             "format": "date-time",
@@ -4029,7 +4350,8 @@
           "resourceUrl",
           "network",
           "deliveredCount",
-          "lastDeliveredAt"
+          "lastDeliveredAt",
+          "inputShapeHash"
         ],
         "type": "object"
       },
@@ -4142,7 +4464,7 @@
         "type": "object"
       },
       "WebhookDelivery": {
-        "description": "The JSON body POSTed to your endpoint. Signed with header `Vouch-Signature: t=<unix>,v1=<hex HMAC-SHA256 of \"<t>.<rawBody>\">`. Verify by recomputing the HMAC with your whsec_ secret in constant time and rejecting a timestamp more than 300s old (replay guard). Delivery is at-most-once (no retry); dedupe on `id`.",
+        "description": "The JSON body POSTed to your endpoint. Signed with header `Vouch-Signature: t=<unix>,v1=<hex HMAC-SHA256 of \"<t>.<rawBody>\">`. Verify by recomputing the HMAC with your whsec_ secret in constant time and rejecting a timestamp more than 300s old (replay guard). Seller and endpoint alerts are sent again up to 2 times in the same run (after 1s, then 2s) with the same `id` when the receiver does not answer 2xx. Other events are sent once. Dedupe on `id`.",
         "properties": {
           "createdAt": {
             "format": "date-time",
@@ -4169,11 +4491,18 @@
         "type": "object"
       },
       "WebhookEventType": {
-        "description": "Subscribable webhook events. watch.verdict_changed = a watchlist target's recommendation moved on a re-scan; outcome.recorded = an outcome landed on a verdict you requested; list.changed = your own manual whitelist/blacklist changed. Scores themselves are never pushed.",
+        "description": "Subscribable webhook events. watch.verdict_changed = a watchlist target's recommendation moved on a re-scan; outcome.recorded = an outcome landed on a verdict you requested; list.changed = your own manual whitelist/blacklist changed. Scores themselves are not pushed. The seller.* and endpoint.* events are listed only when seller change alerts are on (Pro and Scale, watched seller hosts). endpoint.payto_changed = an L0 probe read a payTo that differs from the one in the previous passing probe. endpoint.down = the given number of failing L0 probes in a row (default 3). endpoint.recovered = a passing probe after endpoint.down. endpoint.price_changed = the amount read by a passing probe differs from the previous passing probe. They are written when the probe runs and sent by the job that runs every 5 minutes.",
         "enum": [
           "watch.verdict_changed",
           "outcome.recorded",
-          "list.changed"
+          "list.changed",
+          "seller.listing_changed",
+          "seller.settle_drop",
+          "seller.verdict_changed",
+          "endpoint.payto_changed",
+          "endpoint.down",
+          "endpoint.recovered",
+          "endpoint.price_changed"
         ],
         "type": "string"
       }
@@ -4462,7 +4791,7 @@
     },
     "/api/health": {
       "get": {
-        "description": "Anonymous callers get exactly one bit of detail — up, partly, or not —\nand it comes from an actual probe of both scoring engines (seller-side\nand buyer-side), not from a constant. Service metadata (version, chain)\nis admin-only; it is fingerprinting material and is not returned here.\n\n**`degraded` is not up: it returns 503.** A poller reads the status\ncode, so a half-down product must not look green. The body still\ndistinguishes `degraded` from `error` for a human reading the curl.\n\n`?deep=1` returns per-check detail and requires the admin bearer token;\nwithout it, it is `403`.\n",
+        "description": "Anonymous callers get one field, `status`, from a probe of both scoring\nengines (seller-side and buyer-side), not from a constant. Service\nmetadata (version, chain) is admin-only; it is fingerprinting material\nand is not returned here.\n\nAnonymous (no `deep`):\nHTTP 200 and `ok`: both probes answered from complete inputs.\nHTTP 200 and `warn`: a probe answered, and an input was missing or slow.\nHTTP 503 and `error`: a probe did not answer.\n\n`?deep=1` returns per-check detail and requires the admin bearer token.\nWithout that token, the response is 403.\n`runDeepHealthChecks` sets `status` to `ok` or `degraded`.\nHTTP 200 and HTTP 503 can both carry body `status` `degraded`.\nA non-critical degraded check is HTTP 200. A critical check is HTTP 503\nwith body `status` `degraded`.\nWhen the payee probe status is `error`, the composed body `status` is `error`\nand the HTTP status is 503.\n",
         "operationId": "getHealth",
         "parameters": [
           {
@@ -4483,22 +4812,52 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "status": {
-                      "enum": [
-                        "ok"
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Anonymous body. No `deep` query.",
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "warn"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
                       ],
-                      "type": "string"
+                      "type": "object"
+                    },
+                    {
+                      "description": "Admin body for `?deep=1`. `runDeepHealthChecks` status is `ok` or `degraded`.",
+                      "properties": {
+                        "checks": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "degraded"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checks"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Up"
+            "description": "Anonymous: `status` is `ok` or `warn`.\n`?deep=1` with the admin token: `status` is `ok` or `degraded`.\n"
           },
           "403": {
             "description": "Deep report requested without the admin token"
@@ -4507,23 +4866,51 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "status": {
-                      "enum": [
-                        "degraded",
-                        "error"
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Anonymous body. No `deep` query.",
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "error"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
                       ],
-                      "type": "string"
+                      "type": "object"
+                    },
+                    {
+                      "description": "Admin body for `?deep=1`. Critical checks keep body `status` `degraded`. Payee probe `error` composes body `status` `error`.",
+                      "properties": {
+                        "checks": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "degraded",
+                            "error"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checks"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Degraded or down"
+            "description": "Anonymous: `status` is `error` (a probe did not answer).\n`?deep=1` with the admin token: body `status` is `degraded` on a critical check, or `error` when the payee probe status is `error`.\n"
           }
         },
         "security": [],
@@ -4699,6 +5086,25 @@
         },
         "security": [],
         "summary": "Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
+    "/api/mcp/server-card": {
+      "get": {
+        "description": "Since 2026-12-05. Static metadata for the hosted MCP server, for\ndiscovery before a client connects: name, version, title, docs,\nrepository, icon and the Streamable HTTP endpoint with the protocol\nrevisions it accepts. `https://vet402.com/mcp/server-card` is rewritten\nto this path. The same card is also served at\n`/.well-known/mcp/server-card.json`, and `/.well-known/ai-catalog.json`\nlinks to it. Tools are not listed in the card. Read them with\n`tools/list` on the MCP endpoint. Media type\n`application/mcp-server-card+json`. CORS open, `Cache-Control: public,\nmax-age=3600`, `ETag` with `If-None-Match` answered by 304.\n",
+        "operationId": "mcpServerCard",
+        "responses": {
+          "200": {
+            "description": "The Server Card"
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched the ETag)"
+          }
+        },
+        "security": [],
+        "summary": "MCP Server Card (SEP-2127). Public URL https://vet402.com/mcp/server-card",
         "tags": [
           "MCP"
         ]
@@ -5267,6 +5673,234 @@
         },
         "security": [],
         "summary": "What vet402 recorded when it paid an x402 URL — same document as MCP check_x402_seller",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/check/batch": {
+      "post": {
+        "description": "Facilitator batch read of seller records vet402 already has. Requires an API key.\nSend `{ \"items\": [ … ] }` with 1 to 100 entries. Each entry is either\n`{ \"url\", \"method\"?, \"pay_to\"?, \"amount\"?, \"asset\"?, \"network\"?, \"scheme\"? }`\nor `{ \"url\"?, \"method\"?, \"payment_requirements\": <one x402 accept> }`.\n`url` must be https when present. v1 and v2 accept shapes are normalized like\n`POST /api/v1/check/presign`.\nEach answered element copies `canonical_url`, `method`, `not_in_catalog`,\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,\n`evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached\nread as `GET /api/v1/check`. Elements vet402 cannot read return `error` only and\ndo not consume quota.\nWhen payment fields or `payment_requirements` are present, `terms_match` is one of\n`match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,\n`evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from\nthe same function the vet402 SDK `payOrRefuse` runs before it signs.\nDuplicate `url` and `method` pairs are read once. Billing counts one monthly unit\nper readable element, duplicates included. vet402 refunds one unit per element that returned\n`temporarily_unavailable`. Body limit 256 KB. Response carries `Vet402-Signature`\nand `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.\n",
+        "operationId": "batchCheckX402Seller",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "items": {
+                    "items": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "amount": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string"
+                            },
+                            "method": {
+                              "pattern": "^[A-Za-z]{1,10}$",
+                              "type": "string"
+                            },
+                            "network": {
+                              "type": "string"
+                            },
+                            "pay_to": {
+                              "type": "string"
+                            },
+                            "scheme": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "maxLength": 2048,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "url"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "method": {
+                              "pattern": "^[A-Za-z]{1,10}$",
+                              "type": "string"
+                            },
+                            "payment_requirements": {
+                              "type": "object"
+                            },
+                            "url": {
+                              "maxLength": 2048,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "payment_requirements"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "documentation": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "properties": {
+                              "error": {
+                                "type": "string"
+                              },
+                              "index": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "index"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "properties": {
+                              "as_of": {
+                                "type": "string"
+                              },
+                              "canonical_url": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "evidence_age": {
+                                "nullable": true,
+                                "type": "object"
+                              },
+                              "index": {
+                                "type": "integer"
+                              },
+                              "method": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "not_in_catalog": {
+                                "type": "boolean"
+                              },
+                              "reason_codes": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "recommendation": {
+                                "enum": [
+                                  "ALLOW",
+                                  "WARN",
+                                  "BLOCK"
+                                ],
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "record_url": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "rules_version": {
+                                "type": "string"
+                              },
+                              "terms_match": {
+                                "enum": [
+                                  "match",
+                                  "payto_unverified",
+                                  "amount_above_verified",
+                                  "network_unverified",
+                                  "evidence_unavailable",
+                                  "resource_uncatalogued"
+                                ],
+                                "type": "string"
+                              },
+                              "terms_reason_codes": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "verified_pay_to_by_network": {
+                                "items": {
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "verified_terms": {
+                                "nullable": true,
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "retrieved_at": {
+                      "type": "string"
+                    },
+                    "rules_version": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Per-index results and envelope metadata.",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "description": "body_too_large (over 256 KB)."
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Batch seller check for facilitators (API key, up to 100 URLs)",
         "tags": [
           "Observatory"
         ]
@@ -6846,51 +7480,126 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "Same response as `GET /api/health`. Prefer `/api/health` in new monitors;\nthis path exists for tools that assume every public route lives under\n`/api/v1/`.\n",
+        "description": "Same handler and response as `GET /api/health`. Prefer `/api/health` in new monitors;\nthis path exists for tools that assume every public route lives under\n`/api/v1/`.\n\nAnonymous (no `deep`): HTTP 200 with `status` `ok` or `warn`. HTTP 503 with `status` `error`.\n\n`?deep=1` returns per-check detail and requires the admin bearer token.\nWithout that token, the response is 403.\n`runDeepHealthChecks` sets `status` to `ok` or `degraded`.\nHTTP 200 and HTTP 503 can both carry body `status` `degraded`.\nA non-critical degraded check is HTTP 200. A critical check is HTTP 503\nwith body `status` `degraded`.\nWhen the payee probe status is `error`, the composed body `status` is `error`\nand the HTTP status is 503.\n",
         "operationId": "getHealthV1",
+        "parameters": [
+          {
+            "description": "Set to `1` for the admin-only detailed report.",
+            "in": "query",
+            "name": "deep",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "status": {
-                      "enum": [
-                        "ok"
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Anonymous body. No `deep` query.",
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "warn"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
                       ],
-                      "type": "string"
+                      "type": "object"
+                    },
+                    {
+                      "description": "Admin body for `?deep=1`. `runDeepHealthChecks` status is `ok` or `degraded`.",
+                      "properties": {
+                        "checks": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "degraded"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checks"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Up"
+            "description": "Anonymous: `status` is `ok` or `warn`.\n`?deep=1` with the admin token: `status` is `ok` or `degraded`.\n"
+          },
+          "403": {
+            "description": "Deep report requested without the admin token"
           },
           "503": {
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "status": {
-                      "enum": [
-                        "degraded",
-                        "error"
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Anonymous body. No `deep` query.",
+                      "properties": {
+                        "status": {
+                          "enum": [
+                            "error"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status"
                       ],
-                      "type": "string"
+                      "type": "object"
+                    },
+                    {
+                      "description": "Admin body for `?deep=1`. Critical checks keep body `status` `degraded`. Payee probe `error` composes body `status` `error`.",
+                      "properties": {
+                        "checks": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "degraded",
+                            "error"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "checks"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "status"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
-            "description": "Degraded or error"
+            "description": "Anonymous: `status` is `error` (a probe did not answer).\n`?deep=1` with the admin token: body `status` is `degraded` on a critical check, or `error` when the payee probe status is `error`.\n"
           }
         },
         "security": [],
@@ -6931,6 +7640,269 @@
         },
         "security": [],
         "summary": "Daily key-less judgments as JSON (CDN-cached, no query params)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/kys": {
+      "get": {
+        "description": "One JSON document of public records vet402 already publishes for a\nhost name. It is not identity verification. The host query must be a\nbare hostname. Scheme, port, path, whitespace or an IP address return\n400 invalid_host. Zero active listings return 404 not_in_catalog. No\nAPI key. 30 requests per minute per IP. Cache-Control public,\ns-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.\n",
+        "operationId": "getKnowYourSeller",
+        "parameters": [
+          {
+            "description": "Lowercase hostname after normalization.",
+            "in": "query",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "maxLength": 253,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Seller record JSON with record_sha256 and optional receipt.",
+            "headers": {
+              "X-Robots-Tag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "invalid_host",
+                        "invalid_query"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "invalid_host or unknown query parameter."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "not_in_catalog"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not_in_catalog."
+          },
+          "429": {
+            "description": "rate_limited"
+          },
+          "503": {
+            "description": "observatory_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Public seller records for one host (JSON)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/lookalike": {
+      "get": {
+        "description": "Keyless read of up to five earlier catalog listings that may resemble\nthe given https URL in description, path, and declared output shape,\non a different seller host with a different payTo. vet402 returns\ncandidates for human review. The response is not a verdict and is not\nused in ALLOW, WARN, or BLOCK. 30 requests a minute per IP. Responses\nare not CDN-cached.\n",
+        "operationId": "lookalikeCandidates",
+        "parameters": [
+          {
+            "description": "The https x402 resource URL in the catalog.",
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "maxLength": 2048,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "candidates": {
+                      "items": {
+                        "properties": {
+                          "first_seen_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "parts": {
+                            "properties": {
+                              "description": {
+                                "type": "number"
+                              },
+                              "path": {
+                                "type": "number"
+                              },
+                              "schema": {
+                                "type": "number"
+                              }
+                            },
+                            "required": [
+                              "description",
+                              "path",
+                              "schema"
+                            ],
+                            "type": "object"
+                          },
+                          "reason_code": {
+                            "enum": [
+                              "lookalike_candidate"
+                            ],
+                            "type": "string"
+                          },
+                          "resource_url": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "similarity": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "resource_url",
+                          "first_seen_at",
+                          "similarity",
+                          "parts",
+                          "reason_code"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "computedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "config": {
+                      "properties": {
+                        "minSimilarity": {
+                          "type": "number"
+                        },
+                        "weights": {
+                          "properties": {
+                            "description": {
+                              "type": "number"
+                            },
+                            "path": {
+                              "type": "number"
+                            },
+                            "schema": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "description",
+                            "path",
+                            "schema"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "minSimilarity",
+                        "weights"
+                      ],
+                      "type": "object"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "candidates",
+                        "none",
+                        "not_indexed"
+                      ],
+                      "type": "string"
+                    },
+                    "url": {
+                      "format": "uri",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "status",
+                    "candidates",
+                    "config",
+                    "note",
+                    "computedAt"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Candidate list or an empty result. x-robots-tag is noindex."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "allowed": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "invalid_query or invalid_url."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Store unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Earlier listings that may resemble one catalog URL",
         "tags": [
           "Observatory"
         ]
@@ -7256,6 +8228,42 @@
         ]
       }
     },
+    "/api/v1/observatory/blind/salts": {
+      "get": {
+        "description": "After blind_until passes, lists blind_salt, payer, tx_hash and blind_commitment for blind\npurchases attempted on the given UTC day. blind_salt is omitted while blind_until is still\nin the future. See docs/observatory-blind-verification.md on the repository for how to\nrecompute the daily blind_commitment field. CC-BY-4.0.\n",
+        "operationId": "getBlindPurchaseSaltsForDay",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Salt list for the day"
+          },
+          "400": {
+            "description": "invalid_day"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Blind purchase salts after wallet retirement",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/observatory/changes": {
       "get": {
         "description": "JSON view of the same delisting, relisting, settle-drop and public L0 word\ntransitions already listed on endpoint record pages. Each row matches the\nseller change payload shape. Key-less; IP-throttled to 30/min.\n",
@@ -7342,7 +8350,13 @@
                             "enum": [
                               "seller.listing_changed",
                               "seller.settle_drop",
-                              "seller.verdict_changed"
+                              "seller.verdict_changed",
+                              "endpoint.payto_changed",
+                              "endpoint.down",
+                              "endpoint.recovered",
+                              "endpoint.price_changed",
+                              "delivery.failed",
+                              "delivery.refunded"
                             ],
                             "type": "string"
                           }
@@ -7707,6 +8721,156 @@
         },
         "security": [],
         "summary": "Pay-or-refuse decisions the L1 runner actually made",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/observatory/delivery-by-protocol": {
+      "get": {
+        "description": "Settled and delivered counts for vet402's own purchases, grouped by\npayment protocol (x402 v1, x402 v2, MPP, unknown), for the\nlast 30 days and all time. A purchase on a Tempo network is MPP.\nOther purchases take the dialect of the listing's latest L0 probe at\nor before the purchase, or the first one after it when none is kept\nfrom before (v1, v2, both as v2, mpp, else unknown).\nListing counts use the latest L0 probe dialect per catalog endpoint.\ndelivered follows delivery.ts isDelivered.\ndeliveryRate is null when settled in a bucket is below minSample (20).\nKey-less. 12 requests per minute. Cached up to 3 hours. CC BY 4.0.\n",
+        "operationId": "getObservatoryDeliveryByProtocol",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "cite": {
+                      "type": "string"
+                    },
+                    "definition": {
+                      "type": "string"
+                    },
+                    "license": {
+                      "enum": [
+                        "CC-BY-4.0"
+                      ],
+                      "type": "string"
+                    },
+                    "licenseUrl": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "minSample": {
+                      "type": "integer"
+                    },
+                    "retrievedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "windows": {
+                      "properties": {
+                        "allTime": {
+                          "properties": {
+                            "protocols": {
+                              "items": {
+                                "$ref": "#/components/schemas/DeliveryByProtocolBucket"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "last30d": {
+                          "properties": {
+                            "protocols": {
+                              "items": {
+                                "$ref": "#/components/schemas/DeliveryByProtocolBucket"
+                              },
+                              "type": "array"
+                            },
+                            "since": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "retrievedAt",
+                    "definition",
+                    "minSample",
+                    "windows",
+                    "license",
+                    "cite"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Protocol buckets with embedded definition"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Store unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Delivery counts and rates by payment protocol",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/observatory/delivery-feed": {
+      "get": {
+        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next` (cursor or null), `retrievedAt`, `definitions`\n(the same text as `x-vet402-column-notes` on delivery.csv), and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min, counted apart from delivery.csv. Reads the store one\nexport at a time across all callers (503 `export_busy` with\n`Retry-After`). Definitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
+        "operationId": "exportObservatoryDeliveryFeed",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delivery",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {}
+            },
+            "description": "JSON page, oldest row in the window first within the page order"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)"
+          }
+        },
+        "security": [],
+        "summary": "Settled rows with the three delivery values (JSON pages)",
         "tags": [
           "Observatory"
         ]
@@ -8858,7 +10022,7 @@
     },
     "/api/v1/observatory/state": {
       "get": {
-        "description": "Key-less machine-readable twin of the `/observatory/state` page: the\nsame aggregate figures — endpoints on record, active records,\ndelisted, published pass/fail/unverified, per-chain breakdown, and L1\nreal-purchase totals — computed by the same readers so the page and\nthis API can never disagree. Facts with denominators, no composite\nscore, no evaluative language. IP-throttled to 30/min; CDN-cached for\n15 minutes (the catalog, probe and purchase runs move the figures several times a day).\n",
+        "description": "Key-less machine-readable twin of the `/observatory/state` page: the\nsame aggregate figures — endpoints on record, active records,\ndelisted, published pass/fail/unverified, per-chain breakdown, and L1\nreal-purchase totals — computed by the same readers so the page and\nthis API can never disagree. Facts with denominators, no composite\nscore, no evaluative language. IP-throttled to 30/min; CDN-cached for\n15 minutes (the catalog, probe and purchase runs move the figures several times a day).\n`measurementAge` publishes how old the latest L0 probe is on each active record in the\ncoverage7d population and how long since the latest paid attempt per resource key.\n",
         "operationId": "getObservatoryState",
         "responses": {
           "200": {
@@ -9411,7 +10575,7 @@
                           "type": "integer"
                         },
                         "lastAttemptAt": {
-                          "description": "When vet402 last attempted an L1 purchase against any endpoint (ISO 8601 UTC; null before the first attempt). Not filtered by status — an attempt that ended before the signature still says when we last looked. Read it with `spendingHalted`: while the spend is halted these counts do not move, and a quiet day and a halted day are otherwise indistinguishable.",
+                          "description": "When vet402 last attempted an L1 purchase against any endpoint (ISO 8601 UTC; null before the first attempt). Not filtered by status — an attempt that ended before the signature still says when vet402 last looked. Read it with `spendingHalted`: while the spend is halted these counts do not move, and a quiet day and a halted day are otherwise indistinguishable.",
                           "format": "date-time",
                           "nullable": true,
                           "type": "string"
@@ -9522,6 +10686,70 @@
                     },
                     "licenseUrl": {
                       "format": "uri",
+                      "type": "string"
+                    },
+                    "measurementAge": {
+                      "description": "Time since the latest L0 probe on active catalog records and time since the latest paid purchase per resource key.",
+                      "properties": {
+                        "l0": {
+                          "properties": {
+                            "activeEndpoints": {
+                              "type": "integer"
+                            },
+                            "never": {
+                              "type": "integer"
+                            },
+                            "older": {
+                              "type": "integer"
+                            },
+                            "p50Hours": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "p90Hours": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "within24h": {
+                              "type": "integer"
+                            },
+                            "within30d": {
+                              "type": "integer"
+                            },
+                            "within7d": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "l1": {
+                          "properties": {
+                            "p50Days": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "p90Days": {
+                              "nullable": true,
+                              "type": "number"
+                            },
+                            "purchasedWithin30d": {
+                              "type": "integer"
+                            },
+                            "resourceKeysWithPurchase": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "retrievedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "measurementAgeDefinition": {
+                      "description": "How measurementAge is counted, in the same population rules as coverage7d for L0.",
                       "type": "string"
                     },
                     "methodUndeclared": {
@@ -10845,47 +12073,200 @@
         ]
       }
     },
+    "/api/v1/receipts": {
+      "get": {
+        "description": "Returns purchase_receipt.v1 receipts for the L1 purchases of the\nlisting at url, newest first. A receipt is an Ed25519 signature over\nthe UTF-8 bytes of vet402-purchase-receipt.v1. followed by JCS of the\nreceipt object, made with the key in /.well-known/vet402-keys.json\nnamed by signature.kid. It says what vet402 recorded for one purchase\nat issued_at. It does not say that the response content was correct.\nThe body is not published, only response_sha256 and response_bytes.\nWhen a purchase row changes later (a late settlement found on chain),\nvet402 adds a new receipt whose supersedes names the earlier\nreceipt_sha256. Each receipt_sha256 is a line\npurchase-receipt:v1:<receipt_sha256> in the daily ledger payload of\nanchor.day. receipts_enabled is false until the receipt store exists.\nNo key. 30 requests per minute per IP. Format and checks: /docs/receipts.\n",
+        "operationId": "listPurchaseReceipts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "format": "uri",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "license": {
+                      "example": "CC-BY-4.0",
+                      "type": "string"
+                    },
+                    "receipts": {
+                      "items": {
+                        "$ref": "#/components/schemas/PurchaseReceipt"
+                      },
+                      "type": "array"
+                    },
+                    "receipts_enabled": {
+                      "type": "boolean"
+                    },
+                    "retrieved_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Receipts (the response also carries Vet402-Signature when the signing key is set)"
+          },
+          "400": {
+            "description": "invalid_url",
+            "invalid_limit or invalid_query": null
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "observatory_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Signed purchase receipts for one x402 URL, newest first",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/receipts/verify": {
       "post": {
-        "description": "Rebuilds the verdict receipt message and checks the EIP-191 signature\nwith verifyMessage. No API key. A match returns ok true. A changed\nfield returns ok false and error invalid_signature. A field vet402\ncannot read returns 400 invalid_input. 30 requests per minute per IP.\nThe message and the canonical input are in the verdict receipt section\nof the docs. When VET402_RECEIPT_SIGNER_KEY is unset, GET /api/v1/check\nand GET /api/v1/resources/{resourceId}/decision omit receipt and the\nrest of the body stays as it is.\n",
+        "description": "Rebuilds the receipt message and checks the EIP-191 signature with\nverifyMessage. No API key. Send verdict fields, or kind seller_record\nwith record_sha256 and host. A purchase_receipt.v1 (type\npurchase_receipt.v1, or kind purchase_receipt) is checked with Ed25519\nand the keys in /.well-known/vet402-keys.json, with receipt_sha256 and\nterms_hash recomputed from the receipt. A match returns ok true. A changed field\nreturns ok false and error invalid_signature. A field vet402 cannot\nread returns 400 invalid_input. 30 requests per minute per IP. The\nmessages are in the verdict receipt section of the docs.\n",
         "operationId": "verifyVerdictReceipt",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "properties": {
-                  "as_of": {
-                    "example": "2026-11-12T00:00:00.000Z",
-                    "type": "string"
-                  },
-                  "input_sha256": {
-                    "pattern": "^[0-9a-f]{64}$",
-                    "type": "string"
-                  },
-                  "signature": {
-                    "type": "string"
-                  },
-                  "signer": {
-                    "type": "string"
-                  },
-                  "verdict": {
-                    "enum": [
-                      "ALLOW",
-                      "WARN",
-                      "BLOCK",
-                      "NONE"
+                "oneOf": [
+                  {
+                    "properties": {
+                      "as_of": {
+                        "example": "2026-11-12T00:00:00.000Z",
+                        "type": "string"
+                      },
+                      "input_sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      },
+                      "signer": {
+                        "type": "string"
+                      },
+                      "verdict": {
+                        "enum": [
+                          "ALLOW",
+                          "WARN",
+                          "BLOCK",
+                          "NONE"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "input_sha256",
+                      "verdict",
+                      "as_of",
+                      "signer",
+                      "signature"
                     ],
-                    "type": "string"
+                    "type": "object"
+                  },
+                  {
+                    "description": "A purchase_receipt.v1 as served by GET /api/v1/receipts. Checked with the Ed25519 keys in vet402-keys.json.",
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "purchase_receipt"
+                        ],
+                        "type": "string"
+                      },
+                      "receipt": {
+                        "type": "object"
+                      },
+                      "receipt_sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "object"
+                      },
+                      "type": {
+                        "enum": [
+                          "purchase_receipt.v1"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "receipt",
+                      "signature"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "as_of": {
+                        "example": "2026-11-30T00:00:00.000Z",
+                        "type": "string"
+                      },
+                      "host": {
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "seller_record"
+                        ],
+                        "type": "string"
+                      },
+                      "record_sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      },
+                      "signer": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "record_sha256",
+                      "host",
+                      "as_of",
+                      "signer",
+                      "signature"
+                    ],
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "input_sha256",
-                  "verdict",
-                  "as_of",
-                  "signer",
-                  "signature"
-                ],
-                "type": "object"
+                ]
               }
             }
           },
@@ -10899,8 +12280,15 @@
                   "properties": {
                     "error": {
                       "enum": [
-                        "invalid_signature"
+                        "invalid_signature",
+                        "receipt_sha256_mismatch",
+                        "terms_hash_mismatch",
+                        "unknown_kid"
                       ],
+                      "type": "string"
+                    },
+                    "kid": {
+                      "description": "Purchase receipts only. The key that signed.",
                       "type": "string"
                     },
                     "ok": {
@@ -10921,15 +12309,253 @@
           }
         },
         "security": [],
-        "summary": "Check an EIP-191 verdict receipt with no API key",
+        "summary": "Check an EIP-191 verdict or seller record receipt with no API key",
         "tags": [
           "Decision"
         ]
       }
     },
+    "/api/v1/receipts/{purchaseId}": {
+      "get": {
+        "description": "current is the receipt for the row as it is now. history lists the\nearlier receipts, each one named by the supersedes of the receipt\nbefore it. Same purchase_id as export.csv and /api/v1/evidence. No key.\n60 requests per minute per IP.\n",
+        "operationId": "getPurchaseReceipts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "purchaseId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "current": {
+                      "$ref": "#/components/schemas/PurchaseReceipt"
+                    },
+                    "history": {
+                      "items": {
+                        "$ref": "#/components/schemas/PurchaseReceipt"
+                      },
+                      "type": "array"
+                    },
+                    "purchase_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "retrieved_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The receipts of the purchase"
+          },
+          "400": {
+            "description": "invalid_purchase_id"
+          },
+          "404": {
+            "description": "not_found (no receipt for this purchase",
+            "or receipts_enabled false)": null
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        },
+        "security": [],
+        "summary": "Every purchase receipt for one L1 purchase",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/reliability": {
+      "get": {
+        "description": "Aggregate L1 counts for vet402's real purchases in the last 30 days, with no\nseller names. Uses the same status filter and delivery predicates as\n`l1` on `/api/v1/observatory/state`; only the time window differs.\nIncludes Base refund transfers indexed to vet402's payer wallet\n(`refunds`, when the index is present). Refreshed on a 6-hour cache.\nKey-less; IP-throttled to 30/min; CDN-cached for 10 minutes.\n",
+        "operationId": "getReliabilityReport",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "byChain": {
+                      "items": {
+                        "properties": {
+                          "attempts": {
+                            "type": "integer"
+                          },
+                          "chain": {
+                            "type": "string"
+                          },
+                          "delivered": {
+                            "type": "integer"
+                          },
+                          "inconclusive": {
+                            "type": "integer"
+                          },
+                          "inconclusiveSettled": {
+                            "type": "integer"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string"
+                          },
+                          "settled": {
+                            "type": "integer"
+                          },
+                          "settledNotDelivered": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "byTier": {
+                      "nullable": true,
+                      "type": "null"
+                    },
+                    "byTierNote": {
+                      "type": "string"
+                    },
+                    "cite": {
+                      "type": "string"
+                    },
+                    "computedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "definitions": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "humanReadable": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "license": {
+                      "type": "string"
+                    },
+                    "licenseUrl": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "nextRefreshBy": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "refunds": {
+                      "nullable": true,
+                      "properties": {
+                        "networksRead": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "readThrough": {
+                          "description": "The Base refund index has read through this time.",
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "refundTransfers": {
+                          "type": "integer"
+                        },
+                        "refundedUnits": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "refundsNote": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "ok"
+                      ],
+                      "type": "string"
+                    },
+                    "totals": {
+                      "properties": {
+                        "attempts": {
+                          "type": "integer"
+                        },
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "inconclusive": {
+                          "type": "integer"
+                        },
+                        "inconclusiveSettled": {
+                          "type": "integer"
+                        },
+                        "settled": {
+                          "type": "integer"
+                        },
+                        "settledNotDelivered": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "windowDays": {
+                      "example": 30,
+                      "type": "integer"
+                    },
+                    "windowEnd": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "windowStart": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Reliability report",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Report unavailable"
+          }
+        },
+        "security": [],
+        "summary": "L1 purchase reliability for the trailing 30 days",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/reports/{month}": {
       "get": {
-        "description": "Summary of a frozen UTC month of purchase rows. The content hash is SHA-256\nover the frozen CSV body (data rows only, no header): same columns as the\ndefault export. Rows in the hash are sorted by attempted_at as a\nsecond-precision ISO-8601 string, then purchase_id (the live export sorts by\nfull attempted_at first, so sub-second ties can differ). GET /api/v1/reports/{month}.csv\nreturns that body. Before\nvet402 stores a freeze, the response is 404 with not_frozen_yet. An open month\nanswers 400 with month_not_closed. Key-less. 120 requests per minute. Since 2026-11-27.\n",
+        "description": "Summary of a frozen UTC month of purchase rows. The content hash is SHA-256\nover the frozen CSV body (data rows only, no header): same columns as the\ndefault export. A freeze can carry three more columns at the end: delivery, delivery_reason and payload_non_empty. They hold the values of the same columns of /api/v1/observatory/delivery.csv when the month was frozen, so the delivered count of a month stays readable after it leaves the 366-day window of that file. The columns field of the summary lists the columns of each month. Rows in the hash are sorted by attempted_at as a\nsecond-precision ISO-8601 string, then purchase_id (the live export sorts by\nfull attempted_at first, so sub-second ties can differ). GET /api/v1/reports/{month}.csv\nreturns that body. Before\nvet402 stores a freeze, the response is 404 with not_frozen_yet. An open month\nanswers 400 with month_not_closed. Key-less. 120 requests per minute. Since 2026-11-27.\n",
         "operationId": "getMonthlyLedgerFreeze",
         "parameters": [
           {
@@ -10973,7 +12599,7 @@
     },
     "/api/v1/reports/{month}.csv": {
       "get": {
-        "description": "The stored frozen CSV body for one closed UTC month (data rows only, no\nheader). The response bytes are what contentSha256 in the JSON summary\nhashes. Same columns as the default export. Rows are sorted by attempted_at as a\nsecond-precision ISO string, then purchase_id (the live export uses full\nattempted_at before purchase_id, so ties within one UTC second can differ). Before vet402 stores a\nfreeze, 404 with not_frozen_yet. An open month answers 400 with\nmonth_not_closed. Key-less. 120 requests per minute. Since 2026-11-27.\n",
+        "description": "The stored frozen CSV body for one closed UTC month (data rows only, no\nheader). The response bytes are what contentSha256 in the JSON summary\nhashes. Same columns as the default export, read the columns field of\nthe JSON summary for the columns of that month (newer freezes end with\ndelivery, delivery_reason and payload_non_empty). Rows are sorted by attempted_at as a\nsecond-precision ISO string, then purchase_id (the live export uses full\nattempted_at before purchase_id, so ties within one UTC second can differ). Before vet402 stores a\nfreeze, 404 with not_frozen_yet. An open month answers 400 with\nmonth_not_closed. Key-less. 120 requests per minute. Since 2026-11-27.\n",
         "operationId": "getMonthlyLedgerFreezeCsv",
         "parameters": [
           {
@@ -12176,6 +13802,78 @@
         ]
       }
     },
+    "/api/v1/safepay/reports": {
+      "post": {
+        "description": "A buyer that paid through safePay in @vet402/sdk may send the EIP-712\nreceipt its own wallet signed (domain \"vet402 safePay receipt\",\nversion 1). vet402 counts the report when the signature is the\npayer's (ecrecover, or ERC-1271 on Base), the payer is not a vet402\nwallet, and the transaction is found on chain moving the receipt's\namount from the payer to payTo. One count per transaction. The seller\npage shows the counts of delivered and not delivered reports, with no\nbody and no buyer. Until the report store is open, it answers 503\nnot_accepting_yet and keeps nothing. 10 requests per minute per IP.\nHow it works is at https://vet402.com/docs/safe-pay.\n",
+        "operationId": "reportSafePayReceipt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "receipt": {
+                    "description": "The receipt field of a safePay result, as returned.",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "receipt"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "counted": {
+                      "type": "boolean"
+                    },
+                    "delivered": {
+                      "type": "boolean"
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "duplicate_tx"
+                      ],
+                      "nullable": true,
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Counted (counted true), or the same transaction was counted before (reason duplicate_tx)."
+          },
+          "400": {
+            "description": "invalid_receipt."
+          },
+          "422": {
+            "description": "Not counted. reason is unsigned, signature_invalid, vet402_wallet, no_transaction, unsupported_network, tx_not_confirmed or chain_mismatch."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "not_accepting_yet (the report store is not open), chain_unavailable or temporarily_unavailable."
+          }
+        },
+        "security": [],
+        "summary": "Report a safePay result with the buyer-signed receipt, no API key",
+        "tags": [
+          "Decision"
+        ]
+      }
+    },
     "/api/v1/scores/batch": {
       "post": {
         "deprecated": true,
@@ -12260,6 +13958,49 @@
         },
         "security": [],
         "summary": "The /sellers classification, one row per active Base listing (CSV)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/sellers/priority-retest": {
+      "post": {
+        "description": "A paid request to measure one catalogued listing again, L0 within 1\nhour and L1 within 24 hours. Not open: it answers 503 with priced\nfalse and the free request page. The free re-measure request stays at\nhttps://vet402.com/sellers/plan.\n",
+        "operationId": "requestPriorityRetest",
+        "responses": {
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "accepting": {
+                      "type": "boolean"
+                    },
+                    "free_request": {
+                      "type": "string"
+                    },
+                    "priced": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "enum": [
+                        "not_priced"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not open."
+          }
+        },
+        "security": [],
+        "summary": "Paid priority re-measure of one listing (not open)",
         "tags": [
           "Observatory"
         ]
@@ -12438,6 +14179,268 @@
         },
         "security": [],
         "summary": "Weekly keyless caller counts (no stored IP or UA)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/stats/public": {
+      "get": {
+        "description": "Page views, keyless calls, MCP connections and tool calls (apart), bot calls, keyed decision calls,\nkeys used, keys issued, paid subscriptions and npm downloads, counted from the usage tables on each read.\nNo cookie and no IP address is used. Keyed call totals are null with calls_withheld true when fewer than\n3 key owners made them. A figure that could not be read is null, not 0. HTML: https://vet402.com/stats. CC BY 4.0.\n",
+        "operationId": "statsPublic",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "bot_rule": {
+                      "type": "string"
+                    },
+                    "counting_since": {
+                      "properties": {
+                        "client_usage": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "keyed_usage": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "page_views": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "keys": {
+                      "nullable": true,
+                      "properties": {
+                        "active": {
+                          "type": "integer"
+                        },
+                        "issued": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "license": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "npm": {
+                      "properties": {
+                        "packages": {
+                          "items": {
+                            "properties": {
+                              "last_month": {
+                                "nullable": true,
+                                "type": "integer"
+                              },
+                              "last_week": {
+                                "nullable": true,
+                                "type": "integer"
+                              },
+                              "package": {
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "read_at": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "source": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "paid": {
+                      "nullable": true,
+                      "properties": {
+                        "prepaid_purchases_30d": {
+                          "type": "integer"
+                        },
+                        "subscriptions": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "sources": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "windows": {
+                      "items": {
+                        "properties": {
+                          "bots": {
+                            "nullable": true,
+                            "properties": {
+                              "calls": {
+                                "type": "integer"
+                              },
+                              "mcp_connections": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "days": {
+                            "enum": [
+                              7,
+                              30
+                            ],
+                            "type": "integer"
+                          },
+                          "from": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "keyed": {
+                            "nullable": true,
+                            "properties": {
+                              "calls": {
+                                "nullable": true,
+                                "type": "integer"
+                              },
+                              "calls_withheld": {
+                                "type": "boolean"
+                              },
+                              "keys_used": {
+                                "type": "integer"
+                              },
+                              "keys_used_on_2_or_more_days": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "keyless_calls": {
+                            "nullable": true,
+                            "properties": {
+                              "check_calls": {
+                                "type": "integer"
+                              },
+                              "decision_calls": {
+                                "type": "integer"
+                              },
+                              "other_calls": {
+                                "type": "integer"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "mcp": {
+                            "nullable": true,
+                            "properties": {
+                              "connections": {
+                                "description": "mcp initialize without a tool call.",
+                                "type": "integer"
+                              },
+                              "connections_by_client": {
+                                "additionalProperties": {
+                                  "type": "integer"
+                                },
+                                "type": "object"
+                              },
+                              "tool_calls": {
+                                "type": "integer"
+                              },
+                              "tool_calls_by_client": {
+                                "additionalProperties": {
+                                  "type": "integer"
+                                },
+                                "type": "object"
+                              },
+                              "tool_calls_by_tool": {
+                                "additionalProperties": {
+                                  "type": "integer"
+                                },
+                                "type": "object"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "page_views": {
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "to": {
+                            "format": "date",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "days",
+                          "from",
+                          "to",
+                          "page_views",
+                          "keyless_calls",
+                          "mcp",
+                          "bots",
+                          "keyed"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "as_of",
+                    "windows",
+                    "keys",
+                    "paid",
+                    "npm",
+                    "counting_since",
+                    "sources",
+                    "bot_rule",
+                    "notes",
+                    "license"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Usage stats",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "The usage tables could not be read."
+          }
+        },
+        "summary": "Usage stats for the last 7 and 30 days",
         "tags": [
           "Observatory"
         ]
@@ -12730,11 +14733,19 @@
                     "format": "email",
                     "type": "string"
                   },
+                  "host": {
+                    "maxLength": 253,
+                    "type": "string"
+                  },
                   "interest": {
                     "enum": [
                       "premium_data",
                       "design_partner",
-                      "other"
+                      "other",
+                      "seller_plan",
+                      "risk_data",
+                      "seller_retest",
+                      "seller_watch"
                     ],
                     "type": "string"
                   },
@@ -12769,6 +14780,149 @@
         },
         "security": [],
         "summary": "Record interest in paid surfaces / design partnership",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/wallets": {
+      "get": {
+        "description": "Every wallet that signed a purchase row of the ledger export, by network, with first and last use,\nledger rows, settled rows, distinct settled transactions and a block explorer link when one exists.\nCounted on each read from the same rows as `/api/v1/observatory/export.csv` (same join, same excluded\nstatuses). Balances are not included. HTML: https://vet402.com/wallets. CC BY 4.0.\n",
+        "operationId": "listPayerWallets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "license": {
+                      "type": "string"
+                    },
+                    "notes": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "totals": {
+                      "properties": {
+                        "rows": {
+                          "type": "integer"
+                        },
+                        "rows_with_wallet": {
+                          "type": "integer"
+                        },
+                        "rows_without_wallet": {
+                          "type": "integer"
+                        },
+                        "settled_transactions": {
+                          "type": "integer"
+                        },
+                        "settled_transactions_without_wallet": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "rows",
+                        "rows_with_wallet",
+                        "rows_without_wallet",
+                        "settled_transactions",
+                        "settled_transactions_without_wallet"
+                      ],
+                      "type": "object"
+                    },
+                    "wallets": {
+                      "items": {
+                        "properties": {
+                          "address": {
+                            "description": "Lower case for eip155 networks.",
+                            "type": "string"
+                          },
+                          "chain": {
+                            "type": "string"
+                          },
+                          "explorer_url": {
+                            "format": "uri",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "first_used_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "last_used_at": {
+                            "format": "date-time",
+                            "type": "string"
+                          },
+                          "network": {
+                            "description": "CAIP-2 network id.",
+                            "type": "string"
+                          },
+                          "rows": {
+                            "description": "Export rows this wallet signed.",
+                            "type": "integer"
+                          },
+                          "settled_rows": {
+                            "type": "integer"
+                          },
+                          "settled_transactions": {
+                            "description": "Distinct tx_hash values on settled rows.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "network",
+                          "chain",
+                          "address",
+                          "first_used_at",
+                          "last_used_at",
+                          "rows",
+                          "settled_rows",
+                          "settled_transactions",
+                          "explorer_url"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "as_of",
+                    "source",
+                    "wallets",
+                    "totals",
+                    "notes",
+                    "license"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Wallet list",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "The ledger could not be read."
+          }
+        },
+        "summary": "Wallets vet402 pays from",
         "tags": [
           "Observatory"
         ]

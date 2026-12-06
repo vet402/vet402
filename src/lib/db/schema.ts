@@ -2016,3 +2016,61 @@ export const payerReconcileRuns = pgTable("payer_reconcile_runs", {
   windowTo: timestamp("window_to", { withTimezone: true }).notNull(),
   chainsJson: jsonb("chains_json").notNull(),
 });
+
+/**
+ * safePay buyer reports (SAFE_PAY B4, 2026-12-06). One row per transaction whose EIP-712 receipt signature
+ * checked and whose transaction was found on chain. No body, no payer. SQL: scripts/sql/2026-12-06-safepay-reports.sql
+ * (not applied to production until the owner approves; the route answers 503 until then).
+ */
+export const safepayReports = pgTable(
+  "safepay_reports",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    network: text("network").notNull(),
+    txHash: text("tx_hash").notNull(),
+    host: text("host").notNull(),
+    resourceUrl: text("resource_url").notNull(),
+    payTo: text("pay_to").notNull(),
+    amount: text("amount").notNull(),
+    delivered: boolean("delivered").notNull(),
+    responseStatus: integer("response_status").notNull(),
+    receiptSha256: text("receipt_sha256").notNull(),
+    verifyMethod: text("verify_method").notNull(),
+    chainBlock: text("chain_block"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("safepay_reports_tx_uq").on(t.network, t.txHash),
+    index("safepay_reports_host_idx").on(t.host),
+    check("safepay_reports_verify_method_check", sql`${t.verifyMethod} IN ('ecdsa', 'erc1271')`),
+  ],
+);
+
+/**
+ * Priority retest requests (SAFE_PAY C3, 2026-12-06). Closed: PRIORITY_RETEST_PRICED is false in
+ * src/lib/observatory/priority-retest.ts, so nothing is written. SQL: scripts/sql/2026-12-06-safepay-reports.sql
+ */
+export const priorityRetestRequests = pgTable(
+  "priority_retest_requests",
+  {
+    id: uuid("id").primaryKey(),
+    url: text("url").notNull(),
+    method: text("method").notNull(),
+    host: text("host").notNull(),
+    network: text("network").notNull(),
+    payTo: text("pay_to").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    l0DueAt: timestamp("l0_due_at", { withTimezone: true }).notNull(),
+    l1DueAt: timestamp("l1_due_at", { withTimezone: true }).notNull(),
+    l0DoneAt: timestamp("l0_done_at", { withTimezone: true }),
+    l1DoneAt: timestamp("l1_done_at", { withTimezone: true }),
+    l1PurchaseId: uuid("l1_purchase_id"),
+    paymentRef: text("payment_ref"),
+    status: text("status").notNull().default("pending"),
+  },
+  (t) => [
+    index("priority_retest_requests_open_idx").on(t.status, t.l1DueAt),
+    check("priority_retest_requests_method_check", sql`${t.method} IN ('GET', 'POST')`),
+    check("priority_retest_requests_status_check", sql`${t.status} IN ('pending', 'l0_done', 'done', 'expired', 'refused')`),
+  ],
+);
