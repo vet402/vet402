@@ -43,6 +43,8 @@ const seeded = (over: Record<string, unknown> = {}) => ({
   rules_version: "test",
   // F19: buildDecision always carries alternatives ([] unless WARN/BLOCK with confirmed rows).
   alternatives: [],
+  // SAFE_PAY A2 (2026-12-06): buildDecision always carries inputShapeHash (null without a declared input).
+  inputShapeHash: null,
   ...over,
 });
 

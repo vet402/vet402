@@ -180,7 +180,7 @@ export default async function SellerDisputesPage() {
           </table>
         </TableScroll>
         <p className="doc-p mt-4 text-[0.9375rem] text-brand-lift">
-          Hosts means the host shown and its subdomains. When a path is shown under the host, only that listing is counted. Checked again counts the listings whose latest check ran after the decision took effect. Pass now and Fail on reason
+          Hosts means the host shown and its subdomains. When a path is shown under the host, the counts are for that listing. Checked again counts the listings whose latest check ran after the decision took effect. Pass now and Fail on reason
           now count the active listings on those hosts today, by their latest check.
         </p>
 

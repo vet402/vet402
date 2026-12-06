@@ -40,8 +40,8 @@ export default async function DisputesSection({ host }: { host: string }) {
         ))}
       </ul>
       <p className="doc-p text-brand-lift">
-        The counts cover <code>{read.disputes.map((d) => d.hostSuffix).join(", ")}</code> and its subdomains, or only the
-        listing a dispute named. The list of
+        The counts cover <code>{read.disputes.map((d) => d.hostSuffix).join(", ")}</code> and its subdomains, or the listing a
+        dispute named. The list of
         disputes vet402 has decided is at{" "}
         <Link href={DISPUTES_PATH} className="underline">
           x402 seller disputes

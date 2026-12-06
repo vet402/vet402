@@ -31,6 +31,8 @@ const SEEDED = {
   evidence: [] as unknown[],
   // F19: decide() results always carry alternatives ([] unless WARN/BLOCK with confirmed rows).
   alternatives: [] as unknown[],
+  // SAFE_PAY A2 (2026-12-06): decide() results always carry inputShapeHash (null without a declared input).
+  inputShapeHash: null as string | null,
 };
 
 const savedEnv: Record<string, string | undefined> = {};
