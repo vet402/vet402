@@ -25,7 +25,7 @@ import { blockReasonCodes } from "@/lib/decision/rules";
  * コードごとの 1 文（codeExplanation）を出す。数え方の違いは、数えた試行から出るコードのときだけ（decisionWhy）。
  *
  * 自動で問い合わせるのは頁の先頭の数件だけ（auto・SellersViews の DECISION_AUTO_LISTINGS）。残りはボタンで 1 件ずつ。
- * JS が無くても「the full answer」のリンクで同じ答えを開ける。429 は「1 分後にもう一度」と書く。読んだ答えは同じタブで
+ * JS が無くても「the full answer」の GET フォームで同じ答えを開ける（2026-12-06 リンクをやめた）。429 は「1 分後にもう一度」と書く。読んだ答えは同じタブで
  * 5 分使い回す（sessionStorage・開き直しで枠を使い切らない）。
  */
 
@@ -279,10 +279,16 @@ export default function DecisionAnswer({
     };
   }, [auto, noBasePurchase, resourceId]);
 
+  // 2026-12-06: リンク（a href）にすると、robots.txt を無視して IP を回す収集役が出品ごとにたどり、鍵なしの
+  // decision の 8 割（7 日 79,978 回・30,417 IP）がそれになった。GET の form にすれば JS が無くても同じ答えを
+  // 開けるまま、リンクをたどるだけの収集役は呼ばない。
   const full = (
-    <a href={decisionApiHref(resourceId)} className={TAP} rel="nofollow">
-      the full answer
-    </a>
+    <form method="get" action={`/api/v1/resources/${resourceId}/decision`} target="_blank" className="inline">
+      <input type="hidden" name="role" value="payer" />
+      <button type="submit" className={`${TAP} cursor-pointer`}>
+        the full answer
+      </button>
+    </form>
   );
 
   if (noBasePurchase) {

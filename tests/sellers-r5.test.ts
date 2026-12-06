@@ -90,8 +90,10 @@ test("1: 出品ごとに判定 API の答えの欄（公開 API へのリンク�
   const rows = eps.map((e, i) => proven({ endpointId: e.endpointId, status: "settle_failed", httpStatusPaid: 500, attemptedAt: `2026-09-2${i % 8}T12:00:00Z` }));
   const d = buildSellerDetail("s.example", [...eps, ep("never", { resourceId: null })], rows, FETCHED);
   const html = renderToStaticMarkup(createElement(SellerDetailView, { detail: d, page: 1, now: Date.parse(FETCHED), revalidateSec: 300 }));
-  const links = html.match(new RegExp(`href="${decisionApiHref(RID).replace(/[?]/g, "\\?")}"`, "g")) ?? [];
-  assert.equal(links.length, eps.length, "resource id のある出品ごとに判定 API の答えへのリンク（JS が無くても開ける）");
+  const forms = html.match(new RegExp(`action="/api/v1/resources/${RID}/decision"`, "g")) ?? [];
+  assert.equal(forms.length, eps.length, "resource id のある出品ごとに判定 API の答えを開く GET フォーム（JS が無くても開ける）");
+  // 2026-12-06: 収集役がたどる a href を出さない
+  assert.doesNotMatch(html, /href="\/api\/v1\/resources\/[^"]+\/decision/);
   assert.match(html, /Decision API now:/);
   // 2026-09-29 監査 7 周目: 判定の読み方の文は rules-text.ts の SELLERS_PAGE_DECISION_TEXT（手で書かない）。
   assert.ok(html.includes("It reads the same sorting as this page"), "判定の読み方の 1 文");
