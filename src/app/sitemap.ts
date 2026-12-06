@@ -206,6 +206,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // /demo /live /partners は入れない —— 内部リンクが 0 本の孤立頁で、sitemap に載せると
     // 「サイトの一部」だと索引に言うことになる。導線を付けた時点で足す。
     { url: `${SITE_URL}/impact`, lastModified: REV_2026_10_26, changeFrequency: "weekly", priority: 0.6 },
+    // 2026-12-07: 名前のある利用者の一覧（フッターの Use 列から辿れる）。
+    { url: `${SITE_URL}/integrations`, lastModified: "2026-12-07", changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/decisions`, lastModified: "2026-09-02", changeFrequency: "daily", priority: 0.6 },
     { url: `${SITE_URL}/operations`, lastModified: "2026-09-02", changeFrequency: "weekly", priority: 0.5 },
     { url: `${SITE_URL}/playground`, lastModified: "2026-09-02", changeFrequency: "monthly", priority: 0.6 },

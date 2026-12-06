@@ -73,6 +73,8 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
       { label: "Dashboard", href: "/dashboard" },
       { label: "Verify a payee", href: "/payee" },
       { label: "Sellers", href: "/sellers" },
+      // 2026-12-07: vet402 を使った名前のある人・組織（本人の公開の発言つき）。
+      { label: "Who uses vet402", href: "/integrations" },
     ],
   },
   {
