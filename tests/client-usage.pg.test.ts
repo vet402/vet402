@@ -128,6 +128,19 @@ if (!TEST_DB) {
         ]);
       });
 
+      // 2026-12-06（SAFE_PAY A6）: SDK の safePay（UA `vet402-sdk/<版> safePay`）は route を rest:safepay で数える。
+      await t.test("safePay: resolve と decision を route rest:safepay、client vet402-sdk/<版> で数える", async () => {
+        await reset();
+        assert.equal((await resolve("vet402-sdk/0.11.0 safePay")).status, 200);
+        assert.equal((await decision("vet402-sdk/0.11.0 safePay")).status, 200);
+        assert.equal((await decision("vet402-sdk/0.11.0")).status, 200);
+        await drain();
+        assert.deepEqual(await table(), [
+          { day: today, client: "vet402-sdk/0.11.0", route: "decision", count: 1 },
+          { day: today, client: "vet402-sdk/0.11.0", route: "rest:safepay", count: 2 },
+        ]);
+      });
+
       await t.test("network が分かる呼び出しは client_usage_daily_network に足し、分からない呼び出しは足さない", async () => {
         await reset();
         await resolve("vet402-hermes/0.1.0");

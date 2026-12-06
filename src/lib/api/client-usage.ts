@@ -51,7 +51,15 @@ import { OWN_ORIGINS } from "@/lib/decision/lookup-caller";
  */
 export const MCP_USAGE_ROUTES = ["mcp:initialize", "mcp:check_x402_seller", "mcp:check_my_x402_endpoint", "mcp:find_x402_sellers"] as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
-export type ClientUsageRoute = "resolve" | "decision" | "rest:check" | "rest:decision" | "rest:presign" | McpUsageRoute;
+export type ClientUsageRoute = "resolve" | "decision" | "rest:check" | "rest:decision" | "rest:presign" | typeof SAFEPAY_USAGE_ROUTE | McpUsageRoute;
+
+/**
+ * 2026-12-06（SAFE_PAY A6）: @vet402/sdk の safePay が呼んだ鍵なしの REST の呼び出し。どのルート（resolve・decision・
+ * check・presign）を呼んでも、route をこの名前で数える（safePay の呼び出しの数を pay() など他の SDK の呼び出しと分ける）。
+ * 当てるのは UA が `vet402-sdk/<版>` で始まり、その後ろに空白で区切った `safePay` の語があるときだけ（usageRouteFor）。
+ * client は今までどおり `vet402-sdk/<版>`。列は text なので migration は要らない。
+ */
+export const SAFEPAY_USAGE_ROUTE = "rest:safepay" as const;
 
 /**
  * 配布物（利用者の手元で動き、vet402 の API を呼ぶときにこの名前を UA に名乗るもの）。
@@ -253,6 +261,24 @@ export function clientUsageOverflowLabel(client: string): string {
   return (DISTRIBUTED_CLIENTS as readonly string[]).includes(name) ? `${name}/${OTHER_VERSION}` : OTHER_CLIENT;
 }
 
+/** safePay の印（`vet402-sdk/<版>` の後ろに空白で区切った語。`safePay/<版>` の形も受ける）。大文字小文字は区別する。 */
+const SAFEPAY_TOKEN_RE = /\ssafePay(?=$|[\s/(;])/;
+const SDK_UA_PREFIX = "vet402-sdk/";
+
+/** UA が SDK の safePay の呼び出しか（`vet402-sdk/<版> safePay`）。生の UA は返さない・保存しない。 */
+export function isSafePayUserAgent(userAgent: string | null | undefined): boolean {
+  if (!userAgent) return false;
+  const ua = userAgent.slice(0, UA_READ_CHARS);
+  if (!ua.startsWith(SDK_UA_PREFIX)) return false;
+  return SAFEPAY_TOKEN_RE.test(ua.slice(SDK_UA_PREFIX.length));
+}
+
+/** 数える route。SDK の safePay の REST 呼び出しだけ rest:safepay にする（MCP の route は変えない）。 */
+export function usageRouteFor(userAgent: string | null | undefined, route: ClientUsageRoute): ClientUsageRoute {
+  if (route.startsWith("mcp:")) return route;
+  return isSafePayUserAgent(userAgent) ? SAFEPAY_USAGE_ROUTE : route;
+}
+
 /** 1 件を加算する単文 upsert。失敗はログへ出して捨てる（呼び手へ投げない）。 */
 export function upsertClientUsageNetwork(
   client: string,
@@ -340,12 +366,14 @@ export function isKeylessRequest(headers: Pick<Headers, "get">): boolean {
 export function recordClientUsage(headers: Headers, route: ClientUsageRoute, usageNetwork?: string): void {
   try {
     if (!isKeylessRequest(headers)) return;
-    const client = clientUsageLabel(headers.get("user-agent"), isOwnPageRequest(headers));
+    const userAgent = headers.get("user-agent");
+    const client = clientUsageLabel(userAgent, isOwnPageRequest(headers));
+    const counted = usageRouteFor(userAgent, route);
     const now = new Date();
     const network = usageNetwork?.trim();
     runAfterResponse(async () => {
-      await upsertClientUsage(client, route, now);
-      if (network) await upsertClientUsageNetwork(client, route, network, now);
+      await upsertClientUsage(client, counted, now);
+      if (network) await upsertClientUsageNetwork(client, counted, network, now);
     });
   } catch (error) {
     logAndSwallowSafe("client_usage.schedule")(error);

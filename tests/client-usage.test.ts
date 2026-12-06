@@ -673,3 +673,59 @@ test("weeklyExternalFromRows sums whole weeks only: a week that starts before th
     { weekStart: "2026-11-23", externalCalls: 1 },
   ]);
 });
+
+// 2026-12-06（SAFE_PAY A6）: SDK の safePay は UA `vet402-sdk/<版> safePay`。route を rest:safepay で数え、client は vet402-sdk/<版>。
+test("safePay: vet402-sdk/<version> safePay is counted as route rest:safepay, client stays vet402-sdk/<version>", async () => {
+  const { isSafePayUserAgent, usageRouteFor, SAFEPAY_USAGE_ROUTE } = await import("@/lib/api/client-usage");
+  assert.equal(SAFEPAY_USAGE_ROUTE, "rest:safepay");
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0 safePay"), true);
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0 safePay/1"), true);
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0 node/24 safePay"), true);
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0"), false, "pay() and the rest of the SDK stay as they are");
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0 safepay"), false, "the token is case-sensitive");
+  assert.equal(isSafePayUserAgent("vet402-sdk/0.11.0 safePayX"), false);
+  assert.equal(isSafePayUserAgent("vet402-mcp/0.11.0 safePay"), false, "only the SDK");
+  assert.equal(isSafePayUserAgent("curl/8 safePay"), false);
+  assert.equal(isSafePayUserAgent(null), false);
+  assert.equal(usageRouteFor("vet402-sdk/0.11.0 safePay", "rest:check"), "rest:safepay");
+  assert.equal(usageRouteFor("vet402-sdk/0.11.0 safePay", "decision"), "rest:safepay");
+  assert.equal(usageRouteFor("vet402-sdk/0.11.0 safePay", "resolve"), "rest:safepay");
+  assert.equal(usageRouteFor("vet402-sdk/0.11.0", "rest:check"), "rest:check");
+  assert.equal(usageRouteFor("vet402-sdk/0.11.0 safePay", "mcp:check_x402_seller"), "mcp:check_x402_seller");
+  assert.equal(clientUsageLabel("vet402-sdk/0.11.0 safePay"), "vet402-sdk/0.11.0");
+
+  const tasks: Array<() => Promise<void>> = [];
+  setAfterResponseSchedulerForTest((task) => tasks.push(task));
+  const seen: string[] = [];
+  __setDbForTests({
+    execute: async (q: unknown) => {
+      seen.push(JSON.stringify(q));
+      return { rows: [] };
+    },
+  });
+  recordClientUsage(new Headers({ "user-agent": "vet402-sdk/0.11.0 safePay" }), "rest:check", "eip155:8453");
+  await tasks[0]();
+  assert.equal(seen.length, 2);
+  assert.match(seen[0], /client_usage_daily/);
+  assert.match(seen[0], /vet402-sdk\/0\.11\.0/);
+  assert.match(seen[0], /"rest:safepay"/);
+  assert.doesNotMatch(seen[0], /"rest:check"/);
+  assert.match(seen[1], /client_usage_daily_network/);
+  assert.match(seen[1], /"rest:safepay"/);
+  // safePay の印が無い SDK の呼び出しは今までどおり。
+  recordClientUsage(new Headers({ "user-agent": "vet402-sdk/0.11.0" }), "rest:check");
+  await tasks[1]();
+  assert.match(seen[2], /"rest:check"/);
+  // 鍵つきは数えない（safePay でも）。
+  recordClientUsage(new Headers({ "user-agent": "vet402-sdk/0.11.0 safePay", authorization: "Bearer vk_x" }), "rest:check");
+  assert.equal(tasks.length, 2);
+});
+
+test("safePay calls stay in the public sdk bucket (not added to check or decision)", async () => {
+  const { addPublicClientUsageRow, emptyPublicUsageDay } = await import("@/lib/api/client-usage-public-aggregate");
+  const slot = addPublicClientUsageRow(emptyPublicUsageDay("2026-12-07"), "vet402-sdk/0.11.0", "rest:safepay", 3);
+  assert.equal(slot.sdk, 3);
+  assert.equal(slot.check, 0);
+  assert.equal(slot.decision, 0);
+  assert.equal(slot.otherRoutes, 0);
+});
