@@ -64,6 +64,8 @@ import {
 } from "@/lib/observatory/l1-timing";
 import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
+import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
+import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
 import { PRICE_AT_OR_BELOW_SINCE } from "@/lib/observatory/price-at-or-below";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -368,6 +370,17 @@ export default async function ObservatoryMethodologyPage() {
           , so an endpoint that fails again under the current rules stays a fail, now with
           the values compared on its page, and keeps that priority until both of its newest probes
           were recorded under the current rules.
+        </p>
+        {/* 2026-12-06: /x402/seller-disputes の判定が指す節。文は記録頁・規約と同じ formDisputeQueueSentence（e8e549f4・2026-10-21）。 */}
+        <p className="doc-p" id="l0-disputes">
+          <strong>Disputes.</strong> A dispute does not delete or edit a recorded probe. The next probe is written as a
+          normal row, a passing probe becomes the published verdict, and a fail is published only after{" "}
+          {MIN_CONSECUTIVE_FAILS_TO_PUBLISH} consecutive failing probes. Since 2026-10-21:{" "}
+          {formDisputeQueueSentence(l0ProbeScheduleLabel())} Each dispute and vet402&apos;s decision is listed on{" "}
+          <Link href="/x402/seller-disputes" className="underline">
+            x402 seller disputes
+          </Link>
+          .
         </p>
         <TableScroll label="L0 reason codes">
           <table className="fact-table">

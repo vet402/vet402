@@ -103,4 +103,43 @@ if (!TEST_DB) {
     ]);
     assert.equal((fmf.now as { listings: number }).listings, 6);
   });
+
+  test("a dispute that names listings counts only those URLs on the host", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { readDisputeNow } = await import("@/lib/observatory/seller-disputes-public");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes`);
+    const mk = async (url: string) => {
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({ source: "cdp_bazaar", resourceKey: url, resourceUrl: url, method: "POST", network: "base", payTo: "0x6b5af9" })
+        .returning();
+      return ep!;
+    };
+    const probe = (endpointId: string, at: string, verdict: string, failReason: string | null) =>
+      db.insert(schema.x402L0Probes).values({ endpointId, method: "POST", verdict, failReason, httpStatus: 402, probedAt: new Date(at) });
+    const named = await mk("https://tienda.textokit.store/api/x402-ping");
+    await probe(named.id, "2026-10-18T10:30:00Z", "fail", "no_402");
+    await probe(named.id, "2026-10-21T04:40:00Z", "pass", null);
+    const sibling = await mk("https://tienda.textokit.store/api/other");
+    await probe(sibling.id, "2026-10-21T05:00:00Z", "fail", "no_402");
+    const n = await readDisputeNow(db, {
+      hostSuffix: "tienda.textokit.store",
+      failReason: "no_402",
+      effectiveFrom: "2026-10-21T04:19:46Z",
+      resourceUrls: ["https://tienda.textokit.store/api/x402-ping"],
+    });
+    assert.deepEqual(n, {
+      listings: 1,
+      failing: 0,
+      passing: 1,
+      reprobed: 1,
+      reprobedPassing: 1,
+      reprobedFailing: 0,
+      latestProbeAt: "2026-10-21T04:40:00Z",
+    });
+    const host = await readDisputeNow(db, { hostSuffix: "tienda.textokit.store", failReason: "no_402", effectiveFrom: "2026-10-21T04:19:46Z" });
+    assert.equal(host.listings, 2, "without resourceUrls the whole host counts");
+  });
 }

@@ -46,14 +46,20 @@ function isoOf(v: unknown): string | null {
 }
 
 /** 1 件の今の数。host の接尾辞は LIKE を使わずに比べる（接尾辞の _ や % を文字のまま扱う）。 */
-export async function readDisputeNow(db: Exec, d: Pick<SellerDispute, "hostSuffix" | "failReason" | "effectiveFrom">): Promise<DisputeNow> {
+export async function readDisputeNow(
+  db: Exec,
+  d: Pick<SellerDispute, "hostSuffix" | "failReason" | "effectiveFrom" | "resourceUrls">,
+): Promise<DisputeNow> {
   const suffix = d.hostSuffix.trim().toLowerCase().replace(/^\./, "");
   const since = sql`${new Date(d.effectiveFrom).toISOString()}::timestamptz`;
+  // 掲載を名指しした申し立ては、その URL だけを数える（host の条件も外さない）。
+  const urls = d.resourceUrls ?? [];
+  const onlyUrls = urls.length > 0 ? sql`AND e.resource_url IN (${sql.join(urls.map((u) => sql`${u}`), sql`, `)})` : sql``;
   const raw = await db.execute(sql`
     WITH listed AS (
       SELECT e.id, lower(substring(e.resource_url from '^[a-zA-Z][a-zA-Z0-9+.-]*://([^/:?#]+)')) AS host
       FROM x402_endpoints e
-      WHERE e.status = 'active' AND ${operatorExclusionPredicate("e")}
+      WHERE e.status = 'active' AND ${operatorExclusionPredicate("e")} ${onlyUrls}
     )
     SELECT count(*)::int AS listings,
            count(*) FILTER (WHERE p.fail_reason = ${d.failReason})::int AS failing,
@@ -139,6 +145,24 @@ function listingsWord(n: number): string {
   return n === 1 ? "listing" : "listings";
 }
 
+/** 数えた母集団の言い方（掲載を名指しした申し立ては URL）。 */
+function scopeWord(d: Pick<SellerDispute, "resourceUrls">): string {
+  const n = d.resourceUrls?.length ?? 0;
+  if (n === 0) return "this host";
+  return n === 1 ? "the disputed URL" : "the disputed URLs";
+}
+
+/** 名指しした掲載の path（表示用）。読めない URL はそのまま。 */
+export function disputePaths(d: Pick<SellerDispute, "resourceUrls">): string[] {
+  return (d.resourceUrls ?? []).map((u) => {
+    try {
+      return new URL(u).pathname;
+    } catch {
+      return u;
+    }
+  });
+}
+
 /** 受付の 1 文。 */
 export function disputeReceiptSentence(d: Pick<SellerDispute, "receivedOn" | "failReason" | "atReceipt">): string {
   return `On ${d.receivedOn} the seller asked about ${d.failReason} on ${fmt(d.atReceipt.listings)} ${listingsWord(d.atReceipt.listings)}, ${fmt(d.atReceipt.failing)} failing.`;
@@ -154,7 +178,7 @@ export function disputeSinceSentence(d: PublicDispute, readAt: string | null): s
       ? `${since}, these listings are waiting for their next check.`
       : `${since}, vet402 checked ${fmt(n.reprobed)} of them again. ${fmt(n.reprobedPassing)} now pass and ${fmt(n.reprobedFailing)} still fail on ${d.failReason}.`;
   return (
-    `${reprobed} As of ${utcMinute(readAt)}, ${fmt(n.listings)} active ${listingsWord(n.listings)} match this host: ` +
+    `${reprobed} As of ${utcMinute(readAt)}, ${fmt(n.listings)} active ${listingsWord(n.listings)} match ${scopeWord(d)}: ` +
     `${fmt(n.passing)} pass and ${fmt(n.failing)} fail on ${d.failReason} by their latest check.`
   );
 }

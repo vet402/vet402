@@ -52,7 +52,18 @@ test("every canon row has the public shape", () => {
     "effectiveFrom",
   ];
   for (const d of SELLER_DISPUTES) {
-    assert.deepEqual(Object.keys(d).sort(), [...keys].sort(), `unexpected fields on ${d.id}`);
+    // resourceUrls は掲載を名指しした申し立てだけが持つ（2026-12-06 追加）。
+    const expected = "resourceUrls" in d ? [...keys, "resourceUrls" as const] : keys;
+    assert.deepEqual(Object.keys(d).sort(), [...expected].sort(), `unexpected fields on ${d.id}`);
+    for (const u of d.resourceUrls ?? []) {
+      const parsed = new URL(u);
+      assert.equal(parsed.protocol, "https:", `resourceUrls must be https on ${d.id}`);
+      assert.ok(hostMatchesSuffix(parsed.hostname, d.hostSuffix), `resourceUrls outside hostSuffix on ${d.id}`);
+    }
+    if (d.resourceUrls) {
+      assert.ok(d.resourceUrls.length > 0, `empty resourceUrls on ${d.id}`);
+      assert.ok(d.atReceipt.listings <= d.resourceUrls.length, `atReceipt counts more listings than named on ${d.id}`);
+    }
     assert.ok(!ids.has(d.id), `duplicate id ${d.id}`);
     ids.add(d.id);
     assert.match(d.receivedOn, /^\d{4}-\d{2}-\d{2}$/);
@@ -77,6 +88,27 @@ test("the decision link points at an anchor that exists on the methodology page"
     assert.equal(path, "/observatory/methodology");
     assert.ok(page.includes(`id="${anchor}"`), `missing anchor ${anchor}`);
   }
+});
+
+test("the canon holds the 2026-10 form disputes that have a recorded reply", () => {
+  const m = SELLER_DISPUTES.find((d) => d.id === "matryoshka-2026-10-21-price-value-why");
+  assert.ok(m, "matryoshka dispute missing");
+  assert.deepEqual(m.resourceUrls, ["https://business-frameworks.matryoshka-paradigms.workers.dev/node/value/why"]);
+  assert.equal(m.failReason, "price_mismatch");
+  assert.equal(m.receivedOn, "2026-10-21");
+  assert.equal(m.repliedOn, "2026-10-21");
+  assert.deepEqual(m.atReceipt, { listings: 1, failing: 1 });
+  // e8e549f4 の Production デプロイ（Vercel success）。
+  assert.equal(m.effectiveFrom, "2026-10-21T15:40:41Z");
+  const t = SELLER_DISPUTES.find((d) => d.id === "textokit-2026-10-21-no-402");
+  assert.ok(t, "textokit dispute missing");
+  assert.deepEqual(t.resourceUrls, ["https://tienda.textokit.store/api/x402-ping"]);
+  assert.equal(t.failReason, "no_402");
+  assert.match(t.decision, /2026-10-21 04:40 UTC/);
+  assert.match(t.decision, /failing probes stay in the history/);
+  assert.equal(disputeReceiptSentence(t), "On 2026-10-21 the seller asked about no_402 on 1 listing, 1 failing.");
+  const line = disputeSinceSentence({ ...t, now: now({ listings: 1, passing: 0, failing: 1, reprobed: 1, reprobedPassing: 0, reprobedFailing: 1 }) }, "2026-12-07T02:03:04Z");
+  assert.match(line, /1 active listing match the disputed URL:/);
 });
 
 test("host suffix match: the host itself and its subdomains, nothing else", () => {

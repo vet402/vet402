@@ -13,7 +13,7 @@ import {
   DISPUTES_PATH,
   SELLER_DISPUTES,
 } from "@/lib/observatory/seller-disputes";
-import { disputeReceiptSentence, disputeSinceSentence, getSellerDisputesCached } from "@/lib/observatory/seller-disputes-public";
+import { disputePaths, disputeReceiptSentence, disputeSinceSentence, getSellerDisputesCached } from "@/lib/observatory/seller-disputes-public";
 
 /**
  * /x402/seller-disputes（2026-12-06）: 売り手からの申し立て・vet402 の判定・判定の後に測定で何が変わったか。
@@ -160,6 +160,11 @@ export default async function SellerDisputesPage() {
                   </td>
                   <td>
                     <code className="whitespace-nowrap">{d.hostSuffix}</code>
+                    {disputePaths(d).map((p) => (
+                      <code key={p} className="block [overflow-wrap:anywhere]">
+                        {p}
+                      </code>
+                    ))}
                   </td>
                   <td>
                     <code>{d.failReason}</code>
@@ -175,7 +180,7 @@ export default async function SellerDisputesPage() {
           </table>
         </TableScroll>
         <p className="doc-p mt-4 text-[0.9375rem] text-brand-lift">
-          Hosts means the host shown and its subdomains. Checked again counts the listings whose latest check ran after the decision took effect. Pass now and Fail on reason
+          Hosts means the host shown and its subdomains. When a path is shown under the host, only that listing is counted. Checked again counts the listings whose latest check ran after the decision took effect. Pass now and Fail on reason
           now count the active listings on those hosts today, by their latest check.
         </p>
 
@@ -190,6 +195,11 @@ export default async function SellerDisputesPage() {
                 <strong>
                   <code className="[overflow-wrap:anywhere]">{d.hostSuffix}</code>
                 </strong>{" "}
+                {disputePaths(d).map((p) => (
+                  <code key={p} className="[overflow-wrap:anywhere]">
+                    {p}{" "}
+                  </code>
+                ))}
                 (payTo <code className="[overflow-wrap:anywhere]">{d.payTo}</code>). {disputeReceiptSentence(d)}
               </p>
               <p className="doc-p">
