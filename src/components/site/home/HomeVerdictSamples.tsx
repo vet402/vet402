@@ -13,6 +13,8 @@ export function HomeVerdictSamples({ samples, s }: { samples: Samples; s: HomeMo
       </h2>
       <p className={s.body}>
         One real ledger row for each recommendation. The BLOCK row shows a URL hash in place of the seller hostname.
+        Counted leaves out paid tests that say nothing about the seller, for example a 4xx that can come from the
+        shape of vet402&apos;s own request.
       </p>
       <div className={s.verdictSampleScroll}>
         <table className={s.verdictSampleTable}>
@@ -21,7 +23,7 @@ export function HomeVerdictSamples({ samples, s }: { samples: Samples; s: HomeMo
             <tr>
               <th scope="col">Verdict</th>
               <th scope="col">Subject</th>
-              <th scope="col">Delivered</th>
+              <th scope="col">Paid tests</th>
               <th scope="col">Top reason</th>
             </tr>
           </thead>
@@ -38,7 +40,7 @@ export function HomeVerdictSamples({ samples, s }: { samples: Samples; s: HomeMo
                   </a>
                 </td>
                 <td className={s.mono}>
-                  {row.delivered}/{row.attempts}
+                  {row.attempts} paid, {row.counted} counted, {row.delivered} delivered
                 </td>
                 <td className={s.mono}>{row.topReason ?? "none"}</td>
               </tr>

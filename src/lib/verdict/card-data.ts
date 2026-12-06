@@ -5,7 +5,7 @@ import { reasonTextOf } from "@/lib/decision/reason-text";
 import { blockReasonCodes } from "@/lib/decision/rules";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import type { SellerDetail } from "@/lib/sellers/board";
-import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { isPublicExplorerTxUrl, publicChainLabel, usdcAssetForNetwork } from "@/lib/observatory/chains";
 
 export type VerdictCardData = {
   recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
@@ -19,11 +19,63 @@ export type VerdictCardData = {
   /** A delivered purchase exists at the last delivered second (its explorer link may be withheld). */
   hasDeliveredTx: boolean;
   txLabel: string | null;
+  /** Public chain name of that purchase (Base, Arbitrum, Solana...). Null when the row names no network. */
+  txChain: string | null;
+  /** evidence_age.tier from the API: fresh, aging, stale, or none. */
+  evidenceTier: "fresh" | "aging" | "stale" | "none" | null;
+  /** evidence_age.days_since_last_delivery from the API. */
+  daysSinceLastDelivery: number | null;
+  /** The terms of the last delivered purchase (verified_terms), the three things the ALLOW line says to match. */
+  terms: VerdictTerms | null;
   layers: { l0: L0Verdict; l1: L0Verdict; l2: L0Verdict };
   reasonCodes: { code: string; text: string; decisive: boolean }[];
   checkApiUrl: string;
   rulesVersion: string | null;
 };
+
+export type VerdictTerms = {
+  payTo: string;
+  payToShort: string;
+  network: string;
+  /** Amount with its unit, for example "0.007 USDC". */
+  amount: string;
+};
+
+/** Solana mainnet USDC mint (base58, case-sensitive). usdcAssetForNetwork covers the EVM chains. */
+const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+function shortAddress(a: string): string {
+  if (a.length <= 14) return a;
+  return `${a.slice(0, 6)}…${a.slice(-4)}`;
+}
+
+/** verified_terms.amount is in 6-decimal ledger units (schema note), so 7000 is 0.007. */
+function ledgerAmount(units: string): string | null {
+  if (!/^\d+$/.test(units)) return null;
+  const padded = units.padStart(7, "0");
+  const whole = padded.slice(0, -6).replace(/^0+(?=\d)/, "");
+  const frac = padded.slice(-6).replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+function assetUnit(network: string, asset: string): string {
+  const usdc = usdcAssetForNetwork(network);
+  if ((usdc && usdc === asset.toLowerCase()) || asset === SOLANA_USDC_MINT) return "USDC";
+  return `of asset ${shortAddress(asset)}`;
+}
+
+export function termsFromCheck(check: Pick<CheckJson, "verified_terms">): VerdictTerms | null {
+  const t = check.verified_terms;
+  if (!t || !t.pay_to || !t.network) return null;
+  const n = ledgerAmount(t.amount);
+  if (n === null) return null;
+  return {
+    payTo: t.pay_to,
+    payToShort: shortAddress(t.pay_to),
+    network: publicChainLabel(t.network),
+    amount: `${n} ${assetUnit(t.network, t.asset)}`,
+  };
+}
 
 function fmtUtc(iso: string): string {
   const d = new Date(iso);
@@ -43,12 +95,16 @@ function sameUtcSecond(a: string, b: string): boolean {
 }
 
 /** The purchase at the last delivered second (same rule as the home result before U6). Explorer links pass isPublicExplorerTxUrl. */
-function deliveredTx(check: CheckJson): { href: string | null; label: string } | null {
+function deliveredTx(check: CheckJson): { href: string | null; label: string; chain: string | null } | null {
   const at = check.evidence_age?.last_delivered_at;
   if (!at) return null;
   for (const row of check.l1_purchases ?? []) {
     if (row.attempted_at && row.tx_hash && sameUtcSecond(row.attempted_at, at)) {
-      return { href: isPublicExplorerTxUrl(row.explorer_url) ? row.explorer_url! : null, label: shortTx(row.tx_hash) };
+      return {
+        href: isPublicExplorerTxUrl(row.explorer_url) ? row.explorer_url! : null,
+        label: shortTx(row.tx_hash),
+        chain: row.network ? publicChainLabel(row.network) : null,
+      };
     }
   }
   return null;
@@ -99,6 +155,10 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     txHref: tx?.href ?? null,
     hasDeliveredTx: tx !== null,
     txLabel: tx?.label ?? null,
+    txChain: tx?.chain ?? null,
+    evidenceTier: check.evidence_age?.tier ?? null,
+    daysSinceLastDelivery: check.evidence_age?.days_since_last_delivery ?? null,
+    terms: termsFromCheck(check),
     layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null }),
     reasonCodes,
     checkApiUrl,
@@ -115,4 +175,21 @@ export function formatVerdictTimestamp(iso: string | null): string {
 export function lastDeliveredLabel(data: Pick<VerdictCardData, "lastDeliveredAt" | "paidAttempts">): string {
   if (data.lastDeliveredAt) return fmtUtc(data.lastDeliveredAt);
   return (data.paidAttempts ?? 0) === 0 ? "No paid test yet" : "No delivered paid test yet";
+}
+/**
+ * The sample behind the verdict, said next to it (trial feedback 2026-12-07 item 2): how many paid tests,
+ * how old the last delivery is, and the API's evidence tier. For example "1 paid test, last delivery 19 days ago (aging)".
+ */
+export function evidenceLine(
+  data: Pick<VerdictCardData, "paidAttempts" | "daysSinceLastDelivery" | "evidenceTier">,
+): string {
+  const n = data.paidAttempts ?? 0;
+  const tests = `${n} paid ${n === 1 ? "test" : "tests"}`;
+  if (n === 0) return tests;
+  const d = data.daysSinceLastDelivery;
+  if (d === null) return `${tests}, none delivered`;
+  const days = Math.floor(d);
+  const ago = days === 0 ? "less than a day ago" : `${days} ${days === 1 ? "day" : "days"} ago`;
+  const tier = data.evidenceTier && data.evidenceTier !== "none" ? ` (${data.evidenceTier})` : "";
+  return `${tests}, last delivery ${ago}${tier}`;
 }

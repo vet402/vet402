@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import {
   assembleSellerFacts,
+  l1CountsOf,
   l1NotCountedOf,
   l1TimelineOf,
   type ProbeInput,
@@ -12,7 +13,6 @@ import {
 import { decidePayer, type Recommendation } from "@/lib/decision/rules";
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
-import { isDelivered } from "@/lib/observatory/delivery";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -22,8 +22,15 @@ export type HomeVerdictSampleRow = {
   /** ALLOW/WARN: canonical URL. BLOCK: sha256 resource_id (no hostname). */
   subjectLabel: string;
   href: string;
+  /** Delivered purchases, the same count as delivery.delivered in GET /api/v1/check. */
   delivered: number;
+  /** Paid (signed) attempts in the window, the same count as delivery.paid_attempts. */
   attempts: number;
+  /**
+   * Paid attempts that count for or against the seller (attempts minus the l1_not_counted_* ones).
+   * Shown so "0 delivered" with 2 paid and 0 counted does not read as "never tested" (trial feedback 2026-12-07 item 5).
+   */
+  counted: number;
   topReason: string | null;
 };
 
@@ -130,6 +137,7 @@ export function sampleRow(
   delivered: number,
   attempts: number,
   topReason: string | null,
+  counted: number = attempts,
 ): HomeVerdictSampleRow | null {
   if (recommendation === "BLOCK") {
     // BLOCK names no seller: only the sha256 resource_id. No canonical URL means no hash, so no row
@@ -143,6 +151,7 @@ export function sampleRow(
       href: `/api/v1/resources/${id}/decision?role=payer`,
       delivered,
       attempts,
+      counted,
       topReason,
     };
   }
@@ -152,6 +161,7 @@ export function sampleRow(
     href: `/api/v1/check?url=${encodeURIComponent(resourceUrl)}${method !== "GET" ? `&method=${encodeURIComponent(method)}` : ""}`,
     delivered,
     attempts,
+    counted,
     topReason,
   };
 }
@@ -186,10 +196,12 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
     );
     const recommendation = decision.recommendation;
     if (!want.has(recommendation) || found.has(recommendation)) continue;
-    const delivered = purchases.filter((p) => isDelivered(p)).length;
-    const attempts = purchases.filter((p) => p.txHash).length;
+    const endpoint = { declaredSchema: asRecord(meta.declared_schema_min), method, declaredInput: asRecord(meta.declared_input) };
+    const counts = l1CountsOf(purchases, endpoint);
+    const notCounted = l1NotCountedOf({ purchases, ...endpoint }).total;
+    const counted = Math.max(0, counts.paid_attempts - notCounted);
     const topReason = decision.reason_codes[0] ?? null;
-    const row = sampleRow(recommendation, resourceUrl, method, delivered, attempts, topReason);
+    const row = sampleRow(recommendation, resourceUrl, method, counts.delivered, counts.paid_attempts, topReason, counted);
     if (!row) continue;
     found.set(recommendation, row);
     want.delete(recommendation);
@@ -203,7 +215,7 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
   };
 }
 
-const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v1"], {
+const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v2"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });

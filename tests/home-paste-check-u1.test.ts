@@ -439,7 +439,7 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
   });
   await submit(CHECK_URL);
   const fixed = [
-    `Paste a full https URL, for example https://llm.gedx402.com/v1/chat/code.`,
+    `Paste a full https URL, for example https://horizonpulse.dev/api/market/quote.`,
     "That is not an https URL vet402 can look up.",
     "Too many checks from this network. Try again in a minute.",
     "vet402 could not read its records just now. Try again shortly.",

@@ -20,11 +20,13 @@ export async function HomeIndexedSellers({
   return (
     <>
       <h3 id="home-indexed-sellers" className={headingClassName}>
-        Seller records on Base
+        Seller records for Base listings
       </h3>
       <p className={bodyClassName}>
         <MetricGlossaryLink id="indexable-seller-records" className="underline" /> ({count}): vet402 publishes one
-        page per host that passes the public index gate. Open the seller directory to search and filter by host.
+        page per host with a Base listing that passes the public index gate. Open the seller directory to search and
+        filter by host. vet402 also pays sellers on Solana, Arbitrum, Celo, and other chains. A check result names the
+        chain of its transaction.
       </p>
       <div className={actionWrapClassName}>
         <Link href="/sellers" className={btnClassName}>

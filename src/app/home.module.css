@@ -1006,6 +1006,11 @@
 .pasteInput:focus {
   outline: none;
 }
+/* The placeholder is a full listing URL (41 characters). On a phone it was cut to a path with no record, which a
+   visitor could type in. Shrink only the placeholder so the whole URL shows. The typed value stays 16px (no iOS zoom). */
+.pasteInput::placeholder {
+  font-size: clamp(0.6875rem, calc((100vw - 64px) / 25.6), 1rem);
+}
 /* 16px+ on the URL field avoids iOS focus zoom; row stacks below 960px when space is tight. */
 .pasteRow .pasteGo {
   flex-shrink: 0;
@@ -1358,5 +1363,58 @@
     text-decoration-color: currentColor;
     text-decoration-thickness: 1px;
     text-underline-offset: 4px;
+  }
+}
+
+/*
+ * Shared site components inside the front page (the verdict card, the delivered-share table) are drawn with the
+ * site tokens (--color-*), which only have light values. In dark mode they showed as white panels on the dark
+ * page (trial feedback 2026-12-07 item 6). Map those tokens onto the front page's own greys here, the way
+ * .rfc-doc remaps them for the methodology page, so every shared component follows the page theme.
+ */
+@media (prefers-color-scheme: dark) {
+  .lp {
+    --color-brand-deep: #f7f7f7;
+    --color-brand: #d1d1d1;
+    --color-brand-lift: #a3a3a3;
+    --color-brand-mist: #8f8f8f;
+    --color-focus: #f7f7f7;
+    --color-signal: #d1d1d1;
+    --color-warn-ink: #d1d1d1;
+    --color-block-ink: #f7f7f7;
+    /* Opaque, because sticky table cells paint with it over scrolled content. */
+    --color-paper: #090909;
+    --color-ground: #111111;
+    --color-hair: rgba(255, 255, 255, 0.1);
+  }
+  /* Code blocks are dark in both themes (CodeBlock draws its scroll fade with literal #000). Keep their light-theme tokens. */
+  .lp :global(.code-dark) {
+    --color-brand-deep: #000000;
+    --color-brand: #333333;
+    --color-brand-mist: #6e6e6e;
+    --color-ground: #f7f7f7;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  /* globals.css draws the scroll fade with literal white covers. Use the page ground. */
+  .lp :global(.table-scroll) {
+    background:
+      linear-gradient(to right, #090909 60%, rgba(9, 9, 9, 0)) left center,
+      linear-gradient(to left, #090909 60%, rgba(9, 9, 9, 0)) right center,
+      radial-gradient(farthest-side at 0 50%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0)) left center,
+      radial-gradient(farthest-side at 100% 50%, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0)) right center;
+    background-repeat: no-repeat;
+    background-size:
+      2rem 100%,
+      2rem 100%,
+      0.6rem 100%,
+      0.6rem 100%;
+    background-attachment: local, local, scroll, scroll;
+  }
+  /* TableScroll's sticky first column draws its rules with literal #000 and #dedede shadows. */
+  .lp :global(.table-scroll) :global(.fact-table) th:first-child {
+    box-shadow: inset 0 -1px 0 var(--lp-ink-3);
+  }
+  .lp :global(.table-scroll) :global(.fact-table) td:first-child {
+    box-shadow: inset 0 -1px 0 var(--lp-rule);
   }
 }

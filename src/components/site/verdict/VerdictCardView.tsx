@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { VerdictShapeMark } from "@/components/site/VerdictShapeMark";
-import { lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
+import { evidenceLine, lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
 import type { BeforePaySnippet } from "@/lib/find/snippets";
 import { MonochromeLayerMark } from "./MonochromeLayerMark";
 import { VerdictCardCopyPanel } from "./VerdictCardCopyPanel";
@@ -68,6 +68,11 @@ export function VerdictCardView({
             )}
             {host ? <span className="font-mono text-[0.75rem] font-normal text-brand-lift break-all">{host}</span> : null}
           </dd>
+          {rec ? (
+            <dd className="basis-full font-mono text-[0.75rem] text-brand-lift" data-testid="verdict-evidence">
+              {evidenceLine(data)}
+            </dd>
+          ) : null}
           {nextStep ? <dd className="basis-full text-[0.8125rem] text-brand">{nextStep}</dd> : null}
         </div>
         {showListing ? (
@@ -107,8 +112,35 @@ export function VerdictCardView({
             ) : (
               "None"
             )}
+            {data.txChain && data.txLabel ? (
+              <span className="font-sans text-brand-lift" data-testid="verdict-tx-chain">
+                {" "}
+                on {data.txChain}
+              </span>
+            ) : null}
           </dd>
         </div>
+        {data.terms ? (
+          <>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0" data-testid="verdict-terms">
+              <dt className="text-brand-lift">Recipient</dt>
+              <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep" title={data.terms.payTo}>
+                {data.terms.payToShort}
+              </dd>
+            </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
+              <dt className="text-brand-lift">Network</dt>
+              <dd className="min-w-0 text-right text-[0.75rem] text-brand-deep">{data.terms.network}</dd>
+            </div>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
+              <dt className="text-brand-lift">Amount</dt>
+              <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep">{data.terms.amount}</dd>
+              <dd className="basis-full text-[0.7rem] text-brand-lift">
+                Recipient, network, and amount of the last delivered purchase.
+              </dd>
+            </div>
+          </>
+        ) : null}
       </dl>
 
       <div className="mt-3">

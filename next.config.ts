@@ -124,6 +124,10 @@ const nextConfig: NextConfig = {
       // 正典は /observatory/methodology。短い方を打った読者を正典へ送る。
       { source: "/methodology", destination: "/observatory/methodology", permanent: false },
       { source: "/verify", destination: "/payee", permanent: false },
+      // /check is not its own page by design (f57e91d1, 2026-11-21): the seller check lives in one place, the
+      // home paste field, and the nav, FAQ, About and Observatory all link there. A trial user on 2026-12-07 read
+      // the jump as odd mostly because the delivered-share table under the field showed white on the dark theme
+      // (fixed in home.module.css). Kept as 307 so a future standalone /check page has no cached 308 to fight.
       { source: "/check", destination: "/#lp-paste-url", permanent: false },
       // 2026-09-02 敵対的監査: /docs が 404 だった。正典は /docs/api で、これが
       // 別ページに昇格する予定は無いので 308（permanent）。/agent も 404 だが、

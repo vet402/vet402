@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 import { NO_RECORD_NEXT, verdictNextStep } from "@/lib/decision/verdict-next-step";
-import { HOME_PASTE_EXAMPLE_URL, HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
+import { HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
 import { VerdictCardView } from "@/components/site/verdict/VerdictCardView";
 import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
 import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
@@ -104,7 +104,8 @@ function filterAlternativesByPath(alts: FindAlt[], raw: string): FindAlt[] {
 
 const DIAGNOSE_EXTRA_ENCODE = new Set(["!", "'", "(", ")", "*"]);
 
-const EXAMPLE_X402_URL = HOME_PASTE_EXAMPLE_URL;
+// The placeholder and the example are one listing, so what a visitor reads in the field is what the example checks.
+const EXAMPLE_X402_URL = HOME_PASTE_PLACEHOLDER;
 const PASTE_PLACEHOLDER = HOME_PASTE_PLACEHOLDER;
 const HINT_ID = "lp-paste-hint";
 
