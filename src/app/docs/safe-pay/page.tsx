@@ -101,7 +101,7 @@ export default function SafePayDocsPage() {
             <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
               @vet402/sdk
             </a>{" "}
-            from 0.10.8 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely.
+            from 0.10.9 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
