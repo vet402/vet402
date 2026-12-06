@@ -295,6 +295,10 @@ export default async function X402StatisticsPage() {
           <Link href="/x402/bazaar-price-drift" className="doc-link">
             CDP Bazaar listed price vs live x402 price
           </Link>
+          . Seller disputes and vet402&apos;s decisions:{" "}
+          <Link href="/x402/seller-disputes" className="doc-link">
+            x402 seller disputes
+          </Link>
           .{" "}
           {live && readAt
             ? citeAs("observatory", `${SITE_URL}/api/v1/observatory/state`, readAt)

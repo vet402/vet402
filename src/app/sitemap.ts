@@ -193,6 +193,8 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/x402/statistics`, lastModified: ledgerDay, changeFrequency: "daily", priority: 0.85 },
     // 2026-12-06: 掲載価格と 402 の価格のずれ（数字は頁を描くたびに DB から読む）。
     { url: `${SITE_URL}/x402/bazaar-price-drift`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.8 },
+    // 2026-12-06: 売り手からの申し立てと判定（一覧は seller-disputes.ts、判定の後の数は頁を描くたびに DB から読む）。
+    { url: `${SITE_URL}/x402/seller-disputes`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.7 },
     ...GUIDE_CHAINS.map((chain) => ({
       url: `${SITE_URL}/x402/chains/${chain.slug}`,
       lastModified: ledgerDay,
