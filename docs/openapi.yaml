@@ -3336,26 +3336,127 @@ paths:
     post:
       operationId: requestPriorityRetest
       tags: [Observatory]
-      summary: Paid priority re-measure of one listing (not open)
+      summary: Paid priority re-measure of one listing (5 USDC on Base via x402)
       description: |
-        A paid request to measure one catalogued listing again, L0 within 1
-        hour and L1 within 24 hours. Not open: it answers 503 with priced
-        false and the free request page. The free re-measure request stays at
-        https://vet402.com/sellers/plan.
+        A paid request to measure one catalogued listing again. vet402 runs L0
+        within 1 hour and L1 within 24 hours of the paid request. The price is
+        5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme
+        exact, paid over x402 to the same receiver as /api/v1/paid/check.
+        Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms
+        (body and PAYMENT-REQUIRED header). Sign the EIP-3009 authorization
+        for accepts[0], then POST the same body again with PAYMENT-SIGNATURE.
+        vet402 checks the payment with the CDP x402 facilitator, settles it,
+        and stores one request per transaction. A second request with the same
+        transaction answers 409 payment_already_used. A URL outside the
+        catalog answers 404 before any payment, and a listing that already has
+        an open request answers 409 already_queued before any payment.
+        Paying does not change a verdict. The free re-measure request stays at
+        https://vet402.com/sellers/plan. 10 requests a minute per IP.
       security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, description: The catalogued https URL of the listing. }
+                method: { type: string, enum: [GET, POST], default: GET }
+      parameters:
+        - name: PAYMENT-SIGNATURE
+          in: header
+          required: false
+          description: Base64 x402 v2 payment payload for accepts[0] of the 402 answer.
+          schema: { type: string }
       responses:
-        "503":
-          description: Not open.
+        "200":
+          description: Paid and stored. The request runs L0 by l0_due_at and L1 by l1_due_at.
+          headers:
+            PAYMENT-RESPONSE: { description: Base64 JSON settle result, schema: { type: string } }
+            X-Payment-Status: { description: settled or unknown, schema: { type: string } }
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  priced: { type: boolean }
-                  accepting: { type: boolean }
-                  reason: { type: string, enum: [not_priced] }
+                  accepted: { type: boolean }
+                  id: { type: string, format: uuid }
+                  url: { type: string }
+                  method: { type: string }
+                  status: { type: string, enum: [pending] }
+                  requested_at: { type: string, format: date-time }
+                  l0_due_at: { type: string, format: date-time }
+                  l1_due_at: { type: string, format: date-time }
+                  payment:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [settled, unknown] }
+                      network: { type: string }
+                      amount: { type: string }
+                      transaction: { type: string }
+                  free_request: { type: string }
+        "402":
+          description: |
+            Payment required. accepts[0] is scheme exact, network eip155:8453,
+            asset USDC (0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913), amount
+            5000000. A rejected payment comes back as 402 with error and
+            charged false.
+          headers:
+            PAYMENT-REQUIRED: { description: Base64 of the same body, schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  x402Version: { type: integer, enum: [2] }
+                  error: { type: string }
+                  charged: { type: boolean }
+                  resource: { type: object }
+                  accepts: { type: array, items: { type: object } }
+        "400":
+          description: invalid_body, invalid_method, invalid_url, unsupported_network or invalid_pay_to. No charge.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [invalid_body, invalid_method, invalid_url, unsupported_network, invalid_pay_to] }
+                  charged: { type: boolean }
+        "404":
+          description: not_in_catalog. No charge.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [not_in_catalog] }
+                  charged: { type: boolean }
+                  free_request: { type: string }
+        "409":
+          description: already_queued (before any payment) or payment_already_used (the transaction already bought a request).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [already_queued, payment_already_used] }
+                  charged: { type: boolean }
+                  transaction: { type: string }
+        "422":
+          description: The catalogued listing has a network or payTo vet402 cannot measure here. No charge.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string, enum: [listing_unsupported_network, listing_invalid_pay_to, listing_invalid_url, listing_invalid_method] }
+                  charged: { type: boolean }
                   free_request: { type: string }
         "429": { description: Rate limited }
+        "500": { description: record_failed. The payment settled and the row was not stored. The answer carries the transaction. }
+        "502": { description: facilitator_unavailable. No charge. }
+        "503": { description: "not_accepting_yet, payment_not_configured, facilitator_unconfigured, too_slow_retry or temporarily_unavailable. No charge." }
 
   /api/v1/receipts:
     get:

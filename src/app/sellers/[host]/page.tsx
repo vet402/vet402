@@ -42,6 +42,7 @@ import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import RetestRequestsSection from "./RetestRequestsSection";
 import DisputesSection from "./DisputesSection";
 import DeliveryProofLine from "./DeliveryProofLine";
+import PriorityRetestLine from "./PriorityRetestLine";
 
 /**
  * /sellers/[host] — one seller's Base listings, each with its latest purchase, what vet402 saw,
@@ -232,6 +233,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
             <DisputesSection host={detail.host} />
             <RetestRequestsSection host={detail.host} />
             <DeliveryProofLine host={detail.host} listingUrl={cardListingUrl} />
+            <PriorityRetestLine host={detail.host} />
             <SellerHostBadgeSection host={detail.host} />
             <SellerDeliveryCalendar detail={detail} />
           </>

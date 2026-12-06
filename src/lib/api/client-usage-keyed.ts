@@ -36,7 +36,7 @@ import {
 export type KeyedUsageRoute = Extract<ClientUsageRoute, "resolve" | "decision" | "rest:check" | "rest:decision">;
 
 /** 有料で数える route。x402_overage_payments.route と同じ語。 */
-export type PaidUsageRoute = "paid:check" | "overage:decision" | "overage:resource-decision";
+export type PaidUsageRoute = "paid:check" | "paid:priority-retest" | "overage:decision" | "overage:resource-decision";
 
 export type PaidRail = "x402" | "mpp";
 
@@ -225,7 +225,7 @@ function receiptAmount(res: Response): string | null {
 }
 
 /**
- * 有料の口（/api/v1/paid/check・鍵なしの日次枠の超過分）が返した応答を見て、払われて答えた 200 だけを数える。
+ * 有料の口（/api/v1/paid/check・/api/v1/sellers/priority-retest・鍵なしの日次枠の超過分）が返した応答を見て、払われて答えた 200 だけを数える。
  * 決済の経路（受け取り・額・検証）には触れない。読むのは応答の状態と X-Payment-Status・Payment-Receipt だけ。
  * rail は要求のヘッダで決める（PAYMENT-SIGNATURE が x402、Authorization: Payment が MPP）。
  * 額は MPP なら Payment-Receipt の amount、x402 は呼び手が渡す今の価格（検証で合わせた額と同じ）。

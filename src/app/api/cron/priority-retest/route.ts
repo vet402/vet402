@@ -5,8 +5,8 @@ import { PRIORITY_RETEST_PRICED, runPriorityRetest } from "@/lib/observatory/pri
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
-// 2026-12-06（SAFE_PAY C3）: 有料の優先測り直しの申し込みを、L0 は 1 時間以内、L1 は 24 時間以内に回す。
-// PRIORITY_RETEST_PRICED が false の間は DB もリースも触らずに返す（値付けと決済の口はオーナー承認の後）。
+// 2026-12-06（SAFE_PAY C3・12-07 に開いた）: 有料の優先測り直しの申し込みを、L0 は 1 時間以内、L1 は 24 時間以内に回す。
+// PRIORITY_RETEST_PRICED を false に戻すと、DB もリースも触らずに返す。
 // L1 は毎日のバッチと同じリース "l1-purchase" を取る（同じ出品を二重に買わない）。
 export const maxDuration = 300;
 

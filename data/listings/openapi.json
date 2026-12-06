@@ -2325,7 +2325,10 @@
               "month_required",
               "month_invalid",
               "month_not_closed",
-              "month_not_published_yet"
+              "month_not_published_yet",
+              "week_invalid",
+              "week_not_started",
+              "not_applied"
             ],
             "type": "string"
           },
@@ -13965,29 +13968,143 @@
     },
     "/api/v1/sellers/priority-retest": {
       "post": {
-        "description": "A paid request to measure one catalogued listing again, L0 within 1\nhour and L1 within 24 hours. Not open: it answers 503 with priced\nfalse and the free request page. The free re-measure request stays at\nhttps://vet402.com/sellers/plan.\n",
+        "description": "A paid request to measure one catalogued listing again. vet402 runs L0\nwithin 1 hour and L1 within 24 hours of the paid request. The price is\n5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme\nexact, paid over x402 to the same receiver as /api/v1/paid/check.\nSteps: POST the body without PAYMENT-SIGNATURE and read the 402 terms\n(body and PAYMENT-REQUIRED header). Sign the EIP-3009 authorization\nfor accepts[0], then POST the same body again with PAYMENT-SIGNATURE.\nvet402 checks the payment with the CDP x402 facilitator, settles it,\nand stores one request per transaction. A second request with the same\ntransaction answers 409 payment_already_used. A URL outside the\ncatalog answers 404 before any payment, and a listing that already has\nan open request answers 409 already_queued before any payment.\nPaying does not change a verdict. The free re-measure request stays at\nhttps://vet402.com/sellers/plan. 10 requests a minute per IP.\n",
         "operationId": "requestPriorityRetest",
-        "responses": {
-          "429": {
-            "description": "Rate limited"
+        "parameters": [
+          {
+            "description": "Base64 x402 v2 payment payload for accepts[0] of the 402 answer.",
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "method": {
+                    "default": "GET",
+                    "enum": [
+                      "GET",
+                      "POST"
+                    ],
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "The catalogued https URL of the listing.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "object"
+              }
+            }
           },
-          "503": {
+          "required": true
+        },
+        "responses": {
+          "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "properties": {
-                    "accepting": {
+                    "accepted": {
                       "type": "boolean"
                     },
                     "free_request": {
                       "type": "string"
                     },
-                    "priced": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "l0_due_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "l1_due_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "payment": {
+                      "properties": {
+                        "amount": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "settled",
+                            "unknown"
+                          ],
+                          "type": "string"
+                        },
+                        "transaction": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "requested_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending"
+                      ],
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Paid and stored. The request runs L0 by l0_due_at and L1 by l1_due_at.",
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64 JSON settle result",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Payment-Status": {
+                "description": "settled or unknown",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "charged": {
                       "type": "boolean"
                     },
-                    "reason": {
+                    "error": {
                       "enum": [
-                        "not_priced"
+                        "invalid_body",
+                        "invalid_method",
+                        "invalid_url",
+                        "unsupported_network",
+                        "invalid_pay_to"
                       ],
                       "type": "string"
                     }
@@ -13996,11 +14113,140 @@
                 }
               }
             },
-            "description": "Not open."
+            "description": "invalid_body, invalid_method, invalid_url, unsupported_network or invalid_pay_to. No charge."
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "accepts": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "charged": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "enum": [
+                        2
+                      ],
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Payment required. accepts[0] is scheme exact, network eip155:8453,\nasset USDC (0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913), amount\n5000000. A rejected payment comes back as 402 with error and\ncharged false.\n",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64 of the same body",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "charged": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "enum": [
+                        "not_in_catalog"
+                      ],
+                      "type": "string"
+                    },
+                    "free_request": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not_in_catalog. No charge."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "charged": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "enum": [
+                        "already_queued",
+                        "payment_already_used"
+                      ],
+                      "type": "string"
+                    },
+                    "transaction": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "already_queued (before any payment) or payment_already_used (the transaction already bought a request)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "charged": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "enum": [
+                        "listing_unsupported_network",
+                        "listing_invalid_pay_to",
+                        "listing_invalid_url",
+                        "listing_invalid_method"
+                      ],
+                      "type": "string"
+                    },
+                    "free_request": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The catalogued listing has a network or payTo vet402 cannot measure here. No charge."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "500": {
+            "description": "record_failed. The payment settled and the row was not stored. The answer carries the transaction."
+          },
+          "502": {
+            "description": "facilitator_unavailable. No charge."
+          },
+          "503": {
+            "description": "not_accepting_yet, payment_not_configured, facilitator_unconfigured, too_slow_retry or temporarily_unavailable. No charge."
           }
         },
         "security": [],
-        "summary": "Paid priority re-measure of one listing (not open)",
+        "summary": "Paid priority re-measure of one listing (5 USDC on Base via x402)",
         "tags": [
           "Observatory"
         ]
@@ -14639,6 +14885,171 @@
         },
         "security": [],
         "summary": "Decision call counts for one published chain and one closed UTC month",
+        "tags": [
+          "Usage"
+        ]
+      }
+    },
+    "/api/v1/usage/weekly": {
+      "get": {
+        "description": "One UTC week starting Monday, one row per client name. keyless_calls counts\n200 answers made without an API key (client_usage_daily). keyed_calls counts\n200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,\nGET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).\nnew_keys counts API keys whose first authenticated call fell in the week, under\nthe client of the first keyed call recorded for that key, or unattributed when\nnone was recorded. paid_calls and paid_amount_atomic count calls paid over x402\nor MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats\nthe week's totals from the payment ledger, which has no client name.\nClients self-monitor, crawler, site and rate_limited and vet402's own monitors are\nleft out. Client names come from the caller's User-Agent and can be spoofed.\nThe response holds no key id, owner, User-Agent or IP.\nKey-less. 60 requests per minute.\n",
+        "operationId": "getWeeklyClientUsage",
+        "parameters": [
+          {
+            "description": "Monday of the UTC week as YYYY-MM-DD, from 2026 through 2100. Defaults to the current week.",
+            "in": "query",
+            "name": "week",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "clients": {
+                      "items": {
+                        "properties": {
+                          "client": {
+                            "example": "elizaos-plugin-vet402-check/0.1.2",
+                            "type": "string"
+                          },
+                          "keyed_calls": {
+                            "type": "integer"
+                          },
+                          "keyless_calls": {
+                            "type": "integer"
+                          },
+                          "new_keys": {
+                            "type": "integer"
+                          },
+                          "paid_amount_atomic": {
+                            "type": "string"
+                          },
+                          "paid_calls": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "client",
+                          "keyless_calls",
+                          "keyed_calls",
+                          "new_keys",
+                          "paid_calls",
+                          "paid_amount_atomic"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "closed": {
+                      "type": "boolean"
+                    },
+                    "excluded_clients": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "paid_ledger": {
+                      "nullable": true,
+                      "properties": {
+                        "amount_atomic": {
+                          "type": "string"
+                        },
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "own_wallet_calls": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "totals": {
+                      "properties": {
+                        "keyed_calls": {
+                          "type": "integer"
+                        },
+                        "keyless_calls": {
+                          "type": "integer"
+                        },
+                        "new_keys": {
+                          "type": "integer"
+                        },
+                        "paid_amount_atomic": {
+                          "type": "string"
+                        },
+                        "paid_calls": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "week_end": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "week_start": {
+                      "format": "date",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "week_start",
+                    "week_end",
+                    "closed",
+                    "as_of",
+                    "clients",
+                    "totals",
+                    "paid_ledger",
+                    "excluded_clients",
+                    "note"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Counts for that week. The current week is still counting (closed is false)."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "`not_applied` when the weekly usage tables are not in the database yet (missing lists them). `unavailable` when the tables could not be read."
+          }
+        },
+        "security": [],
+        "summary": "Calls per client for one UTC week, from key-less to keyed to paid",
         "tags": [
           "Usage"
         ]

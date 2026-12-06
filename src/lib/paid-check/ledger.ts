@@ -43,6 +43,27 @@ export type OverageRecord = {
   tx: string;
 };
 
+/** is_own_wallet of x402_overage_payments: the payer is one of vet402's own wallets on that network. */
+export async function isOwnOveragePayer(
+  record: Pick<OverageRecord, "network" | "payer">,
+  ownCtx?: OwnWalletContext | null,
+): Promise<boolean> {
+  if (!record.payer) return false;
+  try {
+    const ctx = ownCtx === undefined ? await loadOwnWalletContext() : ownCtx;
+    if (!ctx) return false;
+    const set = ctx.byNetwork.get(record.network);
+    const norm =
+      record.network.startsWith("eip155:") || record.network.startsWith("xrpl:")
+        ? record.payer.toLowerCase()
+        : record.payer;
+    return !!set?.has(norm);
+  } catch (err) {
+    logServerErrorSafe("paid_check_own_wallet", err);
+    return false;
+  }
+}
+
 export async function recordOveragePayment(
   record: OverageRecord,
   ownCtx?: OwnWalletContext | null,
@@ -50,22 +71,7 @@ export async function recordOveragePayment(
 ): Promise<void> {
   const db = getDb();
   if (!db) return;
-  let isOwn = false;
-  if (record.payer) {
-    try {
-      const ctx = ownCtx === undefined ? await loadOwnWalletContext() : ownCtx;
-      if (ctx) {
-        const set = ctx.byNetwork.get(record.network);
-        const norm =
-          record.network.startsWith("eip155:") || record.network.startsWith("xrpl:")
-            ? record.payer.toLowerCase()
-            : record.payer;
-        isOwn = !!set?.has(norm);
-      }
-    } catch (err) {
-      logServerErrorSafe("paid_check_own_wallet", err);
-    }
-  }
+  const isOwn = await isOwnOveragePayer(record, ownCtx);
   try {
     await db.execute(sql`
       INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)

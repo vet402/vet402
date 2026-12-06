@@ -19,6 +19,7 @@ import {
   PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD,
 } from "@/lib/scoring/public-score-ui-copy";
 import { BILLING_PLANS } from "@/lib/billing/plans";
+import { PRIORITY_RETEST_FREE_PATH, priorityRetestPriceAtomic, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
 const fmtPlan = (n: number) => new Intl.NumberFormat("en", { useGrouping: true }).format(n);
 const webhookCaps = `Free ${fmtPlan(BILLING_PLANS.free.webhookLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.webhookLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.webhookLimit)} per key`;
@@ -339,8 +340,9 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/v1/sellers/priority-retest",
-    note: "Paid priority re-measure of one catalogued listing: L0 within 1 hour and L1 within 24 hours. Not open: it answers 503 with priced false and the free request page, https://vet402.com/sellers/plan.",
-    response: `{ "priced": false, "accepting": false, "reason": "not_priced", "free_request": "https://vet402.com/sellers/plan" }`,
+    note: `Paid priority re-measure of one catalogued listing: vet402 runs L0 within 1 hour and L1 within 24 hours of the paid request. Price ${priorityRetestPriceLabel()} (amount ${priorityRetestPriceAtomic()}) on Base (eip155:8453), scheme exact, paid over x402 to the same receiver as /api/v1/paid/check. Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms, sign accepts[0], then POST the same body again with PAYMENT-SIGNATURE. One transaction buys one request (a repeat answers 409 payment_already_used). A URL outside the catalog answers 404 and a listing with an open request answers 409 already_queued, both before any payment. Paying does not change a verdict. The free re-measure request stays at ${PRIORITY_RETEST_FREE_PATH}. 10 requests per minute per IP.`,
+    request: `{ "url": "https://seller.example/v1/q", "method": "GET" }`,
+    response: `{ "accepted": true, "id": "…", "status": "pending", "l0_due_at": "…", "l1_due_at": "…", "payment": { "status": "settled", "network": "eip155:8453", "amount": "${priorityRetestPriceAtomic()}", "transaction": "0x…" }, "free_request": "${PRIORITY_RETEST_FREE_PATH}" }`,
   },
   {
     method: "GET",

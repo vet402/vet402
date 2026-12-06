@@ -2089,8 +2089,9 @@ export const safepayReports = pgTable(
 );
 
 /**
- * Priority retest requests (SAFE_PAY C3, 2026-12-06). Closed: PRIORITY_RETEST_PRICED is false in
- * src/lib/observatory/priority-retest.ts, so nothing is written. SQL: scripts/sql/2026-12-06-safepay-reports.sql
+ * Priority retest requests (SAFE_PAY C3, opened 2026-12-07). A paid request (5 USDC on Base via x402) adds one row
+ * with payment_ref = the settle tx, written in the same statement as its x402_overage_payments row
+ * (src/lib/observatory/priority-retest.ts). SQL: scripts/sql/2026-12-06-safepay-reports.sql
  */
 export const priorityRetestRequests = pgTable(
   "priority_retest_requests",

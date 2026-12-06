@@ -1,16 +1,20 @@
 // ============================================================
-// 有料の優先測り直し（SAFE_PAY C3・H-SELLER-RETEST-PAID・2026-12-06）。値付けと決済の口の手前まで。
+// 有料の優先測り直し（SAFE_PAY C3・H-SELLER-RETEST-PAID）。2026-12-07 オーナー承認で開いた。
 //
-// 申し込みから L0 を 1 時間以内、L1 を 24 時間以内に回す。今ある無料の seller_retest（版管理の一覧・毎日のバッチ）とは別の経路。
-//   - 申し込みの受け口: POST /api/v1/sellers/priority-retest（今は 503 priced:false で閉じている）
-//   - 回す側: /api/cron/priority-retest（毎時）。PRIORITY_RETEST_PRICED が false の間は DB も触らずに返す。
+// 申し込みから L0 を 1 時間以内、L1 を 24 時間以内に回す。今ある無料の seller_retest（版管理の一覧・毎日のバッチ）とは別の経路で、
+// 無料の申し込み（https://vet402.com/sellers/plan）は残す。
+//   - 値段: 1 回 5 USDC（PRIORITY_RETEST_PRICE_UNITS = 5000000・6 桁）。Base の USDC（eip155:8453）・exact だけ。
+//     受け取り先と検証は /api/v1/paid/check と同じ（PAID_CHECK_BASE_PAYTO・parsePaymentHeader・checkSignature・CDP の verify/settle）。
+//     paid/check の x402 の口は Base だけなので、ここも Celo では受けない。
+//   - 申し込みの受け口: POST /api/v1/sellers/priority-retest（priority-retest-intake.ts）。支払いが無ければ 402。
+//     settle の後、x402_overage_payments（route = paid:priority-retest）への 1 行と priority_retest_requests への 1 行を
+//     1 つの SQL 文で入れる。x402_overage_payments.tx の UNIQUE で、同じ tx では 2 回申し込めない。
+//   - 回す側: /api/cron/priority-retest（毎時）。
 //   - L0 は probeEndpoint を 1 回。L1 は長い待ちの経路と同じく runL1Batch の 1 件指定（onlyEndpointId）で買う。
 //     1 件指定の経路なので、L0 の pass・自分の除外・日次の予算・売り手ごとの上限は毎日のバッチと同じものが掛かる。
-//   - 対象は目録に載った active の掲載だけ（目録に無い URL は refused）。
-//
-// 開く 1 行: 下の PRIORITY_RETEST_PRICED を true にする。ただし受け口は決済の確認（verifyPriorityRetestPayment）が
-// まだ無いので 501 payment_not_wired を返し、表（scripts/sql/2026-12-06-safepay-reports.sql の priority_retest_requests）も
-// 本番に無い。値段・Stripe の Price・x402 の受け口はオーナー承認の後に別に作る。
+//   - 対象は目録に載った active の掲載だけ（目録に無い URL は払う前に 404）。
+//   - やめる線: 2027-01-16 までに有料の申し込みが 0 件なら閉じる（PRIORITY_RETEST_PRICED を false に戻す）。
+//   - 払っても判定は変わらない（測る時期が早まるだけ）。
 // ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -21,15 +25,17 @@ import { L1_REQUEST_TIMEOUT_MS } from "./l1-timing";
 import type { runL1Batch, L1BatchSummary } from "./l1-runner";
 import type { probeEndpoint, ProbeResult } from "./l0-probe";
 
-/** 値付けと決済の口がオーナー承認で決まるまで false。true にすると毎時の cron が申し込みを回し始める。 */
-export const PRIORITY_RETEST_PRICED = false;
+/** 開いている（2026-12-07 オーナー承認）。false に戻すと受け口は 503、毎時の cron は DB を触らずに返す。 */
+export const PRIORITY_RETEST_PRICED = true;
+
+export { PRIORITY_RETEST_FREE_PATH, PRIORITY_RETEST_PRICE_UNITS, priorityRetestPriceAtomic, priorityRetestPriceLabel } from "./priority-retest-price";
+/** x402_overage_payments.route と client_usage_paid_daily.route の語。 */
+export const PRIORITY_RETEST_ROUTE = "paid:priority-retest";
 
 export const PRIORITY_RETEST_L0_WITHIN_MS = 60 * 60 * 1000;
 export const PRIORITY_RETEST_L1_WITHIN_MS = 24 * 60 * 60 * 1000;
 /** 1 回の cron で L1 を買う上限（長い待ちと同じ 300 秒の内に収める）。 */
 export const PRIORITY_RETEST_L1_MAX_PER_RUN = 2;
-/** 無料の申し込みの入口（売り手頁の案内と同じ）。 */
-export const PRIORITY_RETEST_FREE_PATH = "https://vet402.com/sellers/plan";
 
 export type PriorityRetestRow = {
   id: string;
@@ -98,13 +104,8 @@ export function planPriorityRetest(row: PriorityRetestRow, now: Date): PriorityR
   return { l0, l1, l0Late: l0 && now > row.l0DueAt, l1Late: row.l1DoneAt === null && now > row.l1DueAt };
 }
 
-/**
- * 決済の確認。値付けと決済の口（Stripe の Price か x402 の受け口）がオーナー承認で決まるまで作らない。
- * null の間、受け口は PRIORITY_RETEST_PRICED が true でも 501 payment_not_wired を返す。
- */
-export const verifyPriorityRetestPayment: ((paymentRef: string) => Promise<boolean>) | null = null;
-
-type Exec = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
+export type PriorityRetestDb = { execute: (q: ReturnType<typeof sql>) => Promise<unknown> };
+type Exec = PriorityRetestDb;
 
 function rowOf(r: Record<string, unknown>): PriorityRetestRow {
   const d = (v: unknown) => (v === null || v === undefined ? null : new Date(v as string));
@@ -154,21 +155,107 @@ export type PriorityRetestSummary =
   | { skipped: "not_priced" | "no_db" | "no_table" }
   | { skipped: null; open: number; l0Ran: number; l1Ran: number; refused: number; late: string[] };
 
-async function resolveActiveEndpointId(row: PriorityRetestRow): Promise<string | null> {
+export type CatalogListing = { id: string; network: string | null; payTo: string | null };
+
+/** 目録に載った active の掲載（URL と method が一致するもの）。無ければ null。 */
+export async function findCatalogListing(url: string, method: "GET" | "POST"): Promise<CatalogListing | null> {
   const db = getDb();
   if (!db) return null;
   const rows = await db
-    .select({ id: x402Endpoints.id })
+    .select({ id: x402Endpoints.id, network: x402Endpoints.network, payTo: x402Endpoints.payTo })
     .from(x402Endpoints)
     .where(
       and(
-        eq(x402Endpoints.resourceUrl, row.url),
-        eq(sql`upper(coalesce(nullif(${x402Endpoints.method}, ''), 'GET'))`, row.method),
+        eq(x402Endpoints.resourceUrl, url),
+        eq(sql`upper(coalesce(nullif(${x402Endpoints.method}, ''), 'GET'))`, method),
         eq(x402Endpoints.status, "active"),
       ),
     )
     .limit(1);
-  return rows[0]?.id ?? null;
+  return rows[0] ?? null;
+}
+
+async function resolveActiveEndpointId(row: PriorityRetestRow): Promise<string | null> {
+  return (await findCatalogListing(row.url, row.method))?.id ?? null;
+}
+
+/** 表が本番にあるか（払わせる前に確かめる。無い表へ settle の後に書いて落ちないように）。 */
+export async function priorityRetestTableReady(db: Exec): Promise<boolean> {
+  try {
+    await db.execute(sql`SELECT 1 FROM priority_retest_requests LIMIT 0`);
+    await db.execute(sql`SELECT 1 FROM x402_overage_payments LIMIT 0`);
+    return true;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return false;
+    throw error;
+  }
+}
+
+/** 同じ掲載のまだ済んでいない申し込み。あれば払わせずに 409 で返す（2 回払っても早くならない）。 */
+export async function openPriorityRetestFor(db: Exec, url: string, method: string): Promise<PriorityRetestRow | null> {
+  const rows = rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status
+      FROM priority_retest_requests WHERE url = ${url} AND method = ${method} AND status IN ('pending', 'l0_done')
+      ORDER BY requested_at DESC LIMIT 1
+    `),
+  );
+  return rows[0] ? rowOf(rows[0]) : null;
+}
+
+export type PriorityRetestPayment = {
+  network: string;
+  payer: string | null;
+  amountAtomic: string;
+  tx: string;
+  isOwnWallet: boolean;
+};
+
+/**
+ * 払われた申し込みを 1 つの SQL 文で入れる。x402_overage_payments に支払いの 1 行（paid/check と同じ列・route だけ違う）、
+ * priority_retest_requests に申し込みの 1 行（payment_ref = tx）。tx が既にあれば（同じ支払いの 2 回目）どちらも入れず "reused"。
+ * neon-http は対話のトランザクションを持たないので、CTE の 1 文で原子的にする。
+ */
+export async function insertPaidPriorityRetest(
+  db: Exec,
+  row: PriorityRetestRow,
+  payment: PriorityRetestPayment,
+): Promise<"inserted" | "reused"> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      WITH claim AS (
+        INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
+        VALUES (${payment.network}, 'x402', ${payment.payer}, ${payment.amountAtomic}, ${payment.tx}, ${PRIORITY_RETEST_ROUTE}, ${payment.isOwnWallet})
+        ON CONFLICT (tx) DO NOTHING
+        RETURNING tx
+      )
+      INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
+      SELECT ${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
+             ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
+             claim.tx, 'pending'
+      FROM claim
+      RETURNING id
+    `),
+  );
+  return rows.length === 1 ? "inserted" : "reused";
+}
+
+/**
+ * settle の結果が分からないとき（facilitator が答えなかった）。支払いが済んでいる見込みがあるので申し込みは受け、
+ * payment_ref に unknown:<from>:<nonce> を残して手で突き合わせる。同じ署名の 2 回目は入れない。売上の表には書かない。
+ */
+export async function insertUnknownPaymentPriorityRetest(db: Exec, row: PriorityRetestRow, paymentRef: string): Promise<"inserted" | "reused"> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
+      SELECT ${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
+             ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
+             ${paymentRef}, 'pending'
+      WHERE NOT EXISTS (SELECT 1 FROM priority_retest_requests WHERE payment_ref = ${paymentRef})
+      RETURNING id
+    `),
+  );
+  return rows.length === 1 ? "inserted" : "reused";
 }
 
 export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<PriorityRetestSummary> {
