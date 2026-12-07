@@ -7836,6 +7836,12 @@ components:
             per chain. If the network and payTo pair of the 402 you received is
             not here, vet402 has not verified the recipient on that network.
             Empty when the URL is not in the catalog.
+        pay_to_flags:
+          type: array
+          items: { $ref: "#/components/schemas/PayToFlag" }
+          description: >-
+            Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags.
+            Empty when nothing matched or the URL is not in the catalog.
         spending_halted: { type: boolean, nullable: true }
         freshness:
           type: object
@@ -7896,6 +7902,22 @@ components:
         pay_to: { type: string, description: "The recipient paid. EVM addresses lowercase; Solana base58 as written." }
         purchase_id: { type: string, nullable: true, description: "Same form as facts.l1.last_purchase_id (`<CAIP-2>:<tx>`); null when the row has no tx." }
         verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+
+    PayToFlag:
+      type: object
+      description: >-
+        Since 2026-12-07. One payTo that matched a public list. Source of
+        ofac_sdn: https://www.treasury.gov/ofac/downloads/sdn.csv (digital
+        currency addresses in the SDN remarks).
+      required: [pay_to, list, entry_id, entry_name, currency, source_url, fetched_at]
+      properties:
+        pay_to: { type: string, description: "The payTo as shown in this answer." }
+        list: { type: string, enum: [ofac_sdn] }
+        entry_id: { type: string, description: "SDN entry number (ent_num)." }
+        entry_name: { type: string, description: "SDN name of that entry." }
+        currency: { type: string, description: "Currency code OFAC published next to the address (ETH, USDC, SOL, ...)." }
+        source_url: { type: string }
+        fetched_at: { type: string, format: date-time, description: "When vet402 read the list (ISO 8601 UTC)." }
 
     EvidenceAge:
       type: object
@@ -8175,6 +8197,17 @@ components:
             received is not here, vet402 has not verified the recipient on that
             network. Empty for role=payee and when nothing was ever delivered;
             XRPL is left out for the same reason as verified_terms.
+        pay_to_flags:
+          type: array
+          items: { $ref: "#/components/schemas/PayToFlag" }
+          description: >-
+            Since 2026-12-07, shown only. Each payTo in this document
+            (verified_terms, verified_pay_to_by_network, facts.payees) that is
+            listed as a digital currency address on the public OFAC SDN list,
+            with the list, its source URL and when vet402 read it.
+            recommendation and reason_codes do not read it. A match is a
+            lookup in a public list and not a sanctions screening verdict.
+            Empty when nothing matched and for role=payee.
         evidence:
           type: array
           items: { $ref: "#/components/schemas/Evidence" }

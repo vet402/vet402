@@ -122,3 +122,67 @@ jobs:
             gh issue comment "$EXISTING" --body "Green again at ${NOW} UTC — ${SUMMARY}. Closing."
             gh issue close "$EXISTING"
           fi
+
+  # 2026-12-07. pay_to_flags (observe only) read src/lib/payto-flags/ofac-sdn-snapshot.json, a copy of the
+  # digital currency addresses on the public OFAC SDN list. This job re-reads the live list once a day on the
+  # same schedule (no Vercel cron, no DB) and opens an issue when the copy is out of date. The fix is
+  # `npx tsx scripts/ofac-sdn-snapshot.ts --write` and a push. Exit 2 (list unreadable) is also red.
+  ofac-sdn-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Compare the bundled OFAC SDN snapshot with the live list
+        id: sdn
+        run: |
+          set +e
+          OUT=$(npx tsx scripts/ofac-sdn-snapshot.ts --check)
+          RC=$?
+          echo "$OUT"
+          echo "summary=$(echo "$OUT" | tail -1 | cut -c1-400)" >> "$GITHUB_OUTPUT"
+          exit "$RC"
+
+      - name: Open or update an alert issue when the snapshot is stale
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.sdn.outputs.summary || 'the run was cancelled or timed out before it wrote a summary' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -e
+          TITLE="OFAC SDN snapshot for pay_to_flags is out of date"
+          EXISTING=$(gh issue list --state open --label ofac-sdn-snapshot --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          BODY="Red at ${NOW} UTC: ${SUMMARY}
+
+          Run: ${RUN_URL}"
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --body "$BODY"
+          else
+            gh label create ofac-sdn-snapshot --color b60205 --description "Daily check of the bundled OFAC SDN address list" 2>/dev/null || true
+            gh issue create --title "$TITLE" --label ofac-sdn-snapshot --body "Refresh with npx tsx scripts/ofac-sdn-snapshot.ts --write and push. This issue closes itself on the next green run.
+
+          ${BODY}"
+          fi
+
+      - name: Auto-close the alert issue on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SUMMARY: ${{ steps.sdn.outputs.summary }}
+        run: |
+          set -e
+          TITLE="OFAC SDN snapshot for pay_to_flags is out of date"
+          EXISTING=$(gh issue list --state open --label ofac-sdn-snapshot --search "\"$TITLE\" in:title" --json number --jq '.[0].number' 2>/dev/null || echo "")
+          if [ -n "$EXISTING" ]; then
+            NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+            gh issue comment "$EXISTING" --body "Green again at ${NOW} UTC: ${SUMMARY}. Closing."
+            gh issue close "$EXISTING"
+          fi

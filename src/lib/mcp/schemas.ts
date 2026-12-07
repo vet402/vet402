@@ -198,6 +198,18 @@ export const verifiedPayToSchema = z
   })
   .strict();
 
+export const payToFlagSchema = z
+  .object({
+    pay_to: z.string().describe("The payTo shown on this answer that matched."),
+    list: z.literal("ofac_sdn"),
+    entry_id: z.string().describe("SDN entry number (ent_num)."),
+    entry_name: z.string().describe("SDN name of that entry."),
+    currency: z.string().describe("Currency code OFAC published next to the address."),
+    source_url: z.string(),
+    fetched_at: z.string().describe("When vet402 read the list (ISO 8601 UTC)."),
+  })
+  .strict();
+
 export const reasonEvidenceRefSchema = z
   .object({
     kind: z.enum(["purchase", "tx", "response_hash", "declaration_hash", "diff_hash", "record"]),
@@ -334,6 +346,11 @@ export const checkSellerOutput = z
       .array(verifiedPayToSchema)
       .describe(
         "Recipients vet402 paid and confirmed delivery to, per chain (latest per network and pay_to, newest first, at most 10). If the network and payTo pair of the 402 you received is not here, vet402 has not verified the recipient on that network.",
+      ),
+    pay_to_flags: z
+      .array(payToFlagSchema)
+      .describe(
+        "Since 2026-12-07, shown only. Each payTo on this answer that is listed as a digital currency address on the public OFAC SDN list, with the list, its source URL and when vet402 read it. recommendation does not read it. Empty when nothing matched or the URL is not in the catalog.",
       ),
     spending_halted: z.boolean().nullable(),
     freshness: z.object({ l0: z.string().nullable(), l1: z.string().nullable(), l2: z.string().nullable() }).strict().nullable(),

@@ -110,6 +110,8 @@ const SURFACES: Surface[] = [
       // 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに。402 の (network, payTo) がここに無ければ
       // その網の受取先は未確認（SDK の payee_unverified_on_rail と同じ穴をサーバの応答でも見せる）。payee は []。
       "verified_pay_to_by_network",
+      // 2026-12-07（observe のみ）: 載っている payTo が OFAC SDN の公開一覧に当たったか。判定は読まない。payee は []。
+      "pay_to_flags",
       "alternatives",
       // 2026-12-06 (SAFE_PAY A2): 入力の形だけのハッシュ。safePay が代わりの売り手へ自動で払う前に、
       // alternatives[].inputShapeHash と一致するかを見る。role=payee と宣言なしは null。
@@ -117,11 +119,11 @@ const SURFACES: Surface[] = [
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["l1_basis", "reasons", "evidence_age", "refunds"],
+        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。inputShapeHash は 2026-12-06 に SDK 0.10.9 の型へ足した。",
       },
       "packages/mcp-server/src/vouch-client.ts": {
-        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network"],
+        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
     },

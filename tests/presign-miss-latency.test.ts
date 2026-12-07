@@ -58,6 +58,7 @@ function baseOutput(verified: boolean): CheckSellerOutput {
         }
       : null,
     verified_pay_to_by_network: [],
+    pay_to_flags: [],
     spending_halted: false,
     refunds: null,
     freshness: { l0: null, l1: null, l2: null },

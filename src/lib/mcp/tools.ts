@@ -390,6 +390,7 @@ export async function checkSeller(
         l0_status: null,
         verified_terms: null,
         verified_pay_to_by_network: [],
+        pay_to_flags: [],
         spending_halted: null,
         refunds: null,
         freshness: null,
@@ -459,6 +460,15 @@ export async function checkSeller(
       pay_to: v.pay_to,
       purchase_id: v.purchase_id,
       verified_at: v.verified_at,
+    })),
+    pay_to_flags: (decision.pay_to_flags ?? []).map((f) => ({
+      pay_to: f.pay_to,
+      list: f.list,
+      entry_id: f.entry_id,
+      entry_name: f.entry_name,
+      currency: f.currency,
+      source_url: f.source_url,
+      fetched_at: f.fetched_at,
     })),
     spending_halted: decision.spending_halted,
     refunds: decision.refunds

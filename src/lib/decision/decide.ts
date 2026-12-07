@@ -40,6 +40,7 @@ import { assertEvidenceContract, vet402Evidence } from "./evidence";
 import type { BuyerFacts, Evidence, Freshness, NotAttemptedReason, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import type { CallerPolicy } from "./caller-policy";
 import type { VerdictAlternative } from "@/lib/alternatives/types";
+import { payToFlagsForPayer, type PayToFlag } from "@/lib/payto-flags/ofac-sdn";
 
 export const DECISION_DISCLAIMER =
   "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.";
@@ -98,6 +99,12 @@ export type DecisionResult = {
    * 無ければ []。payee は常に []。XRPL は verified_terms と同じ理由で載せない。
    */
   verified_pay_to_by_network: VerifiedPayTo[];
+  /**
+   * 2026-12-07（observe のみ）: この文書に載る payTo（verified_terms・verified_pay_to_by_network・facts.payees）のうち、
+   * OFAC SDN の公開一覧に暗号資産の宛先として載っているもの。どの一覧・出所 URL・取得日を 1 件ずつ。無ければ []。payee は常に []。
+   * 判定（recommendation・reason_codes）はこれを読まない。
+   */
+  pay_to_flags: PayToFlag[];
   evidence: Evidence[];
   /**
    * 2026-09-29.3: `?include_score=1` のときだけ応答に載る（キーごと無いのが既定）。移行期の 0–100 の受取人スコアで、
@@ -268,6 +275,8 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l1_basis,
       verified_terms: input.verifiedTerms ?? null,
       verified_pay_to_by_network: input.verifiedPayToByNetwork ? input.verifiedPayToByNetwork.map((v) => ({ ...v })) : [],
+      // 見せるだけ。decidePayer の後に作り、d を書き換えない。
+      pay_to_flags: payToFlagsForPayer(input),
       evidence,
       score: input.score ? { ...input.score, deprecated: true, superseded_by: "recommendation", note: DECISION_SCORE_NOTE } : null,
       // 2026-09-29 監査 7 周目: L0 が unverified（未プローブ・測れていない）は WARN。測れていない入力なので degraded は立てる
@@ -302,6 +311,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     l1_basis: null,
     verified_terms: null,
     verified_pay_to_by_network: [],
+    pay_to_flags: [],
     evidence: [],
     score: null,
     degraded: input.facts.sybil.unavailable.length > 0,

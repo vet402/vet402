@@ -34,6 +34,7 @@ const CHECK_BATCH_ANSWER_KEYS = [
   "reason_codes",
   "verified_terms",
   "verified_pay_to_by_network",
+  "pay_to_flags",
   "evidence_age",
   "rules_version",
   "as_of",
