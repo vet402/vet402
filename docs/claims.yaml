@@ -577,6 +577,22 @@ claims:
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
+  - id: commitments_next_daily_anchor_writes_fingerprint
+    surface: src/app/commitments/page.tsx
+    quote: "Not yet. The next daily anchor at"
+    means: "/commitments の指紋は日次の Base 錨定（11:15 UTC・Mac mini の launchd）で calldata に刻まれる。錨定が毎日走っていることを、前日の封印日に anchoredTx があることで確かめる（2026-12-07）"
+    check:
+      url: https://vet402.com/api/v1/observatory/anchors
+      assert: "anchors.1.anchoredTx != null"
+    verified_at: 2026-12-07
+  - id: commitments_api_daily_anchor_schedule
+    surface: src/app/api/v1/commitments/route.ts
+    quote: "daily at ${COMMITMENTS_ANCHOR_SCHEDULE_UTC}"
+    means: "GET /api/v1/commitments の anchor.scheduleUtc。日次の Base 錨定の定時（11:15 UTC）。上と同じ確かめ方（2026-12-07）"
+    check:
+      url: https://vet402.com/api/v1/observatory/anchors
+      assert: "anchors.1.anchoredTx != null"
+    verified_at: 2026-12-07
   - id: impact_hash_anchored_a_daily_prev
     surface: src/app/impact/page.tsx
     quote: "purchase ledger carries a daily hash-chain root"

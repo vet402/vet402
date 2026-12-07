@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { stringToHex, type Address, type Hex } from "viem";
 import {
+  COMMITMENT_DOCUMENTS,
   COMMITMENTS_CANON,
   COMMITMENTS_HISTORY,
   commitmentsCanonicalJson,
@@ -159,7 +160,13 @@ test("the /commitments page renders the fingerprint, the first anchor and the st
   assert.match(page, /data-testid="commitments-hash"/);
   assert.match(page, /commitmentsVerifySteps\(hash, firstAnchor\?\.txHash \?\? null\)/);
   assert.match(page, /Check it yourself/);
-  assert.match(page, /COMMITMENT_DOCUMENTS\.map/);
+  for (const doc of COMMITMENT_DOCUMENTS) {
+    assert.ok(page.includes(`href: "${doc.path}"`), `page lists ${doc.path}`);
+    assert.ok(page.includes(`title: "${doc.title}"`), `page title ${doc.title}`);
+    assert.ok(page.includes(`"${doc.summary}"`), `page summary for ${doc.path}`);
+    assert.ok(page.includes(`published: "${doc.published}"`), `page date for ${doc.path}`);
+  }
+  assert.equal((page.match(/href: "\/commitments\//g) ?? []).length, COMMITMENT_DOCUMENTS.length);
   const prose = page
     .replace(/\{[^{}]*\}/g, " ")
     .match(/>([^<>]+)</g)!

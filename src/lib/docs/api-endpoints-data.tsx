@@ -753,6 +753,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/commitments",
+    note: "The commitments listed on /commitments as one JSON document, and its fingerprint: sha256 of the RFC 8785 (JCS) bytes. The Base anchor carries the fingerprint after the ledger root. firstAnchor is the first anchor transaction found with it. history lists the fingerprints published so far, oldest first. format=canonical serves the exact bytes that are hashed. No key needed. 30 requests per minute per IP.",
+    response: `HTTP 200. hash, canonicalJson, firstAnchor, history and the steps to check the fingerprint yourself.`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/anchors",
     note: "One hash root per UTC day over that day's L1 rows. An older root describes the ledger as it stood when the root was computed. A missed day stays without a root and is listed in missingHeadDays as no_head_for_day. dayVerification checks the newest day that a later day links to, from the day file, the published root and the next day's prevRoot. Query days from 1 to 366, default 30. No key needed. 30 requests per minute per IP.",
     response: `HTTP 200 while the newest root is one or two days old. HTTP 503 anchors_head_stale with the same body when it is older. Anchors newest day first, with the recompute recipe.`,

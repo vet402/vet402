@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
-import { COMMITMENT_DOCUMENTS, commitmentsHash } from "@/lib/commitments/commitments-canon";
+import { commitmentsHash } from "@/lib/commitments/commitments-canon";
 import { COMMITMENTS_ANCHOR_SCHEDULE_UTC, commitmentsHistoryWithAnchors } from "@/lib/commitments/commitments-anchors";
 import {
   COMMITMENTS_API_PATH,
@@ -23,7 +23,18 @@ export const metadata: Metadata = pageMetadata({
   path: PATH,
 });
 
-// 一覧は正典（commitments-canon.ts）から描く。指紋はその正典の正規化 JSON の sha256（2026-12-07）。
+// この一覧は commitments-canon.ts の COMMITMENT_DOCUMENTS と同じ（tests/commitments-anchor.test.ts が照合する）。
+// 指紋はその正典の正規化 JSON の sha256（2026-12-07）。
+const COMMITMENT_PAGES = [
+  {
+    href: "/commitments/aggregator-tier",
+    title: "Aggregator tier",
+    summary:
+      "Which sellers vet402 re-checks first for aggregators, target intervals, and spend caps on that lane.",
+    published: "2026-11-30",
+  },
+] as const;
+
 export const dynamic = "force-dynamic";
 
 export default async function CommitmentsIndexPage() {
@@ -73,10 +84,10 @@ export default async function CommitmentsIndexPage() {
           .
         </p>
         <ul className="mt-8 divide-y divide-hair border-y border-hair">
-          {COMMITMENT_DOCUMENTS.map((doc) => (
-            <li key={doc.path} className="py-6">
+          {COMMITMENT_PAGES.map((doc) => (
+            <li key={doc.href} className="py-6">
               <h2 className="text-[1.0625rem] font-medium text-brand-deep">
-                <Link href={doc.path} className="doc-link">
+                <Link href={doc.href} className="doc-link">
                   {doc.title}
                 </Link>
               </h2>

@@ -2020,7 +2020,7 @@ paths:
         canonicalization (JCS) in UTF-8. The daily Base anchor (11:15 UTC) carries
         it in the calldata vet402-anchor:v1:<day>:<ledger root>:commitments:<fingerprint>.
         firstAnchor is the first anchor transaction found with the current fingerprint,
-        null until the next anchor writes it. history lists every fingerprint published
+        null until the next anchor writes it. history lists the fingerprints published
         so far, oldest first. With format=canonical the answer is the exact bytes that
         are hashed, with no trailing newline. No key needed. 30/min.
       security: []
