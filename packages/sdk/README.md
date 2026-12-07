@@ -492,6 +492,29 @@ const r = await payOrRefuse({
 import { checkEnsOffer } from "@vet402/sdk/ens"
 ```
 
+## A `beforePay` hook (0.10.11)
+
+For a payer that calls a hook before it signs, such as `@priors/x402`'s `createPayer`, `vet402BeforePay()` returns one.
+It looks up `resource` (the URL the caller asked for) on vet402 and throws on BLOCK. It never reads `payTo`,
+`requirement` or `extensions`, which are the merchant's words.
+
+```js
+import { createPayer } from "@priors/x402";
+import { vet402BeforePay } from "@vet402/sdk";
+
+const payer = createPayer({
+  signer, pool, agentId: 1234, maxBorrow: "$5",
+  beforePay: vet402BeforePay({ method: "GET" }),
+});
+```
+
+- The hook is not given the HTTP method, so pass `method` (default `GET`).
+- `signal` stops both vet402 reads, and the hook then throws the signal's reason.
+- The thrown `Vet402BeforePayRefused` message is at most 200 characters and quotes no merchant text.
+- A URL vet402 does not list, a local URL and vet402's own API pass through. WARN passes unless `refuseWarn: true`.
+- When vet402 cannot be read, `onLookupError: "allow"` (default) lets the payment through and `"refuse"` throws.
+- The lookup sends the paid URL to vet402.com, without credential-like query names.
+
 ## Before retrying a `failed` payment
 
 `status` reports what the seller answered. `"failed"` with `signed: true` means a signed payment exists
@@ -526,6 +549,7 @@ it once. Keep it out of logs that others can read.
 - `safePay` takes `confirmations` and `confirmationTimeoutMs`, and returns `confirmation` for the settlement transaction. The default 0 reads nothing from the chain.
 - `SafePayStatus` adds `"already_paid"` and `"authorization_pending"`. Both appear only with `idempotencyKey`. `SafePayResult` adds `previousPayment` and `confirmation`, both null unless those options are used.
 - Exports `createMemoryPaymentJournal`, `SafePayJournal`, `SafePayJournalRecord` and `SafePayConfirmation`.
+- Adds `vet402BeforePay()`, a `beforePay` hook for payers that call one before they sign (for example `@priors/x402`). It throws `Vet402BeforePayRefused` on BLOCK. `checkVet402Resource` takes `signal`. See [A `beforePay` hook](#a-beforepay-hook-01011).
 
 ### 0.10.10
 

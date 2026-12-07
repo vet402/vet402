@@ -4,6 +4,8 @@ export type Vet402ResourceCheckOptions = {
     apiBase?: string;
     method?: string;
     recordSpan?: boolean;
+    /** Stops the two vet402 reads (resolve, decision) when it fires. */
+    signal?: AbortSignal | null;
 };
 export type Vet402ResourceCheckResult = Vet402SpanRecord & {
     recommendation: string | null;

@@ -321,6 +321,7 @@ export function createVouchClient(options = {}) {
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, } from "./vet402-read-hook.js";
 export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, } from "./vet402-otel.js";
 export { checkVet402Resource, } from "./vet402-resource-check.js";
+export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, } from "./before-pay.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
 import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
 maybeInstallVet402GuardFromEnv();

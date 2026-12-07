@@ -185,7 +185,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
     let formulaVersion;
     try {
         const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
-        const resolveRes = await fetchImpl(resolveUrl, { headers });
+        const resolveRes = await fetchImpl(resolveUrl, { headers, signal: options.signal ?? undefined });
         const resolved = await readJson(resolveRes);
         const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
         if (!resourceId) {
@@ -209,7 +209,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             return record;
         }
         const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
-        const decisionRes = await fetchImpl(decisionUrl, { headers });
+        const decisionRes = await fetchImpl(decisionUrl, { headers, signal: options.signal ?? undefined });
         const body = await readJson(decisionRes);
         if (!decisionRes.ok || !isPlainObject(body)) {
             const latencyMs = Math.round(performance.now() - started);

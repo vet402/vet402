@@ -1078,6 +1078,13 @@ export {
   type Vet402ResourceCheckResult,
 } from "./vet402-resource-check.js";
 export {
+  vet402BeforePay,
+  Vet402BeforePayRefused,
+  BEFORE_PAY_MESSAGE_MAX,
+  type Vet402BeforePayInput,
+  type Vet402BeforePayOptions,
+} from "./before-pay.js";
+export {
   installVet402Guard,
   maybeInstallVet402GuardFromEnv,
   isVet402GuardEnabled,
