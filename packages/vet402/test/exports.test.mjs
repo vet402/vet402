@@ -41,7 +41,7 @@ test("README leads with the buyer question sentence", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.ok(
     readme.includes(
-      "Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.",
+      "Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.",
     ),
   );
 });

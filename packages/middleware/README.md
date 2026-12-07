@@ -1,6 +1,6 @@
 # @vet402/middleware
 
-Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
 Drop-in x402 transaction gate for Express, Next.js, and Hono. Fail-closed by default: a decision fetch failure blocks the payment, and only a clean `ALLOW` verdict passes. The default policy blocks `WARN` too.
 

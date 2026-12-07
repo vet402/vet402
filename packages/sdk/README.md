@@ -1,6 +1,6 @@
 # @vet402/sdk
 
-Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
 TypeScript client for vet402 check, presign, and payOrRefuse. Node 20+, ESM, zero runtime dependencies.
 

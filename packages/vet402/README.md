@@ -1,6 +1,6 @@
 # vet402
 
-Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
 One npm package for buyer checks and seller-side x402 middleware. The buyer side is
 [`@vet402/sdk`](https://www.npmjs.com/package/@vet402/sdk) and the seller side is

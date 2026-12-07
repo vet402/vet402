@@ -1,6 +1,6 @@
 # @vet402/ai-sdk
 
-Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from purchases vet402 makes with its own funds.
 
 Vercel AI SDK tool that runs vet402 checks, then pays through payOrRefuse only after checks pass.
 
