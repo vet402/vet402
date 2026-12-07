@@ -98,14 +98,40 @@ export async function resolveValidApiKeyId(request: Request): Promise<string | n
  * GET /api/v1/decision?url= uses the plan to draw one unit from the monthly quota (2026-12-05).
  */
 export async function resolveValidApiKeyContext(request: Request): Promise<AuthenticatedContext | null> {
+  const attempt = await resolveApiKeyAttempt(request);
+  return attempt.kind === "valid" ? attempt.ctx : null;
+}
+
+/**
+ * What the Authorization header amounts to on a keyless-capable route.
+ * - none: no header, MPP (`Payment …`) or a non-Bearer scheme — the keyless path.
+ * - valid: a real API key.
+ * - rejected: a Bearer key the server could check and refused (401 invalid_api_key). The auth-failure
+ *   429 is not used: it also fires when the key store throws, so it cannot say the key is wrong.
+ *   2026-12-08 audit P1-1: GET /api/v1/decision returns this instead of
+ *   silently treating the caller as keyless (docs say 401 for an invalid key).
+ * - unavailable: the key store could not be read (503, 429 or a throw). Callers keep the keyless path,
+ *   since "the key is wrong" cannot be said.
+ */
+export type ApiKeyAttempt =
+  | { kind: "none" }
+  | { kind: "valid"; ctx: AuthenticatedContext }
+  | { kind: "rejected"; error: Response }
+  | { kind: "unavailable" };
+
+export async function resolveApiKeyAttempt(request: Request): Promise<ApiKeyAttempt> {
   const auth = (request.headers.get("authorization") ?? "").trim();
-  if (auth === "" || auth.startsWith("Payment ")) return null;
+  if (auth === "" || auth.startsWith("Payment ")) return { kind: "none" };
+  const bearer = auth.startsWith("Bearer ");
   try {
     const result = await authenticateApiRequest(request);
-    if (!result.ok) return null;
-    return result.ctx.apiKeyId ? result.ctx : null;
+    if (result.ok) return result.ctx.apiKeyId ? { kind: "valid", ctx: result.ctx } : { kind: "none" };
+    if (!bearer) return { kind: "none" };
+    const status = result.error.status;
+    if (status === 401) return { kind: "rejected", error: result.error };
+    return { kind: "unavailable" };
   } catch {
-    return null;
+    return { kind: "unavailable" };
   }
 }
 

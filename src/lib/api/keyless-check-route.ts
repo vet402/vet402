@@ -15,7 +15,7 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
-import { keylessDailyHttpGate, resolveValidApiKeyContext } from "@/lib/keyless-daily/gate";
+import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
 import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
@@ -77,11 +77,15 @@ export async function handleKeylessCheckRoute(
   const keyless = isKeylessRequest(request.headers);
   // check と decision?url= だけ。鍵の照合はこの promise を 1 回だけ待つ（日次枠と集計で共有）。
   const tracksKeyedDecision = usageRoute === "rest:check" || usageRoute === "rest:decision";
-  let keyCtxPromise: Promise<AuthenticatedContext | null> | null = null;
-  const loadKeyCtx = (): Promise<AuthenticatedContext | null> => {
-    if (!tracksKeyedDecision) return Promise.resolve(null);
-    keyCtxPromise ??= resolveValidApiKeyContext(request);
-    return keyCtxPromise;
+  let keyAttemptPromise: Promise<ApiKeyAttempt> | null = null;
+  const loadKeyAttempt = (): Promise<ApiKeyAttempt> => {
+    if (!tracksKeyedDecision) return Promise.resolve({ kind: "none" });
+    keyAttemptPromise ??= resolveApiKeyAttempt(request);
+    return keyAttemptPromise;
+  };
+  const loadKeyCtx = async (): Promise<AuthenticatedContext | null> => {
+    const attempt = await loadKeyAttempt();
+    return attempt.kind === "valid" ? attempt.ctx : null;
   };
   const loadKeyId = async (): Promise<string | null> => (await loadKeyCtx())?.apiKeyId ?? null;
 
@@ -89,7 +93,15 @@ export async function handleKeylessCheckRoute(
   // 枠は handler の前に引き、200 でなければ戻す（resources の decision と同じ）。/check は鍵が要らない読みなので引かない。
   let quota: { ctx: AuthenticatedContext; rateLimit: RateLimitResult } | null = null;
   if (usageRoute === "rest:decision") {
-    const ctx = await loadKeyCtx();
+    // 2026-12-08 監査 P1-1: 照合できて拒まれた Bearer 鍵は 401（docs どおり）。黙って鍵なしの日次枠と 402 へ落とさない。
+    // /check は鍵の要らない読みなので、今までどおり鍵なしで答える。
+    const attempt = await loadKeyAttempt();
+    if (attempt.kind === "rejected") {
+      const h = new Headers(attempt.error.headers);
+      h.set("Cache-Control", "private, no-store");
+      return new Response(attempt.error.body, { status: attempt.error.status, headers: h });
+    }
+    const ctx = attempt.kind === "valid" ? attempt.ctx : null;
     if (ctx) {
       const limited = await applyRateLimit(ctx, 1);
       if (!limited.ok) {

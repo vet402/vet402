@@ -85,11 +85,33 @@ if (!TEST_DB) {
     assert.equal(check.status, 200, "/api/v1/check is never capped");
   });
 
-  test("nothing a caller can set skips the cap: bogus key, crawler UA, own-site Referer", async () => {
+  // 2026-12-08 監査 P1-1: 無効な鍵は黙って鍵なし扱いにせず 401（docs どおり）。答えも 402 も出さない。
+  test("an unknown Bearer key on decision gets 401 invalid_api_key, never an answer or a 402", async () => {
+    await setup();
+    const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
+    for (const [ip, burned] of [["198.51.100.30", false], ["198.51.100.31", true]] as const) {
+      if (burned) await burnFree(ip);
+      const res = await handleKeylessCheckRoute(decisionReq(ip, { authorization: "Bearer not-a-real-key" }), "rest:decision", verdict);
+      assert.equal(res.status, 401, `burned=${burned}`);
+      const body = await res.json();
+      assert.equal(body.error, "invalid_api_key");
+      assert.equal(body.recommendation, undefined, "no answer in the 401");
+      assert.equal(body.accepts, undefined, "no payment offer in the 401");
+      assert.equal(res.headers.get("cache-control"), "private, no-store");
+    }
+    // No Authorization and MPP stay on the keyless path; /check stays keyless even with a bad key.
+    const fresh = "198.51.100.32";
+    assert.equal((await handleKeylessCheckRoute(decisionReq(fresh), "rest:decision", verdict)).status, 200);
+    const mpp = await handleKeylessCheckRoute(decisionReq("198.51.100.33", { authorization: "Payment not-a-credential" }), "rest:decision", verdict);
+    assert.notEqual(mpp.status, 401, "an MPP Authorization is not an API key");
+    const check = await handleKeylessCheckRoute(decisionReq(fresh, { authorization: "Bearer not-a-real-key" }), "rest:check", verdict);
+    assert.equal(check.status, 200, "/api/v1/check needs no key, so a bad one does not block it");
+  });
+
+  test("nothing a caller can set skips the cap: crawler UA, own-site Referer", async () => {
     await setup();
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
     const cases: Record<string, string>[] = [
-      { authorization: "Bearer not-a-real-key" },
       { "user-agent": "Googlebot/2.1 (+http://www.google.com/bot.html)" },
       { referer: "https://vet402.com/", "sec-fetch-site": "same-origin", "user-agent": "Mozilla/5.0" },
     ];

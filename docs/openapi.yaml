@@ -2600,6 +2600,8 @@ paths:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
           description: invalid_query, invalid_url or invalid_method.
+        "401":
+          description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
