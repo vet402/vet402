@@ -11,7 +11,8 @@ SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, } from "./pay-or-refuse.js";
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, } from "./pay.js";
 // safePay(): pay(), and when vet402 stops the payment, a seller with the same input shape. Plus the
 // delivery check, the buyer-signed receipt and a refund request the caller can send.
-export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, } from "./safe-pay.js";
+export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS, } from "./safe-pay.js";
+export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, } from "./safe-pay-receipt.js";
 export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMatches, shapeMismatch, } from "./safe-pay-delivery.js";
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, } from "./vet402-fetch.js";

@@ -1,6 +1,6 @@
 # @vet402/mcp-server
 
-Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from real test purchases.
+Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from vet402's own paid purchases.
 
 MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
 
@@ -42,7 +42,7 @@ The hosted endpoint has its own read-only tools. `check_x402_seller` and
 | `check_8004_agent` | Same JSON as `GET /api/v1/erc8004/check`: re-read one ERC-8004 Reputation Registry feedback and its proofOfPayment |
 | `check_concordium_agent` | One Concordium testnet CIS-8004 agent: the badge status from the agent registry and vet402's verdict (go, no or unproven) from its payments to that agent, with the transaction behind it |
 | `check_nearai_attestation` | Latest NEAR AI Cloud TEE snapshot after vet402 re-runs NEAR AI Inference SDK verification (pin 085a304): Gateway keyless ECDSA, Intel PCS TDX, NRAS JWKS for attested vllm models; or `no_run_yet` before the first daily 09:00 UTC run. Read-only, no API key |
-| `get_purchase_receipts` | Ed25519 signed purchase_receipt.v1 receipts of vet402 test purchases, by x402 URL or purchase_id, with the daily ledger root line of each receipt. Read-only, no API key |
+| `get_purchase_receipts` | Ed25519 signed purchase_receipt.v1 receipts of vet402's own paid purchases, by x402 URL or purchase_id, with the daily ledger root line of each receipt. Read-only, no API key |
 
 | `safe_pay_plan` | The plan `safe_pay` would follow for one x402 URL, without a key: vet402's verdict, the payee and price vet402 last saw delivered, the alternatives with whether their input shape equals this listing's, and the USD cap. Your own wallet signs. Read-only, no API key |
 

@@ -1,10 +1,13 @@
 import { type PayOptions, type PayStatus } from "./pay.js";
 import { type SafePayDelivery } from "./safe-pay-delivery.js";
+import { type SafePayConfirmation, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SafePayReceipt } from "./safe-pay-receipt.js";
 /** Default cap on pay() calls in one safePay call, the original URL included. */
 export declare const DEFAULT_SAFE_PAY_MAX_ATTEMPTS = 3;
 /** Default wall-clock limit for each vet402 read (resolve and decision) inside safePay. */
 export declare const DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS = 5000;
+/** Default limit on waiting for `confirmations` blocks after a payment. */
+export declare const DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS = 120000;
 export type SafePayOptions = Omit<PayOptions, "maxUsd"> & {
     /** "same-use" (default) tries vet402's alternatives. "off" makes one pay() call and stops. */
     fallback?: "same-use" | "off";
@@ -26,6 +29,19 @@ export type SafePayOptions = Omit<PayOptions, "maxUsd"> & {
     receiptStore?: string;
     /** Called with the refund request when a payment was signed and the answer did not arrive. */
     onUndelivered?: (request: SafePayRefundRequest) => void | Promise<void>;
+    /**
+     * The caller's name for this job. Calls with the same key share one payment: the signed authorization is
+     * written to `paymentJournal` before the wallet signs, and a later call checks the chain before signing again.
+     */
+    idempotencyKey?: string;
+    /** Where records are kept. Default: an in-memory journal that does not survive a restart. Used only with `idempotencyKey`. */
+    paymentJournal?: SafePayJournal;
+    /** JSON-RPC URL for the payment chain. Needed to clear an earlier record, and for `confirmations`. */
+    rpcUrl?: string;
+    /** Blocks to wait for on the settlement transaction before `confirmation.confirmed` is true. Default 0 (no chain read). */
+    confirmations?: number;
+    /** Limit on that wait. Default 120000 ms. */
+    confirmationTimeoutMs?: number;
 };
 export type SafePayAttemptOutcome = PayStatus | "degraded" | "input_shape_changed";
 export type SafePayAttempt = {
@@ -77,7 +93,11 @@ export type SafePayRefundRequest = {
         bodySha256: string | null;
     };
 };
-export type SafePayStatus = PayStatus | "degraded";
+/**
+ * "already_paid": an earlier call with the same `idempotencyKey` signed an authorization that the chain shows as used.
+ * "authorization_pending": an earlier authorization may still settle, or could not be checked, so nothing was signed.
+ */
+export type SafePayStatus = PayStatus | "degraded" | "already_paid" | "authorization_pending";
 export type SafePayResult = {
     status: SafePayStatus;
     /** The URL whose answer is in `response`. Null when no answer arrived. */
@@ -99,6 +119,10 @@ export type SafePayResult = {
     reasonCodes: string[];
     /** Set when appending to `receiptStore` failed. */
     receiptStoreError: string | null;
+    /** The record an earlier call with the same `idempotencyKey` left. Null without a key or record. */
+    previousPayment: SafePayJournalRecord | null;
+    /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
+    confirmation: SafePayConfirmation | null;
 };
 export declare function safePay(url: string | URL, init: RequestInit | undefined, options: SafePayOptions): Promise<SafePayResult>;
 export declare class SafePayError extends Error {

@@ -25,12 +25,27 @@
  * - After a payment, the answer is checked for delivery (B1), a receipt is signed by the buyer's
  *   wallet (B2), and an undelivered payment gets a refund request the caller can send (B3).
  *   vet402 stores none of this and sends nothing.
+ * - With `idempotencyKey`, the authorization's nonce, payer, payTo, asset, amount and network are written to
+ *   `paymentJournal` before the wallet signs. A later call with the same key reads the chain through `rpcUrl`
+ *   first: a used nonce returns "already_paid", an unused one still inside validBefore returns
+ *   "authorization_pending", and only an unused, expired one may be paid again. No `rpcUrl` means no retry pays.
+ * - With `confirmations` above 0, a paid call waits for that many blocks on the settlement transaction and
+ *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay, type PayOptions, type PayResult, type PayStatus } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput, type SafePayDelivery } from "./safe-pay-delivery.js";
+import {
+  checkJournalRecord,
+  defaultPaymentJournal,
+  rpcCaller,
+  waitForConfirmations,
+  type SafePayConfirmation,
+  type SafePayJournal,
+  type SafePayJournalRecord,
+} from "./safe-pay-journal.js";
 import { sha256Hex, signSafePayReceipt, ZERO_BYTES32, type SafePayReceipt } from "./safe-pay-receipt.js";
 import { clientIdentityHeaders, SDK_SAFEPAY_USER_AGENT, SDK_USER_AGENT } from "./user-agent.js";
 import { toPayArgs } from "./vet402-fetch.js";
@@ -39,6 +54,8 @@ import { toPayArgs } from "./vet402-fetch.js";
 export const DEFAULT_SAFE_PAY_MAX_ATTEMPTS = 3;
 /** Default wall-clock limit for each vet402 read (resolve and decision) inside safePay. */
 export const DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS = 5_000;
+/** Default limit on waiting for `confirmations` blocks after a payment. */
+export const DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS = 120_000;
 
 const USDC_UNITS = 1_000_000;
 
@@ -63,6 +80,19 @@ export type SafePayOptions = Omit<PayOptions, "maxUsd"> & {
   receiptStore?: string;
   /** Called with the refund request when a payment was signed and the answer did not arrive. */
   onUndelivered?: (request: SafePayRefundRequest) => void | Promise<void>;
+  /**
+   * The caller's name for this job. Calls with the same key share one payment: the signed authorization is
+   * written to `paymentJournal` before the wallet signs, and a later call checks the chain before signing again.
+   */
+  idempotencyKey?: string;
+  /** Where records are kept. Default: an in-memory journal that does not survive a restart. Used only with `idempotencyKey`. */
+  paymentJournal?: SafePayJournal;
+  /** JSON-RPC URL for the payment chain. Needed to clear an earlier record, and for `confirmations`. */
+  rpcUrl?: string;
+  /** Blocks to wait for on the settlement transaction before `confirmation.confirmed` is true. Default 0 (no chain read). */
+  confirmations?: number;
+  /** Limit on that wait. Default 120000 ms. */
+  confirmationTimeoutMs?: number;
 };
 
 export type SafePayAttemptOutcome = PayStatus | "degraded" | "input_shape_changed";
@@ -119,7 +149,11 @@ export type SafePayRefundRequest = {
   };
 };
 
-export type SafePayStatus = PayStatus | "degraded";
+/**
+ * "already_paid": an earlier call with the same `idempotencyKey` signed an authorization that the chain shows as used.
+ * "authorization_pending": an earlier authorization may still settle, or could not be checked, so nothing was signed.
+ */
+export type SafePayStatus = PayStatus | "degraded" | "already_paid" | "authorization_pending";
 
 export type SafePayResult = {
   status: SafePayStatus;
@@ -142,6 +176,10 @@ export type SafePayResult = {
   reasonCodes: string[];
   /** Set when appending to `receiptStore` failed. */
   receiptStoreError: string | null;
+  /** The record an earlier call with the same `idempotencyKey` left. Null without a key or record. */
+  previousPayment: SafePayJournalRecord | null;
+  /** The block wait for `confirmations`. Null when `confirmations` is 0 or nothing was paid. */
+  confirmation: SafePayConfirmation | null;
 };
 
 type DecisionAlternativeRow = {
@@ -369,7 +407,13 @@ async function appendJsonl(path: string, row: unknown): Promise<void> {
   await appendFile(path, JSON.stringify(row) + "\n", "utf8");
 }
 
-function validateOptions(options: SafePayOptions): { maxMicros: number; maxAttempts: number; checkTimeoutMs: number } {
+function validateOptions(options: SafePayOptions): {
+  maxMicros: number;
+  maxAttempts: number;
+  checkTimeoutMs: number;
+  confirmations: number;
+  confirmationTimeoutMs: number;
+} {
   if (!options || options.account === undefined || options.account === null) throw new Error("invalid_payer: pass account");
   const maxUsd = options.maxUsd ?? DEFAULT_MAX_PER_TX_USD;
   if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error("invalid_max_usd: pass a positive number");
@@ -385,7 +429,37 @@ function validateOptions(options: SafePayOptions): { maxMicros: number; maxAttem
   if (fallback !== "same-use" && fallback !== "off") throw new Error('invalid_fallback: pass "same-use" or "off"');
   const onDegraded = options.onDegraded ?? "stop";
   if (onDegraded !== "stop" && onDegraded !== "next") throw new Error('invalid_on_degraded: pass "stop" or "next"');
-  return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs };
+  const key = options.idempotencyKey;
+  if (key !== undefined && (typeof key !== "string" || key.length < 1 || key.length > 512)) {
+    throw new Error("invalid_idempotency_key: pass a string of 1 to 512 characters");
+  }
+  if (options.paymentJournal !== undefined) {
+    const j = options.paymentJournal as Partial<SafePayJournal> | null;
+    if (j === null || typeof j !== "object" || typeof j.get !== "function" || typeof j.put !== "function") {
+      throw new Error("invalid_payment_journal: pass an object with get(key) and put(key, record)");
+    }
+    if (key === undefined) throw new Error("invalid_idempotency_key: paymentJournal needs idempotencyKey");
+  }
+  if (options.rpcUrl !== undefined) {
+    let ok = false;
+    try {
+      const u = new URL(options.rpcUrl);
+      ok = u.protocol === "https:" || u.protocol === "http:";
+    } catch {
+      ok = false;
+    }
+    if (!ok) throw new Error("invalid_rpc_url: pass an http(s) JSON-RPC URL");
+  }
+  const confirmations = options.confirmations ?? 0;
+  if (!Number.isInteger(confirmations) || confirmations < 0 || confirmations > 1_000) {
+    throw new Error("invalid_confirmations: pass an integer from 0 through 1000");
+  }
+  if (confirmations > 0 && options.rpcUrl === undefined) throw new Error("invalid_confirmations: confirmations above 0 needs rpcUrl");
+  const confirmationTimeoutMs = options.confirmationTimeoutMs ?? DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS;
+  if (!Number.isInteger(confirmationTimeoutMs) || confirmationTimeoutMs < 1 || confirmationTimeoutMs > 2_147_483_647) {
+    throw new Error("invalid_confirmation_timeout_ms: pass an integer from 1 through 2147483647");
+  }
+  return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
 
 export async function safePay(url: string | URL, init: RequestInit | undefined, options: SafePayOptions): Promise<SafePayResult> {
@@ -394,7 +468,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   }
   const original = String(url);
   if (new URL(original).protocol !== "https:") throw new Error("invalid_url: the seller URL must use https");
-  const { maxMicros, maxAttempts, checkTimeoutMs } = validateOptions(options);
+  const { maxMicros, maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs } = validateOptions(options);
   const fallback = options.fallback ?? "same-use";
   const onDegraded = options.onDegraded ?? "stop";
   const network = options.network ?? "base";
@@ -416,14 +490,89 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   let last: { result: PayResult; url: string; cap: Capture } | null = null;
 
   const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct,
-    onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, ...payExtras } = options;
+    onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru,
+    confirmations: _cf, confirmationTimeoutMs: _cft, ...payExtras } = options;
+
+  // --- 0. An earlier call with the same idempotencyKey ---
+  const idempotencyKey = options.idempotencyKey;
+  const journal = idempotencyKey === undefined ? null : options.paymentJournal ?? defaultPaymentJournal;
+  const rpc = options.rpcUrl === undefined ? null : rpcCaller(baseFetch, options.rpcUrl, checkTimeoutMs);
+  let previousPayment: SafePayJournalRecord | null = null;
+  const stopped = (s: SafePayStatus, codes: string[]): SafePayResult => ({
+    status: s, finalUrl: null, response: null, attempts: [], alternatives: [], spentUsd: 0, delivery: null, receipt: null,
+    refundRequest: null, reasonCodes: codes, receiptStoreError: null, previousPayment, confirmation: null,
+  });
+  if (journal !== null && idempotencyKey !== undefined) {
+    let prev: unknown;
+    try {
+      prev = await journal.get(idempotencyKey);
+    } catch {
+      // A journal that cannot be read may hold a live authorization, so nothing is signed.
+      return stopped("authorization_pending", ["journal_unreadable"]);
+    }
+    if (prev !== null && prev !== undefined) {
+      previousPayment = prev as SafePayJournalRecord;
+      const check = await checkJournalRecord(prev, { network, rpc });
+      if (check.kind === "used") {
+        if (check.txHash !== null && previousPayment.txHash !== check.txHash) previousPayment = { ...previousPayment, txHash: check.txHash };
+        return stopped("already_paid", ["journal_authorization_used"]);
+      }
+      if (check.kind === "unexpired_unused") return stopped("authorization_pending", ["journal_authorization_unexpired"]);
+      if (check.kind === "unverified") return stopped("authorization_pending", [check.reason]);
+      extra.push("journal_previous_expired_unused");
+    }
+  }
+
+  /** The URL pay() is calling now, written into the journal record. */
+  let currentTarget = original;
+  /** The record written for the authorization signed in this call, if any. */
+  let signingRecord: SafePayJournalRecord | null = null;
+  const payAccount: SafePayOptions["account"] =
+    journal === null || idempotencyKey === undefined
+      ? options.account
+      : {
+          ...options.account,
+          address: options.account.address,
+          signTypedData: async (typed) => {
+            if (typed.primaryType === "TransferWithAuthorization") {
+              const m = typed.message as Record<string, unknown>;
+              const chainId = Number(typed.domain.chainId);
+              const profile = Object.values(CHAIN_PROFILES).find((p) => p.chainId === chainId);
+              const record: SafePayJournalRecord = {
+                idempotencyKey,
+                resource: currentTarget,
+                network: profile?.network ?? `eip155:${chainId}`,
+                chainId,
+                payer: String(m.from),
+                payTo: String(m.to),
+                asset: String(typed.domain.verifyingContract),
+                amount: String(m.value),
+                nonce: String(m.nonce),
+                validAfter: String(m.validAfter),
+                validBefore: String(m.validBefore),
+                recordedAt: new Date().toISOString(),
+                state: "signing",
+                txHash: null,
+              };
+              try {
+                await journal.put(idempotencyKey, record);
+              } catch (err) {
+                // Not written means a retry could not find it, so the wallet is not asked to sign.
+                throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
+              }
+              signingRecord = record;
+            }
+            return options.account.signTypedData(typed);
+          },
+        };
 
   const runOne = async (target: string, role: "original" | "alternative", expect: string | null) => {
     const cap: Capture = { degraded: false, noRecord: false, shapeChanged: false, decision: null, paymentRequired: null };
     const remaining = maxMicros - spentMicros;
+    currentTarget = target;
     const result = await pay(target, init, {
       ...payExtras,
-      account: options.account,
+      account: payAccount,
       maxUsd: remaining / USDC_UNITS,
       fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
     });
@@ -629,6 +778,32 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     }
   }
 
+  // --- 4. Journal update and the block wait ---
+  const written = signingRecord as SafePayJournalRecord | null;
+  if (journal !== null && idempotencyKey !== undefined && written !== null && done !== null && done.result.signed) {
+    try {
+      await journal.put(idempotencyKey, { ...written, state: done.result.status === "paid" ? "paid" : "failed", txHash: done.result.txHash });
+    } catch {
+      extra.push("journal_update_failed");
+    }
+  }
+
+  let confirmation: SafePayConfirmation | null = null;
+  if (confirmations > 0 && rpc !== null && done !== null && done.result.status === "paid" && done.result.txHash !== null) {
+    const auth = done.result.receipt?.retry?.authorization ?? null;
+    confirmation = await waitForConfirmations({
+      rpc,
+      txHash: done.result.txHash,
+      required: confirmations,
+      timeoutMs: confirmationTimeoutMs,
+      authorization:
+        auth === null
+          ? null
+          : { asset: done.result.receipt?.asset ?? CHAIN_PROFILES[network].asset, payer: auth.from, nonce: auth.nonce },
+    });
+    if (!confirmation.confirmed) extra.push(`confirmation_${confirmation.reason}`);
+  }
+
   return {
     status,
     finalUrl,
@@ -641,6 +816,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     refundRequest,
     reasonCodes: [...reasonCodes, ...extra],
     receiptStoreError,
+    previousPayment,
+    confirmation,
   };
 }
 

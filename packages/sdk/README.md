@@ -256,6 +256,11 @@ else console.log(result.status, result.reasonCodes, result.alternatives);
 | `onDegraded` | `"stop"` | `"next"` skips an alternative vet402 could not answer for |
 | `receiptStore` | none | JSONL path. Each receipt is appended as one line |
 | `onUndelivered` | none | Called with the refund request when a paid answer did not arrive |
+| `idempotencyKey` | none | Your name for the job. Calls with the same key share one payment (see below) |
+| `paymentJournal` | in memory | Where the signed authorization is recorded per key. `get(key)` and `put(key, record)` |
+| `rpcUrl` | none | JSON-RPC URL of the payment chain. Needed to clear an earlier record and for `confirmations` |
+| `confirmations` | 0 | Blocks to wait for on the settlement transaction. 0 reads nothing from the chain |
+| `confirmationTimeoutMs` | 120000 | Limit on that wait |
 
 Every other `pay()` option (`network`, `allowWarn`, `apiKey`, `fetch` ...) passes through.
 
@@ -270,6 +275,45 @@ What `safePay` will and will not do:
 - `attempts[]` lists every `pay()` call with its URL, verdict, `paid`, `signed`, `txHash`, `amountUsd` and outcome. `spentUsd` is the total signed and never exceeds `maxUsd`.
 - Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
 - `pay()` and `payChecked()` behave exactly as before.
+
+### Retrying the same job: `idempotencyKey`
+
+A signed EIP-3009 authorization can settle until its `validBefore`. If your agent crashes or times out and calls again, a second signature can pay the same seller twice. Pass the same `idempotencyKey` on every call for one job, and keep the journal somewhere that survives a restart.
+
+```typescript
+import { safePay, type SafePayJournal } from "@vet402/sdk";
+
+const journal: SafePayJournal = {
+  get: async (key) => db.get(`safepay:${key}`),
+  put: async (key, record) => db.set(`safepay:${key}`, record),
+};
+
+const result = await safePay(url, undefined, {
+  account,
+  maxUsd: 0.05,
+  idempotencyKey: `quote-${jobId}`,
+  paymentJournal: journal,
+  rpcUrl: "https://mainnet.base.org",
+});
+```
+
+- Before the wallet signs, `safePay` writes the authorization's `nonce`, `payer`, `payTo`, `asset`, `amount`, `network` and `validBefore` under the key. When that write fails, the wallet is not asked to sign and the call throws `payment_journal_unwritable`.
+- A later call with the same key reads the chain first. The settlement transaction's receipt is checked for `AuthorizationUsed(payer, nonce)`, then USDC `authorizationState(payer, nonce)`.
+- Used: the result is `"already_paid"` with the record in `previousPayment`. Nothing new is signed.
+- Unused, and the latest block is still before `validBefore`: the result is `"authorization_pending"` (`journal_authorization_unexpired`). Call again after `validBefore`, at most 120 seconds after signing.
+- Unused, and a block at or past `validBefore` exists: it can no longer settle, so a new payment may be signed (`journal_previous_expired_unused`).
+- No `rpcUrl`, an RPC that cannot be read, a journal that cannot be read, or a record for another network: `"authorization_pending"` and nothing is signed.
+- Without `idempotencyKey`, nothing is recorded or read, as in 0.10.10. The default journal lives in memory, so it guards retries inside one process only.
+
+### Waiting for blocks: `confirmations`
+
+`status: "paid"` means the seller named a settlement transaction. With `confirmations: 2` and `rpcUrl`, `safePay` also reads that transaction and fills `confirmation`:
+
+```typescript
+{ required: 2, confirmed: true, txHash: "0x...", blockNumber: 31544210, confirmations: 2, reason: "ok" }
+```
+
+`confirmed` is true only when the transaction succeeded, carries `AuthorizationUsed` for this payer and nonce, and has the requested number of blocks, the including block counted as 1. Otherwise `reason` is `timeout`, `reverted`, `not_this_payment`, `authorization_unknown` or `rpc_unreadable`, and `reasonCodes` gets `confirmation_<reason>`. `status` stays `"paid"` either way, so book the payment as final only on `confirmed: true`. With `confirmations: 0` (default) `confirmation` is null and nothing is read from the chain.
 
 ### Delivery, receipt and refund request
 
@@ -475,6 +519,13 @@ fee payer named in the 402 is the one who can submit it, while its blockhash is 
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.10.11
+
+- `safePay` takes `idempotencyKey`, `paymentJournal` and `rpcUrl`. The signed authorization is recorded before the wallet signs, and a retry with the same key checks the chain before signing again. A used authorization returns `"already_paid"`, an unexpired unused one returns `"authorization_pending"`. See [Retrying the same job](#retrying-the-same-job-idempotencykey).
+- `safePay` takes `confirmations` and `confirmationTimeoutMs`, and returns `confirmation` for the settlement transaction. The default 0 reads nothing from the chain.
+- `SafePayStatus` adds `"already_paid"` and `"authorization_pending"`. Both appear only with `idempotencyKey`. `SafePayResult` adds `previousPayment` and `confirmation`, both null unless those options are used.
+- Exports `createMemoryPaymentJournal`, `SafePayJournal`, `SafePayJournalRecord` and `SafePayConfirmation`.
 
 ### 0.10.10
 

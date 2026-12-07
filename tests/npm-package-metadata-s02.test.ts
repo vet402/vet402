@@ -19,9 +19,16 @@ const ANSWER_URLS = [
   "https://vet402.com/observatory",
 ] as const;
 
+// The MCP server README says where the records come from in plain words (2026-12-07). The other READMEs
+// keep BUYER_OPENING until their next release.
+const MCP_OPENING =
+  "Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from vet402's own paid purchases.";
+
 type PkgSpec = {
   dir: string;
   description: string;
+  /** README opening line. Default BUYER_OPENING. */
+  opening?: string;
   version?: string;
   homepage?: string;
   keywordsMustNot?: string[];
@@ -30,7 +37,7 @@ type PkgSpec = {
 const PACKAGES: PkgSpec[] = [
   {
     dir: "packages/sdk",
-    version: "0.10.10",
+    version: "0.10.11",
     description:
       "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
     homepage: "https://vet402.com",
@@ -49,6 +56,7 @@ const PACKAGES: PkgSpec[] = [
     description:
       "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",
+    opening: MCP_OPENING,
     keywordsMustNot: ["trust-score"],
   },
   {
@@ -119,7 +127,7 @@ for (const spec of PACKAGES) {
   test(`${spec.dir}/README.md opening and answer page URLs`, () => {
     const rel = `${spec.dir}/README.md`;
     const opening = readmeOpening(rel);
-    assert.equal(opening[0], BUYER_OPENING);
+    assert.equal(opening[0], spec.opening ?? BUYER_OPENING);
     assert.doesNotMatch(opening.join(" "), FORBIDDEN_PUBLIC);
     if (opening[1]) assert.doesNotMatch(opening[1], FORBIDDEN_PUBLIC);
     const body = read(rel);

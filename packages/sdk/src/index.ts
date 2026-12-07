@@ -78,6 +78,7 @@ export {
   SafePayError,
   DEFAULT_SAFE_PAY_MAX_ATTEMPTS,
   DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS,
+  DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS,
   type SafePayOptions,
   type SafePayResult,
   type SafePayStatus,
@@ -86,6 +87,14 @@ export {
   type SafePayCandidate,
   type SafePayRefundRequest,
 } from "./safe-pay.js";
+export {
+  createMemoryPaymentJournal,
+  AUTHORIZATION_USED_TOPIC,
+  AUTHORIZATION_STATE_SELECTOR,
+  type SafePayJournal,
+  type SafePayJournalRecord,
+  type SafePayConfirmation,
+} from "./safe-pay-journal.js";
 export {
   signSafePayReceipt,
   verifySafePayReceipt,

@@ -15,14 +15,14 @@
  * statically without pulling anything into the refuse path.
  */
 /** Kept equal to `package.json`'s `version` by `test/user-agent.test.mjs`. */
-export declare const SDK_VERSION = "0.10.10";
-export declare const SDK_USER_AGENT = "vet402-sdk/0.10.10";
+export declare const SDK_VERSION = "0.10.11";
+export declare const SDK_USER_AGENT = "vet402-sdk/0.10.11";
 /**
  * safePay's requests to vet402's API name the call as well: `vet402-sdk/<version> safePay`. The server
  * still reads the name and version (a space may follow the version), so these calls count as
  * vet402-sdk and can also be counted apart.
  */
-export declare const SDK_SAFEPAY_USER_AGENT = "vet402-sdk/0.10.10 safePay";
+export declare const SDK_SAFEPAY_USER_AGENT = "vet402-sdk/0.10.11 safePay";
 /**
  * The headers that name this SDK, for a request to vet402's API. Empty in a
  * browser. Read at call time, not at import time.
