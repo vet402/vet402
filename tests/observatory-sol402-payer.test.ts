@@ -182,3 +182,39 @@ test("encodeSolanaPaymentHeader: v2 envelope with payload.transaction", () => {
   assert.equal(body.payload.transaction, "QUFB");
   assert.equal(body.resource.url, "https://palmyr.ai/phone/numbers");
 });
+
+// 2026-12-07: gateway-402.com（Alibaba/Google の代理・Solana）は 402 の resource を
+// `{ url: "translate" }` のような短い名前で返し、PAYMENT-SIGNATURE の resource がそれと
+// 一致しないと "Resource mismatch: expected translate, got https://…" で 402 を返す。
+// 12-04〜06 の「払った後の 402」144 件のうち 122 件がこれ（本番 DB 実測）。
+// x402 v2 の PaymentPayload.resource は 402 の resource をそのまま返す（公式クライアントと同じ）。
+test("encodeSolanaPaymentHeader: echoes the seller's 402 resource verbatim when given", () => {
+  const sellerResource = { url: "translate", description: "detect language" };
+  const { headerValue } = encodeSolanaPaymentHeader({
+    accept: accept() as never,
+    transactionB64: "QUFB",
+    resourceUrl: "https://translate.google.gateway-402.com/v3/projects/test:detectLanguage",
+    resource: sellerResource,
+  });
+  const body = JSON.parse(Buffer.from(headerValue, "base64").toString("utf8"));
+  assert.deepEqual(body.resource, sellerResource);
+});
+
+test("encodeSolanaPaymentHeader: no seller resource (null) keeps { url: resourceUrl }", () => {
+  const { headerValue } = encodeSolanaPaymentHeader({
+    accept: accept() as never,
+    transactionB64: "QUFB",
+    resourceUrl: "https://palmyr.ai/phone/numbers",
+    resource: null,
+  });
+  const body = JSON.parse(Buffer.from(headerValue, "base64").toString("utf8"));
+  assert.deepEqual(body.resource, { url: "https://palmyr.ai/phone/numbers" });
+});
+
+test("l1-runner: the Solana lane passes the seller's 402 resource into the header", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
+  const call = src.slice(src.indexOf("header = encodeSolanaPaymentHeader({"));
+  const block = call.slice(0, call.indexOf("});"));
+  assert.match(block, /resource:\s*gatewaySellerResource\(\{\s*bodyText:\s*firstBody,\s*headers:\s*first\.headers\s*\}\)/);
+});

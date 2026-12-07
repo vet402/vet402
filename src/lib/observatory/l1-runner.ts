@@ -5438,6 +5438,8 @@ async function purchaseOne(input: {
         accept,
         transactionB64: built.transactionB64,
         resourceUrl: candidate.resourceUrl,
+        // 402 の resource をそのまま返す（x402 v2）。gateway-402.com は短い名前と照合する（2026-12-07）。
+        resource: gatewaySellerResource({ bodyText: firstBody, headers: first.headers }),
       });
     } else if (isXrpl) {
       // XRPL（2026-09-17）: 署名済み blob の hash が「その tx はこの購入のもの」の材料。

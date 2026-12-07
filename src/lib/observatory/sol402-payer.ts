@@ -246,11 +246,19 @@ export function encodeSolanaPaymentHeader(input: {
   accept: ChallengeAccept;
   transactionB64: string;
   resourceUrl: string;
+  /**
+   * 売り手の 402 の `resource`（arc-gateway.ts gatewaySellerResource で取り出す）をそのまま返す。
+   * x402 v2 の PaymentPayload.resource は 402 の resource の写し。gateway-402.com は
+   * `{ url: "translate" }` のような短い名前を返し、要求 URL を入れると
+   * "Resource mismatch" で 402 を返していた（2026-12-04〜06 の支払い後402 144 件中 122 件）。
+   * 無い（null / 未指定）ときは従来どおり `{ url: resourceUrl }`。
+   */
+  resource?: Record<string, unknown> | null;
 }): { headerName: string; headerValue: string } {
   const { accept, transactionB64, resourceUrl } = input;
   const body = {
     x402Version: 2,
-    resource: { url: resourceUrl },
+    resource: input.resource ?? { url: resourceUrl },
     accepted: {
       scheme: accept.scheme,
       network: accept.network,
