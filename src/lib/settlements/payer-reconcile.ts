@@ -27,6 +27,11 @@ import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
 import { insertPayerReconcileRun } from "./payer-reconcile-runs";
 import { rowsOf } from "./upsert";
 import type { ChainTransfer } from "./recover-late";
+import {
+  externalLedgerFor,
+  loadExternalLedgerTxHashes,
+  type ExternalLedgerLoad,
+} from "./payer-external-ledgers";
 
 export const PAYER_RECONCILE_WINDOW_HOURS = 48;
 export const PAYER_RECONCILE_END_BUFFER_MINUTES = 35;
@@ -53,6 +58,10 @@ export type PayerReconcileChainOk = {
   payer: string;
   read: number;
   matched: number;
+  /** x402_l1_purchases には無いが、払い手ごとの別の台帳（payer-external-ledgers.ts）にあった送金。 */
+  matchedExternal?: number;
+  /** 照らした別の台帳の名前（無い払い手では出さない）。 */
+  externalLedger?: string;
   unrecorded: number;
   unrecordedTxs: string[];
   excluded: number;
@@ -74,6 +83,8 @@ export type PayerReconcileChainUnavailable = {
     PayerReconcileChainOk,
     | "read"
     | "matched"
+    | "matchedExternal"
+    | "externalLedger"
     | "unrecorded"
     | "unrecordedTxs"
     | "excluded"
@@ -167,13 +178,16 @@ export function reconcilePayerTransfers(input: {
   payer: string;
   transfers: ChainTransfer[];
   purchaseTxHashes: ReadonlySet<string>;
+  /** 払い手ごとの別の台帳の tx。どちらの台帳にも無い送金だけを未記録にする。 */
+  externalTxHashes?: ReadonlySet<string>;
   ownWallets: OwnWalletContext;
 }): Omit<
   PayerReconcileChainOk,
-  "status" | "network" | "payer" | "windowFrom" | "windowTo" | "bookmarkLagMs"
+  "status" | "network" | "payer" | "windowFrom" | "windowTo" | "bookmarkLagMs" | "externalLedger"
 > {
   const unique = uniqueByTx(input.network, input.transfers);
   let matched = 0;
+  let matchedExternal = 0;
   let unrecorded = 0;
   let excluded = 0;
   const excludedByReason: Record<string, number> = {};
@@ -192,6 +206,10 @@ export function reconcilePayerTransfers(input: {
       matched++;
       continue;
     }
+    if (input.externalTxHashes && txHashOnLedger(input.network, t.txHash, input.externalTxHashes)) {
+      matchedExternal++;
+      continue;
+    }
     unrecorded++;
     unrecordedTxs.push(alertTxHash(input.network, t.txHash));
   }
@@ -199,6 +217,7 @@ export function reconcilePayerTransfers(input: {
   return {
     read: unique.length,
     matched,
+    ...(input.externalTxHashes ? { matchedExternal } : {}),
     unrecorded,
     unrecordedTxs,
     excluded,
@@ -370,6 +389,7 @@ async function reconcileOneNetworkPayer(
     loadTxHashes: (network: string) => Promise<Set<string>>;
     loadWindowFrom: (network: string, payer: string, defaultFrom: Date) => Promise<Date>;
     countRecent: (network: string, since: Date) => Promise<number>;
+    loadExternalLedger: LoadExternalLedger;
     purchaseLookbackSince: Date;
     txCache: Map<string, Set<string>>;
     checkpointEnds: { network: string; payer: string; windowEnd: Date }[];
@@ -459,13 +479,35 @@ async function reconcileOneNetworkPayer(
     ctx.txCache.set(network, hashes);
   }
 
-  const body = reconcilePayerTransfers({
+  const external = await ctx.loadExternalLedger(
     network,
     payer,
-    transfers,
-    purchaseTxHashes: hashes,
-    ownWallets,
-  });
+    { from: new Date(windowFromStr), to: bookmarkEnd },
+    deadlineAt,
+  );
+  if (external && !external.ok) {
+    return {
+      status: "unavailable",
+      network,
+      payer,
+      reason: "external_ledger_unavailable",
+      detail: redactOutgoingDetail(`${external.ledger}: ${external.detail}`),
+      windowFrom: windowFromStr,
+      windowTo: bookmarkEnd.toISOString(),
+    };
+  }
+
+  const body = {
+    ...reconcilePayerTransfers({
+      network,
+      payer,
+      transfers,
+      purchaseTxHashes: hashes,
+      ...(external ? { externalTxHashes: external.txHashes } : {}),
+      ownWallets,
+    }),
+    ...(external ? { externalLedger: external.ledger } : {}),
+  };
 
   const bookmarkLagMs = incremental ? Math.max(0, windowTo.getTime() - bookmarkEnd.getTime()) : undefined;
 
@@ -498,6 +540,20 @@ async function reconcileOneNetworkPayer(
   };
 }
 
+/** 払い手に別の台帳が無ければ null。あれば読んだ結果（読めなければ ok: false）。 */
+export type LoadExternalLedger = (
+  network: string,
+  payer: string,
+  window: { from: Date; to: Date },
+  deadlineAt: number,
+) => Promise<ExternalLedgerLoad | null>;
+
+export const loadPayerExternalLedger: LoadExternalLedger = async (network, payer, window, deadlineAt) => {
+  const ledger = externalLedgerFor(network, payer);
+  if (!ledger) return null;
+  return loadExternalLedgerTxHashes(ledger, window, { deadlineAt });
+};
+
 function groupNetworksByChain(networks: { network: string; payer: string }[]): { network: string; payer: string }[][] {
   const byNetwork = new Map<string, { network: string; payer: string }[]>();
   for (const row of networks) {
@@ -517,6 +573,7 @@ export async function runPayerReconcile(options: {
   loadTxHashes?: (network: string) => Promise<Set<string>>;
   loadRecoverLateLastSuccess?: () => Promise<Date | null>;
   countRecentPurchases?: (network: string, since: Date) => Promise<number>;
+  loadExternalLedger?: LoadExternalLedger;
   onUnrecorded?: (detail: string) => void;
   onUnavailable?: (detail: string) => void;
   persistRun?: (result: PayerReconcileResult) => Promise<void>;
@@ -532,6 +589,7 @@ export async function runPayerReconcile(options: {
   const loadNetworks = options.loadNetworks ?? loadPayerNetworks;
   const loadTxHashes = options.loadTxHashes ?? loadPurchaseTxHashes;
   const countRecent = options.countRecentPurchases ?? countRecentPurchases;
+  const loadExternalLedger = options.loadExternalLedger ?? loadPayerExternalLedger;
   const loadWindowFrom = options.loadWindowFrom ?? loadIncrementalWindowFrom;
   const saveWindowEnd = options.saveWindowEnd ?? saveIncrementalWindowEnd;
   const persistRun = options.persistRun ?? (getDb() ? insertPayerReconcileRun : async () => {});
@@ -552,6 +610,7 @@ export async function runPayerReconcile(options: {
     loadTxHashes,
     loadWindowFrom,
     countRecent,
+    loadExternalLedger,
     purchaseLookbackSince,
     txCache,
     checkpointEnds,
