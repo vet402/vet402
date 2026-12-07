@@ -379,7 +379,9 @@ a:hover {
     text-align: right;
   }
   /* 右列のリンク行。区切りの「 · 」は次のリンクと同じ nowrap に入れ、
-     行末に「 · 」だけが残らない。640px 以上では 1 行（列を縮めない）。 */
+     行末に「 · 」だけが残らない。901px 以上では 1 行（列を縮めない）。
+     2026-12-08 UI 監査 P2-2: 641〜900px で 1 行に固定すると /sellers が 768 幅で横にはみ出した。
+     その幅ではリンクの組（「 · 」+ リンク）の間で折り返す。 */
   .doc-head-join {
     white-space: nowrap;
   }
@@ -387,6 +389,8 @@ a:hover {
     .doc-head-col:first-child {
       min-width: 0;
     }
+  }
+  @media (min-width: 901px) {
     .doc-head-col:last-child:has(.doc-head-links) {
       flex: 0 0 auto;
       max-width: 100%;

@@ -108,6 +108,8 @@ const DIAGNOSE_EXTRA_ENCODE = new Set(["!", "'", "(", ")", "*"]);
 const EXAMPLE_X402_URL = HOME_PASTE_PLACEHOLDER;
 const PASTE_PLACEHOLDER = HOME_PASTE_PLACEHOLDER;
 const HINT_ID = "lp-paste-hint";
+/** The request never reached vet402 (offline, DNS, blocked). A server answer that is not ok keeps its own line. */
+const CONNECTION_ERROR = "Couldn't reach vet402. Check your connection, then try again.";
 
 function deliveredRate(alt: FindAlt): number | null {
   if (alt.paid_attempts_30d <= 0) return null;
@@ -177,6 +179,13 @@ function vet402RecordHref(url: string | undefined | null): string | null {
   }
 }
 
+/** P2-4: a bare domain ("example.com/path") gets https:// before it is checked. A URL that names any scheme is left as typed. */
+export function withHttpsScheme(raw: string): string {
+  const v = raw.trim();
+  if (v === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
+  return `https://${v}`;
+}
+
 function fetchQueryUrl(raw: string): string {
   try {
     const u = new URL(raw);
@@ -226,7 +235,8 @@ export function PasteCheck({
 
   const runCheck = useCallback(
     async (raw: string) => {
-      const v = raw.trim();
+      const v = withHttpsScheme(raw);
+      if (v !== raw) setUrl(v);
       let parsed: URL;
       try {
         parsed = new URL(v);
@@ -290,7 +300,7 @@ export function PasteCheck({
               body: null,
             };
           }
-          return { err: "vet402 could not read its records just now. Try again shortly." as const, body: null };
+          return { err: CONNECTION_ERROR, body: null };
         })
         .then((checkOut) => {
           if (abortRef.current !== ac) return checkOut;
@@ -340,9 +350,11 @@ export function PasteCheck({
   const onSubmit = useCallback(
     (e: React.FormEvent) => {
       e.preventDefault();
+      // P2-1: no second check while one is running. aria-disabled, not disabled, so focus stays on the button (same rule as /signup).
+      if (phase === "loading") return;
       void runCheck(url);
     },
-    [runCheck, url],
+    [runCheck, url, phase],
   );
 
   // U6: the example runs the check at once, so the first result shows without typing.
@@ -420,8 +432,14 @@ export function PasteCheck({
               if (inputInvalid) setInputInvalid(false);
             }}
           />
-          <button type="submit" className={`${s.btn} ${s.pasteGo}`} aria-busy={phase === "loading" ? true : undefined}>
-            Check
+          <button
+            type="submit"
+            className={`${s.btn} ${s.pasteGo}`}
+            aria-busy={phase === "loading" ? true : undefined}
+            aria-disabled={phase === "loading" ? true : undefined}
+            data-testid="paste-submit"
+          >
+            {phase === "loading" ? "Checking\u2026" : "Check"}
           </button>
         </div>
         <button type="button" className={s.inlineLink} onClick={runExample} data-testid="paste-try-example">

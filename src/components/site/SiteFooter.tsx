@@ -140,18 +140,18 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
           {COLUMNS.map((col) => (
             <nav key={col.caption} aria-label={col.label}>
               <p className="doc-caption">{col.caption}</p>
-              <ul className="mt-3 space-y-0 text-[0.84375rem] sm:mt-4 sm:space-y-1">
+              <ul className="mt-3 space-y-0 text-[0.84375rem] sm:mt-4">
                 {col.links.map((item) => (
                   <li key={item.href}>
                     {item.href.startsWith("http") ? (
                       <OutboundAnchor
                         href={item.href}
-                        className="inline-flex min-h-8 items-center text-brand hover:text-brand-deep"
+                        className="inline-flex min-h-11 items-center text-brand hover:text-brand-deep"
                       >
                         {item.label}
                       </OutboundAnchor>
                     ) : (
-                      <Link href={item.href} className="inline-flex min-h-8 items-center text-brand hover:text-brand-deep">
+                      <Link href={item.href} className="inline-flex min-h-11 items-center text-brand hover:text-brand-deep">
                         {item.label}
                       </Link>
                     )}
@@ -167,7 +167,7 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
             {smallPrint.map((item, i) => (
               <li key={item.href} className="flex items-center gap-x-2">
                 {i > 0 && <span aria-hidden="true">·</span>}
-                <Link href={item.href} className="inline-flex min-h-8 items-center hover:text-brand-deep">
+                <Link href={item.href} className="inline-flex min-h-11 items-center hover:text-brand-deep">
                   {item.label}
                 </Link>
               </li>

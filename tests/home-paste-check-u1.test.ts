@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { REASON_TEXT, reasonTextOf } from "@/lib/decision/reason-text";
-import { formatPriceUsd } from "@/components/site/home/PasteCheck";
+import { formatPriceUsd, withHttpsScheme } from "@/components/site/home/PasteCheck";
 
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
   url: "https://vet402.com/",
@@ -58,6 +58,12 @@ beforeEach(() => {
     const u = String(input);
     fetchCalls.push(u);
     if (u.includes("/api/v1/check")) {
+      if (u.includes("offline")) {
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      if (u.includes("slow-check")) {
+        return new Promise<Response>(() => {});
+      }
       if (u.includes("fail503")) {
         return Promise.resolve(new Response(JSON.stringify({ error: "x" }), { status: 503 }));
       }
@@ -501,5 +507,61 @@ test("same_host summary is visible once with singular listing copy", async () =>
   assert.match(liveVerdicts[0]!.textContent ?? "", /Host listings loaded/);
   assert.ok(liveVerdicts[0]!.closest('[aria-live="polite"]'));
   assert.doesNotMatch(liveVerdicts[0]!.textContent ?? "", /This host has 1 recorded listing/);
+  unmount();
+});
+
+// 2026-12-08 UI audit P2-4 / P2-1 / error copy.
+test("withHttpsScheme adds https:// only when the input names no scheme", () => {
+  assert.equal(withHttpsScheme("example.com/path"), "https://example.com/path");
+  assert.equal(withHttpsScheme("  example.com/path "), "https://example.com/path");
+  assert.equal(withHttpsScheme("https://example.com/path"), "https://example.com/path");
+  assert.equal(withHttpsScheme("http://example.com/path"), "http://example.com/path");
+  assert.equal(withHttpsScheme(""), "");
+});
+
+test("a bare domain with a path is checked as https", async () => {
+  await act(async () => {
+    root.render(React.createElement(PasteCheck, { cls }));
+  });
+  await submit("example.com/path");
+  const checkCall = fetchCalls.find((u) => u.includes("/api/v1/check"));
+  assert.ok(checkCall, "check was called");
+  assert.equal(new URL(checkCall!, "https://vet402.com").searchParams.get("url"), "https://example.com/path");
+  const input = dom.window.document.querySelector('input[name="url"]') as HTMLInputElement;
+  assert.equal(input.value, "https://example.com/path");
+  assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Paste a full https URL/);
+  unmount();
+});
+
+test("while the check runs the button reads Checking… and takes no second press", async () => {
+  await act(async () => {
+    root.render(React.createElement(PasteCheck, { cls }));
+  });
+  await submit("https://api.example.com/slow-check");
+  const btn = dom.window.document.querySelector('[data-testid="paste-submit"]') as HTMLButtonElement;
+  assert.equal(btn.textContent, "Checking\u2026");
+  assert.equal(btn.getAttribute("aria-disabled"), "true");
+  assert.equal(btn.getAttribute("aria-busy"), "true");
+  const before = fetchCalls.filter((u) => u.includes("/api/v1/check")).length;
+  const form = dom.window.document.querySelector("form") as HTMLFormElement;
+  await act(async () => {
+    form.requestSubmit();
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.equal(fetchCalls.filter((u) => u.includes("/api/v1/check")).length, before, "no second check");
+  unmount();
+});
+
+test("a request that never reaches vet402 says so", async () => {
+  await act(async () => {
+    root.render(React.createElement(PasteCheck, { cls }));
+  });
+  await submit("https://api.example.com/offline");
+  assert.match(
+    dom.window.document.body.textContent ?? "",
+    /Couldn't reach vet402\. Check your connection, then try again\./,
+  );
+  const btn = dom.window.document.querySelector('[data-testid="paste-submit"]') as HTMLButtonElement;
+  assert.equal(btn.textContent, "Check");
   unmount();
 });

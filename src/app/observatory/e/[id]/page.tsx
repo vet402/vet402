@@ -16,6 +16,8 @@ import { SITE_URL } from "@/lib/site-url";
 import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-reads";
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
+import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
+import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
 import { WideColumn } from "@/components/site/WideColumn";
 import { recordPageNoindex, recordRowKey } from "@/lib/sellers/board";
@@ -162,6 +164,15 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     })(),
     measuredOn: purchases.find((p) => p.attemptedAt)?.attemptedAt?.toISOString().slice(0, 10) ?? null,
   });
+  const endpointHost = (() => {
+    try {
+      return new URL(endpoint.resourceUrl).host;
+    } catch {
+      return endpoint.id.slice(0, 8);
+    }
+  })();
+  // 6 decimals の USDC と分かる資産のときだけ換算する。不明な資産は base units のまま。
+  const declaredUsdc = declaredUsdcAmount(endpoint.priceAmount, endpoint.network, endpoint.priceAsset);
   const lastProbedAt = probes[0]?.probedAt ?? null;
   const lastProbed =
     lastProbedAt && detail.lastProbedAgeDays !== null
@@ -221,6 +232,13 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
         </div>
 
         <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{endpoint.resourceKey}</h1>
+        {/* 2026-12-08 UI 監査 P1-8: 判定（ALLOW/WARN/BLOCK・配達数 n/m・最終日）を h1 の直下に。ホームと同じカード。
+            パステンプレートの出品は GET /api/v1/check が1つの URL に引けないので出さない。 */}
+        {!isPathTemplate(endpoint.resourceUrl) ? (
+          <div className="mt-6 w-full max-w-[34rem]" data-testid="record-verdict-card">
+            <SellerVerdictCard host={endpointHost} listingUrl={endpoint.resourceUrl} />
+          </div>
+        ) : null}
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}
         {endpoint.isOperatorEndpoint && (
           <p className="mt-4 border border-brand-line bg-brand-wash px-4 py-3 text-[0.84375rem] text-brand-lift">
@@ -270,10 +288,19 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 <td>Receiving address</td>
                 <td className="break-all">{endpoint.payTo ?? "-"}</td>
               </tr>
-              <tr>
-                <td>Declared price (base units)</td>
-                <td>{endpoint.priceAmount ?? "-"}</td>
-              </tr>
+              {declaredUsdc ? (
+                <tr>
+                  <td>Declared price</td>
+                  <td>
+                    {declaredUsdc} USDC <span className="text-brand-lift">({endpoint.priceAmount} base units)</span>
+                  </td>
+                </tr>
+              ) : (
+                <tr>
+                  <td>Declared price (base units)</td>
+                  <td>{endpoint.priceAmount ?? "-"}</td>
+                </tr>
+              )}
               <tr>
                 <td>Catalog status</td>
                 <td>

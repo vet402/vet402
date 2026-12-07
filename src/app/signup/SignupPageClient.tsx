@@ -259,25 +259,14 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
 
         {/* 2026-07-27 growth施策(週次)の見出しはスコアだけを入口にしていた。
             2026-10-21 A-07: 無料鍵は受取人スコア、リソース判定は鍵なし、の2文。
+            2026-12-08 UI 監査 P1-3: 360 幅で Email 欄が1画面目に入るよう、前置きは1行。
+            鍵なしの説明・日次の上限・利用者の条件はフォームの後へ。
             ダッシュは使わない。eyebrow の "Vouch" は削除済み。 */}
         <h1 className="page-title mt-8 max-w-[42ch]">
-          A free API key adds score lookups for your agent. Seller checks need no key.
+          Get a free API key for score lookups. Checking a seller needs no key.
         </h1>
-        <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
-          A key is for score lookups on the score API. Seller checks need no key.
-          The observatory, a resource decision, and payee lookup stay public without one.
-          Free: {FREE_MONTHLY_SCORE_LOOKUPS} score lookups a month. No card.{" "}
-          <Link href="/observatory/methodology" className="doc-link">
-            How vet402 counts score lookups and seller checks
-          </Link>
-          .
-        </p>
-        {keylessDailyNote}
-        <p className="mx-auto mt-3 max-w-[56ch] text-center text-[0.84375rem] text-brand">
-          Anyone can create a free account. Paid plans are for business use; where consumer law applies, it prevails.{" "}
-          <Link href="/legal/terms" className="doc-link">
-            Terms of Service
-          </Link>
+        <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift" data-testid="signup-preface">
+          Free: {FREE_MONTHLY_SCORE_LOOKUPS} score lookups a month. No card.
         </p>
       {/* 2026-08-06 (UX audit item 7): this form now submits with or without
           JavaScript. The Server Action is the form's action, the inputs carry
@@ -392,6 +381,12 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             .
           </span>
         </label>
+        <p className="text-[0.84375rem] text-brand">
+          Anyone can create a free account. Paid plans are for business use; where consumer law applies, it prevails.{" "}
+          <Link href="/legal/terms" className="doc-link">
+            Terms of Service
+          </Link>
+        </p>
 
         {/* 検証エラー（クライアント）とサーバ側の失敗を1つの alert 口に束ねる。
             key に nonce を混ぜているのは、同じ文面をもう一度出した時にも要素を
@@ -433,6 +428,16 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
           {pending ? "Creating..." : "Create account"}
         </button>
       </form>
+
+      <p className="mx-auto mt-6 max-w-[56ch] text-center text-brand-lift">
+        A key is for score lookups on the score API. Seller checks need no key.
+        The observatory, a resource decision, and payee lookup stay public without one.{" "}
+        <Link href="/observatory/methodology" className="doc-link">
+          How vet402 counts score lookups and seller checks
+        </Link>
+        .
+      </p>
+      {keylessDailyNote}
 
       {/* 2026-09-29 ペルソナ監査: キーは一度しか出ない。失くしたときの次の一手を発行の画面にも置く。 */}
       <p className="mt-6 text-center text-[0.84375rem] text-brand">

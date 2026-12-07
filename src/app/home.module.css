@@ -1028,6 +1028,11 @@
     opacity: 0.86;
   }
 }
+/* P2-1: while a check runs the button reads "Checking…" and does not take a second press. */
+.pasteRow .pasteGo[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.86;
+}
 .pasteGo:focus-visible,
 .pasteTab:focus-visible,
 .pasteCopy:focus-visible {

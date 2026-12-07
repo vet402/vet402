@@ -64,6 +64,17 @@ function assetUnit(network: string, asset: string): string {
   return `of asset ${shortAddress(asset)}`;
 }
 
+/** Catalog-declared price in USDC, only when the asset is known USDC (6 decimals) on that network. Otherwise null. */
+export function declaredUsdcAmount(
+  units: string | null | undefined,
+  network: string | null | undefined,
+  asset: string | null | undefined,
+): string | null {
+  if (!units || !network || !asset) return null;
+  if (assetUnit(network, asset) !== "USDC") return null;
+  return ledgerAmount(units);
+}
+
 export function termsFromCheck(check: Pick<CheckJson, "verified_terms">): VerdictTerms | null {
   const t = check.verified_terms;
   if (!t || !t.pay_to || !t.network) return null;
