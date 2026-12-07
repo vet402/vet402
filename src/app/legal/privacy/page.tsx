@@ -187,7 +187,10 @@ export default async function PrivacyPage() {
               way as for key-less calls. vet402 does not store the User-Agent text, the IP address, the URL
               or query being looked up, the API key or its hash, or the paying wallet with these counts.{" "}
               <code>/api/v1/usage/weekly</code> returns these counts summed per client name for one UTC
-              week, with no key id, owner, User-Agent or IP address
+              week, with no key id, owner, User-Agent or IP address. For a client whose keys that week
+              belong to fewer than 3 key owners, the keyed call count and the new key count are withheld,
+              and paid counts are withheld for a client with 1 or 2 paid calls or when fewer than 3 wallets
+              paid that week
             </li>
             <li>
               <strong>Site usage counts</strong> (<code>site_events_daily</code>): when a page on

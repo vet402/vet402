@@ -10,6 +10,18 @@
 //   有料            client_usage_paid_daily。突き合わせ用に x402_overage_payments の週の合計も返す（client は無い）
 // 除く client: self-monitor・crawler・site・rate_limited と、公開の数から除く自社の名前（isExcludedPublicClient）。
 // 返すのは client の決まった名前と件数・額だけ。鍵の id・持ち主・UA・IP は返さない。
+//
+// 少人数を伏せる（2026-12-07・/stats と同じ PUBLIC_USAGE_MIN_OWNERS = 3）:
+//   鍵つき・初めて使われた鍵  client ごとに、その週の鍵の持ち主（/stats と同じ COALESCE(user_id, 鍵 id)、
+//                            owner_relation=self を除く）が 3 未満なら両方 null・keyed_withheld=true。
+//                            持ち主は「入口（api_key_entry）がその client の鍵で、その週に decision_usage_daily に
+//                            行があるか、その週に初めて使われた鍵」で数える。client_usage_keyed_daily に鍵 id が
+//                            無いので、鍵ごとの client はこれが今の表で取れる近似（applyWeeklyWithholding）。
+//   有料                    client_usage_paid_daily に財布が無いので、件数 1〜2 を伏せる。加えて、その週の
+//                            x402_overage_payments の自社以外の支払い財布が 3 未満なら、有料の行を全部伏せる。
+//   合計                    伏せた client の分を withheld_combined にまとめ、まとめた分も同じ基準で判定する。
+//                            まとめた分が伏せられたら合計（と paid_ledger の calls・額）も null にする（引き算で戻せない）。
+//   鍵なしの件数は個人に結び付かないので伏せない。並び順も公開する値だけで決める。
 // 新しい表（scripts/sql/2026-12-07-client-usage-keyed-paid.sql）が無い DB では not_applied を返す。
 // ============================================================
 import { sql } from "drizzle-orm";
@@ -23,6 +35,8 @@ import {
   SITE_CLIENT,
 } from "@/lib/api/client-usage";
 import { isExcludedPublicClient } from "@/lib/api/client-usage-public-aggregate";
+import { PUBLIC_USAGE_MIN_OWNERS } from "@/lib/api/decision-usage";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
 
 export const WEEKLY_USAGE_TABLES = ["client_usage_keyed_daily", "api_key_entry", "client_usage_paid_daily"] as const;
 export const UNATTRIBUTED_CLIENT = "unattributed";
@@ -30,7 +44,17 @@ export const WEEKLY_EXCLUDED_CLIENTS = [SELF_MONITOR_CLIENT, CRAWLER_CLIENT, SIT
 
 /** 公開の文。we/our/us・セミコロン・ダッシュを置かない。 */
 export const WEEKLY_USAGE_NOTE =
-  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned.";
+  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned. keyed_calls and new_keys are withheld as null for a client whose keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic are withheld for a client with 1 or 2 paid calls, and for every client when fewer than 3 wallets paid that week. Withheld figures are summed in withheld_combined, and a total that would reveal a withheld figure is withheld too.";
+
+/** 伏せる基準（公開の応答にそのまま載せる）。 */
+export const WEEKLY_PAID_MIN_CALLS = 3;
+export const WEEKLY_PAID_MIN_WALLETS = 3;
+export const WEEKLY_WITHHOLDING = {
+  min_key_owners: PUBLIC_USAGE_MIN_OWNERS,
+  min_paid_calls: WEEKLY_PAID_MIN_CALLS,
+  min_paying_wallets: WEEKLY_PAID_MIN_WALLETS,
+  rule: `keyed_calls and new_keys are null with keyed_withheld true when a client's keys that week belong to fewer than ${PUBLIC_USAGE_MIN_OWNERS} key owners. paid_calls and paid_amount_atomic are null with paid_withheld true when a client has 1 or 2 paid calls, or when fewer than ${WEEKLY_PAID_MIN_WALLETS} wallets paid that week. Key-less calls are shown in full.`,
+} as const;
 export const WEEKLY_USAGE_NOT_APPLIED_MESSAGE =
   "The weekly usage tables are not in this database yet. Figures start after scripts/sql/2026-12-07-client-usage-keyed-paid.sql is applied.";
 export const WEEKLY_USAGE_WEEK_INVALID_MESSAGE = "week must be a Monday written as YYYY-MM-DD, from 2026 through 2100.";
@@ -71,15 +95,32 @@ export type WeeklyClientRow = {
   paid_amount_atomic: string;
 };
 
+/** 公開の 1 行。伏せた値は null で、keyed_withheld / paid_withheld が true（/stats の calls_withheld と同じ表し方）。 */
+export type PublicWeeklyFigures = {
+  keyless_calls: number;
+  keyed_calls: number | null;
+  new_keys: number | null;
+  keyed_withheld: boolean;
+  paid_calls: number | null;
+  paid_amount_atomic: string | null;
+  paid_withheld: boolean;
+};
+export type PublicWeeklyClientRow = { client: string } & PublicWeeklyFigures;
+export type WeeklyCombined = Omit<PublicWeeklyFigures, "keyless_calls"> & { clients: number };
+
 export type WeeklyUsage = {
   week_start: string;
   week_end: string;
   closed: boolean;
   as_of: string;
-  clients: WeeklyClientRow[];
-  totals: Omit<WeeklyClientRow, "client">;
-  /** x402_overage_payments の週の合計（client は無い。自社の財布からの支払いは own_wallet_calls）。表が無ければ null。 */
-  paid_ledger: { calls: number; own_wallet_calls: number; amount_atomic: string } | null;
+  clients: PublicWeeklyClientRow[];
+  /** 伏せた client の分の合計。これも同じ基準で伏せる。 */
+  withheld_combined: WeeklyCombined;
+  totals: PublicWeeklyFigures;
+  /** x402_overage_payments の週の合計（client は無い。自社の財布からの支払いは own_wallet_calls）。表が無ければ null。
+   *  有料の合計が伏せられた週は calls・amount_atomic も null（withheld=true）。 */
+  paid_ledger: { calls: number | null; own_wallet_calls: number; amount_atomic: string | null; withheld: boolean } | null;
+  withholding: typeof WEEKLY_WITHHOLDING;
   excluded_clients: string[];
   note: string;
 };
@@ -155,6 +196,96 @@ export function buildWeeklyClients(input: {
   return { clients, totals };
 }
 
+/**
+ * 少人数を伏せる。純粋関数。
+ * owners: client → その週の鍵の持ち主の集合（入口の client で寄せた近似）。無い client は 0 人として伏せる。
+ * payingWallets: その週の自社以外の支払い財布の数。数えられないときは null（件数の基準だけで判定する）。
+ */
+export function applyWeeklyWithholding(
+  clients: readonly WeeklyClientRow[],
+  owners: ReadonlyMap<string, ReadonlySet<string>>,
+  payingWallets: number | null,
+): { clients: PublicWeeklyClientRow[]; withheld_combined: WeeklyCombined; totals: PublicWeeklyFigures } {
+  const paidBlocked = (calls: number) =>
+    calls > 0 && (calls < WEEKLY_PAID_MIN_CALLS || (payingWallets !== null && payingWallets < WEEKLY_PAID_MIN_WALLETS));
+  const combinedOwners = new Set<string>();
+  let cKeyed = 0;
+  let cNew = 0;
+  let cPaid = 0;
+  let cAmount = BigInt(0);
+  let cClients = 0;
+  let vKeyless = 0;
+  let vKeyed = 0;
+  let vNew = 0;
+  let vPaid = 0;
+  let vAmount = BigInt(0);
+  const out: PublicWeeklyClientRow[] = clients.map((c) => {
+    const set = owners.get(c.client);
+    const keyedWithheld = c.keyed_calls + c.new_keys > 0 && (set?.size ?? 0) < PUBLIC_USAGE_MIN_OWNERS;
+    const paidWithheld = paidBlocked(c.paid_calls);
+    vKeyless += c.keyless_calls;
+    if (keyedWithheld) {
+      cKeyed += c.keyed_calls;
+      cNew += c.new_keys;
+      for (const o of set ?? []) combinedOwners.add(o);
+    } else {
+      vKeyed += c.keyed_calls;
+      vNew += c.new_keys;
+    }
+    if (paidWithheld) {
+      cPaid += c.paid_calls;
+      cAmount += BigInt(c.paid_amount_atomic);
+    } else {
+      vPaid += c.paid_calls;
+      vAmount += BigInt(c.paid_amount_atomic);
+    }
+    if (keyedWithheld || paidWithheld) cClients += 1;
+    return {
+      client: c.client,
+      keyless_calls: c.keyless_calls,
+      keyed_calls: keyedWithheld ? null : c.keyed_calls,
+      new_keys: keyedWithheld ? null : c.new_keys,
+      keyed_withheld: keyedWithheld,
+      paid_calls: paidWithheld ? null : c.paid_calls,
+      paid_amount_atomic: paidWithheld ? null : c.paid_amount_atomic,
+      paid_withheld: paidWithheld,
+    };
+  });
+  // 伏せた値に引き算で戻れる手がかりを残さない: 並びは公開する値だけ（伏せた値は -1）で決める。
+  const v = (n: number | null) => (n === null ? -1 : n);
+  out.sort(
+    (a, b) =>
+      v(b.paid_calls) - v(a.paid_calls) ||
+      v(b.new_keys) - v(a.new_keys) ||
+      v(b.keyed_calls) - v(a.keyed_calls) ||
+      b.keyless_calls - a.keyless_calls ||
+      a.client.localeCompare(b.client),
+  );
+  const combinedKeyedWithheld = cKeyed + cNew > 0 && combinedOwners.size < PUBLIC_USAGE_MIN_OWNERS;
+  const combinedPaidWithheld = paidBlocked(cPaid);
+  return {
+    clients: out,
+    withheld_combined: {
+      clients: cClients,
+      keyed_calls: combinedKeyedWithheld ? null : cKeyed,
+      new_keys: combinedKeyedWithheld ? null : cNew,
+      keyed_withheld: combinedKeyedWithheld,
+      paid_calls: combinedPaidWithheld ? null : cPaid,
+      paid_amount_atomic: combinedPaidWithheld ? null : cAmount.toString(),
+      paid_withheld: combinedPaidWithheld,
+    },
+    totals: {
+      keyless_calls: vKeyless,
+      keyed_calls: combinedKeyedWithheld ? null : vKeyed + cKeyed,
+      new_keys: combinedKeyedWithheld ? null : vNew + cNew,
+      keyed_withheld: combinedKeyedWithheld,
+      paid_calls: combinedPaidWithheld ? null : vPaid + cPaid,
+      paid_amount_atomic: combinedPaidWithheld ? null : (vAmount + cAmount).toString(),
+      paid_withheld: combinedPaidWithheld,
+    },
+  };
+}
+
 export class WeeklyUsageNotApplied extends Error {
   readonly missing: string[];
   constructor(missing: string[]) {
@@ -223,33 +354,86 @@ export async function loadWeeklyClientUsage(
     `),
   );
 
-  let paidLedger: WeeklyUsage["paid_ledger"] = null;
+  // 伏せる判定に使う持ち主（client ごと）。返さない。読めなければ空（全部伏せる側に倒す）。
+  const owners = new Map<string, Set<string>>();
+  try {
+    const pairs = rowsOf<{ client: string; owner: string }>(
+      await db.execute(sql`
+        SELECT DISTINCT client, owner FROM (
+          SELECT e.client, COALESCE(k.user_id::text, k.id::text) AS owner
+          FROM api_key_entry e
+          JOIN api_keys k ON k.id = e.api_key_id
+          WHERE k.owner_relation IS DISTINCT FROM 'self'
+            AND (
+              EXISTS (SELECT 1 FROM decision_usage_daily du
+                      WHERE du.api_key_id = e.api_key_id AND du.day >= ${start}::date AND du.day < ${end}::date)
+              OR ((k.first_used_at AT TIME ZONE 'UTC')::date >= ${start}::date AND (k.first_used_at AT TIME ZONE 'UTC')::date < ${end}::date)
+              OR (e.first_day >= ${start}::date AND e.first_day < ${end}::date)
+            )
+          UNION ALL
+          SELECT ${UNATTRIBUTED_CLIENT}::text AS client, COALESCE(k.user_id::text, k.id::text) AS owner
+          FROM api_keys k
+          WHERE k.owner_relation IS DISTINCT FROM 'self'
+            AND (k.first_used_at AT TIME ZONE 'UTC')::date >= ${start}::date
+            AND (k.first_used_at AT TIME ZONE 'UTC')::date < ${end}::date
+            AND NOT EXISTS (SELECT 1 FROM api_key_entry e WHERE e.api_key_id = k.id)
+        ) AS o
+      `),
+    );
+    for (const p of pairs) {
+      const set = owners.get(p.client) ?? new Set<string>();
+      set.add(String(p.owner));
+      owners.set(p.client, set);
+    }
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
+  let ledgerRow: { calls: number; own: number; amount: string; wallets: number } | null = null;
   if ((await missingTables(db, ["x402_overage_payments"])).length === 0) {
-    const row = rowsOf<{ calls: number | string; own: number | string; amount: string | null }>(
+    const row = rowsOf<{ calls: number | string; own: number | string; amount: string | null; wallets: number | string }>(
       await db.execute(sql`
         SELECT count(*)::bigint AS calls,
                count(*) FILTER (WHERE is_own_wallet)::bigint AS own,
-               COALESCE(sum(amount_atomic::numeric), 0)::text AS amount
+               COALESCE(sum(amount_atomic::numeric), 0)::text AS amount,
+               count(DISTINCT lower(payer)) FILTER (WHERE NOT is_own_wallet AND payer IS NOT NULL)::bigint AS wallets
         FROM x402_overage_payments
         WHERE settled_at >= (${start}::date::timestamp AT TIME ZONE 'UTC') AND settled_at < (${end}::date::timestamp AT TIME ZONE 'UTC')
       `),
     )[0];
-    paidLedger = {
+    ledgerRow = {
       calls: intOf(row?.calls),
-      own_wallet_calls: intOf(row?.own),
-      amount_atomic: atomicOf(row?.amount).toString(),
+      own: intOf(row?.own),
+      amount: atomicOf(row?.amount).toString(),
+      wallets: intOf(row?.wallets),
     };
   }
 
-  const { clients, totals } = buildWeeklyClients({ keyless, keyed, newKeys, paid });
+  const raw = buildWeeklyClients({ keyless, keyed, newKeys, paid });
+  const pub = applyWeeklyWithholding(raw.clients, owners, ledgerRow ? ledgerRow.wallets : null);
+  // 有料の合計を伏せた週は、帳簿の合計からも戻せないように calls・額を伏せる。
+  // 自社以外の財布が 1〜2 の週も、帳簿の合計はその財布の使い方になるので伏せる。
+  const ledgerWithheld =
+    ledgerRow !== null &&
+    (pub.totals.paid_withheld || (ledgerRow.calls - ledgerRow.own > 0 && ledgerRow.wallets < WEEKLY_PAID_MIN_WALLETS));
+  const paidLedger: WeeklyUsage["paid_ledger"] = ledgerRow
+    ? {
+        calls: ledgerWithheld ? null : ledgerRow.calls,
+        own_wallet_calls: ledgerRow.own,
+        amount_atomic: ledgerWithheld ? null : ledgerRow.amount,
+        withheld: ledgerWithheld,
+      }
+    : null;
   return {
     week_start: start,
     week_end: end,
     closed: now.toISOString().slice(0, 10) >= end,
     as_of: now.toISOString(),
-    clients,
-    totals,
+    clients: pub.clients,
+    withheld_combined: pub.withheld_combined,
+    totals: pub.totals,
     paid_ledger: paidLedger,
+    withholding: WEEKLY_WITHHOLDING,
     excluded_clients: [...WEEKLY_EXCLUDED_CLIENTS],
     note: WEEKLY_USAGE_NOTE,
   };

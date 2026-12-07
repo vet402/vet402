@@ -6990,6 +6990,12 @@ paths:
         Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
         left out. Client names come from the caller's User-Agent and can be spoofed.
         The response holds no key id, owner, User-Agent or IP.
+        keyed_calls and new_keys are null with keyed_withheld true for a client whose
+        keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic
+        are null with paid_withheld true for a client with 1 or 2 paid calls, or when fewer
+        than 3 wallets paid that week. Withheld figures are summed in withheld_combined
+        under the same rule, and a total that would reveal a withheld figure is null.
+        Key-less counts are shown in full.
         Key-less. 60 requests per minute.
       security: []
       parameters:
@@ -7005,7 +7011,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, totals, paid_ledger, excluded_clients, note]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, withholding, excluded_clients, note]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7015,29 +7021,51 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [client, keyless_calls, keyed_calls, new_keys, paid_calls, paid_amount_atomic]
+                      required: [client, keyless_calls, keyed_calls, new_keys, keyed_withheld, paid_calls, paid_amount_atomic, paid_withheld]
                       properties:
                         client: { type: string, example: "elizaos-plugin-vet402-check/0.1.2" }
                         keyless_calls: { type: integer }
-                        keyed_calls: { type: integer }
-                        new_keys: { type: integer }
-                        paid_calls: { type: integer }
-                        paid_amount_atomic: { type: string }
+                        keyed_calls: { type: integer, nullable: true }
+                        new_keys: { type: integer, nullable: true }
+                        keyed_withheld: { type: boolean }
+                        paid_calls: { type: integer, nullable: true }
+                        paid_amount_atomic: { type: string, nullable: true }
+                        paid_withheld: { type: boolean }
+                  withheld_combined:
+                    type: object
+                    properties:
+                      clients: { type: integer }
+                      keyed_calls: { type: integer, nullable: true }
+                      new_keys: { type: integer, nullable: true }
+                      keyed_withheld: { type: boolean }
+                      paid_calls: { type: integer, nullable: true }
+                      paid_amount_atomic: { type: string, nullable: true }
+                      paid_withheld: { type: boolean }
                   totals:
                     type: object
                     properties:
                       keyless_calls: { type: integer }
-                      keyed_calls: { type: integer }
-                      new_keys: { type: integer }
-                      paid_calls: { type: integer }
-                      paid_amount_atomic: { type: string }
+                      keyed_calls: { type: integer, nullable: true }
+                      new_keys: { type: integer, nullable: true }
+                      keyed_withheld: { type: boolean }
+                      paid_calls: { type: integer, nullable: true }
+                      paid_amount_atomic: { type: string, nullable: true }
+                      paid_withheld: { type: boolean }
                   paid_ledger:
                     type: object
                     nullable: true
                     properties:
-                      calls: { type: integer }
+                      calls: { type: integer, nullable: true }
                       own_wallet_calls: { type: integer }
-                      amount_atomic: { type: string }
+                      amount_atomic: { type: string, nullable: true }
+                      withheld: { type: boolean }
+                  withholding:
+                    type: object
+                    properties:
+                      min_key_owners: { type: integer, example: 3 }
+                      min_paid_calls: { type: integer, example: 3 }
+                      min_paying_wallets: { type: integer, example: 3 }
+                      rule: { type: string }
                   excluded_clients: { type: array, items: { type: string } }
                   note: { type: string }
         "400":
