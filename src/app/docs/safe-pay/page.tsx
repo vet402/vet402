@@ -101,7 +101,7 @@ export default function SafePayDocsPage() {
             <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
               @vet402/sdk
             </a>{" "}
-            from 0.10.9. The query and no-402 fallbacks are in 0.10.10 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely.
+            from 0.10.9. The query and no-402 fallbacks are in 0.10.10 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
           </p>
           <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
