@@ -9,28 +9,52 @@ export const ANCHOR_MESSAGE_PREFIX = "vet402-anchor:v1";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ROOT_RE = /^[0-9a-f]{64}$/;
 
-export function anchorCalldataMessage(day: string, rootHash: string): string {
+/**
+ * 2026-12-07: 日次の錨定に /commitments の基準のハッシュを足す（`:commitments:<sha256>` を末尾に付ける）。
+ * 付けない形（11/24 からの既存の取引）も同じ v1 として読める。日と root の照合は変えない。
+ */
+export const ANCHOR_COMMITMENTS_TAG = "commitments";
+const HASH_RE = ROOT_RE;
+
+export function anchorCalldataMessage(day: string, rootHash: string, commitmentsHash?: string | null): string {
   if (!DAY_RE.test(day)) throw new Error("invalid_day");
   const root = rootHash.toLowerCase();
   if (!ROOT_RE.test(root)) throw new Error("invalid_root_hash");
-  return `${ANCHOR_MESSAGE_PREFIX}:${day}:${root}`;
+  const base = `${ANCHOR_MESSAGE_PREFIX}:${day}:${root}`;
+  if (commitmentsHash === undefined || commitmentsHash === null) return base;
+  const c = commitmentsHash.toLowerCase();
+  if (!HASH_RE.test(c)) throw new Error("invalid_commitments_hash");
+  return `${base}:${ANCHOR_COMMITMENTS_TAG}:${c}`;
 }
 
-export function buildAnchorCalldata(day: string, rootHash: string): Hex {
-  return stringToHex(anchorCalldataMessage(day, rootHash));
+export function buildAnchorCalldata(day: string, rootHash: string, commitmentsHash?: string | null): Hex {
+  return stringToHex(anchorCalldataMessage(day, rootHash, commitmentsHash));
 }
 
-export function parseAnchorCalldata(input: Hex): { day: string; rootHash: string } | null {
+const ANCHOR_MESSAGE_RE = new RegExp(
+  `^${ANCHOR_MESSAGE_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d{4}-\\d{2}-\\d{2}):([0-9a-f]{64})(?::${ANCHOR_COMMITMENTS_TAG}:([0-9a-f]{64}))?$`,
+  "i",
+);
+
+function matchAnchorMessage(input: Hex): RegExpExecArray | null {
   try {
-    const msg = hexToString(input);
-    const m = new RegExp(`^${ANCHOR_MESSAGE_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:(\\d{4}-\\d{2}-\\d{2}):([0-9a-f]{64})$`, "i").exec(
-      msg,
-    );
-    if (!m) return null;
-    return { day: m[1], rootHash: m[2].toLowerCase() };
+    return ANCHOR_MESSAGE_RE.exec(hexToString(input));
   } catch {
     return null;
   }
+}
+
+export function parseAnchorCalldata(input: Hex): { day: string; rootHash: string } | null {
+  const m = matchAnchorMessage(input);
+  if (!m) return null;
+  return { day: m[1], rootHash: m[2].toLowerCase() };
+}
+
+/** 錨定の calldata に刻まれた commitments のハッシュ。付いていない取引は null。 */
+export function parseAnchorCommitmentsHash(input: Hex): string | null {
+  const m = matchAnchorMessage(input);
+  if (!m || !m[3]) return null;
+  return m[3].toLowerCase();
 }
 
 export type AnchorBaseRpcTx = {

@@ -2,8 +2,12 @@
 /**
  * Etch sealed ledger day roots on Base mainnet (self-directed 0-value txs; calldata carries the root).
  * Broadcast runs off Vercel. POST /api/v1/observatory/anchors/tx registers the tx after confirmation.
+ * Since 2026-12-07 the calldata also carries the /commitments fingerprint (sha256 of the canonical JSON):
+ * vet402-anchor:v1:<day>:<root>:commitments:<sha256>. If that fingerprint cannot be read, the root is
+ * still anchored without it and the run exits 3 so the daily wrapper raises an alert.
  */
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import {
   createPublicClient,
   createWalletClient,
@@ -17,7 +21,9 @@ import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 
 const PREFIX = "vet402-anchor:v1";
+const COMMITMENTS_TAG = "commitments";
 const CHAIN_ID = 8453;
+const HASH_RE = /^[0-9a-f]{64}$/;
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -29,12 +35,42 @@ const rpcUrl = (process.env.ANCHOR_BASE_RPC_URL ?? "https://mainnet.base.org").t
 const keyPath = (process.env.ANCHOR_BASE_KEY_FILE ?? "").trim();
 const postSecret = (process.env.ANCHOR_POST_SECRET ?? "").trim();
 
-function anchorMessage(day, rootHash) {
-  return `${PREFIX}:${day}:${rootHash.toLowerCase()}`;
+/**
+ * @param {string} day
+ * @param {string} rootHash
+ * @param {string | null} [commitmentsHash]
+ */
+export function anchorMessage(day, rootHash, commitmentsHash = null) {
+  const base = `${PREFIX}:${day}:${rootHash.toLowerCase()}`;
+  if (commitmentsHash === null || commitmentsHash === undefined) return base;
+  const c = String(commitmentsHash).toLowerCase();
+  if (!HASH_RE.test(c)) throw new Error("invalid commitments hash");
+  return `${base}:${COMMITMENTS_TAG}:${c}`;
 }
 
-function anchorCalldata(day, rootHash) {
-  return stringToHex(anchorMessage(day, rootHash));
+/**
+ * @param {string} day
+ * @param {string} rootHash
+ * @param {string | null} [commitmentsHash]
+ */
+export function anchorCalldata(day, rootHash, commitmentsHash = null) {
+  return stringToHex(anchorMessage(day, rootHash, commitmentsHash));
+}
+
+/** The fingerprint the public API serves now. null when it cannot be read or is malformed. */
+export async function readCommitmentsHash(base = apiBase, fetchImpl = fetch) {
+  try {
+    const res = await fetchImpl(`${base}/api/v1/commitments?fresh=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "cache-control": "no-cache" },
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const h = typeof body?.hash === "string" ? body.hash.toLowerCase() : "";
+    return HASH_RE.test(h) ? h : null;
+  } catch {
+    return null;
+  }
 }
 
 function loadKey() {
@@ -104,6 +140,9 @@ async function main() {
     console.log("no sealed days with empty anchoredTx");
     return;
   }
+  const commitmentsHash = await readCommitmentsHash();
+  if (commitmentsHash) console.log(`commitments ${commitmentsHash}`);
+  else console.error("commitments fingerprint unavailable: anchoring the root without it");
   const key = loadKey();
   const publicClient = createPublicClient({ chain: base, transport: http(rpcUrl) });
   const capWei = parseEther(String(maxGasEth));
@@ -111,9 +150,9 @@ async function main() {
 
   for (const row of pending) {
     const { day, rootHash } = row;
-    const data = anchorCalldata(day, rootHash);
+    const data = anchorCalldata(day, rootHash, commitmentsHash);
     console.log(`day ${day}`);
-    console.log(`message ${anchorMessage(day, rootHash)}`);
+    console.log(`message ${anchorMessage(day, rootHash, commitmentsHash)}`);
     console.log(`calldata ${data}`);
     if (dryRun) {
       const from = (process.env.ANCHOR_BASE_SIGNER ?? "").trim();
@@ -153,16 +192,22 @@ async function main() {
     }
     const tx = await publicClient.getTransaction({ hash });
     const back = hexToString(tx.input);
-    if (back !== anchorMessage(day, rootHash)) {
+    if (back !== anchorMessage(day, rootHash, commitmentsHash)) {
       console.error("on-chain calldata does not match the planned message");
       process.exit(2);
     }
     spentWei += est.maxWei;
     await registerTx(day, hash);
   }
+  if (!commitmentsHash) {
+    console.error("commitments fingerprint was not anchored in this run");
+    process.exit(3);
+  }
 }
 
-main().catch((e) => {
-  console.error(e instanceof Error ? e.message : String(e));
-  process.exit(2);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(2);
+  });
+}

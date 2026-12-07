@@ -2009,6 +2009,73 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { description: Store unavailable }
 
+  /api/v1/commitments:
+    get:
+      operationId: getCommitmentsFingerprint
+      tags: [Observatory]
+      summary: Fingerprint of the published commitments and its Base anchor
+      description: |
+        The commitments listed on /commitments, as one JSON document, and its
+        fingerprint. The fingerprint is the sha256 of the document after RFC 8785
+        canonicalization (JCS) in UTF-8. The daily Base anchor (11:15 UTC) carries
+        it in the calldata vet402-anchor:v1:<day>:<ledger root>:commitments:<fingerprint>.
+        firstAnchor is the first anchor transaction found with the current fingerprint,
+        null until the next anchor writes it. history lists every fingerprint published
+        so far, oldest first. With format=canonical the answer is the exact bytes that
+        are hashed, with no trailing newline. No key needed. 30/min.
+      security: []
+      parameters:
+        - in: query
+          name: format
+          required: false
+          schema: { type: string, enum: [canonical] }
+      responses:
+        "200":
+          description: Fingerprint, canonical JSON, first anchor, history and how to check
+          headers:
+            Vet402-Signature:
+              $ref: "#/components/headers/Vet402Signature"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hash: { type: string, description: "sha256 of canonicalJson as 64 lowercase hex" }
+                  algorithm: { type: string, example: sha256 }
+                  canonicalization: { type: string }
+                  canonicalUrl: { type: string, format: uri }
+                  canonicalJson: { type: string }
+                  commitments: { type: object }
+                  firstAnchor:
+                    type: object
+                    nullable: true
+                    properties:
+                      chainId: { type: integer, example: 8453 }
+                      day: { type: string, format: date }
+                      txHash: { type: string }
+                      txUrl: { type: string, format: uri }
+                  anchor: { type: object }
+                  history:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        hash: { type: string }
+                        publishedOn: { type: string, format: date }
+                        firstAnchor: { type: object, nullable: true }
+                  about: { type: string }
+                  changes: { type: string }
+                  verify:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        text: { type: string }
+                        command: { type: string }
+                  humanReadable: { type: string, format: uri }
+                  retrievedAt: { type: string, format: date-time }
+        "429": { description: Rate limited }
+
   /api/v1/observatory/anchors:
     get:
       operationId: getLedgerAnchors

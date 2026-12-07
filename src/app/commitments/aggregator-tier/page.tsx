@@ -6,6 +6,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { TableScroll } from "@/components/site/TableScroll";
 import { aggTierConfig, aggTierPurchasingOff } from "@/lib/observatory/agg-tier-config";
 import { tierAggSchedulerEnabled } from "@/lib/observatory/tier-agg-scheduler";
+import { AGG_TIER_SELECTION_CANON, AGG_TIER_SETTINGS_CANON, COMMITMENTS_CANON } from "@/lib/commitments/commitments-canon";
 
 /**
  * /commitments/aggregator-tier — まとめ役ティアの約束文書（2026-11-30・TEN_OUT_OF_TEN A-L2 R1・R2）。
@@ -30,6 +31,26 @@ export const dynamic = "force-dynamic";
 
 function setting(value: number, unit: string): string {
   return value === 0 ? "0 (off)" : `${value.toLocaleString("en-US")} ${unit}`;
+}
+
+function settingValue(config: ReturnType<typeof aggTierConfig>, name: string): number {
+  switch (name) {
+    case "AGG_TIER_TOP_N":
+      return config.topN;
+    case "L1_AGG_TARGET_INTERVAL_H":
+      return config.targetIntervalH;
+    case "L1_AGG_DAILY_CAP_USDC":
+      return config.dailyCapUsdc;
+    case "L1_AGG_MAX_PRICE_PER_CALL_USDC":
+      return config.maxPricePerCallUsdc;
+    default:
+      return 0;
+  }
+}
+
+/** 正典の文の中の設定名（大文字の識別子）を <code> で出す。 */
+function withCodeNames(text: string) {
+  return text.split(/([A-Z][A-Z0-9_]{3,})/).map((part, i) => (i % 2 === 1 ? <code key={i}>{part}</code> : part));
 }
 
 export default async function AggregatorTierCommitmentPage() {
@@ -104,26 +125,13 @@ export default async function AggregatorTierCommitmentPage() {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td><code>AGG_TIER_TOP_N</code></td>
-              <td>Sellers taken from the top of the settlement index</td>
-              <td>{setting(config.topN, "sellers")}</td>
-            </tr>
-            <tr>
-              <td><code>L1_AGG_TARGET_INTERVAL_H</code></td>
-              <td>Target time between paid checks (L1) of one seller</td>
-              <td>{setting(config.targetIntervalH, "hours")}</td>
-            </tr>
-            <tr>
-              <td><code>L1_AGG_DAILY_CAP_USDC</code></td>
-              <td>Most this tier may spend in one UTC day</td>
-              <td>{setting(config.dailyCapUsdc, "USDC")}</td>
-            </tr>
-            <tr>
-              <td><code>L1_AGG_MAX_PRICE_PER_CALL_USDC</code></td>
-              <td>Highest price paid for one call</td>
-              <td>{setting(config.maxPricePerCallUsdc, "USDC")}</td>
-            </tr>
+            {AGG_TIER_SETTINGS_CANON.map((row) => (
+              <tr key={row.name}>
+                <td><code>{row.name}</code></td>
+                <td>{row.meaning}</td>
+                <td>{setting(settingValue(config, row.name), row.unit)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
         </TableScroll>
@@ -137,12 +145,9 @@ export default async function AggregatorTierCommitmentPage() {
           <span>Which sellers are in the tier</span>
         </h2>
         <ol className="doc-p list-decimal space-y-2 pl-6">
-          <li>
-            The top <code>AGG_TIER_TOP_N</code> sellers in the settlement index over the last 30 days,
-            ranked by on-chain amount received and by distinct payers.
-          </li>
-          <li>Sellers on an API key watchlist or with a registered webhook.</li>
-          <li>A catalog named by an aggregator under a data contract.</li>
+          {AGG_TIER_SELECTION_CANON.map((rule) => (
+            <li key={rule}>{withCodeNames(rule)}</li>
+          ))}
         </ol>
         <p className="doc-p">
           A seller is in the tier for what it is, not for who it is. The list of sellers in the tier is
@@ -155,7 +160,8 @@ export default async function AggregatorTierCommitmentPage() {
         </h2>
         <ul className="doc-p list-disc space-y-2 pl-6">
           <li>
-            Free check (L0, an unpaid request that reads the 402 answer): 30 minutes, once the tiered
+            Free check (L0, an unpaid request that reads the 402 answer):{" "}
+            {COMMITMENTS_CANON.aggregatorTier.freeCheckTargetIntervalMinutes} minutes, once the tiered
             probe ships. Today the catalog shares one queue.
           </li>
           <li>
