@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db/client";
 import { waitlistEntries } from "@/lib/db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
-import { isWaitlistInterest, packWaitlistNote, readWaitlistHost } from "@/lib/waitlist/input";
+import { cleanUtmSource, isWaitlistInterest, packWaitlistNote, readWaitlistHost } from "@/lib/waitlist/input";
 
 /**
  * POST /api/v1/waitlist — 有償面の意思表明の受け皿（C11）。
@@ -44,7 +44,12 @@ export async function POST(request: NextRequest) {
   if (!EMAIL_RE.test(email) || !isWaitlistInterest(interest) || !hostRead.ok || missingRetestHost) {
     return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
   }
-  const note = packWaitlistNote(hostRead.host, typeof body.note === "string" ? body.note : null);
+  // 2026-12-07: where the sign-up came from (e.g. utm_source=elizaos-plugin). A bad tag is dropped, not refused.
+  const note = packWaitlistNote(
+    hostRead.host,
+    typeof body.note === "string" ? body.note : null,
+    cleanUtmSource(body.utm_source),
+  );
   const db = getDb();
   if (!db) {
     return NextResponse.json({ error: "waitlist_unavailable" }, { status: 503, headers: perCaller });

@@ -2,6 +2,17 @@
 
 import { useState } from "react";
 import type { WaitlistInterest } from "@/lib/waitlist/input";
+import { cleanUtmSource } from "@/lib/waitlist/utm";
+
+/** utm_source from the page URL, kept only when it is a plain tag. The route checks it again. */
+function pageUtmSource(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return cleanUtmSource(new URLSearchParams(window.location.search).get("utm_source"));
+  } catch {
+    return null;
+  }
+}
 
 /** Reservation form. Saves a row. Sends no mail and takes no payment. */
 export default function ReservationForm({
@@ -18,6 +29,7 @@ export default function ReservationForm({
 
   async function submit() {
     setState("sending");
+    const utmSource = pageUtmSource();
     try {
       const res = await fetch("/api/v1/waitlist", {
         method: "POST",
@@ -27,6 +39,7 @@ export default function ReservationForm({
           interest,
           host: host.trim(),
           note,
+          ...(utmSource ? { utm_source: utmSource } : {}),
         }),
       });
       setState(res.ok ? "done" : "error");

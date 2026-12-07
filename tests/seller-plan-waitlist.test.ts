@@ -12,7 +12,12 @@ import { WatchArticle, watchHostFromQuery } from "@/app/watch/page";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 import { PricingSection } from "@/components/site/PricingSection";
 import { __setDbForTests } from "@/lib/db/client";
-import { hostFromWaitlistNote, packWaitlistNote } from "@/lib/waitlist/input";
+import {
+  cleanUtmSource,
+  hostFromWaitlistNote,
+  packWaitlistNote,
+  utmSourceFromWaitlistNote,
+} from "@/lib/waitlist/input";
 import { SITE_URL } from "@/lib/site-url";
 
 const read = (rel: string) => readFileSync(rel, "utf8");
@@ -247,4 +252,122 @@ test("/watch says alerts do not exist yet, fills the host from ?url=, and has no
   assert.doesNotMatch(html, PAYMENT_MOUTH);
   assert.match(read("src/app/watch/page.tsx"), /interest="seller_watch"/);
   assert.match(read("src/app/watch/page.tsx"), /noindex: true/);
+});
+
+// 2026-12-07: utm_source (e.g. elizaos-plugin from the Eliza plugin's /watch link) is packed on the note header.
+test("waitlist keeps a clean utm_source on the note, drops a bad one, and leaves sign-ups without it as before", async () => {
+  const priorProxy = process.env.PROXY_HEADER_SOURCE;
+  process.env.PROXY_HEADER_SOURCE = "generic";
+  const seen: { row: { email?: string; interest?: string; note?: string | null } | null } = { row: null };
+  try {
+    __setDbForTests({
+      insert() {
+        return {
+          values(row: { email?: string; interest?: string; note?: string | null }) {
+            if (row && typeof row === "object" && "email" in row) seen.row = row;
+            return {
+              onConflictDoNothing: async () => undefined,
+              onConflictDoUpdate() {
+                return { returning: async () => [] };
+              },
+            };
+          },
+        };
+      },
+    });
+
+    const tagged = await post(
+      {
+        email: "buyer@example.com",
+        interest: "seller_watch",
+        host: "api.seller.example",
+        note: "hi",
+        utm_source: "elizaos-plugin",
+      },
+      "203.0.113.41",
+    );
+    assert.equal(tagged.status, 201);
+    assert.equal(seen.row?.note, "host=api.seller.example\nutm_source=elizaos-plugin\nhi");
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), "api.seller.example");
+    assert.equal(utmSourceFromWaitlistNote(seen.row?.note ?? null), "elizaos-plugin");
+
+    const taggedNoHost = await post(
+      { email: "risk@example.com", interest: "risk_data", utm_source: "elizaos-plugin" },
+      "203.0.113.42",
+    );
+    assert.equal(taggedNoHost.status, 201);
+    assert.equal(seen.row?.note, "utm_source=elizaos-plugin");
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), null);
+    assert.equal(utmSourceFromWaitlistNote(seen.row?.note ?? null), "elizaos-plugin");
+
+    const bad = [
+      "https://evil.example/x?y=1",
+      "eliza plugin",
+      "a".repeat(65),
+      "203.0.113.9",
+      "<script>",
+      "",
+      42,
+      null,
+      ["elizaos-plugin"],
+    ];
+    let i = 0;
+    for (const value of bad) {
+      const res = await post(
+        { email: "buyer@example.com", interest: "seller_watch", host: "api.seller.example", utm_source: value },
+        `203.0.113.${50 + i++}`,
+      );
+      assert.equal(res.status, 201, `bad utm_source is dropped, not refused: ${JSON.stringify(value)}`);
+      assert.equal(seen.row?.note, "host=api.seller.example", JSON.stringify(value));
+      assert.equal(utmSourceFromWaitlistNote(seen.row?.note ?? null), null);
+    }
+
+    // Without utm_source a sign-up is stored exactly as before.
+    const plain = await post(
+      { email: "seller@example.com", interest: "seller_plan", host: "shop.example", note: "please measure" },
+      "203.0.113.70",
+    );
+    assert.equal(plain.status, 201);
+    assert.equal(seen.row?.note, "host=shop.example\nplease measure");
+    assert.equal(utmSourceFromWaitlistNote(seen.row?.note ?? null), null);
+
+    // Free text cannot pose as the tag.
+    const spoof = await post(
+      { email: "seller@example.com", interest: "premium_data", note: "utm_source=elizaos-plugin" },
+      "203.0.113.71",
+    );
+    assert.equal(spoof.status, 201);
+    assert.equal(utmSourceFromWaitlistNote(seen.row?.note ?? null), null);
+    assert.equal(hostFromWaitlistNote(seen.row?.note ?? null), null);
+  } finally {
+    __setDbForTests(null);
+    if (priorProxy === undefined) delete process.env.PROXY_HEADER_SOURCE;
+    else process.env.PROXY_HEADER_SOURCE = priorProxy;
+  }
+});
+
+test("host and utm_source together stay inside the 500-character note limit", () => {
+  const host = `${"h".repeat(60)}.${"a".repeat(60)}.${"b".repeat(60)}.${"c".repeat(60)}.example`.slice(0, 253);
+  const tag = "t".repeat(64);
+  assert.equal(cleanUtmSource(tag), tag);
+  assert.equal(cleanUtmSource(`${tag}x`), null);
+  for (const note of [null, "", "n".repeat(500), "n".repeat(10)]) {
+    const packed = packWaitlistNote(host, note, tag);
+    assert.ok(packed);
+    assert.ok(packed.length <= 500, `length ${packed.length}`);
+    assert.equal(utmSourceFromWaitlistNote(packed), tag);
+    assert.ok(packed.startsWith(`host=${host}\nutm_source=${tag}`));
+  }
+  assert.equal(packWaitlistNote(null, null, tag), `utm_source=${tag}`);
+  assert.equal(packWaitlistNote(null, null, "bad tag"), null);
+  assert.equal(packWaitlistNote("shop.example", "x", null), packWaitlistNote("shop.example", "x"));
+});
+
+test("the reservation form reads utm_source from the page URL and the form bundle does not import the host parser", () => {
+  const form = read("src/components/site/ReservationForm.tsx");
+  assert.match(form, /window\.location\.search/);
+  assert.match(form, /get\("utm_source"\)/);
+  assert.match(form, /utm_source: utmSource/);
+  assert.match(form, /import type \{ WaitlistInterest \} from "@\/lib\/waitlist\/input"/);
+  assert.doesNotMatch(read("src/lib/waitlist/utm.ts"), /^import /m);
 });
