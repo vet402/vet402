@@ -16,10 +16,12 @@ import {
   reputationHeadline,
   reputationHostEvidence,
   reputationListingAges,
+  reputationCanonicalPath,
   reputationPageEligible,
   reputationSellerPath,
   reputationSummarySentence,
 } from "@/lib/sellers/reputation";
+import { SITE_URL } from "@/lib/site-url";
 import { getSellerDetailCached } from "@/lib/sellers/cached";
 import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
 import { parseSellerHostParam } from "@/lib/sellers/host";
@@ -30,6 +32,10 @@ import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInte
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
 
 type Props = { params: Promise<{ host: string }> };
+
+function canonicalUrlFor(path: string): string {
+  return `${SITE_URL}${path}`;
+}
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { host: raw } = await params;
@@ -49,13 +55,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = stale
     ? `Does ${host} still deliver? x402 purchase record | vet402`
     : `Does ${host} deliver? x402 purchase record | vet402`;
+  const meta = pageMetadata({
+    title,
+    description: `vet402 purchase records for ${host}: each listing vet402 bought with a real x402 payment where the latest purchase delivered a response, with delivery age on each row.`,
+    path: reputationSellerPath(host),
+    noindex: !indexable,
+  });
+  // 2026-12-08 SEO P1-4: /sellers/{host} carries the same host's purchase record and more. Point the canonical
+  // there whenever that page renders (a board host with a detail read). Otherwise keep the self canonical.
+  const canonicalPath = reputationCanonicalPath(host, detail !== null);
   return {
-    ...pageMetadata({
-      title,
-      description: `vet402 purchase records for ${host}: each listing vet402 bought with a real x402 payment where the latest purchase delivered a response, with delivery age on each row.`,
-      path: reputationSellerPath(host),
-      noindex: !indexable,
-    }),
+    ...meta,
+    alternates: { ...meta.alternates, canonical: canonicalUrlFor(canonicalPath) },
     title: { absolute: title },
   };
 }

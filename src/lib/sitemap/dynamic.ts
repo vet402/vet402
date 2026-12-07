@@ -55,10 +55,19 @@ export function sitemapResponse(urls: readonly DynamicSitemapUrl[]): Response {
   });
 }
 
-/** Reputation hosts that also pass the I4 index gate: the /x402/sellers/{host} pages that render without noindex. */
-export function reputationSitemapHosts(reputationHosts: readonly string[], indexableHosts: readonly string[]): string[] {
+/**
+ * Reputation hosts that also pass the I4 index gate: the /x402/sellers/{host} pages that render without noindex.
+ * 2026-12-08 SEO P1-4: a host whose /sellers/{host} page renders (sellerPageHosts: the seller board hosts) has its
+ * canonical on that page, so its /x402/sellers/{host} URL stays out of every sitemap.
+ */
+export function reputationSitemapHosts(
+  reputationHosts: readonly string[],
+  indexableHosts: readonly string[],
+  sellerPageHosts: readonly string[],
+): string[] {
   const indexable = new Set(indexableHosts);
+  const canonicalElsewhere = new Set(sellerPageHosts);
   return [...new Set(reputationHosts)]
-    .filter((h) => indexable.has(h) && parseSellerHostParam(h) === h)
+    .filter((h) => indexable.has(h) && !canonicalElsewhere.has(h) && parseSellerHostParam(h) === h)
     .sort((a, b) => a.localeCompare(b));
 }

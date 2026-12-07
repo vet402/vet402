@@ -24,6 +24,10 @@ export type BlogPost = {
   answer?: string;
   /** 問いと答え（FAQPage JSON-LD と本文の下の Questions）。答えは本文にある数字だけを使う。 */
   faq?: { question: string; answer: string }[];
+  /**
+   * 2026-12-08 SEO: one internal link shown right under the H1, before the body (text, then the link, then after).
+   */
+  leadLink?: { text: string; href: string; label: string; after: string };
   /** Plain paragraphs, rendered in order. Keep server-renderable (no client-only content). */
   body: string[];
   /**
@@ -92,20 +96,28 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     slug: "what-is-x402",
-    title: "What is x402? The HTTP status code that waited 28 years for a job",
+    // 2026-12-08 SEO P1-3: "What is x402?" belongs to /x402. This post keeps the history intent: RFC 2068 (1997)
+    // reserved 402, and x402 gave it a use 28 years later.
+    title: "HTTP 402 waited 28 years for a job",
     description:
       "What is x402? It's the machine-payment protocol that finally gave HTTP 402 Payment Required something to do, letting an AI agent pay for an API call in a single request. Here's how it works, where it stands today, and the one thing it deliberately doesn't tell you.",
     // 2026-11-12 SEO: 「What is x402」は主柱ページ /x402 が持つ。ブログは HTTP 402 の物語の版として
     // 「HTTP 402 Payment Required」の語を持ち、本文の末尾から /x402 へ渡す（同じ語の取り合いをやめる）。
-    seoTitle: "HTTP 402 Payment Required: how x402 put it to work",
+    seoTitle: "The history of HTTP 402, from RFC 2068 to x402",
     seoDescription:
       "The history of HTTP 402 Payment Required, and how x402 turned it into payments for AI agents. The protocol reference with live data is at vet402.com/x402.",
     publishedAt: "2026-08-13",
     updatedAt: "2026-11-10",
     editorsNote:
       "Editor's note (2026-09-29): corrected the reading of arXiv:2606.26028, updated the header names to x402 v2, and noted how the agenteconomy.to total compares with the Visa and Artemis raw figure. The closing paragraph now describes what vet402 does today, buying from x402 endpoints and publishing what was delivered, and the decision API built on those purchases, instead of the older trust score, which is deprecated. Editor's note (2026-11-10): described refunds per payment scheme and linked the reference page at /x402.",
+    leadLink: {
+      text: "For what x402 is and how it works today, with live payment data, see ",
+      href: "/x402",
+      label: "What is x402?",
+      after: ". This post is the history.",
+    },
     body: [
-      "When the web was young, its designers left a door open and never built the room behind it. HTTP 402 Payment Required has been reserved in the specification since the 1990s, a status code with a name, a number, and no agreed meaning. For most of three decades it sat unused: there was no standard way for a server to say \"pay me\" and no standard way for a client to answer. Browsers had cookies and logins and, eventually, checkout pages, but the protocol itself never learned to charge for a request. 402 was a placeholder waiting for a use case that hadn't arrived yet.",
+      "When the web was young, its designers left a door open and never built the room behind it. HTTP 402 Payment Required has been reserved in the specification since RFC 2068 in 1997, a status code with a name, a number, and no agreed meaning. For most of three decades it sat unused: there was no standard way for a server to say \"pay me\" and no standard way for a client to answer. Browsers had cookies and logins and, eventually, checkout pages, but the protocol itself never learned to charge for a request. 402 was a placeholder waiting for a use case that hadn't arrived yet.",
       "x402 is what finally gave that status code a job. It is a machine-payment protocol built directly on HTTP 402. The flow is deliberately small: a caller requests a paid endpoint, the server responds with 402 and a set of payment terms, the caller pays, and then retries the same request with proof of that payment attached. On the second try the server sees the proof and returns the actual content. No account to create, no invoice to reconcile, no human clicking approve. The request and the payment travel in the same protocol that already moves everything else on the web.",
       "The mechanics underneath are worth naming, because \"pay on-chain and re-send\" glosses over the part that makes it fast. The payment terms arrive with the 402 as an accepts array. In x402 v2 they sit inside a base64 PAYMENT-REQUIRED header (v1 put them in the response body). Each entry is a concrete option: a scheme, a network, an amount, a recipient. The retry does not make a second, separate blockchain round trip. It carries the payment in a PAYMENT-SIGNATURE header (v1 called it X-PAYMENT), and for the common scheme that payload is an EIP-3009 transferWithAuthorization the payer signs off-chain, so settlement needs no gas from them and no prior token approval. A facilitator service verifies that authorization and submits it on-chain on the server's behalf, which is why an API provider can accept x402 without running a node or holding a wallet in the request path.",
       "That is a strange thing to want until you picture who is doing the calling. The caller x402 was built for is usually not a person. It is an AI agent hitting an API on its own, dozens or thousands of times, faster than any manual approval flow could keep up with. Card rails assume a human on one side: a billing relationship set up in advance, a statement reviewed later, a chargeback available if something goes wrong. Agent-to-agent commerce has none of that patience. An agent needs to discover a price and settle it inside a single round trip, the same way it would follow a redirect. x402 makes payment a property of the request rather than a relationship negotiated around it.",

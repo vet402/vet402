@@ -130,6 +130,16 @@ export default async function BlogPostPage({
           </p>
         ) : null}
 
+        {post.leadLink ? (
+          <p className="doc-p mt-8">
+            {post.leadLink.text}
+            <Link href={post.leadLink.href} className="doc-link">
+              {post.leadLink.label}
+            </Link>
+            {post.leadLink.after}
+          </p>
+        ) : null}
+
         <div className="mt-8 space-y-4 text-brand">
           {post.body.map((paragraph, i) => (
             <p key={i} className="doc-p">

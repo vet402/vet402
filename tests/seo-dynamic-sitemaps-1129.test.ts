@@ -11,10 +11,12 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 test("reputation sitemap keeps only hosts that also pass the I4 gate", () => {
   assert.deepEqual(
-    reputationSitemapHosts(["b.example", "a.example", "gone.example", "a.example", "../bad"], ["a.example", "b.example", "../bad"]),
+    reputationSitemapHosts(["b.example", "a.example", "gone.example", "a.example", "../bad"], ["a.example", "b.example", "../bad"], []),
     ["a.example", "b.example"],
   );
-  assert.deepEqual(reputationSitemapHosts(["a.example"], []), []);
+  assert.deepEqual(reputationSitemapHosts(["a.example"], [], []), []);
+  // 2026-12-08 P1-4: a host with /sellers/{host} (seller board host) has its canonical there and stays out.
+  assert.deepEqual(reputationSitemapHosts(["a.example", "b.example"], ["a.example", "b.example"], ["a.example"]), ["b.example"]);
 });
 
 test("both routes are rendered per request and answer 503 when a read fails", () => {

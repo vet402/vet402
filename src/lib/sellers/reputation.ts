@@ -114,6 +114,14 @@ export function reputationSellerPath(host: string): string {
   return `/x402/sellers/${encodeURIComponent(host)}`;
 }
 
+/**
+ * 2026-12-08 SEO P1-4: canonical path for /x402/sellers/{host}. When /sellers/{host} renders for the host
+ * (sellerPageExists), the canonical is that page; otherwise the reputation page keeps its own path.
+ */
+export function reputationCanonicalPath(host: string, sellerPageExists: boolean): string {
+  return sellerPageExists ? `/sellers/${encodeURIComponent(host)}` : reputationSellerPath(host);
+}
+
 /** 届いた出品だけが 2 件以上で、失敗系カウントがすべて 0 のホストを delivered 降順→host 昇順で limit 件。 */
 export function selectReputationHosts(sellers: SellerSummary[], limit = 50): string[] {
   const eligible = sellers.filter(

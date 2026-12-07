@@ -257,16 +257,22 @@ async function reputationSitemapEntries(): Promise<MetadataRoute.Sitemap> {
   try {
     const { getReputationHostsCached } = await import("@/lib/sellers/reputation");
     const { getIndexableSellerHostsCached } = await import("@/lib/sellers/seller-index");
+    const { getSellerBoardCached } = await import("@/lib/sellers/cached");
+    const { reputationSitemapHosts } = await import("@/lib/sitemap/dynamic");
     // 2026-11-27 I4: /x402/sellers/{host} is noindex unless the host passes the I4 gate, so list only those.
     // If either read fails, list none (a sitemap must not point at noindex pages or name undelivered sellers).
-    const [reputationHosts, indexable] = await Promise.race([
-      Promise.all([getReputationHostsCached(), getIndexableSellerHostsCached()]),
+    // 2026-12-08 SEO P1-4: hosts on the seller board have their canonical on /sellers/{host}, so they stay out.
+    const [reputationHosts, indexable, board] = await Promise.race([
+      Promise.all([getReputationHostsCached(), getIndexableSellerHostsCached(), getSellerBoardCached()]),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error("reputation hosts read timeout")), REPUTATION_SITEMAP_READ_MS);
       }),
     ]);
-    const indexableSet = new Set(indexable);
-    const hosts = reputationHosts.filter((h) => indexableSet.has(h));
+    const hosts = reputationSitemapHosts(
+      reputationHosts,
+      indexable,
+      board.sellers.map((s) => s.host),
+    );
     return hosts.map((host) => ({
       url: `${SITE_URL}/x402/sellers/${encodeURIComponent(host)}`,
       lastModified: REV_2026_11_16,

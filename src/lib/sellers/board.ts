@@ -388,6 +388,8 @@ export type SellerDetailCacheView = {
   headline: { at: string | null; chain: string | null };
   otherChainSummary: string | null;
   deliveryCalendar: DeliveryCalendar | null;
+  /** 2026-12-08: newest settled purchase over the full read (sellerLastBoughtAt). Missing on older cache entries. */
+  lastBoughtAt?: string | null;
   reputation?: {
     hostEvidence: EvidenceAge & { allListingsStale: boolean };
     deliveredListings: SellerListing[];
@@ -467,6 +469,25 @@ export function sellerHeadline(detail: Pick<SellerDetail, "summary" | "listings"
     }
   }
   return { at, chain };
+}
+
+/**
+ * 2026-12-08 SEO: the newest vet402 purchase on this host whose payment settled on-chain (status 'settled'),
+ * from the rows the detail holds (Base latest and earlier rows, and the newest other-chain row). null when
+ * none of them settled. A trimmed detail (cacheView) uses the value computed from the full read.
+ */
+export function sellerLastBoughtAt(detail: Pick<SellerDetail, "listings" | "cacheView">): string | null {
+  if (detail.cacheView) return detail.cacheView.lastBoughtAt ?? null;
+  let at: string | null = null;
+  const consider = (status: string, attemptedAt: string) => {
+    if (status === "settled" && (!at || attemptedAt > at)) at = attemptedAt;
+  };
+  for (const l of detail.listings) {
+    if (l.latest) consider(l.latest.facts.status, l.latest.facts.attemptedAt);
+    for (const e of l.earlier) consider(e.facts.status, e.facts.attemptedAt);
+    if (l.otherChain) consider(l.otherChain.status, l.otherChain.attemptedAt);
+  }
+  return at;
 }
 
 /** 出品の並び: 購入のある出品を新しい順、まだの出品は resource_key 順。時刻は Base と otherChain の新しい方。 */

@@ -29,7 +29,8 @@ if (!TEST_DB) {
       edgeOut: "i4-edge-out.example", // delivered 30 days plus 1 minute ago
       stale: "i4-stale.example", // delivered 45 days ago, recent purchases failed
       settledOnly: "i4-settled-only.example", // settled, paid HTTP 500, never delivered
-      claimed: "i4-claimed.example", // no purchases, payee wallet claimed
+      claimed: "i4-claimed.example", // one settled purchase (HTTP 500), payee wallet claimed
+      claimedUnpaid: "i4-claimed-unpaid.example", // no purchases, payee wallet claimed (2026-12-08 P1-5: stays out)
       offBoard: "i4-off-board.example", // delivered, but not on the board list
     };
     const payTo = (i: number) => `0x${(0xa0 + i).toString(16).padStart(40, "0")}`;
@@ -70,17 +71,19 @@ if (!TEST_DB) {
     const settledEp = await endpoint(HOSTS.settledOnly, w.settledOnly);
     await purchase(settledEp, w.settledOnly, 500, 1 * DAY);
     await purchase(settledEp, w.settledOnly, 202, 3 * DAY);
-    await endpoint(HOSTS.claimed, w.claimed);
+    await purchase(await endpoint(HOSTS.claimed, w.claimed), w.claimed, 500, 2 * DAY);
+    await endpoint(HOSTS.claimedUnpaid, w.claimedUnpaid);
     await purchase(await endpoint(HOSTS.offBoard, w.offBoard), w.offBoard, 200, 1 * DAY);
     await db.execute(sql`
       INSERT INTO verified_payees (wallet, name, url, signature)
-      VALUES (${w.claimed}, 'i4 test payee', ${`https://${HOSTS.claimed}`}, '0xsig')`);
+      VALUES (${w.claimed}, 'i4 test payee', ${`https://${HOSTS.claimed}`}, '0xsig'),
+             (${w.claimedUnpaid}, 'i4 test payee unpaid', ${`https://${HOSTS.claimedUnpaid}`}, '0xsig')`);
 
-    const board = [HOSTS.fresh, HOSTS.edgeIn, HOSTS.edgeOut, HOSTS.stale, HOSTS.settledOnly, HOSTS.claimed];
+    const board = [HOSTS.fresh, HOSTS.edgeIn, HOSTS.edgeOut, HOSTS.stale, HOSTS.settledOnly, HOSTS.claimed, HOSTS.claimedUnpaid];
     try {
       const before = await readIndexableSellerHosts(db, board);
       assert.deepEqual(before, [HOSTS.claimed, HOSTS.edgeIn, HOSTS.fresh].sort((a, b) => a.localeCompare(b)));
-      for (const out of [HOSTS.edgeOut, HOSTS.stale, HOSTS.settledOnly, HOSTS.offBoard]) {
+      for (const out of [HOSTS.edgeOut, HOSTS.stale, HOSTS.settledOnly, HOSTS.offBoard, HOSTS.claimedUnpaid]) {
         assert.equal(before.includes(out), false, `${out} must stay out of the index list`);
       }
 
@@ -96,7 +99,7 @@ if (!TEST_DB) {
       const afterAge = await readIndexableSellerHosts(db, board);
       assert.deepEqual(afterAge, [HOSTS.edgeIn]);
     } finally {
-      await db.execute(sql`DELETE FROM verified_payees WHERE wallet = ${w.claimed}`);
+      await db.execute(sql`DELETE FROM verified_payees WHERE wallet IN (${w.claimed}, ${w.claimedUnpaid})`);
       for (const id of created) {
         await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id = ${id}::uuid`);
         await db.execute(sql`DELETE FROM x402_endpoints WHERE id = ${id}::uuid`);

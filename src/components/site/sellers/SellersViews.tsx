@@ -108,10 +108,24 @@ export function fixFirstHeading(day: string | null): string {
   return day ? `What to fix first, as of ${day}` : "What to fix first";
 }
 
-export function sellerPageTitle(host: string, lastAttemptAt: string | null = null, chain: string | null = null): string {
-  const bare = sellerHeading(host, lastAttemptAt, chain);
-  const full = `${bare} | vet402`;
-  return full.length <= TITLE_MAX ? full : bare;
+/**
+ * 2026-12-08 SEO: a title past this length is cut far beyond TITLE_MAX, so sellerPageTitle drops its tail
+ * (first " | vet402", then the date). The host is never cut.
+ */
+export const SELLER_TITLE_SOFT_MAX = 75;
+
+/**
+ * /sellers/[host] の <title>（2026-12-08 SEO 監査）: "{host}: x402 purchase record, last bought {date} | vet402"。
+ * date は vet402 の最新の settled の購入の UTC 日付（sellerLastBoughtAt）。無ければ日付を付けない。
+ * SELLER_TITLE_SOFT_MAX を超えるなら後ろから落とす（接尾辞 → 日付）。h1 と OG の表題は sellerHeading のまま。
+ */
+export function sellerPageTitle(host: string, lastBoughtAt: string | null = null): string {
+  const day = lastBoughtAt && /^\d{4}-\d{2}-\d{2}/.test(lastBoughtAt) ? lastBoughtAt.slice(0, 10) : null;
+  const base = `${host}: x402 purchase record`;
+  const candidates = day
+    ? [`${base}, last bought ${day} | vet402`, `${base}, last bought ${day}`, `${base} | vet402`]
+    : [`${base} | vet402`];
+  return candidates.find((t) => t.length <= SELLER_TITLE_SOFT_MAX) ?? base;
 }
 
 /** meta description と JSON-LD。最新の購入が Base 以外なら、その鎖の公開名を入れる。 */

@@ -8,6 +8,7 @@ import type { DeliveryCalendar } from "./delivery-calendar";
 import { buildDeliveryCalendar } from "./delivery-calendar";
 import {
   sellerHeadline as headlineFromListings,
+  sellerLastBoughtAt,
   type SellerDetail,
   type SellerListing,
 } from "./board";
@@ -57,6 +58,7 @@ export function buildSellerDetailCacheViewBase(full: SellerDetail): SellerDetail
     headline: headlineFromListings(full),
     otherChainSummary: otherChainSummaryLine(full.listings),
     deliveryCalendar: deliveryCalendarOf(full),
+    lastBoughtAt: sellerLastBoughtAt({ listings: full.listings }),
   };
 }
 

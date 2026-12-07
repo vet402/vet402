@@ -13,6 +13,7 @@ import {
   readHostsWithDeliveredOnNetwork,
   readHostsWithDeliveredOnNetworkInWindow,
   readHostsWithPayeeClaim,
+  readHostsWithSettledPurchase,
 } from "./reader";
 
 /** Same 30-day window as the host badge and export.csv?days=30. */
@@ -33,11 +34,17 @@ export type SellerIndexGate = {
   deliveredWithinWindow: boolean;
   /** Host-bound payee claim, or a wallet claim when this host is not undelivered-only on the latest row. */
   payeeClaimed: boolean;
+  /**
+   * 2026-12-08 SEO P1-5: at least one settled vet402 purchase on this host (any chain). false keeps the page
+   * noindex and out of the sitemap. Left out (undefined) only by callers that pass no settled set.
+   */
+  settledPurchase?: boolean;
 };
 
 /** Whether /sellers/{host} (and the parallel /x402/sellers/{host} surface) may leave noindex. */
 export function sellerPageIndexable(gate: SellerIndexGate): boolean {
   if (parseSellerHostParam(gate.host) !== gate.host) return false;
+  if (gate.settledPurchase === false) return false;
   return gate.deliveredWithinWindow || gate.payeeClaimed;
 }
 
@@ -45,11 +52,13 @@ export function sellerIndexGateOf(
   host: string,
   deliveredHosts: ReadonlySet<string>,
   claimedHosts: ReadonlySet<string>,
+  settledHosts?: ReadonlySet<string>,
 ): SellerIndexGate {
   return {
     host,
     deliveredWithinWindow: deliveredHosts.has(host),
     payeeClaimed: claimedHosts.has(host),
+    ...(settledHosts ? { settledPurchase: settledHosts.has(host) } : {}),
   };
 }
 
@@ -70,18 +79,22 @@ export function selectIndexableSellerHosts(
   boardHosts: readonly string[],
   deliveredHosts: ReadonlySet<string>,
   claimedHosts: ReadonlySet<string>,
+  settledHosts?: ReadonlySet<string>,
 ): string[] {
-  const out = boardHosts.filter((h) => sellerPageIndexable(sellerIndexGateOf(h, deliveredHosts, claimedHosts)));
+  const out = boardHosts.filter((h) =>
+    sellerPageIndexable(sellerIndexGateOf(h, deliveredHosts, claimedHosts, settledHosts)),
+  );
   return [...new Set(out)].sort((a, b) => a.localeCompare(b));
 }
 
 /** Reads both host sets and applies the gate. A failed read throws; callers treat that as "list none". */
 export async function readIndexableSellerHosts(db: Db, boardHosts: readonly string[]): Promise<string[]> {
-  const [deliveredHosts, claimedHosts] = await Promise.all([
+  const [deliveredHosts, claimedHosts, settledHosts] = await Promise.all([
     readHostsWithDeliveredInWindow(db, SELLER_INDEX_DELIVERY_WINDOW_DAYS),
     readHostsWithPayeeClaim(db),
+    readHostsWithSettledPurchase(db),
   ]);
-  return selectIndexableSellerHosts(boardHosts, deliveredHosts, claimedHosts);
+  return selectIndexableSellerHosts(boardHosts, deliveredHosts, claimedHosts, settledHosts);
 }
 
 async function collectIndexableSellerHosts(): Promise<string[]> {
@@ -112,6 +125,7 @@ export async function readIndexableHostsOnNetwork(db: Db, networkFilter: string)
     readHostsWithDeliveredInWindow(db, SELLER_INDEX_DELIVERY_WINDOW_DAYS),
     readHostsWithPayeeClaim(db),
   ]);
+  // Candidates already delivered on the chain, so each has a settled purchase (deliveredPredicate needs settled).
   const candidates = [...deliveredOnNetwork].sort((a, b) => a.localeCompare(b));
   return selectIndexableSellerHosts(candidates, deliveredHosts, claimedHosts);
 }
@@ -123,6 +137,7 @@ export async function readIndexableHostsOnNetworkInWindow(db: Db, networkFilter:
     readHostsWithDeliveredInWindow(db, days),
     readHostsWithPayeeClaim(db),
   ]);
+  // Candidates already delivered on the chain, so each has a settled purchase (deliveredPredicate needs settled).
   const candidates = [...deliveredOnNetwork].sort((a, b) => a.localeCompare(b));
   return selectIndexableSellerHosts(candidates, deliveredHosts, claimedHosts);
 }

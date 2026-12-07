@@ -8,7 +8,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { applySellerShareMeta } from "@/lib/og/seller-og";
 import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
-import { resolveSellerPage, sellerHeadline, type SellerPageData } from "@/lib/sellers/board";
+import { resolveSellerPage, sellerHeadline, sellerLastBoughtAt, type SellerPageData } from "@/lib/sellers/board";
 import {
   getPurchasedHostsCached,
   getSellerBoardCached,
@@ -120,7 +120,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   );
   // 2026-09-28 SEO 監査: layout の template（"%s | vet402"）を通さず、長さを見て接尾辞を
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。
-  return { ...meta, title: { absolute: sellerPageTitle(host, head.at, head.chain) } };
+  // 2026-12-08 SEO: <title> names the newest settled purchase date ("last bought"), not the newest attempt.
+  const lastBoughtAt = detailForTitle ? sellerLastBoughtAt(detailForTitle) : null;
+  return { ...meta, title: { absolute: sellerPageTitle(host, lastBoughtAt) } };
 }
 
 export default async function SellerPage({ params, searchParams }: Props) {

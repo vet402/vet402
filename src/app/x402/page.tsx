@@ -352,6 +352,10 @@ export default async function X402PillarPage() {
             How to check a seller
           </Link>
           ,{" "}
+          <Link href="/x402/ways-to-check-a-seller" className="doc-link">
+            Ways to check an x402 seller before paying
+          </Link>
+          ,{" "}
           <Link href="/x402/seller-reputation-api" className="doc-link">
             x402 seller reputation API
           </Link>

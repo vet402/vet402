@@ -938,6 +938,21 @@ export async function readHostsWithDeliveredInWindow(db: Db, days: number): Prom
   return new Set(rowsOf(raw).map((r) => String(r.host)));
 }
 
+/**
+ * 2026-12-08 SEO P1-5: hosts with at least one vet402 purchase whose payment settled on-chain (status 'settled',
+ * any chain, publicly visible). A host outside this set has zero settled vet402 purchases, so its seller page
+ * stays noindex and out of the sitemap even when the payee wallet is claimed.
+ */
+export async function readHostsWithSettledPurchase(db: Db): Promise<Set<string>> {
+  const raw = await db.execute(sql`
+    SELECT DISTINCT ${HOST_SQL} AS host
+    FROM x402_l1_purchases pu
+    JOIN x402_endpoints e ON e.id = pu.endpoint_id
+    WHERE pu.status = 'settled'
+      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
+  return new Set(rowsOf(raw).map((r) => String(r.host)));
+}
+
 /** Hosts with at least one delivered purchase on a chain (networkFilterIds spellings). Used with the I4 gate on chain guide pages. */
 export async function readHostsWithDeliveredOnNetwork(db: Db, networkFilter: string): Promise<Set<string>> {
   const ids = networkFilterIds(networkFilter);

@@ -49,7 +49,8 @@ test("reputation sitemap entries are filtered by the I4 gate", () => {
   const i = src.indexOf("async function reputationSitemapEntries");
   const seg = src.slice(i, src.indexOf("async function sellerIndexSitemapEntries"));
   assert.match(seg, /getIndexableSellerHostsCached/);
-  assert.match(seg, /indexableSet\.has/);
+  // 2026-12-08: the I4 filter moved into reputationSitemapHosts (unit-tested in seo-dynamic-sitemaps-1129).
+  assert.match(seg, /reputationSitemapHosts\(\s*reputationHosts,\s*indexable,/);
 });
 
 test("seller index counts: sitemap URL count matches indexable page count", () => {

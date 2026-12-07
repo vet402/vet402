@@ -12,7 +12,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FixFirstView, SellerDetailView, SellersIndexView, sellerDescription, sellerPageTitle, TITLE_MAX } from "@/components/site/sellers/SellersViews";
+import {
+  FixFirstView,
+  SELLER_TITLE_SOFT_MAX,
+  SellerDetailView,
+  SellersIndexView,
+  sellerDescription,
+  sellerPageTitle,
+  TITLE_MAX,
+} from "@/components/site/sellers/SellersViews";
 import { buildSellerBoard, buildSellerDetail, markRebuyEligible, searchSellers, sellerHeadline, type LatestRow } from "@/lib/sellers/board";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
 
@@ -538,16 +546,29 @@ test("SellerDetailView: 照合待ちの行は失敗と書かず、時刻も書�
   assert.match(ff, /1 more are awaiting on-chain verification and are not counted here/);
 });
 
-test("売り手頁の <title> は最新の購入日つきの事実の言い方で、60 字を超えるなら接尾辞を落とす（2026-09-29）", () => {
-  assert.equal(sellerPageTitle("a.io"), "a.io: x402 purchase results on Base | vet402");
+test("売り手頁の <title> は最新の settled の購入日（last bought）つきで、長いときは後ろから落とす（2026-12-08）", () => {
+  assert.equal(sellerPageTitle("a.io"), "a.io: x402 purchase record | vet402");
   assert.ok(sellerPageTitle("a.io").length <= TITLE_MAX);
-  assert.equal(sellerPageTitle("a.io", "2026-09-22T00:01:36Z"), "a.io: x402 purchase results on Base, latest attempt 2026-09-22");
+  assert.equal(sellerPageTitle("a.io", "2026-09-22T00:01:36Z"), "a.io: x402 purchase record, last bought 2026-09-22 | vet402");
   assert.equal(
-    sellerPageTitle("a.io", "2026-10-19T03:31:00Z", "BSC"),
-    "a.io: x402 purchase results on Base, latest attempt 2026-10-19 on BSC",
+    sellerPageTitle("api.example.com", "2026-09-22T00:01:36Z"),
+    "api.example.com: x402 purchase record, last bought 2026-09-22 | vet402",
   );
-  assert.equal(sellerPageTitle("api.example.com", "2026-09-22T00:01:36Z"), "api.example.com: x402 purchase results on Base, latest attempt 2026-09-22");
-  assert.equal(sellerPageTitle("x.io", "garbage"), "x.io: x402 purchase results on Base | vet402");
+  // Past SELLER_TITLE_SOFT_MAX: drop " | vet402" first, then the date. The host is never cut.
+  assert.equal(
+    sellerPageTitle("long-seller-name.example.io", "2026-09-22T00:01:36Z"),
+    "long-seller-name.example.io: x402 purchase record, last bought 2026-09-22",
+  );
+  assert.equal(
+    sellerPageTitle("agent-tools.jbarkules.workers.dev", "2026-09-22T00:01:36Z"),
+    "agent-tools.jbarkules.workers.dev: x402 purchase record | vet402",
+  );
+  const huge = `${"a".repeat(55)}.example`;
+  assert.equal(sellerPageTitle(huge, "2026-09-22T00:01:36Z"), `${huge}: x402 purchase record`);
+  for (const t of [sellerPageTitle("a.io", "2026-09-22T00:01:36Z"), sellerPageTitle("agent-tools.jbarkules.workers.dev", "2026-09-22")]) {
+    assert.ok(t.length <= SELLER_TITLE_SOFT_MAX, t);
+  }
+  assert.equal(sellerPageTitle("x.io", "garbage"), "x.io: x402 purchase record | vet402");
   assert.doesNotMatch(sellerPageTitle("a.io", "2026-09-22T00:01:36Z"), /working/);
   assert.equal(
     sellerDescription("mailpulse.theaslangroupllc.com", "BSC"),

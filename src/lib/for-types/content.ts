@@ -31,10 +31,11 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
     slug: "agent-developers",
     path: "/for/agent-developers",
     trackEvent: "for_agent_developers_view",
-    title: "For agent developers: check before pay",
+    // 2026-12-08 SEO: title names the task and the two install paths (SDK, MCP); the layout adds " | vet402".
+    title: "Add x402 seller checks to your agent (SDK, MCP)",
     description:
       "Wire vet402 into an x402-paying agent with TypeScript, curl, or MCP. Check the seller record before the agent signs.",
-    h1: "For agent developers",
+    h1: "Check the seller before your agent pays",
     lead: "Install vet402 and call check on the seller URL before the agent signs.",
     codeLabel: "TypeScript: check before pay",
     code: checkTs,
