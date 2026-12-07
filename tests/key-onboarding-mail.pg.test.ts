@@ -178,16 +178,6 @@ if (!TEST_DB) {
     assert.equal(fail.sent.length, 1);
     assert.equal((await mailRows()).length, 0);
 
-    const throwing = await runDormantKeyMail({
-      now: NOW,
-      send: async () => {
-        throw new Error("network down");
-      },
-      env: ON,
-    });
-    assert.equal(throwing.failed, 1);
-    assert.equal((await mailRows()).length, 0);
-
     const unset = await runDormantKeyMail({ now: NOW, send: async () => ({ skipped: "mail_unset" }), env: ON });
     assert.equal(unset.mailUnset, true);
     assert.equal((await mailRows()).length, 0);
@@ -200,6 +190,27 @@ if (!TEST_DB) {
     assert.equal(rows.length, 1);
     assert.ok(rows[0].sent_at);
   });
+
+  // 2026-12-08 点検: 届いたか分からない送信（mail_timeout・例外）は行を残し、二度と送らない（1人1通を優先）。
+  for (const [label, send] of [
+    ["mail_timeout", async () => ({ sent: false as const, error: "mail_timeout" })],
+    ["throw", async () => {
+      throw new Error("network down");
+    }],
+  ] as const) {
+    test(`3b: an unknown send (${label}) keeps the row and the next run sends nothing`, async () => {
+      const { runDormantKeyMail } = await import("@/lib/onboarding/dormant-key-mail");
+      await reset();
+      await key(await account(`unknown-${label}@example.com`), 96);
+      const r1 = await runDormantKeyMail({ now: NOW, send, env: ON });
+      assert.equal(r1.failed, 1);
+      assert.equal((await mailRows()).length, 1, "row kept");
+      const ok = recorder();
+      const r2 = await runDormantKeyMail({ now: NOW, send: ok.send, env: ON });
+      assert.equal(r2.sent, 0);
+      assert.equal(ok.sent.length, 0, "no second mail");
+    });
+  }
 
   test("4: without KEY_ONBOARDING_MAIL=1 nothing is sent and no row is written", async () => {
     const { runDormantKeyMail } = await import("@/lib/onboarding/dormant-key-mail");

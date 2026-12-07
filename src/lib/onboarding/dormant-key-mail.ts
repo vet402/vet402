@@ -187,11 +187,25 @@ export async function runDormantKeyMail(
         headers: { "List-Unsubscribe": `<mailto:${SUPPORT_EMAIL}?subject=stop>` },
       });
     } catch (error) {
-      outcome = { sent: false, error: error instanceof Error ? error.message : String(error) };
+      // 投げた時は届いたか分からない。下の mail_timeout と同じく、送らない側に倒す。
+      outcome = { sent: false, error: "mail_timeout" };
+      logServerErrorSafe("key-onboarding-mail", error);
     }
     if ("sent" in outcome && outcome.sent) {
-      await markSent(c.owner_id, outcome.id, now);
+      try {
+        await markSent(c.owner_id, outcome.id, now);
+      } catch (error) {
+        // 行は sent_at NULL のまま残る（二重送信にはならない）。気づけるように記録だけ残して続ける。
+        logServerErrorSafe("key-onboarding-mail.mark_sent", error);
+      }
       result.sent += 1;
+      continue;
+    }
+    // 2026-12-08 点検: mail_timeout は「Resend が受け付けたか不明」。行を消すと翌日もう1通届き得るので、
+    // 行を残して二度と送らない（1人1通を優先）。はっきり失敗した時だけ消して次回に回す。
+    if (!("skipped" in outcome) && outcome.error === "mail_timeout") {
+      result.failed += 1;
+      logServerErrorSafe("key-onboarding-mail", new Error("send_unknown: mail_timeout (row kept, no retry)"));
       continue;
     }
     await release(c.owner_id);
