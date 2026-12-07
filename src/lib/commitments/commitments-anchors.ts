@@ -42,6 +42,14 @@ export function addUtcDays(day: string, delta: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** RPC で錨定の取引が読めなかった。unstable_cache に null を残さないために投げる。 */
+export class CommitmentsAnchorUnreadable extends Error {
+  constructor(txHash: string) {
+    super(`anchor tx unreadable: ${txHash}`);
+    this.name = "CommitmentsAnchorUnreadable";
+  }
+}
+
 /** 錨定の取引が、この指紋を最初に刻んだものか。rows は day の昇順で渡す。 */
 export async function findFirstCommitmentsAnchor(
   hash: string,
@@ -53,8 +61,13 @@ export async function findFirstCommitmentsAnchor(
   for (const row of rows.slice(0, COMMITMENTS_ANCHOR_SCAN_LIMIT)) {
     const txHash = row.anchoredTx as Hex;
     const tx = await rpc.getTransaction(txHash);
-    if (!tx || parseAnchorCommitmentsHash(tx.input) !== want) continue;
+    // ledger_anchors に入る tx は登録時に確かめてある。読めないのは RPC の失敗なので、「刻まれていない」として返さず投げる（null を cache に残さない）。
+    if (!tx) throw new CommitmentsAnchorUnreadable(txHash);
+    if (parseAnchorCommitmentsHash(tx.input) !== want) continue;
     const verified = await verifyAnchorBaseTx(txHash, row.day, row.rootHash, signer, rpc);
+    if (!verified.ok && (verified.error === "anchor_tx_receipt_failed" || verified.error === "anchor_tx_not_found")) {
+      throw new CommitmentsAnchorUnreadable(txHash);
+    }
     if (!verified.ok) continue;
     return {
       chainId: ANCHOR_BASE_CHAIN_ID,

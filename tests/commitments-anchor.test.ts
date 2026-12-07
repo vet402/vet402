@@ -12,7 +12,7 @@ import {
   commitmentsHash,
   currentCommitmentsEntry,
 } from "@/lib/commitments/commitments-canon";
-import { findFirstCommitmentsAnchor, addUtcDays } from "@/lib/commitments/commitments-anchors";
+import { findFirstCommitmentsAnchor, addUtcDays, CommitmentsAnchorUnreadable } from "@/lib/commitments/commitments-anchors";
 import { commitmentsVerifySteps, COMMITMENTS_CHANGE_RULE, COMMITMENTS_FINGERPRINT_INTRO } from "@/lib/commitments/commitments-copy";
 import {
   anchorCalldataMessage,
@@ -136,6 +136,32 @@ test("first anchor is the earliest verified tx that carries the fingerprint", as
   assert.equal(await findFirstCommitmentsAnchor(h, rows, rpc, other), null);
   assert.equal((await verifyAnchorBaseTx(txNew as Hex, "2026-12-06", rootB, SIGNER, rpc)).ok, true);
   assert.equal(addUtcDays("2026-12-01", -2), "2026-11-29");
+});
+
+test("an RPC that cannot read the anchor tx throws instead of returning not anchored", async () => {
+  const h = commitmentsHash();
+  const tx = `0x${"04".repeat(32)}`;
+  const rootB = createHash("sha256").update("b").digest("hex");
+  const rows = [{ day: "2026-12-06", rootHash: rootB, anchoredTx: tx }];
+  const down: AnchorBaseRpc = {
+    async getTransactionReceipt() {
+      return null;
+    },
+    async getTransaction() {
+      return null;
+    },
+  };
+  await assert.rejects(findFirstCommitmentsAnchor(h, rows, down, SIGNER), CommitmentsAnchorUnreadable);
+  // 取引は読めるが receipt が読めない（RPC が片方だけ落ちた）ときも投げる。
+  const half: AnchorBaseRpc = {
+    async getTransactionReceipt() {
+      return null;
+    },
+    async getTransaction() {
+      return { from: SIGNER, to: SIGNER, input: buildAnchorCalldata("2026-12-06", rootB, h), value: 0n };
+    },
+  };
+  await assert.rejects(findFirstCommitmentsAnchor(h, rows, half, SIGNER), CommitmentsAnchorUnreadable);
 });
 
 const BANNED = /\b(we|our|us)\b|—|–|;|, not the\b/i;

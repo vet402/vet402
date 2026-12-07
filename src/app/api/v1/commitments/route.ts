@@ -80,7 +80,14 @@ export async function GET(request: NextRequest) {
       humanReadable: "https://vet402.com/commitments",
       retrievedAt,
     },
-    { status: 200, headers: { ...shared, "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } },
+    {
+      status: 200,
+      headers: {
+        ...shared,
+        // 錨定が読めなかった応答は共有キャッシュに残さない（読めた応答だけを 5 分持つ）。
+        "Cache-Control": anchorsReadable ? "public, s-maxage=300, stale-while-revalidate=600" : "no-store",
+      },
+    },
   );
 }
 
