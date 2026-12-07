@@ -42,6 +42,10 @@ UPDATE decision_usage_daily
 SET owner_snapshot = (SELECT owner_id FROM deletion_owner)
 WHERE owner_snapshot = '__ACCOUNT_ID__'::uuid;
 
+-- 2026-12-07: 鍵ごとの入口（api_key_entry）は鍵の内部 id を持つので、鍵と一緒に消す（プライバシーポリシーの Retention）。
+DELETE FROM api_key_entry
+WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = '__ACCOUNT_ID__'::uuid);
+
 COMMIT;
 ```
 
@@ -69,11 +73,13 @@ SET api_key_id = assigned.new_id,
 FROM assigned
 WHERE d.api_key_id = assigned.old_id;
 
+DELETE FROM api_key_entry WHERE api_key_id = '__API_KEY_ID__'::uuid;
+
 COMMIT;
 ```
 
 ## そのあと
 
-使い方の行が鍵を指さなくなったら、鍵とアカウントの行を消す。`api_usage` など、ほかの表に残る鍵 id は、このファイルの対象外。件数の表だけ先に切り離す。
+使い方の行が鍵を指さなくなったら、鍵とアカウントの行を消す。`client_usage_keyed_daily` と `client_usage_paid_daily` は鍵の id を持たないので触らない。`api_usage` など、ほかの表に残る鍵 id は、このファイルの対象外。件数の表だけ先に切り離す。
 
 区分の付け方と、公開しない鍵ごとの SELECT は `docs/operations/api-key-owner-relation.md`。

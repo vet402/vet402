@@ -387,9 +387,24 @@ if (!TEST_DB) {
     const runOps = (script: string) => {
       execFileSync("psql", [TEST_DB, "-v", "ON_ERROR_STOP=1"], { input: script, stdio: ["pipe", "pipe", "pipe"] });
     };
+    // 2026-12-07: the privacy policy says deleting an account deletes the api_key_entry row of each of its keys.
+    for (const key of externalKeys) {
+      await db.execute(
+        sql`INSERT INTO api_key_entry (api_key_id, client, route, first_day)
+            VALUES (${key.id}::uuid, 'vet402-sdk/1.0.0', 'decision', '2026-12-07'::date)
+            ON CONFLICT (api_key_id) DO NOTHING`,
+      );
+    }
     for (const account of externalAccounts) {
       runOps(fence("## アカウント").replaceAll("__ACCOUNT_ID__", String(account.id)));
     }
+    const entriesLeft = rows(
+      await db.execute(
+        sql`SELECT count(*)::int AS n FROM api_key_entry
+            WHERE api_key_id IN (${sql.join(externalKeys.map((k) => sql`${k.id}::uuid`), sql`, `)})`,
+      ),
+    );
+    assert.equal(entriesLeft[0]?.n, 0);
     const detached = rows(
       await db.execute(
         sql`SELECT api_key_id::text AS id, relation_snapshot, count::int AS count

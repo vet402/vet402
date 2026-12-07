@@ -108,7 +108,7 @@ test("terms and privacy: revision and last-updated dates match the November 2026
   ] as const) {
     const src = read(f);
     assert.match(src, new RegExp(`\\{${dateConst}\\}`));
-    assert.equal(display, f.includes("terms") ? "November 28, 2026" : "December 3, 2026");
+    assert.equal(display, f.includes("terms") ? "November 28, 2026" : "December 7, 2026");
     for (const stale of [
       "September 29, 2026",
       "November 2, 2026",

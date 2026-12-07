@@ -208,3 +208,32 @@ test("migration: 3 つの表に UA の生の文字列・IP・鍵の値・Referer
     }
   }
 });
+
+test("privacy: the three tables and the waitlist utm_source are disclosed in public English (2026-12-07)", () => {
+  const src = readFileSync(join(process.cwd(), "src/app/legal/privacy/page.tsx"), "utf8");
+  const between = (from: string, to: string) => {
+    const a = src.indexOf(from);
+    assert.ok(a >= 0, from);
+    const b = src.indexOf(to, a + from.length);
+    assert.ok(b > a, to);
+    return src.slice(a, b);
+  };
+  const prose = (chunk: string) => chunk.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\{" "\}/g, " ").replace(/\s+/g, " ");
+  const tables = prose(between("Keyed and paid API call counts</strong>", "Site usage counts"));
+  const retention = prose(between("Keyed and paid API call counts are kept", "</p>"));
+  const waitlist = prose(between("Waitlist entries</strong>", "</li>"));
+  for (const name of ["client_usage_keyed_daily", "client_usage_paid_daily", "api_key_entry", "/api/v1/usage/weekly"]) {
+    assert.match(tables, new RegExp(`<code>${name.replace(/\//g, "\\/")}</code>`), name);
+  }
+  assert.match(tables, /does not store the User-Agent text, the IP address, the URL or query being looked up, the API key or its hash/);
+  assert.match(retention, /kept without an expiry date/);
+  assert.match(retention, /When a key or an account is deleted, vet402 deletes the <code>api_key_entry<\/code> row/);
+  assert.match(waitlist, /<code>utm_source<\/code>/);
+  assert.match(waitlist, /1 to 64 letters, digits, hyphens or underscores/);
+  assert.match(waitlist, /holds no IP address and no full page URL/);
+  for (const chunk of [tables, retention, waitlist]) {
+    assert.doesNotMatch(chunk, /\b(we|our|us)\b/i);
+    assert.doesNotMatch(chunk, /—|–|;/);
+    assert.doesNotMatch(chunk, /, not the\b/i);
+  }
+});

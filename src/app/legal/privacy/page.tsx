@@ -117,8 +117,11 @@ export default async function PrivacyPage() {
             <li>
               <strong>Waitlist entries</strong> (<code>waitlist_entries</code>): the email address
               you entered, which offering you registered interest in, the listing host you entered
-              if you entered one (stored at the start of the note), and the free-text note you
-              added if you added one
+              if you entered one (stored at the start of the note), since 2026-12-07 the{" "}
+              <code>utm_source</code> tag of the page you signed up from if it had one (stored on the
+              next line of the note, and kept only when it is 1 to 64 letters, digits, hyphens or
+              underscores), and the free-text note you added if you added one. The entry holds no IP
+              address and no full page URL
             </li>
             {researchIntakeEnabled() ? (
               <li>
@@ -167,6 +170,24 @@ export default async function PrivacyPage() {
               <code>client_usage_daily_network</code> holds a count per UTC day, client name, API route
               and network when the network is known from the endpoint record. vet402 does not store the User-Agent text, the
               IP address, the URL or query being looked up, or any API key with these counts
+            </li>
+            {/* 2026-12-07 Takeshi 承認（14:48「推奨で」）。scripts/sql/2026-12-07-client-usage-keyed-paid.sql の 3 表
+                （src/lib/api/client-usage-keyed.ts）。週の表は GET /api/v1/usage/weekly（client-usage-weekly.ts）。
+                鍵や口座を消すときの api_key_entry の扱いは docs/operations/account-deletion.md。 */}
+            <li>
+              <strong>Keyed and paid API call counts</strong> (since 2026-12-07): calls that got an
+              HTTP 200 answer are also counted under the same fixed client names in three more tables.{" "}
+              <code>client_usage_keyed_daily</code> holds a count per UTC day, client name and API route
+              for calls made with a valid API key. <code>client_usage_paid_daily</code> holds a count and
+              the amount paid per UTC day, client name, API route and payment rail (<code>x402</code> or{" "}
+              <code>mpp</code>) for calls paid over x402 or MPP. <code>api_key_entry</code> holds one row
+              per API key: the internal key id, the client name and API route of the first call made with
+              that key after this record began, and the UTC day of that call. It is used to count new keys
+              per client. vet402 picks the client name for these calls from the User-Agent header the same
+              way as for key-less calls. vet402 does not store the User-Agent text, the IP address, the URL
+              or query being looked up, the API key or its hash, or the paying wallet with these counts.{" "}
+              <code>/api/v1/usage/weekly</code> returns these counts summed per client name for one UTC
+              week, with no key id, owner, User-Agent or IP address
             </li>
             <li>
               <strong>Site usage counts</strong> (<code>site_events_daily</code>): when a page on
@@ -369,6 +390,13 @@ export default async function PrivacyPage() {
             Keyed decision counts are kept without an expiry date. Each row is a count for one key
             id, one UTC day and one chain, and a row whose key id was replaced with a new random id
             at account deletion still holds that count. The row holds no email address and no name.
+          </p>
+          <p>
+            Keyed and paid API call counts are kept without an expiry date. Each row is a count for one
+            UTC day, client name and API route (and payment rail for paid calls), and holds nothing that
+            identifies who made the calls. An <code>api_key_entry</code> row is kept while its key
+            exists. When a key or an account is deleted, vet402 deletes the <code>api_key_entry</code>{" "}
+            row of each key it removes.
           </p>
         </section>
 
