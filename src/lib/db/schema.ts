@@ -1976,6 +1976,18 @@ export const keylessCallerWeekly = pgTable("keyless_caller_weekly", {
 });
 
 /** Badge image fetches by referer host (D-R1). */
+/** 2026-12-07: browser の鍵なし呼び出しの、呼んだ頁のホスト名の日次件数（scripts/sql/2026-12-07-client-referer-daily.sql）。 */
+export const clientRefererDaily = pgTable(
+  "client_referer_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    route: text("route").notNull(),
+    refererHost: text("referer_host").notNull(),
+    count: integer("count").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.route, t.refererHost] })],
+);
+
 export const badgeFetchDaily = pgTable(
   "badge_fetch_daily",
   {

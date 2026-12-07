@@ -21,7 +21,7 @@
 //                         今の版は vet402 の API への要求だけ vet402-sdk/ か vet402-mcp/ を名乗る。名乗らない版や
 //                         ブラウザ、curl、node の既定はここ。自社の skill-live もここに混ざる
 // 保存するのは client_usage_daily の (UTC 日, client, ルート名, 件数) だけで、IP・URL・クエリ・鍵・resource_id・
-// UA の生の文字列・Referer は保存しない。ヘッダは名前を選ぶためだけに読む。
+// UA の生の文字列・Referer は保存しない（2026-12-07 から browser だけ、呼んだ頁のホスト名を client_referer_daily に数える）。ヘッダは名前を選ぶためだけに読む。
 // 2026-11-26: network が分かる呼び出しだけ client_usage_daily_network に (UTC 日, client, ルート, network, 件数) を足す。
 // 名前はどれも呼び手の自己申告（UA は偽れる）。数は「誰が」ではなく「どの入口が何回」を読む。
 //
@@ -44,6 +44,7 @@ import { getDb } from "@/lib/db/client";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { OWN_ORIGINS } from "@/lib/decision/lookup-caller";
+import { pageHost, upsertClientReferer } from "@/lib/api/client-referer";
 
 /**
  * 2026-10-28: MCP の入口（/mcp）の 4 本を足した。列は text なので migration は要らない。
@@ -371,9 +372,12 @@ export function recordClientUsage(headers: Headers, route: ClientUsageRoute, usa
     const counted = usageRouteFor(userAgent, route);
     const now = new Date();
     const network = usageNetwork?.trim();
+    // 2026-12-07: browser（他のサイトの頁から呼ばれたもの）だけ、呼んだ頁のホスト名も数える（client-referer.ts）。
+    const refererHost = client === "browser" ? pageHost(headers) : null;
     runAfterResponse(async () => {
       await upsertClientUsage(client, counted, now);
       if (network) await upsertClientUsageNetwork(client, counted, network, now);
+      if (refererHost) await upsertClientReferer(counted, refererHost, now);
     });
   } catch (error) {
     logAndSwallowSafe("client_usage.schedule")(error);

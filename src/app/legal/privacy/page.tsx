@@ -171,6 +171,17 @@ export default async function PrivacyPage() {
               and network when the network is known from the endpoint record. vet402 does not store the User-Agent text, the
               IP address, the URL or query being looked up, or any API key with these counts
             </li>
+            {/* 2026-12-07 Takeshi 承認「記録する」。src/lib/api/client-referer.ts・scripts/sql/2026-12-07-client-referer-daily.sql */}
+            <li>
+              <strong>Calling site counts</strong> (<code>client_referer_daily</code>, since 2026-12-07): for
+              key-less calls counted under <code>browser</code> (a browser page on another site), a count per
+              UTC day, API route and the hostname of the page that made the call, taken from the Origin
+              header or, when it is missing, the Referer header. Only the hostname is kept (for example{" "}
+              <code>shop.example.com</code>): not the path, query, port or full URL. A missing or unreadable
+              value, or an IP address, is stored as <code>(none)</code>, and after 200 hostnames in one day
+              further ones are counted as <code>(other)</code>. vet402 uses this to learn which sites embed
+              its checks
+            </li>
             {/* 2026-12-07 Takeshi 承認（14:48「推奨で」）。scripts/sql/2026-12-07-client-usage-keyed-paid.sql の 3 表
                 （src/lib/api/client-usage-keyed.ts）。週の表は GET /api/v1/usage/weekly（client-usage-weekly.ts）。
                 鍵や口座を消すときの api_key_entry の扱いは docs/operations/account-deletion.md。 */}

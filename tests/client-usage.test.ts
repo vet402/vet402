@@ -371,11 +371,18 @@ test("recordClientUsage: UA の生の文字列と Referer は SQL にもパラ�
   for (const [h] of cases) recordClientUsage(new Headers(h), "resolve");
   assert.equal(tasks.length, cases.length);
   for (const task of tasks) await task();
-  assert.equal(seen.length, cases.length);
+  // 2026-12-07（Takeshi 承認「記録する」）: browser だけ client_referer_daily への 2 本目の書き込みがあり、
+  // そこに渡るのは呼んだ頁のホスト名だけ（パス・クエリ・UA は渡らない）。
+  const usage = seen.filter((q) => q.includes("client_usage_daily"));
+  const referer = seen.filter((q) => q.includes("client_referer_daily"));
+  assert.equal(usage.length, cases.length);
+  assert.equal(referer.length, 1);
   cases.forEach(([, label], i) => {
-    assert.ok(seen[i].includes(`"${label}"`), `${label}: ${seen[i]}`);
-    assert.doesNotMatch(seen[i], /AcmeAgent|4242|acme\.example|Mozilla|Firefox|UniqueMarker|partner\.example|secret-host|surface-consistency|AhrefsBot|ahrefs/);
+    assert.ok(usage[i].includes(`"${label}"`), `${label}: ${usage[i]}`);
+    assert.doesNotMatch(usage[i], /AcmeAgent|4242|acme\.example|Mozilla|Firefox|UniqueMarker|partner\.example|secret-host|surface-consistency|AhrefsBot|ahrefs/);
   });
+  assert.ok(referer[0].includes('"partner.example"'), referer[0]);
+  assert.doesNotMatch(referer[0], /page\?id=9|id=9|https:\/\/partner|Mozilla|Firefox|UniqueMarker|secret-host|vet402\.com/);
 });
 
 test("upsertClientUsage: DB が投げても外へ投げない（非同期の失敗・同期の失敗・DB 未設定）", async () => {
