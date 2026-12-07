@@ -8,6 +8,11 @@
  * Rules (SAFE_PAY_ROADMAP A1 to A6, B1 to B3):
  * - The first URL is the caller's. When pay() refuses it because vet402 said WARN or BLOCK, or has no
  *   record of it, safePay reads the alternatives vet402 attached to that decision.
+ * - When the first URL sends no 402 at all (an error status other than 402, or no answer), pay() stops
+ *   before it asks vet402 and nothing is signed. safePay then reads vet402's decision for that URL itself
+ *   and treats WARN, BLOCK or no record the same way. A 2xx answer is the answer, and nothing else is tried.
+ * - An alternative is called with the original URL's query. A name the original sets replaces the same
+ *   name on the alternative. The method, headers and body are the caller's init, unchanged.
  * - An alternative is paid automatically only when vet402 gave both the original listing and the
  *   alternative row an `inputShapeHash` (a hash of the declared input shape alone) and the two are
  *   equal. Every other alternative is returned in `alternatives` for the caller to decide.
@@ -27,7 +32,7 @@ import { pay, type PayOptions, type PayResult, type PayStatus } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput, type SafePayDelivery } from "./safe-pay-delivery.js";
 import { sha256Hex, signSafePayReceipt, ZERO_BYTES32, type SafePayReceipt } from "./safe-pay-receipt.js";
-import { SDK_SAFEPAY_USER_AGENT, SDK_USER_AGENT } from "./user-agent.js";
+import { clientIdentityHeaders, SDK_SAFEPAY_USER_AGENT, SDK_USER_AGENT } from "./user-agent.js";
 import { toPayArgs } from "./vet402-fetch.js";
 
 /** Default cap on pay() calls in one safePay call, the original URL included. */
@@ -256,6 +261,65 @@ function capturingFetch(
   };
 }
 
+/** Reason codes pay() returns when the seller sent no 402 and pay() did not reach vet402. */
+const NO_402_REASONS = new Set(["no_payment_request", "seller_unreachable"]);
+
+/**
+ * The alternative's URL carrying the original URL's query. vet402 matched the two listings by input shape,
+ * so the same query is the same request. A name the original sets replaces that name on the alternative,
+ * and every other name the alternative already has stays. Both query strings are kept as written.
+ */
+function withOriginalQuery(alternativeUrl: string, originalUrl: string): string {
+  const originalQuery = new URL(originalUrl).search.slice(1);
+  if (originalQuery === "") return alternativeUrl;
+  const a = new URL(alternativeUrl);
+  const names = new Set(new URLSearchParams(originalQuery).keys());
+  const kept = a.search
+    .slice(1)
+    .split("&")
+    .filter((part) => {
+      if (part === "") return false;
+      const name = new URLSearchParams(part).keys().next().value;
+      return name === undefined || !names.has(name);
+    });
+  const head = a.href.slice(0, a.href.length - a.search.length - a.hash.length);
+  return `${head}?${[originalQuery, ...kept].join("&")}${a.hash}`;
+}
+
+/**
+ * Reads vet402's decision for a URL whose seller sent no 402, so pay() never asked. The requests go through
+ * the capturing fetch, which bounds them, renames the SDK and fills `cap` the same way it does inside pay().
+ * Anything unreadable marks `cap.degraded`, and the caller then pays nothing more.
+ */
+async function readDecisionWithout402(
+  fetchFn: typeof fetch,
+  apiBase: string,
+  resource: string,
+  method: string,
+  apiKey: string | undefined,
+  cap: Capture,
+): Promise<void> {
+  const headers: Record<string, string> = { ...clientIdentityHeaders(), ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+  try {
+    const r = await fetchFn(`${apiBase}/resolve?q=${encodeURIComponent(resource)}&method=${encodeURIComponent(method)}`, { headers });
+    let body: unknown = null;
+    try {
+      body = await r.json();
+    } catch {
+      body = null;
+    }
+    if (!r.ok || !isObject(body)) {
+      cap.degraded = true;
+      return;
+    }
+    const hit = isObject(body.resource) ? body.resource.resource_id : undefined;
+    const resourceId = typeof hit === "string" && /^[0-9a-f]{64}$/.test(hit) ? hit : (await sha256Hex(`${method} ${resource}`)).slice(2);
+    await fetchFn(`${apiBase}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(resource)}`, { headers });
+  } catch {
+    cap.degraded = true;
+  }
+}
+
 function networkMatches(rowNetwork: string | null, network: keyof typeof CHAIN_PROFILES): boolean {
   if (rowNetwork === null) return true;
   const p = CHAIN_PROFILES[network];
@@ -341,7 +405,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
 
   const attempts: SafePayAttempt[] = [];
   const skipped: SafePayCandidate[] = [];
-  let queue: Omit<SafePayCandidate, "notPaidBecause">[] = [];
+  /** `target` is the URL actually called: the row's resourceUrl with the original URL's query. */
+  let queue: { c: Omit<SafePayCandidate, "notPaidBecause">; target: string }[] = [];
   let subjectHash: string | null = null;
   let spentMicros = 0;
   let reasonCodes: string[] = [];
@@ -396,25 +461,60 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     !first.result.signed &&
     !first.cap.degraded &&
     (first.cap.noRecord || firstRec === "WARN" || firstRec === "BLOCK");
+  // The seller sent no 402 (an error status, or no answer), so pay() stopped before it asked vet402.
+  // Nothing was signed, which is checked here before any alternative is considered.
+  const sellerSentNo402 =
+    first.result.status === "refused" &&
+    !first.result.signed &&
+    first.result.txHash === null &&
+    !first.cap.degraded &&
+    !first.cap.noRecord &&
+    first.cap.decision === null &&
+    first.result.reasonCodes.some((c) => NO_402_REASONS.has(c));
+
+  const collectAlternatives = (decision: Record<string, unknown> | null) => {
+    subjectHash = hashOf(decision?.inputShapeHash);
+    const rows = Array.isArray(decision?.alternatives) ? (decision!.alternatives as unknown[]) : [];
+    const seen = new Set<string>([original]);
+    for (const raw of rows) {
+      if (!isObject(raw)) continue;
+      const c = candidateOf(raw as DecisionAlternativeRow);
+      if (c === null) continue;
+      const target = withOriginalQuery(c.resourceUrl, original);
+      if (seen.has(c.resourceUrl) || seen.has(target)) continue;
+      seen.add(c.resourceUrl);
+      seen.add(target);
+      if (fallback === "off") skipped.push({ ...c, notPaidBecause: "not_tried" });
+      else if (!networkMatches(c.network, network)) skipped.push({ ...c, notPaidBecause: "network_differs" });
+      else if (subjectHash === null || c.inputShapeHash === null) skipped.push({ ...c, notPaidBecause: "input_shape_unknown" });
+      else if (c.inputShapeHash !== subjectHash) skipped.push({ ...c, notPaidBecause: "input_shape_differs" });
+      else queue.push({ c, target });
+    }
+  };
 
   if (first.outcome === "degraded") {
     status = "degraded";
   } else if (first.result.status !== "refused" || first.result.signed) {
     status = first.result.status;
   } else if (stoppedByVerdict) {
-    subjectHash = hashOf(first.cap.decision?.inputShapeHash);
-    const rows = Array.isArray(first.cap.decision?.alternatives) ? (first.cap.decision!.alternatives as unknown[]) : [];
-    const seen = new Set<string>([original]);
-    for (const raw of rows) {
-      if (!isObject(raw)) continue;
-      const c = candidateOf(raw as DecisionAlternativeRow);
-      if (c === null || seen.has(c.resourceUrl)) continue;
-      seen.add(c.resourceUrl);
-      if (fallback === "off") skipped.push({ ...c, notPaidBecause: "not_tried" });
-      else if (!networkMatches(c.network, network)) skipped.push({ ...c, notPaidBecause: "network_differs" });
-      else if (subjectHash === null || c.inputShapeHash === null) skipped.push({ ...c, notPaidBecause: "input_shape_unknown" });
-      else if (c.inputShapeHash !== subjectHash) skipped.push({ ...c, notPaidBecause: "input_shape_differs" });
-      else queue.push(c);
+    collectAlternatives(first.cap.decision);
+  } else if (sellerSentNo402) {
+    const cap: Capture = { degraded: false, noRecord: false, shapeChanged: false, decision: null, paymentRequired: null };
+    await readDecisionWithout402(
+      capturingFetch(baseFetch, apiBase, original, checkTimeoutMs, null, cap),
+      apiBase,
+      original,
+      method,
+      options.apiKey,
+      cap,
+    );
+    if (cap.degraded) {
+      // vet402 could not be read, so no alternative is paid (fail-closed). The status stays "refused".
+      extra.push("alternatives_unreadable");
+    } else {
+      const rec = typeof cap.decision?.recommendation === "string" ? cap.decision.recommendation : null;
+      attempts[0].recommendation = rec;
+      if (cap.noRecord || rec === "WARN" || rec === "BLOCK") collectAlternatives(cap.decision);
     }
   }
 
@@ -429,8 +529,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
         extra.push("budget_exhausted");
         break;
       }
-      const c = queue.shift()!;
-      const r = await runOne(c.resourceUrl, "alternative", subjectHash);
+      const next = queue.shift()!;
+      const r = await runOne(next.target, "alternative", subjectHash);
       if (r.result.status === "paid" || r.result.status === "no_payment_required" || r.result.signed) {
         status = r.result.status;
         break;
@@ -441,7 +541,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       }
       // Refused with nothing signed: safe to try the next one.
     }
-    for (const c of queue) skipped.push({ ...c, notPaidBecause: "not_tried" });
+    for (const { c } of queue) skipped.push({ ...c, notPaidBecause: "not_tried" });
     queue = [];
   }
 

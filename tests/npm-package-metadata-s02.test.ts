@@ -30,7 +30,7 @@ type PkgSpec = {
 const PACKAGES: PkgSpec[] = [
   {
     dir: "packages/sdk",
-    version: "0.10.9",
+    version: "0.10.10",
     description:
       "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
     homepage: "https://vet402.com",

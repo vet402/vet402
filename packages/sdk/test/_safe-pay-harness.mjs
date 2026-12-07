@@ -16,10 +16,19 @@ export const payToOf = (i) => `0x${(i + 1).toString(16).padStart(40, "a")}`;
  *   alternatives: [{ url, hash, network }]  (rows vet402 attaches),
  *   paid: "ok" | "fail500" | "noTx" | "empty" | "wrongType",
  *   free: boolean (answers 200 with no 402),
+ *   down: 503 | 502 | "unreachable" (the unpaid request gets that status with no 402, or the connection fails),
  *   mimeType, outputSchema, body
  * } }
  */
+/** The URL without its query and fragment. */
+export const bare = (url) => {
+  const u = new URL(url);
+  return `${u.origin}${u.pathname}`;
+};
+
 export function world(sellers, { slowMs = 400 } = {}) {
+  // Like vet402's /resolve (rule 2, 2026-12-07) a URL with a query finds the listing registered without it.
+  const lookup = (url) => (url === null ? undefined : sellers[url] ?? sellers[bare(url)]);
   const seen = { seller: [], api: [], eip3009: [], receiptsSigned: 0, paidRequests: [], successfulPayments: 0 };
   const signer = {
     address: "0xDB62BD202914609830fA656F87996b91be3Aa673",
@@ -60,7 +69,7 @@ export function world(sellers, { slowMs = 400 } = {}) {
       if (url.includes("/resolve?q=")) {
         const q = new URL(url).searchParams.get("q");
         const method = new URL(url).searchParams.get("method") ?? "GET";
-        const s = sellers[q];
+        const s = lookup(q);
         if (!s || s.verdict === "NONE") {
           return json(200, { query: { kind: "url", value: q }, endpoints: [], not_found: { reason: "not_in_catalog", note: "t" }, disclaimer: "t" });
         }
@@ -69,7 +78,7 @@ export function world(sellers, { slowMs = 400 } = {}) {
       }
       if (url.startsWith(`${API}/resources/`)) {
         const target = new URL(url).searchParams.get("url");
-        const s = sellers[target];
+        const s = lookup(target);
         if (!s || s.verdict === "NONE") return json(404, { error: "not_found", host_known: false });
         if (s.verdict === "DEGRADED") return json(500, { error: "internal" });
         if (s.verdict === "GARBLED") return new Response("<html>", { status: 200 });
@@ -81,10 +90,14 @@ export function world(sellers, { slowMs = 400 } = {}) {
       }
       return json(200, {});
     }
-    const s = sellers[url];
+    const s = lookup(url);
     if (!s) throw new Error(`unknown seller ${url}`);
     const paid = headers.has("payment-signature");
-    seen.seller.push({ url, paid, ua: headers.get("user-agent") });
+    seen.seller.push({ url, paid, ua: headers.get("user-agent"), method: init.method ?? "GET", body: init.body ?? null });
+    if (s.down !== undefined && !paid) {
+      if (s.down === "unreachable") throw new TypeError("fetch failed");
+      return new Response("unavailable", { status: s.down });
+    }
     if (s.free) return new Response(s.body ?? '{"free":true}', { status: 200, headers: { "content-type": "application/json" } });
     if (!paid) {
       const challenge = {

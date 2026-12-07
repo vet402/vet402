@@ -237,6 +237,8 @@ const response = await vet402Fetch("https://api.example.com/v1/quote");
 
 `safePay` finishes the job when vet402 stops a payment. It calls `pay()` first. When vet402 says WARN or BLOCK, or has no record of the URL, `safePay` tries the sellers vet402 attached to that decision, in vet402's order. These are other sellers vet402 saw deliver the same use in the last 30 days.
 
+The same happens when the seller is down. If the URL answers with an error other than 402, or does not answer at all, nothing is signed and `safePay` asks vet402 for that URL's decision and alternatives itself. A 2xx answer is the answer, and nothing else is tried.
+
 ```typescript
 import { safePay } from "@vet402/sdk";
 
@@ -260,10 +262,11 @@ Every other `pay()` option (`network`, `allowWarn`, `apiKey`, `fetch` ...) passe
 What `safePay` will and will not do:
 
 - It pays an alternative on its own only when vet402 gave both the original listing and the alternative an `inputShapeHash` (a hash of the declared input shape alone) and the two are equal. Any other alternative comes back in `alternatives` with the reason (`input_shape_unknown`, `input_shape_differs`, `network_differs`, `not_tried`) for you to decide. A vet402 server that sends no `inputShapeHash` means nothing is paid on its own.
+- An alternative is called with your URL's query. `?address=0x...` on the original goes to the alternative too, and a name you set replaces the same name on the alternative's URL. The method, headers and body are your `init`, unchanged.
 - Each alternative goes through `pay()`, so it needs its own ALLOW. If its own decision shows another input shape than the row promised, it is refused before signing.
 - At most one payment succeeds. Once an answer arrives, nothing else is tried.
 - When `pay()` returns `failed` with `signed: true`, a payment may be on chain. `safePay` stops there and counts that amount, so a retry cannot pay twice.
-- When vet402 is slow or cannot be read, the result is `"degraded"` and nothing more is signed.
+- When vet402 is slow or cannot be read, the result is `"degraded"` and nothing more is signed. When the seller was down and vet402 cannot be read either, the result stays `"refused"` with `alternatives_unreadable` in `reasonCodes`, and nothing is signed.
 - `attempts[]` lists every `pay()` call with its URL, verdict, `paid`, `signed`, `txHash`, `amountUsd` and outcome. `spentUsd` is the total signed and never exceeds `maxUsd`.
 - Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
 - `pay()` and `payChecked()` behave exactly as before.
@@ -472,6 +475,11 @@ fee payer named in the 402 is the one who can submit it, while its blockhash is 
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.10.10
+
+- `safePay` calls an alternative with the original URL's query. Up to 0.10.9 the alternative was called without it, so a paid answer could miss the input the job asked for. A name the original sets replaces the same name on the alternative's URL. The method, headers and body are unchanged.
+- `safePay` also tries alternatives when the original seller sends no 402 (an error status such as 502 or 503, or no answer). It reads vet402's decision for that URL and applies the same rules as for WARN, BLOCK or no record. Up to 0.10.9 it stopped with `no_payment_request` or `seller_unreachable`. A 2xx answer still ends the call, and vet402 that cannot be read still means nothing is paid (`alternatives_unreadable`).
 
 ### 0.10.9
 

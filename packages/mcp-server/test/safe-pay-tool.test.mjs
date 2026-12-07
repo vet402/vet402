@@ -127,3 +127,19 @@ test("SP6 stdio server: tools/list has safe_pay, and a call with no payer refuse
   const body = JSON.parse(got[3].content[0].text);
   assert.deepEqual(body.reason_codes, ["payer_not_configured"]);
 });
+
+test("SP7 SDK 0.10.10 through the tool: the original down (503) -> the same-shape alternative is paid with the original query", async () => {
+  resetSessionSpendForTests();
+  const orig = `${A}?address=0xabc`;
+  const w = world({
+    [A]: { verdict: "WARN", amount: "10000", payTo: payToOf(0), hash: H, down: 503, alternatives: [{ url: B, hash: H }] },
+    [B]: { verdict: "ALLOW", amount: "10000", payTo: payToOf(1), hash: H },
+  });
+  const out = await runSafePayTool({ url: orig }, { env: {}, signer: w.signer, fetch: w.fetchImpl });
+  assert.equal(out.status, "paid");
+  assert.equal(out.final_url, `${B}?address=0xabc`);
+  assert.deepEqual(out.attempts.map((a) => [a.url, a.outcome, a.signed]), [[orig, "refused", false], [`${B}?address=0xabc`, "paid", true]]);
+  assert.deepEqual(w.seen.paidRequests, [`${B}?address=0xabc`]);
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.ok(Math.abs(sessionSpentTotal() - 0.01) < 1e-9, String(sessionSpentTotal()));
+});

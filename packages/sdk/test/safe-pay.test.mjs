@@ -281,3 +281,125 @@ test("S19 options are checked before anything is fetched", async () => {
   await assert.rejects(safePay(A, undefined, { fetch: w.fetchImpl }), /invalid_payer/);
   assert.equal(w.seen.seller.length + w.seen.api.length, 0);
 });
+
+// --- 0.10.10: the original query goes to the alternative, and a seller with no 402 still gets an alternative ---
+
+test("S20 an alternative is called with the original URL's query (12/07 risk-lite to rug-lite)", async () => {
+  const orig = `${A}?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`;
+  const w = world({ [A]: blockWith([{ url: B, hash: H }], { verdict: "WARN" }), [B]: allow(1) });
+  const r = await safePay(orig, undefined, { account: w.signer, fetch: w.fetchImpl });
+  const want = `${B}?address=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`;
+  assert.equal(r.status, "paid");
+  assert.equal(r.finalUrl, want);
+  assert.deepEqual(r.attempts.map((a) => [a.url, a.role]), [[orig, "original"], [want, "alternative"]]);
+  const toB = w.seen.seller.filter((x) => x.url.startsWith(B));
+  assert.ok(toB.some((x) => !x.paid) && toB.some((x) => x.paid));
+  for (const x of toB) assert.equal(x.url, want, "unpaid and paid requests both carry the query");
+  assert.deepEqual(w.seen.paidRequests, [want]);
+  assert.equal(r.receipt.message.resource, want);
+  // vet402's decision for the alternative is read for the URL that is paid.
+  assert.ok(w.seen.api.some((x) => x.url.includes(`url=${encodeURIComponent(want)}`)));
+});
+
+test("S21 the original query wins over the same name on the alternative, other names stay, and the POST body passes as is", async () => {
+  const orig = `${A}?address=0xnew&limit=5`;
+  const altUrl = `${B}?address=0xold&chain=base`;
+  // The fake vet402 finds the listing at B for any query on it.
+  const w = world({ [A]: blockWith([{ url: altUrl, hash: H }]), [B]: allow(1) });
+  const body = JSON.stringify({ q: "x" });
+  const r = await safePay(orig, { method: "POST", body, headers: { "content-type": "application/json" } }, { account: w.signer, fetch: w.fetchImpl });
+  assert.equal(r.status, "paid");
+  const target = new URL(r.finalUrl);
+  assert.equal(target.origin + target.pathname, B);
+  assert.deepEqual([...target.searchParams].sort(), [["address", "0xnew"], ["chain", "base"], ["limit", "5"]]);
+  const toB = w.seen.seller.filter((x) => x.url.startsWith(B));
+  assert.ok(toB.length >= 1);
+  for (const x of toB) {
+    assert.equal(x.method, "POST");
+    assert.equal(x.body, body);
+  }
+  // The row as vet402 sent it is what a skipped alternative reports, so nothing is rewritten there.
+  const n = world({ [A]: blockWith([{ url: altUrl, hash: null }]), [B]: allow(1) });
+  const r2 = await safePay(orig, undefined, { account: n.signer, fetch: n.fetchImpl });
+  assert.deepEqual(r2.alternatives.map((c) => [c.resourceUrl, c.notPaidBecause]), [[altUrl, "input_shape_unknown"]]);
+});
+
+for (const down of [503, 502, "unreachable"]) {
+  test(`S22 the original sends no 402 (${down}): vet402 is asked, and an alternative with the same input shape pays`, async () => {
+    const orig = `${A}?url=https%3A%2F%2Fexample.org`;
+    const w = world({ [A]: blockWith([{ url: B, hash: H }], { down }), [B]: allow(1) });
+    const r = await safePay(orig, undefined, { account: w.signer, fetch: w.fetchImpl });
+    assert.equal(r.status, "paid");
+    assert.equal(r.finalUrl, `${B}?url=https%3A%2F%2Fexample.org`);
+    assert.equal(r.attempts[0].signed, false);
+    assert.equal(r.attempts[0].outcome, "refused");
+    assert.deepEqual(r.attempts[0].reasonCodes, [down === "unreachable" ? "seller_unreachable" : "no_payment_request"]);
+    assert.equal(r.attempts[0].recommendation, "BLOCK");
+    assert.equal(w.seen.eip3009.length, 1);
+    assert.equal(w.seen.successfulPayments, 1);
+    assert.deepEqual(w.seen.paidRequests, [`${B}?url=https%3A%2F%2Fexample.org`]);
+    // The reads for the original name safePay too.
+    for (const x of w.seen.api) assert.equal(x.ua, SDK_SAFEPAY_USER_AGENT);
+  });
+}
+
+test("S23 the original sends no 402 and vet402 has no record: same-shape alternatives are not known, so nothing is paid", async () => {
+  const w = world({ [A]: { verdict: "NONE", amount: "10000", payTo: payToOf(0), down: 503 } });
+  const r = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl });
+  assert.equal(r.status, "refused");
+  assert.equal(r.attempts.length, 1);
+  assert.deepEqual(r.alternatives, []);
+  assert.equal(w.seen.eip3009.length, 0);
+  assert.ok(w.seen.api.some((x) => x.url.includes("/decision?")), "vet402 was asked");
+});
+
+test("S24 the original sends no 402 and vet402 cannot be read: nothing is paid (fail-closed)", async () => {
+  for (const verdict of ["DEGRADED", "GARBLED", "SLOW"]) {
+    const w = world({ [A]: blockWith([{ url: B, hash: H }], { verdict, down: 503 }), [B]: allow(1) }, { slowMs: 200 });
+    const r = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, checkTimeoutMs: 50 });
+    assert.equal(r.status, "refused", verdict);
+    assert.ok(r.reasonCodes.includes("alternatives_unreadable"), verdict);
+    assert.equal(r.attempts.length, 1, verdict);
+    assert.equal(w.seen.seller.filter((x) => x.url.startsWith(B)).length, 0, verdict);
+    assert.equal(w.seen.eip3009.length, 0, verdict);
+  }
+  const t = world({ [A]: blockWith([{ url: B, hash: H }], { down: 503 }), [B]: allow(1) });
+  const throwingApi = async (input, init) => {
+    if (String(input).startsWith("https://vet402.com/")) throw new TypeError("fetch failed");
+    return t.fetchImpl(input, init);
+  };
+  const r = await safePay(A, undefined, { account: t.signer, fetch: throwingApi });
+  assert.equal(r.status, "refused");
+  assert.equal(t.seen.eip3009.length, 0);
+});
+
+test("S25 the original sends no 402 but vet402 says ALLOW, or the input shape is unknown: no alternative is paid", async () => {
+  const w = world({ [A]: allow(0, { down: 503, alternatives: [{ url: B, hash: H }] }), [B]: allow(1) });
+  const r = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl });
+  assert.equal(r.status, "refused");
+  assert.equal(r.attempts.length, 1);
+  assert.equal(w.seen.eip3009.length, 0);
+
+  const n = world({ [A]: blockWith([{ url: B, hash: H }], { down: 502, hash: null }), [B]: allow(1) });
+  const r2 = await safePay(A, undefined, { account: n.signer, fetch: n.fetchImpl });
+  assert.equal(r2.status, "refused");
+  assert.deepEqual(r2.alternatives.map((c) => [c.resourceUrl, c.notPaidBecause]), [[B, "input_shape_unknown"]]);
+  assert.equal(n.seen.eip3009.length, 0);
+});
+
+test("S26 a 2xx original is the answer: vet402 is not asked for alternatives", async () => {
+  const w = world({ [A]: blockWith([{ url: B, hash: H }], { free: true }), [B]: allow(1) });
+  const r = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl });
+  assert.equal(r.status, "no_payment_required");
+  assert.equal(r.attempts.length, 1);
+  assert.equal(w.seen.api.length, 0);
+  assert.equal(w.seen.seller.filter((x) => x.url.startsWith(B)).length, 0);
+});
+
+test("S27 the original sends no 402 and fallback is off: vet402 is read, the alternatives come back untried", async () => {
+  const w = world({ [A]: blockWith([{ url: B, hash: H }], { down: 503 }), [B]: allow(1) });
+  const r = await safePay(A, undefined, { account: w.signer, fetch: w.fetchImpl, fallback: "off" });
+  assert.equal(r.status, "refused");
+  assert.deepEqual(r.alternatives.map((c) => [c.resourceUrl, c.notPaidBecause]), [[B, "not_tried"]]);
+  assert.equal(w.seen.eip3009.length, 0);
+});
