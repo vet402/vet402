@@ -46,6 +46,9 @@ WHERE owner_snapshot = '__ACCOUNT_ID__'::uuid;
 DELETE FROM api_key_entry
 WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = '__ACCOUNT_ID__'::uuid);
 
+-- 2026-12-08: 使われていない鍵の案内メールの記録（key_onboarding_mail）は持ち主の id を持つので、アカウントと一緒に消す（プライバシーポリシーの Retention）。
+DELETE FROM key_onboarding_mail WHERE owner_id = '__ACCOUNT_ID__'::uuid;
+
 COMMIT;
 ```
 

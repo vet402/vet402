@@ -159,6 +159,20 @@ export const apiKeys = pgTable(
   ],
 );
 
+/**
+ * key_onboarding_mail（2026-12-08）— 作って 72 時間たっても使われていない鍵の持ち主へ送る、1 回だけの案内の記録
+ * （src/lib/onboarding/dormant-key-mail.ts）。owner_id（api_keys.user_id）が主キーなので 1 人に生涯 1 通。
+ * 送る前に枠を取り、送れなければ行を消す。宛先・本文・鍵の値は持たない。
+ * SQL: scripts/sql/2026-12-08-key-onboarding-mail.sql
+ */
+export const keyOnboardingMail = pgTable("key_onboarding_mail", {
+  ownerId: uuid("owner_id").primaryKey(),
+  apiKeyId: uuid("api_key_id").notNull(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+  messageId: text("message_id"),
+});
+
 export const apiUsage = pgTable(
   "api_usage",
   {

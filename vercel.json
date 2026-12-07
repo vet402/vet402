@@ -212,6 +212,10 @@
     {
       "path": "/api/cron/nearai-probe",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/key-onboarding-mail",
+      "schedule": "30 2 * * *"
     }
   ]
 }

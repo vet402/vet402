@@ -80,6 +80,16 @@ export default async function PrivacyPage() {
           <h2 className="sec-head">Data vet402 collects</h2>
           <ul className="list-disc space-y-1 pl-5">
             <li>Account email address</li>
+            {/* 2026-12-08 Takeshi 承認（仮説 H-DORMANT-KEY-MAIL）。src/lib/onboarding/dormant-key-mail.ts・
+                scripts/sql/2026-12-08-key-onboarding-mail.sql。列は owner_id / api_key_id / claimed_at / sent_at / message_id。 */}
+            <li>
+              <strong>Reminder about an unused API key</strong> (<code>key_onboarding_mail</code>, since
+              2026-12-08): if an API key on your account has not been used 72 hours after you created it,
+              vet402 may send one email to your account email address with a sample call. It is sent once per
+              account at most, and not after the key is 30 days old. The row holds your internal account id,
+              the internal id of that key, when vet402 started sending, when it was sent, and the message id
+              from Resend. It holds no email address, no message body and no API key
+            </li>
             <li>API usage logs (agent IDs, wallet addresses queried, scores returned)</li>
             <li>Customer whitelist/blacklist entries you configure</li>
             <li>Billing metadata via Stripe (vet402 does not store card numbers)</li>
@@ -325,6 +335,11 @@ export default async function PrivacyPage() {
               pseudonymized digests and bloom positions and does not store the raw IP address or User-Agent.
             </li>
             <li>
+              <strong>Legitimate interests</strong> (Art. 6(1)(f)) for the one reminder about an unused API
+              key. The interest is helping you make the first call with a key you asked for. It is one email
+              per account, and replying &quot;stop&quot; to it is enough to object.
+            </li>
+            <li>
               <strong>Legal obligation</strong> (Art. 6(1)(c)) — keeping billing and tax records for
               the period the law requires.
             </li>
@@ -411,6 +426,10 @@ export default async function PrivacyPage() {
             identifies who made the calls. An <code>api_key_entry</code> row is kept while its key
             exists. When a key or an account is deleted, vet402 deletes the <code>api_key_entry</code>{" "}
             row of each key it removes.
+          </p>
+          <p>
+            A <code>key_onboarding_mail</code> row is kept while your account exists, so that vet402 does
+            not send the reminder twice. When your account is deleted, vet402 deletes that row.
           </p>
         </section>
 
@@ -529,8 +548,8 @@ export default async function PrivacyPage() {
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change
-              notifications you asked for, for replies about a dispute, and for the pre-publication
-              notices vet402 sends to sellers (see{" "}
+              notifications you asked for, for replies about a dispute, for the one reminder about an
+              unused API key, and for the pre-publication notices vet402 sends to sellers (see{" "}
               <a className="doc-link" href="#seller-notices">
                 above
               </a>
