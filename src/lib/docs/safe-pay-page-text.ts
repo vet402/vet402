@@ -7,6 +7,8 @@ export const DOCS_SAFE_PAY_DESCRIPTION =
 export const SAFE_PAY_RULES: readonly string[] = [
   "vet402 checks the URL first. ALLOW pays it. WARN, BLOCK or no record stops the payment before a signature exists.",
   "After a stop, safePay tries the listings vet402 names for the same use, in vet402's order. It pays one on its own when the listing's inputShapeHash equals the checked listing's, so the same request fits both.",
+  "An alternative is called with the original URL's query, so a request like ?address=0x... reaches the alternative with the same input. A query name the alternative already has keeps the original value.",
+  "When the seller answers with no payment request at all (a 502 or 503, or no answer), safePay asks vet402 about the URL and tries the same alternatives. Nothing is signed for the seller that did not answer.",
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
   "At most one payment succeeds in a call. Once an answer arrives, nothing else is tried.",
   "When a payment was signed and the seller did not settle, safePay stops and counts that amount, so a retry cannot pay twice.",
