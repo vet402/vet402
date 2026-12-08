@@ -280,23 +280,36 @@ export async function getSettlementWindowData(
     : where.payeeId
       ? sql`payee_id = ${where.payeeId}`
       : sql`false`;
+  // 2026-12-08: 盲検の財布を外す条件（settlementPayerPublic）は payer_id だけで決まる。以前は 30 日の行ごとに
+  // 当てていて、行の多い売り手（120 万行・260 万行）で行数×盲検の財布の数だけ lower() と LIKE が回り、
+  // この 1 本が 18〜30 秒かかって GET /api/v1/check の初回が 504 になった。先に (payer_id, wash_flag) で畳み、
+  // 畳んだ行（数百〜数千）にだけ当てる。数・需要の形の答えは同じ（本番で同じ値を確かめた）。
   const q = (daily: boolean) => sql`
-      WITH u AS (
+      WITH g AS (
         SELECT payer_id, wash_flag,
-          CASE WHEN amount ~ '^[0-9]+$' THEN amount::numeric ELSE NULL END AS amt,
-          1::bigint AS n
-        FROM settlements
-        WHERE ${cond} AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
-          AND ${sql.raw(settlementPayerPublic("payer_id"))}
-        ${
-          daily
-            ? sql`UNION ALL
-        SELECT payer_id, wash_flag, amount_sum AS amt, n::bigint
-        FROM settlement_daily
-        WHERE ${cond} AND day > ${UTC_TODAY} - ${days}::int
-          AND ${sql.raw(settlementPayerPublic("payer_id"))}`
-            : sql``
-        }
+               sum(n)::bigint AS n,
+               sum(amt) AS amt_sum,
+               count(*) FILTER (WHERE amt IS NULL)::int AS null_amt
+        FROM (
+          SELECT payer_id, wash_flag,
+            CASE WHEN amount ~ '^[0-9]+$' THEN amount::numeric ELSE NULL END AS amt,
+            1::bigint AS n
+          FROM settlements
+          WHERE ${cond} AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${days}::int
+          ${
+            daily
+              ? sql`UNION ALL
+          SELECT payer_id, wash_flag, amount_sum AS amt, n::bigint
+          FROM settlement_daily
+          WHERE ${cond} AND day > ${UTC_TODAY} - ${days}::int`
+              : sql``
+          }
+        ) r
+        GROUP BY payer_id, wash_flag
+      ),
+      u AS (
+        SELECT payer_id, wash_flag, n, amt_sum, null_amt FROM g
+        WHERE ${sql.raw(settlementPayerPublic("g.payer_id"))}
       )
       SELECT coalesce(sum(n), 0)::int AS raw,
              coalesce(sum(n) FILTER (WHERE wash_flag = 'none'), 0)::int AS real,
@@ -306,18 +319,11 @@ export async function getSettlementWindowData(
              coalesce((
                SELECT json_agg(json_build_object(
                  'payer', payer_id,
-                 'n', n,
+                 'n', n::int,
                  'amount', CASE WHEN null_amt = 0 AND amt_sum IS NOT NULL THEN amt_sum::text ELSE NULL END
                ) ORDER BY payer_id)
-               FROM (
-                 SELECT payer_id,
-                        sum(n)::int AS n,
-                        sum(amt) AS amt_sum,
-                        count(*) FILTER (WHERE amt IS NULL)::int AS null_amt
-                 FROM u
-                 WHERE wash_flag = 'none' AND payer_id IS NOT NULL
-                 GROUP BY payer_id
-               ) p
+               FROM u
+               WHERE wash_flag = 'none' AND payer_id IS NOT NULL
              ), '[]'::json) AS demand_payers
       FROM u
     `;
