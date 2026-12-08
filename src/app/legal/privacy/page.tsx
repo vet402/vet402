@@ -599,15 +599,17 @@ export default async function PrivacyPage() {
             </li>
             {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
                 paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）
-                と RWA の facts は bazaar:false か既定の経路で、払い手が送った resource をそのまま渡す。決済のコードはここでは変えない。 */}
+                も overageResource で route だけ（origin + path）を 402 に出し、CDP へは払い手の resource をその値に替えて渡す
+                （2026-12-08 オーナー承認「外して直す」）。RWA の facts は既定の経路で、払い手が送った resource をそのまま渡す。 */}
             <li>
               <strong>Coinbase Developer Platform</strong> — the x402 payment service (facilitator)
               that checks and settles USDC payments on Base for vet402&apos;s paid API calls. For each paid call it
               receives the payment payload the paying client sent: the paying wallet address, the signature, the amount,
               vet402&apos;s payout address and the URL of the paid resource. For the paid seller check (
-              <code>/api/v1/paid/check</code>) vet402 replaces that URL with the route alone, without the query. For
-              other paid routes the URL is passed as the paying client sent it, which may include the query of the
-              request.
+              <code>/api/v1/paid/check</code>) and for keyless decisions paid past the free daily limit, vet402
+              replaces that URL with the route alone (scheme, host and path), so the query of the request, such as the
+              URL being checked, is not sent. For the paid RWA facts routes the URL is passed as the paying client sent
+              it.
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change

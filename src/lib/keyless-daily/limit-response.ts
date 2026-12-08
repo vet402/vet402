@@ -13,7 +13,7 @@ export function buildKeylessDailyLimitResponse(
   const payable = paidCheckConfigured(rails);
   const status = payable ? 402 : 429;
   const limitFields = keylessDailyLimitFields(payable);
-  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
 

@@ -91,8 +91,8 @@ export function paidCheckBazaarSchema() {
   };
 }
 
-/** 掲載する URL は route そのもの（origin + pathname）。払い手が決めるクエリ・# は入れない（12/08 確認役の指摘）。 */
-function routeUrlOnly(resourceUrl: string): string {
+/** 掲載する URL は route そのもの（origin + pathname）。払い手が決めるクエリ・# は入れない（12/08 確認役の指摘）。鍵なしの超過分も使う。 */
+export function routeUrlOnly(resourceUrl: string): string {
   try {
     const u = new URL(resourceUrl);
     return `${u.origin}${u.pathname}`;

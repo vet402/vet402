@@ -15,11 +15,11 @@ import { claimMppSignature, recordOveragePayment } from "@/lib/paid-check/ledger
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { keylessDailyLimitFields } from "./limit-body";
 import { overagePriceAtomic } from "./config";
-import { overageExposeHeaders, overageX402Body, overageX402Headers } from "./x402-response";
+import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
 
 function payment402(request: NextRequest, rateHeaders: Record<string, string>, error?: string): NextResponse {
   const rails = paidCheckRails();
-  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
   const limitFields = keylessDailyLimitFields(true);
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
@@ -99,7 +99,7 @@ export async function handleKeylessDailyOveragePayment(
   const authPayment = request.headers.get("Authorization");
   const hasMpp = authPayment?.startsWith("Payment ");
   const hasX402 = !!paymentSig;
-  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
+  const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
 
   if (hasX402 && rails.base) {
@@ -123,8 +123,13 @@ export async function handleKeylessDailyOveragePayment(
       });
     }
 
+    // CDP receives the route alone, not the resource the payer echoed (it may carry the caller's
+    // query from an older 402). The resource is not part of the EIP-3009 signature; accepted and
+    // payload stay as sent. verify and settle get the same object.
+    const toFacilitator: BasePaymentPayload = { ...payment, resource: overageResource(resourceUrl) };
+
     try {
-      const verified = await (deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, req, { bazaar: false });
+      const verified = await (deps.verifyPayment ?? verifyPayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
       if (!verified.isValid) {
         return payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid");
       }
@@ -143,7 +148,7 @@ export async function handleKeylessDailyOveragePayment(
 
     // No settle that the 30 s route limit could cut off (OVERAGE_SETTLE_START_BY_MS).
     if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
-    const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, { bazaar: false });
+    const outcome = await (deps.settlePayment ?? settlePayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
     if (outcome.kind === "failed") {
       return payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed");
     }
