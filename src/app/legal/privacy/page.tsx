@@ -608,8 +608,8 @@ export default async function PrivacyPage() {
               vet402&apos;s payout address and the URL of the paid resource. For the paid seller check (
               <code>/api/v1/paid/check</code>) and for keyless decisions paid past the free daily limit, vet402
               replaces that URL with the route alone (scheme, host and path), so the query of the request, such as the
-              URL being checked, is not sent. For the paid RWA facts routes the URL is passed as the paying client sent
-              it.
+              URL being checked, is not sent. For the paid RWA facts routes and paid priority re-test requests the URL
+              is passed as the paying client sent it.
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change
