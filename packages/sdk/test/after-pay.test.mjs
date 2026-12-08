@@ -56,3 +56,41 @@ test("an unexpected body is refused, and a seller-chosen error string is not ech
     (e) => e instanceof Vet402AfterPayError && e.code === "invalid_response",
   );
 });
+
+// vet402AfterPayWallet / vet402RefundBasis（2026-12-08）
+import { vet402AfterPayWallet, vet402RefundBasis } from "../dist/index.js";
+
+test("vet402AfterPayWallet: GET /api/v1/after-pay/wallet with wallet, network, month and limit", async () => {
+  const seen = [];
+  const out = await vet402AfterPayWallet(
+    { wallet: "0x1111111111111111111111111111111111111111", network: "eip155:8453", month: "2026-12", limit: 5 },
+    { apiBase: "https://vet402.test", fetch: fakeFetch(200, { type: "wallet_month.v1", totals: { undetermined: 1 } }, seen) },
+  );
+  assert.equal(out.type, "wallet_month.v1");
+  const u = new URL(seen[0].url);
+  assert.equal(u.pathname, "/api/v1/after-pay/wallet");
+  assert.equal(u.searchParams.get("wallet"), "0x1111111111111111111111111111111111111111");
+  assert.equal(u.searchParams.get("month"), "2026-12");
+  assert.equal(u.searchParams.get("limit"), "5");
+  assert.equal(seen[0].init.method, "GET");
+  assert.equal(seen[0].init.body, undefined);
+  await assert.rejects(
+    vet402AfterPayWallet({ wallet: "x" }, { apiBase: "https://vet402.test", fetch: fakeFetch(400, { error: "network_required" }, []) }),
+    (e) => e instanceof Vet402AfterPayError && e.code === "network_required" && e.status === 400,
+  );
+});
+
+test("vet402RefundBasis: POST /api/v1/after-pay/refund-basis, strips credential-like query, checks the type", async () => {
+  const seen = [];
+  const out = await vet402RefundBasis(
+    { network: "eip155:8453", transaction: TX, url: "https://api.example.com/x?apikey=SECRET2&q=1" },
+    { apiBase: "https://vet402.test", fetch: fakeFetch(200, { type: "refund_basis.v1", this_payment: { verdict: "undetermined" } }, seen) },
+  );
+  assert.equal(out.this_payment.verdict, "undetermined");
+  assert.equal(seen[0].url, "https://vet402.test/api/v1/after-pay/refund-basis");
+  assert.equal(seen[0].init.body.includes("SECRET2"), false);
+  await assert.rejects(
+    vet402RefundBasis({ network: "eip155:8453", transaction: TX }, { apiBase: "https://vet402.test", fetch: fakeFetch(200, { type: "after_pay.v1" }, []) }),
+    (e) => e instanceof Vet402AfterPayError && e.code === "invalid_response",
+  );
+});

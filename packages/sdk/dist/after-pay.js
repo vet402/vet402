@@ -87,3 +87,86 @@ export async function vet402AfterPay(input, options = {}) {
     }
     return json;
 }
+async function callVet402(label, path, init, expectType, options) {
+    const doFetch = options.fetch ?? fetch;
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(new Error("vet402_after_pay_timeout")), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    const onAbort = () => timeout.abort(options.signal?.reason);
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    let response;
+    try {
+        response = await doFetch(`${apiRoot(options.apiBase)}${path}`, {
+            method: init.method,
+            headers: {
+                accept: "application/json",
+                ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+                ...clientIdentityHeaders(),
+            },
+            body: init.body,
+            signal: timeout.signal,
+        });
+    }
+    catch {
+        throw new Vet402AfterPayError("unreachable", null, `vet402 could not be reached for the ${label}.`);
+    }
+    finally {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", onAbort);
+    }
+    let json = null;
+    try {
+        json = await response.json();
+    }
+    catch {
+        json = null;
+    }
+    if (!response.ok) {
+        const raw = json && typeof json === "object" ? json.error : undefined;
+        const code = typeof raw === "string" && SAFE_CODE_RE.test(raw) ? raw : "http_error";
+        throw new Vet402AfterPayError(code, response.status, `vet402 ${label} returned HTTP ${response.status} (${code}).`);
+    }
+    if (!json || typeof json !== "object" || json.type !== expectType) {
+        throw new Vet402AfterPayError("invalid_response", response.status, `vet402 ${label} returned an unexpected body.`);
+    }
+    return json;
+}
+/**
+ * The payments from your wallet that vet402's index holds for one UTC month (GET /api/v1/after-pay/wallet), with
+ * delivered / not_delivered / undetermined counts. A payment is undetermined unless vet402 made it itself and saw the response.
+ * Keyless. Never signs, never pays.
+ */
+export async function vet402AfterPayWallet(input, options = {}) {
+    const qs = new URLSearchParams({ wallet: input.wallet });
+    if (input.network)
+        qs.set("network", input.network);
+    if (input.month)
+        qs.set("month", input.month);
+    if (input.limit !== undefined)
+        qs.set("limit", String(input.limit));
+    return (await callVet402("after-pay wallet report", `/after-pay/wallet?${qs.toString()}`, { method: "GET" }, "wallet_month.v1", options));
+}
+/**
+ * The refund basis for one payment (POST /api/v1/after-pay/refund-basis): the transaction, recipient, URL, this payment's verdict,
+ * evidence URLs and an English statement for the seller. Same input as vet402AfterPay. vet402 does not refund anything.
+ */
+export async function vet402RefundBasis(input, options = {}) {
+    const body = {};
+    if (typeof input.paymentResponse === "string") {
+        body.paymentResponse = input.paymentResponse;
+    }
+    else {
+        body.network = input.network;
+        body.transaction = input.transaction;
+    }
+    if (input.payer)
+        body.payer = input.payer;
+    if (input.url) {
+        const cleaned = urlForVet402Lookup(input.url);
+        if (!cleaned)
+            throw new Vet402AfterPayError("invalid_url", null, "url must be the absolute https URL you paid.");
+        body.url = cleaned;
+    }
+    if (input.method)
+        body.method = input.method.toUpperCase();
+    return (await callVet402("refund basis", "/after-pay/refund-basis", { method: "POST", body: JSON.stringify(body) }, "refund_basis.v1", options));
+}

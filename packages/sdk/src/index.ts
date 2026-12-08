@@ -1083,6 +1083,12 @@ export {
   type Vet402AfterPayInput,
   type Vet402AfterPayOptions,
   type Vet402AfterPayResult,
+  vet402AfterPayWallet,
+  vet402RefundBasis,
+  type Vet402AfterPayWalletInput,
+  type Vet402AfterPayWalletResult,
+  type Vet402PaymentVerdict,
+  type Vet402RefundBasisResult,
 } from "./after-pay.js";
 export {
   vet402BeforePay,
