@@ -173,6 +173,35 @@ export const keyOnboardingMail = pgTable("key_onboarding_mail", {
   messageId: text("message_id"),
 });
 
+/**
+ * admin_actions（2026-12-08）— 管理操作の記録。追記だけ（UPDATE・DELETE・TRUNCATE はトリガで拒む）。
+ * src/lib/admin/admin-actions.ts が spending-halt / global-lists の書き込みの後に 1 行足す。
+ * actor は運用者の名乗り（ADMIN_SECRET は 1 本なので本人の証明ではない）。ip_hash は IP の鍵つきハッシュ。
+ * SQL: scripts/sql/2026-12-08-admin-actions.sql
+ */
+export const adminActions = pgTable(
+  "admin_actions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    actor: text("actor").notNull(),
+    action: text("action").notNull(),
+    target: text("target").notNull(),
+    detail: jsonb("detail").notNull().default(sql`'{}'::jsonb`),
+    ipHash: text("ip_hash"),
+  },
+  (t) => [
+    index("admin_actions_occurred_idx").on(t.occurredAt),
+    index("admin_actions_target_idx").on(t.target, t.occurredAt),
+    check("admin_actions_actor_check", sql`length(${t.actor}) BETWEEN 1 AND 100`),
+    check("admin_actions_target_check", sql`length(${t.target}) BETWEEN 1 AND 200`),
+    check(
+      "admin_actions_action_check",
+      sql`${t.action} IN ('spending_halt.set', 'global_blacklist.add', 'global_blacklist.remove')`,
+    ),
+  ],
+);
+
 export const apiUsage = pgTable(
   "api_usage",
   {

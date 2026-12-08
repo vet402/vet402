@@ -7,6 +7,7 @@ import { isValidAddress } from "@/lib/chain/client";
 import { addCustomerListEntry, removeGlobalBlacklistEntry } from "@/lib/db/customer-lists";
 import { invalidateScoreCacheForListChange } from "@/lib/scoring/cache-invalidation";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { recordAdminAction } from "@/lib/admin/admin-actions";
 
 const bodySchema = z.object({
   wallet: z.string(),
@@ -15,6 +16,8 @@ const bodySchema = z.object({
   // be applied without a stated reason. The reason is published verbatim in the
   // operator-override transparency log (/operator-log). Non-blank, bounded.
   reason: z.string().trim().min(1).max(500),
+  // 2026-12-08: 誰が操作したか（admin_actions.actor）。任意。無ければ "admin"。
+  by: z.string().max(100).optional(),
 });
 
 // vet402 2026-08-14 (中-3A) — a global blacklist REMOVAL is also an operator act
@@ -24,6 +27,7 @@ const bodySchema = z.object({
 const removeBodySchema = z.object({
   wallet: z.string(),
   reason: z.string().trim().min(1).max(500),
+  by: z.string().max(100).optional(),
 });
 
 function authorizeAdmin(request: NextRequest): boolean {
@@ -80,7 +84,16 @@ export async function POST(request: NextRequest) {
 
   await invalidateScoreCacheForListChange(parsed.data.wallet);
 
-  return NextResponse.json({ entry }, { status: 201 });
+  // 2026-12-08: 追記だけの admin_actions に 1 行。公開の operator_overrides とは別の、運用者の操作記録。
+  const adminActionLogged = await recordAdminAction({
+    action: "global_blacklist.add",
+    actor: parsed.data.by ?? "",
+    target: parsed.data.wallet,
+    detail: { reason: parsed.data.reason },
+    request,
+  });
+
+  return NextResponse.json({ entry, admin_action_logged: adminActionLogged }, { status: 201 });
 }
 
 // vet402 2026-08-14 (中-3A) — withdraw a GLOBAL blacklist. The ToS's "an
@@ -105,7 +118,19 @@ export async function DELETE(request: NextRequest) {
 
   await invalidateScoreCacheForListChange(parsed.data.wallet);
 
-  return NextResponse.json({ removed }, { status: 200 });
+  // 外した行が無ければ何も書いていないので、記録もしない。
+  const adminActionLogged =
+    removed
+      ? await recordAdminAction({
+          action: "global_blacklist.remove",
+          actor: parsed.data.by ?? "",
+          target: parsed.data.wallet,
+          detail: { reason: parsed.data.reason },
+          request,
+        })
+      : false;
+
+  return NextResponse.json({ removed, admin_action_logged: adminActionLogged }, { status: 200 });
 }
 const __disallowed = exportDisallowedMethodHandlers(["POST", "DELETE"]);
 export const { GET, HEAD, PUT, PATCH, OPTIONS } = __disallowed;

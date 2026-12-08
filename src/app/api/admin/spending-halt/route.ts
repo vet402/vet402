@@ -5,6 +5,7 @@ import { readSpendingHaltState, setSpendingHalt } from "@/lib/observatory/kill-s
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { recordAdminAction } from "@/lib/admin/admin-actions";
 
 /**
  * /api/admin/spending-halt — L1 実購入の**実行時**停止スイッチ（2026-09-05 監査 P0）。
@@ -94,12 +95,18 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const state = await setSpendingHalt({
-      enabled,
-      reason: rawReason.trim().slice(0, 500),
-      updatedBy,
+    const reason = rawReason.trim().slice(0, 500);
+    const state = await setSpendingHalt({ enabled, reason, updatedBy });
+    // 2026-12-08: runtime_flags の行は上書きなので、前の停止・再開が残らない。追記だけの admin_actions にも 1 行足す。
+    // 記録は止めた後。記録が落ちても停止は効いたまま（recordAdminAction は投げない）で、応答に false が出る。
+    const adminActionLogged = await recordAdminAction({
+      action: "spending_halt.set",
+      actor: updatedBy,
+      target: state.name,
+      detail: { enabled, reason },
+      request,
     });
-    return NextResponse.json({ ok: true, ...state });
+    return NextResponse.json({ ok: true, ...state, admin_action_logged: adminActionLogged });
   } catch (error) {
     if (isMissingSchemaError(error)) {
       // 表がまだ無い＝止められない。黙って 200 を返さず、次の 1 手を書いて返す。
