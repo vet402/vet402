@@ -3709,7 +3709,12 @@ paths:
         The proof is built from the sealed bytes, not from the receipts table.
         Days before the first day that carries the line, and days sealed without
         it, answer 404 not_covered. Check it offline with
-        npx tsx cli/verify-proof.ts <purchaseId>. No key. 30 requests per minute per IP.
+        npx tsx cli/verify-proof.ts <purchaseId>, which checks the signature with
+        a key pinned in its source, rebuilds the day root itself, and reads the day's
+        anchor transaction on Base (from 0xd9dEe7E9382a73b365845CC8A989DF26b2386354
+        to itself) and compares its day and root with the recomputed root. Before
+        the day is anchored on Base it prints ok (not yet anchored on Base) and
+        says Base was not checked. No key. 30 requests per minute per IP.
       security: []
       parameters:
         - in: path

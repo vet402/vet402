@@ -12,6 +12,8 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { NextRequest } from "next/server";
@@ -87,6 +89,9 @@ if (!TEST_DB) {
   }
 
   /** 公開の 4 つの route を、そのまま HTTP で出す（CLI は本番と同じ URL の形で取りに来る）。 */
+  /** 差し替えの Base RPC が返す tx（null なら tx が無い）。CLI には常に --rpc <手元>/rpc を渡し、本物の Base には出ない。 */
+  const fakeChain: { tx: Record<string, unknown> | null; status: string } = { tx: null, status: "0x1" };
+
   async function serve(): Promise<{ server: Server; base: string }> {
     const { GET: proofGET } = await import("@/app/api/v1/receipts/[purchaseId]/proof/route");
     const { GET: keysGET } = await import("@/app/.well-known/vet402-keys.json/route");
@@ -97,7 +102,22 @@ if (!TEST_DB) {
       const nreq = new NextRequest(url.toString());
       let out: Response;
       const m = /^\/api\/v1\/receipts\/([^/]+)\/proof$/.exec(url.pathname);
-      if (m) out = await proofGET(nreq, { params: Promise.resolve({ purchaseId: decodeURIComponent(m[1]) }) });
+      if (url.pathname === "/rpc") {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        const call = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string };
+        const result =
+          call.method === "eth_chainId"
+            ? "0x2105"
+            : call.method === "eth_getTransactionByHash"
+              ? fakeChain.tx && { blockNumber: "0x1", ...fakeChain.tx }
+              : call.method === "eth_getBlockByNumber"
+                ? { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}` }
+                : fakeChain.tx
+                  ? { status: fakeChain.status }
+                  : null;
+        out = Response.json({ jsonrpc: "2.0", id: call.id, result });
+      } else if (m) out = await proofGET(nreq, { params: Promise.resolve({ purchaseId: decodeURIComponent(m[1]) }) });
       else if (url.pathname === "/.well-known/vet402-keys.json") out = await keysGET();
       else if (url.pathname === "/api/v1/observatory/anchors/day") out = await dayGET(nreq);
       else if (url.pathname === "/api/v1/observatory/anchors") out = await anchorsGET(nreq);
@@ -110,9 +130,21 @@ if (!TEST_DB) {
     return { server, base: `http://127.0.0.1:${addr.port}` };
   }
 
-  async function cli(id: string, base: string): Promise<{ code: number; out: string }> {
+  /** 試験の鍵（本番の固定の鍵ではない）を、利用者が自分で保存した鍵の束として渡す。pinned: false なら固定の鍵のまま走らせる。 */
+  async function cli(id: string, base: string, extra: string[] = [], pinned = true): Promise<{ code: number; out: string }> {
+    const keyArgs: string[] = [];
+    if (pinned) {
+      const { getResponseSigningJwks } = await import("@/lib/signing/response-signature");
+      const file = join(mkdtempSync(join(tmpdir(), "vt-proof-keys-")), "keys.json");
+      writeFileSync(file, JSON.stringify(getResponseSigningJwks()));
+      keyArgs.push("--trust-key-file", file);
+    }
     try {
-      const { stdout } = await run("npx", ["tsx", join(process.cwd(), "cli/verify-proof.ts"), id, "--base", base], { encoding: "utf8" });
+      const { stdout } = await run(
+        "npx",
+        ["tsx", join(process.cwd(), "cli/verify-proof.ts"), id, "--base", base, "--rpc", `${base}/rpc`, ...keyArgs, ...extra],
+        { encoding: "utf8" },
+      );
       return { code: 0, out: stdout };
     } catch (e) {
       const err = e as { code?: number; stdout?: string; stderr?: string };
@@ -144,11 +176,38 @@ if (!TEST_DB) {
       assert.equal(last, `merkle-root:v1:${b.merkle_root}`);
       assert.equal(b.anchor.root_hash, anchored.rootHash);
 
+      // Base への刻印がまだ無い: ok だが「Base とは照合していない」と言う。--require-onchain なら exit 2。
       for (const id of ids) {
         const r = await cli(id, base);
         assert.equal(r.code, 0, r.out);
-        assert.equal(r.out.trim().split("\n").at(-1), "ok", r.out);
+        assert.match(r.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base\).*not against Base/, r.out);
       }
+      const strict = await cli(ids[0], base, ["--require-onchain"]);
+      assert.equal(strict.code, 2, strict.out);
+      // 敵対: vet402 が鍵ごと差し替えた（この試験のサーバは本番の固定の鍵でない鍵で署名し、その鍵を配る）→ 固定の鍵のままの CLI は mismatch。
+      const swapped = await cli(ids[0], base, [], false);
+      assert.equal(swapped.code, 1, swapped.out);
+      assert.match(swapped.out, /FAIL signing_key kid \S+ is not a pinned key/);
+      assert.equal(swapped.out.trim().split("\n").at(-1), "mismatch", swapped.out);
+
+      // 刻印あり: /anchors の anchoredTx を差し替えの RPC で読み、作り直した root と一致 → ok (on-chain)。
+      const { getDb } = await import("@/lib/db/client");
+      const { sql } = await import("drizzle-orm");
+      const txHash = `0x${"ab".repeat(32)}`;
+      await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = ${txHash} WHERE day = ${today}`);
+      const op = "0xd9dee7e9382a73b365845cc8a989df26b2386354";
+      const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
+      fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
+      fakeChain.status = "0x1";
+      const onchain = await cli(ids[0], base);
+      assert.equal(onchain.code, 0, onchain.out);
+      assert.equal(onchain.out.trim().split("\n").at(-1), "ok (on-chain)", onchain.out);
+      // Base の root が違う（vet402 が /anchors の root を作り直しても、Base の刻印と合わなければ落ちる）。
+      fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata("0".repeat(64)) };
+      const wrong = await cli(ids[0], base);
+      assert.equal(wrong.code, 1, wrong.out);
+      assert.equal(wrong.out.trim().split("\n").at(-1), "mismatch", wrong.out);
+      fakeChain.tx = null;
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);
@@ -174,7 +233,9 @@ if (!TEST_DB) {
       const head = anchors.find((a) => a.day === today)!;
       const a = await get(ids[0]);
       const other = await get(ids[1]);
-      const check = (bundle: Bundle, payload = dayPayload) => verifyProofBundle({ purchaseId: ids[0], bundle, jwks, dayPayload: payload, head });
+      const pinnedKeys = (jwks.keys as { kid: string; x: string }[]).map((k) => ({ kid: k.kid, x: k.x, valid_from: null, valid_until: null }));
+      const check = (bundle: Bundle, payload = dayPayload) =>
+        verifyProofBundle({ purchaseId: ids[0], bundle, servedJwks: jwks, dayPayload: payload, head, pinnedKeys });
       assert.equal(check(a).ok, true, JSON.stringify(check(a).checks));
 
       // 1 文字変えた受領証（receipt_sha256 はそのまま）。
@@ -192,7 +253,7 @@ if (!TEST_DB) {
       assert.deepEqual(r2.checks.filter((c) => !c.pass).map((c) => c.name), ["merkle_proof"]);
 
       // 別の行の受領証を A の id として出す。
-      assert.equal(verifyProofBundle({ purchaseId: ids[0], bundle: other, jwks, dayPayload, head }).ok, false);
+      assert.equal(verifyProofBundle({ purchaseId: ids[0], bundle: other, servedJwks: jwks, dayPayload, head, pinnedKeys }).ok, false);
 
       // 日のバイト列を 1 バイト変える。
       const r3 = check(a, dayPayload.replace('"settled"', '"settlee"'));
@@ -205,7 +266,7 @@ if (!TEST_DB) {
       assert.equal(tampered.code, 1, tampered.out);
       assert.equal(tampered.out.trim().split("\n").at(-1), "mismatch", tampered.out);
       const untouched = await cli(ids[1], base);
-      assert.equal(untouched.out.trim().split("\n").at(-1), "ok", untouched.out);
+      assert.match(untouched.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base\)/, untouched.out);
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);
