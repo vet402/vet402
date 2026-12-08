@@ -8,7 +8,8 @@ import { NextRequest } from "next/server";
 import { pad } from "viem";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import { AFTER_PAY_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
-import type { AfterPayDeps } from "@/lib/after-pay/check";
+import type { AfterPayCandidate, AfterPayDeps, DeclaredAccept } from "@/lib/after-pay/check";
+import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
 
@@ -112,7 +113,21 @@ function ref(url: string, payee: string | null, observatoryId = "00000000-0000-4
   };
 }
 
-function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null): BazaarDeliveryField {
+const BASE = "eip155:8453";
+const USDC = BASE_USDC.toLowerCase();
+
+function accept(network: string, payTo: string, asset: string | null = null): DeclaredAccept {
+  return { network, pay_to: network.startsWith("eip155:") ? payTo.toLowerCase() : payTo, asset };
+}
+
+/** 1 行の掲載。accepts を省くと payee_id の 1 件（Base の USDC）を accepts に入れる。 */
+function cand(r: EndpointRef, accepts?: DeclaredAccept[]): AfterPayCandidate {
+  if (accepts) return { ref: r, accepts };
+  const at = r.payee_id ? r.payee_id.lastIndexOf(":") : -1;
+  return { ref: r, accepts: r.payee_id ? [accept(r.payee_id.slice(0, at), r.payee_id.slice(at + 1), USDC)] : [] };
+}
+
+function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null, network = BASE): BazaarDeliveryField {
   return {
     paidAttempts30d: delivered + missed,
     delivered30d: delivered,
@@ -122,16 +137,18 @@ function field(delivered: number, missed: number, observatoryId: string, lastAt:
     lastAttemptAt30d: lastAt,
     lastDeliveredAt30d: delivered > 0 ? lastAt : null,
     recordUrl: `https://vet402.com/observatory/e/${observatoryId}`,
-    network: "eip155:8453",
+    network,
   };
 }
 
 type World = {
   receipts: Map<string, Receipt>;
-  listings: Map<string, EndpointRef>;
-  byTx: Map<string, EndpointRef>;
-  byPayee: Map<string, EndpointRef[]>;
+  listings: Map<string, AfterPayCandidate[]>;
+  byTx: Map<string, AfterPayCandidate[]>;
+  byPayee: Map<string, AfterPayCandidate[]>;
+  /** key = `${url}|${network}`（払ったチェーンで絞った delivery 欄）。 */
   delivery: Map<string, BazaarDeliveryField>;
+  proofs?: Map<string, PaymentProof>;
 };
 
 function emptyWorld(): World {
@@ -142,11 +159,11 @@ function realWorld(): World {
   const w = emptyWorld();
   for (const c of REAL) {
     w.receipts.set(c.tx, transferReceipt(VET402_PAYER, c.payTo, c.amount, c.block));
-    const r = ref(c.url, `eip155:8453:${c.payTo}`, c.observatoryId);
-    w.listings.set(c.url, r);
-    w.byTx.set(c.tx, r);
+    const r = cand(ref(c.url, `eip155:8453:${c.payTo}`, c.observatoryId));
+    w.listings.set(c.url, [r]);
+    w.byTx.set(c.tx, [r]);
     w.byPayee.set(`eip155:8453:${c.payTo}`, [r]);
-    w.delivery.set(c.url, field(1, 0, c.observatoryId, c.lastAt));
+    w.delivery.set(`${c.url}|${BASE}`, field(1, 0, c.observatoryId, c.lastAt));
   }
   return w;
 }
@@ -155,23 +172,24 @@ async function depsOf(w: World, calls?: string[]): Promise<AfterPayDeps> {
   const { readPaymentProof } = await import("@/lib/payment-proof/handle");
   return {
     now: () => new Date("2026-12-08T06:00:00.000Z"),
-    proof: (input) =>
+    proof: async (input) =>
+      w.proofs?.get(input.transaction) ??
       readPaymentProof(input, { now: () => new Date("2026-12-08T06:00:00.000Z"), readers: { evm: () => evmClient(w.receipts) as never } }),
-    listingByUrl: async (url) => {
+    listingsByUrl: async (url) => {
       calls?.push("url");
-      return w.listings.get(url) ?? null;
+      return w.listings.get(url) ?? [];
     },
-    listingByTx: async (tx) => {
+    listingsByTx: async (tx) => {
       calls?.push("tx");
-      return w.byTx.get(tx) ?? null;
+      return w.byTx.get(tx) ?? [];
     },
     listingsByPayee: async (id) => {
       calls?.push("payee");
       return w.byPayee.get(id) ?? [];
     },
-    delivery: async (url) => {
+    delivery: async (q) => {
       calls?.push("delivery");
-      return w.delivery.get(url) ?? null;
+      return w.delivery.get(`${q.url}|${q.network}`) ?? null;
     },
   };
 }
@@ -203,7 +221,8 @@ for (const c of REAL) {
       assert.equal(out.delivery.settled_not_delivered_30d, 0);
       assert.equal(out.delivery.record_url, `https://vet402.com/observatory/e/${c.observatoryId}`);
       assert.deepEqual(out.refund_basis.grounds, []);
-      assert.match(out.refund_basis.summary, new RegExp(`is the payTo the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
+      assert.equal(out.delivery.network, BASE);
+      assert.match(out.refund_basis.summary, new RegExp(`is one of the 1 payTo entries the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
       assert.equal(/Request:/.test(out.refund_basis.summary), false, "no refund request without a ground");
     }
   });
@@ -227,27 +246,127 @@ test("払い先が掲載と違う支払いは mismatch で、返金の根拠に 
   const declared = "0x2222222222222222222222222222222222222222";
   const elsewhere = "0x3333333333333333333333333333333333333333";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", elsewhere, 5_000n, 10n));
-  w.listings.set(url, ref(url, `eip155:8453:${declared}`));
-  w.delivery.set(url, field(3, 0, "11111111-1111-4111-8111-111111111111", "2026-12-07T00:00:00.000Z"));
+  w.listings.set(url, [cand(ref(url, `eip155:8453:${declared}`))]);
+  w.delivery.set(`${url}|${BASE}`, field(3, 0, "11111111-1111-4111-8111-111111111111", "2026-12-07T00:00:00.000Z"));
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.payment.status, "confirmed");
   assert.equal(out.payee.status, "mismatch");
   assert.equal(out.payee.paid_to, elsewhere);
   assert.equal(out.payee.listing?.declared_pay_to, `eip155:8453:${declared}`);
+  assert.deepEqual(out.payee.declared_pay_tos, [`eip155:8453:${declared}`]);
   assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
-  assert.match(out.refund_basis.summary, /lists eip155:8453:0x2222.* but this payment went to eip155:8453:0x3333/);
+  assert.match(out.refund_basis.summary, /lists 1 payTo entries for GET .*\(eip155:8453:0x2222.*\)\. None of them is eip155:8453:0x3333/);
   assert.match(out.refund_basis.summary, /^Request: this payment went to an address the listing does not name/m);
 });
 
-test("掲載が別チェーンの受取先を宣言していれば、同じアドレスでも mismatch", async () => {
+test("行の代表（payee_id）が別チェーンでも、その行の accepts に払ったチェーン・受取先・資産があれば match", async () => {
   const w = emptyWorld();
   const url = "https://api.example.com/chain";
   const tx = `0x${"ce".repeat(32)}`;
   const payee = "0x2222222222222222222222222222222222222222";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 10n));
-  w.listings.set(url, ref(url, `eip155:137:${payee}`));
+  // pay_to / payee_id は accepts[0] の代表。accepts[1] が Base の受取先。
+  w.listings.set(url, [cand(ref(url, `eip155:137:${payee}`), [accept("eip155:137", payee, "0xpolygonusdc"), accept(BASE, payee, USDC)])]);
+  const out = await check(w, { transaction: tx, url });
+  assert.equal(out.payee.status, "match");
+  assert.equal(out.payee.listing?.declared_pay_to, `${BASE}:${payee}`);
+  assert.deepEqual(out.refund_basis.grounds, []);
+});
+
+test("同じ URL・method の別の行（チェーンごとの行）に当たれば match", async () => {
+  const w = emptyWorld();
+  const url = "https://api.example.com/rows";
+  const tx = `0x${"cf".repeat(32)}`;
+  const onBase = "0x2222222222222222222222222222222222222222";
+  w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", onBase, 1n, 10n));
+  w.listings.set(url, [
+    cand(ref(url, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E"), [
+      accept("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+    ]),
+    cand(ref(url, `${BASE}:${onBase}`, "44444444-4444-4444-8444-444444444444")),
+  ]);
+  const out = await check(w, { transaction: tx, url });
+  assert.equal(out.payee.status, "match");
+  assert.equal(out.payee.listings_checked, 2);
+  assert.equal(out.payee.declared_pay_tos_total, 2);
+});
+
+test("どの行・どの accepts にも払ったチェーンの受取先が無ければ mismatch（同じアドレスでも別チェーンは当たらない）", async () => {
+  const w = emptyWorld();
+  const url = "https://api.example.com/other-chain";
+  const tx = `0x${"d0".repeat(32)}`;
+  const payee = "0x2222222222222222222222222222222222222222";
+  w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 10n));
+  w.listings.set(url, [cand(ref(url, `eip155:137:${payee}`), [accept("eip155:137", payee, "0xpolygonusdc")])]);
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.payee.status, "mismatch");
+});
+
+test("受取先が合っても資産が宣言と違えば当たらない", async () => {
+  const w = emptyWorld();
+  const url = "https://api.example.com/asset";
+  const tx = `0x${"d1".repeat(32)}`;
+  const payee = "0x2222222222222222222222222222222222222222";
+  w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 10n));
+  w.listings.set(url, [cand(ref(url, `${BASE}:${payee}`), [accept(BASE, payee, "0x00000000000000000000000000000000000000aa")])]);
+  // payee_id の代表は資産を持たないので、そこから当たらないよう accepts と同じ受取先にしてある。
+  const out = await check(w, { transaction: tx, url });
+  assert.equal(out.payee.status, "mismatch");
+});
+
+// 本番の公開 API（2026-12-08 06:10 UTC）から写した vet402 自身の Solana の購入:
+//   GET /api/v1/receipts?url=https://api.exa.ai/search の 1 件（tx 41CXf9Yc…・pay_to 12Ec2cJm…・asset EPjF…）
+//   POST /api/v1/payment-proof（block 478376406・amount 7000）
+//   GET /api/v1/resolve?q=https://api.exa.ai/search（POST の行が Base と Solana の 2 つ。resource の代表は Base）
+//   GET /api/v1/delivery/sellers.json の Solana の行（8617f5f0…・paid 10・delivered 10）
+const EXA = "https://api.exa.ai/search";
+const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const EXA_TX = "41CXf9YcSUtNvnx3XMAEZy4HkeXXuA6dSLGCZrvcPk1PxEK3BJBRY7xXPhY4Pm21wy8w4AvkaVLRrnqaM47CdM2p";
+function exaWorld(): World {
+  const w = emptyWorld();
+  w.proofs = new Map([
+    [
+      EXA_TX,
+      {
+        found: true,
+        network: SOL,
+        tx: EXA_TX,
+        block: "478376406",
+        from: "34CMQ3HB3aDWPxwAbLSbQPrBtrFhi354zAsfbb3z5v2z",
+        to: "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E",
+        asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        amount: "7000",
+        status: "confirmed",
+        explorer: `https://solscan.io/tx/${EXA_TX}`,
+        as_of: "2026-12-08T06:10:49.035Z",
+      },
+    ],
+  ]);
+  const baseRow = cand(ref(EXA, "eip155:8453:0x6d6e695b09861467c7d462f5aaf31cf3540b9192", "521e929e-5f89-4603-a964-d1812caf118f", "POST"));
+  const solRow = cand(ref(EXA, `${SOL}:12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E`, "8617f5f0-184b-4111-9c5d-4dd235bd9353", "POST"), [
+    accept(SOL, "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
+  ]);
+  w.listings.set(EXA, [baseRow, solRow]);
+  w.byTx.set(EXA_TX, [baseRow, solRow]);
+  w.delivery.set(`${EXA}|${BASE}`, field(3, 0, "521e929e-5f89-4603-a964-d1812caf118f", "2026-11-28T18:01:54.553Z"));
+  w.delivery.set(`${EXA}|${SOL}`, field(10, 0, "8617f5f0-184b-4111-9c5d-4dd235bd9353", "2026-12-07T00:01:16.992Z", SOL));
+  return w;
+}
+
+test("本番の Solana の支払い（api.exa.ai/search・tx 41CXf9Yc…）: url つきでも url なしでも match、届いたかは Solana の行で読む", async () => {
+  for (const withUrl of [true, false]) {
+    const out = await check(exaWorld(), { network: SOL, transaction: EXA_TX, url: withUrl ? EXA : undefined });
+    assert.equal(out.payment.status, "confirmed");
+    assert.equal(out.payee.status, "match", withUrl ? "url" : "tx-only");
+    assert.equal(out.payee.listing?.declared_pay_to, `${SOL}:12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E`);
+    assert.equal(out.payee.listings_checked, 2);
+    assert.equal(out.delivery.status, "delivered");
+    assert.equal(out.delivery.network, SOL);
+    assert.equal(out.delivery.delivered_30d, 10);
+    assert.equal(out.delivery.record_url, "https://vet402.com/observatory/e/8617f5f0-184b-4111-9c5d-4dd235bd9353");
+    assert.deepEqual(out.refund_basis.grounds, []);
+    assert.equal(/Request:/.test(out.refund_basis.summary), false);
+  }
 });
 
 test("届けていない売り手（vet402 の記録で settled_not_delivered だけ）は not_delivered と根拠", async () => {
@@ -257,14 +376,14 @@ test("届けていない売り手（vet402 の記録で settled_not_delivered �
   const tx = `0x${"de".repeat(32)}`;
   const payee = "0x4444444444444444444444444444444444444444";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1_000n, 11n));
-  w.listings.set(url, ref(url, `eip155:8453:${payee}`, "22222222-2222-4222-8222-222222222222", "POST"));
-  w.delivery.set(url, field(0, 1, "22222222-2222-4222-8222-222222222222", "2026-12-06T00:00:00.000Z"));
+  w.listings.set(url, [cand(ref(url, `eip155:8453:${payee}`, "22222222-2222-4222-8222-222222222222", "POST"))]);
+  w.delivery.set(`${url}|${BASE}`, field(0, 1, "22222222-2222-4222-8222-222222222222", "2026-12-06T00:00:00.000Z"));
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.payee.status, "match");
   assert.equal(out.delivery.status, "not_delivered");
   assert.deepEqual(out.refund_basis.grounds, ["seller_not_delivering_in_vet402_record"]);
   assert.match(out.refund_basis.summary, /Delivered with a non-empty 2xx: 0\. Paid without that: 1\./);
-  assert.match(out.refund_basis.summary, /^Request: vet402's own paid requests to this URL were settled without a usable response/m);
+  assert.match(out.refund_basis.summary, /^Request: vet402's own paid requests to this listing were settled without a usable response/m);
 });
 
 test("届けた回と届けなかった回が混ざる売り手は mixed", async () => {
@@ -273,23 +392,25 @@ test("届けた回と届けなかった回が混ざる売り手は mixed", async
   const tx = `0x${"df".repeat(32)}`;
   const payee = "0x5555555555555555555555555555555555555555";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 12n));
-  w.listings.set(url, ref(url, `eip155:8453:${payee}`));
-  w.delivery.set(url, field(4, 2, "33333333-3333-4333-8333-333333333333", "2026-12-06T00:00:00.000Z"));
+  w.listings.set(url, [cand(ref(url, `eip155:8453:${payee}`))]);
+  w.delivery.set(`${url}|${BASE}`, field(4, 2, "33333333-3333-4333-8333-333333333333", "2026-12-06T00:00:00.000Z"));
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.delivery.status, "mixed");
   assert.deepEqual(out.refund_basis.grounds, ["seller_mixed_delivery_in_vet402_record"]);
 });
 
-test("vet402 が買っていない URL は no_paid_record（届いていないとは言わない）", async () => {
+test("掲載中の delivery 欄に記録が無い URL は no_record_in_active_listings（買っていないとも届いていないとも言い切らない）", async () => {
   const w = emptyWorld();
   const url = "https://api.example.com/never-bought";
   const tx = `0x${"e0".repeat(32)}`;
   const payee = "0x6666666666666666666666666666666666666666";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 13n));
-  w.listings.set(url, ref(url, `eip155:8453:${payee}`));
+  w.listings.set(url, [cand(ref(url, `eip155:8453:${payee}`))]);
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.payee.status, "match");
-  assert.equal(out.delivery.status, "no_paid_record");
+  assert.equal(out.delivery.status, "no_record_in_active_listings");
+  assert.match(out.delivery.note ?? "", /covers listings that are active in the catalog/);
+  assert.equal(/vet402 has no paid request/.test(out.refund_basis.summary), false);
   assert.deepEqual(out.refund_basis.grounds, []);
 });
 
@@ -372,7 +493,7 @@ test("HTTP: 200 で同じ結果を返し、入力の URL の秘密のクエリ�
     const c = REAL[0]!;
     const res = await post({ network: "eip155:8453", transaction: c.tx, url: `${c.url}?apikey=SECRETKEY123` }, ip, {
       ...(await depsOf(w)),
-      listingByUrl: async (url) => (url.startsWith(c.url) ? w.listings.get(c.url)! : null),
+      listingsByUrl: async (url) => (url.startsWith(c.url) ? w.listings.get(c.url)! : []),
     });
     assert.equal(res.status, 200);
     const text = await res.text();
@@ -385,7 +506,7 @@ test("HTTP: 200 で同じ結果を返し、入力の URL の秘密のクエリ�
 
     const broken = await post({ network: "eip155:8453", transaction: c.tx }, ip, {
       ...(await depsOf(w)),
-      listingByTx: async () => {
+      listingsByTx: async () => {
         throw new Error(`db failed for ${ip} with key SECRETKEY123`);
       },
     });
@@ -464,4 +585,41 @@ test("llms-full-prose・/docs/api・openapi・/docs/mcp に after-pay の節が�
   assert.ok(apiDocsPageText().includes('path: "/api/v1/after-pay"'));
   assert.ok(readFileSync("docs/openapi.yaml", "utf8").includes("/api/v1/after-pay:"));
   assert.ok(readFileSync("src/app/docs/mcp/page.tsx", "utf8").includes('["check_after_payment", TOOL_TEXT.check_after_payment]'));
+});
+
+test("本番の読み手: raw_accepts の全部の要素を宣言に直す（v1 の網名は CAIP-2 に寄せ、EVM は小文字）", async () => {
+  const { candidateOfRow } = await import("@/lib/after-pay/deps");
+  const c = candidateOfRow({
+    observatory_id: "521e929e-5f89-4603-a964-d1812caf118f",
+    endpoint_hash: null,
+    resource_id: "r".repeat(64),
+    canonical_url: EXA,
+    method: "POST",
+    payee_id: "eip155:8453:0x6d6e695b09861467c7d462f5aaf31cf3540b9192",
+    status: "active",
+    first_seen: null,
+    last_seen: null,
+    raw_accepts: [
+      { network: "base", payTo: "0x6D6E695B09861467C7D462F5AAF31CF3540B9192", asset: BASE_USDC },
+      { network: "solana", payTo: "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+      { network: "base" },
+      "broken",
+    ],
+  });
+  assert.equal(c.ref.catalog_status, "listed");
+  assert.deepEqual(c.accepts, [
+    { network: BASE, pay_to: "0x6d6e695b09861467c7d462f5aaf31cf3540b9192", asset: BASE_USDC },
+    { network: SOL, pay_to: "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+  ]);
+});
+
+test("本番の読み手: delivery 欄は払ったチェーンの行だけを選び、照合に当たった行を優先する", async () => {
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const row = (endpoint_id: string, network: string | null) =>
+    ({ endpoint_id, url: EXA, method: "POST", network, delivered_30d: 1, settled_not_delivered_30d: 0, paid_attempts_30d: 1 }) as never;
+  const rows = [row("base-row", BASE), row("sol-row-a", SOL), row("sol-row-b", SOL)];
+  assert.equal((pickDeliveryRow(rows, { url: EXA, method: "POST", network: SOL, endpointId: "sol-row-b" }) as { endpoint_id: string }).endpoint_id, "sol-row-b");
+  assert.equal((pickDeliveryRow(rows, { url: EXA, method: "POST", network: SOL, endpointId: "base-row" }) as { endpoint_id: string }).endpoint_id, "sol-row-a");
+  assert.equal(pickDeliveryRow(rows, { url: EXA, method: "POST", network: "eip155:137", endpointId: null }), null);
+  assert.equal(pickDeliveryRow(rows, { url: EXA, method: "GET", network: BASE, endpointId: null }), null);
 });

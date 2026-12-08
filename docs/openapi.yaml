@@ -3812,10 +3812,14 @@ paths:
         paymentResponse, with optional url (the https URL that was paid),
         method and payer (the wallet that paid). vet402 reads the
         transaction with the same chain reader as /api/v1/payment-proof,
-        compares the recipient with the payTo its catalog lists for that
-        URL (without url: the listing its settlement index ties to the
-        transaction, or the listings that name the recipient), and adds its
-        own paid requests to that URL in the last 30 days. refund_basis
+        compares the chain, asset and recipient with each payTo its catalog
+        lists for that URL and method (each listing row, one per chain, and
+        each entry of its accepts). It is a match when one of them fits and
+        a mismatch when none fits. Without url it reads the listing its
+        settlement index ties to the transaction, or the listings that name
+        the recipient. It adds its own paid requests to that listing on the
+        paid chain in the last 30 days from the delivery feed, which covers
+        listings that are active in the catalog. refund_basis
         carries grounds and an English summary the payer can send the
         seller. vet402 does not see the response the payer received.
         20 requests a minute per IP, shared with the MCP tool
@@ -3831,7 +3835,7 @@ paths:
                 paymentResponse: { type: string, description: Seller PAYMENT-RESPONSE header, base64 JSON. }
                 network: { type: string, description: Chain id or name. Used when paymentResponse is left out. }
                 transaction: { type: string, description: Transaction hash. Used when paymentResponse is left out. }
-                payer: { type: string, description: The wallet that paid. Only a transfer from it is read. }
+                payer: { type: string, description: The wallet that paid. vet402 reads the transfer from it in the transaction. }
                 url: { type: string, description: The absolute https URL that was paid. }
                 method: { type: string, description: HTTP method of that URL. Default GET then POST. }
       responses:
@@ -3851,12 +3855,16 @@ paths:
                       status: { type: string, enum: [match, mismatch, no_listing, no_declaration, not_checked] }
                       paid_to: { type: string, nullable: true }
                       listing: { type: object, nullable: true }
+                      listings_checked: { type: integer }
+                      declared_pay_tos: { type: array, items: { type: string } }
+                      declared_pay_tos_total: { type: integer }
                       listings_declaring_paid_to: { type: integer, nullable: true }
                   delivery:
                     type: object
                     properties:
-                      status: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_paid_record, not_checked] }
+                      status: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_record_in_active_listings, not_checked] }
                       window_days: { type: integer }
+                      network: { type: string, nullable: true }
                       paid_attempts_30d: { type: integer, nullable: true }
                       delivered_30d: { type: integer, nullable: true }
                       settled_not_delivered_30d: { type: integer, nullable: true }

@@ -2,8 +2,9 @@
  * After you paid an x402 seller from your own wallet: check the payment later and get a refund basis to send the seller.
  *
  * `vet402AfterPay` posts the transaction (or the seller's PAYMENT-RESPONSE header) to vet402's keyless
- * `POST /api/v1/after-pay`. vet402 reads the transaction on its chain, compares the recipient with the payTo its
- * catalog lists for the URL, adds vet402's own paid-request record for that URL, and returns an English summary
+ * `POST /api/v1/after-pay`. vet402 reads the transaction on its chain and compares the chain, asset and recipient with
+ * each payTo its catalog lists for that URL and method (each listing row, one per chain, and each entry of its accepts).
+ * It adds vet402's own paid-request record for that listing on the paid chain, and returns an English summary
  * the payer can send the seller. It never signs, never pays and needs no API key.
  *
  * Credential-like query parameters are removed from `url` before it leaves the process (same rule as the guard).

@@ -4,7 +4,7 @@ export type Vet402AfterPayInput = {
     /** Transaction hash on that network. */
     transaction: string;
     paymentResponse?: undefined;
-    /** The wallet that paid. When set, only a transfer from this wallet is read. */
+    /** The wallet that paid. When set, vet402 reads the transfer from this wallet in the transaction. */
     payer?: string;
     /** The https URL you paid. Without it vet402 looks the transaction up in its own index. */
     url?: string;
@@ -49,11 +49,15 @@ export type Vet402AfterPayResult = {
             catalog_status: "listed" | "delisted" | "unknown";
             matched_by: "url" | "settlement_index" | "payee_index";
         } | null;
+        listings_checked: number;
+        declared_pay_tos: string[];
+        declared_pay_tos_total: number;
         listings_declaring_paid_to: number | null;
     };
     delivery: {
-        status: "delivered" | "not_delivered" | "mixed" | "no_settled_record" | "no_paid_record" | "not_checked";
+        status: "delivered" | "not_delivered" | "mixed" | "no_settled_record" | "no_record_in_active_listings" | "not_checked";
         window_days: number;
+        network: string | null;
         paid_attempts_30d: number | null;
         delivered_30d: number | null;
         settled_not_delivered_30d: number | null;

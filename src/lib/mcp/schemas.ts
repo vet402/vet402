@@ -603,13 +603,17 @@ export const checkAfterPaymentOutput = z
           })
           .strict()
           .nullable(),
+        listings_checked: z.number().int(),
+        declared_pay_tos: z.array(z.string()),
+        declared_pay_tos_total: z.number().int(),
         listings_declaring_paid_to: z.number().int().nullable(),
       })
       .strict(),
     delivery: z
       .object({
-        status: z.enum(["delivered", "not_delivered", "mixed", "no_settled_record", "no_paid_record", "not_checked"]),
+        status: z.enum(["delivered", "not_delivered", "mixed", "no_settled_record", "no_record_in_active_listings", "not_checked"]),
         window_days: z.number().int(),
+        network: z.string().nullable(),
         paid_attempts_30d: z.number().int().nullable(),
         delivered_30d: z.number().int().nullable(),
         settled_not_delivered_30d: z.number().int().nullable(),
