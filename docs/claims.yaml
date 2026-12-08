@@ -661,6 +661,13 @@ claims:
     check: null
     why_unverifiable: "測定値ではなく方針の約束で、外部から機械的に反証できない。委託先の扱いは各社の DPA が根拠"
     verified_at: 2026-09-04
+  - id: privacy_self_service_account_deletion
+    surface: src/app/legal/privacy/page.tsx
+    quote: "You can delete your account yourself from the dashboard (API keys, then Delete account) by"
+    means: "利用者が自分でアカウントを消せる道と、消えるもの・残るもの（DELETE /api/dashboard/account）"
+    check: null
+    why_unverifiable: "消す操作は鍵の持ち主にしか打てず、外から公開 GET で確かめられない。挙動は tests/account-deletion.pg.test.ts と tests/dashboard-account-delete-route.test.ts が固定している"
+    verified_at: 2026-12-08
   - id: privacy_monthly_table_relation_under_3_hides_calls
     surface: src/app/legal/privacy/page.tsx
     quote: "A labeled relation with fewer than 3 owners shows"
