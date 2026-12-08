@@ -232,6 +232,15 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 - **巻き戻せる期間（history retention）**: **7日**（2026-12-08 に Neon コンソールの
   Project settings → History window で確認。スライダーは 0h〜7d の最大値 7d）。
   事故に気づくのが7日より遅ければ、この手段は無い。
+- **復元の練習（2026-12-08 実施）**: Neon コンソール → Create child branch →
+  「Branch data and schema from a past point in time」で 2026-12-07 12:00 JST の分岐
+  `restore-drill-1208`（Auto-delete: 1 day）を作った。押してから使えるまで **1分未満**
+  （03:59:21Z に開始、接続情報の画面が数秒で出た）。SQL Editor（database=vouch）で照合:
+  api_keys 24・waitlist_entries 1 は本番のその時点の値と一致し、12/07 より後に作った
+  client_referer_daily は分岐に無い（本番には4行）。時点どおりに戻ることを確かめた。
+  **確かめていないこと**: Vercel の `DATABASE_URL` を分岐に向けて再デプロイする段（本番を
+  止めるため練習しない）。その段を含む RTO の見込みは 10〜15 分（再デプロイ 4分の実測
+  12/08 を足した見込み）。
   確認先: Neon コンソールの Project settings（または `npx neonctl projects get <project-id>`
   の history retention の値）。
 - 巻き戻しで `DATABASE_URL` の接続先が変わるか【要確認】。変わったら Vercel env を
