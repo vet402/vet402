@@ -25,6 +25,8 @@ const HOME_CTA_TARGETS = new Set([
   "diagnose",
   "connect_agent",
   "record_badge",
+  // 2026-12-08 監査 P1-9: 記録が無い URL から /watch へ（需要を数える）。
+  "watch_no_record",
 ]);
 
 export function homeCtaSource(raw: string | null | undefined): string | null {

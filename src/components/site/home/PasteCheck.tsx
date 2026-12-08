@@ -560,6 +560,17 @@ export function PasteCheck({
                   <code>{submittedUrl ? diagnoseCurlLine(submittedUrl) : diagnoseCurlLine(url.trim())}</code>
                 </pre>
                 <p className={s.pasteBlock}>diagnose reads the 402 now. It does not pay.</p>
+                {/* 2026-12-08 監査 P1-9: 行き止まりにしない。/watch は需要を数える受け皿（通知はまだ無いと書いてある）。 */}
+                <p className={s.pasteBlock}>
+                  <Link
+                    href={`/watch?url=${encodeURIComponent(submittedUrl || url.trim())}`}
+                    className="underline"
+                    data-testid="paste-none-watch"
+                    onClick={() => track("home_cta", { target: "watch_no_record" })}
+                  >
+                    Ask to hear when vet402 has a record for this seller
+                  </Link>
+                </p>
                 <button type="button" className={s.btn} onClick={fillExample}>
                   Try the example URL
                 </button>
