@@ -26,17 +26,21 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
   if (!gate.ok) return gate.response;
   const headers = withNoindex(gate.headers);
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["receipt_sha256"], headers);
   if (badQuery) return badQuery;
 
   const { purchaseId } = await context.params;
   const db = getDb();
   if (!db) return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers });
   try {
-    const out = await readInclusionProof(db, purchaseId);
+    // ?receipt_sha256= で、前の版を含むその受領証の証明（手元の写しと照らす人のため）。無ければ今の受領証。
+    const out = await readInclusionProof(db, purchaseId, request.nextUrl.searchParams.get("receipt_sha256"));
     switch (out.status) {
       case "invalid":
-        return NextResponse.json({ error: "invalid_purchase_id", documentation: PURCHASE_RECEIPT_DOCS }, { status: 400, headers });
+        return NextResponse.json(
+          { error: "invalid_purchase_id", message: "purchase_id must be a uuid and receipt_sha256 64 lowercase hex.", documentation: PURCHASE_RECEIPT_DOCS },
+          { status: 400, headers },
+        );
       case "not_found":
         return NextResponse.json(
           { error: "not_found", receipts_enabled: out.receiptsEnabled, documentation: PURCHASE_RECEIPT_DOCS },

@@ -216,47 +216,62 @@ export default function ReceiptsDocsPage() {
           <p className="text-[0.84375rem] text-brand">
             From 2026-12-10 the day payload ends with one line merkle-root:v1:&lt;root&gt;, the Merkle root of that
             day&apos;s receipt_sha256 values. GET /api/v1/receipts/&#123;purchase_id&#125;/proof returns the path from one
-            receipt to that root. The repository CLI{" "}
+            receipt to that root (add ?receipt_sha256= for an earlier receipt of the same purchase). The repository CLI{" "}
             <a href="https://github.com/vet402/vet402/blob/main/cli/verify-proof.ts" className="underline">
               cli/verify-proof.ts
             </a>{" "}
-            (node:crypto only) checks it as follows and does not take any value on trust from the vet402 API:
+            (node:crypto as its one dependency) reads these values from vet402 and checks each one as follows.
           </p>
           <ol className="list-decimal space-y-1 pl-5 text-[0.84375rem] text-brand">
             <li>
-              Key. The signing public key is pinned in the CLI source, so a key file served by vet402 is never used to
-              check a signature. A receipt signed by a key that is not pinned fails, and so does a key file that serves a
-              different key under a pinned kid. A rotation adds the new key to the CLI source, where the change is public
-              in the git history. --trust-key-file replaces the pinned keys with a key file you saved yourself.
+              The receipt. vet402 serves it, and can issue a newer receipt for the same purchase (supersedes). Pass the copy
+              you saved with --receipt-file or its receipt_sha256 with --receipt-sha256, and the CLI asks for the proof of
+              that exact receipt and fails when vet402 serves anything else. Without a copy, the last line says the receipt
+              is the one vet402 serves now and was not compared with a saved copy.
             </li>
             <li>
-              Lines and root. The CLI rebuilds receipt_sha256 from the receipt, folds the proof, rebuilds the tree from
-              every purchase-receipt line of the day payload, requires one merkle-root line as the last line with that
-              root, and computes the day root as sha256 of prevRoot (or genesis), a newline and the payload. It does not
-              read the root vet402 publishes as the answer.
+              The key. The signing public key is pinned in the CLI source and the key file vet402 serves is not used to
+              check the signature. A receipt signed by a key that is not pinned fails, and so does a served key file with a
+              different key under a pinned kid. A rotation adds the new key to the CLI source, where the change is public in
+              the git history. --trust-key-file replaces the pinned keys with a key file you saved yourself.
             </li>
             <li>
-              Base. The CLI reads the day&apos;s anchor transaction through a Base RPC (default https://mainnet.base.org,
-              --rpc for your own node) and requires chain 8453, a successful transaction from{" "}
-              {COMMITMENTS_ANCHOR_SIGNER} to itself with value 0 (the address is pinned in the CLI), and calldata
-              vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. When the calldata also
-              carries a commitments fingerprint, that fingerprint must be in the list /api/v1/commitments publishes.
+              The day payload and its root. The CLI rebuilds receipt_sha256 from the receipt, folds the proof, rebuilds the
+              tree from every purchase-receipt line of the day payload, requires one merkle-root line as the last line with
+              that root, and computes the day root as sha256 of prevRoot (or genesis), a newline and the payload.
+            </li>
+            <li>
+              Which transaction to read. vet402 names it (anchoredTx on /api/v1/observatory/anchors). The CLI reads it
+              through a Base RPC (default https://mainnet.base.org, --rpc for your own node) and requires chain 8453, a
+              successful transaction from {COMMITMENTS_ANCHOR_SIGNER} to itself with value 0 (the address is pinned in the
+              CLI), and calldata vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. A
+              commitments fingerprint in the calldata must be in the list /api/v1/commitments publishes. For days from
+              2026-12-07, every transaction of that address from a nonce pinned in the CLI up to its current nonce must be
+              one listed anchor per day with no gap, so a second anchor for a day shows up as a gap or an extra transaction.
             </li>
             <li>
               Before the anchor. vet402 usually anchors a day within an hour after sealing it (sealing is 10:30 UTC on the
-              next day). Until then the last line reads ok (not yet anchored on Base) and says Base was not checked.
-              --require-onchain turns that case into exit 2.
+              next day). Until then the day root is compared with vet402&apos;s own /anchors and not with Base, and the
+              last line says so. --require-onchain turns that case into exit 2. When 48 hours have passed since the day
+              ended and there is still no anchor, the CLI fails.
             </li>
           </ol>
           <p className="text-[0.84375rem] text-brand">
-            The last line is ok (on-chain), ok (not yet anchored on Base), or mismatch. When the anchor came more than 48
-            hours after the day ended, the ok line says how late, because a late anchor leaves time to rebuild a day before
-            it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when anchoring began.
+            The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
+            the day&apos;s end), mismatch, or error (a value could not be read). An ok line also says when the receipt was not
+            compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor
+            leaves time to rebuild a day before it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when
+            anchoring began.
           </p>
           <p className="text-[0.84375rem] text-brand">
-            What the CLI does not check: that the anchor it reads is the only anchor for that day (a public RPC cannot list
-            the transactions of an address), and the honesty of the RPC it is pointed at. Each run prints these on a NOTE
-            line.
+            Where a copy comes from: save the receipt when you first read it, from GET /api/v1/receipts/&#123;purchase_id&#125;
+            (current), GET /api/v1/receipts?url=, or the day file /data/receipts/YYYY-MM-DD.jsonl. vet402 is the buyer in
+            these purchases, so no one receives a receipt with the purchase itself. The SDK does not save purchase receipts.
+            Its receiptStore keeps the buyer&apos;s own safePay receipt, a different record.
+          </p>
+          <p className="text-[0.84375rem] text-brand">
+            What the CLI does not check: the honesty of the RPC it is pointed at, and, for days before 2026-12-07, that the
+            anchor it reads is the only anchor for that day. Each run prints these on a NOTE line.
           </p>
         </section>
 

@@ -110,10 +110,12 @@ if (!TEST_DB) {
           call.method === "eth_chainId"
             ? "0x2105"
             : call.method === "eth_getTransactionByHash"
-              ? fakeChain.tx && { blockNumber: "0x1", ...fakeChain.tx }
+              ? fakeChain.tx && { blockNumber: "0x1", nonce: "0x7", ...fakeChain.tx }
               : call.method === "eth_getBlockByNumber"
                 ? { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}` }
-                : fakeChain.tx
+                : call.method === "eth_getTransactionCount"
+                  ? "0x8"
+                  : fakeChain.tx
                   ? { status: fakeChain.status }
                   : null;
         out = Response.json({ jsonrpc: "2.0", id: call.id, result });
@@ -132,6 +134,12 @@ if (!TEST_DB) {
 
   /** 試験の鍵（本番の固定の鍵ではない）を、利用者が自分で保存した鍵の束として渡す。pinned: false なら固定の鍵のまま走らせる。 */
   async function cli(id: string, base: string, extra: string[] = [], pinned = true): Promise<{ code: number; out: string }> {
+    // 公開 route の IP 枠（anchors/day は 1 分 10 回）を、CLI を何度も走らせる試験のために毎回空ける。
+    {
+      const { getDb } = await import("@/lib/db/client");
+      const { sql } = await import("drizzle-orm");
+      await getDb()!.execute(sql`TRUNCATE ip_rate_limits`);
+    }
     const keyArgs: string[] = [];
     if (pinned) {
       const { getResponseSigningJwks } = await import("@/lib/signing/response-signature");
@@ -180,7 +188,7 @@ if (!TEST_DB) {
       for (const id of ids) {
         const r = await cli(id, base);
         assert.equal(r.code, 0, r.out);
-        assert.match(r.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base\).*not against Base/, r.out);
+        assert.match(r.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base, receipt as vet402 serves it now.*not against Base/, r.out);
       }
       const strict = await cli(ids[0], base, ["--require-onchain"]);
       assert.equal(strict.code, 2, strict.out);
@@ -199,12 +207,35 @@ if (!TEST_DB) {
       const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       fakeChain.status = "0x1";
-      const onchain = await cli(ids[0], base);
+      // 刻む財布の nonce の基準は、この試験の刻印（nonce 7・財布の今の nonce 8）に替える。
+      const refArgs = ["--nonce-reference", `${today}:${txHash}:7`];
+      const noCopy = await cli(ids[0], base, refArgs);
+      assert.equal(noCopy.code, 0, noCopy.out);
+      assert.equal(noCopy.out.trim().split("\n").at(-1), "ok (on-chain, receipt as vet402 serves it now, not compared with a copy you saved)", noCopy.out);
+      assert.match(noCopy.out, /PASS anchor_nonce/);
+      // 写し: 受け取ったときに GET /api/v1/receipts/{id} の current を保存しておいた物。
+      const { GET: oneGET } = await import("@/app/api/v1/receipts/[purchaseId]/route");
+      const saved = (await (
+        await oneGET(new NextRequest(`http://localhost/api/v1/receipts/${ids[0]}`), { params: Promise.resolve({ purchaseId: ids[0] }) })
+      ).json()) as { current: { receipt: unknown; receipt_sha256: string } };
+      const copyFile = join(mkdtempSync(join(tmpdir(), "vt-proof-copy-")), "receipt.json");
+      writeFileSync(copyFile, JSON.stringify(saved.current));
+      const onchain = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
       assert.equal(onchain.code, 0, onchain.out);
       assert.equal(onchain.out.trim().split("\n").at(-1), "ok (on-chain)", onchain.out);
+      assert.match(onchain.out, /PASS held_copy/);
+      const bySha = await cli(ids[0], base, [...refArgs, "--receipt-sha256", saved.current.receipt_sha256]);
+      assert.equal(bySha.out.trim().split("\n").at(-1), "ok (on-chain)", bySha.out);
+      // 別の写し（他の購入の受領証の sha）を渡すと、vet402 はその購入の受領証として出せず落ちる。
+      const otherSha = await cli(ids[0], base, [...refArgs, "--receipt-sha256", "f".repeat(64)]);
+      assert.equal(otherSha.code, 1, otherSha.out);
+      // 刻む財布が最後の刻印の後に別の取引を送っている（nonce の基準を 6 にすると 1 本足りない）→ mismatch。
+      const gap = await cli(ids[0], base, ["--nonce-reference", `${today}:${txHash}:6`, "--receipt-file", copyFile]);
+      assert.equal(gap.code, 1, gap.out);
+      assert.match(gap.out, /FAIL anchor_nonce/);
       // Base の root が違う（vet402 が /anchors の root を作り直しても、Base の刻印と合わなければ落ちる）。
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata("0".repeat(64)) };
-      const wrong = await cli(ids[0], base);
+      const wrong = await cli(ids[0], base, refArgs);
       assert.equal(wrong.code, 1, wrong.out);
       assert.equal(wrong.out.trim().split("\n").at(-1), "mismatch", wrong.out);
       fakeChain.tx = null;
@@ -266,7 +297,7 @@ if (!TEST_DB) {
       assert.equal(tampered.code, 1, tampered.out);
       assert.equal(tampered.out.trim().split("\n").at(-1), "mismatch", tampered.out);
       const untouched = await cli(ids[1], base);
-      assert.match(untouched.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base\)/, untouched.out);
+      assert.match(untouched.out.trim().split("\n").at(-1)!, /^ok \(not yet anchored on Base/, untouched.out);
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);
@@ -292,6 +323,35 @@ if (!TEST_DB) {
       const res = await fetch(`${base}/api/v1/receipts/${ids[0]}/proof`);
       assert.equal(res.status, 404);
       assert.equal(((await res.json()) as { error: string }).error, "not_covered");
+    } finally {
+      server.close();
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+  });
+
+  test("出し直された後でも、写しの receipt_sha256 を渡せば写しそのものの証明が出る（?receipt_sha256=）", async () => {
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    setMerkleRootLineFromDayForTests(today);
+    const { server, base } = await serve();
+    try {
+      const { db, sql, ids } = await setup();
+      const { issuePurchaseReceipts, listPurchaseReceiptsByPurchase } = await import("@/lib/receipts/purchase-receipt-store");
+      const first = await listPurchaseReceiptsByPurchase(db, ids[0]);
+      assert.ok(Array.isArray(first));
+      const oldSha = first[0].receipt_sha256;
+      await db.execute(sql`UPDATE x402_l1_purchases SET status = 'settle_failed' WHERE id = ${ids[0]}::uuid`);
+      const again = await issuePurchaseReceipts(db);
+      assert.equal(again.issued, 1, "状態が変わったので出し直す");
+      const { anchorDay } = await import("@/lib/observatory/anchors");
+      await anchorDay(today);
+      const cur = (await (await fetch(`${base}/api/v1/receipts/${ids[0]}/proof`)).json()) as { receipt: { receipt_sha256: string; receipt: { supersedes: string } } };
+      assert.notEqual(cur.receipt.receipt_sha256, oldSha);
+      assert.equal(cur.receipt.receipt.supersedes, oldSha);
+      const mine = (await (await fetch(`${base}/api/v1/receipts/${ids[0]}/proof?receipt_sha256=${oldSha}`)).json()) as { receipt: { receipt_sha256: string }; leaf_count: number };
+      assert.equal(mine.receipt.receipt_sha256, oldSha, "写しの証明");
+      assert.equal(mine.leaf_count, 4);
+      assert.equal((await fetch(`${base}/api/v1/receipts/${ids[0]}/proof?receipt_sha256=nothex`)).status, 400);
+      assert.equal((await fetch(`${base}/api/v1/receipts/${ids[0]}/proof?receipt_sha256=${"0".repeat(64)}`)).status, 404);
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);

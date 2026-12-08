@@ -51,14 +51,19 @@ export type InclusionProofResult =
   /** 封印したバイト列が無い・行が木と合わない・受領証の行が無い（整合性の食い違い。作り直さない） */
   | { status: "inconsistent"; day: string; reason: "no_sealed_payload" | "root_line_mismatch" | "receipt_line_missing" };
 
-/** 1 つの購入の今の受領証（current）について、その発行日の封印した木での証明を返す。 */
-export async function readInclusionProof(db: Exec, purchaseId: string): Promise<InclusionProofResult> {
+/**
+ * 1 つの購入の受領証について、その発行日の封印した木での証明を返す。receiptSha256 を渡せばその受領証（前の版を含む）、
+ * 無ければ今の受領証（current）。手元に写しを持つ人が、出し直された後でも自分の写しの証明を取れるように（2026-12-08）。
+ */
+export async function readInclusionProof(db: Exec, purchaseId: string, receiptSha256?: string | null): Promise<InclusionProofResult> {
+  if (receiptSha256 !== undefined && receiptSha256 !== null && !/^[0-9a-f]{64}$/.test(receiptSha256)) return { status: "invalid" };
   const receipts = await listPurchaseReceiptsByPurchase(db, purchaseId);
   if (receipts === "invalid") return { status: "invalid" };
   if (receipts === "missing_table" || receipts.length === 0) {
     return { status: "not_found", receiptsEnabled: receipts !== "missing_table" };
   }
-  const current = receipts[0];
+  const current = receiptSha256 ? receipts.find((r) => r.receipt_sha256 === receiptSha256) : receipts[0];
+  if (!current) return { status: "not_found", receiptsEnabled: true };
   const day = current.anchor.day;
   if (!dayCarriesMerkleRoot(day)) return { status: "not_covered", day };
 

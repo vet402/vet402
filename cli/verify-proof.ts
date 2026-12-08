@@ -1,33 +1,31 @@
 #!/usr/bin/env -S npx tsx
 // vet402 reproducibility CLI — one purchase's inclusion proof, checked without trusting vet402 (2026-12-08).
-// 依存は node:crypto だけ（src/ を読まない）。vet402 の API から取る値は、どれも下の固定値か Base の記録に照らす。
+// 依存は node:crypto だけ（src/ を読まない）。
+//
+// vet402 の API から取る値と、その確かめ方:
+//   受領証の本文        固定の鍵の署名と、日のバイト列の行・Base の刻印。--receipt-file / --receipt-sha256 の写しがあれば一致も必須
+//                       （写しが無ければ「vet402 が今出している受領証」と最後の行に書く。出し直し〈supersedes〉で中身を替えられるため）
+//   証明・日のバイト列   CLI が木と day root を作り直し、Base の刻印の root と照らす
+//   どの tx を読むか     /anchors の anchoredTx。Base で from・to・status・calldata の day と root を確かめ、基準の日から後は
+//                       刻む財布の nonce が「日ごとの刻印1本ずつ・隙間なし・今の nonce で終わる」ことも確かめる
+//   刻印前の日の root    vet402 の /anchors とだけ照らす（最後の行に書く）。日の終わりから48時間を過ぎて刻印が無ければ失敗
 //
 // 信じる物（vet402 の API の外）:
 //   PINNED_SIGNING_KEYS  受領証の署名の公開鍵（このファイルに固定。--trust-key-file で自分が保存した鍵の束に替えられる）
 //   ANCHOR_SIGNER        日次 root を Base に刻む財布（このファイルに固定）
+//   NONCE_REFERENCE      刻む財布の nonce の基準（このファイルに固定。--nonce-reference で替えられる）
 //   Base の RPC          既定 https://mainnet.base.org（--rpc で自分のノードに替えられる）。chainId 8453 を確かめる
 //
-// 確かめること（1 つでも落ちれば mismatch）:
-//   receipt_sha256  受領証の本文から sha256("vet402-purchase-receipt.v1." + JCS(receipt)) を作り直す。purchase_id と発行日も合う
-//   signing_key     signature.kid が固定の鍵にある。vet402 が同じ kid で別の鍵を配っていれば落とす
-//   signature       固定の鍵で Ed25519 の署名が通る（vet402 が配る鍵の束では確かめない）
-//   merkle_proof    leaf = sha256(0x00||作り直した receipt_sha256)、node = sha256(0x01||min||max) で畳むと merkle_root
-//   day_lines       日のバイト列に受領証の行が 1 つ、merkle-root の行が 1 つで最後の行。日のバイト列の受領証の行全部から
-//                   作り直した木の root が、その行と証明の root の両方に一致
-//   day_root        sha256((prevRoot ?? "genesis") + "\n" + 日のバイト列) をこの CLI が計算する（vet402 の出す root は信じない）
-//   base_anchor     anchoredTx を Base で読む: chainId 8453・from = ANCHOR_SIGNER・to = from・value 0・status 成功・
-//                   calldata "vet402-anchor:v1:<day>:<root>[:commitments:<sha256>]" の day と root が、作り直した day root と一致
-//   commitments     calldata に commitments の指紋があれば、/api/v1/commitments が公開する指紋の一覧にある
-//
-// 最後の行:
-//   ok (on-chain)                    全部通り、Base の刻印とも一致（exit 0）。刻印が日の終わりから 48 時間より後なら遅れも書く
-//   ok (not yet anchored on Base)    刻印がまだ無い（約1日遅れる）。日の root は vet402 の /anchors とだけ照合し、Base とは照合していない
-//                                    （exit 0。--require-onchain のときは exit 2）
-//   mismatch                         どれかが違う（exit 1）
-//   error                            取れなかった（exit 1）
-// 照合していないこと（毎回 NOTE で出す）: 同じ日の刻印がこの 1 本だけか（公開の RPC は財布の取引の一覧を出さない）。
-// Usage: npx tsx cli/verify-proof.ts <purchaseId> [--base https://vet402.com] [--rpc https://mainnet.base.org]
-//          [--require-onchain] [--trust-key-file keys.json]
+// 最後の行と exit:
+//   ok (on-chain[, ...])                 全部通り Base の刻印とも一致（0）。写しと照らしていなければ、遅い刻印なら、そう書く
+//   ok (not yet anchored on Base ...)    刻印がまだ無く、日の終わりから48時間以内（0。--require-onchain なら 2）
+//   fail (not anchored on Base within 48h of the day's end)   刻印が無いまま48時間を過ぎた（3）
+//   mismatch                             どれかが違う（1）
+//   error                                取れなかった（1）
+// 照合していないこと（毎回 NOTE で出す）: RPC の正直さ。基準の日より前の日は、同じ日の刻印が1本だけか。
+// Usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>]
+//          [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json]
+//          [--nonce-reference <day>:<tx>:<nonce>]
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -54,6 +52,20 @@ export const PINNED_SIGNING_KEYS: readonly PinnedKey[] = [
  */
 export const ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
 export const BASE_CHAIN_ID = "0x2105";
+/**
+ * 刻む財布の nonce の基準（2026-12-08 に Base で読んだ 12/07 の刻印）。基準の日から後は、財布の取引が
+ * 「/anchors の日ごとの刻印 1 本ずつ」で nonce が隙間なく並び、財布の今の nonce で終わることを確かめる。
+ * こうすると、同じ日に 2 本目の刻印（作り直した root）を送った財布の取引は、隙間か数の食い違いとして見える。
+ * 基準より前の日（2026-08-14 には同じ root の 2 本目、nonce 102 がある）は確かめない。
+ */
+export type NonceReference = { day: string; tx: string; nonce: number };
+export const NONCE_REFERENCE: NonceReference = {
+  day: "2026-12-07",
+  tx: "0xc3f9d36e92f6b6f371a1a2c9d11fd20e3889f7c6fe793299137f905239548183",
+  nonce: 117,
+};
+/** 日の終わりからこれだけ経っても刻印が無ければ、ok を出さずに失敗にする（刻印は普段、封印の約 45 分後）。 */
+export const MAX_UNANCHORED_HOURS = 48;
 export const DEFAULT_BASE_RPC = "https://mainnet.base.org";
 /** これより遅い刻印は ok の行に遅れを書く（刻印は封印の約 45 分後。遅い刻印は、刻む前に作り直す時間があったことを意味する）。 */
 export const LATE_ANCHOR_HOURS = 48;
@@ -69,6 +81,8 @@ export type ProofBundle = {
 };
 export type DayHead = { day: string; rootHash: string; prevRoot: string | null; anchoredTx?: string | null };
 export type Check = { name: string; pass: boolean; detail: string };
+/** 手元に保存した受領証の写し。body は受領証の本文（receipt）、receiptSha256 はその sha256。 */
+export type HeldReceipt = { body: Record<string, unknown> | null; receiptSha256: string | null };
 
 // RFC 8785 JCS（src/lib/signing/jcs.ts・scripts/verify-receipt.ts と同じ規則）。
 function jcs(value: unknown): string {
@@ -149,7 +163,9 @@ export function verifyProofBundle(input: {
   dayPayload: string;
   head: DayHead | null;
   pinnedKeys?: readonly PinnedKey[];
-}): { ok: boolean; checks: Check[]; dayRoot: string } {
+  /** 手元に保存した受領証の写し（本文か receipt_sha256）。あれば一致を必須にする。 */
+  heldReceipt?: HeldReceipt | null;
+}): { ok: boolean; checks: Check[]; dayRoot: string; heldChecked: boolean } {
   const { bundle, dayPayload, head } = input;
   const pinned = input.pinnedKeys ?? PINNED_SIGNING_KEYS;
   const checks: Check[] = [];
@@ -174,11 +190,42 @@ export function verifyProofBundle(input: {
     !idMatches ? "purchase_id differs" : !dayMatches ? `issued_at day ${issuedDay} is not ${bundle.day}` : recomputed,
   );
 
+  // 手元の写しと照らす。写しの本文があれば、その sha256 もこの CLI が作り直す。
+  const held = input.heldReceipt ?? null;
+  let heldChecked = false;
+  if (held && (held.body || held.receiptSha256)) {
+    let bodySha: string | null = null;
+    try {
+      bodySha = held.body ? shaHex(PREFIX + jcs(held.body)) : null;
+    } catch {
+      bodySha = "";
+    }
+    const claimed = held.receiptSha256 ? held.receiptSha256.toLowerCase() : null;
+    const want = bodySha ?? claimed;
+    const selfConsistent = bodySha === null || claimed === null || bodySha === claimed;
+    heldChecked = true;
+    const supersedes = String(receipt.supersedes ?? "");
+    add(
+      "held_copy",
+      selfConsistent && want !== null && want !== "" && recomputed === want,
+      !selfConsistent
+        ? "your saved copy's receipt_sha256 does not match its own body"
+        : recomputed === want
+          ? `matches your saved copy ${want}`
+          : supersedes === want
+            ? `vet402 serves a newer receipt that supersedes your copy ${want}, not the proof of your copy`
+            : `vet402 serves receipt ${recomputed}, not your saved copy ${want}`,
+    );
+  }
+
   // 署名の鍵は固定の鍵から。vet402 の配る鍵は、同じ kid で別の鍵を出していないかだけ見る。
   const kid = String(doc?.signature?.kid ?? "");
   const key = pinned.find((k) => k.kid === kid) ?? null;
   const served = input.servedJwks?.keys.find((k) => k.kid === kid) ?? null;
-  const inWindow = key !== null && (key.valid_from === null || issuedDay >= key.valid_from) && (key.valid_until === null || issuedDay < key.valid_until);
+  // valid_from / valid_until は UTC の日付で比べる（ISO の時刻で書かれた束でも、同じ日付なら同じ答え）。
+  const fromDay = key?.valid_from ? key.valid_from.slice(0, 10) : null;
+  const untilDay = key?.valid_until ? key.valid_until.slice(0, 10) : null;
+  const inWindow = key !== null && (fromDay === null || issuedDay >= fromDay) && (untilDay === null || issuedDay < untilDay);
   const servedConflicts = served !== null && served.x !== undefined && key !== null && served.x !== key.x;
   add(
     "signing_key",
@@ -226,7 +273,7 @@ export function verifyProofBundle(input: {
     head ? `recomputed ${dayRoot}${dayRoot === head.rootHash ? "" : ` but vet402 publishes ${head.rootHash}`}` : `no head for ${bundle.day}`,
   );
 
-  return { ok: checks.every((c) => c.pass), checks, dayRoot };
+  return { ok: checks.every((c) => c.pass), checks, dayRoot, heldChecked };
 }
 
 /** JSON-RPC を 1 回叩く関数。試験では差し替える。 */
@@ -248,7 +295,7 @@ export function fetchJsonRpc(url: string): JsonRpc {
 }
 
 export type BaseAnchorResult =
-  | { status: "on_chain"; detail: string; commitments: string | null; anchoredAtMs: number | null }
+  | { status: "on_chain"; detail: string; commitments: string | null; anchoredAtMs: number | null; nonce?: number | null }
   | { status: "not_anchored"; detail: string }
   | { status: "mismatch"; detail: string };
 
@@ -277,6 +324,7 @@ export async function verifyBaseAnchor(input: {
     input?: string;
     value?: string;
     blockNumber?: string | null;
+    nonce?: string;
   } | null;
   if (!tx) return { status: "mismatch", detail: `tx ${txHash} not found on Base` };
   const receipt = (await rpc("eth_getTransactionReceipt", [txHash])) as { status?: string } | null;
@@ -299,6 +347,46 @@ export async function verifyBaseAnchor(input: {
     detail: `tx ${txHash} from ${ANCHOR_SIGNER} carries ${day}:${dayRoot}${anchoredAtMs ? ` (block time ${new Date(anchoredAtMs).toISOString()})` : ""}`,
     commitments: parsed.commitments,
     anchoredAtMs,
+    nonce: typeof tx.nonce === "string" ? Number(BigInt(tx.nonce)) : null,
+  };
+}
+
+/**
+ * 基準の日から後の刻印について、刻む財布の取引が日ごとの刻印 1 本ずつで nonce が隙間なく並び、財布の今の nonce
+ * （eth_getTransactionCount latest）で終わるかを確かめる。2 本目の刻印・刻印以外の取引・/anchors に載せていない刻印は、
+ * 隙間か数の食い違いになる。
+ */
+export async function checkAnchorNonces(input: { anchors: readonly DayHead[]; rpc: JsonRpc; reference?: NonceReference }): Promise<Check> {
+  const ref = input.reference ?? NONCE_REFERENCE;
+  const fail = (detail: string): Check => ({ name: "anchor_nonce", pass: false, detail });
+  const heads = input.anchors.filter((a) => a.day >= ref.day && a.anchoredTx);
+  const refHead = heads.find((a) => a.day === ref.day);
+  if (!refHead || String(refHead.anchoredTx).toLowerCase() !== ref.tx.toLowerCase()) {
+    return fail(`vet402 lists ${refHead ? String(refHead.anchoredTx) : "no anchor"} for the reference day ${ref.day}, not ${ref.tx}`);
+  }
+  const days = new Set<string>();
+  const nonces: number[] = [];
+  for (const h of heads) {
+    if (days.has(h.day)) return fail(`two anchors listed for ${h.day}`);
+    days.add(h.day);
+    const tx = (await input.rpc("eth_getTransactionByHash", [h.anchoredTx])) as { from?: string; input?: string; nonce?: string } | null;
+    if (!tx || typeof tx.nonce !== "string") return fail(`anchor of ${h.day} (${String(h.anchoredTx)}) not readable on Base`);
+    if (String(tx.from ?? "").toLowerCase() !== ANCHOR_SIGNER.toLowerCase()) return fail(`anchor of ${h.day} is not from ${ANCHOR_SIGNER}`);
+    if (parseAnchorCalldata(String(tx.input ?? ""))?.day !== h.day) return fail(`anchor listed for ${h.day} carries another day`);
+    nonces.push(Number(BigInt(tx.nonce)));
+  }
+  nonces.sort((a, b) => a - b);
+  const contiguous = nonces.every((n, i) => n === ref.nonce + i);
+  if (!contiguous) return fail(`the signer's nonces ${nonces.join(",")} for ${nonces.length} listed days are not ${ref.nonce}.. without a gap (a gap is a transaction from the signer that is not a listed anchor)`);
+  const count = Number(BigInt(String((await input.rpc("eth_getTransactionCount", [ANCHOR_SIGNER, "latest"])) ?? "0x0")));
+  const end = ref.nonce + nonces.length;
+  if (count !== end) {
+    return fail(`the signer has sent ${count - end} transaction(s) after the last listed anchor (nonce now ${count}, expected ${end}); a second anchor or an unlisted one`);
+  }
+  return {
+    name: "anchor_nonce",
+    pass: true,
+    detail: `every signer transaction from nonce ${ref.nonce} to ${end - 1} is one listed anchor per day (${ref.day} onward); no other transaction`,
   };
 }
 
@@ -320,24 +408,36 @@ export function finalVerdict(
   bundleOk: boolean,
   anchor: BaseAnchorResult | null,
   requireOnchain: boolean,
-  opts: { day?: string; extraOk?: boolean } = {},
+  opts: { day?: string; extraOk?: boolean; heldChecked?: boolean; nowMs?: number } = {},
 ): { line: string; code: number } {
   if (!bundleOk || anchor === null || anchor.status === "mismatch" || opts.extraOk === false) return { line: "mismatch", code: 1 };
+  const dayEnd = opts.day ? Date.parse(`${opts.day}T00:00:00Z`) + 86_400_000 : null;
+  const copyNote = opts.heldChecked ? "" : ", receipt as vet402 serves it now, not compared with a copy you saved";
   if (anchor.status === "on_chain") {
-    if (anchor.anchoredAtMs !== null && opts.day) {
-      const hours = (anchor.anchoredAtMs - (Date.parse(`${opts.day}T00:00:00Z`) + 86_400_000)) / 3_600_000;
-      if (hours > LATE_ANCHOR_HOURS) return { line: `ok (on-chain, anchored ${hours.toFixed(1)}h after the day ended)`, code: 0 };
+    const notes: string[] = [];
+    if (anchor.anchoredAtMs !== null && dayEnd !== null) {
+      const hours = (anchor.anchoredAtMs - dayEnd) / 3_600_000;
+      if (hours > LATE_ANCHOR_HOURS) notes.push(`, anchored ${hours.toFixed(1)}h after the day ended`);
     }
-    return { line: "ok (on-chain)", code: 0 };
+    return { line: `ok (on-chain${notes.join("")}${copyNote})`, code: 0 };
+  }
+  // 刻印が無い: 日の終わりから MAX_UNANCHORED_HOURS を過ぎていれば ok を出さない（刻印を出さないだけで ok を出させない）。
+  const now = opts.nowMs ?? Date.now();
+  if (dayEnd !== null && now - dayEnd > MAX_UNANCHORED_HOURS * 3_600_000) {
+    return { line: `fail (not anchored on Base within ${MAX_UNANCHORED_HOURS}h of the day's end)`, code: 3 };
   }
   return {
-    line: "ok (not yet anchored on Base) — the day root was checked against vet402's own /anchors only, not against Base",
+    line: `ok (not yet anchored on Base${copyNote}) — the day root was checked against vet402's own /anchors only, not against Base`,
     code: requireOnchain ? 2 : 0,
   };
 }
 
-export const NOT_CHECKED_NOTE =
-  "NOTE not checked: that this is the only Base anchor for the day (a public RPC cannot list an address's transactions); the RPC itself is trusted (use --rpc with your own Base node)";
+/** 照合していないことの一覧（毎回出す）。 */
+export function notCheckedNote(nonceChecked: boolean): string {
+  const items = ["the RPC itself is trusted (use --rpc with your own Base node)"];
+  if (!nonceChecked) items.unshift("that this is the only Base anchor for the day (checked by the signer's nonces only from the reference day onward)");
+  return `NOTE not checked: ${items.join("; ")}`;
+}
 
 function arg(name: string): string | null {
   const i = process.argv.indexOf(`--${name}`);
@@ -348,6 +448,21 @@ async function getJson(url: string): Promise<unknown> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json();
+}
+
+/** 保存した受領証の写しを読む。served の形（{ receipt, receipt_sha256, signature }）でも本文だけでもよい。 */
+export function loadHeldReceiptBody(path: string): Record<string, unknown> {
+  const doc = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+  const body = typeof doc.receipt === "object" && doc.receipt !== null ? (doc.receipt as Record<string, unknown>) : doc;
+  if (body.type !== "purchase_receipt.v1") throw new Error(`${path} is not a purchase_receipt.v1`);
+  return body;
+}
+
+/** --nonce-reference <day>:<tx>:<nonce>（自分で Base を読んで決めた基準に替える）。 */
+export function parseNonceReference(v: string): NonceReference {
+  const m = /^(\d{4}-\d{2}-\d{2}):(0x[0-9a-fA-F]{64}):(\d+)$/.exec(v);
+  if (!m) throw new Error("--nonce-reference must be <YYYY-MM-DD>:<tx hash>:<nonce>");
+  return { day: m[1], tx: m[2], nonce: Number(m[3]) };
 }
 
 /** 自分で保存した鍵の束（JWKS の形）を固定の鍵として読む。 */
@@ -374,12 +489,18 @@ export async function verifyAll(input: {
   requireOnchain: boolean;
   pinnedKeys?: readonly PinnedKey[];
   getCommitments: () => Promise<CommitmentsDoc>;
+  heldReceipt?: HeldReceipt | null;
+  /** 刻印の nonce を確かめるための、基準の日から後の /anchors の行。無ければ確かめない（NOTE に出す）。 */
+  anchors?: readonly DayHead[];
+  nonceReference?: NonceReference;
+  nowMs?: number;
 }): Promise<{ lines: string[]; code: number; verdict: string }> {
   const lines: string[] = [];
   const r = verifyProofBundle(input);
   for (const c of r.checks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
   let anchor: BaseAnchorResult | null = null;
   let extraOk = true;
+  let nonceChecked = false;
   if (r.ok) {
     anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
     const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
@@ -387,11 +508,18 @@ export async function verifyAll(input: {
     if (anchor.status === "on_chain" && anchor.commitments) {
       const c = checkCommitments(anchor.commitments, await input.getCommitments());
       lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
-      extraOk = c.pass;
+      extraOk = extraOk && c.pass;
+    }
+    const ref = input.nonceReference ?? NONCE_REFERENCE;
+    if (anchor.status === "on_chain" && input.anchors && input.bundle.day >= ref.day) {
+      const c = await checkAnchorNonces({ anchors: input.anchors, rpc: input.rpc, reference: ref });
+      lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
+      extraOk = extraOk && c.pass;
+      nonceChecked = c.pass;
     }
   }
-  lines.push(NOT_CHECKED_NOTE);
-  const v = finalVerdict(r.ok, anchor, input.requireOnchain, { day: input.bundle.day, extraOk });
+  lines.push(notCheckedNote(nonceChecked));
+  const v = finalVerdict(r.ok, anchor, input.requireOnchain, { day: input.bundle.day, extraOk, heldChecked: r.heldChecked, nowMs: input.nowMs });
   lines.push(v.line);
   return { lines, code: v.code, verdict: v.line };
 }
@@ -399,14 +527,20 @@ export async function verifyAll(input: {
 export async function run(
   purchaseId: string,
   base: string,
-  opts: { rpc?: JsonRpc; requireOnchain?: boolean; pinnedKeys?: readonly PinnedKey[] } = {},
+  opts: { rpc?: JsonRpc; requireOnchain?: boolean; pinnedKeys?: readonly PinnedKey[]; heldReceipt?: HeldReceipt | null; nonceReference?: NonceReference } = {},
 ): Promise<number> {
-  const bundle = (await getJson(`${base}/api/v1/receipts/${encodeURIComponent(purchaseId)}/proof`)) as ProofBundle;
+  // 写しがあれば、その写しの証明を頼む（出し直された後でも、写しそのものが日に入っていたかを確かめる）。
+  const held = opts.heldReceipt ?? null;
+  const heldSha = held?.body ? shaHex(PREFIX + jcs(held.body)) : held?.receiptSha256?.toLowerCase() ?? null;
+  const q = heldSha ? `?receipt_sha256=${heldSha}` : "";
+  const bundle = (await getJson(`${base}/api/v1/receipts/${encodeURIComponent(purchaseId)}/proof${q}`)) as ProofBundle;
   const servedJwks = (await getJson(`${base}/.well-known/vet402-keys.json`).catch(() => null)) as { keys: Jwk[] } | null;
   const dayRes = await fetch(`${base}/api/v1/observatory/anchors/day?day=${encodeURIComponent(bundle.day)}`);
   if (!dayRes.ok) throw new Error(`anchors/day -> HTTP ${dayRes.status}`);
   const dayPayload = Buffer.from(await dayRes.arrayBuffer()).toString("utf8");
-  const span = Math.min(366, Math.max(2, Math.ceil((Date.now() - Date.parse(`${bundle.day}T00:00:00Z`)) / 86_400_000) + 2));
+  const ref = opts.nonceReference ?? NONCE_REFERENCE;
+  const oldest = bundle.day < ref.day ? bundle.day : ref.day;
+  const span = Math.min(366, Math.max(2, Math.ceil((Date.now() - Date.parse(`${oldest}T00:00:00Z`)) / 86_400_000) + 2));
   // ヘッドが遅れている間（anchors_head_stale・503）も本文は同じ形で封印済みの日を返す。この日の検算には使える。
   const anchorsRes = await fetch(`${base}/api/v1/observatory/anchors?days=${span}`);
   const anchorsBody = (await anchorsRes.json().catch(() => ({}))) as { anchors?: DayHead[]; error?: string };
@@ -425,6 +559,9 @@ export async function run(
     requireOnchain: opts.requireOnchain === true,
     pinnedKeys: opts.pinnedKeys,
     getCommitments: async () => (await getJson(`${base}/api/v1/commitments`)) as CommitmentsDoc,
+    heldReceipt: held,
+    anchors: anchorsBody.anchors,
+    nonceReference: ref,
   });
   for (const l of out.lines) console.log(l);
   return out.code;
@@ -434,16 +571,29 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
   const id = process.argv[2];
   if (!id || id.startsWith("--")) {
     console.error(
-      "usage: npx tsx cli/verify-proof.ts <purchaseId> [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json]",
+      "usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>] [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json] [--nonce-reference <day>:<tx>:<nonce>]",
     );
     process.exit(2);
   }
   const keyFile = arg("trust-key-file");
+  const receiptFile = arg("receipt-file");
+  const receiptSha = arg("receipt-sha256");
+  const nonceRef = arg("nonce-reference");
+  let heldReceipt: HeldReceipt | null = null;
+  if (receiptFile || receiptSha) {
+    if (receiptSha && !HEX64.test(receiptSha.toLowerCase())) {
+      console.error("--receipt-sha256 must be 64 hex characters");
+      process.exit(2);
+    }
+    heldReceipt = { body: receiptFile ? loadHeldReceiptBody(receiptFile) : null, receiptSha256: receiptSha ? receiptSha.toLowerCase() : null };
+  }
   if (keyFile) console.log(`INFO signing keys pinned from ${keyFile} (not from vet402)`);
   run(id, arg("base") ?? "https://vet402.com", {
     rpc: fetchJsonRpc(arg("rpc") ?? DEFAULT_BASE_RPC),
     requireOnchain: process.argv.includes("--require-onchain"),
     pinnedKeys: keyFile ? loadTrustedKeyFile(keyFile) : undefined,
+    heldReceipt,
+    nonceReference: nonceRef ? parseNonceReference(nonceRef) : undefined,
   })
     .then((code) => process.exit(code))
     .catch((e) => {

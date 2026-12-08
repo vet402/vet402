@@ -2844,16 +2844,9 @@ claims:
     check: null
     why_unverifiable: "依頼を読んで買うのは人の運用で、公開 GET は依頼の件数も処理の有無も返さない。買った結果は記録頁と seller-retest-requests.ts（リポで公開）に残る"
     verified_at: 2026-12-08
-  - id: receipts_proof_cli_no_value_on_trust
-    surface: src/app/docs/receipts/page.tsx
-    quote: "(node:crypto only) checks it as follows and does not take any value on trust from the vet402 API:"
-    means: "cli/verify-proof.ts は依存が node:crypto だけで、vet402 の API から取った値（鍵・日の root・anchored_tx）を答えとして使わず、固定の鍵・自分で計算した root・Base の刻印と照らす"
-    check: null
-    why_unverifiable: "CLI のコードの性質で、公開 GET が返す数値ではない。tests/verify-proof-base-anchor.test.ts が vet402 の API の嘘（鍵の差し替え・日のバイト列と root の作り直し・別の日の tx・他人の財布の tx）で mismatch になることを確かめる。照合しない2点（同じ日の刻印が1本だけか・RPC の正直さ）は同じ頁と CLI の NOTE 行に書く"
-    verified_at: 2026-12-08
   - id: receipts_proof_cli_pinned_key
     surface: src/app/docs/receipts/page.tsx
-    quote: "Key. The signing public key is pinned in the CLI source, so a key file served by vet402 is never used to"
+    quote: "The key. The signing public key is pinned in the CLI source and the key file vet402 serves is not used to"
     means: "cli/verify-proof.ts は署名を PINNED_SIGNING_KEYS（ソースに固定）で確かめ、/.well-known/vet402-keys.json の鍵は使わない。配られた鍵が同じ kid で別の鍵なら落とす"
     check: null
     why_unverifiable: "CLI のコードの性質。tests/verify-proof-base-anchor.test.ts の「敵対1」と tests/inclusion-proof.pg.test.ts（固定の鍵のままの CLI が差し替えた鍵の受領証を mismatch にする）が確かめる"

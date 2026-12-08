@@ -3701,26 +3701,32 @@ paths:
       tags: [Observatory]
       summary: Merkle proof that the current receipt is in the sealed day payload
       description: |
-        Proof that the current receipt of one purchase (receipt.receipt_sha256)
-        is a leaf of the tree whose root is the line merkle-root:v1:<root> in
-        the day payload sealed for receipt.anchor.day. Leaves are the day's
-        receipt_sha256 values in ascending order, leaf = sha256(0x00 || digest),
-        node = sha256(0x01 || min(a, b) || max(a, b)), an odd node is carried up.
-        The proof is built from the sealed bytes, not from the receipts table.
-        Days before the first day that carries the line, and days sealed without
-        it, answer 404 not_covered. Check it offline with
-        npx tsx cli/verify-proof.ts <purchaseId>, which checks the signature with
-        a key pinned in its source, rebuilds the day root itself, and reads the day's
-        anchor transaction on Base (from 0xd9dEe7E9382a73b365845CC8A989DF26b2386354
-        to itself) and compares its day and root with the recomputed root. Before
-        the day is anchored on Base it prints ok (not yet anchored on Base) and
-        says Base was not checked. No key. 30 requests per minute per IP.
+        Proof that one receipt of one purchase (the current one, or the one named
+        by receipt_sha256) is a leaf of the tree whose root is the line
+        merkle-root:v1:<root> in the day payload sealed for receipt.anchor.day.
+        Leaves are the day's receipt_sha256 values in ascending order, leaf =
+        sha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an
+        odd node is carried up. The proof is built from the sealed bytes, not from
+        the receipts table. Days before the first day that carries the line, and
+        days sealed without it, answer 404 not_covered.
+        npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]
+        checks the signature with a key pinned in its source, rebuilds the day root
+        itself, and reads the day's anchor transaction on Base (from
+        0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day
+        and root. Before the anchor it prints ok (not yet anchored on Base), and it
+        fails when there is still no anchor 48 hours after the day ended. No key.
+        30 requests per minute per IP.
       security: []
       parameters:
         - in: path
           name: purchaseId
           required: true
           schema: { type: string, format: uuid }
+        - in: query
+          name: receipt_sha256
+          required: false
+          description: The proof of this receipt of the purchase (an earlier one included). Default the current receipt.
+          schema: { type: string, pattern: "^[0-9a-f]{64}$" }
       responses:
         "200":
           description: The proof
@@ -3747,7 +3753,7 @@ paths:
                   rule: { type: object }
                   day_payload_url: { type: string, format: uri }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: invalid_purchase_id }
+        "400": { description: "invalid_purchase_id (purchaseId is not a uuid, or receipt_sha256 is not 64 lowercase hex)" }
         "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
