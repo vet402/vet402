@@ -29,14 +29,14 @@ export const PURCHASE_CLASSIFICATION_TEXT =
   "In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. " +
   "/api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change.";
 
-/** その版が 2026-12-10.1（取りに行って届いた 202 を数える）以後か。本番の版の表の並びで決める（仮の release の版は含めない）。 */
+/** その版が 2026-12-08.2（取りに行って届いた 202 を数える）以後か。本番の版の表の並びで決める（仮の release の版は含めない）。 */
 function asyncResultRuleIn(rulesVersion: string): boolean {
   const order = DECISION_RULES_VERSION_SCHEDULE.map((r) => r.version);
   const i = order.indexOf(rulesVersion);
   return i >= 0 && i >= order.indexOf(ASYNC_RESULT_RULES_ROW.version);
 }
 
-/** 2026-12-10.1 で足す 1 文。発効より前の版の文には入れない（公開の文を発効まで変えない）。 */
+/** 2026-12-08.2 で足す 1 文。発効より前の版の文には入れない（公開の文を発効まで変えない）。 */
 export const ASYNC_RESULT_RULE_TEXT =
   `Since rules ${ASYNC_RESULT_RULES_ROW.version}, a 202 Accepted counts as delivered once vet402 fetches the result URL named in its body (https, same host as the listing, no payment) and the answer says the job is complete; only fetches made after that version took effect count, and one that never completes stays unseen. `;
 

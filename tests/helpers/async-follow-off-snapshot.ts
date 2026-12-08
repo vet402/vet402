@@ -92,15 +92,16 @@ function decide(f: Fixture, allow: boolean) {
   };
 }
 
-const BEFORE_EFFECTIVE = new Date("2026-12-09T23:59:59.000Z");
+// 文を読む時刻（2026-12-08.1 と 2026-12-08.2 のどちらの発効よりも後）。main では 2026-12-08.1、変更後は 2026-12-08.2 の文になる。
+const TEXT_AT = new Date("2026-12-09T23:59:59.000Z");
 export function buildAsyncFollowOffSnapshot() {
   return {
     fetchedAt: FIX.fetchedAt,
     decisions: FIX.fixtures.map((f) => ({ url: f.endpoint.url, plain: decide(f, false), allowWithoutL1: decide(f, true) })),
     texts: {
-      rulesVersion: rulesVersionAt(BEFORE_EFFECTIVE),
-      rules: decisionRulesTextAt(BEFORE_EFFECTIVE),
-      openapiReasonCodes: openapiReasonCodesTextAt(BEFORE_EFFECTIVE),
+      rulesVersion: rulesVersionAt(TEXT_AT),
+      rules: decisionRulesTextAt(TEXT_AT),
+      openapiReasonCodes: openapiReasonCodesTextAt(TEXT_AT),
       reasonText: REASON_TEXT,
     },
   };

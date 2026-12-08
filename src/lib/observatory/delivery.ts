@@ -224,7 +224,7 @@ export function asyncResultDeliveredPredicate(alias = ""): string {
 }
 
 /**
- * 規則 2026-12-10.1 の発効（rules-version.ts ASYNC_RESULT_RULES_ROW）の後に取りに行き、完了と確かめた印か（SQL）。
+ * 規則 2026-12-08.2 の発効（rules-version.ts ASYNC_RESULT_RULES_ROW）の後に取りに行き、完了と確かめた印か（SQL）。
  * 発効より前の fetchedAt の行は数えない（判定と公開の数を遡って変えない）。時刻が ISO8601 で読めない行も数えない。
  * 行の種類（settled・202）は呼び手が足す。台帳の読み手の射影（sellers/reader.ts・l1-window-purchases.ts）も同じ式を使う。
  */

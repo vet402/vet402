@@ -17,7 +17,7 @@
 //   - 届いた（本文の status が完了の語・または中身そのもの）行だけを delivered: true にする。待っても来ない・消えた・
 //     読めない行は delivered: false のまま。売り手を責める側（l1_paid_not_delivered）には入れない（delivery.ts）。
 //
-// 規則の版: 2026-12-10.1（rules-version.ts ASYNC_RESULT_RULES_ROW）。発効より前は取りに行かず、発効より前の fetchedAt は
+// 規則の版: 2026-12-08.2（rules-version.ts ASYNC_RESULT_RULES_ROW）。発効より前は取りに行かず、発効より前の fetchedAt は
 // 判定にも公開の数にも数えない（delivery.ts asyncMetaDeliveredSql）。スイッチが止まっていれば、判定と公開の数・文は
 // 2026-12-08.1 のときと同じ（tests/l1-async-result-follow.test.ts）。
 //
@@ -457,7 +457,7 @@ export async function runAsyncResultFollow(
   const flag = await asyncFollowEnabled(db);
   if (!flag.enabled || !db) return { enabled: false, reason: flag.reason, candidates: 0, fetched: 0, outcomes: {} };
   const now = (deps.now ?? (() => new Date()))();
-  // 規則 2026-12-10.1 の発効より前は取りに行かない（発効より前の fetchedAt は判定に数えないので、打つだけ売り手の負荷になる）。
+  // 規則 2026-12-08.2 の発効より前は取りに行かない（発効より前の fetchedAt は判定に数えないので、打つだけ売り手の負荷になる）。
   if (now.getTime() < ASYNC_RESULT_COUNTED_SINCE_MS) return { enabled: false, reason: "before_rules_effective", candidates: 0, fetched: 0, outcomes: {} };
   const rows = await (deps.loadRows ?? loadCandidates)(db, now);
   const targets = pickAsyncTargets(rows);

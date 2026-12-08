@@ -19,17 +19,17 @@ const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00
 /**
  * Integrity 1.3 より後の版（発効 UTC の昇順）。1 行 = 判定の答えが変わる規則の変更 1 つ。
  *   2026-12-08.1  お金が動いた 202 Accepted・HTTP の答えなしを l1_paid_not_delivered から外し、l1_paid_result_unseen（WARN）にした。
- *   2026-12-10.1  202 の結果の URL を支払いなしの GET で取り（async-result-follow.ts）、完了と確かめた行を届いたに数える。
+ *   2026-12-08.2  202 の結果の URL を支払いなしの GET で取り（async-result-follow.ts）、完了と確かめた行を届いたに数える。
  *                 数えるのは発効の後に取りに行った行だけ（asyncResult.fetchedAt ≥ 発効）。発効より前の判定と数は変わらない。
  */
-export const ASYNC_RESULT_RULES_ROW = { version: "2026-12-10.1", effectiveAtUtc: "2026-12-10T00:00:00.000Z" } as const;
+export const ASYNC_RESULT_RULES_ROW = { version: "2026-12-08.2", effectiveAtUtc: "2026-12-08T06:00:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
 ];
 
-/** 2026-12-10.1 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */
+/** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */
 export const ASYNC_RESULT_COUNTED_SINCE_MS = Date.parse(ASYNC_RESULT_RULES_ROW.effectiveAtUtc);
 
 /**

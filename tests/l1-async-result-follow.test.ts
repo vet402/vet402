@@ -486,20 +486,36 @@ test("結果を取りに行って届いた 202 は届いたに数え、WARN（l1
 });
 
 // ------------------------------------------------------------
-// 版 2026-12-10.1 と、スイッチが止まっているときに公開面が main と同じであること
+// 版 2026-12-08.2 と、スイッチが止まっているときに公開面が main と同じであること
 // ------------------------------------------------------------
 
-test("版: 2026-12-10.1 は発効（2026-12-10T00:00Z）から。直前は 2026-12-08.1。文の 1 文も発効から", () => {
-  assert.deepEqual(ASYNC_RESULT_RULES_ROW, { version: "2026-12-10.1", effectiveAtUtc: "2026-12-10T00:00:00.000Z" });
-  assert.equal(rulesVersionAt(new Date("2026-12-09T23:59:59.999Z")), "2026-12-08.1");
-  assert.equal(rulesVersionAt(new Date("2026-12-10T00:00:00.000Z")), "2026-12-10.1");
-  assert.ok(!decisionRulesTextAt(new Date("2026-12-09T23:59:59.999Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
-  assert.ok(decisionRulesTextAt(new Date("2026-12-10T00:00:00.000Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
+test("版: 2026-12-08.2 は発効（2026-12-08T06:00Z）から。直前は 2026-12-08.1。文の 1 文も発効から", () => {
+  assert.deepEqual(ASYNC_RESULT_RULES_ROW, { version: "2026-12-08.2", effectiveAtUtc: "2026-12-08T06:00:00.000Z" });
+  assert.equal(rulesVersionAt(new Date("2026-12-08T05:59:59.999Z")), "2026-12-08.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-08T06:00:00.000Z")), "2026-12-08.2");
+  assert.ok(!decisionRulesTextAt(new Date("2026-12-08T05:59:59.999Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
+  assert.ok(decisionRulesTextAt(new Date("2026-12-08T06:00:00.000Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
 });
 
-test("スイッチ off: 公開の判定の数と文が origin/main 70176566 と同じ（同じ関数を main で打った出力と比べる）", () => {
+test("スイッチ off: 判定の数と理由の文が origin/main と同じ。違ってよいのは版名と規則の 1 文だけ", () => {
   const expected = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/async-follow-off-main-snapshot.json"), "utf8"));
-  assert.deepEqual(JSON.parse(JSON.stringify(buildAsyncFollowOffSnapshot())), expected);
+  const got = JSON.parse(JSON.stringify(buildAsyncFollowOffSnapshot()));
+  // 判定（WARN/ALLOW・理由・L1/L2 の数・settledNotDelivered）と理由の文は 1 文字も変わらない。
+  assert.deepEqual(got.decisions, expected.decisions);
+  assert.deepEqual(got.texts.reasonText, expected.texts.reasonText);
+  // 許す差 1: 版名（main は 2026-12-08.1、変更後は 2026-12-08.2）。
+  assert.equal(expected.texts.rulesVersion, "2026-12-08.1");
+  assert.equal(got.texts.rulesVersion, ASYNC_RESULT_RULES_ROW.version);
+  // 許す差 2: 規則の文に足した 1 文と、その文の頭の版名。これを戻すと main の文と一致する。
+  const back = (t: string) => {
+    assert.ok(t.includes(ASYNC_RESULT_RULE_TEXT), "the added rule sentence must be present");
+    return t.replace(ASYNC_RESULT_RULE_TEXT, "").split(`Rules ${ASYNC_RESULT_RULES_ROW.version} `).join(`Rules ${expected.texts.rulesVersion} `);
+  };
+  assert.equal(back(got.texts.rules), expected.texts.rules);
+  assert.equal(back(got.texts.openapiReasonCodes), expected.texts.openapiReasonCodes);
+  // それ以外のキーは無い（差を許す所を増やさない）。
+  assert.deepEqual(Object.keys(got).sort(), Object.keys(expected).sort());
+  assert.deepEqual(Object.keys(got.texts).sort(), Object.keys(expected.texts).sort());
 });
 
 test("発効より前は取りに行かない（スイッチが入っていても）", async () => {
@@ -526,7 +542,7 @@ test("発効より前は取りに行かない（スイッチが入っていて�
 test("SQL: 発効より前の fetchedAt・時刻の読めない行は届いたに数えない（遡って数を変えない）", () => {
   const q = asyncMetaDeliveredSql("pu");
   assert.match(q, /\(pu\.raw_response_meta->'asyncResult'->>'delivered'\) = 'true'/);
-  assert.ok(q.includes("(pu.raw_response_meta->'asyncResult'->>'fetchedAt')::timestamptz >= '2026-12-10T00:00:00.000Z'::timestamptz"), q);
+  assert.ok(q.includes("(pu.raw_response_meta->'asyncResult'->>'fetchedAt')::timestamptz >= '2026-12-08T06:00:00.000Z'::timestamptz"), q);
   assert.ok(q.includes("->>'fetchedAt') ~ '^\\d{4}-"), q);
   assert.ok(deliveredPredicate("pu").includes(q));
   assert.ok(settledResultUnseenPredicate("pu").includes(q));
