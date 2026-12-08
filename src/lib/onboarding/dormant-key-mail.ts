@@ -25,9 +25,13 @@ export const KEY_ONBOARDING_SUBJECT = "Your vet402 key hasn't been used yet";
 
 const QUICKSTART_RESOURCE = "https://api.exa.ai/search";
 
-/** docs の Quickstart 1 と同じ URL（src/app/docs/api/page.tsx）に、鍵の Authorization ヘッダを足したもの。 */
+/**
+ * docs の Quickstart 1 と同じ URL（src/app/docs/api/page.tsx）を、鍵が効く GET /api/v1/decision で引く。
+ * 2026-12-08 監査 N-6: /check は鍵を照合しない（偽の鍵でも 200）ので、例に使うと鍵の値打ちも打ち間違いも見えない。
+ * decision は鍵があれば月の枠から 1 回引き、偽の鍵なら 401 invalid_api_key を返す。
+ */
 export function firstCallCurl(siteUrl: string = SITE_URL): string {
-  return `curl -H "Authorization: Bearer YOUR_KEY" "${siteUrl}/api/v1/check?url=${encodeURIComponent(QUICKSTART_RESOURCE)}&method=POST"`;
+  return `curl -H "Authorization: Bearer YOUR_KEY" "${siteUrl}/api/v1/decision?url=${encodeURIComponent(QUICKSTART_RESOURCE)}&method=POST"`;
 }
 
 export function keyOnboardingMailEnabled(
@@ -61,7 +65,10 @@ export function buildDormantKeyMail(input: {
     "",
     firstCallCurl(siteUrl),
     "",
-    `It returns what vet402 recorded when it paid ${QUICKSTART_RESOURCE}. More examples are in the docs: ${siteUrl}/docs/api#quickstart`,
+    `It returns what vet402 recorded when it paid ${QUICKSTART_RESOURCE}, and counts as one lookup on your key. A mistyped key gets 401 invalid_api_key. More examples are in the docs: ${siteUrl}/docs/api#quickstart`,
+    "",
+    // 2026-12-08 監査 N-5: signup はメールの持ち主を確かめない。他人のアドレスで作られた場合に何もしなくてよいと書く。
+    "If you did not create this key, you can ignore this email. Nothing else will be sent.",
     "",
     `This is the only reminder vet402 sends about this key. Reply "stop" and I will not send you reminders like this again.`,
     "",

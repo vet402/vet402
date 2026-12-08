@@ -24,9 +24,13 @@ test("body: subject, one curl line matching the docs quickstart, one docs link, 
   assert.equal(m.subject, "Your vet402 key hasn't been used yet");
   const curls = m.text.split("\n").filter((l) => l.startsWith("curl "));
   assert.deepEqual(curls, [
-    'curl -H "Authorization: Bearer YOUR_KEY" "https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.exa.ai%2Fsearch&method=POST"',
+    'curl -H "Authorization: Bearer YOUR_KEY" "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fapi.exa.ai%2Fsearch&method=POST"',
   ]);
-  // docs の Quickstart 1 と同じ URL の組み立て（src/app/docs/api/page.tsx）。
+  // 2026-12-08 監査 N-6: 鍵が効く decision を例にする（/check は鍵を照合しない）。N-5: 作っていない人へ1行。
+  assert.ok(!m.text.includes("/api/v1/check?"), "the key example must not use the keyless /check");
+  assert.match(m.text, /A mistyped key gets 401 invalid_api_key\./);
+  assert.match(m.text, /If you did not create this key, you can ignore this email\./);
+  // docs の Quickstart 1 と同じ売り手の URL（src/app/docs/api/page.tsx）。
   const docs = readFileSync("src/app/docs/api/page.tsx", "utf8");
   assert.ok(docs.includes('/api/v1/check?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST'));
   assert.equal(curls[0], firstCallCurl("https://vet402.com"));
