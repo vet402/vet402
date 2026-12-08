@@ -8,13 +8,14 @@
 // ここでやること（これだけ）:
 //   - 台帳の 202 の行のうち、本文に結果の URL がある行（delivery.ts asyncResultUrlOf・https・掲載と同じホスト・
 //     認証情報なし）だけを選び、その URL へ支払いなしの GET を 1 回打つ。
-//   - リダイレクトは同じホストの https だけを追う（3 回まで）。他のホスト・http へは行かない。
+//   - 購入と同じ safeFetch を通す（内部・リンクローカル・ループバックの IP と、解決先が内部の名前を拒否・確かめた IP にだけ繋ぐ）。
+//   - ポートは 443 だけ。リダイレクトは同じホストの https だけを追う（3 回まで）。他のホスト・http へは行かない。
 //   - 送るヘッダーは accept と user-agent だけ。支払いヘッダー（X-PAYMENT・PAYMENT-SIGNATURE）・署名・認証・cookie は
 //     付けない。このファイルは署名・支払いのモジュールを import しない（tests/l1-async-result-follow.test.ts が固定する）。
 //   - 盲検の購入（blind_until がある行）は、購入と同じ一般的なブラウザの UA で取りに行く（vet402 を名乗らない）。
 //     それ以外は購入と同じ vet402 の UA。名乗りを購入から変えない。
 //   - 結果は raw_response_meta.asyncResult に書く。本文と URL は残さない（URL に売り手が渡したトークンが載ることがある）。
-//   - 届いた（本文の status が完了の語・または中身そのもの）行だけを delivered: true にする。待っても来ない・消えた・
+//   - 届いた（JSON の本文の status が完了の語）行だけを delivered: true にする。JSON でない本文は届いたにしない。待っても来ない・消えた・
 //     読めない行は delivered: false のまま。売り手を責める側（l1_paid_not_delivered）には入れない（delivery.ts）。
 //
 // 規則の版: 2026-12-08.2（rules-version.ts ASYNC_RESULT_RULES_ROW）。発効より前は取りに行かず、発効より前の fetchedAt は
@@ -33,6 +34,9 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { ACCEPTED_NOT_DONE_HTTP, asyncResultUrlOf } from "@/lib/observatory/delivery";
 import { ASYNC_RESULT_COUNTED_SINCE_MS } from "@/lib/decision/rules-version";
+import { createSafeFetchImpl, UnsafeTargetError } from "@/lib/net/safe-fetch";
+import { pinnedFetch, type PinnedFetchImpl } from "@/lib/net/pinned-fetch";
+import type { AddressResolver } from "@/lib/net/public-address";
 
 /** runtime_flags.name。enabled = true のときだけ取りに行く。 */
 export const ASYNC_RESULT_FOLLOW_FLAG = "l1_async_result_follow";
@@ -65,13 +69,14 @@ export const ASYNC_FOLLOW_BLIND_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; 
 
 /**
  * 1 回の GET の結果の分類。
- *   delivered  届いた（本文の status が完了の語、または JSON でも HTML でもない空でない中身）
- *   pending    まだ処理中（202・本文の status が処理中の語）
+ *   delivered  届いた（JSON の本文の status が完了の語のときだけ）
+ *   pending    まだ処理中（202・本文の status が処理中の語・JSON でない本文に処理中の語）
  *   failed     売り手が失敗・取消・期限切れと答えた
  *   gone       404 / 410（結果が無い・消えた）
  *   error      それ以外の 4xx / 5xx
- *   unknown    2xx だが届いたと言える形でない（status の無い JSON・HTML・空）
- *   refused    行き先が規則に合わない（他のホスト・http・認証情報付き・他のホストへのリダイレクト）。GET はしていない、
+ *   unknown    2xx だが届いたと言える形でない（status の無い JSON・JSON でない本文・空）。final にしない
+ *   refused    行き先が規則に合わない（他のホスト・443 以外・http・認証情報付き・内部の IP・解決先が内部・他のホストへの
+ *              リダイレクト）。GET はしていない、
  *              またはリダイレクトの先には行っていない
  *   unreachable 時間切れ・接続できない
  */
@@ -113,6 +118,8 @@ export function isAllowedAsyncTarget(url: string, resourceUrl: string): boolean 
   }
   if (u.protocol !== "https:") return false;
   if (u.username !== "" || u.password !== "") return false;
+  // 443 だけ（https の既定ポート。URL は :443 を空に正規化する）。それ以外のポートの内部の口へ向けさせない。
+  if (u.port !== "") return false;
   return u.hostname.toLowerCase() === base.hostname.toLowerCase();
 }
 
@@ -179,50 +186,47 @@ function statusWordOfJson(o: unknown): "done" | "pending" | "failed" | null {
   return null;
 }
 
-/** 本文が上限で切れて JSON として読めないとき、最初に出てくる "status": "…" を拾う。 */
-function statusWordOfText(text: string): "done" | "pending" | "failed" | null {
-  const m = /"(?:status|state|job_status|jobStatus)"\s*:\s*"([A-Za-z_-]{2,24})"/.exec(text);
+/** 本文が上限で切れて JSON として読めないとき（JSON の Content-Type で上限まで読んだときだけ）、最初の "status": "…" を拾う。 */
+function statusWordOfTruncatedJson(text: string): "done" | "pending" | "failed" | null {
+  const m = /^\s*\{[\s\S]*?"(?:status|state|job_status|jobStatus)"\s*:\s*"([A-Za-z_-]{2,24})"/.exec(text);
   return m ? wordClass(m[1]) : null;
 }
 
-/** Content-Type が「中身そのもの」と読めるか（JSON・HTML・XML 以外の、空でない本文）。 */
-function isPayloadContentType(ct: string | null): boolean {
-  if (!ct) return false;
-  const t = ct.toLowerCase();
-  if (t.includes("json") || t.includes("html") || t.includes("xml")) return false;
-  return (
-    t.startsWith("image/") ||
-    t.startsWith("audio/") ||
-    t.startsWith("video/") ||
-    t.startsWith("application/pdf") ||
-    t.startsWith("application/octet-stream") ||
-    t.startsWith("application/zip") ||
-    t.startsWith("text/plain") ||
-    t.startsWith("text/markdown") ||
-    t.startsWith("text/csv")
-  );
+/** JSON でない本文に、処理中の語が出てくるか（"processing"・"Job still running" など）。届いたの根拠には使わない。 */
+function mentionsPending(text: string): boolean {
+  const t = text.slice(0, 2000).toLowerCase();
+  for (const w of PENDING_WORDS) if (new RegExp(`\\b${w.replace(/[-_]/g, "[-_ ]?")}\\b`).test(t)) return true;
+  return false;
 }
 
-/** 1 回の GET の答えを分類する（純関数）。 */
-export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType: string | null; bytes: number; text: string }): AsyncOutcome {
+/**
+ * 1 回の GET の答えを分類する（純関数）。
+ * 届いた（delivered）は、本文が JSON で、status（state・job_status、または job / data / result / task / order の 1 段下）の
+ * 語が完了の語のときだけ。公開の規則の文「the answer says the job is complete」と同じ。JSON でない本文は、中身が
+ * 何であっても delivered にしない（処理中の語があれば pending、なければ unknown。どちらも final にしない）。
+ */
+export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType: string | null; bytes: number; text: string; truncated?: boolean }): AsyncOutcome {
   const h = a.httpStatus;
   if (h === null) return "unreachable";
   if (h === ACCEPTED_NOT_DONE_HTTP) return "pending";
   if (h === 404 || h === 410) return "gone";
   if (h < 200 || h > 299) return "error";
   if (a.bytes <= 0) return "unknown";
-  let word: "done" | "pending" | "failed" | null = null;
-  let parsedJson = false;
+  let parsed: unknown;
+  let isJson = false;
   try {
-    word = statusWordOfJson(JSON.parse(a.text));
-    parsedJson = true;
+    parsed = JSON.parse(a.text);
+    isJson = true;
   } catch {
-    word = statusWordOfText(a.text);
+    isJson = false;
   }
+  let word: "done" | "pending" | "failed" | null = null;
+  if (isJson) word = statusWordOfJson(parsed);
+  else if (a.truncated === true && (a.contentType ?? "").toLowerCase().includes("json")) word = statusWordOfTruncatedJson(a.text);
   if (word === "done") return "delivered";
   if (word === "pending") return "pending";
   if (word === "failed") return "failed";
-  if (!parsedJson && isPayloadContentType(a.contentType)) return "delivered";
+  if (!isJson && mentionsPending(a.text)) return "pending";
   return "unknown";
 }
 
@@ -253,7 +257,11 @@ export function nextAsyncMeta(
 // GET（支払いなし）
 // ------------------------------------------------------------
 
-export type FetchLike = (url: string, init: { method: "GET"; headers: Record<string, string>; redirect: "manual"; signal: AbortSignal }) => Promise<Response>;
+/**
+ * 1 ホップぶんの送り手（safe-fetch.ts の PinnedFetchImpl と同じ形）。pin は safeFetch が確かめた公開の IP。
+ * 本番は pinnedFetch（確かめた IP にだけ繋ぐ・DNS を引き直さない）。試験は差し替える。
+ */
+export type FetchLike = PinnedFetchImpl;
 
 async function readCapped(res: Response, maxBytes: number): Promise<{ bytes: number; text: string }> {
   if (!res.body) return { bytes: 0, text: "" };
@@ -286,47 +294,57 @@ async function readCapped(res: Response, maxBytes: number): Promise<{ bytes: num
 
 export type AsyncFetchResult = { outcome: AsyncOutcome; httpStatus: number | null; bytes: number; contentType: string | null };
 
+/** 行き先が規則に合わない（他のホスト・443 以外のポート・http・認証情報付き）ので、その先へは繋がない。 */
+class AsyncTargetRefused extends Error {}
+
 /**
- * 結果の URL へ支払いなしの GET を打つ。行き先が規則に合わなければ GET しない（refused）。
- * リダイレクトは手で追い、同じホストの https だけに行く。他のホストへのリダイレクトは refused（その先には行かない）。
+ * 結果の URL へ支払いなしの GET を打つ。購入の側と同じ safeFetch（l1-runner.ts の createSafeFetchImpl と同じ関門）を通す:
+ *   - 内部・リンクローカル・ループバックの IP、DNS の解決先が内部の名前（rebinding）は繋ぐ前に拒否（UnsafeTargetError）
+ *   - 確かめた IP にだけ繋ぐ（pinnedFetch・DNS を引き直さない）
+ *   - https だけ（httpsOnly）。リダイレクトは 3 回まで、各ホップで同じ関門
+ * 加えて、各ホップの前に isAllowedAsyncTarget（掲載と同じホスト・443・認証情報なし）を確かめ、合わなければ繋がない。
  */
 export async function fetchAsyncResult(
   url: string,
-  opts: { resourceUrl: string; blind: boolean; fetchImpl?: FetchLike; timeoutMs?: number; maxBytes?: number },
+  opts: { resourceUrl: string; blind: boolean; fetchImpl?: FetchLike; resolve?: AddressResolver; timeoutMs?: number; maxBytes?: number },
 ): Promise<AsyncFetchResult> {
-  const doFetch: FetchLike = opts.fetchImpl ?? ((u, init) => fetch(u, init));
   if (!isAllowedAsyncTarget(url, opts.resourceUrl)) return { outcome: "refused", httpStatus: null, bytes: 0, contentType: null };
+  const transport: FetchLike = opts.fetchImpl ?? pinnedFetch;
+  const hopGate: PinnedFetchImpl = (hopUrl, init, pin) => {
+    if (!isAllowedAsyncTarget(hopUrl, opts.resourceUrl)) throw new AsyncTargetRefused(hopUrl);
+    return transport(hopUrl, init, pin);
+  };
+  const guarded = createSafeFetchImpl({
+    fetchImpl: hopGate,
+    httpsOnly: true,
+    maxRedirects: ASYNC_FOLLOW_MAX_REDIRECTS,
+    ...(opts.resolve ? { resolve: opts.resolve } : {}),
+  });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? ASYNC_FOLLOW_TIMEOUT_MS);
   try {
-    let current = url;
-    for (let hop = 0; hop <= ASYNC_FOLLOW_MAX_REDIRECTS; hop++) {
-      const res = await doFetch(current, { method: "GET", headers: asyncFollowHeaders(opts.blind), redirect: "manual", signal: controller.signal });
-      if (res.status >= 300 && res.status <= 399) {
-        const loc = res.headers.get("location");
-        try {
-          await res.body?.cancel();
-        } catch {
-          /* 無視 */
-        }
-        if (!loc) return { outcome: "error", httpStatus: res.status, bytes: 0, contentType: null };
-        let next: string;
-        try {
-          next = new URL(loc, current).toString();
-        } catch {
-          return { outcome: "refused", httpStatus: res.status, bytes: 0, contentType: null };
-        }
-        if (!isAllowedAsyncTarget(next, opts.resourceUrl)) return { outcome: "refused", httpStatus: res.status, bytes: 0, contentType: null };
-        current = next;
-        continue;
+    const res = await guarded(url, { method: "GET", headers: asyncFollowHeaders(opts.blind), signal: controller.signal });
+    if (res.status >= 300 && res.status <= 399) {
+      try {
+        await res.body?.cancel();
+      } catch {
+        /* 無視 */
       }
-      const contentType = res.headers.get("content-type");
-      const body = await readCapped(res, opts.maxBytes ?? ASYNC_FOLLOW_MAX_BYTES);
-      const outcome = classifyAsyncAnswer({ httpStatus: res.status, contentType, bytes: body.bytes, text: body.text });
-      return { outcome, httpStatus: res.status, bytes: body.bytes, contentType };
+      return { outcome: "error", httpStatus: res.status, bytes: 0, contentType: null };
     }
-    return { outcome: "error", httpStatus: null, bytes: 0, contentType: null };
-  } catch {
+    const contentType = res.headers.get("content-type");
+    const maxBytes = opts.maxBytes ?? ASYNC_FOLLOW_MAX_BYTES;
+    const body = await readCapped(res, maxBytes);
+    const outcome = classifyAsyncAnswer({ httpStatus: res.status, contentType, bytes: body.bytes, text: body.text, truncated: body.bytes >= maxBytes });
+    return { outcome, httpStatus: res.status, bytes: body.bytes, contentType };
+  } catch (error) {
+    if (error instanceof AsyncTargetRefused) return { outcome: "refused", httpStatus: null, bytes: 0, contentType: null };
+    if (error instanceof UnsafeTargetError) {
+      // 名前が引けないのは一時的なことがある（final にしない）。回数切れのリダイレクトは error。内部の IP・http は refused。
+      if (error.reason === "unresolvable") return { outcome: "unreachable", httpStatus: null, bytes: 0, contentType: null };
+      if (error.reason === "too_many_redirects") return { outcome: "error", httpStatus: null, bytes: 0, contentType: null };
+      return { outcome: "refused", httpStatus: null, bytes: 0, contentType: null };
+    }
     return { outcome: "unreachable", httpStatus: null, bytes: 0, contentType: null };
   } finally {
     clearTimeout(timer);
@@ -451,7 +469,7 @@ export type AsyncFollowSummary = {
 
 /** cron の本体。スイッチが止まっていれば DB の候補も読まず、1 件も GET しない。 */
 export async function runAsyncResultFollow(
-  deps: { db?: Executor | null; fetchImpl?: FetchLike; now?: () => Date; loadRows?: (db: Executor, now: Date) => Promise<AsyncCandidate[]> } = {},
+  deps: { db?: Executor | null; fetchImpl?: FetchLike; resolve?: AddressResolver; now?: () => Date; loadRows?: (db: Executor, now: Date) => Promise<AsyncCandidate[]> } = {},
 ): Promise<AsyncFollowSummary> {
   const db = deps.db === undefined ? getDb() : deps.db;
   const flag = await asyncFollowEnabled(db);
@@ -463,7 +481,7 @@ export async function runAsyncResultFollow(
   const targets = pickAsyncTargets(rows);
   const outcomes: Partial<Record<AsyncOutcome, number>> = {};
   for (const t of targets) {
-    const r = await fetchAsyncResult(t.url, { resourceUrl: t.row.resourceUrl, blind: t.row.blind, fetchImpl: deps.fetchImpl });
+    const r = await fetchAsyncResult(t.url, { resourceUrl: t.row.resourceUrl, blind: t.row.blind, fetchImpl: deps.fetchImpl, resolve: deps.resolve });
     outcomes[r.outcome] = (outcomes[r.outcome] ?? 0) + 1;
     await writeAsyncMeta(db, t.row.id, nextAsyncMeta(t.row.prev, (deps.now ?? (() => new Date()))(), r));
   }

@@ -22,6 +22,7 @@ UPDATE runtime_flags SET enabled = false, reason = '<理由>', updated_at = now(
 
 - 取りに行く先は `asyncResultUrlOf`（`delivery.ts`）が 202 の本文から返す URL だけ。https・掲載と同じホスト・認証情報なし。
 - リダイレクトは同じホストの https だけを追う（3 回まで）。他のホスト・http へのリダイレクトはその先へ行かず `refused` で打ち切る。
+- 購入と同じ `safeFetch`（`createSafeFetchImpl`）を通す。内部・リンクローカル・ループバックの IP と、DNS の解決先が内部の名前（rebinding）は繋ぐ前に拒否し、確かめた IP にだけ繋ぐ。ポートは 443 だけ。
 - 送るヘッダーは `accept` と `user-agent` だけ。支払いヘッダー（`X-PAYMENT`・`PAYMENT-SIGNATURE`）・署名・認証・cookie は付けない。署名・支払いのモジュールを import しない。
 - 名乗り: 通常の行は購入と同じ vet402 の UA、盲検の行（`blind_until` がある行）は購入と同じブラウザの UA（vet402 を名乗らない）。
 - 出品が自動アクセス禁止（`x402_endpoints.automated_access_prohibited`）なら取りに行かない。
@@ -45,7 +46,7 @@ UPDATE runtime_flags SET enabled = false, reason = '<理由>', updated_at = now(
 
 `{ fetchedAt, firstFetchedAt, httpStatus, bytes, contentType, attempts, outcome, delivered, final }`
 
-`outcome` は `delivered`（本文の status が完了の語、または JSON・HTML 以外の空でない中身）・`pending`（202・status が処理中の語）・`failed`（売り手が失敗・取消・期限切れと答えた）・`gone`（404・410）・`error`（その他の 4xx・5xx）・`unknown`（2xx だが status の無い JSON・HTML・空）・`refused`（行き先が規則に合わない）・`unreachable`（時間切れ・接続できない）。
+`outcome` は `delivered`（JSON の本文の status が完了の語のときだけ。公開の規則の文「the answer says the job is complete」と同じ）・`pending`（202・status が処理中の語）・`failed`（売り手が失敗・取消・期限切れと答えた）・`gone`（404・410）・`error`（その他の 4xx・5xx）・`unknown`（2xx だが status の無い JSON・JSON でない本文・空。JSON でない本文に処理中の語があれば `pending`。どちらも final にしない）・`refused`（行き先が規則に合わない）・`unreachable`（時間切れ・接続できない）。
 
 HTTP 200 だけでは届いたにしない。本番で、結果の URL が 200 と `"status":"processing"` を返す売り手がある（2026-12-08 の手の確認）。
 

@@ -54,6 +54,8 @@ import { buildRecordSides, recordRowKey } from "@/lib/sellers/board";
 import { SIGNED_ROW_STATUSES, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 
 const RES = "https://shop.example-seller.com/v1/tool";
+/** 試験の名前は引けないので、公開の IP に解決したことにする（safeFetch の関門は本物のまま通る）。 */
+const PUBLIC_DNS = async () => [{ address: "93.184.216.34", family: 4 }];
 
 // ------------------------------------------------------------
 // 行き先の規則
@@ -86,7 +88,7 @@ function recordingFetch(responses: Record<string, () => Response>): { calls: str
 test("行き先が規則に合わなければ GET しない（他のホスト・http・認証情報付き）", async () => {
   for (const url of ["https://other.example.net/jobs/1", "http://shop.example-seller.com/jobs/1", "https://u:p@shop.example-seller.com/jobs/1"]) {
     const f = recordingFetch({});
-    const r = await fetchAsyncResult(url, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl });
+    const r = await fetchAsyncResult(url, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl, resolve: PUBLIC_DNS });
     assert.equal(r.outcome, "refused", url);
     assert.equal(f.calls.length, 0, url);
   }
@@ -96,7 +98,7 @@ test("他のホスト・http へのリダイレクトは追わない（その先
   for (const loc of ["https://other.example.net/steal", "http://shop.example-seller.com/jobs/1/plain", "https://u:p@shop.example-seller.com/x"]) {
     const start = "https://shop.example-seller.com/jobs/1";
     const f = recordingFetch({ [start]: () => new Response(null, { status: 302, headers: { location: loc } }) });
-    const r = await fetchAsyncResult(start, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl });
+    const r = await fetchAsyncResult(start, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl, resolve: PUBLIC_DNS });
     assert.equal(r.outcome, "refused", loc);
     assert.deepEqual(f.calls, [start], loc);
   }
@@ -109,13 +111,13 @@ test("同じホストの https へのリダイレクトは追う（3 回まで�
     [a]: () => new Response(null, { status: 307, headers: { location: "/jobs/1/result" } }),
     [b]: () => new Response(JSON.stringify({ status: "completed", output: "x" }), { status: 200, headers: { "content-type": "application/json" } }),
   });
-  const r = await fetchAsyncResult(a, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl });
+  const r = await fetchAsyncResult(a, { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl, resolve: PUBLIC_DNS });
   assert.equal(r.outcome, "delivered");
   assert.deepEqual(f.calls, [a, b]);
 
   const loop = "https://shop.example-seller.com/loop";
   const g = recordingFetch({ [loop]: () => new Response(null, { status: 302, headers: { location: loop } }) });
-  const r2 = await fetchAsyncResult(loop, { resourceUrl: RES, blind: false, fetchImpl: g.fetchImpl });
+  const r2 = await fetchAsyncResult(loop, { resourceUrl: RES, blind: false, fetchImpl: g.fetchImpl, resolve: PUBLIC_DNS });
   assert.equal(r2.outcome, "error");
   assert.equal(g.calls.length, 4);
 });
@@ -186,7 +188,7 @@ const ALLOWED_HEADER_NAMES = new Set([
 test("支払いヘッダー・署名・認証・cookie を付けない（受け取ったヘッダーを照らす）", async () => {
   await withLocalServer(async (port, seen) => {
     for (const blind of [false, true]) {
-      const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1?token=abc", { resourceUrl: RES, blind, fetchImpl: toLocal(port) });
+      const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1?token=abc", { resourceUrl: RES, blind, fetchImpl: toLocal(port), resolve: PUBLIC_DNS });
       assert.equal(r.outcome, "delivered");
     }
     assert.equal(seen.length, 2);
@@ -215,7 +217,24 @@ test("UA の写しは blind-purchase.ts と同じ文字列", () => {
 test("async-result-follow.ts は署名・支払いのモジュールを import しない", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/async-result-follow.ts"), "utf8");
   const imports = [...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(imports.sort(), ["@/lib/db/client", "@/lib/db/pg-errors", "@/lib/decision/rules-version", "@/lib/observatory/delivery", "drizzle-orm"].sort());
+  // 網の関門（safe-fetch・pinned-fetch・public-address）は購入と同じものだが、どれも node:dns・node:net・undici しか読まない。
+  assert.deepEqual(
+    imports.sort(),
+    [
+      "@/lib/db/client",
+      "@/lib/db/pg-errors",
+      "@/lib/decision/rules-version",
+      "@/lib/net/pinned-fetch",
+      "@/lib/net/public-address",
+      "@/lib/net/safe-fetch",
+      "@/lib/observatory/delivery",
+      "drizzle-orm",
+    ].sort(),
+  );
+  for (const f of ["src/lib/net/safe-fetch.ts", "src/lib/net/pinned-fetch.ts", "src/lib/net/public-address.ts"]) {
+    const deps = [...readFileSync(join(process.cwd(), f), "utf8").matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
+    for (const d of deps) assert.ok(["./pinned-fetch", "./public-address", "node:dns/promises", "node:net", "undici"].includes(d), `${f} imports ${d}`);
+  }
 });
 
 // ------------------------------------------------------------
@@ -232,11 +251,14 @@ test("分類: 200 でも status が処理中なら届いていない（本番 cc
   assert.equal(classifyAsyncAnswer({ httpStatus: 404, contentType: "application/json", bytes: 25, text: '{"error":"Job not found"}' }), "gone");
   assert.equal(classifyAsyncAnswer({ httpStatus: 202, contentType: null, bytes: 0, text: "" }), "pending");
   assert.equal(classifyAsyncAnswer({ httpStatus: 500, contentType: null, bytes: 0, text: "" }), "error");
-  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "image/png", bytes: 2048, text: "\u0089PNG" }), "delivered");
+  // JSON でない本文は、中身が何であっても届いたにしない（公開の規則の文「the answer says the job is complete」）。
+  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "image/png", bytes: 2048, text: "\u0089PNG" }), "unknown");
   assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "text/html", bytes: 2048, text: "<html>" }), "unknown");
   assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "image/png", bytes: 0, text: "" }), "unknown");
   // 上限で切れた JSON
-  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "application/json", bytes: 262144, text: '{"status": "complete", "output": "aaaa' }), "delivered");
+  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "application/json", bytes: 262144, text: '{"status": "complete", "output": "aaaa', truncated: true }), "delivered");
+  // 切れていない・JSON でない本文の "status": "complete" の文字列は数えない
+  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "text/plain", bytes: 30, text: 'note "status": "complete" here' }), "unknown");
 });
 
 test("記録: 回数を数え、届いた・消えた・回数を使い切ったら final", () => {
@@ -318,6 +340,7 @@ test("スイッチが入っているときだけ取りに行き、行ごとに 1
   const s = await runAsyncResultFollow({
     db: f.db as never,
     now: () => new Date("2026-12-10T12:00:00Z"),
+    resolve: PUBLIC_DNS,
     fetchImpl: async (url) => {
       urls.push(url);
       return new Response(JSON.stringify({ status: "completed" }), { status: 200, headers: { "content-type": "application/json" } });
@@ -546,4 +569,98 @@ test("SQL: 発効より前の fetchedAt・時刻の読めない行は届いた�
   assert.ok(q.includes("->>'fetchedAt') ~ '^\\d{4}-"), q);
   assert.ok(deliveredPredicate("pu").includes(q));
   assert.ok(settledResultUnseenPredicate("pu").includes(q));
+});
+
+// ------------------------------------------------------------
+// 確認役の指摘 2 件（12/08）: 内部アドレスへの GET を止める・text/plain を status の語なしに届いたにしない
+// ------------------------------------------------------------
+
+test("内部アドレス: 169.254.169.254・127.0.0.1:1 へは 1 回も GET しない", async () => {
+  for (const [url, res] of [
+    ["https://169.254.169.254/latest/meta-data/", "https://169.254.169.254/v1/tool"],
+    ["https://127.0.0.1:1/jobs/1", "https://127.0.0.1:1/v1/tool"],
+    ["https://127.0.0.1/jobs/1", "https://127.0.0.1/v1/tool"],
+    ["https://[::1]/jobs/1", "https://[::1]/v1/tool"],
+    ["https://10.0.0.5/jobs/1", "https://10.0.0.5/v1/tool"],
+  ] as const) {
+    let calls = 0;
+    const r = await fetchAsyncResult(url, {
+      resourceUrl: res,
+      blind: false,
+      resolve: PUBLIC_DNS,
+      fetchImpl: async () => {
+        calls++;
+        return new Response("{}");
+      },
+    });
+    assert.equal(r.outcome, "refused", url);
+    assert.equal(calls, 0, url);
+  }
+});
+
+test("ポートは 443 だけ（同じホストでも :8443 や :1 には行かない）", async () => {
+  assert.equal(isAllowedAsyncTarget("https://shop.example-seller.com:443/jobs/1", RES), true);
+  assert.equal(isAllowedAsyncTarget("https://shop.example-seller.com:8443/jobs/1", RES), false);
+  let calls = 0;
+  const r = await fetchAsyncResult("https://shop.example-seller.com:1/jobs/1", {
+    resourceUrl: "https://shop.example-seller.com:1/v1/tool",
+    blind: false,
+    resolve: PUBLIC_DNS,
+    fetchImpl: async () => {
+      calls++;
+      return new Response("{}");
+    },
+  });
+  assert.equal(r.outcome, "refused");
+  assert.equal(calls, 0);
+});
+
+test("DNS の解決先が内部（rebinding）なら GET しない", async () => {
+  for (const address of ["127.0.0.1", "169.254.169.254", "10.1.2.3", "192.168.0.1", "::1"]) {
+    let calls = 0;
+    const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1", {
+      resourceUrl: RES,
+      blind: false,
+      resolve: async () => [{ address, family: address.includes(":") ? 6 : 4 }],
+      fetchImpl: async () => {
+        calls++;
+        return new Response("{}");
+      },
+    });
+    assert.equal(r.outcome, "refused", address);
+    assert.equal(calls, 0, address);
+  }
+});
+
+test("同じホストへのリダイレクトでも、解決先が内部に変わったら次のホップへは行かない", async () => {
+  const calls: string[] = [];
+  let n = 0;
+  const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1", {
+    resourceUrl: RES,
+    blind: false,
+    // 1 回目は公開の IP、2 回目（リダイレクトの先）は内部の IP を返す名前
+    resolve: async () => (n++ === 0 ? [{ address: "93.184.216.34", family: 4 }] : [{ address: "127.0.0.1", family: 4 }]),
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return new Response(null, { status: 302, headers: { location: "/jobs/1/result" } });
+    },
+  });
+  assert.equal(r.outcome, "refused");
+  assert.deepEqual(calls, ["https://shop.example-seller.com/jobs/1"]);
+});
+
+test("text/plain の 200 は status の語が無ければ届いたにしない（processing・Job still running）。final にもしない", async () => {
+  for (const text of ["processing", "Job still running", "OK", "here is your result: 42"]) {
+    const f = recordingFetch({
+      "https://shop.example-seller.com/jobs/1": () => new Response(text, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } }),
+    });
+    const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1", { resourceUrl: RES, blind: false, fetchImpl: f.fetchImpl, resolve: PUBLIC_DNS });
+    assert.notEqual(r.outcome, "delivered", text);
+    assert.ok(r.outcome === "pending" || r.outcome === "unknown", `${text}: ${r.outcome}`);
+    const m = nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), r);
+    assert.equal(m.delivered, false, text);
+    assert.equal(m.final, false, text);
+  }
+  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "text/plain", bytes: 10, text: "processing" }), "pending");
+  assert.equal(classifyAsyncAnswer({ httpStatus: 200, contentType: "text/plain", bytes: 17, text: "Job still running" }), "pending");
 });
