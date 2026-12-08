@@ -36,6 +36,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   please_accept_the_terms_and_privacy_policy:
     "Tick the agreement checkbox, then submit again.",
   signup_failed: "Could not create the account. Try again.",
+  confirmation_required: "Type the confirmation phrase exactly, then try again.",
+  billing_attached:
+    "This account has a paid plan, a Stripe subscription or a prepaid pack, so it cannot be deleted here. Email support@vet402.com and vet402 will close it by hand.",
+  too_many_attempts: "Too many attempts. Wait an hour, then try again.",
 };
 
 export function dashboardErrorMessage(code: string): string {

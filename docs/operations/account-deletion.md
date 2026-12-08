@@ -1,6 +1,8 @@
 # アカウントや鍵を消すとき
 
-画面に削除のボタンは無い。本人がサポートのメールで頼んだあと、運用者が本番の **vouch** DB（neondb ではない）で手で消す。
+2026-12-08 から、本人はダッシュボードの API keys の画面（`/dashboard/keys` の Delete account）で自分のアカウントを消せる。経路は `DELETE /api/dashboard/account`、本体は `src/lib/db/account-deletion.ts`。本人確認はダッシュボードのセッションと、その場で入れ直した同じ持ち主の鍵の 2 つ。下の「アカウント」節の SQL と同じことを 1 文で行い、加えて dashboard_sessions・webhooks・watchlist_entries・x402_payee_watchers・自分用の customer_lists を消し、trust_events の `api_key_id` を NULL にする。`api_usage`・`owner_usage`・`x402_payments`・`prepaid_*`・`verdict_outcomes` は触らない。
+
+金が結び付いたアカウント（`stripe_customer_id` か `stripe_subscription_id` がある・プランが free でない鍵かアカウント・`prepaid_purchases` がある）は、画面からは消せない（409 `billing_attached`）。この場合と、本人がサポートのメールで頼んだ場合は、運用者が本番の **vouch** DB（neondb ではない）で下の手順を手で流す。Stripe の購読の解約と前払いの残りの扱いは、この手順の外で先に決める。
 
 `decision_usage_daily` の件数は数字として残す。鍵の行を消す前に、その時点の `owner_relation` を `relation_snapshot` へ写し、`api_key_id` をその鍵だけの新しい uuid に替える。新しい uuid は `api_keys` に無い。消したあとに `owner_relation` を変えても、日次の行の区分は動かない。公開表がまだ固定されていない月では、持ち主を `owner_snapshot`（無ければ置き換えた uuid）で 1 人として数える。固定済みの月は `decision_usage_monthly_published` のまま動かない。`api_usage` はこの手順では書き換えない。
 

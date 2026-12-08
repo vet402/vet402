@@ -5,6 +5,7 @@ import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { track } from "@/lib/analytics";
 import { buttonClass } from "@/components/ui/Button";
+import { DeleteAccountSection } from "./delete-account";
 
 type KeyInfo = {
   id: string;
@@ -173,6 +174,8 @@ export default function DashboardKeysPage() {
           <code className="mt-2 block break-all font-mono text-xs">{newKey}</code>
         </div>
       )}
+
+      <DeleteAccountSection />
     </div>
   );
 }
