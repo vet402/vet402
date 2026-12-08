@@ -1224,12 +1224,12 @@ paths:
           (since 2026-11-24: pay.sh delivery targets, source `pay_skills`,
           src/lib/observatory/pay-skills-listings-data.ts), `none` (a request
           formed with no body, whether or not it reached the seller; recorded
-          since 2026-09-20). Blank means the row
+          since 2026-09-20 12:07 UTC). Blank means the row
           holds no record: rows before 2026-09-17, bodiless requests before
-          2026-09-20, and rows that ended before a paid request went out.
+          2026-09-20 12:07 UTC, and rows that ended before a paid request went out.
           Blank is not `empty`. The row does not record the HTTP method, so
           older rows are not back-filled.
-        - `request_body_sha256` — on `declared` rows since 2026-09-20 (and on `operator_example` rows), the
+        - `request_body_sha256` — on `declared` rows since 2026-09-20 12:07 UTC (earlier `declared` rows have none) and on every `operator_example` and `pay_skills_example` row, the
           lowercase hex SHA-256 of the exact bytes sent (the declared body
           passed through `JSON.stringify`). The body itself is not
           republished; it is the seller's text and the seller's 402 serves it

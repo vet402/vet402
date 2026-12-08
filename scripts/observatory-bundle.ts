@@ -73,9 +73,9 @@ const COLUMN_NOTES: Record<(typeof EXPORT_CSV_COLUMNS)[number], string> = {
   held_reason:
     "why the row is held rather than counted against the seller. Values are settled_4xx, unsettled_4xx, or payer_unfunded. Blank when the row is counted. Added 2026-09-17.",
   request_body:
-    "what the paid request carried. declared means the body the seller 402 declares was sent unedited. empty means {}. operator_example means an example body from the operator listing. none means the request was formed with no body. Blank means the row holds no record. Blank is not empty.",
+    "what the paid request carried. declared means the body the seller 402 declares was sent unedited. empty means {}. operator_example means an example body from the operator listing. pay_skills_example means an example body from the pay.sh catalog listing. none means the request was formed with no body. Blank means the row holds no record. Blank is not empty.",
   request_body_sha256:
-    "lowercase hex SHA-256 of the exact bytes sent on declared rows and on operator_example rows. The body itself is not published.",
+    "lowercase hex SHA-256 of the exact bytes sent on declared rows from 2026-09-20 12:07 UTC and on operator_example and pay_skills_example rows. The body itself is not published.",
   settlement_source:
     "who named tx_hash. seller_claim means the paid response carried a settlement receipt. vet402_index means the settlements index found the transfer. circle_gateway means a Circle Gateway batch transaction stored beside the row. Blank when the row has no tx_hash and no Circle Gateway batch transaction.",
   request_query:

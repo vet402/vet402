@@ -32,9 +32,12 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  *
  * 2026-09-20: 末尾にさらに 3 列（列の正典は export-columns.ts）。既存の 11 列は変えていない。
  *   request_body        有料の要求の本文: declared（売り手の 402 が宣言した本文）/ empty（`{}`）/
- *                        none（POST 以外）/ 空（記録なし——2026-09-17 より前の行、2026-09-20 より前の
+ *                        none（POST 以外）/ 空（記録なし——2026-09-17 より前の行、2026-09-20 12:07 UTC より前の
  *                        POST 以外の行、有料の要求を出していない行）。空を empty に倒さない。
- *   request_body_sha256  declared の行の、送ったバイト列の SHA-256（2026-09-20 以降の行だけ）。
+ *                        （2026-11-22 から operator_example、2026-11-24 から pay_skills_example も。request-body.ts）
+ *   request_body_sha256  declared の行の、送ったバイト列の SHA-256（2026-09-20 12:07:36 UTC 以降の行だけ。
+ *                        本番では同日 00:00:07〜06:02:31 UTC の declared 30 行に hash が無い）。
+ *                        operator_example・pay_skills_example の行は全件に hash がある。
  *                        **本文そのものは出さない**——売り手の書いた文字列を再配布しない。理由は request-body.ts。
  *   settlement_source    tx_hash を名指したのが売り手のレシートか（seller_claim）、vet402 の決済索引が
  *                        貼ったものか（vet402_index・遅延回収）、レーン試験購入の写しか（vet402_lane_record）。

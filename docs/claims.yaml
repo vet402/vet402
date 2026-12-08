@@ -1587,10 +1587,10 @@ claims:
   - id: export_request_body_blank_is_not_empty
     surface: src/app/observatory/methodology/page.tsx
     quote: "A blank cell means the row holds no record"
-    means: "export.csv の request_body は declared / empty / none。記録の無い行（2026-09-17 より前・2026-09-20 より前の本文なしの要求・有料の要求を出していない行）は空で、empty に倒さない。過去の行は遡って埋めない。declared の行の request_body_sha256 は送ったバイト列の SHA-256 で、本文そのものは再配布しない"
+    means: "export.csv の request_body は declared / empty / none / operator_example（2026-11-22 から）/ pay_skills_example（2026-11-24 から）。記録の無い行（2026-09-17 より前・2026-09-20 12:07 UTC より前の本文なしの要求・有料の要求を出していない行）は空で、empty に倒さない。過去の行は遡って埋めない。request_body_sha256 は送ったバイト列の SHA-256 で、declared の行は 2026-09-20 12:07:36 UTC から（本番では同日 00:00:07〜06:02:31 UTC の declared 30 行に無い）、operator_example・pay_skills_example の行は全件。本文そのものは再配布しない"
     check: null
     why_unverifiable: "CSV の行ごとの値で、カナリアの式（JSON の `path op literal`）で当てられない。分類は tests/export-request-body.test.ts、SQL と JS の一致と export の実出力は tests/export-request-body.pg.test.ts、ランナーが残す記録は tests/l1-body-and-funds.pg.test.ts が固定する"
-    verified_at: 2026-09-20
+    verified_at: 2026-12-08
   # --- 2026-09-21 宣言クエリ（methodology §2 の 2 段落。仕組みの記述であって「いま有効」とは書いていない）---
   # どのチェーンで有効かは許可リスト（OBSERVATORY_L1_DECLARED_QUERY_NETWORKS）で決まるので、
   # 公開面はチェーン名を持たない。だから「XRPL だけ」という主張は登録簿にも無い。

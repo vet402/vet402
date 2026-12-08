@@ -191,7 +191,9 @@ test("列の説明: 足した列は openapi・methodology・llms.txt のどれ�
   }
   // 「空セル」が何を指すかは openapi と methodology で逐語に揃える（レビュー N2: 片方だけ 1 種類欠けていた）。
   const BLANK_MEANS = [
-    "rows before 2026-09-17, bodiless requests before 2026-09-20, and rows that ended before a paid request went out",
+    // 2026-12-08: 本番で none と declared の hash が最初に付いたのは 2026-09-20 12:07 UTC（none 12:07:42・hash 12:07:36）。
+    // 同日 00:00〜06:02 UTC の declared 30 行に hash が無いので、日付だけの境目は言い過ぎだった。
+    "rows before 2026-09-17, bodiless requests before 2026-09-20 12:07 UTC, and rows that ended before a paid request went out",
     // 2026-09-21 request_query の空。4 つあり、**列だけでは区別できない**ことまで両面で同じに書く。
     "a row on a network the allow-list does not name, a Tempo (MPP) row, a row that ended before a paid request went out, and rows before 2026-09-20",
   ];

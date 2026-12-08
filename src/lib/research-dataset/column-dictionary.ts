@@ -56,11 +56,11 @@ const COLUMN_META: Record<(typeof EXPORT_CSV_COLUMNS)[number], { meaning: string
   },
   request_body: {
     meaning:
-      "What the paid request carried. declared means the body the seller 402 declares was sent unedited. empty means {}. operator_example means an example body from the operator listing. none means the request was formed with no body. Blank means the row holds no record.",
+      "What the paid request carried. declared means the body the seller 402 declares was sent unedited. empty means {}. operator_example means an example body from the operator listing. pay_skills_example means an example body from the pay.sh catalog listing. none means the request was formed with no body. Blank means the row holds no record.",
     unit: null,
   },
   request_body_sha256: {
-    meaning: "Lowercase hex SHA-256 of the exact bytes sent on declared rows and on operator_example rows. The body itself is not published.",
+    meaning: "Lowercase hex SHA-256 of the exact bytes sent on declared rows from 2026-09-20 12:07 UTC and on operator_example and pay_skills_example rows. The body itself is not published.",
     unit: null,
   },
   settlement_source: {

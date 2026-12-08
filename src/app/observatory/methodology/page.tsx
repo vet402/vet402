@@ -428,11 +428,15 @@ export default async function ObservatoryMethodologyPage() {
           Before that date every paid{" "}
           <code>POST</code> carried <code>{"{}"}</code>, declaration or not. The ledger export
           carries that record as the column <code>request_body</code>: <code>declared</code>,{" "}
-          <code>empty</code>, <code>operator_example</code>, or <code>none</code> for a paid request formed with no body, which
-          rows record from 2026-09-20. A blank cell means the row holds no record, rows
-          before 2026-09-17, bodiless requests before 2026-09-20, and rows that ended before a
-          paid request went out, and is not the same as <code>empty</code>. From 2026-09-20 a <code>declared</code> row (and an <code>operator_example</code> row) also
-          carries <code>request_body_sha256</code>, the SHA-256 of the exact bytes vet402 sent. vet402
+          <code>empty</code>, <code>operator_example</code>, <code>pay_skills_example</code> (an example body from
+          vet402&apos;s checked-in list of pay.sh catalog sellers, source <code>pay_skills</code>), or{" "}
+          <code>none</code> for a paid request formed with no body, which rows record from 2026-09-20
+          12:07 UTC. A blank cell means the row holds no record, rows before 2026-09-17, bodiless
+          requests before 2026-09-20 12:07 UTC, and rows that ended before a paid request went out,
+          and is not the same as <code>empty</code>. From 2026-09-20 12:07 UTC a <code>declared</code>{" "}
+          row also carries <code>request_body_sha256</code>, the SHA-256 of the exact bytes vet402 sent
+          (earlier <code>declared</code> rows have none), and so does every{" "}
+          <code>operator_example</code> and <code>pay_skills_example</code> row. vet402
           does not republish the body. It is the seller&apos;s text, and the seller&apos;s own{" "}
           <code>402</code> shows it to anyone who asks. So when a paid request comes back{" "}
           <code>400</code> (the request is malformed), <code>401</code> or <code>403</code> (not
