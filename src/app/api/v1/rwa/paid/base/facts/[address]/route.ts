@@ -15,9 +15,11 @@ import {
   checkSignature,
   parsePaymentHeader,
   paymentRequired,
+  paymentRequirements,
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
-import { cdpConfigured, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
+import { recordOveragePayment } from "@/lib/paid-check/ledger";
 import { LOOKALIKE_END_BY_MS } from "../../../facts/[address]/route";
 
 /**
@@ -34,6 +36,8 @@ const EXPOSE = {
   "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash, X-Bazaar-Status",
 };
 const SETTLE_START_BY_MS = 38_000;
+/** route column of x402_overage_payments for this lane. */
+const RWA_PAID_BASE_ROUTE = "rwa:paid:base";
 
 function required(url: string, headers: Record<string, string>, error?: string, extra?: Record<string, string>) {
   const body = paymentRequired(url, error);
@@ -123,6 +127,20 @@ export async function GET(request: NextRequest, context: RouteContext) {
       headers: { ...gate.headers, ...EXPOSE, ...hashHeader, "Cache-Control": "no-store", "X-Payment-Status": "unknown" },
     });
   }
+  // 2026-12-08: the payTo is the owner wallet now, so the revenue meter counts only
+  // inbound transfers that match a settlement row. Write that row (same table and
+  // columns as paid/check). recordOveragePayment never throws.
+  await recordOveragePayment(
+    {
+      network: outcome.result.network ?? "eip155:8453",
+      rail: "x402",
+      payer: payerOf(outcome.result),
+      amountAtomic: paymentRequirements().amount,
+      tx: outcome.result.transaction,
+    },
+    undefined,
+    RWA_PAID_BASE_ROUTE,
+  );
   const okHeaders: Record<string, string> = {
     ...gate.headers,
     ...EXPOSE,

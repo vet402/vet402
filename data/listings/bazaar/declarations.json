@@ -11,7 +11,7 @@
           },
           "maxTimeoutSeconds": 120,
           "network": "eip155:8453",
-          "payTo": "0x973cD8a91A771C2C04C6036888F8175D6b4F6227",
+          "payTo": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
           "scheme": "exact"
         }
       ],
@@ -119,7 +119,7 @@
       "network": "eip155:8453",
       "operationId": "getRwaFactsPaidBase",
       "path": "/api/v1/rwa/paid/base/facts/{address}",
-      "payTo": "0x973cD8a91A771C2C04C6036888F8175D6b4F6227",
+      "payTo": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
       "paymentRequired402": {
         "accepts": [
           {
@@ -131,7 +131,7 @@
             },
             "maxTimeoutSeconds": 120,
             "network": "eip155:8453",
-            "payTo": "0x973cD8a91A771C2C04C6036888F8175D6b4F6227",
+            "payTo": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
             "scheme": "exact"
           }
         ],

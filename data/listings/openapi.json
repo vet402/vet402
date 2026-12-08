@@ -5255,6 +5255,218 @@
         ]
       }
     },
+    "/api/v1/after-pay": {
+      "post": {
+        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground. Without url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\n",
+        "operationId": "checkAfterPayment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "method": {
+                    "description": "HTTP method of that URL. Default GET then POST.",
+                    "type": "string"
+                  },
+                  "network": {
+                    "description": "Chain id or name. Used when paymentResponse is left out.",
+                    "type": "string"
+                  },
+                  "payer": {
+                    "description": "The wallet that paid. vet402 reads the transfer from it in the transaction.",
+                    "type": "string"
+                  },
+                  "paymentResponse": {
+                    "base64 JSON.": null,
+                    "description": "Seller PAYMENT-RESPONSE header",
+                    "type": "string"
+                  },
+                  "transaction": {
+                    "description": "Transaction hash. Used when paymentResponse is left out.",
+                    "type": "string"
+                  },
+                  "url": {
+                    "description": "The absolute https URL that was paid.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "delivery": {
+                      "properties": {
+                        "counts_scope": {
+                          "enum": [
+                            "paid_chain",
+                            "all_chains"
+                          ],
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "delivered_30d": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "network": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "paid_attempts_30d": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "purchase_networks": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "record_url": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "settled_not_delivered_30d": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "status": {
+                          "enum": [
+                            "delivered",
+                            "not_delivered",
+                            "mixed",
+                            "no_settled_record",
+                            "no_record_in_active_listings",
+                            "not_checked"
+                          ],
+                          "type": "string"
+                        },
+                        "window_days": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "documentation": {
+                      "type": "string"
+                    },
+                    "payee": {
+                      "properties": {
+                        "declared_pay_tos": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "declared_pay_tos_total": {
+                          "type": "integer"
+                        },
+                        "listing": {
+                          "nullable": true,
+                          "type": "object"
+                        },
+                        "listings_checked": {
+                          "type": "integer"
+                        },
+                        "listings_declaring_paid_to": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "paid_to": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "match",
+                            "payee_match_asset_unverified",
+                            "mismatch",
+                            "no_listing",
+                            "no_declaration",
+                            "not_checked"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "payment": {
+                      "description": "Same fields as the /api/v1/payment-proof answer.",
+                      "type": "object"
+                    },
+                    "refund_basis": {
+                      "properties": {
+                        "grounds": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "summary": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "type": {
+                      "enum": [
+                        "after_pay.v1"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "payment",
+                    "payee",
+                    "delivery",
+                    "refund_basis",
+                    "as_of",
+                    "documentation"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The payment, the recipient check, the delivery record and the refund basis."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_body, invalid_payment_response, invalid_transaction, invalid_payer, invalid_url or invalid_method."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Chain or catalog read did not finish",
+            "or the rate limit store is unavailable": null
+          }
+        },
+        "security": [],
+        "summary": "Check a payment after your own wallet paid an x402 seller",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/agents/verify": {
       "get": {
         "description": "Returns the exact message the agent's on-chain wallet must sign to\nregister a passport, with that wallet resolved from the ERC-8004\nregistry, plus the `issued` timestamp embedded in it (echo it back in\nthe POST). The message binds agentId + wallet + name, optionally a\n`url` line, and an `issued` line (replay guard). `issued` must be\nwithin 10 minutes of the server clock at POST time. Key-less; 30\nrequests per minute per IP.\n\n**Message form changed 2026-09-05 (S-6).** Every signed message now\nopens with `vet402.com — <purpose>` and carries a `domain: vet402.com`\nline, so the wallet's signing view shows which site is asking; the\n`issued` line states its own `(valid 10 minutes)`; and the last line\nsays what the signature does and that it moves no funds. Signatures\nover the pre-2026-09-05 form are still accepted until\n**2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);\nafter that they are refused with `signature_message_legacy_expired`\nrather than a bare `signature_mismatch`. Always fetch the current\nmessage from the GET preview instead of building it locally.\n",
@@ -5649,7 +5861,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`. Responses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nNo query parameters other than `url` and `method`; duplicates or unknown\nnames are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`; bad `method` is 400 `invalid_method`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`. Responses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nNo query parameters other than `url` and `method`; duplicates or unknown\nnames are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`; bad `method` is 400 `invalid_method`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed and a key does not change the answer. A request that\nsends an Authorization header gets `x-vet402-key` back: `valid`,\n`invalid` (a Bearer key vet402 checked and refused), `ignored` (not a\nBearer key) or `unchecked` (the key store could not be read). An invalid\nkey is not a 401 here: the answer is still returned, and the 200 body\ncarries `api_key` with `status: \"invalid\"`, `used: false`, a `message`\nand links to manage or get a key. Keyed routes such as\n`GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -5686,6 +5898,18 @@
             "headers": {
               "Vet402-Signature": {
                 "$ref": "#/components/headers/Vet402Signature"
+              },
+              "x-vet402-key": {
+                "description": "Only when the request sent an Authorization header. valid, invalid, ignored or unchecked. The answer is the same in every case.",
+                "schema": {
+                  "enum": [
+                    "valid",
+                    "invalid",
+                    "ignored",
+                    "unchecked"
+                  ],
+                  "type": "string"
+                }
               }
             }
           },
@@ -11530,6 +11754,79 @@
         ]
       }
     },
+    "/api/v1/paid/check": {
+      "get": {
+        "description": "Same JSON as `GET /api/v1/check` for one seller URL, without the per-IP\nminute cap: ALLOW, WARN or BLOCK from purchases vet402 made with its own\nmoney, with the transaction linked where one exists. 0.002 USDC per\nanswered call, no account.\nWithout a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`\n(base64 JSON, also the body), scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\nEIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402\ncarries `extensions.bazaar`. When the Solana rail is on, the same 402\nalso carries an MPP `WWW-Authenticate: Payment` challenge.\nA URL with no record (`not_in_catalog: true`) and any non-200 answer are\nreturned with `charged: false` and nothing is settled.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or\n`Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing\nwhen the facilitator reports it. `unknown` means the facilitator gave no\nclear answer and the payment may or may not have moved.\n",
+        "operationId": "checkX402SellerPaid",
+        "parameters": [
+          {
+            "description": "The x402 seller URL your agent is about to pay.",
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "example": "https://api.exa.ai/search",
+              "format": "uri",
+              "maxLength": 2048,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "description": "base64 JSON PaymentPayload (x402 v2, EIP-3009)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The same document as GET /api/v1/check. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+          },
+          "400": {
+            "description": "invalid_query, invalid_url or invalid_method (charged false)"
+          },
+          "402": {
+            "description": "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled."
+          },
+          "429": {
+            "description": "rate_limited (only before a payment is offered)"
+          },
+          "502": {
+            "description": "facilitator_unavailable at verify (not charged)"
+          },
+          "503": {
+            "description": "paid_check_not_configured, facilitator_unconfigured, too_slow_retry or payment_pending (MPP pull)"
+          }
+        },
+        "security": [],
+        "summary": "Paid per call over x402 — before your agent pays an x402 URL, what vet402 recorded when it paid that seller",
+        "tags": [
+          "Observatory"
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "0.002",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            "x402",
+            "mpp"
+          ]
+        }
+      }
+    },
     "/api/v1/payees/verify": {
       "get": {
         "description": "Returns the exact message a payee wallet must sign to register via\n`POST /api/v1/payees/verify`, plus the `issued` timestamp embedded in\nit (echo the same value back in the POST — the signature only verifies\nagainst the exact message it signed). No API key; throttled to 30\nrequests per minute per IP like the other key-less paths. The message\nbinds wallet + name, optionally a `url` line (so a published proof\ncannot overwrite the profile link), and an `issued` line (so an old\nsignature cannot be replayed to roll back a newer edit). `issued` must\nbe within 10 minutes of the server clock at POST time.\n\n**Message form changed 2026-09-05 (S-6).** Every signed message now\nopens with `vet402.com — <purpose>` and carries a `domain: vet402.com`\nline, so the wallet's signing view shows which site is asking; the\n`issued` line states its own `(valid 10 minutes)`; and the last line\nsays what the signature does and that it moves no funds. Signatures\nover the pre-2026-09-05 form are still accepted until\n**2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);\nafter that they are refused with `signature_message_legacy_expired`\nrather than a bare `signature_mismatch`. Always fetch the current\nmessage from the GET preview instead of building it locally.\n",
@@ -13962,7 +14259,7 @@
     },
     "/api/v1/rwa/paid/facts/{address}": {
       "get": {
-        "description": "docs/rwa/SPEC.md patch 017. Returns exactly what getRwaFacts returns,\nat 60 requests/min/IP instead of 10. The free route is unchanged.\nPaying does not jump the queue: one reconstruction at a time per\ninstance is shared with the free route and the /rwa page.\nWithout a `PAYMENT-SIGNATURE` header the answer is 402 with\n`PAYMENT-REQUIRED` (base64 JSON, also the body): scheme `exact`,\nnetwork `eip155:4663`, asset USDG\n`0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, amount `10000`\n(0.01 USDG), `assetTransferMethod: permit2`, payTo\n`0x973cD8a91A771C2C04C6036888F8175D6b4F6227`, facilitator Dexter.\nWith the header: the terms and the Permit2 signature are checked\nlocally, the payment is verified at the facilitator, the record is\nbuilt, and only then settled. 404, 422 and 503 carry `charged: false`.\nOnce settle has been sent the record is returned, unless the\nfacilitator answered `success: false` (402, no money moved).\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (base64 JSON\nwith the tx hash); `X-Payment-Status: unknown` means the facilitator\ndid not give a clear answer and the payment may or may not have moved.\n",
+        "description": "docs/rwa/SPEC.md patch 017. Returns exactly what getRwaFacts returns,\nat 60 requests/min/IP instead of 10. The free route is unchanged.\nPaying does not jump the queue: one reconstruction at a time per\ninstance is shared with the free route and the /rwa page.\nWithout a `PAYMENT-SIGNATURE` header the answer is 402 with\n`PAYMENT-REQUIRED` (base64 JSON, also the body): scheme `exact`,\nnetwork `eip155:4663`, asset USDG\n`0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, amount `10000`\n(0.01 USDG), `assetTransferMethod: permit2`, payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`, facilitator Dexter.\nWith the header: the terms and the Permit2 signature are checked\nlocally, the payment is verified at the facilitator, the record is\nbuilt, and only then settled. 404, 422 and 503 carry `charged: false`.\nOnce settle has been sent the record is returned, unless the\nfacilitator answered `success: false` (402, no money moved).\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (base64 JSON\nwith the tx hash); `X-Payment-Status: unknown` means the facilitator\ndid not give a clear answer and the payment may or may not have moved.\n",
         "operationId": "getRwaFactsPaid",
         "parameters": [
           {

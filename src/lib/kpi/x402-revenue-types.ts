@@ -42,6 +42,11 @@ export type X402RevenueAggregate = {
   chainId: number;
   asset: string;
   payToAddresses: string[];
+  /**
+   * payToAddresses のうち、x402 の決済の記録（x402_overage_payments rail='x402'）と tx・額が一致する着信だけを数える受取。
+   * オーナー管理の財布で、個人の入金を売上に混ぜないため（2026-12-08）。
+   */
+  ledgerMatchedPayToAddresses?: string[];
   source: "alchemy" | "public_rpc" | null;
   /** 読み手が見た最新の時刻（ISO-8601 UTC）。読めなかったときは null */
   readThroughUtc: string | null;

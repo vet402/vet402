@@ -35,13 +35,24 @@ function bearer(path: "/platform/v2/x402/verify" | "/platform/v2/x402/settle"): 
   });
 }
 
-type MergeOptions = { bazaar?: boolean };
+/**
+ * bazaar: false drops any Bazaar extension. discovery: the route's own resource and
+ * Bazaar doc, which replace whatever the payer sent (the payer echoes them, and a
+ * payer could otherwise list this route with its own text). Neither touches the
+ * payment requirements (payTo, amount, network), which are sent separately.
+ */
+export type MergeOptions = { bazaar?: boolean; discovery?: { resource: unknown; bazaar: unknown } };
 
-function mergePayload(payment: BasePaymentPayload, resourceUrl: string, options: MergeOptions = {}): BasePaymentPayload {
+export function mergePayload(payment: BasePaymentPayload, resourceUrl: string, options: MergeOptions = {}): BasePaymentPayload {
   const attachBazaar = options.bazaar !== false;
   const out: BasePaymentPayload = { ...payment };
-  // Only the RWA route fills in its own resource and Bazaar metadata. Other paid
-  // routes pass bazaar: false and forward the payer's payload as sent.
+  if (options.discovery) {
+    out.resource = options.discovery.resource;
+    out.extensions = { ...((out.extensions ?? {}) as Record<string, unknown>), bazaar: options.discovery.bazaar };
+    return out;
+  }
+  // Default (RWA Base route): fill in the RWA resource and Bazaar metadata when the
+  // payer left them out. Routes with no listing pass bazaar: false.
   if (!attachBazaar) {
     // Drop any Bazaar extension a payer adds, so a payment cannot list this route.
     const { bazaar: _dropped, ...rest } = (out.extensions ?? {}) as Record<string, unknown>;

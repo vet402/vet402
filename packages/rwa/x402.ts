@@ -1,5 +1,6 @@
 import { getAddress, isAddress, verifyTypedData, type Hex } from "viem";
 import { RWA_CHAIN_ID } from "./config";
+import { RWA_PAY_TO } from "./addresses";
 
 /**
  * The paid lane of the facts JSON: an agent pays 0.01 USDG on Robinhood Chain
@@ -27,8 +28,8 @@ export const X402_NETWORK = `eip155:${RWA_CHAIN_ID}`;
 export const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
 /** 0.01 USDG. Dexter's floor on 4663 was 6072 atomic when measured. */
 export const PRICE_ATOMIC = "10000";
-/** The vet402 wallet that deployed RwaAnchor and sent the anchor tx (fixtures/rwa/anchor.json). */
-export const PAY_TO = "0x973cD8a91A771C2C04C6036888F8175D6b4F6227";
+/** Where the paid lane is paid. Not the anchor wallet since 2026-12-08 (see ./addresses). */
+export const PAY_TO = RWA_PAY_TO;
 export const FACILITATOR_URL = "https://x402.dexter.cash";
 export const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
 /** Canonical x402ExactPermit2Proxy (same address on every chain; code present on 4663, measured 2026-09-28). */

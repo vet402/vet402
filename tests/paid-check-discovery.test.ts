@@ -1,0 +1,278 @@
+// Discovery for GET /api/v1/paid/check and the RWA payTo move (2026-12-08 owner decisions).
+// Pins the payment terms of all three paid routes against literal values taken from the
+// production 402s on 2026-12-08 (only payTo of the RWA routes moves), and checks the
+// Bazaar doc, the payload override, /.well-known/x402 and the revenue meter's matching.
+//
+// Run: env -u DATABASE_URL npx tsx --test tests/paid-check-discovery.test.ts
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { NextRequest } from "next/server";
+import { GET as PAID_CHECK_GET } from "../src/app/api/v1/paid/check/route";
+import { GET as RWA_BASE_GET } from "../src/app/api/v1/rwa/paid/base/facts/[address]/route";
+import { GET as RWA_4663_GET } from "../src/app/api/v1/rwa/paid/facts/[address]/route";
+import { GET as WELL_KNOWN_GET } from "../src/app/.well-known/x402/route";
+import { paidCheckBazaarInfo, paidCheckBazaarSchema, paidCheckDiscovery } from "@/lib/paid-check/bazaar";
+import { mergePayload } from "@/lib/x402/cdp-facilitator";
+import type { BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { ANCHOR_OPERATOR, RWA_PAY_TO } from "../packages/rwa/addresses";
+import { isOperatorPayTo, resetDerivedOperatorAddresses } from "@/lib/observatory/operator";
+import { VET402_ANCHOR_OPERATOR_WALLET, vet402OwnPayerAddressesBase } from "@/lib/kpi/own-payers";
+import { vet402BaseUsdcPayToAddresses, vet402LedgerMatchedPayToAddresses } from "@/lib/kpi/payto";
+import { buildX402RevenueFromRaw, keepLedgerMatchedTransfers } from "@/lib/kpi/x402-revenue";
+
+const OWNER = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
+const ANCHOR = "0x973cD8a91A771C2C04C6036888F8175D6b4F6227";
+const RWA_DEMO = "0xE9B08727131E34010b34006c660D4c1B436EC25f";
+const SELLER = "https://api.example.org/x";
+const EMPTY_ENV = {} as NodeJS.ProcessEnv;
+
+const ENV = ["PAID_CHECK_BASE_PAYTO", "PAID_CHECK_SOLANA_RECIPIENT", "MPP_SECRET_KEY", "PAID_CHECK_PRICE_ATOMIC", "CDP_API_KEY_ID", "CDP_API_KEY_SECRET", "VET402_OPERATOR_PAYTO"];
+let saved: Record<string, string | undefined> = {};
+beforeEach(() => {
+  saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+  for (const k of ENV) delete process.env[k];
+  resetDerivedOperatorAddresses();
+});
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
+// ---- 1, 9: payment terms ----
+
+test("paid/check 402: accepts is exactly the production terms of 2026-12-08", async () => {
+  process.env.PAID_CHECK_BASE_PAYTO = OWNER;
+  const res = await PAID_CHECK_GET(new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`));
+  assert.equal(res.status, 402);
+  const body = await res.json();
+  assert.deepEqual(body.accepts, [
+    {
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "2000",
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      payTo: OWNER,
+      maxTimeoutSeconds: 120,
+      extra: { name: "USD Coin", version: "2" },
+    },
+  ]);
+  // The facilitator is the CDP one: the handler only imports the CDP client.
+  const handler = readFileSync("src/lib/paid-check/handler.ts", "utf8");
+  assert.ok(handler.includes('from "@/lib/x402/cdp-facilitator"'));
+});
+
+test("RWA Base 402: payTo is the owner wallet; amount, asset, network unchanged", async () => {
+  const res = await RWA_BASE_GET(
+    new NextRequest(`https://vet402.com/api/v1/rwa/paid/base/facts/${RWA_DEMO}?chain=4663`),
+    { params: Promise.resolve({ address: RWA_DEMO }) },
+  );
+  assert.equal(res.status, 402);
+  const body = await res.json();
+  assert.deepEqual(body.accepts, [
+    {
+      scheme: "exact",
+      network: "eip155:8453",
+      amount: "10000",
+      asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      payTo: OWNER,
+      maxTimeoutSeconds: 120,
+      extra: { name: "USD Coin", version: "2" },
+    },
+  ]);
+  assert.ok(body.extensions.bazaar, "the RWA lane keeps its Bazaar doc");
+});
+
+test("RWA 4663 402: payTo is the owner wallet; amount, asset, network, permit2 unchanged", async () => {
+  const res = await RWA_4663_GET(new NextRequest(`https://vet402.com/api/v1/rwa/paid/facts/${RWA_DEMO}`), {
+    params: Promise.resolve({ address: RWA_DEMO }),
+  });
+  assert.equal(res.status, 402);
+  const a = (await res.json()).accepts[0];
+  assert.equal(a.scheme, "exact");
+  assert.equal(a.network, "eip155:4663");
+  assert.equal(a.amount, "10000");
+  assert.equal(a.asset, "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168");
+  assert.equal(a.payTo, OWNER);
+  assert.equal(a.extra.assetTransferMethod, "permit2");
+  const x402 = readFileSync("packages/rwa/x402.ts", "utf8");
+  assert.ok(x402.includes('FACILITATOR_URL = "https://x402.dexter.cash"'), "facilitator is still Dexter");
+});
+
+// ---- 10: anchor sender ----
+
+test("anchor wallet is unchanged and separate from the payTo", () => {
+  assert.equal(ANCHOR_OPERATOR, ANCHOR);
+  assert.equal(RWA_PAY_TO, OWNER);
+  assert.equal(VET402_ANCHOR_OPERATOR_WALLET, ANCHOR);
+  // The anchor script signs with RWA_ANCHOR_KEY and its dry-run default sender is the anchor wallet.
+  const anchorScript = readFileSync("packages/rwa/scripts/anchor.ts", "utf8");
+  assert.ok(anchorScript.includes(`const OPERATOR_0_1 = "${ANCHOR}"`));
+  assert.ok(anchorScript.includes("RWA_ANCHOR_KEY"));
+  assert.equal(anchorScript.includes("PAY_TO"), false, "the anchor script does not read the payTo");
+  const onchain = JSON.parse(readFileSync("packages/rwa/contracts/onchain.json", "utf8"));
+  assert.ok(JSON.stringify(onchain).toLowerCase().includes(ANCHOR.toLowerCase()));
+});
+
+test("both addresses are vet402's own: KPI own payers (code), operator denylist via PAID_CHECK_BASE_PAYTO", () => {
+  const own = vet402OwnPayerAddressesBase(EMPTY_ENV);
+  assert.ok(own.has(OWNER.toLowerCase()));
+  assert.ok(own.has(ANCHOR.toLowerCase()));
+  // operator.ts is unchanged: the owner wallet enters the denylist through the paid/check env,
+  // which production sets (its 402 names that payTo).
+  process.env.PAID_CHECK_BASE_PAYTO = OWNER;
+  assert.equal(isOperatorPayTo(OWNER), true);
+  assert.equal(isOperatorPayTo("0x36038e1d712c5e39f35952164ec58ec2b96caee7"), false);
+});
+
+// ---- 2: Bazaar doc ----
+
+function matchesSchema(schema: Record<string, unknown>, data: unknown): boolean {
+  if (schema.type === "object" && typeof data === "object" && data !== null) {
+    const d = data as Record<string, unknown>;
+    for (const key of (schema.required as string[] | undefined) ?? []) {
+      if (!(key in d)) return false;
+      const sub = (schema.properties as Record<string, Record<string, unknown>>)[key];
+      if (sub && !matchesSchema(sub, d[key])) return false;
+    }
+    if (schema.additionalProperties === false) {
+      const allowed = Object.keys((schema.properties as Record<string, unknown>) ?? {});
+      if (Object.keys(d).some((k) => !allowed.includes(k))) return false;
+    }
+    return true;
+  }
+  if (schema.const !== undefined) return data === schema.const;
+  if (Array.isArray(schema.enum)) return schema.enum.includes(data);
+  if (schema.type === "string") return typeof data === "string";
+  return true;
+}
+
+test("paid/check 402 carries extensions.bazaar whose info validates against its schema", async () => {
+  process.env.PAID_CHECK_BASE_PAYTO = OWNER;
+  const res = await PAID_CHECK_GET(new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`));
+  const body = await res.json();
+  assert.deepEqual(body.extensions.bazaar, { info: paidCheckBazaarInfo(), schema: paidCheckBazaarSchema() });
+  assert.ok(matchesSchema(body.extensions.bazaar.schema, body.extensions.bazaar.info));
+  assert.equal(body.extensions.bazaar.info.output.example.recommendation, "ALLOW");
+  assert.ok(body.resource.tags.length <= 5 && body.resource.tags.every((t: string) => /^[\x20-\x7e]{1,32}$/.test(t)));
+  assert.equal(/each .* tx linked/i.test(body.resource.description), false, "no overclaim");
+  assert.equal(/^Before your agent pays/.test(body.resource.description), true, "reason to use comes first");
+  // PAYMENT-REQUIRED header is the same document as the body.
+  const hdr = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8"));
+  assert.deepEqual(hdr, body);
+});
+
+// ---- 3: payer resource replaced ----
+
+test("mergePayload with the route's discovery replaces the payer's resource and bazaar", () => {
+  const url = `https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`;
+  const discovery = paidCheckDiscovery(url);
+  const payment = {
+    x402Version: 2,
+    accepted: { payTo: OWNER, amount: "2000" },
+    payload: { signature: "0xabc" },
+    resource: { url: "https://evil.example/", description: "spoof" },
+    extensions: { bazaar: { info: "payer" }, other: { kept: true } },
+  } as unknown as BasePaymentPayload;
+  const out = mergePayload(payment, url, { discovery });
+  assert.deepEqual(out.resource, discovery.resource);
+  assert.deepEqual((out.extensions as Record<string, unknown>).bazaar, discovery.bazaar);
+  assert.deepEqual((out.extensions as Record<string, unknown>).other, { kept: true }, "other extensions pass through");
+  assert.deepEqual(out.accepted, payment.accepted, "the accepted terms are not touched");
+  assert.deepEqual(out.payload, payment.payload, "the signature is not touched");
+});
+
+test("mergePayload default (RWA) and bazaar:false keep their old behaviour", () => {
+  const payment = { x402Version: 2, accepted: {}, payload: {}, resource: { url: "x" }, extensions: { bazaar: { info: "p" } } } as unknown as BasePaymentPayload;
+  const off = mergePayload(payment, "https://vet402.com/r", { bazaar: false });
+  assert.equal((off.extensions as Record<string, unknown>).bazaar, undefined);
+  const rwa = mergePayload({ ...payment, resource: undefined, extensions: undefined }, "https://vet402.com/r");
+  assert.ok((rwa.resource as { serviceName?: string }).serviceName === "vet402 RWA facts");
+});
+
+// ---- 4: /.well-known/x402 ----
+
+test("/.well-known/x402 answers 200 and lists paid/check and both RWA paid routes", async () => {
+  const res = WELL_KNOWN_GET();
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.version, 1);
+  assert.ok(body.resources.includes("https://vet402.com/api/v1/paid/check"));
+  assert.ok(body.resources.some((u: string) => u.includes("/api/v1/rwa/paid/base/facts/")));
+  assert.ok(body.resources.some((u: string) => u.includes("/api/v1/rwa/paid/facts/")));
+  for (const u of body.resources) assert.ok(u.startsWith("https://vet402.com/"));
+});
+
+// ---- 5: openapi ----
+
+test("openapi documents paid/check as a paid operation (x402scan: x-payment-info + 402)", () => {
+  const { load } = createRequire(import.meta.url)("js-yaml") as { load: (s: string) => unknown };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const spec = load(readFileSync("docs/openapi.yaml", "utf8")) as any;
+  const op = spec.paths["/api/v1/paid/check"].get;
+  assert.deepEqual(op["x-payment-info"].price, { mode: "fixed", currency: "USD", amount: "0.002" });
+  assert.ok(op["x-payment-info"].protocols.includes("x402"));
+  assert.ok(op.responses["402"]);
+  assert.deepEqual(op.security, []);
+  const dexter = spec.paths["/api/v1/rwa/paid/facts/{address}"].get.description as string;
+  assert.ok(dexter.includes(OWNER) && !dexter.includes(ANCHOR));
+});
+
+// ---- 6: revenue meter ----
+
+test("KPI: the owner wallet is read only with ledger matching; the anchor wallet is read in full", () => {
+  assert.deepEqual(vet402BaseUsdcPayToAddresses(), [ANCHOR]);
+  assert.deepEqual(vet402LedgerMatchedPayToAddresses(EMPTY_ENV), [OWNER]);
+  assert.deepEqual(vet402LedgerMatchedPayToAddresses({ PAID_CHECK_BASE_PAYTO: OWNER.toLowerCase() } as unknown as NodeJS.ProcessEnv), [OWNER]);
+});
+
+test("KPI: counts only outside x402 settlements to the owner wallet; personal deposits and own-wallet payments are not revenue", () => {
+  const OUTSIDE = "0x1111111111111111111111111111111111111111";
+  const OWN_WALLET = "0x2222222222222222222222222222222222222222";
+  const row = (txHash: string, from: string, to: string, value: string, ts = "1765180800") => ({
+    txHash, blockNumber: "1", timeStamp: ts, from, to, value,
+  });
+  const raw = [
+    row("0xa1", OUTSIDE, OWNER, "2000"), // paid/check settlement by an outside payer → counted
+    row("0xa2", OUTSIDE, OWNER, "5000000"), // personal deposit, no ledger row → not counted at all
+    row("0xa3", OWN_WALLET, OWNER, "2000"), // settlement flagged is_own_wallet → excluded
+    row("0xa4", OUTSIDE, OWNER, "9999"), // ledger tx but amount differs → not counted
+    row("0xb1", OUTSIDE, ANCHOR, "10000"), // anchor wallet: read in full as before
+  ];
+  const ledger = [
+    { tx: "0xA1", amountAtomic: "2000", isOwnWallet: false },
+    { tx: "0xa3", amountAtomic: "2000", isOwnWallet: true },
+    { tx: "0xa4", amountAtomic: "2000", isOwnWallet: false },
+  ];
+  const matched = keepLedgerMatchedTransfers(raw, [OWNER], ledger);
+  assert.deepEqual(matched.kept.map((r) => r.txHash), ["0xa1", "0xa3", "0xb1"]);
+  assert.equal(matched.droppedUnmatched, 2);
+
+  const agg = buildX402RevenueFromRaw("2025-12-08", "2025-12-09", raw, new Set(), "alchemy", null, ledger, EMPTY_ENV);
+  assert.deepEqual(agg.ledgerMatchedPayToAddresses, [OWNER]);
+  assert.deepEqual(agg.payToAddresses, [ANCHOR, OWNER]);
+  assert.equal(agg.totals.transferCount, 3);
+  assert.equal(agg.totals.includedTransferCount, 2);
+  assert.equal(agg.totals.includedAmountUnits, "12000");
+  const own = agg.transfers.find((t) => t.txHash === "0xa3")!;
+  assert.equal(own.excluded, true);
+  assert.equal(own.exclusionReason, "own_wallet_ledger");
+});
+
+test("KPI: with no ledger rows, nothing sent to the owner wallet counts", () => {
+  const raw = [{ txHash: "0xc1", blockNumber: "1", timeStamp: "1765180800", from: "0x1111111111111111111111111111111111111111", to: OWNER, value: "2000" }];
+  const agg = buildX402RevenueFromRaw("2025-12-08", "2025-12-09", raw, new Set(), "alchemy", null, [], EMPTY_ENV);
+  assert.equal(agg.totals.transferCount, 0);
+  assert.equal(agg.totals.includedAmountUnits, "0");
+});
+
+test("RWA Base settle writes the settlement row the meter matches", () => {
+  const src = readFileSync("src/app/api/v1/rwa/paid/base/facts/[address]/route.ts", "utf8");
+  const settledAt = src.indexOf('"X-Payment-Status": "settled"');
+  const recordAt = src.indexOf("await recordOveragePayment(");
+  assert.ok(recordAt > 0 && recordAt < settledAt, "recorded on the settled branch, before the 200");
+  assert.ok(src.includes('rail: "x402"'));
+});

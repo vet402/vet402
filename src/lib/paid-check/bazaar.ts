@@ -1,0 +1,112 @@
+// ============================================================
+// Discovery metadata for GET /api/v1/paid/check (2026-12-08 owner decision).
+// The 402 carries it so a buyer can echo it, and verify/settle send it to the CDP
+// facilitator so Bazaar catalogs this route (x402 specs/extensions/bazaar.md:
+// "If the extension is omitted, discovery cataloging will not occur").
+// Payment terms (payTo, amount, network, facilitator) are not set here.
+// ============================================================
+
+export const PAID_CHECK_SERVICE_NAME = "vet402 seller check";
+
+/** Bazaar keeps at most 5 tags of 32 ASCII chars each. */
+export const PAID_CHECK_TAGS = [
+  "x402-seller-check",
+  "verify-before-pay",
+  "delivery-evidence",
+  "test-purchase",
+  "trust",
+] as const;
+
+/**
+ * Reason to use first. No counts here: they would go stale in Bazaar, which keeps
+ * the metadata of the payment that listed it. Not "each ... tx linked": some
+ * settled purchases (Circle Gateway) have no per-purchase tx.
+ */
+export const PAID_CHECK_DESCRIPTION =
+  "Before your agent pays an x402 URL, ask whether that seller actually delivered: ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. Same JSON as the free GET /api/v1/check, without the per-IP minute cap. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
+
+export const PAID_CHECK_ICON_URL = "https://vet402.com/icon.png";
+
+/** Seller URL used in the input example: listed, with an ALLOW answer on 2026-12-08. */
+export const PAID_CHECK_EXAMPLE_SELLER = "https://api.exa.ai/search";
+
+/**
+ * Trimmed from a real free-route answer for PAID_CHECK_EXAMPLE_SELLER
+ * (GET https://vet402.com/api/v1/check, 2026-12-08). The paid answer is the same JSON.
+ */
+export const PAID_CHECK_OUTPUT_EXAMPLE = {
+  canonical_url: "https://api.exa.ai/search",
+  not_in_catalog: false,
+  recommendation: "ALLOW",
+  reason_codes: ["l0_pass", "l1_delivered", "l2_conform", "l2_conform_no_required_keys"],
+  evidence_age: {
+    last_delivered_at: "2026-11-28T18:01:54.553Z",
+    tier: "aging",
+    text: "Content last came back on a paid test on 2026-11-28, 9.6 days before this answer.",
+  },
+};
+
+export function paidCheckBazaarInfo() {
+  return {
+    input: {
+      type: "http" as const,
+      method: "GET" as const,
+      queryParams: { url: PAID_CHECK_EXAMPLE_SELLER },
+    },
+    output: { type: "json" as const, example: PAID_CHECK_OUTPUT_EXAMPLE },
+  };
+}
+
+export function paidCheckBazaarSchema() {
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    type: "object",
+    properties: {
+      input: {
+        type: "object",
+        properties: {
+          type: { type: "string", const: "http" },
+          method: { type: "string", enum: ["GET"] },
+          queryParams: {
+            type: "object",
+            properties: {
+              url: { type: "string", description: "The x402 seller URL your agent is about to pay." },
+            },
+            required: ["url"],
+          },
+        },
+        required: ["type", "method", "queryParams"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          type: { type: "string" },
+          example: { type: "object" },
+        },
+        required: ["type"],
+      },
+    },
+    required: ["input"],
+  };
+}
+
+export function paidCheckResource(resourceUrl: string) {
+  return {
+    url: resourceUrl,
+    description: PAID_CHECK_DESCRIPTION,
+    mimeType: "application/json",
+    serviceName: PAID_CHECK_SERVICE_NAME,
+    tags: [...PAID_CHECK_TAGS],
+    iconUrl: PAID_CHECK_ICON_URL,
+  };
+}
+
+export function paidCheckBazaarExtension() {
+  return { info: paidCheckBazaarInfo(), schema: paidCheckBazaarSchema() };
+}
+
+/** What the route itself says about the resource; replaces whatever the payer sent. */
+export function paidCheckDiscovery(resourceUrl: string) {
+  return { resource: paidCheckResource(resourceUrl), bazaar: paidCheckBazaarExtension() };
+}

@@ -121,7 +121,7 @@ test("402 rails match env: Solana only, Base only, both — amount 2000, Solana 
   assert.equal(body.accepts[0].amount, "2000");
   assert.equal(body.accepts[0].payTo, BASE_PAYTO);
   assert.equal(body.accepts[0].network, X402_NETWORK);
-  assert.equal(body.extensions, undefined);
+  assert.ok(body.extensions?.bazaar, "402 carries the Bazaar discovery doc (2026-12-08)");
 
   withBoth();
   res = await call();
@@ -134,11 +134,15 @@ test("402 rails match env: Solana only, Base only, both — amount 2000, Solana 
   assert.ok(expose.includes("PAYMENT-REQUIRED"));
 });
 
-test("402 has no Bazaar extension", async () => {
+test("402 carries this route's Bazaar doc and resource metadata, and the same terms (2026-12-08)", async () => {
   withBase();
   const res = await call();
   const body = await res.json();
-  assert.equal(body.extensions, undefined);
+  assert.deepEqual(body.accepts, [paymentRequirements({ amount: "2000", payTo: BASE_PAYTO })]);
+  assert.equal(body.extensions.bazaar.info.input.method, "GET");
+  assert.ok("url" in body.extensions.bazaar.info.input.queryParams);
+  assert.equal(body.resource.serviceName, "vet402 seller check");
+  assert.ok(!body.resource.description.includes("RWA"));
 });
 
 test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", async () => {

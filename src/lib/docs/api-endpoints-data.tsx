@@ -276,6 +276,12 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
+    method: "GET",
+    path: "/api/v1/paid/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
+    note: "The same JSON as GET /api/v1/check, paid per call over x402 v2 instead of the per-IP minute cap: 2000 base units (0.002 USDC) on Base (eip155:8453) via the Coinbase CDP facilitator, scheme exact (EIP-3009). Without a PAYMENT-SIGNATURE header the answer is 402 with PAYMENT-REQUIRED and extensions.bazaar. A URL with no record is answered with charged: false and nothing is settled.",
+    response: `HTTP 200 with the check document and X-Payment-Status after a settled payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused.`,
+  },
+  {
     method: "POST",
     path: "/api/v1/check/presign",
     note: `Scan a 402 before you sign. Send the 402 JSON body the seller returned (with accepts), or { "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url", "method" }. x402 v1 and v2 accepts are read. The listing is found by url, else the 402's resource.url, else the first accepts[].resource. The verdict (recommendation, reason_codes, verified_terms, verified_pay_to_by_network, rules_version) is the GET /api/v1/check answer, unchanged. accepts[] gives terms_match and reason_codes for each accept, from the function the vet402 SDK payOrRefuse runs before it signs (payee_mismatch, price_above_declared, chain_or_asset_mismatch, payee_unverified_on_rail, price_unverified, evidence_unavailable). terms_match is null with resource_uncatalogued when the URL is not in the catalog. An accept vet402 cannot read (amount not an integer string, or payTo, scheme or asset missing) is evidence_unavailable. No key. Same per-IP limit as GET /api/v1/check (${keylessResolvePerMinute()} requests per minute per IP). Body up to 64 KB and 32 accepts. Server-Timing presign;dur= is the server time. vet402 publishes cold-start and warmup p50, p90, p95 and p99 its own probe measured on one seller, with the run time, at /data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, p50, p90, p95, p99 and max for the first check of sellers that delivered, one URL each, with the decision step in decide_ms. /for/wallets shows the same numbers. vet402 does not store the 402 body or the URL. This route does not pay.`,
@@ -829,13 +835,13 @@ allow:
   {
     method: "GET",
     path: "/api/v1/rwa/paid/facts/:address",
-    note: "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x973cD8a91A771C2C04C6036888F8175D6b4F6227, facilitator Dexter. Key-less aside from that payment header.",
+    note: "The same JSON as GET /api/v1/rwa/facts/:address, paid per call over x402 v2 in USDG on Robinhood Chain (eip155:4663). Without a PAYMENT-SIGNATURE header the answer is 402. Asset 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168, amount 10000 base units (0.01 USDG), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986, facilitator Dexter. Key-less aside from that payment header.",
     response: `HTTP 200 with the facts JSON after a valid payment. HTTP 402 with PAYMENT-REQUIRED when the header is absent.`,
   },
   {
     method: "GET",
     path: "/api/v1/rwa/paid/base/facts/:address",
-    note: "The same Robinhood Chain facts JSON as GET /api/v1/rwa/facts/:address with query chain=4663, settled in USDC on Base (eip155:8453) via the Coinbase CDP x402 facilitator. EIP-3009 asset 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913, amount 10000 (0.01 USDC), payTo 0x973cD8a91A771C2C04C6036888F8175D6b4F6227. The 402 includes extensions.bazaar for CDP discovery.",
+    note: "The same Robinhood Chain facts JSON as GET /api/v1/rwa/facts/:address with query chain=4663, settled in USDC on Base (eip155:8453) via the Coinbase CDP x402 facilitator. EIP-3009 asset 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913, amount 10000 (0.01 USDC), payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986. The 402 includes extensions.bazaar for CDP discovery.",
     response: `HTTP 200 with the facts JSON after verify and settle. HTTP 402 with PAYMENT-REQUIRED when the header is absent. HTTP 503 facilitator_unconfigured when CDP credentials are missing.`,
   },
   {

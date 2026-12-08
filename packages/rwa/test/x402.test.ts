@@ -99,13 +99,13 @@ const prefill = () => cachedFactsWith(ADDR, async () => FAKE_FACTS as never);
 
 beforeEach(() => __resetFactsCacheForTest());
 
-test("terms: exact / eip155:4663 / USDG / 0.01 / permit2, paid to the anchor wallet", () => {
+test("terms: exact / eip155:4663 / USDG / 0.01 / permit2, paid to the owner wallet (2026-12-08)", () => {
   const r = paymentRequirements();
   assert.equal(r.scheme, "exact");
   assert.equal(r.network, "eip155:4663");
   assert.equal(r.asset, "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168");
   assert.equal(r.amount, "10000");
-  assert.equal(r.payTo, "0x973cD8a91A771C2C04C6036888F8175D6b4F6227");
+  assert.equal(r.payTo, "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986");
   assert.equal(r.extra.assetTransferMethod, "permit2");
 });
 

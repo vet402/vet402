@@ -10,7 +10,7 @@ import { parsePartyId } from "@/lib/ids/canonical";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { operatorPayToDenylist } from "@/lib/observatory/operator";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
-import { VET402_BASE_USDC_PAY_TO } from "@/lib/kpi/payto";
+import { ANCHOR_OPERATOR, RWA_PAY_TO } from "../../../packages/rwa/addresses";
 
 const BASE_CAIP = `eip155:${BASE_CHAIN_ID}`;
 
@@ -18,7 +18,13 @@ const BASE_CAIP = `eip155:${BASE_CHAIN_ID}`;
  * コード上固定の自社ウォレット（錨定・RwaAnchor デプロイ者）。
  * fixtures/rwa/anchor.json `anchored_by`、packages/rwa/onchain.json `deployer` と同じ。
  */
-export const VET402_ANCHOR_OPERATOR_WALLET = VET402_BASE_USDC_PAY_TO;
+export const VET402_ANCHOR_OPERATOR_WALLET = ANCHOR_OPERATOR;
+
+/**
+ * RWA の有料窓口と paid/check の受取（2026-12-08 からオーナー管理の財布）。ここから他の受取への
+ * 払い（例: 2026-11-23 の RWA の自己払い）は自社起点なので外部の売上に数えない。
+ */
+export const VET402_OWNER_PAY_TO_WALLET = RWA_PAY_TO;
 
 /**
  * vet402 自身の Robinhood 向け L1 払い手（Base でも同じ EVM アドレス）。
@@ -30,6 +36,7 @@ export const VET402_ROBINHOOD_L1_PAYER = "0x9B59aBF3dc92E7f60A6eeB7c1dEDC6dEB0bB
 /** 自社の払い手・錨定財布としてコードに固定されている Base アドレス。 */
 export const VET402_STATIC_OWN_PAYER_ADDRESSES_BASE: readonly string[] = [
   VET402_ANCHOR_OPERATOR_WALLET,
+  VET402_OWNER_PAY_TO_WALLET,
   VET402_ROBINHOOD_L1_PAYER,
 ];
 

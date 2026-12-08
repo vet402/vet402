@@ -1,6 +1,7 @@
 // GET /api/v1/paid/check over x402 Base, CDP facilitator mocked (no network), plus
 // the on-chain checks of the MPP Solana rail. These guard the money path: no answer
-// without a settled payment, no charge without a record, nothing sent to Bazaar.
+// without a settled payment, no charge without a record, and only this route's own
+// Bazaar doc and resource reach the facilitator (2026-12-08), never the payer's.
 //
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-x402.test.ts
 import { test, mock, beforeEach, afterEach } from "node:test";
@@ -9,6 +10,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
 import { handlePaidCheck } from "@/lib/paid-check/handler";
+import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
 import { verifyMppPushPayment } from "@/lib/paid-check/mpp-verify";
 import { b64json, USDC, paymentRequirements, type BasePaymentPayload } from "@/lib/x402/base-usdc";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
@@ -149,17 +151,23 @@ test("x402: a URL with no record is not settled and not charged", async () => {
   }
 });
 
-test("x402: nothing sent to the facilitator carries Bazaar metadata, even if the payer adds it", async () => {
+test("x402: verify and settle carry this route's Bazaar doc and resource, replacing what the payer sent", async () => {
   const fx = facilitator(settled);
   try {
-    const payment = await signedPayment({ extensions: { bazaar: { info: "payer-added" } } });
-    const res = await handlePaidCheck(await paidRequest(payment), { handleCheck: answer(VERDICT), recordOverage: async () => {} });
+    const payment = await signedPayment({
+      extensions: { bazaar: { info: "payer-added" } },
+      resource: { url: "https://evil.example/listing", description: "payer text", serviceName: "spoof" },
+    });
+    const req = await paidRequest(payment);
+    const res = await handlePaidCheck(req, { handleCheck: answer(VERDICT), recordOverage: async () => {} });
     assert.equal(res.status, 200);
     assert.equal(fx.calls.length, 2);
+    const want = paidCheckDiscovery(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`);
     for (const c of fx.calls) {
       const sent = c.body.paymentPayload as Record<string, unknown>;
       const ext = (sent.extensions ?? {}) as Record<string, unknown>;
-      assert.equal(ext.bazaar, undefined, `${c.path} carries no bazaar extension`);
+      assert.deepEqual(ext.bazaar, want.bazaar, `${c.path} carries the route's bazaar doc`);
+      assert.deepEqual(sent.resource, want.resource, `${c.path} carries the route's resource, not the payer's`);
       const resource = sent.resource as { description?: string } | undefined;
       assert.ok(!resource?.description?.includes("RWA"), `${c.path} carries no RWA resource text`);
       const reqs = c.body.paymentRequirements as { amount: string; payTo: string };

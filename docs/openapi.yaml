@@ -2495,6 +2495,60 @@ paths:
         "200": { description: The Server Card }
         "304": { description: Not modified (If-None-Match matched the ETag) }
 
+  /api/v1/paid/check:
+    get:
+      operationId: checkX402SellerPaid
+      tags: [Observatory]
+      summary: Paid per call over x402 — before your agent pays an x402 URL, what vet402 recorded when it paid that seller
+      description: |
+        Same JSON as `GET /api/v1/check` for one seller URL, without the per-IP
+        minute cap: ALLOW, WARN or BLOCK from purchases vet402 made with its own
+        money, with the transaction linked where one exists. 0.002 USDC per
+        answered call, no account.
+        Without a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`
+        (base64 JSON, also the body), scheme `exact`, network `eip155:8453`,
+        asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
+        EIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402
+        carries `extensions.bazaar`. When the Solana rail is on, the same 402
+        also carries an MPP `WWW-Authenticate: Payment` challenge.
+        A URL with no record (`not_in_catalog: true`) and any non-200 answer are
+        returned with `charged: false` and nothing is settled.
+        `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or
+        `Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing
+        when the facilitator reports it. `unknown` means the facilitator gave no
+        clear answer and the payment may or may not have moved.
+      security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "0.002" }
+        protocols: [x402, mpp]
+      parameters:
+        - in: query
+          name: url
+          required: true
+          schema: { type: string, format: uri, maxLength: 2048, example: "https://api.exa.ai/search" }
+          description: The x402 seller URL your agent is about to pay.
+        - in: query
+          name: method
+          required: false
+          schema: { type: string }
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
+      responses:
+        "200":
+          description: "The same document as GET /api/v1/check. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+        "400":
+          description: invalid_query, invalid_url or invalid_method (charged false)
+        "402":
+          description: Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled.
+        "429":
+          description: rate_limited (only before a payment is offered)
+        "502":
+          description: facilitator_unavailable at verify (not charged)
+        "503":
+          description: paid_check_not_configured, facilitator_unconfigured, too_slow_retry or payment_pending (MPP pull)
+
   /api/v1/check:
     get:
       operationId: checkX402Seller
@@ -4366,7 +4420,7 @@ paths:
         network `eip155:4663`, asset USDG
         `0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168`, amount `10000`
         (0.01 USDG), `assetTransferMethod: permit2`, payTo
-        `0x973cD8a91A771C2C04C6036888F8175D6b4F6227`, facilitator Dexter.
+        `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`, facilitator Dexter.
         With the header: the terms and the Permit2 signature are checked
         locally, the payment is verified at the facilitator, the record is
         built, and only then settled. 404, 422 and 503 carry `charged: false`.

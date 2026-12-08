@@ -8,9 +8,11 @@ import {
   mapRawToInbound,
 } from "@/lib/kpi/x402-revenue";
 import { exclusionForInboundTransfer, vet402OwnPayerAddressesBase } from "@/lib/kpi/own-payers";
-import { VET402_BASE_USDC_PAY_TO } from "@/lib/kpi/payto";
+import { vet402BaseUsdcPayToAddresses } from "@/lib/kpi/payto";
 
-const PAY_TO = VET402_BASE_USDC_PAY_TO.toLowerCase();
+// The payTo whose inbound is counted in full (since 2026-12-08 the anchor wallet; the owner
+// wallet is counted only against settlement rows, tests/paid-check-discovery.test.ts).
+const PAY_TO = vet402BaseUsdcPayToAddresses()[0].toLowerCase();
 const OUTSIDER = "0x1111111111111111111111111111111111111111";
 const OWN = PAY_TO;
 
@@ -161,6 +163,12 @@ function fakeRpc(opts: {
       if (opts.archiveBelow !== undefined && n < opts.archiveBelow) return archive403();
       result = { timestamp: `0x${blockSec(n).toString(16)}` };
     } else if (req.method === "eth_getLogs") {
+      // Like the real RPC, answer only for the payTo named in the topic filter. Logs here
+      // are all to PAY_TO; reads for other payTos see none and are not counted as ranges.
+      const toTopic = ((req.params[0] as { topics?: (string | null)[] }).topics ?? [])[2];
+      if (toTopic && toTopic.toLowerCase() !== topicOf(PAY_TO)) {
+        return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: req.id, result: [] }) };
+      }
       const f = Number(BigInt((req.params[0] as { fromBlock: string }).fromBlock));
       const t = Number(BigInt((req.params[0] as { toBlock: string }).toBlock));
       if (opts.archiveBelow !== undefined && f < opts.archiveBelow) return archive403();
@@ -207,6 +215,7 @@ describe("kpi x402 revenue via public RPC", () => {
       skipAlchemy: true,
       fetchImpl: impl,
       env,
+      ledger: [],
     });
     assert.equal(agg.readStatus, "ok");
     assert.equal(agg.source, "public_rpc");
@@ -230,14 +239,14 @@ describe("kpi x402 revenue via public RPC", () => {
         { block: b, from: OUTSIDER, value: 5_000n, tx: "0xsame", logIndex: 2 },
       ],
     });
-    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env });
+    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env, ledger: [] });
     assert.equal(agg.totals.includedTransferCount, 2);
     assert.equal(agg.totals.includedAmountUnits, "10000");
   });
 
   test("a month still in progress is ok but not complete", async () => {
     const { impl } = fakeRpc({ logs: [] });
-    const agg = await fetchX402RevenueAggregate("2026-12-01", "2027-01-01", { skipAlchemy: true, fetchImpl: impl, env });
+    const agg = await fetchX402RevenueAggregate("2026-12-01", "2027-01-01", { skipAlchemy: true, fetchImpl: impl, env, ledger: [] });
     assert.equal(agg.readStatus, "ok");
     assert.equal(agg.periodComplete, false);
   });
@@ -248,6 +257,7 @@ describe("kpi x402 revenue via public RPC", () => {
       skipAlchemy: true,
       fetchImpl: impl,
       env,
+      ledger: [],
     });
     assert.equal(agg.readStatus, "unreadable");
     assert.equal(agg.totals.transferCount, null);
@@ -261,7 +271,7 @@ describe("kpi x402 revenue via public RPC", () => {
       logs: [{ block: novStart + 10, from: OUTSIDER, value: 7n, tx: "0xb1" }],
       archiveBelow: novStart - 50,
     });
-    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env });
+    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env, ledger: [] });
     assert.equal(agg.readStatus, "ok");
     assert.equal(agg.totals.includedAmountUnits, "7");
   });
@@ -269,7 +279,7 @@ describe("kpi x402 revenue via public RPC", () => {
   test("window older than the retained range is unreadable", async () => {
     const novStart = Math.floor((Date.parse("2026-11-01T00:00:00Z") / 1000 - GENESIS_SEC) / 2);
     const { impl } = fakeRpc({ logs: [], archiveBelow: novStart + 1000 });
-    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env });
+    const agg = await fetchX402RevenueAggregate("2026-11-01", "2026-12-01", { skipAlchemy: true, fetchImpl: impl, env, ledger: [] });
     assert.equal(agg.readStatus, "unreadable");
     assert.equal(agg.totals.transferCount, null);
     assert.match(agg.readDetail ?? "", /archive_range_refused/);

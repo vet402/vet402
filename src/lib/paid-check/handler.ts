@@ -13,6 +13,7 @@ import {
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
+import { paidCheckDiscovery } from "./bazaar";
 import {
   prepareMppPullPayment,
   settleMppPullPayment,
@@ -51,7 +52,7 @@ function tooSlow(): NextResponse {
 }
 
 const EXPOSE =
-  "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Receipt, X-Payment-Status";
+  "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Receipt, X-Payment-Status, X-Bazaar-Status";
 
 function exposeHeaders(extra: Record<string, string>): Record<string, string> {
   return {
@@ -149,6 +150,8 @@ export async function handlePaidCheck(
 
   if (hasX402 && rails.base) {
     const req = paymentRequirements({ amount, payTo: rails.base.payTo });
+    // 2026-12-08: send this route's own discovery doc so the CDP facilitator lists it in Bazaar.
+    const merge = { discovery: paidCheckDiscovery(resourceUrl) };
     let payment: BasePaymentPayload;
     try {
       payment = parsePaymentHeader(paymentSig!, undefined, req);
@@ -172,7 +175,7 @@ export async function handlePaidCheck(
     }
 
     try {
-      const verified = await (deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, req, { bazaar: false });
+      const verified = await (deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, req, merge);
       if (!verified.isValid) {
         const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
         const rh = gate.ok ? gate.headers : {};
@@ -193,7 +196,7 @@ export async function handlePaidCheck(
     }
 
     if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
-    const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, { bazaar: false });
+    const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, merge);
     if (outcome.kind === "failed") {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
@@ -207,6 +210,7 @@ export async function handlePaidCheck(
     const extra: Record<string, string> = { "X-Payment-Status": outcome.kind === "settled" ? "settled" : "unknown" };
     if (outcome.kind === "settled") {
       extra["PAYMENT-RESPONSE"] = b64json(outcome.result);
+      if (outcome.bazaarStatus) extra["X-Bazaar-Status"] = outcome.bazaarStatus;
       const tx = outcome.result.transaction;
       const payer = payerOf(outcome.result);
       await (deps.recordOverage ?? recordOveragePayment)({

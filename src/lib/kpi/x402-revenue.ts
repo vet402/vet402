@@ -3,7 +3,9 @@
 // ============================================================
 import { getAddress, type Address } from "viem";
 import { BASE_CHAIN_ID, USDC } from "@/lib/x402/base-usdc";
-import { vet402BaseUsdcPayToAddresses } from "@/lib/kpi/payto";
+import { sql } from "drizzle-orm";
+import { vet402BaseUsdcPayToAddresses, vet402LedgerMatchedPayToAddresses } from "@/lib/kpi/payto";
+import { rowsOf } from "@/lib/settlements/upsert";
 import { getDb } from "@/lib/db/client";
 import {
   activeBlindOwnPayerAddressesBaseFromDb,
@@ -77,6 +79,66 @@ export function mapRawToInbound(
   });
 }
 
+/** x402_overage_payments の1行（rail='x402'・Base）。着信を決済に結びつけるのに使う。 */
+export type X402LedgerSettlement = { tx: string; amountAtomic: string; isOwnWallet: boolean };
+
+/**
+ * 照合つきの受取への着信のうち、x402 の決済の記録と tx・額が一致するものだけを残す。
+ * 記録の無い着信（個人の入金・手で送った額）は数えない。is_own_wallet の行の tx を ownTx に返す。
+ */
+export function keepLedgerMatchedTransfers(
+  raw: readonly RawInboundUsdc[],
+  ledgerPayTos: readonly string[],
+  ledger: readonly X402LedgerSettlement[],
+): { kept: RawInboundUsdc[]; ownTx: Set<string>; droppedUnmatched: number } {
+  const payTos = new Set(ledgerPayTos.map((a) => a.toLowerCase()));
+  const byTx = new Map<string, X402LedgerSettlement>();
+  for (const l of ledger) byTx.set(l.tx.toLowerCase(), l);
+  const kept: RawInboundUsdc[] = [];
+  const ownTx = new Set<string>();
+  let droppedUnmatched = 0;
+  for (const r of raw) {
+    if (!payTos.has(r.to.toLowerCase())) {
+      kept.push(r);
+      continue;
+    }
+    const hit = byTx.get(r.txHash.toLowerCase());
+    if (!hit || hit.amountAtomic !== r.value) {
+      droppedUnmatched += 1;
+      continue;
+    }
+    kept.push(r);
+    if (hit.isOwnWallet) ownTx.add(r.txHash.toLowerCase());
+  }
+  return { kept, ownTx, droppedUnmatched };
+}
+
+/** 台帳で自社の財布とされた払い（is_own_wallet）を除外にする。 */
+export function markLedgerOwn(transfers: X402InboundTransfer[], ownTx: ReadonlySet<string>): X402InboundTransfer[] {
+  return transfers.map((t) =>
+    !t.excluded && ownTx.has(t.txHash.toLowerCase())
+      ? { ...t, excluded: true, exclusionReason: "own_wallet_ledger" }
+      : t,
+  );
+}
+
+async function readX402Settlements(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  from: Date,
+  toEx: Date,
+): Promise<X402LedgerSettlement[]> {
+  // 読み取りだけ。settle の記帳は Transfer のブロック時刻と前後するので1日ずつ広げる。
+  const rows = rowsOf<{ tx: string; amount_atomic: string; is_own_wallet: boolean }>(
+    await db.execute(sql`
+      SELECT tx, amount_atomic, is_own_wallet FROM x402_overage_payments
+      WHERE rail = 'x402' AND network = ${`eip155:${BASE_CHAIN_ID}`}
+        AND settled_at >= ${new Date(from.getTime() - 86_400_000).toISOString()}::timestamptz
+        AND settled_at < ${new Date(toEx.getTime() + 86_400_000).toISOString()}::timestamptz
+    `),
+  );
+  return rows.map((r) => ({ tx: r.tx, amountAtomic: String(r.amount_atomic), isOwnWallet: r.is_own_wallet === true }));
+}
+
 export function aggregateDaily(transfers: readonly X402InboundTransfer[]): X402RevenueDailyRow[] {
   const byDay = new Map<string, X402RevenueDailyRow>();
   for (const t of transfers) {
@@ -141,6 +203,8 @@ export type FetchX402RevenueOptions = {
   rpcUrl?: string;
   fetchImpl?: JsonRpcFetch;
   skipAlchemy?: boolean;
+  /** x402_overage_payments の差し替え（試験用）。 */
+  ledger?: readonly X402LedgerSettlement[];
 };
 
 /**
@@ -154,7 +218,9 @@ export async function fetchX402RevenueAggregate(
 ): Promise<X402RevenueAggregate> {
   const from = parseUtcDay(periodStart);
   const toEx = parseUtcDay(periodEndExclusive);
-  const payTos = vet402BaseUsdcPayToAddresses().map((a) => getAddress(a));
+  const fullPayTos = vet402BaseUsdcPayToAddresses().map((a) => getAddress(a));
+  const ledgerPayTos = vet402LedgerMatchedPayToAddresses(options.env).map((a) => getAddress(a));
+  const payTos = [...fullPayTos, ...ledgerPayTos];
   const base: X402RevenueAggregate = {
     v: X402_REVENUE_V,
     readStatus: "unreadable",
@@ -163,6 +229,7 @@ export async function fetchX402RevenueAggregate(
     chainId: BASE_CHAIN_ID,
     asset: USDC,
     payToAddresses: payTos,
+    ledgerMatchedPayToAddresses: ledgerPayTos,
     source: null,
     readThroughUtc: null,
     periodComplete: false,
@@ -209,11 +276,26 @@ export async function fetchX402RevenueAggregate(
     readThroughSec = Math.min(readThroughSec, read.readThroughSec);
   }
 
+  // 照合つきの受取は決済の記録が読めないと数えられない（0 と混ぜない）。
+  let ledger: X402LedgerSettlement[] = [];
+  if (ledgerPayTos.length > 0) {
+    if (options.ledger) ledger = [...options.ledger];
+    else if (!dbConn) details.push("x402_overage_payments:no_database");
+    else {
+      try {
+        ledger = await readX402Settlements(dbConn, from, toEx);
+      } catch (err) {
+        details.push(`x402_overage_payments:${err instanceof Error ? err.name : "error"}`);
+      }
+    }
+  }
+
   if (details.length > 0) {
     return { ...base, readDetail: details.join(";") };
   }
 
-  const transfers = mapRawToInbound(rawAll, ownPayers);
+  const matched = keepLedgerMatchedTransfers(rawAll, ledgerPayTos, ledger);
+  const transfers = markLedgerOwn(mapRawToInbound(matched.kept, ownPayers), matched.ownTx);
   const daily = aggregateDaily(transfers);
   const totals = computeTotals(transfers);
   const activeBlind = dbConn ? await activeBlindOwnPayerAddressesBaseFromDb(dbConn) : new Set<string>();
@@ -239,9 +321,13 @@ export function buildX402RevenueFromRaw(
   ownPayers: ReadonlySet<string>,
   source: "alchemy" | "public_rpc",
   readThroughUtc: string | null = null,
+  ledger: readonly X402LedgerSettlement[] = [],
+  env: NodeJS.ProcessEnv = process.env,
 ): X402RevenueAggregate {
-  const payTos = vet402BaseUsdcPayToAddresses().map((a) => getAddress(a));
-  const transfers = mapRawToInbound(raw, ownPayers);
+  const ledgerPayTos = vet402LedgerMatchedPayToAddresses(env).map((a) => getAddress(a));
+  const payTos = [...vet402BaseUsdcPayToAddresses().map((a) => getAddress(a)), ...ledgerPayTos];
+  const matched = keepLedgerMatchedTransfers(raw, ledgerPayTos, ledger);
+  const transfers = markLedgerOwn(mapRawToInbound(matched.kept, ownPayers), matched.ownTx);
   return {
     v: X402_REVENUE_V,
     readStatus: "ok",
@@ -250,6 +336,7 @@ export function buildX402RevenueFromRaw(
     chainId: BASE_CHAIN_ID,
     asset: USDC,
     payToAddresses: payTos,
+    ledgerMatchedPayToAddresses: ledgerPayTos,
     source,
     readThroughUtc,
     periodComplete:
