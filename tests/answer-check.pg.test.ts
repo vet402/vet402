@@ -14,7 +14,7 @@ if (!TEST_DB) {
     const { getDb } = await import("@/lib/db/client");
     const { x402Endpoints, x402L1Purchases } = await import("@/lib/db/schema");
     const { sql } = await import("drizzle-orm");
-    const { writeAnswerCheckMeta, runAnswerCheckCron } = await import("@/lib/observatory/answer-check/cron");
+    const { writeAnswerCheckMeta, runAnswerCheckCron, ANSWER_CHECK_PAYLOAD_VERSION } = await import("@/lib/observatory/answer-check/cron");
     const { readL1AnswerCheckStats } = await import("@/lib/observatory/answer-check/state-aggregate");
     const { getObservatoryStats } = await import("@/lib/observatory/reader");
 
@@ -51,7 +51,7 @@ if (!TEST_DB) {
         .returning();
 
       const payload = {
-        version: 2,
+        version: ANSWER_CHECK_PAYLOAD_VERSION,
         checkedAt: "2026-11-17T00:00:00.000Z",
         checked: true,
         outcome: "match",
@@ -171,7 +171,7 @@ if (!TEST_DB) {
           raw_response_meta: Record<string, unknown>;
         }
       ).raw_response_meta;
-      assert.equal((meta2.answerCheck as Record<string, unknown>).version, 2);
+      assert.equal((meta2.answerCheck as Record<string, unknown>).version, ANSWER_CHECK_PAYLOAD_VERSION);
       assert.equal((meta2.answerCheck as Record<string, unknown>).shapeBaseline, "same");
       assert.equal(meta2.phase, "paid");
 

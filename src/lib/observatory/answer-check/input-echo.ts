@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { declaredRequestBodyFromDoc, declaredRequestUrlFromDoc } from "@/lib/observatory/declared-input-rules";
 import { completeBodyOf } from "./body";
+import { findDeclaredBodyBySha256, findDeclaredQueryBySha256 } from "./key-order-search";
 import type { AnswerVerdict, StoredAnswer } from "./types";
 
 function isSuccess2xx(httpStatus: number | null): boolean {
@@ -83,10 +84,18 @@ export function checkInputEcho(a: StoredAnswer): AnswerVerdict {
     if (source !== "declared" || !query) {
       return { check: "input_echo", result: "not_checked", reason: "sent_values_unverified" };
     }
-    if (sha256(query) !== (a.requestQuerySha256 ?? "")) {
+    // jsonb はキーを並べ直して保存するので、読んだ順で sha が合わなければキーの順番だけを探す（key-order-search.ts）。
+    // 通すのは記録の sha256 と完全一致した文字列だけ。上限を超えた・見つからない行は従来どおり。
+    const sentQuery =
+      sha256(query) === (a.requestQuerySha256 ?? "")
+        ? query
+        : a.requestQuerySha256
+          ? findDeclaredQueryBySha256({ resourceUrl: a.resourceUrl, document: a.challengeDocument, sha256: a.requestQuerySha256 }).found
+          : null;
+    if (sentQuery === null) {
       return { check: "input_echo", result: "not_checked", reason: "sent_values_unverified" };
     }
-    for (const [k, v] of new URLSearchParams(query)) {
+    for (const [k, v] of new URLSearchParams(sentQuery)) {
       const n = Number(v);
       sentScalars[k] = v !== "" && !Number.isNaN(n) && String(n) === v ? n : v;
     }
@@ -96,10 +105,17 @@ export function checkInputEcho(a: StoredAnswer): AnswerVerdict {
     if (source !== "declared") {
       return { check: "input_echo", result: "not_checked", reason: "sent_values_unverified" };
     }
-    if (sha256(body) !== (a.requestBodySha256 ?? "")) {
+    // 本文もクエリと同じ（jsonb のキー順の並べ替えを、sha の完全一致だけで戻す）。
+    const sentBody =
+      sha256(body) === (a.requestBodySha256 ?? "")
+        ? body
+        : a.requestBodySha256
+          ? findDeclaredBodyBySha256({ document: a.challengeDocument, sha256: a.requestBodySha256 }).found
+          : null;
+    if (sentBody === null) {
       return { check: "input_echo", result: "not_checked", reason: "sent_values_unverified" };
     }
-    Object.assign(sentScalars, scalarsFromBody(body));
+    Object.assign(sentScalars, scalarsFromBody(sentBody));
   }
   const body = completeBodyOf(a);
   if (body === null) {

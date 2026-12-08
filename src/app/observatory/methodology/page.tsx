@@ -1087,7 +1087,13 @@ export default async function ObservatoryMethodologyPage() {
           <code>checkedShare</code> is <code>checked / settled</code> in that window.
           Since 2026-11-18, <code>shapeSame</code> and <code>shapeChanged</code> count undeclared listings whose
           stored body was compared to the first complete 2xx JSON on that endpoint (extra keys allowed; still not
-          counted as <code>match</code>).
+          counted as <code>match</code>).{" "}
+          Since 2026-12-08, the input echo check also reads the sent values back when the stored{" "}
+          <code>402</code> has its object keys in a different order from the one vet402 received (the database
+          stores JSON objects with their keys reordered): it tries key orders, nested ones included, up to 5,040
+          per row, and uses the values only when the result has exactly the recorded{" "}
+          <code>requestBodySha256</code> or <code>requestQuerySha256</code>. Rows in the 30-day window that were
+          checked before that are checked again.
         </p>
         {/* 2026-09-29 監査 5 周目: 訂正ログの subject_id と export の行を結べなかった。 */}
         <p className="doc-p">

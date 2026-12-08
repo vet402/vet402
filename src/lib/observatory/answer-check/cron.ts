@@ -9,8 +9,12 @@ import { ANSWER_CHECK_WINDOW_DAYS } from "./state-aggregate";
 const DEFAULT_BATCH = 250;
 const DEFAULT_BUDGET_MS = 45_000;
 
-/** answerCheck ペイロードの書式版。2 未満の行は cron が上書きマージで再処理する。 */
-export const ANSWER_CHECK_PAYLOAD_VERSION = 2;
+/**
+ * answerCheck ペイロードの書式版。これ未満の行は cron が上書きマージで再処理する（窓は ANSWER_CHECK_WINDOW_DAYS）。
+ * 3（2026-12-08）: input_echo が jsonb のキー順の並べ替えで送った値を取り直せず sent_values_unverified に落としていた行を
+ * 付け直す（key-order-search.ts）。
+ */
+export const ANSWER_CHECK_PAYLOAD_VERSION = 3;
 
 export type AnswerCheckCronResult = {
   processed: number;
