@@ -57,7 +57,8 @@ before(async () => {
   await sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`;
   await sql.unsafe(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
   await sql.unsafe(`CREATE SCHEMA ${SCHEMA}`);
-  await sql.unsafe(`SET search_path TO ${SCHEMA}, public`);
+  // public は外す: CI の DB には schema.ts から作った public.admin_actions があり、「表が無い」場面が作れない（2026-12-08 CI run 47989235064）
+  await sql.unsafe(`SET search_path TO ${SCHEMA}`);
   await sql.unsafe(`
     CREATE TABLE runtime_flags (name text PRIMARY KEY, enabled boolean NOT NULL, reason text,
       updated_at timestamptz NOT NULL DEFAULT now(), updated_by text);
