@@ -23,7 +23,7 @@ export type ReliabilityL1Counts = {
   settled: number;
   delivered: number;
   settledNotDelivered: number;
-  /** 2026-12-09.1: settled のうち 202 Accepted・HTTP の答えなし（settledNotDelivered に入れない）。 */
+  /** 2026-12-08.1: settled のうち 202 Accepted・HTTP の答えなし（settledNotDelivered に入れない）。 */
   settledResultUnseen: number;
   inconclusive: number;
   inconclusiveSettled: number;

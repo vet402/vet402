@@ -263,7 +263,7 @@ export function judgedSettledCount(settled: number, heldSettled: number): number
 //
 // この形の行は、売り手の側（確定）に置かれていない限り、判定の l1_paid_not_delivered と settled_not_delivered（届いた率の
 // 分母）に数えない。行は消さない（/sellers は not sorted のまま）。払う側には判定の l1_paid_result_unseen（WARN）で残す
-// （規則 2026-12-09.1）。公開の集計（/api/v1/observatory/state）は l1.settledResultUnseen に分けて出す。
+// （規則 2026-12-08.1）。公開の集計（/api/v1/observatory/state）は l1.settledResultUnseen に分けて出す。
 // ------------------------------------------------------------
 
 /** 支払い付きの要求の答えが「vet402 が結果を見届けていない」形か（HTTP が無い・202 Accepted）。 */

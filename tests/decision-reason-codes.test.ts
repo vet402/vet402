@@ -87,10 +87,10 @@ function run(purchases: PurchaseInput[], declaredSchema: unknown = null) {
 test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-05.1", () => {
   assert.equal(rulesVersionAt(new Date("2026-12-04T23:59:59.000Z")), "2026-11-30.1");
   assert.equal(rulesVersionAt(new Date("2026-12-05T00:00:00.000Z")), "2026-12-05.1");
-  assert.equal(rulesVersionAt(new Date("2026-12-08T23:59:59.000Z")), "2026-12-05.1");
-  // 2026-12-09.1: 202 Accepted・応答なしを l1_paid_not_delivered から外し l1_paid_result_unseen にした（rules-version.ts LATER_RULES_ROWS）。
-  assert.equal(rulesVersionAt(new Date("2026-12-09T00:00:00.000Z")), "2026-12-09.1");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-09.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-07T23:59:59.000Z")), "2026-12-05.1");
+  // 2026-12-08.1: 202 Accepted・応答なしを l1_paid_not_delivered から外し l1_paid_result_unseen にした（rules-version.ts LATER_RULES_ROWS）。
+  assert.equal(rulesVersionAt(new Date("2026-12-08T00:00:00.000Z")), "2026-12-08.1");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-08.1");
 });
 
 // ------------------------------------------------------------------
@@ -339,7 +339,7 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
               { allowWithoutL1: true, operatorBlacklist: true, dataDepth: "thin" as const, callerDialect: "v1" as const },
               { l1Timeline: { n_counted: 2, n_paid_undelivered: 1, n_paid_undelivered_since_delivery: 1, latest_counted: { at: daysAgo(1), delivered: false }, last_delivered_at: daysAgo(40), last_signed_attempt_at: daysAgo(40) } },
               { l1Timeline: { n_counted: 2, n_paid_undelivered: 2, n_paid_undelivered_since_delivery: 2, n_paid_undelivered_seller_side_since_delivery: 2, latest_counted: { at: daysAgo(1), delivered: false }, last_delivered_at: null, last_signed_attempt_at: daysAgo(1) } },
-              // 2026-12-09.1: お金が動いて結果を見届けていない（202・応答なし）。
+              // 2026-12-08.1: お金が動いて結果を見届けていない（202・応答なし）。
               { l1Timeline: { n_counted: 1, n_paid_undelivered: 0, n_paid_undelivered_since_delivery: 0, n_paid_result_unseen_since_delivery: 1, latest_counted: { at: daysAgo(2), delivered: true }, last_delivered_at: daysAgo(2), last_signed_attempt_at: daysAgo(1) } },
             ]) {
               const f: SellerFacts = {

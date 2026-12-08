@@ -912,12 +912,12 @@ export type ObservatoryStats = {
     /** 理由別の内訳（和は inconclusive）。 */
     inconclusiveByReason: InconclusiveByReason;
     /**
-     * settled − delivered − inconclusiveSettled − settledResultUnseen（2026-11-27・2026-12-09.1 で 202 と応答なしを外した）。
+     * settled − delivered − inconclusiveSettled − settledResultUnseen（2026-11-27・2026-12-08.1 で 202 と応答なしを外した）。
      * 決済が成立し、届かず、保留の 4xx でもなく、vet402 が結果を見届けた行（5xx・空の 2xx）。引き算を読み手にさせない。
      */
     settledNotDelivered: number;
     /**
-     * 2026-12-09.1: settled のうち 202 Accepted か HTTP の答えが無い行（vet402 が結果を取りに行かない・待ちを打ち切った）。
+     * 2026-12-08.1: settled のうち 202 Accepted か HTTP の答えが無い行（vet402 が結果を取りに行かない・待ちを打ち切った）。
      * 売り手の不履行に数えない（delivery.ts settledResultUnseenPredicate）。
      */
     settledResultUnseen: number;

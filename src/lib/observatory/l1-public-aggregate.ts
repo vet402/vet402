@@ -59,7 +59,7 @@ export function l1PublicAggregateMetricsSelectPlain(tableAlias = ""): string {
   const dp = deliveredPredicate(tableAlias);
   const ip = inconclusivePredicate(tableAlias);
   const isp = inconclusiveSettledPredicate(tableAlias);
-  // 2026-12-09.1: settled のうち 202 Accepted・HTTP の答えなし（vet402 が結果を見届けていない）。settledNotDelivered から外す。
+  // 2026-12-08.1: settled のうち 202 Accepted・HTTP の答えなし（vet402 が結果を見届けていない）。settledNotDelivered から外す。
   const rup = settledResultUnseenPredicate(tableAlias);
   return `count(*)::int AS attempts,
                count(*) FILTER (WHERE ${prefix}status = 'settled')::int AS settled,

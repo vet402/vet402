@@ -18,10 +18,10 @@ const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00
 
 /**
  * Integrity 1.3 より後の版（発効 UTC の昇順）。1 行 = 判定の答えが変わる規則の変更 1 つ。
- *   2026-12-09.1  お金が動いた 202 Accepted・HTTP の答えなしを l1_paid_not_delivered から外し、l1_paid_result_unseen（WARN）にした。
+ *   2026-12-08.1  お金が動いた 202 Accepted・HTTP の答えなしを l1_paid_not_delivered から外し、l1_paid_result_unseen（WARN）にした。
  */
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
-  { version: "2026-12-09.1", effectiveAtUtc: "2026-12-09T00:00:00.000Z" },
+  { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
 ];
 
 /**

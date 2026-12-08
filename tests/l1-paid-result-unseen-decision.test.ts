@@ -1,5 +1,5 @@
 // ============================================================
-// 規則 2026-12-09.1: お金が動いた 202 Accepted・支払い付きの要求に HTTP の答えが無い行は、売り手を責める
+// 規則 2026-12-08.1: お金が動いた 202 Accepted・支払い付きの要求に HTTP の答えが無い行は、売り手を責める
 // l1_paid_not_delivered から外し、払う側には l1_paid_result_unseen（WARN・allow_without_l1 でも免除しない）で残す。
 // 第三者点検（12/08）の再現 2 件（配達のある掲載が ALLOW に戻る・allow_without_l1 で ALLOW に戻る）を固定する。
 // 材料は tests/decision-sellers-agreement.test.ts と同じ本番の写し（tests/fixtures/r7-decision-sellers.json）。

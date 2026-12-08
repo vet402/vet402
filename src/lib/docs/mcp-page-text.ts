@@ -19,7 +19,7 @@ export const MCP_DOCS_DELIVERED_ONE_LINER =
 export const MCP_DOCS_CONTACT = "support@vet402.com";
 
 export const MCP_DOCS_SETTLED_NOT_DELIVERED_FEED =
-  "settled_not_delivered_30d uses the same rule as check_x402_seller delivery.settled_not_delivered: payment moved on chain with no delivery, and the count excludes vet402-side rows, rows held while HTTP outcomes stay inconclusive, and (since rules 2026-12-09.1, rate_formula v1.1-wilson95) a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result, unless /sellers puts that row on the seller's side.";
+  "settled_not_delivered_30d uses the same rule as check_x402_seller delivery.settled_not_delivered: payment moved on chain with no delivery, and the count excludes vet402-side rows, rows held while HTTP outcomes stay inconclusive, and (since rules 2026-12-08.1, rate_formula v1.1-wilson95) a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result, unless /sellers puts that row on the seller's side.";
 
 export const MCP_DOCS_FEED_INTRO =
   "GET /api/v1/delivery/sellers.json lists active listings where vet402 made at least one signed purchase attempt in the last 30 days. Each JSON row is one listing. Rows sort by url, method and network ascending. " +
@@ -58,7 +58,7 @@ export const MCP_DOCS_FEED_FIELDS: { name: string; meaning: string }[] = [
   { name: "settled_not_delivered_30d", meaning: MCP_DOCS_SETTLED_NOT_DELIVERED_FEED },
   { name: "last_attempt_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_ATTEMPT },
   { name: "last_delivered_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_DELIVERED },
-  { name: "delivery_rate_lower_bps_30d", meaning: "95% Wilson lower bound of delivered over delivered plus settled_not_delivered_30d in the window, in basis points (0 to 10000), or null when that is 0. Formula v1.1-wilson95 (since rules 2026-12-09.1: a 202 Accepted or a paid request with no HTTP answer is in neither count)." },
+  { name: "delivery_rate_lower_bps_30d", meaning: "95% Wilson lower bound of delivered over delivered plus settled_not_delivered_30d in the window, in basis points (0 to 10000), or null when that is 0. Formula v1.1-wilson95 (since rules 2026-12-08.1: a 202 Accepted or a paid request with no HTTP answer is in neither count)." },
   { name: "delivery_rate_band_30d", meaning: "insufficient below 5 settled purchases, provisional from 5 to 29, established from 30." },
   { name: "record_url", meaning: "Public observatory record for this listing." },
 ];

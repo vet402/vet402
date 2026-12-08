@@ -101,7 +101,7 @@
 //     (1) カタログが空でも、購入の行の宣言で L2 を読む。mismatch は欠けたキーがあれば BLOCK、無ければ WARN になりうる（以前は l2_undeclared で ALLOW になりえた）。
 //     (2) 必須キー0の宣言の match に l2_conform_no_required_keys を載せる。推奨は変えない。
 //     (3) 購入行に宣言があり読み直しが not_checked なら not_checked（WARN）。以前は undeclared で ALLOW になりえた。
-//   2026-12-09.1（202 と応答なし）: お金が動いた 202 Accepted と、支払い付きの要求に HTTP の答えが無い行（vet402 が結果を
+//   2026-12-08.1（202 と応答なし）: お金が動いた 202 Accepted と、支払い付きの要求に HTTP の答えが無い行（vet402 が結果を
 //     見届けなかった）は、売り手の側（確定）でない限り l1_paid_not_delivered と settled_not_delivered に数えない。代わりに
 //     l1_paid_result_unseen（WARN・allow_without_l1 でも免除しない）を付ける。本番 30 日で 32 掲載の理由が入れ替わる。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
@@ -228,7 +228,7 @@ export type L1Timeline = {
    */
   n_settlement_unknown_since_delivery?: number;
   /**
-   * 2026-12-08（2026-12-09.1）: 最後の配達より後（配達が無ければ窓の中の全部）の、お金が動いて vet402 が結果を見届けなかった
+   * 2026-12-08（2026-12-08.1）: 最後の配達より後（配達が無ければ窓の中の全部）の、お金が動いて vet402 が結果を見届けなかった
    * 行（202 Accepted・支払い付きの要求に HTTP の答えが無い・売り手の側（確定）でない）。l1_paid_not_delivered には数えない。
    * 1 以上なら l1_paid_result_unseen で WARN（allow_without_l1 でも免除しない）。省略時は 0。
    */
@@ -282,7 +282,7 @@ export const NOT_COUNTED_REASON_CODES = {
 export const L1_EMPTY_2XX_SETTLEMENT_UNKNOWN = "l1_empty_2xx_settlement_unknown";
 
 /**
- * 2026-12-09.1: 最後の配達より後に、お金が動いて vet402 が結果を見届けなかった試行がある（202 Accepted で結果を取りに
+ * 2026-12-08.1: 最後の配達より後に、お金が動いて vet402 が結果を見届けなかった試行がある（202 Accepted で結果を取りに
  * 行っていない、または支払い付きの要求に HTTP の答えが無いまま待ちを打ち切った）。売り手の非には数えない
  * （l1_paid_not_delivered に入れない・BLOCK の根拠にしない）が、払う側には WARN。allow_without_l1 でも免除しない。
  */
@@ -452,7 +452,7 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
     (noL1Evidence && !o.allowWithoutL1) ||
     (conclusive > 0 && f.l1.n_delivered === 0) ||
     paidUndelivered >= 1 ||
-    // 2026-12-09.1: お金が動いて結果を見届けていない（202・応答なし）。売り手の非ではないが払う側には WARN。免除しない。
+    // 2026-12-08.1: お金が動いて結果を見届けていない（202・応答なし）。売り手の非ではないが払う側には WARN。免除しない。
     resultUnseen >= 1 ||
     // 決済が未確定（照合待ち・遅延回収の待ち・空の 2xx）。allow_without_l1 でも免除しない。
     settlementUnknown >= 1 ||

@@ -849,8 +849,8 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>5xx</code> or an
-                    empty <code>2xx</code> body). vet402 does not count these as a malformed request. A{" "}
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>3xx</code>, a{" "}
+                    <code>5xx</code> or an empty <code>2xx</code> body). vet402 does not count these as a malformed request. A{" "}
                     <code>202 Accepted</code> or no answer before vet402 stopped waiting is not here: vet402 did not
                     see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>)
                   </td>

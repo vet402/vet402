@@ -1680,7 +1680,7 @@ paths:
                   license_url: { type: string, format: uri }
                   rate_formula:
                     type: string
-                    description: Version of the delivery rate formula. v1.1-wilson95 (since rules 2026-12-09.1; v1.0 before it) is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.
+                    description: Version of the delivery rate formula. v1.1-wilson95 (since rules 2026-12-08.1; v1.0 before it) is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.
                   row_count: { type: integer, description: Rows in this page. }
                   total_rows: { type: integer, description: Rows after filters, all pages. }
                   next_cursor: { type: string, nullable: true }
@@ -1707,7 +1707,7 @@ paths:
                         delivery_rate_lower_bps_30d:
                           type: integer
                           nullable: true
-                          description: 95% Wilson lower bound of delivered_30d over delivered_30d plus settled_not_delivered_30d, 0 to 10000 basis points. Null when that sum is 0. Since rules 2026-12-09.1 (rate_formula v1.1-wilson95), settled_not_delivered_30d leaves out a 202 Accepted and a paid request with no HTTP answer (vet402 did not see the result) unless /sellers puts the row on the seller's side.
+                          description: 95% Wilson lower bound of delivered_30d over delivered_30d plus settled_not_delivered_30d, 0 to 10000 basis points. Null when that sum is 0. Since rules 2026-12-08.1 (rate_formula v1.1-wilson95), settled_not_delivered_30d leaves out a 202 Accepted and a paid request with no HTTP answer (vet402 did not see the result) unless /sellers puts the row on the seller's side.
                         delivery_rate_band_30d:
                           type: string
                           enum: [insufficient, provisional, established]
@@ -5461,7 +5461,7 @@ paths:
                       settled: { type: integer }
                       delivered: { type: integer }
                       settledNotDelivered: { type: integer }
-                      settledResultUnseen: { type: integer, description: "Settled rows answered 202 Accepted or with no HTTP answer (since rules 2026-12-09.1). Not in settledNotDelivered." }
+                      settledResultUnseen: { type: integer, description: "Settled rows answered 202 Accepted or with no HTTP answer (since rules 2026-12-08.1). Not in settledNotDelivered." }
                       inconclusive: { type: integer }
                       inconclusiveSettled: { type: integer }
                   byChain:
@@ -5706,10 +5706,10 @@ paths:
                         description: The settled part of inconclusive; settled − delivered − inconclusiveSettled is money that moved without a 4xx and did not count as delivered (a 5xx, a 3xx, a 202, an empty body or no recorded answer).
                       settledNotDelivered:
                         type: integer
-                        description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 5xx, a 3xx or an empty body). Before rules 2026-12-09.1 it also held 202 Accepted and rows with no recorded answer.
+                        description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 3xx, a 5xx or an empty 2xx body). Before rules 2026-12-08.1 it also held 202 Accepted and rows with no recorded answer.
                       settledResultUnseen:
                         type: integer
-                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-09.1).
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1).
                       inconclusiveByReason:
                         type: object
                         description: >-
@@ -8060,7 +8060,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-05.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-08.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -8103,7 +8103,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-05.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-08.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
