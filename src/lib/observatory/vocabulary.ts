@@ -51,7 +51,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "L2",
     group: "levels",
     definition:
-      "L2 is a minimal structural check asking whether the paid response parses as JSON and carries the top-level keys the seller's own declared output schema marks as required. It runs only when the paid request answered 2xx other than 202 Accepted, and it does not judge whether the values are correct.",
+      "L2 is a minimal structural check asking whether the paid response parses as JSON and carries the top-level keys the seller's own declared output schema marks as required. It runs only when the paid request answered 2xx other than 202 Accepted, and it does not judge whether the values are correct. A 202 Accepted whose result vet402 later fetched and found complete counts as delivered for L1 since rules 2026-12-08.2, and L2 does not check it, because the paid response body is the 202 receipt.",
   },
   {
     term: "L3",
@@ -105,7 +105,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "delivered",
     group: "l1",
     definition:
-      "delivered means the attempt is settled and the paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body. settled is a statement about the money and delivered is a statement about the answer, not its content: vet402 does not check that the content is right, so a 200 with an error in its body can count as delivered. A seller can take the payment and answer 400, and that row is settled and not delivered.",
+      "delivered means the attempt is settled and the paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). settled is a statement about the money and delivered is a statement about the answer, not its content: vet402 does not check that the content is right, so a 200 with an error in its body can count as delivered. A seller can take the payment and answer 400, and that row is settled and not delivered.",
   },
   {
     term: "inconclusive",
@@ -184,7 +184,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "not_checked",
     group: "l2",
     definition:
-      "not_checked means there was no complete response body to check, so it is never counted as a failure. The paid request did not answer 2xx other than 202 Accepted, or (since 2026-09-29) the body was longer than the 256 KiB vet402 reads (raw_response_meta.l2.reason body_over_cap, with bodyTruncated true), or it stopped after some bytes arrived (body_timeout or body_read_error). For an older row read at 16,000 bytes, the decision treats a mismatch as not checked when a key recorded as missing shows at the top level of the stored start of the body, or when no missing key was recorded and its JSON body ran past the stored start, since the row cannot show whether the body was cut or broken. A complete body that is not valid JSON is a mismatch, not not_checked.",
+      "not_checked means there was no complete response body to check, so it is never counted as a failure. The paid request did not answer 2xx other than 202 Accepted (this includes a 202 whose result vet402 later fetched and found complete, which counts as delivered for L1 since rules 2026-12-08.2), or (since 2026-09-29) the body was longer than the 256 KiB vet402 reads (raw_response_meta.l2.reason body_over_cap, with bodyTruncated true), or it stopped after some bytes arrived (body_timeout or body_read_error). For an older row read at 16,000 bytes, the decision treats a mismatch as not checked when a key recorded as missing shows at the top level of the stored start of the body, or when no missing key was recorded and its JSON body ran past the stored start, since the row cannot show whether the body was cut or broken. A complete body that is not valid JSON is a mismatch, not not_checked.",
   },
   {
     // 2026-11-02 文言監査 H3: Bazaar の行は 10/30 から閉じない。active を「いま載っている」と読ませない。

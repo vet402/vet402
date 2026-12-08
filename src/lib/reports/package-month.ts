@@ -309,6 +309,16 @@ function deliveryColumnsLine(summary: MonthlyFreezeSummary): string {
 const WITHHELD_NOTE =
   "Rows of a seller with no delivered row in this month keep their place and every other value, with `resource_key` left empty, so the bundle does not name a seller that did not deliver. A delivered row is settled, with a paid HTTP status of 2xx other than 202 and a non-empty body.";
 
+/**
+ * 2026-12-08.2 から、202 Accepted の結果の URL を取りに行って完了と読めた行も届いた行。12 月より前の月の README は前のまま
+ * （凍結済みの束の文を変えない）、2026-12 以降の月だけ 1 文を足す。
+ */
+export function withheldNoteOf(month: string): string {
+  return month >= "2026-12"
+    ? `${WITHHELD_NOTE} Since rules 2026-12-08.2 a row that answered 202 Accepted is also delivered once vet402 fetched the result URL in its body and found the job complete.`
+    : WITHHELD_NOTE;
+}
+
 function withheldLines(w: WithheldCsv): string {
   return `- Rows: ${w.rows}\n- Rows with \`resource_key\` left empty: ${w.withheldRows}\n- Sellers named: ${w.namedSellers}`;
 }
@@ -323,7 +333,7 @@ This directory is a Zenodo upload bundle for one frozen UTC month of vet402 purc
 ## Contents
 
 - \`metadata.json\` is deposition metadata for the Zenodo REST API (not uploaded by itself, it is merged into a deposition).
-- \`${csvFilename(month)}\` is the frozen CSV with the public export header row added. The rows after the header are the rows of GET /api/v1/reports/${month}.csv in the same order.${deliveryColumnsLine(summary)} ${WITHHELD_NOTE}
+- \`${csvFilename(month)}\` is the frozen CSV with the public export header row added. The rows after the header are the rows of GET /api/v1/reports/${month}.csv in the same order.${deliveryColumnsLine(summary)} ${withheldNoteOf(month)}
 - \`README.md\` is this note.
 - \`SHA256SUMS\` lists sha256 digests for every other file in this directory.
 
@@ -375,7 +385,7 @@ Frozen purchase ledger for UTC month \`${month}\`, published by vet402. Rows are
 
 ## Files
 
-- \`${csvFilename(month)}\` is a CSV with the same columns as \`/api/v1/observatory/export.csv\`.${deliveryColumnsLine(summary)} ${WITHHELD_NOTE}
+- \`${csvFilename(month)}\` is a CSV with the same columns as \`/api/v1/observatory/export.csv\`.${deliveryColumnsLine(summary)} ${withheldNoteOf(month)}
 
 ${withheldLines(w)}
 
@@ -397,7 +407,7 @@ Import \`${csvFilename(month)}\` as a comma-separated table.
 - Time column: \`attempted_at\` (UTC, ISO-8601 with Z suffix).
 - Amount columns \`amount_units\`, \`spent_units\`, and \`confirmed_units\` are 6-decimal integer strings in USDC micro-units, not dollars.
 - This extract is purchase-attempt metadata only. It does not include vet402 revenue, MRR, subscriber counts, or other KPI fields.
-- ${WITHHELD_NOTE}
+- ${withheldNoteOf(month)}
 
 ${withheldLines(w)}
 

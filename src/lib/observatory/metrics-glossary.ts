@@ -70,10 +70,11 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
   },
   {
     id: "l1-settledWithoutDeliveryHeld",
-    name: "Settled without delivery (incl. 4xx held)",
+    name: "Settled, not delivered (incl. 4xx held)",
     definition:
-      "Settled purchases that did not count as delivered, including rows held as inconclusive after a 4xx on the paid request.",
-    howCounted: "settled minus delivered on each chain row in l1.byChain, and the same difference at top level when shown as one figure.",
+      "Settled purchases that did not count as delivered and whose result vet402 saw, including rows held as inconclusive after a 4xx on the paid request. A 202 Accepted not fetched and found complete, and a paid request with no HTTP answer, are in Settled, result not seen instead (since rules 2026-12-08.1).",
+    howCounted:
+      "settled minus delivered minus settledResultUnseen on each chain row in l1.byChain, and the same difference at top level when shown as one figure.",
     source: { api: "/api/v1/observatory/state", field: "l1 (derived)" },
     unit: "purchases",
   },
@@ -337,7 +338,7 @@ export function readMetricValue(entry: MetricEntry, snapshot: MetricValueSnapsho
   }
   if (entry.id === "l1-settledWithoutDeliveryHeld") {
     if (!snapshot.stats) return null;
-    return Math.max(0, snapshot.stats.l1.settled - snapshot.stats.l1.delivered);
+    return Math.max(0, snapshot.stats.l1.settled - snapshot.stats.l1.delivered - (snapshot.stats.l1.settledResultUnseen ?? 0));
   }
   if (field.startsWith("l1.")) {
     if (!snapshot.stats) return null;

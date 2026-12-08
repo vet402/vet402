@@ -52,7 +52,7 @@ test("settled-not-delivered ids match each page's formula", () => {
   assert.match(ledger, /l1-settledWithoutDeliveryHeld/);
   assert.match(ledger, /r\.settled - r\.delivered/);
   assert.equal(metricNameById("l1-settledNotDelivered"), "Settled, not delivered");
-  assert.equal(metricNameById("l1-settledWithoutDeliveryHeld"), "Settled without delivery (incl. 4xx held)");
+  assert.equal(metricNameById("l1-settledWithoutDeliveryHeld"), "Settled, not delivered (incl. 4xx held)");
 });
 
 test("observatory L1 settled legend does not nest glossary links inside filter anchors", () => {

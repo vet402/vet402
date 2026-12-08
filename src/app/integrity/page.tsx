@@ -12,6 +12,8 @@
 // 食い違えば利用規約が優先と書く。返金・補償・SLA は書かない。保証・必ず・完全は使わない。
 // 公開の英語の決まり: we を使わない・句読点のダッシュを使わない。
 // ============================================================
+import { ASYNC_RESULT_DELIVERED_NOTE } from "@/lib/decision/async-result-note";
+import { ASYNC_RESULT_COUNTED_SINCE_MS } from "@/lib/decision/rules-version";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -184,6 +186,7 @@ export default async function IntegrityPage() {
             </tbody>
           </table>
         </TableScroll>
+        {at.getTime() >= ASYNC_RESULT_COUNTED_SINCE_MS ? <p className="doc-p">{ASYNC_RESULT_DELIVERED_NOTE}</p> : null}
         <p className="doc-p">
           An outcome that counts neither way can still keep a check from ALLOW. WARN means: {VERDICT_DOCS.WARN}
         </p>

@@ -23,9 +23,11 @@ export const ERC8004_WEEKLY_PROOF_OF_PAYMENT_FROM_WEEK = "2026-W47" as const;
  * （vet402 が結果を見届けていない）を outcome "result_unseen" にし、率の分母から外す。
  * それより前の週（2026-W46 は鎖に feedbackHash を送り済み・Base の書き手の nonce 10 = W46 の 10 件、12/08 読み取り）は
  * 出力を 1 バイトも変えない（"not_delivered" のまま・population に resultUnseen を足さない）。
- * 境目は 12/08 の後の最初の ISO 週。鎖の feedbackHash と食い違わないよう、遡って前の週へ動かさない。
+ * 境目は 2026-W50（2026-12-07 の週・12/08 執行部の判断）。W50 はまだ鎖に送っていない週なので、送る前に正しい数え方にする。
+ * 鎖の feedbackHash と食い違わないよう、送った週（W46）とそれより前の週には掛からないようにする。
+ * 取りに行って届いた 202 は、規則 2026-12-08.2 の発効（12/08 06:00Z）より後の印だけ数える（asyncMetaDeliveredSql）。
  */
-export const ERC8004_RESULT_UNSEEN_FROM_WEEK = "2026-W51" as const;
+export const ERC8004_RESULT_UNSEEN_FROM_WEEK = "2026-W50" as const;
 
 function isoWeekParts(week: string): { year: number; ww: number } | null {
   const m = /^(\d{4})-W(\d{2})$/.exec(week.trim());

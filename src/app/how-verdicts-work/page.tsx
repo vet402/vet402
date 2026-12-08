@@ -138,7 +138,7 @@ export default async function HowVerdictsWorkPage() {
             <span>As promised (L2)</span>
           </h2>
           <p className="doc-p">
-            L2 runs only when the paid request in the same purchase answered 2xx other than 202 Accepted. vet402 checks
+            L2 runs only when the paid request in the same purchase answered 2xx other than 202 Accepted. A 202 Accepted whose result vet402 later fetched and found complete counts as delivered for L1 since rules 2026-12-08.2, and L2 does not check it, because the paid response body is the 202 receipt. vet402 checks
             whether the delivered body carries the keys the seller&apos;s output declaration marks as required. It does not
             judge whether the values are correct. A listing with no declaration to check against reads undeclared. A body
             vet402 has not yet compared against a declaration reads not checked.

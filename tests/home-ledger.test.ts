@@ -33,7 +33,7 @@ function fixture(over: Partial<HomeLedgerStats> = {}): HomeLedgerStats {
     settled: 4210,
     delivered: 3987,
     byChain: [
-      { chain: "Base", attempts: 4000, settled: 3500, delivered: 3300, inconclusive: 0, settledNonceBound: 0, settledAmountPayeeOnly: 0 },
+      { chain: "Base", attempts: 4000, settled: 3500, delivered: 3300, inconclusive: 0, settledResultUnseen: 30, settledNonceBound: 0, settledAmountPayeeOnly: 0 },
       { chain: "stellar:pubnet", attempts: 300, settled: 250, delivered: 240, inconclusive: 0, settledNonceBound: 0, settledAmountPayeeOnly: 0 },
       { chain: "BSC", attempts: 200, settled: 150, delivered: 140, inconclusive: 0, settledNonceBound: 0, settledAmountPayeeOnly: 0 },
       { chain: "eip155:999999", attempts: 20, settled: 7, delivered: 5, inconclusive: 0, settledNonceBound: 0, settledAmountPayeeOnly: 0 },
@@ -104,22 +104,24 @@ test("Where purchases settled: one row per chain with a settled purchase, names 
     "Asset",
     "Settled purchases",
     "Delivered purchases",
-    "Settled without delivery (incl. 4xx held)",
+    "Settled, not delivered (incl. 4xx held)",
+    "Settled, result not seen",
     "Settled, inconclusive (4xx)",
   ]) {
     assert.ok(html.includes(h), h);
   }
   // The first cell also draws a share rule, so its label is no longer the only child. The title and the six values stay the same.
-  const rows = [...html.matchAll(/<tr><td title="([^"]*)">([\s\S]*?)<\/td><td>([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><\/tr>/g)].map(
-    (m) => [m[1], m[2].replace(/<[^>]+>/g, "").trim(), m[3], m[4], m[5], m[6], m[7]],
+  const rows = [...html.matchAll(/<tr><td title="([^"]*)">([\s\S]*?)<\/td><td>([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><td class="num">([^<]*)<\/td><\/tr>/g)].map(
+    (m) => [m[1], m[2].replace(/<[^>]+>/g, "").trim(), m[3], m[4], m[5], m[6], m[7], m[8]],
   );
   assert.ok(html.includes('aria-label="3,300 of 3,500 settled on Base counted as delivered"'));
   // The new column is settled − delivered for that chain. The fixture's counts are unchanged.
   assert.deepEqual(rows, [
-    ["Base", "Base", "USDC", "3,500", "3,300", "200", "0"],
-    ["stellar:pubnet", "Stellar", "USDC", "250", "240", "10", "0"],
-    ["BSC", "BNB Chain", "USD1", "150", "140", "10", "0"],
-    ["eip155:999999", "eip155:999999", NO_ASSET, "7", "5", "2", "0"],
+    // 2026-12-08.1: 結果を見ていない行（Base の 30）は「届かなかった」の列から外し、別の列に出す。
+    ["Base", "Base", "USDC", "3,500", "3,300", "170", "30", "0"],
+    ["stellar:pubnet", "Stellar", "USDC", "250", "240", "10", "0", "0"],
+    ["BSC", "BNB Chain", "USD1", "150", "140", "10", "0", "0"],
+    ["eip155:999999", "eip155:999999", NO_ASSET, "7", "5", "2", "0", "0"],
   ]);
   assert.ok(!html.includes("Base Sepolia"), "a chain with no settled purchase has no row");
 });

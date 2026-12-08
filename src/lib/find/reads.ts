@@ -22,8 +22,10 @@ export type FindListing = {
   delivered30d: number;
   paidAttempts30d: number;
   /**
-   * paid のうち settled の 202 Accepted・HTTP なし（結果未確認・settledResultUnseenPredicate）。足切りの分母からだけ外す
-   * （rank.ts）。返す値・順位には使わない。無い（試験の行など）ときは 0 として扱う。
+   * paid のうち settled の 202 Accepted（取りに行って届いていない）・HTTP なし（結果未確認・settledResultUnseenPredicate）。
+   * 足切り・順位（Wilson 下限）・返す delivered_rate_pct の分母から外す（rank.ts findJudgedAttempts・FIND_RATE_FORMULA
+   * v1.1-wilson95）。返す paid_attempts_30d は署名した試行のまま、この数は result_unseen_30d で別に返す。
+   * 無い（試験の行など）ときは 0 として扱う。
    */
   resultUnseen30d?: number;
   lastAttemptAt: string | null;

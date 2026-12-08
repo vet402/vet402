@@ -611,7 +611,7 @@ function ReadingNotes() {
       <p className="doc-p">
         A seller is a host name from the catalog, with the port dropped, as in the census. A listing counts once,
         by its latest attempt on Base, paid or stopped before payment. <strong>Delivered</strong>{" "}
-        means vet402 re-read the transfer on-chain in that chain&apos;s pinned settlement asset and the paid request counted as delivered (HTTP 2xx other than 202 Accepted, with a non-empty body).{" "}
+        means vet402 re-read the transfer on-chain in that chain&apos;s pinned settlement asset and the paid request counted as delivered (HTTP 2xx other than 202 Accepted, with a non-empty body, or a 202 Accepted whose result URL vet402 later fetched and found complete, since rules 2026-12-08.2).{" "}
         <strong>Seller&apos;s side</strong> is used for a failed purchase when the row itself shows that vet402 was
         not at fault: vet402 signed the payment on the terms the listing declares, its wallet held the price, it
         sent the input the listing declares, and the seller gave an explicit answer (or had its full declared time to

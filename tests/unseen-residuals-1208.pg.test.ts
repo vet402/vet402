@@ -103,4 +103,69 @@ if (!TEST_DB) {
     assert.equal(hosts.has("latest-no-answer.example"), true, "応答なし");
     assert.equal(hosts.has("latest-failed.example"), false, "500");
   });
+
+  test("取りに行って消えた（gone）・失敗した（failed）202 は届いたに数えず、結果未確認のまま（/purchases・ERC-8004 の材料）", async () => {
+    const { db, schema, ep } = await setup();
+    const e = await ep("async-gone-failed.example", `0x${"5".repeat(40)}`);
+    const after = "2026-12-08T07:00:00.000Z"; // 規則 2026-12-08.2 の発効（06:00Z）より後の印
+    const meta = (outcome: string, delivered: boolean, fetchedAt = after) => ({
+      asyncResult: { fetchedAt, firstFetchedAt: fetchedAt, httpStatus: outcome === "gone" ? 404 : 200, bytes: 10, contentType: "application/json", attempts: 1, outcome, delivered, terminal: true },
+    });
+    let n = 0;
+    const row202 = async (m: unknown) =>
+      db.insert(schema.x402L1Purchases).values({
+        endpointId: e.id,
+        status: "settled",
+        httpStatusPaid: 202,
+        txHash: `0x${(0xa000 + ++n).toString(16).padStart(64, "0")}`,
+        attemptedAt: new Date(Date.now() - n * 60_000),
+        network: "eip155:8453",
+        spentUnits: "1000",
+        amountUnits: "1000",
+        settlementVerified: true,
+        payer: `0x${"b".repeat(40)}`,
+        rawResponseMeta: m as never,
+      });
+    await row202(meta("gone", false));
+    await row202(meta("failed", false));
+    await row202(meta("delivered", true));
+    await row202(meta("delivered", true, "2026-12-08T05:59:59.000Z")); // 発効より前の印は数えない
+    const { sql } = await import("drizzle-orm");
+    const { asyncResultDeliveredPredicate, settledResultUnseenPredicate, deliveredPredicate } = await import("@/lib/observatory/delivery");
+    const res = await db.execute(
+      sql.raw(
+        `SELECT raw_response_meta->'asyncResult'->>'outcome' AS outcome, raw_response_meta->'asyncResult'->>'fetchedAt' AS fetched_at, ` +
+          `(${asyncResultDeliveredPredicate("p")}) AS async_delivered, (${settledResultUnseenPredicate("p")}) AS unseen, (${deliveredPredicate("p")}) AS delivered ` +
+          `FROM x402_l1_purchases p WHERE p.endpoint_id = '${e.id}' ORDER BY p.attempted_at DESC`,
+      ),
+    );
+    const rows = ((res as unknown as { rows?: unknown[] }).rows ?? (res as unknown as unknown[])) as {
+      outcome: string;
+      fetched_at: string;
+      async_delivered: boolean;
+      unseen: boolean;
+      delivered: boolean;
+    }[];
+    const by = (o: string, early = false) => rows.find((r) => r.outcome === o && (r.fetched_at < "2026-12-08T06" ) === early)!;
+    for (const o of ["gone", "failed"]) {
+      assert.equal(by(o).async_delivered, false, `${o}: 取りに行って届いたに数えない`);
+      assert.equal(by(o).delivered, false, `${o}: delivered に入れない`);
+      assert.equal(by(o).unseen, true, `${o}: 結果未確認のまま`);
+    }
+    assert.equal(by("delivered").delivered, true, "発効後に完了と読めた 202 は届いた");
+    assert.equal(by("delivered", true).delivered, false, "発効より前の印は数えない");
+    assert.equal(by("delivered", true).unseen, true);
+    const { getEndpointPurchases } = await import("@/lib/observatory/reader");
+    const p = await getEndpointPurchases(e.id);
+    assert.ok(p);
+    assert.equal(p.deliveredCount, 1);
+    assert.equal(p.settledResultUnseenCount, 3, "gone・failed・発効前の印");
+    assert.equal(p.deliveryRatePct, 100, "1 delivered / (4 settled - 3 unseen)");
+    const { erc8004AsyncDelivered, deliveryOutcome } = await import("@/lib/observatory/erc8004-feedback");
+    for (const o of ["gone", "failed"]) {
+      const r = { attempted_at: new Date("2026-12-09T00:00:00Z"), async_result_delivered: by(o).async_delivered, status: "settled", http_status_paid: 202, tx_hash: `0x${"c".repeat(64)}`, network: "eip155:8453", payload_non_empty: null };
+      assert.equal(erc8004AsyncDelivered(r), false, `${o}: ERC-8004 でも届いたにしない`);
+      assert.notEqual(deliveryOutcome(r as never).outcome, "delivered", `${o}: ERC-8004 の結果は delivered でない`);
+    }
+  });
 }

@@ -29,7 +29,16 @@ export type HomeLedger = {
   settled: number;
   delivered: number;
   /** l1.byChain rows with at least one settled purchase, in the reader's order. */
-  chains: { chain: string; label: string; asset: string; settled: number; delivered: number; inconclusiveSettled: number }[];
+  chains: {
+    chain: string;
+    label: string;
+    asset: string;
+    settled: number;
+    delivered: number;
+    inconclusiveSettled: number;
+    /** 2026-12-08.1: l1.byChain[].settledResultUnseen (202 Accepted not fetched and found complete, or no HTTP answer). 0 on an old cache. */
+    settledResultUnseen: number;
+  }[];
 };
 
 /**
@@ -86,6 +95,7 @@ export function homeLedgerOf(stats: HomeLedgerStats | null | undefined): HomeLed
           settled: r.settled,
           delivered: r.delivered,
           inconclusiveSettled: typeof r.inconclusiveSettled === "number" ? r.inconclusiveSettled : 0,
+          settledResultUnseen: typeof r.settledResultUnseen === "number" ? r.settledResultUnseen : 0,
         };
       }),
   };
@@ -133,6 +143,9 @@ export function SettledChainsSection({ ledger }: { ledger: HomeLedger }) {
                 <MetricGlossaryLink id="l1-settledWithoutDeliveryHeld" />
               </th>
               <th scope="col" className="num">
+                <MetricGlossaryLink id="l1-settledResultUnseen" />
+              </th>
+              <th scope="col" className="num">
                 <MetricGlossaryLink id="l1-inconclusiveSettled" />
               </th>
             </tr>
@@ -152,7 +165,8 @@ export function SettledChainsSection({ ledger }: { ledger: HomeLedger }) {
                 <td>{r.asset}</td>
                 <td className="num">{fmt(r.settled)}</td>
                 <td className="num">{fmt(r.delivered)}</td>
-                <td className="num">{fmt(Math.max(0, r.settled - r.delivered))}</td>
+                <td className="num">{fmt(Math.max(0, r.settled - r.delivered - r.settledResultUnseen))}</td>
+                <td className="num">{fmt(r.settledResultUnseen)}</td>
                 <td className="num">{fmt(r.inconclusiveSettled)}</td>
               </tr>
             ))}

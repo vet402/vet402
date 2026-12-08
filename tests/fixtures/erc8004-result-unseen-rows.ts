@@ -1,4 +1,4 @@
-// ERC-8004 の結果未確認（202・HTTP なし）の切り替え（R3-2・境目 2026-W51）の試験に使う行。
+// ERC-8004 の結果未確認（202・HTTP なし）の切り替え（R3-2・境目 2026-W50）の試験に使う行。
 // 期待のハッシュは origin/main 441a3ac8（切り替え前）のコードで同じ行から出した値（tests/erc8004-result-unseen.test.ts）。
 import type { PurchaseFeedbackRow } from "@/lib/observatory/erc8004-feedback";
 
@@ -42,6 +42,7 @@ export function weekRows(mondayIso: string, idPrefix: string): PurchaseFeedbackR
 
 export const WEEKS = {
   "2026-W46": { monday: "2026-11-09T00:00:00.000Z", sunday: "2026-11-16T00:00:00.000Z", prefix: "46464646" },
+  "2026-W49": { monday: "2026-11-30T00:00:00.000Z", sunday: "2026-12-07T00:00:00.000Z", prefix: "49494949" },
   "2026-W50": { monday: "2026-12-07T00:00:00.000Z", sunday: "2026-12-14T00:00:00.000Z", prefix: "50505050" },
   "2026-W51": { monday: "2026-12-14T00:00:00.000Z", sunday: "2026-12-21T00:00:00.000Z", prefix: "51515151" },
 } as const;
