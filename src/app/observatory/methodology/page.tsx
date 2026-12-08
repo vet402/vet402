@@ -840,8 +840,8 @@ export default async function ObservatoryMethodologyPage() {
           vet402 keeps these {PRIORITY_SELLER_HOSTS.length} hosts on the list so that their series is not cut,
           even where their current demand has fallen. In addition, since 2026-12-09 vet402 may re-purchase up to{" "}
           {DYNAMIC_PRIORITY_TOP_N} more listings once a day, in order of payers. Each one has at least{" "}
-          {DYNAMIC_PRIORITY_MIN_PAYERS_30D} distinct payers over 30 days in the Bazaar catalog, comes from a
-          seller vet402 has actually received a delivery from, and costs at most $
+          {DYNAMIC_PRIORITY_MIN_PAYERS_30D} distinct payers over 30 days in the Bazaar catalog, shares a payTo
+          address or a host with a listing vet402 has actually received a delivery from, and costs at most $
           {(Number(DYNAMIC_PRIORITY_MAX_PRICE_UNITS) / 1_000_000).toFixed(2)} per purchase. A seller can inflate
           its own payer count, so vet402 caps both the number of these listings and the price of each one.
           Two things this does <em>not</em> change: the measurement is the identical pipeline

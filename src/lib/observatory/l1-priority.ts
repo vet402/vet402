@@ -44,7 +44,9 @@ export const PRIORITY_SELLER_HOSTS = [
  *   - 1 回の金額（price_amount＝カタログ accepts[0] の額）≤ DYNAMIC_PRIORITY_MAX_PRICE_UNITS
  *   - 候補 SQL が買わない形（active でない・https でない・pay_to が無い・未置換のパス）ではない。固定ホストの出品も数えない
  *     （固定ホストはもう優先なので、枠は「上に足す」分だけに使う）
- * 優先の窓は 1 日なので、水増しで吸われる額は 1 日に最大 DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS（10 本 × $0.05 = $0.5）。
+ * 1 回のバッチで水増しに吸われる額は最大 DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS（10 本 × $0.05 = $0.5）。
+ * 1 日の合計ではない: デモ購入と有料の優先測り直しも runL1Batch を呼び、その時点の上位 10 本で判定し直す。
+ * それらは各経路の上限と日次予算 $25 で別に締まる（2026-12-09 検証役の指摘）。
  *
  * 副作用型（送金・購入の名前の出品）は外していない。2026-12-09 の確認: send-token / send-native は 9〜11 月に $0.05 で
  * 数回決済済み、応答はどちらも同じ hash（a29ee2b1…）で引数なしの GET に固定の応答が返っただけ・トークンは動いていない。
