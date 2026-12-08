@@ -219,7 +219,7 @@ export default async function PrivacyPage() {
               UTC day, event name, page group (for example <code>/docs/api</code> or{" "}
               <code>/blog/[slug]</code>) and source group (for example <code>google</code>,{" "}
               <code>github</code>, <code>direct</code> or <code>internal</code>, taken from the hostname
-              of the page that linked here). When a reservation form on <code>/sellers/plan</code> or{" "}
+              of the page that linked here). When a reservation form on <code>/sellers/plan</code>, <code>/data/risk</code> or{" "}
               <code>/watch</code> is sent (since 2026-12-08), the source group is instead the form kind and,
               if it was not recorded, a failure class (for example <code>seller_retest</code> or{" "}
               <code>seller_retest.invalid</code>); the email, host and note typed into the form are not part

@@ -408,7 +408,7 @@ test("methodology L1 identity paragraph links sellers to /sellers/plan?utm_sourc
     readFileSync("src/components/observatory/MethodologyL1IdentityParagraph.tsx", "utf8"),
     /href=\{SELLER_PLAN_FROM_UA_HREF\} event="seller_plan_click"/,
   );
-  // the plan page answers the sentence: a free re-measure form, and a link to the seller record
+  // the plan page answers the sentence: a free re-measure form, and a link to the seller search
   const plan = renderToStaticMarkup(createElement(SellerPlanArticle, {}));
   assert.match(plan, /Ask for a free re-measure/);
   assert.match(plan, /href="\/sellers"/);

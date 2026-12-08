@@ -13,7 +13,7 @@ const METHODOLOGY_SUFFIX = "(+https://vet402.com/observatory/methodology)";
  */
 export const SELLER_PLAN_FROM_UA_HREF = "/sellers/plan?utm_source=l1-ua";
 export const SELLER_PLAN_FROM_UA_SENTENCE =
-  "If vet402 bought from your endpoint, you can ask for a free re-measure at /sellers/plan, which also links to your seller record.";
+  "If vet402 bought from your endpoint, you can ask for a free re-measure at /sellers/plan, which also links to the seller search.";
 
 export function methodologyL1IdentityHeading(
   at: Date = new Date(),

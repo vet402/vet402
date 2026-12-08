@@ -26,7 +26,7 @@ function SellerPlanFromUa() {
       <TrackedLink href={SELLER_PLAN_FROM_UA_HREF} event="seller_plan_click" className="underline">
         /sellers/plan
       </TrackedLink>
-      , which also links to your seller record.
+      , which also links to the seller search.
     </>
   );
 }
