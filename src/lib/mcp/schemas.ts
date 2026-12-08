@@ -153,6 +153,15 @@ export const checkPaymentProofInput = z.object({
   transaction: z.string().max(128).optional().describe(INPUT_TEXT.payment_transaction),
 });
 
+export const checkAfterPaymentInput = z.object({
+  payment_response: z.string().max(8_192).optional().describe(INPUT_TEXT.payment_response),
+  network: z.string().max(128).optional().describe(INPUT_TEXT.payment_network),
+  transaction: z.string().max(128).optional().describe(INPUT_TEXT.payment_transaction),
+  payer: z.string().max(128).optional().describe(INPUT_TEXT.after_pay_payer),
+  url: z.string().max(2_048).optional().describe(INPUT_TEXT.after_pay_url),
+  method: z.string().max(10).optional().describe(INPUT_TEXT.method),
+});
+
 const iso = z.string();
 
 export const l1PurchaseSchema = z
@@ -573,6 +582,46 @@ export const checkPaymentProofOutput = z
     status: z.enum(["confirmed", "failed", "not_found", "unsupported_network"]),
     explorer: z.string().nullable(),
     as_of: iso,
+  })
+  .strict();
+
+export const checkAfterPaymentOutput = z
+  .object({
+    type: z.literal("after_pay.v1"),
+    payment: checkPaymentProofOutput,
+    payee: z
+      .object({
+        status: z.enum(["match", "mismatch", "no_listing", "no_declaration", "not_checked"]),
+        paid_to: z.string().nullable(),
+        listing: z
+          .object({
+            url: z.string(),
+            method: z.string(),
+            declared_pay_to: z.string().nullable(),
+            catalog_status: z.enum(["listed", "delisted", "unknown"]),
+            matched_by: z.enum(["url", "settlement_index", "payee_index"]),
+          })
+          .strict()
+          .nullable(),
+        listings_declaring_paid_to: z.number().int().nullable(),
+      })
+      .strict(),
+    delivery: z
+      .object({
+        status: z.enum(["delivered", "not_delivered", "mixed", "no_settled_record", "no_paid_record", "not_checked"]),
+        window_days: z.number().int(),
+        paid_attempts_30d: z.number().int().nullable(),
+        delivered_30d: z.number().int().nullable(),
+        settled_not_delivered_30d: z.number().int().nullable(),
+        delivery_rate_band_30d: z.string().nullable(),
+        last_delivered_at_30d: z.string().nullable(),
+        record_url: z.string().nullable(),
+        note: z.string().nullable(),
+      })
+      .strict(),
+    refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
+    as_of: iso,
+    documentation: z.string(),
   })
   .strict();
 

@@ -760,5 +760,6 @@ export declare function createVouchClient(options?: VouchClientOptions): VouchCl
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, type Vet402ReadHookOptions, type Vet402ReadSnapshot, type Vet402LocalRecord, type Vet402ReadStatus, } from "./vet402-read-hook.js";
 export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, type Vet402SpanRecord, } from "./vet402-otel.js";
 export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402ResourceCheckResult, } from "./vet402-resource-check.js";
+export { vet402AfterPay, Vet402AfterPayError, type Vet402AfterPayInput, type Vet402AfterPayOptions, type Vet402AfterPayResult, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, type Vet402BeforePayInput, type Vet402BeforePayOptions, } from "./before-pay.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";

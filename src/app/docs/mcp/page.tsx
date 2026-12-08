@@ -184,6 +184,7 @@ export default async function McpDocsPage() {
               ["check_my_x402_endpoint", TOOL_TEXT.check_my_x402_endpoint],
               ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
               ["check_payment_proof", TOOL_TEXT.check_payment_proof],
+              ["check_after_payment", TOOL_TEXT.check_after_payment],
               ["check_8004_agent", TOOL_TEXT.check_8004_agent],
               ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["check_nearai_attestation", TOOL_TEXT.check_nearai_attestation],

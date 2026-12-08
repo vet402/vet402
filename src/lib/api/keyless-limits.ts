@@ -22,6 +22,13 @@ export const DIAGNOSE_KEYLESS_WINDOW_MS = 60_000;
 export const PAYMENT_PROOF_KEYLESS_LIMIT = 20;
 export const PAYMENT_PROOF_KEYLESS_WINDOW_MS = 60_000;
 
+/**
+ * POST /api/v1/after-pay と MCP check_after_payment が同じ桶で使う回数。窓は 60 秒。
+ * チェーンを 1 回読むので payment-proof と同じ回数にそろえる（2026-12-08）。
+ */
+export const AFTER_PAY_KEYLESS_LIMIT = PAYMENT_PROOF_KEYLESS_LIMIT;
+export const AFTER_PAY_KEYLESS_WINDOW_MS = PAYMENT_PROOF_KEYLESS_WINDOW_MS;
+
 /** チェーン読みの時間切れ。これを超えたら 503。公開 RPC へは倒さない。 */
 export const PAYMENT_PROOF_RPC_TIMEOUT_MS = 8_000;
 
@@ -43,6 +50,10 @@ export function keylessDiagnosePerMinute(): number {
 
 export function keylessPaymentProofPerMinute(): number {
   return requestsPerMinute(PAYMENT_PROOF_KEYLESS_LIMIT, PAYMENT_PROOF_KEYLESS_WINDOW_MS);
+}
+
+export function keylessAfterPayPerMinute(): number {
+  return requestsPerMinute(AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS);
 }
 
 /** 鍵なしが開いている間の回数。旗が閉じている状態を「いつも」とは書かない。 */

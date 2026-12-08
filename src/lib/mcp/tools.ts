@@ -41,6 +41,9 @@ import { getErc8004CheckCached } from "@/lib/erc8004-check/cache";
 import { pct1 } from "@/lib/util/pct";
 import type { FoundListing, HostExtras } from "./reads";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
+import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
+import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
+import { productionAfterPayDeps } from "@/lib/after-pay/deps";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
 import {
@@ -57,6 +60,8 @@ import {
   checkEndpointOutput,
   checkPaymentProofInput,
   checkPaymentProofOutput,
+  checkAfterPaymentInput,
+  checkAfterPaymentOutput,
   checkSellerInput,
   checkSellerOutput,
   findSellersInput,
@@ -104,6 +109,7 @@ export const TOOL_NAMES = {
   checkSeller: "check_x402_seller",
   checkEndpoint: "check_my_x402_endpoint",
   checkPayment: "check_payment_proof",
+  checkAfterPayment: "check_after_payment",
   findSellers: "find_x402_sellers",
   check8004: "check_8004_agent",
   checkConcordium: "check_concordium_agent",
@@ -115,6 +121,21 @@ export const TOOL_NAMES = {
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
 
 export { runCheckPaymentProof };
+
+/** MCP check_after_payment の本体（HTTP の POST /api/v1/after-pay と同じ照合）。入力の誤りは Error(code) で投げる。 */
+export async function runCheckAfterPayment(
+  args: { payment_response?: string; network?: string; transaction?: string; payer?: string; url?: string; method?: string },
+  deps: AfterPayDeps,
+): Promise<AfterPayResult> {
+  const parsed = parseAfterPayMcpArgs(args);
+  if (!parsed.ok) throw new Error(parsed.error);
+  try {
+    return await runAfterPay(parsed.value, deps);
+  } catch (error) {
+    if (error instanceof AfterPayInputFailure) throw new Error(error.code);
+    throw error;
+  }
+}
 
 /**
  * ② を v1 に載せるか。要件書 §2.2: 本番と同じ件数規模の fixture で p95 1.5 秒を満たしたときだけ。
@@ -144,6 +165,8 @@ export type McpDeps = {
   purchaseReceipts?: (
     target: { url: string; limit: number } | { purchaseId: string },
   ) => Promise<PublishedPurchaseReceipt[] | "missing_table" | "invalid">;
+  /** check_after_payment の読み手（試験で差し替える。省略時は本番の読み手、DB が無ければ null）。 */
+  afterPay?: () => AfterPayDeps | null;
   /** check_concordium_agent が vet402-concordium を読む fetch（試験で差し替える）。 */
   concordiumFetch?: typeof fetch;
   now?: () => Date;
@@ -857,6 +880,7 @@ const ANNOTATIONS = { readOnlyHint: true, destructiveHint: false, idempotentHint
 const CHAIN_READ_ANNOTATIONS = { ...ANNOTATIONS, openWorldHint: true } as const;
 
 const PAYMENT_INPUT_CODES = new Set(["invalid_payment_response", "invalid_transaction", "invalid_body"]);
+const AFTER_PAY_INPUT_CODES = new Set([...PAYMENT_INPUT_CODES, "invalid_payer", "invalid_url", "invalid_method"]);
 
 type ToolResult = {
   content: { type: "text"; text: string }[];
@@ -936,6 +960,32 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         } catch (error) {
           if (error instanceof Error && PAYMENT_INPUT_CODES.has(error.message)) {
             return fail(error.message as "invalid_payment_response" | "invalid_transaction" | "invalid_body");
+          }
+          throw error;
+        }
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.checkAfterPayment,
+    {
+      title: TOOL_TEXT.check_after_payment.title,
+      description: TOOL_TEXT.check_after_payment.description,
+      inputSchema: checkAfterPaymentInput,
+      outputSchema: checkAfterPaymentOutput,
+      annotations: { title: TOOL_TEXT.check_after_payment.title, ...CHAIN_READ_ANNOTATIONS },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.checkAfterPayment, async () => {
+        const parsed = parseAfterPayMcpArgs(args);
+        if (!parsed.ok) return fail(parsed.error);
+        const afterPayDeps = (deps.afterPay ?? productionAfterPayDeps)();
+        if (!afterPayDeps) throw new Error("after_pay_unavailable");
+        try {
+          const out = await runCheckAfterPayment(args, afterPayDeps);
+          return ok({ ...out });
+        } catch (error) {
+          if (error instanceof Error && AFTER_PAY_INPUT_CODES.has(error.message)) {
+            return fail(error.message as keyof typeof ERROR_TEXT);
           }
           throw error;
         }

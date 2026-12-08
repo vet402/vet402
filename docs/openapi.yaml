@@ -3802,6 +3802,80 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Chain read did not finish, or the rate limit store is unavailable }
 
+  /api/v1/after-pay:
+    post:
+      operationId: checkAfterPayment
+      tags: [Observatory]
+      summary: Check a payment after your own wallet paid an x402 seller
+      description: |
+        Keyless. No wallet. The body is network plus transaction, or
+        paymentResponse, with optional url (the https URL that was paid),
+        method and payer (the wallet that paid). vet402 reads the
+        transaction with the same chain reader as /api/v1/payment-proof,
+        compares the recipient with the payTo its catalog lists for that
+        URL (without url: the listing its settlement index ties to the
+        transaction, or the listings that name the recipient), and adds its
+        own paid requests to that URL in the last 30 days. refund_basis
+        carries grounds and an English summary the payer can send the
+        seller. vet402 does not see the response the payer received.
+        20 requests a minute per IP, shared with the MCP tool
+        check_after_payment. This route does not pay and does not sign.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                paymentResponse: { type: string, description: Seller PAYMENT-RESPONSE header, base64 JSON. }
+                network: { type: string, description: Chain id or name. Used when paymentResponse is left out. }
+                transaction: { type: string, description: Transaction hash. Used when paymentResponse is left out. }
+                payer: { type: string, description: The wallet that paid. Only a transfer from it is read. }
+                url: { type: string, description: The absolute https URL that was paid. }
+                method: { type: string, description: HTTP method of that URL. Default GET then POST. }
+      responses:
+        "200":
+          description: The payment, the recipient check, the delivery record and the refund basis.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, payment, payee, delivery, refund_basis, as_of, documentation]
+                properties:
+                  type: { type: string, enum: [after_pay.v1] }
+                  payment: { type: object, description: Same fields as the /api/v1/payment-proof answer. }
+                  payee:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [match, mismatch, no_listing, no_declaration, not_checked] }
+                      paid_to: { type: string, nullable: true }
+                      listing: { type: object, nullable: true }
+                      listings_declaring_paid_to: { type: integer, nullable: true }
+                  delivery:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_paid_record, not_checked] }
+                      window_days: { type: integer }
+                      paid_attempts_30d: { type: integer, nullable: true }
+                      delivered_30d: { type: integer, nullable: true }
+                      settled_not_delivered_30d: { type: integer, nullable: true }
+                      record_url: { type: string, nullable: true }
+                  refund_basis:
+                    type: object
+                    properties:
+                      grounds: { type: array, items: { type: string } }
+                      summary: { type: string }
+                  as_of: { type: string, format: date-time }
+                  documentation: { type: string }
+        "400":
+          description: invalid_body, invalid_payment_response, invalid_transaction, invalid_payer, invalid_url or invalid_method.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429": { description: Rate limited }
+        "503": { description: Chain or catalog read did not finish, or the rate limit store is unavailable }
+
   /api/v1/resolve:
     get:
       operationId: resolveQuery

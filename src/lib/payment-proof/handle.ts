@@ -103,6 +103,19 @@ export async function runCheckPaymentProof(
   }
 }
 
+/** 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。 */
+export async function readPaymentProof(
+  input: { network: string; transaction: string; payer: string | null },
+  deps?: PaymentProofDeps,
+): Promise<PaymentProof> {
+  try {
+    return await withTimeout(buildProof(input, deps), deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS);
+  } catch (error) {
+    if (error instanceof ProofInputError) throw new Error(error.code);
+    throw new Error("payment_proof_unavailable");
+  }
+}
+
 class ProofInputError extends Error {
   constructor(readonly code: InputError) {
     super(code);

@@ -77,6 +77,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "check_x402_seller",
     "check_my_x402_endpoint",
     "check_payment_proof",
+    "check_after_payment",
     "get_purchase_receipts",
     "safe_pay_plan",
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
@@ -95,6 +96,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
         idempotentHint: true,
         openWorldHint:
           t.name === "check_payment_proof" ||
+          t.name === "check_after_payment" ||
           t.name === "check_8004_agent" ||
           t.name === "check_concordium_agent" ||
           t.name === "check_nearai_attestation",
@@ -104,10 +106,10 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     assert.equal(t.outputSchema?.type, "object", `${t.name} outputSchema`);
     assert.equal(t.outputSchema?.additionalProperties, false, `${t.name} outputSchema は strict`);
     // 11/5 まで: 使う人の上限・承認・購入の記録・取り戻し・取り置きの入力を作らない（amount_usd を含む）
-    // check_payment_proof の network はチェーンの名前で、使う人の支払い上限ではない。
+    // check_payment_proof と check_after_payment の network はチェーンの名前で、使う人の支払い上限ではない。
     const props = Object.keys((t.inputSchema?.properties as Record<string, unknown>) ?? {});
     for (const banned of ["amount_usd", "network", "max_per_tx_usd", "budget", "approve", "refund", "hold"]) {
-      if (t.name === "check_payment_proof" && banned === "network") continue;
+      if ((t.name === "check_payment_proof" || t.name === "check_after_payment") && banned === "network") continue;
       assert.ok(!props.includes(banned), `${t.name} が入力 ${banned} を受ける`);
     }
   }

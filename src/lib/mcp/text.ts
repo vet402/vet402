@@ -137,6 +137,16 @@ export const TOOL_TEXT = {
       "Out-of-date TCB with valid cryptography is advisory (SDK default accepts OutOfDate and TDRelaunchAdvised). Missing GPU evidence is reported as not provided and does not count as a pass. PCCS or NRAS outages are unverified. Two consecutive serious mismatches before fail. " +
       "It changes no data and has no charge. Up to 30 calls per minute per IP.",
   },
+  check_after_payment: {
+    title: "Check a payment after you paid",
+    description:
+      "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hash on that chain). Optional: url you paid, method, payer. " +
+      "Use it after your own wallet paid an x402 seller. It reads the transaction on its chain, compares the recipient with the payTo the vet402 catalog lists for that URL, " +
+      "and adds the vet402 record of its own paid requests to that URL in the last 30 days. " +
+      "refund_basis lists the grounds found (for example paid_to_not_declared_pay_to or seller_not_delivering_in_vet402_record) and an English summary you can send the seller. " +
+      "vet402 does not see the response you received. It does not pay and does not sign. " +
+      "It changes no data, needs no API key and has no charge. Up to 20 calls per minute per IP.",
+  },
   check_payment_proof: {
     title: "Read a payment response on its chain",
     description:
@@ -170,6 +180,10 @@ export const INPUT_TEXT = {
     "Chain id when payment_response is omitted, for example eip155:8453 or base. Pass it together with transaction.",
   payment_transaction:
     "Transaction hash on that chain when payment_response is omitted, for example a 0x-prefixed EVM hash. Pass it together with network.",
+  after_pay_payer:
+    "The wallet that paid. When set, vet402 reads the transfer from this wallet in the transaction and ignores the others.",
+  after_pay_url:
+    "The absolute https URL you paid, for example https://api.exa.ai/search. Leave it out to look the transaction up in the vet402 index.",
   erc8004_chain: "CAIP-2 chain id. Omit to use eip155:8453 (Base).",
   erc8004_agent_id: "Required. ERC-8004 agent token id on that chain as a decimal string.",
   concordium_agent:
@@ -212,6 +226,7 @@ export const ERROR_TEXT = {
   invalid_transaction: "transaction must be a hash on that chain, for example a 0x-prefixed EVM hash on Base.",
   invalid_body:
     "Pass payment_response (base64 JSON), or pass network and transaction together (for example network eip155:8453 and a transaction hash).",
+  invalid_payer: "payer must be the wallet address that paid, for example a 0x-prefixed EVM address.",
   invalid_chain: "chain must be eip155:8453 when set.",
   invalid_agent_id:
     "Pass agentId: the ERC-8004 token id. Add client and feedbackIndex when the person names them. agentId must be a decimal token id.",

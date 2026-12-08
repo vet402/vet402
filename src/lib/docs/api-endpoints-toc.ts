@@ -32,6 +32,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "POST", path: "/api/v1/receipts/verify" },
   { method: "GET", path: "/api/v1/erc8004/check" },
   { method: "POST", path: "/api/v1/payment-proof" },
+  { method: "POST", path: "/api/v1/after-pay" },
   { method: "POST", path: "/api/mcp" },
   { method: "GET", path: "/api/v1/resolve?q=…" },
   { method: "GET", path: "/api/v1/resources/:resourceId" },
