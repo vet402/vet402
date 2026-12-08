@@ -13,6 +13,7 @@
 // 判定はこのファイルに 1 つだけ置く。SQL 側の述語も同じ定数から組み立てるので、
 // TS と SQL で 2xx の境界が食い違うことがない。
 // ============================================================
+import { ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
 
 export const DELIVERED_HTTP_MIN = 200;
 export const DELIVERED_HTTP_MAX = 299;
@@ -193,8 +194,7 @@ export function deliveredPredicate(alias = ""): string {
   return (
     `coalesce((${p}status = 'settled' AND ((${p}http_status_paid BETWEEN ${DELIVERED_HTTP_MIN} AND ${DELIVERED_HTTP_MAX}` +
     ` AND ${p}http_status_paid <> ${ACCEPTED_NOT_DONE_HTTP} AND ${p}payload_non_empty IS DISTINCT FROM false)` +
-    ` OR (${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND jsonb_typeof(${p}raw_response_meta) = 'object'` +
-    ` AND (${p}raw_response_meta->'asyncResult'->>'delivered') = 'true'))), false)`
+    ` OR (${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND ${asyncMetaDeliveredSql(alias)}))), false)`
   );
 }
 
@@ -219,8 +219,23 @@ export function deliveredHttpOnlyPredicate(alias = ""): string {
 export function asyncResultDeliveredPredicate(alias = ""): string {
   const p = assertAlias("asyncResultDeliveredPredicate", alias);
   return (
-    `coalesce((${p}status = 'settled' AND ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP}` +
-    ` AND jsonb_typeof(${p}raw_response_meta) = 'object' AND (${p}raw_response_meta->'asyncResult'->>'delivered') = 'true'), false)`
+    `coalesce((${p}status = 'settled' AND ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND ${asyncMetaDeliveredSql(alias)}), false)`
+  );
+}
+
+/**
+ * 規則 2026-12-10.1 の発効（rules-version.ts ASYNC_RESULT_RULES_ROW）の後に取りに行き、完了と確かめた印か（SQL）。
+ * 発効より前の fetchedAt の行は数えない（判定と公開の数を遡って変えない）。時刻が ISO8601 で読めない行も数えない。
+ * 行の種類（settled・202）は呼び手が足す。台帳の読み手の射影（sellers/reader.ts・l1-window-purchases.ts）も同じ式を使う。
+ */
+export function asyncMetaDeliveredSql(alias = ""): string {
+  const p = assertAlias("asyncMetaDeliveredSql", alias);
+  const m = `${p}raw_response_meta->'asyncResult'`;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(ASYNC_RESULT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_RULES_ROW must be ISO8601 UTC");
+  return (
+    `(jsonb_typeof(${p}raw_response_meta) = 'object' AND (${m}->>'delivered') = 'true'` +
+    ` AND (${m}->>'fetchedAt') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'` +
+    ` AND (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_RULES_ROW.effectiveAtUtc}'::timestamptz)`
   );
 }
 

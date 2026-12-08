@@ -46,6 +46,10 @@ import {
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
 import { decidePayer, l1BasisOf, type PayerOptions } from "@/lib/decision/rules";
+import { ASYNC_RESULT_COUNTED_SINCE_MS, ASYNC_RESULT_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { ASYNC_RESULT_RULE_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
+import { asyncMetaDeliveredSql } from "@/lib/observatory/delivery";
+import { buildAsyncFollowOffSnapshot } from "./helpers/async-follow-off-snapshot";
 import { buildRecordSides, recordRowKey } from "@/lib/sellers/board";
 import { SIGNED_ROW_STATUSES, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 
@@ -211,7 +215,7 @@ test("UA の写しは blind-purchase.ts と同じ文字列", () => {
 test("async-result-follow.ts は署名・支払いのモジュールを import しない", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/async-result-follow.ts"), "utf8");
   const imports = [...src.matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(imports.sort(), ["@/lib/db/client", "@/lib/db/pg-errors", "@/lib/observatory/delivery", "drizzle-orm"].sort());
+  assert.deepEqual(imports.sort(), ["@/lib/db/client", "@/lib/db/pg-errors", "@/lib/decision/rules-version", "@/lib/observatory/delivery", "drizzle-orm"].sort());
 });
 
 // ------------------------------------------------------------
@@ -313,7 +317,7 @@ test("スイッチが入っているときだけ取りに行き、行ごとに 1
   const urls: string[] = [];
   const s = await runAsyncResultFollow({
     db: f.db as never,
-    now: () => new Date("2026-12-08T12:00:00Z"),
+    now: () => new Date("2026-12-10T12:00:00Z"),
     fetchImpl: async (url) => {
       urls.push(url);
       return new Response(JSON.stringify({ status: "completed" }), { status: 200, headers: { "content-type": "application/json" } });
@@ -351,7 +355,7 @@ test("SQL: deliveredPredicate は届いた 202 を足し、settledResultUnseen �
   const dp = deliveredPredicate("pu");
   assert.ok(dp.startsWith("coalesce((") && dp.endsWith("), false)"), dp);
   assert.ok(dp.includes("pu.http_status_paid <> 202 AND pu.payload_non_empty IS DISTINCT FROM false"), dp);
-  assert.ok(dp.includes("OR (pu.http_status_paid = 202 AND jsonb_typeof(pu.raw_response_meta) = 'object' AND (pu.raw_response_meta->'asyncResult'->>'delivered') = 'true')"), dp);
+  assert.ok(dp.includes(`OR (pu.http_status_paid = 202 AND ${asyncMetaDeliveredSql("pu")})`), dp);
   assert.ok(settledResultUnseenPredicate("pu").includes(`NOT ${asyncResultDeliveredPredicate("pu")}`));
   assert.match(asyncResultDeliveredPredicate("pu"), /pu\.raw_response_meta->'asyncResult'->>'delivered'\) = 'true'/);
   assert.match(asyncResultDeliveredPredicate("pu"), /pu\.http_status_paid = 202/);
@@ -479,4 +483,51 @@ test("結果を取りに行って届いた 202 は届いたに数え、WARN（l1
   assert.equal(r.timeline.n_paid_result_unseen_since_delivery, 0);
   assert.equal(r.facts.l1.n_delivered, before.facts.l1.n_delivered + 3);
   assert.equal(l1SettledNotDeliveredCount(r.input, NOW), 0);
+});
+
+// ------------------------------------------------------------
+// 版 2026-12-10.1 と、スイッチが止まっているときに公開面が main と同じであること
+// ------------------------------------------------------------
+
+test("版: 2026-12-10.1 は発効（2026-12-10T00:00Z）から。直前は 2026-12-08.1。文の 1 文も発効から", () => {
+  assert.deepEqual(ASYNC_RESULT_RULES_ROW, { version: "2026-12-10.1", effectiveAtUtc: "2026-12-10T00:00:00.000Z" });
+  assert.equal(rulesVersionAt(new Date("2026-12-09T23:59:59.999Z")), "2026-12-08.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-10T00:00:00.000Z")), "2026-12-10.1");
+  assert.ok(!decisionRulesTextAt(new Date("2026-12-09T23:59:59.999Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
+  assert.ok(decisionRulesTextAt(new Date("2026-12-10T00:00:00.000Z")).includes(ASYNC_RESULT_RULE_TEXT.trim()));
+});
+
+test("スイッチ off: 公開の判定の数と文が origin/main 70176566 と同じ（同じ関数を main で打った出力と比べる）", () => {
+  const expected = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/async-follow-off-main-snapshot.json"), "utf8"));
+  assert.deepEqual(JSON.parse(JSON.stringify(buildAsyncFollowOffSnapshot())), expected);
+});
+
+test("発効より前は取りに行かない（スイッチが入っていても）", async () => {
+  const f = fakeDb("on");
+  let fetched = 0;
+  let loaded = 0;
+  const s = await runAsyncResultFollow({
+    db: f.db as never,
+    now: () => new Date(ASYNC_RESULT_COUNTED_SINCE_MS - 1),
+    fetchImpl: async () => {
+      fetched++;
+      return new Response("{}");
+    },
+    loadRows: async () => {
+      loaded++;
+      return [];
+    },
+  });
+  assert.equal(s.enabled, false);
+  assert.equal(s.reason, "before_rules_effective");
+  assert.equal(fetched + loaded, 0);
+});
+
+test("SQL: 発効より前の fetchedAt・時刻の読めない行は届いたに数えない（遡って数を変えない）", () => {
+  const q = asyncMetaDeliveredSql("pu");
+  assert.match(q, /\(pu\.raw_response_meta->'asyncResult'->>'delivered'\) = 'true'/);
+  assert.ok(q.includes("(pu.raw_response_meta->'asyncResult'->>'fetchedAt')::timestamptz >= '2026-12-10T00:00:00.000Z'::timestamptz"), q);
+  assert.ok(q.includes("->>'fetchedAt') ~ '^\\d{4}-"), q);
+  assert.ok(deliveredPredicate("pu").includes(q));
+  assert.ok(settledResultUnseenPredicate("pu").includes(q));
 });

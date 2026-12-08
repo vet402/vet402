@@ -49,6 +49,15 @@ UPDATE runtime_flags SET enabled = false, reason = '<理由>', updated_at = now(
 
 HTTP 200 だけでは届いたにしない。本番で、結果の URL が 200 と `"status":"processing"` を返す売り手がある（2026-12-08 の手の確認）。
 
+## 規則の版（2026-12-10.1）
+
+- 版の行は `src/lib/decision/rules-version.ts` の `ASYNC_RESULT_RULES_ROW`（発効 `2026-12-10T00:00:00.000Z`）。
+- 発効より前は、スイッチが入っていても取りに行かない（`before_rules_effective`）。
+- 届いたに数えるのは `asyncResult.fetchedAt` が発効の後の行だけ（`delivery.ts asyncMetaDeliveredSql`）。発効より前の判定と公開の数は遡って変わらない。
+- 規則の文の 1 文（`rules-text.ts ASYNC_RESULT_RULE_TEXT`）は 2026-12-10.1 の文にだけ入る。
+- スイッチが止まっているとき、判定の数と文は origin/main 70176566 と同じ（`tests/fixtures/async-follow-off-main-snapshot.json`）。
+- 静的な面（`public/llms-full-prose.txt`・`docs/openapi.yaml`・MCP の生成物）は書き出した時刻の版を刻む。発効の後に `npx tsx scripts/gen-rules-text.ts` と `npm run listings:generate` を打ち直して push する（そうしないと `tests/rules-text-canon.test.ts` が発効の後に落ちる）。push が発効より後になるなら、`ASYNC_RESULT_RULES_ROW` の時刻を push の後へずらしてから出す。
+
 ## 判定と公開の数への効き方
 
 - `delivered: true` の行は、`isDelivered`（TS）と `deliveredPredicate`（SQL）で届いた行に数える。判定の `n_delivered` に入り、`l1_paid_result_unseen` と `l1.settledResultUnseen` から外れる。

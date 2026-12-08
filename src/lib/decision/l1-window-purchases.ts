@@ -8,7 +8,7 @@ import { recordRowKey } from "@/lib/sellers/board";
 import type { RecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql } from "@/lib/sellers/reader";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
+import { asyncMetaDeliveredSql, deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
 
@@ -73,7 +73,7 @@ const PURCHASE_INPUT_COLUMNS = sql`
                CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END,
-             'asyncDelivered', CASE WHEN (raw_response_meta->'asyncResult'->>'delivered') = 'true' THEN 'true'::jsonb END)) END AS request_meta,
+             'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql())} THEN 'true'::jsonb END)) END AS request_meta,
            amount_units, p.payer, left(p.auth_nonce, 80) AS auth_nonce,
            CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))

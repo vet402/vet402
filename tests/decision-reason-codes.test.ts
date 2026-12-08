@@ -90,7 +90,10 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date("2026-12-07T23:59:59.000Z")), "2026-12-05.1");
   // 2026-12-08.1: 202 Accepted・応答なしを l1_paid_not_delivered から外し l1_paid_result_unseen にした（rules-version.ts LATER_RULES_ROWS）。
   assert.equal(rulesVersionAt(new Date("2026-12-08T00:00:00.000Z")), "2026-12-08.1");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-08.1");
+  assert.equal(rulesVersionAt(new Date("2026-12-09T23:59:59.000Z")), "2026-12-08.1");
+  // 2026-12-10.1: 202 の結果を支払いなしの GET で取り、完了と確かめた行を届いたに数える（発効の後に取りに行った行だけ）。
+  assert.equal(rulesVersionAt(new Date("2026-12-10T00:00:00.000Z")), "2026-12-10.1");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-10.1");
 });
 
 // ------------------------------------------------------------------

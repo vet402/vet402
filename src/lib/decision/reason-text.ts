@@ -31,7 +31,7 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l1_empty_2xx_settlement_unknown:
     "After the last delivery, or in the window when there was none, a paid attempt brought nothing back and it is not yet known whether money moved.",
   l1_paid_result_unseen:
-    "After the last delivery, or in the window when there was none, a payment moved on chain and vet402 did not see the result: a 202 Accepted whose result it has not seen complete, or no answer before it stopped waiting.",
+    "After the last delivery, or in the window when there was none, a payment moved on chain and vet402 did not see the result: a 202 Accepted it does not fetch later, or no answer before it stopped waiting.",
   l1_not_counted_vet402_side:
     "Some attempts are left out because the record shows vet402's side of the fault.",
   l1_not_counted_held:
