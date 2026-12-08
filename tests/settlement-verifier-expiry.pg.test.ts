@@ -224,6 +224,8 @@ if (!TEST_DB) {
     assert.ok(!undelivered.has(delivered.endpointId), "settled かつ 2xx だけの出品は外さない");
     for (const r of [ready, freshClaim, oldMalformed, lateLinked, promoted]) assert.ok(undelivered.has(r.endpointId));
     const nullHttp = await seed({ status: "settled", txHash: tx("a"), attemptedAt: fresh, httpStatusPaid: null });
-    assert.ok((await readEndpointsWithUndeliveredL1(db)).has(nullHttp.endpointId), "HTTP が NULL の settled は届いていない側");
+    // 2026-12-08（正誤 12-08.2）: 払って答えを見届けていない settled（HTTP が NULL）は「届かなかった」ではなく
+    // 結果未確認として別に数える。売り手を届かなかった側に入れない（記録頁は 30 日内の届いた行が無い限り noindex のまま）。
+    assert.ok(!(await readEndpointsWithUndeliveredL1(db)).has(nullHttp.endpointId), "HTTP が NULL の settled は届かなかった側に入れない");
   });
 }
