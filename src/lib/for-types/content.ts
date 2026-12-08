@@ -53,15 +53,15 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
         id: "answer",
         heading: "What check returns",
         paragraphs: [
-          "check returns the same JSON as GET /api/v1/check: a recommendation (ALLOW, WARN or BLOCK), the reason codes behind it, how many paid tests vet402 ran on the URL in the last 30 days and how many delivered, and the payee, network and price vet402 paid.",
-          "A common rule is to stop on BLOCK and log WARN with its reason codes. A URL vet402 has not paid comes back with not_in_catalog set, so the agent can decide what to do with an unlisted seller.",
+          "check from the vet402 package returns a recommendation (ALLOW, WARN or BLOCK) with its reason codes and the terms vet402 paid (verifiedTerms: payee, network, price), or UNKNOWN with a reason such as not_found, url_not_on_record or stale.",
+          "Decide what UNKNOWN means for your agent before it ships. A common rule is to stop on BLOCK, log WARN with its reason codes, and treat UNKNOWN as unverified rather than as safe. The delivery counts for the last 30 days are in the JSON from GET /api/v1/check and the MCP tool below.",
         ],
       },
       {
         id: "before-pay",
         heading: "A payer that already runs a beforePay hook",
         paragraphs: [
-          "From npm SDK 0.10.11, vet402BeforePay plugs into a payer's beforePay hook. It looks up the URL and throws when the answer is BLOCK. Pass refuseWarn: true to refuse WARN as well. Signing and paying stay with your payer.",
+          "From @vet402/sdk 0.10.11, vet402BeforePay plugs into a payer's beforePay hook. It looks up the URL and throws when the answer is BLOCK. Pass refuseWarn: true to refuse WARN as well. Signing and paying stay with your payer.",
           "The hook reads only the URL. To compare the payee in the 402 with the one vet402 paid, POST the 402 body to /api/v1/check/presign before signing. Each accept comes back with terms_match.",
         ],
         code: {
@@ -73,7 +73,7 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
         id: "mcp",
         heading: "MCP: one line in the agent's client",
         paragraphs: [
-          "The MCP server is at https://vet402.com/mcp (Streamable HTTP). Add it to the agent's MCP client and call check_x402_seller with the seller URL. It returns the same JSON as GET /api/v1/check. check_x402_seller needs no key.",
+          "The MCP server is at https://vet402.com/mcp (Streamable HTTP). Add it to the agent's MCP client and call check_x402_seller with the seller URL. It returns the same seller document as GET /api/v1/check, including the 30-day delivery counts and not_in_catalog for an unlisted URL. check_x402_seller needs no key.",
           "Any MCP client that speaks Streamable HTTP can use the same URL. The tool list and the other tools are on the MCP docs page.",
         ],
         code: { label: "Claude Code", code: BEFORE_PAY_MCP_LINE },

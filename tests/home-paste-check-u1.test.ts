@@ -395,7 +395,7 @@ test("not_in_catalog and 503 and 429 messages", async () => {
   // 2026-12-08 audit P1-9: the No record state links on to /watch with this URL.
   const watch = dom.window.document.querySelector('[data-testid="paste-none-watch"]') as HTMLAnchorElement | null;
   assert.ok(watch, "watch link rendered");
-  assert.equal(watch!.getAttribute("href"), `/watch?url=${encodeURIComponent("https://api.example.com/catalog-none")}`);
+  assert.equal(watch!.getAttribute("href"), "/watch?host=api.example.com");
 
   await submit("https://api.example.com/fail503");
   assert.match(dom.window.document.body.textContent ?? "", /could not read its records/);
@@ -548,7 +548,10 @@ test("a bare domain with a path is checked as https", async () => {
 test("audit P1-9: No record links to /watch with the URL instead of ending there", async () => {
   const src = readFileSync("src/components/site/home/PasteCheck.tsx", "utf8");
   assert.match(src, /data-testid="paste-none-watch"/);
-  assert.match(src, /href=\{`\/watch\?url=\$\{encodeURIComponent\(submittedUrl \|\| url\.trim\(\)\)\}`\}/);
+  assert.match(src, /href=\{watchHrefFor\(submittedUrl \|\| url\.trim\(\)\)\}/);
+  const { watchHrefFor } = await import("@/components/site/home/PasteCheck");
+  assert.equal(watchHrefFor("https://api.example.com/v1/x?api_key=SECRET"), "/watch?host=api.example.com");
+  assert.equal(watchHrefFor("not a url"), "/watch");
   const { homeCtaSource } = await import("@/lib/site/event-sources");
   assert.equal(homeCtaSource("watch_no_record"), "watch_no_record");
 });

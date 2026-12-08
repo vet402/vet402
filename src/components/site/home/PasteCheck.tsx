@@ -186,6 +186,15 @@ function vet402RecordHref(url: string | undefined | null): string | null {
  */
 const BARE_HOST_START = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)+(?::\d{1,5})?(?:[/?#]|$)/u;
 
+/** /watch へは host だけ渡す（貼られた URL の query に api_key などが入っていても、ページ URL や Referer に残さない）。 */
+export function watchHrefFor(raw: string): string {
+  try {
+    return `/watch?host=${encodeURIComponent(new URL(raw).hostname)}`;
+  } catch {
+    return "/watch";
+  }
+}
+
 export function withHttpsScheme(raw: string): string {
   const v = raw.trim();
   if (v === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
@@ -563,7 +572,7 @@ export function PasteCheck({
                 {/* 2026-12-08 監査 P1-9: 行き止まりにしない。/watch は需要を数える受け皿（通知はまだ無いと書いてある）。 */}
                 <p className={s.pasteBlock}>
                   <Link
-                    href={`/watch?url=${encodeURIComponent(submittedUrl || url.trim())}`}
+                    href={watchHrefFor(submittedUrl || url.trim())}
                     className="underline"
                     data-testid="paste-none-watch"
                     onClick={() => track("home_cta", { target: "watch_no_record" })}

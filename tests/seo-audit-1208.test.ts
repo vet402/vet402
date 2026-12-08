@@ -120,6 +120,7 @@ test("/for/agent-developers body covers the SDK and MCP paths it names in the ti
   assert.match(text, /https:\/\/vet402\.com\/mcp/);
   assert.match(text, /check_x402_seller/);
   assert.match(text, /vet402BeforePay/);
-  assert.doesNotMatch(text, /@vet402\/sdk 0\.10/);
+  assert.match(text, /UNKNOWN/);
+  assert.doesNotMatch(text, /check returns the same JSON/);
   assert.doesNotMatch(text, /\bwe\b/i);
 });

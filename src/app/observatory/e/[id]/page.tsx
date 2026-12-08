@@ -240,7 +240,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             パステンプレートの出品は GET /api/v1/check が1つの URL に引けないので出さない。 */}
         {!isPathTemplate(endpoint.resourceUrl) ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="record-verdict-card">
-            <SellerVerdictCard host={endpointHost} listingUrl={endpoint.resourceUrl} initial={initialCheck} />
+            <SellerVerdictCard key={endpoint.resourceUrl} host={endpointHost} listingUrl={endpoint.resourceUrl} initial={initialCheck} />
           </div>
         ) : null}
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}
