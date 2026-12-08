@@ -922,4 +922,103 @@ if (!TEST_DB) {
     assert.equal(row[0]?.status, "active");
     assert.equal(row[0]?.source, srq.SELLER_RETEST_REQUEST_SOURCE);
   });
+
+  // ---- 2026-12-09: 売り手が頼んだ測り直しで送った要求の記録（seller-request-as-sent.ts）
+  /** 支払い付き要求で fetch が受け取った URL とヘッダーを写す（記録と突き合わせる）。 */
+  const capturePaid = () => {
+    const seen: { url: string; headers: [string, string][]; payment: string[] }[] = [];
+    const impl = async (u: string, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      if (h.has("PAYMENT-SIGNATURE") || h.has("X-PAYMENT")) {
+        seen.push({
+          url: u,
+          headers: Object.entries((init?.headers ?? {}) as Record<string, string>),
+          payment: [h.get("PAYMENT-SIGNATURE"), h.get("X-PAYMENT")].filter((v): v is string => v !== null),
+        });
+      }
+      return fetchImpl(u, init);
+    };
+    return { seen, impl };
+  };
+
+  test("as-sent: seller-asked request keeps the exact paid URL and every non-payment header, no payment bytes", async () => {
+    await seedOnlyPending([catalog[2]!.id]);
+    const cap = capturePaid();
+    const s = await runSeller({ fetchImpl: cap.impl });
+    assert.equal(s.attempted, 1, JSON.stringify(s));
+    assert.equal(cap.seen.length, 1);
+    const sent = cap.seen[0]!;
+    assert.ok(sent.url.includes("?address="), sent.url);
+    const rows = (await rowsForRequest(catalog[2]!.id)).filter((r) => r.authNonce !== null);
+    assert.equal(rows.length, 1);
+    const meta = rows[0]!.rawResponseMeta as Record<string, unknown>;
+    const rec = meta.sellerRequestAsSent as { url: string; method: string; headers: { name: string; value: string }[]; omittedHeaderNames: string[] };
+    assert.ok(rec, JSON.stringify(Object.keys(meta)));
+    assert.equal(rec.url, sent.url);
+    assert.equal(rec.method, "GET");
+    assert.deepEqual(
+      rec.headers.map((h) => [h.name, h.value]),
+      sent.headers.filter(([n]) => n.toLowerCase() !== "payment-signature" && n.toLowerCase() !== "x-payment"),
+    );
+    assert.deepEqual(rec.omittedHeaderNames, ["payment-signature"]);
+    const whole = JSON.stringify(meta);
+    assert.ok(sent.payment.length === 1 && sent.payment[0]!.length > 20);
+    assert.equal(whole.includes(sent.payment[0]!), false, "payment header value leaked into raw_response_meta");
+    assert.equal(whole.includes(sent.payment[0]!.slice(0, 24)), false, "payment header prefix leaked");
+    // 公開の書き出し（export の全列）と bundle（evidence pack）に記録が出ない。
+    const { readLedgerExportRows } = await import("@/lib/observatory/ledger-export");
+    const { readPurchaseForEvidencePack } = await import("@/lib/observatory/evidence-pack");
+    const exp = await readLedgerExportRows(db, { kind: "rolling_days", days: 366 }, { includeErc8004Agent: true, includeAsyncResult: true, includeDelivery: true });
+    const pack = await readPurchaseForEvidencePack(db, rows[0]!.id);
+    const ua = rec.headers.find((h) => h.name === "user-agent")!.value;
+    for (const [label, out] of [["export", JSON.stringify(exp)], ["bundle", JSON.stringify(pack)]] as const) {
+      assert.equal(out.includes("sellerRequestAsSent"), false, `${label} carries the record key`);
+      assert.equal(out.includes(ua), false, `${label} carries the recorded user-agent`);
+      assert.equal(out.includes("omittedHeaderNames"), false, `${label} carries the record`);
+    }
+    assert.ok(exp.rows.length >= 1, "export read the row");
+    assert.ok(pack, "bundle read the row");
+  });
+
+  test("as-sent: a re-measure vet402 chose itself (requestedBy vet402) records nothing extra", async () => {
+    await clearPurchases();
+    const own = [{ ...catalog[0]!, id: "test-seller-retest-own", requestedBy: "vet402" as const }];
+    const s = await runSeller({ sellerRetestCatalog: own });
+    assert.equal(s.attempted, 1, JSON.stringify(s));
+    const rows = await rowsForRequest("test-seller-retest-own");
+    assert.ok(rows.some((r) => r.authNonce !== null));
+    for (const r of rows) assert.equal("sellerRequestAsSent" in ((r.rawResponseMeta ?? {}) as object), false);
+  });
+
+  test("as-sent: an ordinary (census) purchase records nothing extra", async () => {
+    await truncateAll();
+    process.env.OBSERVATORY_L1_CENSUS = "on";
+    process.env.OBSERVATORY_SELLER_RETEST_ENABLED = "false";
+    const ordinary = await insertOrdinaryListing("as-sent-ordinary.example/x", catalog[0]!.payTo);
+    await db.insert(schema.x402L0Probes).values({ endpointId: ordinary, method: "GET", verdict: "pass", probedAt: new Date() });
+    const ordinaryFetch = async (u: string, init?: RequestInit) => {
+      if (u.startsWith("https://as-sent-ordinary.example/")) {
+        const h = new Headers(init?.headers);
+        if (!h.has("PAYMENT-SIGNATURE") && !h.has("X-PAYMENT")) {
+          return new Response(challengeDoc(catalog[0]!.payTo), { status: 402, headers: { "content-type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "PAYMENT-RESPONSE": Buffer.from(JSON.stringify({ success: true, transaction: txForUrl(u), network: "eip155:8453", payer: PAYER })).toString("base64"),
+          },
+        });
+      }
+      return fetchImpl(u, init);
+    };
+    await runSeller({ limit: 0, fetchImpl: ordinaryFetch });
+    const rows = rowsOf(
+      await db.execute(sql`
+        SELECT raw_response_meta AS m, auth_nonce FROM x402_l1_purchases WHERE endpoint_id = ${ordinary}::uuid
+      `),
+    );
+    assert.ok(rows.some((r) => r.auth_nonce !== null), JSON.stringify(rows));
+    for (const r of rows) assert.equal(JSON.stringify(r.m).includes("sellerRequestAsSent"), false);
+  });
 }

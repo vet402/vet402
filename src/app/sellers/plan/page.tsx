@@ -40,6 +40,13 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         vet402 buys from it again with its own wallet and adds that purchase to the public record, whatever comes back.
         Asking does not change how the verdict is read.
       </p>
+      <p className="doc-p">
+        For a re-measure a seller asks for, and only for that one, vet402 keeps a private record of the paid request it
+        sent: the full URL with its query, exactly as sent, and every request header vet402 set except the payment
+        header. The payment and authorization values are never recorded. On request, vet402 sends that record to the
+        seller who asked, so it can be laid next to the listing. The record is not part of the public record or the
+        exports. Other purchases get no such record.
+      </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
       <p className="doc-p">
         Need the purchase within 24 hours? Each seller page has a priority re-measure:{" "}

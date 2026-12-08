@@ -26,6 +26,8 @@ export type SellerRequestGate = {
   expectedPayTo: string;
   network: string;
   maxAmountUnits: bigint;
+  /** 2026-12-09: 売り手の申し込みか（省略は売り手）。送った要求の記録（seller-request-as-sent.ts）だけが読む。 */
+  requestedBy?: "seller" | "vet402";
 };
 
 export type SellerRequestUnpaid = {
@@ -188,6 +190,7 @@ export function sellerRequestGateOf(req: SellerRetestRequest): SellerRequestGate
     expectedPayTo: req.payTo,
     network: req.network,
     maxAmountUnits,
+    requestedBy: req.requestedBy ?? "seller",
   };
 }
 

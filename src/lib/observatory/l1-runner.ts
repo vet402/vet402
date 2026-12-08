@@ -102,6 +102,7 @@ import { RLUSD_CURRENCY_HEX, RLUSD_ISSUER } from "./xrpl-constants";
 import { SETTLEMENT_DAY, UTC_TODAY, withDailyFallback } from "@/lib/settlements/rollup";
 import { l1TierWhere, SETTLEMENT_WINDOW_DAYS } from "./coverage";
 import { censusHostSql, RETEST_L2_STALE_SQL, RETEST_LISTINGS_SQL, RETEST_SELLERS_SQL } from "./retest-sellers-sql";
+import { sellerRequestAsSentMeta } from "./seller-request-as-sent";
 import { NO_DOMAIN_TRACK_RECORD_JSON, registeredDomainOf, registeredDomainSql } from "./registered-domain";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
 import { declaredRequestBody, declaredRequestUrl, selectPaidRequestBody, type RequestBodySource, type RequestQuerySource } from "./declared-input";
@@ -5673,17 +5674,30 @@ async function purchaseOne(input: {
     // 2026-09-19（独立レビュー W-4）: safe-fetch が別オリジンの境界で資格情報を落としたら、
     // その事実をここで受け取る（最初の 1 回だけ）。下の status の判定で使う。
     let credentialStripped: { from: string; to: string } | null = null;
+    // 2026-12-09: fetch に渡す URL とヘッダーをここで 1 回だけ作り、売り手が頼んだ測り直しの行には同じ物を記録する
+    // （seller-request-as-sent.ts・支払いのヘッダーは名前と値の照合で外す）。送る値は従来と同じ。
+    const paidUrlSent = paidRequestUrl?.url ?? candidate.resourceUrl;
+    const paidHeadersSent: Record<string, string> = {
+      accept: "application/json",
+      "user-agent": httpUserAgent,
+      [header.headerName]: header.headerValue,
+      ...(method === "POST" ? { "content-type": "application/json" } : {}),
+    };
+    const sellerAsSentMeta = sellerRequestAsSentMeta({
+      sellerRequest: candidate.sellerRequest,
+      userAgentKind: requestUserAgentKind,
+      method,
+      url: paidUrlSent,
+      headers: paidHeadersSent,
+      paymentHeaderName: header.headerName,
+      paymentHeaderValue: header.headerValue,
+    });
     try {
-      paid = await fetchImpl(paidRequestUrl?.url ?? candidate.resourceUrl, {
+      paid = await fetchImpl(paidUrlSent, {
         method,
         signal: paidController.signal,
         redirect: "follow",
-        headers: {
-          accept: "application/json",
-          "user-agent": httpUserAgent,
-          [header.headerName]: header.headerValue,
-          ...(method === "POST" ? { "content-type": "application/json" } : {}),
-        },
+        headers: paidHeadersSent,
         ...(paidRequestBody ? { body: paidRequestBody.body } : {}),
       },
         {
@@ -5990,6 +6004,8 @@ async function purchaseOne(input: {
             return h ? { responseHeaders: h } : {};
           })()
         : {}),
+      // 売り手が頼んだ測り直しで送った URL とヘッダー（2026-12-09・内部専用・支払いの値は無い）。他の行は鍵ごと無い。
+      ...sellerAsSentMeta,
       // census / retest の候補から来た行（2026-09-28）。どちらでもなければ鍵ごと無い。
       ...(selectionMeta ?? {}),
       ...(gatewayMeta ?? {}),
@@ -6119,6 +6135,8 @@ async function purchaseOne(input: {
               ...(paidBodyRead.incomplete === L1_BODY_OVER_CAP_REASON ? { bodyTruncated: true } : {}),
               ...(paidResponseFingerprintRecord(paid !== null, paidBodyRaw, paidBodyFailure) ?? {}),
               ...requestBodyRecord(paidRequestBody),
+              // 売り手に渡すと約束した記録なので縮めた記録でも落とさない（2026-12-09・上限つきで小さい）。
+              ...sellerAsSentMeta,
               ...(selectionMeta ?? {}),
               ...(gatewayMeta ?? {}),
               // Hedera: 合計の上限と照合が読む tinybar。縮めた記録でも落とさない。

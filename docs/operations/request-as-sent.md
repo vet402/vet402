@@ -2,7 +2,20 @@
 
 売り手から頼まれた測り直しでは、vet402 が送ったクエリの全部と、支払い以外のヘッダーの名前と値をその売り手に渡す（2026-12-08 x402 Slack で holistis に約束）。行には hash しか残っていないので、`scripts/request-as-sent.ts` で行とその購入の 402（`challenge_402`）から組み立て直し、記録の sha256 と一致したものだけを渡す。決済の経路は変えない。売り手には何も送らない。
 
-## 手順
+## 2026-12-09 からの行は記録をそのまま出す
+
+売り手が頼んだ測り直し（依頼表の `requestedBy` が省略か `seller`）で、送った User-Agent が `vet402` の行は、ランナーが支払い付き要求の URL（クエリ込み・送ったとおり）と、支払い・認可を除くヘッダーを `raw_response_meta.sellerRequestAsSent` に残す（`src/lib/observatory/seller-request-as-sent.ts`）。その行は組み立て直さずに次で出す。出力は売り手へ貼れる英語の文で、送信はしない。
+
+```bash
+PGOPTIONS='-c default_transaction_read_only=on' ./node_modules/.bin/tsx scripts/seller-request-as-sent.ts <purchase_id> \
+  --db-url-file ~/vouch/.env.production.local
+```
+
+- 終了コード: `0` は出した、`1` は断った（記録なし・盲検・vet402 自身の買い直し・行なし）、`2` は使い方か接続の誤り。
+- 記録の無い行（12/09 より前・盲検・標本のブラウザ風 UA・vet402 自身の買い直し・通常の購入）は下の組み立て直しを使う。
+- このキーは内部専用。公開の書き出し・API・頁は読まない（`tests/seller-request-as-sent.test.ts` が固定）。
+
+## 手順（組み立て直し・12/09 より前の行）
 
 ```bash
 cd <vouch の worktree>
