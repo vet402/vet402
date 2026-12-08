@@ -247,10 +247,10 @@ export default async function PrivacyPage() {
             {/* 2026-12-08 privacy D3: keyless_daily_usage（src/lib/keyless-daily/usage.ts）。ip_hash は
                 keylessDailyIpHash = sha256(週の salt + IP)。前日より古い行は purge-logs が消す（src/lib/cron/log-retention.ts）。 */}
             <li>
-              <strong>Key-less daily free limit</strong> (<code>keyless_daily_usage</code>, since 2026-12-01): to apply
+              <strong>Key-less daily free limit</strong> (<code>keyless_daily_usage</code>, since 2026-11-30): to apply
               the daily free limit to key-less calls, a count per UTC day for each{" "}
               <code>sha256(salt + IP address)</code>, using the weekly salt described below. The IP address itself is
-              not stored. Since 2026-12-08 a daily scheduled job deletes the rows for UTC days before the previous day
+              not stored. Starting 2026-12-09 (03:00 UTC), a daily scheduled job deletes the rows for UTC days before the previous day
             </li>
             <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
@@ -309,8 +309,8 @@ export default async function PrivacyPage() {
               <strong>Purchase receipts sent to vet402</strong> (<code>safepay_reports</code>, since 2026-12-06): when a
               buyer sends vet402 a signed receipt of a paid call, vet402 stores the network, the transaction hash, the
               seller&apos;s hostname, the URL that was bought with its query, fragment and any user name or password
-              removed (since 2026-12-08), the seller&apos;s payout address, the amount, whether the call was delivered,
-              the HTTP status, a SHA-256 hash of the receipt, how the signature was checked, and the block number. It
+              removed (for receipts received from 2026-12-09), the seller&apos;s payout address, the amount, whether the call was delivered,
+              the HTTP status, a SHA-256 hash of the receipt, how the signature was checked, and the block number, and when vet402 received it. It
               does not store the paying wallet address or the receipt itself.{" "}
               <strong>Priority re-test requests</strong> (<code>priority_retest_requests</code>): the listing URL as it
               appears in the public catalog, the method, hostname, network and payout address of that listing, the
