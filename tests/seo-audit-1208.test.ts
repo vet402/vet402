@@ -98,3 +98,14 @@ test("P1-5: a host with zero settled purchases stays out; a host with one settle
 test("P2: /x402 links to /x402/ways-to-check-a-seller", () => {
   assert.match(read("src/app/x402/page.tsx"), /href="\/x402\/ways-to-check-a-seller"/);
 });
+
+// 2026-12-08 audit round 2 N-9: a seller whose latest attempt was not on Base is not called "on Base".
+test("seller heading drops 'on Base' when the latest attempt is on another chain", async () => {
+  const { sellerHeading } = await import("@/components/site/sellers/SellersViews");
+  assert.equal(
+    sellerHeading("1gateway.dev", "2026-11-29T01:00:00Z", "Arbitrum One"),
+    "1gateway.dev: x402 purchase results, latest attempt 2026-11-29 on Arbitrum One",
+  );
+  assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z", "Base"), "a.example: x402 purchase results on Base, latest attempt 2026-11-29");
+  assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z"), "a.example: x402 purchase results on Base, latest attempt 2026-11-29");
+});

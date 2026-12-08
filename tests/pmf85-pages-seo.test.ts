@@ -70,7 +70,8 @@ test("next.config に /pricing redirect が無い", () => {
 
 test("比較ページの title・5 選択肢・引用 URL と取得日", () => {
   const src = read("src/app/x402/ways-to-check-a-seller/page.tsx");
-  assert.match(src, /Ways to check an x402 seller before paying \| vet402/);
+  assert.match(src, /x402 seller checks compared: x402scan, Watch402, vet402 \| vet402/);
+  assert.doesNotMatch(src, /Look at this when I /);
   assert.match(src, /Pay and read the response/);
   assert.match(src, /Read the 402 yourself/);
   assert.match(src, />x402scan</);
@@ -120,8 +121,10 @@ test("比較ページ: 引用2文・順序・blockquote・ダッシュとセミ�
   assert.equal(/unlike/i.test(prose), false);
   assert.equal(/\bdoes not\b/i.test(prose), false);
   assert.equal(/[\u2014\u2013;]/.test(prose), false);
-  assert.ok(src.indexOf("Pay and read the response") < src.indexOf("Watch402"));
-  assert.ok(src.indexOf("Watch402") < src.indexOf("vet402 pays with real"));
+  // 本文の順序（12/08 から title に Watch402 の名が入るので、h1 より後ろで比べる）。
+  const body = src.slice(src.indexOf("<h1"));
+  assert.ok(body.indexOf("Pay and read the response") < body.indexOf("Watch402"));
+  assert.ok(body.indexOf("Watch402") < body.indexOf("vet402 pays with real"));
 });
 
 test("sitemap.ts に /pricing と比較ページ・評判 50 件用の読み", async () => {

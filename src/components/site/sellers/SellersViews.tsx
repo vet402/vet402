@@ -93,9 +93,9 @@ export const TITLE_MAX = 60;
 export function sellerHeading(host: string, lastAttemptAt: string | null, chain: string | null = null): string {
   const day = lastAttemptAt && /^\d{4}-\d{2}-\d{2}/.test(lastAttemptAt) ? lastAttemptAt.slice(0, 10) : null;
   if (!day) return `${host}: x402 purchase results on Base`;
-  return chain
-    ? `${host}: x402 purchase results on Base, latest attempt ${day} on ${chain}`
-    : `${host}: x402 purchase results on Base, latest attempt ${day}`;
+  // 2026-12-08 監査 N-9: 最新の試行が Base 以外のとき「on Base … on Arbitrum One」と矛盾した。そのときは Base と言わない。
+  if (chain && !/^base$/i.test(chain)) return `${host}: x402 purchase results, latest attempt ${day} on ${chain}`;
+  return `${host}: x402 purchase results on Base, latest attempt ${day}`;
 }
 
 /** /sellers の表題（2026-09-29 第2巡: いつの結果かを日付で言う）。day は boardAsOfDay。 */

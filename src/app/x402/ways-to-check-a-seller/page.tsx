@@ -7,7 +7,8 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { CHECK_SELLER } from "@/components/site/x402-answers";
 
 const PATH = "/x402/ways-to-check-a-seller";
-const TITLE = "Ways to check an x402 seller before paying | vet402";
+// 2026-12-08 監査 N-9: /x402/check-a-seller（手順の意図）と取り合わないよう、比較の意図に寄せる。
+const TITLE = "x402 seller checks compared: x402scan, Watch402, vet402 | vet402";
 const H1 = "Ways to check an x402 seller before paying";
 const DESCRIPTION =
   "Five ways to learn about an x402 seller before paying: the payment flow, the 402 response, public indexes, and vet402 purchase records.";
@@ -63,7 +64,7 @@ export default async function WaysToCheckSellerPage() {
           <span>Pay and read the response</span>
         </h2>
         <p className="doc-p">
-          In the x402 flow, the buyer pays and then reads the response. Look at this when I am already in a payment flow and need the post-payment body.
+          In the x402 flow, the buyer pays and then reads the response. Use this when you are already in a payment flow and need the post-payment body.
         </p>
         <p className="doc-p text-brand-lift">
           Source:{" "}
@@ -125,7 +126,7 @@ export default async function WaysToCheckSellerPage() {
           <span>vet402</span>
         </h2>
         <p className="doc-p">
-          vet402 pays with real x402 purchases and publishes the outcome of each purchase as a record. Look at this when I want purchase outcomes vet402 measured with its own funds.
+          vet402 pays with real x402 purchases and publishes the outcome of each purchase as a record. Use this when you want purchase outcomes vet402 measured with its own money.
         </p>
         {stats ? (
           <p className="doc-p">
