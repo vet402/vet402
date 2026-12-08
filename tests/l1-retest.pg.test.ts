@@ -295,7 +295,9 @@ if (!TEST_DB) {
                 : {}),
             },
           },
-          quality: l.demand === "high" ? { l30DaysTotalCalls: 5000, l30DaysUniquePayers: 500 } : { l30DaysTotalCalls: 10, l30DaysUniquePayers: 1 },
+          // 2026-12-09: 「需要が高い」は払い手 99（動的な優先の閾値 100 の 1 つ下）。main*.example は実績のある売り手なので、
+          // 500 のままだと動的な優先（l1-priority.ts）に入り、この試験が前提にする「優先でない普通の主候補」でなくなる。
+          quality: l.demand === "high" ? { l30DaysTotalCalls: 5000, l30DaysUniquePayers: 99 } : { l30DaysTotalCalls: 10, l30DaysUniquePayers: 1 },
         });
       });
       await syncCatalog({ fetchResult: { items, totalCount: items.length, fetchedCount: items.length, complete: true }, today: "2026-09-28" });

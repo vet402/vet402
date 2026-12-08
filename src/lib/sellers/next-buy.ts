@@ -12,16 +12,19 @@
 // 日次予算・需要の順・売り手ごとの日次上限・初回購入の枠は日ごとに変わるので計算しない（だから「目安」）。
 //
 // 定数は l1-runner.ts の値の写し（/sellers は l1-runner を import できない: tests/sellers-no-payment-imports.test.ts）。
+// 優先の判定（固定ホスト・動的な優先）だけは写しを持たず l1-priority.ts から読む（2026-12-09）。
 // tests/sellers-r6.test.ts が l1-runner の値・候補 SQL の status の並びと一致することを固定する。
 // ============================================================
 import { isPathTemplate } from "@/lib/observatory/path-template";
+import { DYNAMIC_PRIORITY_TOP_N, PRIORITY_SELLER_HOSTS, isPriorityResourceKey } from "@/lib/observatory/l1-priority";
 
 export const SWEEP_WINDOW_DAYS = 6;
 export const PRIORITY_SWEEP_WINDOW_DAYS = 1;
 export const MATURE_SWEEP_WINDOW_DAYS = 30;
 export const MATURE_SETTLED_MIN = 3;
 export const NON_SETTLING_COOLDOWN_STREAK = 3;
-export const PRIORITY_SELLER_HOSTS = ["x402.twit.sh", "x402.tavily.com", "stableenrich.dev", "api.exa.ai"] as const;
+// 優先の判定（固定ホスト・動的な優先）は写しを持たず ./l1-priority を読む（2026-12-09）。l1-priority は支払いの依存を持たない。
+export { PRIORITY_SELLER_HOSTS, DYNAMIC_PRIORITY_TOP_N };
 /** 冷却が数える status（候補 SQL の順のまま）。このうち settled / settle_claimed が 1 つでもあれば冷却しない。 */
 export const COOLDOWN_STATUSES = [
   "settled",
@@ -33,11 +36,8 @@ export const COOLDOWN_STATUSES = [
   "request_error",
 ] as const;
 
-/** l1-runner の isPriorityResourceKey と同じ判定（ホストそのものか、ホスト + "/"）。 */
-export function isPriorityKey(resourceKey: string): boolean {
-  const key = resourceKey.toLowerCase();
-  return PRIORITY_SELLER_HOSTS.some((h) => key === h || key.startsWith(`${h}/`));
-}
+/** 固定ホストの判定（l1-priority の isPriorityResourceKey そのもの）。 */
+export const isPriorityKey = isPriorityResourceKey;
 
 /** 出品ごとの材料（reader.ts の readSellerDetail が DB から読む。無ければ目安を出さない）。 */
 export interface NextBuyFacts {
@@ -52,6 +52,11 @@ export interface NextBuyFacts {
   /** 最新の L0 プローブの時刻（ISO8601 UTC・無ければ null）と記録した理由（2026-09-29 監査 7 周目）。 */
   latestL0At?: string | null;
   latestL0Reason?: string | null;
+  /**
+   * 動的な優先の上位 N 本に入っているか（2026-12-09・l1-priority の dynamicPriorityIdsSql を publicOnly で読む）。
+   * 省略は false（固定ホストの判定だけ）。
+   */
+  dynamicPriority?: boolean;
 }
 
 /**
@@ -89,6 +94,8 @@ export type NextBuy =
       notBefore: string;
       windowDays: number;
       basis: "priority" | "mature" | "default";
+      /** basis が priority のとき、固定ホスト（host）か動的な優先（demand）か。 */
+      priorityKind?: "host" | "demand";
       l0: string | null;
       /** 頁を読んだ時点で窓がもう明けている（notBefore が過去）。 */
       open: boolean;
@@ -106,14 +113,24 @@ export function nextBuyOf(
   if (!/^https:\/\//i.test(listing.resourceUrl)) return { kind: "not_bought", reason: "not_https" };
   if (!f) return null;
   if (f.cooldown) return { kind: "cooldown" };
-  const basis = isPriorityKey(listing.resourceKey) ? "priority" : f.settledCount >= MATURE_SETTLED_MIN ? "mature" : "default";
+  const fixedPriority = isPriorityKey(listing.resourceKey);
+  const priority = fixedPriority || f.dynamicPriority === true;
+  const basis = priority ? "priority" : f.settledCount >= MATURE_SETTLED_MIN ? "mature" : "default";
   const windowDays = basis === "priority" ? PRIORITY_SWEEP_WINDOW_DAYS : basis === "mature" ? MATURE_SWEEP_WINDOW_DAYS : SWEEP_WINDOW_DAYS;
   if (!f.lastAttemptAnyAt) return null;
   const t = Date.parse(f.lastAttemptAnyAt);
   if (!Number.isFinite(t)) return null;
   const end = t + windowDays * DAY_MS;
   const notBefore = new Date(end).toISOString().slice(0, 16).replace("T", " ");
-  return { kind: "window", notBefore: `${notBefore} UTC`, windowDays, basis, l0: f.latestL0Verdict, open: end <= nowMs };
+  return {
+    kind: "window",
+    notBefore: `${notBefore} UTC`,
+    windowDays,
+    basis,
+    ...(priority ? { priorityKind: fixedPriority ? ("host" as const) : ("demand" as const) } : {}),
+    l0: f.latestL0Verdict,
+    open: end <= nowMs,
+  };
 }
 
 /** 頁に出す 1〜2 文（null は書かない）。 */
@@ -129,7 +146,9 @@ export function nextBuyLine(nb: NextBuy | null): string | null {
   }
   const why =
     nb.basis === "priority"
-      ? "this host is on the priority list, bought at most once a day"
+      ? nb.priorityKind === "demand"
+        ? `this listing is among the ${DYNAMIC_PRIORITY_TOP_N} most-paid listings on Bazaar from sellers vet402 has already been delivered by, bought at most once a day`
+        : "this host is on the priority list, bought at most once a day"
       : nb.basis === "mature"
         ? `this listing has ${MATURE_SETTLED_MIN} or more settled purchases, so it is bought at most once every ${nb.windowDays} days`
         : `a listing is bought at most once every ${nb.windowDays} days`;

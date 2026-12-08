@@ -38,6 +38,7 @@ import {
 } from "./board";
 import { EXAMPLE_DOMAIN_PATTERN, SIGNED_ROW_STATUSES, sellerCandidateDay, type ChallengeAcceptSummary, type SellerRowFacts } from "./fix-modes";
 import { PATH_TEMPLATE_PG_REGEX } from "@/lib/observatory/path-template";
+import { dynamicPriorityIdsSql } from "@/lib/observatory/l1-priority";
 import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } from "./next-buy";
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
 import { BASE_NETWORKS, sellerHostSql } from "./host";
@@ -417,7 +418,9 @@ const NEXT_BUY_COLUMNS = sql`
                     ORDER BY nc.attempted_at DESC LIMIT ${NON_SETTLING_COOLDOWN_STREAK}) rc) AS nb_cooldown,
            (SELECT lp.verdict FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0,
            (SELECT to_char(max(lp.probed_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id) AS nb_l0_at,
-           (SELECT left(lp.fail_reason, 60) FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0_reason`;
+           (SELECT left(lp.fail_reason, 60) FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0_reason,
+           -- 動的な優先（2026-12-09・l1-priority）。公開の読み手なので盲検中の購入行は実績に数えない（publicOnly）。
+           (e.id IN (${dynamicPriorityIdsSql({ publicOnly: true })})) AS nb_dynamic_priority`;
 
 function nextBuyFactsOf(r: Record<string, unknown>): NextBuyFacts | null {
   if (typeof r.nb_cooldown !== "boolean") return null;
@@ -428,6 +431,8 @@ function nextBuyFactsOf(r: Record<string, unknown>): NextBuyFacts | null {
     latestL0Verdict: str(r.nb_l0),
     latestL0At: str(r.nb_l0_at),
     latestL0Reason: str(r.nb_l0_reason),
+    // 入っている時だけ持たせる（省略は false と同じ・next-buy の NextBuyFacts）。
+    ...(r.nb_dynamic_priority === true ? { dynamicPriority: true } : {}),
   };
 }
 

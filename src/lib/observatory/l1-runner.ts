@@ -105,6 +105,13 @@ import { censusHostSql, RETEST_L2_STALE_SQL, RETEST_LISTINGS_SQL, RETEST_SELLERS
 import { sellerRequestAsSentMeta } from "./seller-request-as-sent";
 import { NO_DOMAIN_TRACK_RECORD_JSON, registeredDomainOf, registeredDomainSql } from "./registered-domain";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
+import {
+  PRIORITY_SELLER_HOSTS,
+  isPriorityResourceKey,
+  isPrioritySql,
+  normalizedPayTo,
+  payToNormSql,
+} from "./l1-priority";
 import { declaredRequestBody, declaredRequestUrl, selectPaidRequestBody, type RequestBodySource, type RequestQuerySource } from "./declared-input";
 import type { RequestUserAgentKind } from "./request-user-agent-kind";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
@@ -1157,22 +1164,8 @@ export function paidTimeoutForBudget(
 /** Endpoints purchased within this window are not re-purchased (1判定1購買). */
 export const SWEEP_WINDOW_DAYS = 6;
 
-/**
- * Sellers with independently verified organic demand (要件定義v2 2026-08-14
- * §0.5): the rikocr8orh8 Bazaar survey (data 2026-07-28, methodology
- * reproducible, verified against the primary source) names these four as
- * carrying 73% of ALL organic Bazaar calls. The moat is the receipt
- * TIME-SERIES — a settle-through record with 3+ points on an endpoint buyers
- * actually depend on is worth more than 3 one-shot rows on the long tail —
- * so these hosts are pinned to the head of candidate selection and swept on
- * the shorter window below.
- */
-export const PRIORITY_SELLER_HOSTS = [
-  "x402.twit.sh",
-  "x402.tavily.com",
-  "stableenrich.dev",
-  "api.exa.ai",
-];
+// 優先売り手の固定ホストと動的な優先（2026-12-09）の判定は ./l1-priority に 1 か所だけ置く（/sellers も同じものを読む）。
+export { PRIORITY_SELLER_HOSTS, isPriorityResourceKey };
 
 /** Priority sellers may be re-purchased daily — repeats build the series. */
 export const PRIORITY_SWEEP_WINDOW_DAYS = 1;
@@ -1209,43 +1202,10 @@ export const MATURE_SETTLED_MIN = 3;
  */
 export const FIRST_PURCHASE_DAILY_QUOTA = 120;
 
-/**
- * resource_key is host+path; a priority host matches itself and any path under
- * it — but NOTHING else. The old `${h}%` matched any prefix, so a look-alike
- * host an attacker can register (`api.exa.aique.com/paid` under `api.exa.ai%`,
- * `x402.twit.shady.io/x` under `x402.twit.sh%`) would be pinned to the head of
- * candidate selection and re-purchased daily, siphoning the $25/day budget off
- * the real priority sellers. Anchoring each host on an exact match OR a `/`
- * path boundary closes that. SQL patterns and the JS predicate below are both
- * derived from the same host list so they cannot drift.
- */
-const PRIORITY_PATTERNS = PRIORITY_SELLER_HOSTS.flatMap((h) => [h, `${h}/%`]);
-
-/**
- * True iff a catalog resource_key belongs to a priority host: exactly the host,
- * or the host followed by a `/` path. Case-insensitive to mirror SQL ILIKE.
- * Exported for direct testing without a database.
- */
-export function isPriorityResourceKey(resourceKey: string): boolean {
-  const key = resourceKey.toLowerCase();
-  return PRIORITY_SELLER_HOSTS.some((h) => {
-    const host = h.toLowerCase();
-    return key === host || key.startsWith(`${host}/`);
-  });
-}
-
 // Operator (self) payTo denylist — the addresses L1 must never buy from — lives
 // in the dependency-light ./operator module so the public read path can share
 // it. Re-exported here for existing callers.
 export { operatorPayToDenylist };
-
-/**
- * `ILIKE ANY(ARRAY[$1, $2, …]::text[])` with each pattern as its own bound
- * parameter — a bare JS array binds as a single scalar on postgres-js and
- * fails with 42809 (wrong object type).
- */
-const prioritySqlArray = () =>
-  sql`ARRAY[${sql.join(PRIORITY_PATTERNS.map((p) => sql`${p}`), sql`, `)}]::text[]`;
 
 /**
  * 成熟の判定に数える行は **status='settled' だけ**。
@@ -1265,7 +1225,7 @@ const settledCountSql = (endpointRef: SQL) => sql`(
  * JS 側の sweepWindowDaysFor が同じ順番を持つ（予約もこの窓で締める）。
  */
 const sweepWindowDaysSql = (endpointRef: SQL, resourceKeyRef: SQL) => sql`(CASE
-            WHEN ${resourceKeyRef} ILIKE ANY(${prioritySqlArray()}) THEN ${PRIORITY_SWEEP_WINDOW_DAYS}::int
+            WHEN ${isPrioritySql(endpointRef, resourceKeyRef)} THEN ${PRIORITY_SWEEP_WINDOW_DAYS}::int
             WHEN ${settledCountSql(endpointRef)} >= ${MATURE_SETTLED_MIN} THEN ${MATURE_SWEEP_WINDOW_DAYS}::int
             ELSE ${SWEEP_WINDOW_DAYS}::int
           END)`;
@@ -1305,12 +1265,9 @@ const CENSUS_TRIED_HOSTS_SQL = sql`
  * 台帳の受取先の正規化（2026-09-29 監査 5 周目）。0x（EVM）は小文字、base58（Solana）と r アドレス（XRPL）は
  * 原文（小文字化すると別のアドレスになる）。予約は `accept.payTo` を同じ規則で書くので、同じ売り手の行はこの形で揃う。
  */
-export function normalizedPayTo(payTo: string): string {
-  return /^0x/i.test(payTo) ? payTo.toLowerCase() : payTo;
-}
+export { normalizedPayTo }; // 実体は ./l1-priority（動的な優先の payTo の比較と同じ規則）。
 
-/** normalizedPayTo の SQL 版。 */
-const payToNormSql = (col: SQL) => sql`(CASE WHEN ${col} ILIKE '0x%' THEN lower(${col}) ELSE ${col} END)`;
+// payToNormSql（normalizedPayTo の SQL 版）は ./l1-priority から import する（動的な優先と同じ式）。
 
 /**
  * L1 で買ってよい出品か（2026-09-29 監査 5 周目・中・お金）: https であり、カタログが受取先（pay_to）を宣言している。
@@ -2087,7 +2044,7 @@ function lazyPrimaryTargetsSql(input: {
     l1_primary_cand AS MATERIALIZED (
       SELECT e.id, e.status, e.resource_url,
              (bought.endpoint_id IS NULL) AS ord_unbought,
-             (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS ord_priority,
+             ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} AS ord_priority,
              e.quality_payers_30d AS ord_payers,
              e.quality_calls_30d AS ord_calls,
              bought.last_at AS ord_last,
@@ -2146,7 +2103,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   // baseColumns・coreWhereOf は 2026-11-29 に targetsSql の中から出した（買い直しの枠 refreshTargetsSql と同じ列・同じ条件を使うため）。
   // SQL の文字列は従来と 1 文字も変えていない（インデントもそのまま）。
   const baseColumns = sql`e.id, e.resource_url, e.method, e.price_amount, e.price_asset, e.pay_to, e.network, e.declared_schema, e.source,
-           (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS is_priority,
+           ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} AS is_priority,
            (${settledCountSql(sql`e.id`)} >= ${MATURE_SETTLED_MIN}) AS is_mature,
            -- レーンの accept 優先（2026-09-17）: このエンドポイントで決済済み／決済主張のある network と、
            -- 非決済が 1 度でも出た network（レビュー C4: どちらも優先の対象から外す）。
@@ -2376,7 +2333,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                ? sql`, e.resource_key,
            (${l1TierWhere(daily)}) AS celo_ord_tier,
            (NOT EXISTS (SELECT 1 FROM x402_l1_purchases np WHERE np.endpoint_id = e.id)) AS celo_ord_unbought,
-           (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS celo_ord_priority,
+           ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} AS celo_ord_priority,
            e.quality_payers_30d AS celo_ord_payers,
            e.quality_calls_30d AS celo_ord_calls,
            (SELECT max(lt.attempted_at) FROM x402_l1_purchases lt WHERE lt.endpoint_id = e.id) AS celo_ord_last,
@@ -2385,7 +2342,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                  ? sql`, e.resource_key,
            (${l1TierWhere(daily)}) AS avax_ord_tier,
            (NOT EXISTS (SELECT 1 FROM x402_l1_purchases np WHERE np.endpoint_id = e.id)) AS avax_ord_unbought,
-           (e.resource_key ILIKE ANY(${prioritySqlArray()})) AS avax_ord_priority,
+           ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} AS avax_ord_priority,
            e.quality_payers_30d AS avax_ord_payers,
            e.quality_calls_30d AS avax_ord_calls,
            (SELECT max(lt.attempted_at) FROM x402_l1_purchases lt WHERE lt.endpoint_id = e.id) AS avax_ord_last,
@@ -2431,7 +2388,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
         ? sql``
         : sql`ORDER BY (${l1TierWhere(daily)}) DESC,
              (NOT EXISTS (SELECT 1 FROM x402_l1_purchases np WHERE np.endpoint_id = e.id)) DESC,
-             (e.resource_key ILIKE ANY(${prioritySqlArray()})) DESC,
+             ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} DESC,
              e.quality_payers_30d DESC NULLS LAST, e.quality_calls_30d DESC NULLS LAST,
              -- 2026-10-17: 需要の値が同じ行の決め手。ここで並びのキーが尽きていたので、同点のどれを買うかは実行計画
              -- しだいだった（本番 10/17: 18〜53 位が同点 36 件・1 回の実行の通常候補は中央値 33 件）。待った時間が長い

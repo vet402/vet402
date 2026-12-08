@@ -61,6 +61,7 @@ import {
   PRIORITY_SELLER_HOSTS,
   PRIORITY_SWEEP_WINDOW_DAYS,
   SWEEP_WINDOW_DAYS,
+  isPriorityKey,
 } from "@/lib/sellers/next-buy";
 import { BASE_PAYER_PERIODS, shortPayer } from "@/lib/sellers/payers";
 import { PAYER_BALANCE_HISTORY } from "@/lib/observatory/payer-balance-history";
@@ -301,7 +302,10 @@ test("7: 次に買う目安の定数は l1-runner の値と同じ（/sellers は
   assert.equal(MATURE_SWEEP_WINDOW_DAYS, runner.MATURE_SWEEP_WINDOW_DAYS);
   assert.equal(MATURE_SETTLED_MIN, runner.MATURE_SETTLED_MIN);
   assert.equal(NON_SETTLING_COOLDOWN_STREAK, runner.NON_SETTLING_COOLDOWN_STREAK);
-  assert.deepEqual([...PRIORITY_SELLER_HOSTS], [...runner.PRIORITY_SELLER_HOSTS]);
+  // 優先の判定は写しではなく l1-priority の同じ物（2026-12-09）。固定ホストの一覧も判定の関数も同じ参照。
+  assert.equal(PRIORITY_SELLER_HOSTS, runner.PRIORITY_SELLER_HOSTS);
+  assert.equal(isPriorityKey, runner.isPriorityResourceKey);
+  assert.doesNotMatch(read("src/lib/sellers/next-buy.ts"), /"x402\.tavily\.com"/, "next-buy に固定ホストの写しを置かない");
   // 冷却の status の並びは候補 SQL と同じ
   const src = read("src/lib/observatory/l1-runner.ts");
   const at = src.indexOf("LIMIT ${NON_SETTLING_COOLDOWN_STREAK}");
@@ -324,6 +328,15 @@ test("7: 目安の計算（窓・優先・成熟・冷却・L0・形）。計算
   assert.match(nextBuyLine(mature) ?? "", /latest one reads fail\./);
   const prio = nextBuyOf({ resourceKey: "api.exa.ai/search", resourceUrl: "https://api.exa.ai/search" }, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass" }, NOW);
   assert.equal(prio?.kind === "window" && prio.windowDays, 1);
+  assert.equal(prio?.kind === "window" && prio.priorityKind, "host");
+  assert.match(nextBuyLine(prio) ?? "", /this host is on the priority list, bought at most once a day/);
+  // 動的な優先（2026-12-09）: 固定ホストでなくても、読み手が dynamicPriority を渡せば 1 日の窓。
+  const dyn = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass", dynamicPriority: true }, NOW);
+  assert.equal(dyn?.kind === "window" && dyn.windowDays, 1);
+  assert.equal(dyn?.kind === "window" && dyn.priorityKind, "demand");
+  assert.match(nextBuyLine(dyn) ?? "", /among the 10 most-paid listings on Bazaar from sellers vet402 has already been delivered by, bought at most once a day/);
+  const notDyn = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass", dynamicPriority: false }, NOW);
+  assert.equal(notDyn?.kind === "window" && notDyn.windowDays, 30);
   assert.deepEqual(nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 0, cooldown: true, latestL0Verdict: "pass" }), { kind: "cooldown" });
   assert.deepEqual(nextBuyOf({ resourceKey: "s.example/:id", resourceUrl: "https://s.example/:id" }, null), { kind: "not_bought", reason: "path_template" });
   assert.deepEqual(nextBuyOf({ resourceKey: "s.example/a", resourceUrl: "http://s.example/a" }, null), { kind: "not_bought", reason: "not_https" });
