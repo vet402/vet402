@@ -276,3 +276,10 @@ test("RWA Base settle writes the settlement row the meter matches", () => {
   assert.ok(recordAt > 0 && recordAt < settledAt, "recorded on the settled branch, before the 200");
   assert.ok(src.includes('rail: "x402"'));
 });
+
+test("discovery resource.url drops the payer's query and fragment", () => {
+  const a = paidCheckDiscovery("https://vet402.com/api/v1/paid/check?method=GET&url=https%3A%2F%2Fapi.exa.ai%2Fsearch%3Fref%3Danything");
+  const b = paidCheckDiscovery("https://vet402.com/api/v1/paid/check?url=https%3A%2F%2Fother.example%2Fx#frag");
+  assert.equal((a.resource as { url: string }).url, "https://vet402.com/api/v1/paid/check");
+  assert.equal((b.resource as { url: string }).url, (a.resource as { url: string }).url);
+});

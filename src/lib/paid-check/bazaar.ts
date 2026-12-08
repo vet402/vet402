@@ -91,9 +91,19 @@ export function paidCheckBazaarSchema() {
   };
 }
 
+/** 掲載する URL は route そのもの（origin + pathname）。払い手が決めるクエリ・# は入れない（12/08 確認役の指摘）。 */
+function routeUrlOnly(resourceUrl: string): string {
+  try {
+    const u = new URL(resourceUrl);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return resourceUrl.split(/[?#]/)[0];
+  }
+}
+
 export function paidCheckResource(resourceUrl: string) {
   return {
-    url: resourceUrl,
+    url: routeUrlOnly(resourceUrl),
     description: PAID_CHECK_DESCRIPTION,
     mimeType: "application/json",
     serviceName: PAID_CHECK_SERVICE_NAME,
