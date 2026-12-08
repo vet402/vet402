@@ -180,9 +180,16 @@ function vet402RecordHref(url: string | undefined | null): string | null {
 }
 
 /** P2-4: a bare domain ("example.com/path") gets https:// before it is checked. A URL that names any scheme is left as typed. */
+/**
+ * 2026-12-08 監査 N-7: https:// を補うのは「空白が無く、ドット付きのホスト名で始まる」入力だけ。
+ * それ以外（"not a url" など）はそのまま返し、new URL が落ちて画面内の例つき案内になる（サーバーへ送らない）。
+ */
+const BARE_HOST_START = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)+(?::\d{1,5})?(?:[/?#]|$)/u;
+
 export function withHttpsScheme(raw: string): string {
   const v = raw.trim();
   if (v === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
+  if (/\s/.test(v) || !BARE_HOST_START.test(v)) return v;
   return `https://${v}`;
 }
 
@@ -286,7 +293,7 @@ export function PasteCheck({
       const enc = encodeURIComponent(fetchQueryUrl(v));
       const checkP = fetch(`/api/v1/check?url=${enc}`, { signal: ac.signal })
         .then(async (res) => {
-          if (res.status === 400) return { err: "That is not an https URL vet402 can look up." as const, body: null };
+          if (res.status === 400) return { err: "vet402 checks https links only. Paste one that starts with https://." as const, body: null };
           if (res.status === 429)
             return { err: "Too many checks from this network. Try again in a minute." as const, body: null };
           if (res.status === 503 || !res.ok)

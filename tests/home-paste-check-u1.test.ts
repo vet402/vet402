@@ -446,7 +446,7 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
   await submit(CHECK_URL);
   const fixed = [
     `Paste a full https URL, for example https://horizonpulse.dev/api/market/quote.`,
-    "That is not an https URL vet402 can look up.",
+    "vet402 checks https links only. Paste one that starts with https://.",
     "Too many checks from this network. Try again in a minute.",
     "vet402 could not read its records just now. Try again shortly.",
     "vet402 has no purchase record for this URL.",
@@ -517,6 +517,14 @@ test("withHttpsScheme adds https:// only when the input names no scheme", () => 
   assert.equal(withHttpsScheme("https://example.com/path"), "https://example.com/path");
   assert.equal(withHttpsScheme("http://example.com/path"), "http://example.com/path");
   assert.equal(withHttpsScheme(""), "");
+  // 2026-12-08 audit N-7: only a dotted host name gets the scheme; anything else is left for the in-app hint.
+  assert.equal(withHttpsScheme("x402.org"), "https://x402.org");
+  assert.equal(withHttpsScheme("api.example.com:8443/v1?q=1"), "https://api.example.com:8443/v1?q=1");
+  assert.equal(withHttpsScheme("例え.jp/api"), "https://例え.jp/api");
+  assert.equal(withHttpsScheme("not a url"), "not a url");
+  assert.equal(withHttpsScheme("localhost/api"), "localhost/api");
+  assert.equal(withHttpsScheme("hello"), "hello");
+  assert.equal(withHttpsScheme("-bad.example.com"), "-bad.example.com");
 });
 
 test("a bare domain with a path is checked as https", async () => {
@@ -530,6 +538,18 @@ test("a bare domain with a path is checked as https", async () => {
   const input = dom.window.document.querySelector('input[name="url"]') as HTMLInputElement;
   assert.equal(input.value, "https://example.com/path");
   assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Paste a full https URL/);
+  unmount();
+});
+
+test("audit N-7: text that is not a URL stays as typed, shows the in-app hint, and sends no check", async () => {
+  await act(async () => {
+    root.render(React.createElement(PasteCheck, { cls }));
+  });
+  await submit("not a url");
+  assert.equal(productFetchCount(), 0);
+  const input = dom.window.document.querySelector('input[name="url"]') as HTMLInputElement;
+  assert.equal(input.value, "not a url");
+  assert.match(dom.window.document.body.textContent ?? "", /Paste a full https URL, for example/);
   unmount();
 });
 
