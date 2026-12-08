@@ -7,6 +7,14 @@ import { integrity13Active } from "@/lib/integrity/integrity-copy";
 const L0_RECHECK_CLIENT = "vet402-observatory-l0-recheck/1.0";
 const METHODOLOGY_SUFFIX = "(+https://vet402.com/observatory/methodology)";
 
+/**
+ * 2026-12-08: a seller who finds the vet402 User-Agent in their own logs lands on this paragraph.
+ * The link carries utm_source=l1-ua so a waitlist row from it can be counted (the UA string itself is unchanged).
+ */
+export const SELLER_PLAN_FROM_UA_HREF = "/sellers/plan?utm_source=l1-ua";
+export const SELLER_PLAN_FROM_UA_SENTENCE =
+  "If vet402 bought from your endpoint, you can ask for a free re-measure at /sellers/plan, which also links to your seller record.";
+
 export function methodologyL1IdentityHeading(
   at: Date = new Date(),
   release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
@@ -27,7 +35,8 @@ export function methodologyL1IdentityBodyPlain(
     return (
       `Every request in this pipeline (the unpaid L0 probe, the unpaid read of the 402 challenge, and the paid request itself) carries a User-Agent that says who vet402 is and links back to this page: ${uaList}. ` +
       "There is no rotation, no disguise and no attempt to look like an ordinary buyer. A seller who wants to treat vet402 differently can, and can do so from the first byte of the request. " +
-      "A purchase that succeeds for vet402 does not stand in for another buyer. The same seller can return a different answer to a request that does not carry this User-Agent, and this row does not show what that buyer received." +
+      "A purchase that succeeds for vet402 does not stand in for another buyer. The same seller can return a different answer to a request that does not carry this User-Agent, and this row does not show what that buyer received. " +
+      SELLER_PLAN_FROM_UA_SENTENCE +
       covertCorrection
     );
   }
@@ -39,7 +48,8 @@ export function methodologyL1IdentityBodyPlain(
     "Those purchases do not carry the vet402 User-Agent while the wallet is in use. The User-Agent is published with the wallet when it retires. " +
     "Each such purchase is recorded in the ledger on the day it is made, with a commitment to the payer and transaction, and is included in that day's anchored root. " +
     "The payer and transaction themselves are published when the wallet is retired. Blind purchase rows join past-day rollups only after the wallet retires. " +
-    `${methodLimitText(at, release)}` +
+    `${methodLimitText(at, release)} ` +
+    SELLER_PLAN_FROM_UA_SENTENCE +
     covertCorrection
   );
 }

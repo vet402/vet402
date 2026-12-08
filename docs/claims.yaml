@@ -2773,3 +2773,17 @@ claims:
     check: null
     why_unverifiable: "封印日ごとの有無は /api/v1/observatory/anchors を日付単位で読めるが、全日を1つの JSON 式で固定できない。tests/monthly-freeze.test.ts と tests/monthly-freeze-before-after.pg.test.ts が規則を固定する"
     verified_at: 2026-11-27
+  - id: methodology_l1_identity_seller_plan_from_ua
+    surface: src/lib/observatory/methodology-l1-identity-copy.ts
+    quote: "If vet402 bought from your endpoint, you can ask for a free re-measure at /sellers/plan, which also links to your seller record."
+    means: "方法論 §7 の UA の段落（売り手が自分のログの UA から辿って来る所）。/sellers/plan は seller_retest のフォームで無料の測り直しを受け付け（支払いの手順は無い）、host が無いときは /sellers（売り手頁の検索）へ、?host= があればその売り手頁へリンクする。リンクは ?utm_source=l1-ua 付きで、waitlist の note に utm_source=l1-ua が残る"
+    check: null
+    why_unverifiable: "頁の構成とリンク先の主張で、公開 GET が数値で返す種類ではない。tests/seller-plan-waitlist.test.ts が plan 頁の seller_retest フォームとリンク、方法論の段落のリンク先を固定する"
+    verified_at: 2026-12-08
+  - id: methodology_l1_identity_seller_plan_from_ua_jsx
+    surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
+    quote: "If vet402 bought from your endpoint, you can ask for a free re-measure at"
+    means: "上の文の JSX 版（リンクは TrackedLink で seller_plan_click として数える）"
+    check: null
+    why_unverifiable: "methodology_l1_identity_seller_plan_from_ua と同じ"
+    verified_at: 2026-12-08

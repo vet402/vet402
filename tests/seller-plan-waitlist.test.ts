@@ -386,3 +386,30 @@ test("SellerPlanLine renders the plan link with the host", () => {
   assert.match(html, /Is this your listing\?/);
   assert.match(readFileSync("src/components/site/SellerPlanLine.tsx", "utf8"), /event="seller_plan_click"/);
 });
+
+// 2026-12-08: the methodology User-Agent paragraph (where a seller lands from their own logs) links to the plan page.
+test("methodology L1 identity paragraph links sellers to /sellers/plan?utm_source=l1-ua, before and after Integrity 1.3", async () => {
+  const { MethodologyL1IdentityParagraph } = await import("@/components/observatory/MethodologyL1IdentityParagraph");
+  const { methodologyL1IdentityBodyPlain, SELLER_PLAN_FROM_UA_HREF, SELLER_PLAN_FROM_UA_SENTENCE } = await import(
+    "@/lib/observatory/methodology-l1-identity-copy"
+  );
+  assert.equal(SELLER_PLAN_FROM_UA_HREF, "/sellers/plan?utm_source=l1-ua");
+  // a release far ahead: both dates read the legacy body
+  const sample = { effectiveAtUtc: "2030-01-15T00:00:00.000Z", version: "2030-01-15.1" };
+  for (const at of [new Date("2026-12-01T00:00:00Z"), new Date("2027-01-01T00:00:00Z")]) {
+    const html = renderToStaticMarkup(createElement(MethodologyL1IdentityParagraph, { at }));
+    assert.match(html, /href="\/sellers\/plan\?utm_source=l1-ua"/);
+    assert.match(html, /If vet402 bought from your endpoint, you can ask for a free re-measure at/);
+    assert.ok(methodologyL1IdentityBodyPlain(at).includes(SELLER_PLAN_FROM_UA_SENTENCE));
+    assert.ok(methodologyL1IdentityBodyPlain(at, sample).includes(SELLER_PLAN_FROM_UA_SENTENCE));
+  }
+  assert.doesNotMatch(SELLER_PLAN_FROM_UA_SENTENCE, /\bwe\b/i);
+  assert.match(
+    readFileSync("src/components/observatory/MethodologyL1IdentityParagraph.tsx", "utf8"),
+    /href=\{SELLER_PLAN_FROM_UA_HREF\} event="seller_plan_click"/,
+  );
+  // the plan page answers the sentence: a free re-measure form, and a link to the seller record
+  const plan = renderToStaticMarkup(createElement(SellerPlanArticle, {}));
+  assert.match(plan, /Ask for a free re-measure/);
+  assert.match(plan, /href="\/sellers"/);
+});

@@ -2,7 +2,8 @@ import Link from "next/link";
 import { methodLimitText } from "@/lib/decision/rules-text";
 import { L0_CLIENT, L1_CLIENT } from "@/lib/evidence/publishable";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
-import { methodologyL1IdentityHeading } from "@/lib/observatory/methodology-l1-identity-copy";
+import TrackedLink from "@/components/site/TrackedLink";
+import { methodologyL1IdentityHeading, SELLER_PLAN_FROM_UA_HREF } from "@/lib/observatory/methodology-l1-identity-copy";
 
 const L0_RECHECK_CLIENT = "vet402-observatory-l0-recheck/1.0";
 const METHODOLOGY_SUFFIX = "(+https://vet402.com/observatory/methodology)";
@@ -12,6 +13,20 @@ function UserAgentCodes() {
     <>
       <code>{L0_CLIENT}</code>, <code>{L0_RECHECK_CLIENT}</code> and <code>{L1_CLIENT}</code>, each with{" "}
       <code>{METHODOLOGY_SUFFIX}</code>
+    </>
+  );
+}
+
+/** 2026-12-08: for a seller who followed the User-Agent from their own logs. Text matches SELLER_PLAN_FROM_UA_SENTENCE. */
+function SellerPlanFromUa() {
+  return (
+    <>
+      {" "}
+      If vet402 bought from your endpoint, you can ask for a free re-measure at{" "}
+      <TrackedLink href={SELLER_PLAN_FROM_UA_HREF} event="seller_plan_click" className="underline">
+        /sellers/plan
+      </TrackedLink>
+      , which also links to your seller record.
     </>
   );
 }
@@ -40,6 +55,7 @@ function LegacyBody() {
       vet402 differently can, and can do so from the first byte of the request. A purchase that succeeds for vet402 does
       not stand in for another buyer. The same seller can return a different answer to a request that does not carry
       this User-Agent, and this row does not show what that buyer received.
+      <SellerPlanFromUa />
       <CovertCorrection />
     </>
   );
@@ -61,6 +77,7 @@ function Integrity13Body({ at }: { at: Date }) {
       purchase is recorded in the ledger on the day it is made, with a commitment to the payer and transaction, and is
       included in that day&apos;s anchored root. The payer and transaction themselves are published when the wallet is
       retired. Blind purchase rows join past-day rollups only after the wallet retires. {methodLimitText(at)}
+      <SellerPlanFromUa />
       <CovertCorrection />
     </>
   );
