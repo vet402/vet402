@@ -141,14 +141,27 @@ cd ~/vouch && npx vercel rollback --yes
 特定の版へ戻すときは、正常だった版の URL を選んで渡す:
 
 ```bash
-npx vercel ls agent-trust --prod            # 本番デプロイの一覧（新しい順）。Status=Ready と Age を見る
-npx vercel inspect <deployment-url>          # その版の commit を確かめる
+npx vercel ls agent-trust --environment production   # 本番デプロイの一覧（新しい順）。Status=Ready と Age を見る（--prod は非推奨になった）
+npx vercel inspect <deployment-url>                   # 版の id・作成時刻・別名（vet402.com が付いているのが今の本番）
+npx vercel api "/v13/deployments/<dpl_id>?teamId=gokaku" | python3 -c "import json,sys;m=json.load(sys.stdin)['meta'];print(m['githubCommitSha'],m['githubCommitMessage'][:80])"
+                                                      # その版の commit（inspect は commit を出さない）
 npx vercel rollback <deployment-url> --yes
+npx vercel rollback status agent-trust               # 進行中のロールバックの有無
 ```
 
-チーム配下なら全コマンドに `--scope <team>` を付ける【要確認: 付けずに通るか】。
-Hobby プランで戻せるのは直前の本番 1 つだけ【要確認: 現在のプランと制限】。それより前へ
-戻すなら、正常だった状態へ `git revert` して push する（履歴を書き換えない）。
+**2026-12-08 に読み取りだけで確かめたこと**（本番は戻していない）:
+
+| 項目 | 実測 | 確かめ方 |
+|---|---|---|
+| `--scope` | `~/vouch`（`.vercel` でリンク済み）からは不要。別の場所からは `--scope gokaku` を付ける | `vercel ls agent-trust --environment production` を両方で実行 |
+| プラン | **Pro**（Hobby ではない） | `vercel api /v2/teams/gokaku` の `billing.plan` |
+| 戻せる範囲 | Pro は直前に限らず、過去の本番デプロイ（Ready）を選んで戻せる（Vercel の文書による。実行はしていない）。一覧は `vercel ls` の範囲 | 上のプランと Vercel の Instant Rollback の文書 |
+| 版と commit の対応 | 12/08 14:33 JST の本番 `dpl_9xZfw3xZHHTXzg6C9ZyaKr6X1TyM` = `67cd3803`（origin/main の先頭と一致） | 上の `vercel api /v13/deployments/…` |
+| 今の自動割り当て | `autoAssignCustomDomains: true`、`lastRollbackTarget: null`（ロールバック中ではない） | `vercel api "/v9/projects/agent-trust?teamId=gokaku"` |
+| cron | `vercel.json` の cron は版と一緒に戻る（プロジェクトに cron 定義あり） | 同上の `crons` |
+
+`git revert` して push する道も残す（履歴を書き換えない）。ロールバックはビルドを待たない（秒）、
+revert は 1 回のビルド（直近の実測で 2〜4 分・`vercel ls` の Duration）を待つ。
 
 ### 戻ったことの確認
 
@@ -162,10 +175,14 @@ npx vercel ls agent-trust --prod | head -5     # 本番の別名が戻した版�
 
 ### 戻したあとに必ずやること
 
-- **ロールバック中は、main への push が本番へ自動で出ない**【要確認: Vercel の
-  Instant Rollback は本番ドメインの自動割り当てを止める】。直した版を出すときは
+- **ロールバック中は、main への push が本番へ自動で出ない**。Vercel の Instant Rollback は
+  プロジェクトの本番ドメインの自動割り当てを止める（文書の挙動。2026-12-08 の実測では今は
+  `autoAssignCustomDomains: true`。戻した直後に同じ `vercel api "/v9/projects/agent-trust?teamId=gokaku"` で
+  `false` と `lastRollbackTarget` が入ったことを確かめる）。直した版を出すときは
   `npx vercel promote <deployment-url> --yes` で明示的に昇格する（またはダッシュボードの
   「Undo Rollback」）。忘れると、以後の修正が本番に出ないまま「直した」と思い込む。
+  昇格の後は `autoAssignCustomDomains` が `true` に戻ったことを同じ API で確かめる。
+- 戻したら §10 の告知を出す（利用者に見える症状があった場合）。
 - 戻した版が **DB の列を前提にしているか**を確かめる。列追加のマイグレーションは
   コードより先に当てる（§6）ので、コードだけ古い版に戻しても通常は壊れない。
   逆（新しいコードが、まだ当てていない列を読む）は 500 になる。
@@ -313,14 +330,10 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 | 公開ページ（HTML） | 30 分以内に正常表示へ |
 | 公開 API | 60 分以内に正常応答へ |
 
-**ロールバック（Vercel Instant Rollback）**
+**ロールバック**: 手順と挙動は §5（CLI・ダッシュボードの **Deployments → Instant Rollback** のどちらでもよい）。
+確認: `curl -sS -o /dev/null -w '%{http_code}\n' https://vet402.com/api/health` が `200`。
 
-1. Vercel ダッシュボード → **Deployments**
-2. 直前の正常な本番デプロイを選ぶ
-3. **Instant Rollback** を実行
-4. 確認: `curl -sS -o /dev/null -w '%{http_code}\n' https://vet402.com/api/health` が `200`
-
-**障害告知**: [https://vet402.com/status](https://vet402.com/status) に 1 行追記する（公開の障害告知場所）。
+**障害告知**: §10 の経路（/status の「Incidents and recoveries」）。
 
 ---
 
@@ -335,3 +348,65 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 5. 障害原因を切り分けたあと、接続先を元のブランチ／URL に戻す。復元用ブランチは保持期間のあと削除する
 
 **注意**: 接続先の差し替えはオーナー作業。走行中のデプロイと cron が同時に古い DB に書き込まないよう、必要なら §1 の支出停止と併用する。
+
+---
+
+## 10. 障害の告知（2026-12-08 監査 F）
+
+**経路は 1 つ**: `src/lib/health/incident-notices.ts` の `INCIDENT_NOTICES` に 1 件足し、main へ入れる
+（デプロイは push）。https://vet402.com/status の section 2「Incidents and recoveries」に出る。
+外部の status サービスは使わない（新しい契約をしない）。/status の 30 日の行（health_snapshots）は
+機械が書く「いつ赤かったか」、告知は人が書く「何が使えなかったか・直ったか・何をすればよいか」。
+
+**告知する線**（どれか 1 つ）:
+
+- `/api/health` の error（HTTP 503）が 5 分以上続いた
+- degraded（`{"status":"warn"}`・HTTP 200）が 30 分以上続いた
+- 判定の API（`/api/v1/resources/{id}/decision` 等）や支払いの面が、利用者から見て使えなかった
+- §5 のロールバック・§9 の DB の戻しをした
+
+短い赤（5 分未満の error・30 分未満の degraded）は告知しない。行に残るので足りる。
+
+**書き方**（英語・主語は vet402・we は使わない。試験 `tests/status-incident-notices.test.ts` が形を確かめる）:
+
+1. 気づいたら 15 分以内に `state: "investigating"` で 1 件（`resolvedAt: null`）。何が使えないかと、呼び手が何をすればよいか（再試行・待つ）を 1〜2 文。
+2. 原因が分かったら `identified`、直して様子を見ている間は `monitoring` を `updates` の末尾に足す（古い順）。
+3. 戻ったら `resolved` を足し、`resolvedAt` に復旧時刻（ISO UTC）を入れる。最後の状態と `resolvedAt` が食い違うと試験が落ちる。
+4. 復旧から 90 日で頁から自然に消える（一覧からは消さない）。
+5. 原因の 3 行は §4 の issue コメントに書く。告知に内部の原因（鍵名・上流の社名・アドレス）は書かない。
+
+**限界**: 告知はデプロイで出るので、Vercel そのもの（ビルドか配信）が止まっているときは出せない。
+そのときは X（x.com/vet402_com・サイトのフッターと同じ）で知らせる（文面は担当が用意し、投稿はオーナーが行う）。
+
+---
+
+## 11. 記録: 2026-12-08 07:05 JST の health 失敗（原因特定済み・障害ではない）
+
+**症状**: Mac の毎時監視 `~/Takeshi_Automation/scripts/uptime_hourly.py` が 07:05 JST に
+`vet402.com/api/health` を fail と記録（`state/uptime_hourly.json`:
+`HTTP 200 だが本文に ['"status":"ok"'] が無い`）。06:05 と 08:05 は ok。同じ時刻の
+`uptime-cron`（毎時 0 分・30 分）は health ok で、その節は /sellers の初バイト超過の通知だった。
+
+**原因**（一次データ 2 つが一致）:
+
+1. `health_snapshots`（本番 DB・読み取り専用）: 2026-12-07 22:05:11Z `degraded`・3815ms・
+   `scoring=degraded fresh: wallet_metrics_unavailable(deadline:wallet_metrics)`。22:05:16Z も同じ（cached）。
+   22:08:08Z に ok へ戻る。22:16:47Z と 22:19:29Z にも degraded が 1 回ずつ（同じ wallet_metrics・payee 側）。
+2. Vercel のログ（`vercel logs --scope gokaku -p agent-trust -e production --since 2026-12-07T22:00:00Z --until 2026-12-07T22:10:00Z`）:
+   - 22:05:08Z `log-scan-failover: primary refused eth_getLogs … code=-32011 "request limit reached"`（主 RPC の枠切れ・次の読み先へ切替）
+   - 22:05:11Z `score_signal_degraded: wallet_metrics: deadline_exceeded:wallet_metrics:3500ms` → `scoring_probe degraded`
+   - 22:05:16Z `wallet_metrics_alchemy: alchemy_timeout` と `wallet_metrics_unavailable …: blockscout_http_403`
+
+つまり、scoring の probe が使うウォレットの履歴の読み（Alchemy が時間切れ、代わりの Blockscout が 403）が
+3.5 秒の予算を超え、probe が degraded になった。`/api/health` は設計どおり **HTTP 200 `{"status":"warn"}`** を返した
+（2026-12-01 の liveness.ts の写像: degraded は warn・HTTP 503 は error だけ）。監視側は本文に `"status":"ok"` が
+あることだけを合格にしていたので、warn を fail と数えた。**利用者から見た停止は無い**（HTTP は 200、3 分で ok）。
+
+**直すもの**:
+
+- 監視側（`uptime_hourly.py`・執行部のリポ）: `"status":"warn"` を fail ではなく「劣化」として分けて記録する。
+  HTTP 503 か `"status":"error"` だけを fail にする（/status の section 5 の定義と同じ）。
+- 原因を残す計器は既にある: `health_snapshots.detail`（どの probe・どの読み・なぜ）と Vercel のログ。
+  ただし Vercel のログは保持が短いので、degraded/error を見たら**その日のうちに**上の 2 つを読む。
+  `health_snapshots` は DB に残るので、ログが消えた後も「どの読みが死んだか」までは辿れる。
+

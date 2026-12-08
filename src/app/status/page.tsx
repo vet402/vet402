@@ -16,6 +16,7 @@ import {
 } from "@/lib/health/status-cached-reads";
 import { CurrentIndexFreshness } from "@/components/site/status/CurrentIndexFreshness";
 import { StatusThirtyDayHistory } from "@/components/site/status/StatusThirtyDayHistory";
+import { StatusIncidentNotices } from "@/components/site/status/StatusIncidentNotices";
 
 /**
  * /status — B5, 2026-08-15. The record of vet402's own uptime, published the
@@ -248,6 +249,12 @@ export default async function StatusPage() {
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
+          <span>Incidents and recoveries</span>
+        </h2>
+        <StatusIncidentNotices now={renderedAt} />
+
+        <h2 className="sec-head">
+          <span className="sec-no">3.</span>
           <span>Data freshness, by chain</span>
         </h2>
         <p className="doc-p">
@@ -264,7 +271,7 @@ export default async function StatusPage() {
         </Suspense>
 
         <h2 className="sec-head">
-          <span className="sec-no">3.</span>
+          <span className="sec-no">4.</span>
           <span>Last 30 days, by day</span>
         </h2>
         <p className="doc-p">
@@ -289,7 +296,7 @@ export default async function StatusPage() {
         )}
 
         <h2 className="sec-head">
-          <span className="sec-no">4.</span>
+          <span className="sec-no">5.</span>
           <span>What ok / degraded / error mean here</span>
         </h2>
         <p className="doc-p">

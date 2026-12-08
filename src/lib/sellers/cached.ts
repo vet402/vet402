@@ -16,6 +16,7 @@
 // 2026-11-29: 大きな売り手向けに listings を Data Cache の上限以下に切り詰める（detail は v7）。
 // 2026-11-03: 一覧の totals に sellerRequestListings を足したので board は v4。
 // ============================================================
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
@@ -32,7 +33,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export class SellersUnavailable extends Error {}
 
-export const getSellerBoardCached: () => Promise<SellerBoard> = unstable_cache(
+const readSellerBoardDataCache: () => Promise<SellerBoard> = unstable_cache(
   async () => {
     const db = getDb();
     if (!db) throw new SellersUnavailable("database not configured");
@@ -41,6 +42,15 @@ export const getSellerBoardCached: () => Promise<SellerBoard> = unstable_cache(
   ["sellers:board:v4"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
+
+/**
+ * 2026-12-08 監査 F（/sellers の初バイト）: 一覧は約 5,000 ホスト分の大きな 1 件で、unstable_cache は
+ * 呼ぶたびに Data Cache を読みに行く（同じ要求の中でも束ねない・next/dist/server/web/spec-extension/
+ * unstable-cache.js）。/sellers は generateMetadata と頁本体と getIndexableSellerHostsCached の中で
+ * 同じ一覧を読むので、1 要求で同じ大きな 1 件を最大 3 回取り寄せていた。React の cache() で
+ * 1 要求 1 回に束ねる（描画の外＝API ルート・sitemap では素通しで、今までどおり毎回読む）。
+ */
+export const getSellerBoardCached: () => Promise<SellerBoard> = cache(() => readSellerBoardDataCache());
 
 export const getSellerDetailCached: (host: string) => Promise<SellerDetail | null> = unstable_cache(
   async (host: string) => {

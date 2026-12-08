@@ -35,6 +35,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function SellersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; side?: string }> }) {
+  // 2026-12-08 監査 F（初バイト）: 索引に出すホストの読みは一覧を待ってから始めていた（直列の取り寄せ 2 回）。
+  // 一覧と同時に始める。失敗の扱いは今までどおり（一覧は通知の頁へ、索引は空の集合へ）。
+  const indexableHostsRead = getIndexableSellerHostsCached().catch(() => [] as string[]);
   const params = await searchParams;
   let board: SellerBoard | null = null;
   try {
@@ -65,7 +68,7 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
   const page = Math.max(1, Math.trunc(Number(params.page ?? "1")) || 1);
   // 2026-09-29 第6巡: 区分の絞り込み（?side=seller|vet402|unsorted|delivered・知らない値は全部）。
   const side = parseSellerSideFilter(params.side);
-  const indexableHosts = await getIndexableSellerHostsCached().catch(() => [] as string[]);
+  const indexableHosts = await indexableHostsRead;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
