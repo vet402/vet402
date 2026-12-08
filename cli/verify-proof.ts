@@ -71,6 +71,22 @@ export const NONCE_CHECK_FROM_NONCE = 117;
 export const NONCE_CHECK_FROM_BLOCK = 67_690_658;
 /** 日の終わりからこれだけ経っても刻印が無ければ、ok を出さずに失敗にする（刻印は普段、封印の約 45 分後）。 */
 export const MAX_UNANCHORED_HOURS = 48;
+/**
+ * 証明（日の payload の merkle root 行）が出る最初の日。正直な vet402 はこれより前の日に not_covered を返すので、
+ * これより前の日の証明は偽物だけ（確認役 5 回目 N2: 12/07 より前の日を nonce 117 の後に別 root で刻み直すと ok になった）。
+ */
+export const PROOF_FROM_DAY = "2026-12-10";
+/**
+ * 試験だけが使う（今日の日付で受領証を出す DB 試験が、証明の出る日を前へ動かす）。利用者が自分の手元で設定する値で、
+ * vet402 の出す材料からは変えられない。
+ */
+export function proofFromDay(): string {
+  const v = process.env.VET402_VERIFY_PROOF_FROM_DAY_FOR_TESTS;
+  return v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : PROOF_FROM_DAY;
+}
+/** 日 D は D+1 の 10:30 UTC に封印する。封印直後は /anchors の一覧が CDN に最大 3 時間古く残る（確認役 5 回目 N1a）。 */
+export const SEAL_UTC_MINUTES = 10 * 60 + 30;
+export const STALE_LIST_AFTER_SEAL_HOURS = 4;
 export const DEFAULT_BASE_RPC = "https://mainnet.base.org";
 /** これより遅い刻印は ok の行に遅れを書く（刻印は封印の約 45 分後。遅い刻印は、刻む前に作り直す時間があったことを意味する）。 */
 export const LATE_ANCHOR_HOURS = 48;
@@ -252,6 +268,8 @@ export function verifyProofBundle(input: {
       sigOk = false;
     }
   }
+  const proofDay = proofFromDay();
+  add("covered_day", bundle.day >= proofDay, bundle.day >= proofDay ? `${bundle.day} is on or after ${proofDay}` : `vet402 serves no proofs for days before ${proofDay}`);
   add("signature", sigOk, key ? `checked with pinned kid ${key.kid}` : "no pinned key to check with");
 
   // 葉は作り直した値から（証明が名指す receipt_sha256 を信じない）。
@@ -545,9 +563,12 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   }
   // 始まりは固定の nonce と一覧の fromDay の刻印の小さい方。一覧が始まりを後ろへずらして 2 本目を範囲の外へ出せない。
   // 一覧の fromDay の刻印で始まりを前へ広げられるのは、fromDay が NONCE_CHECK_FROM_DAY より前のときだけ。
-  const floor = input.fromNonce ?? NONCE_CHECK_FROM_NONCE;
+  // 直接呼ばれても固定の nonce より後ろへはずらせない（確認役 5 回目 N3）。
+  const floor = Math.min(input.fromNonce ?? NONCE_CHECK_FROM_NONCE, NONCE_CHECK_FROM_NONCE);
   const listedStart = fromDay < NONCE_CHECK_FROM_DAY ? listedTx.get(fromDay)?.nonce ?? null : null;
   const start = listedStart === null ? floor : Math.min(floor, listedStart);
+  // 始まりの nonce が指す日。これより前の日の刻印が始まりの後にあれば、照合の範囲の外の日を刻み直したもの（確認役 5 回目 N2b）。
+  const startDay = listedStart !== null && listedStart < floor ? fromDay : NONCE_CHECK_FROM_DAY;
   if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
   for (const [d, t] of listedTx) {
     if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
@@ -616,6 +637,9 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
     if (!t.succeeded) {
       failedCount += 1;
       continue;
+    }
+    if (t.anchor.day < startDay) {
+      return bad(`${describe(t)}, an anchor of a day before ${startDay} sent after the starting anchor (nonce ${start}); a day outside the checked range was anchored again`);
     }
     if (input.day !== undefined && input.dayRoot !== undefined && t.anchor.day === input.day && t.anchor.root !== input.dayRoot.toLowerCase()) {
       return bad(`${describe(t)}: Base has an anchor of ${input.day} with another root than the day bytes you were served (${input.dayRoot})`);
@@ -826,6 +850,20 @@ export async function verifyAll(input: {
       if (!(e instanceof RpcUnreadableError)) throw e;
       lines.push(`ERROR base_anchor ${e.message}`);
       error = e.message;
+    }
+  }
+  // 封印の直後、/anchors の一覧が封印前のまま CDN に残り、その日の行が無い（head が null）。他の確かめが全部通り、
+  // 一覧の最新日より後の日で、封印から STALE_LIST_AFTER_SEAL_HOURS 以内なら retry。過ぎれば従来どおり mismatch。
+  if (!r.ok && input.head === null) {
+    const failed = r.checks.filter((c) => !c.pass).map((c) => c.name);
+    const listMax = (input.anchors ?? []).reduce((m, a) => (a.day > m ? a.day : m), "");
+    const sealMs = Date.parse(`${input.bundle.day}T00:00:00Z`) + 86_400_000 + SEAL_UTC_MINUTES * 60_000;
+    const now = input.nowMs ?? Date.now();
+    if (failed.length === 1 && failed[0] === "day_root" && input.bundle.day > listMax && now - sealMs <= STALE_LIST_AFTER_SEAL_HOURS * 3_600_000) {
+      lines.push(notCheckedNote(false));
+      const line = `retry (vet402's anchor list does not include ${input.bundle.day} yet; the day was sealed at 10:30 UTC and the list can be cached for up to 3h. Try again later; it fails if the day is still missing ${STALE_LIST_AFTER_SEAL_HOURS}h after the seal)`;
+      lines.push(line);
+      return { lines, code: 4, verdict: line };
     }
   }
   lines.push(notCheckedNote(nonceChecked));

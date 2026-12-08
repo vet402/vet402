@@ -278,7 +278,10 @@ export default function ReceiptsDocsPage() {
             the day&apos;s end), retry (exit 4), mismatch, or error (a value could not be read). retry means Base already has an
             anchor that /anchors does not list yet, for a day after its newest anchored day or for the day you check. /anchors is cached for up to three hours, so this
             can appear for a few hours after each daily anchor. Run the CLI again later; four hours after that anchor&apos;s
-            block time it is a mismatch instead. An ok line also says when the receipt was not
+            block time it is a mismatch instead. retry also appears right after a day is sealed (10:30 UTC the next day) while
+            the cached /anchors does not have that day yet; four hours after the seal it is a mismatch. A proof for a day before
+            2026-12-10 is a mismatch, because I publish proofs only from that day, and an anchor of a day before the starting
+            anchor that was sent after it is a mismatch too. An ok line also says when the receipt was not
             compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor
             leaves time to rebuild a day before it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when
             anchoring began.

@@ -14,6 +14,8 @@ import {
   PENDING_LISTING_HOURS,
   batchFromRpc,
   checkSignerHistory,
+  verifyProofBundle,
+  PROOF_FROM_DAY,
   run,
   checkCommitments,
   dayRootOf,
@@ -123,7 +125,7 @@ const noCommitments = async (): Promise<CommitmentsDoc> => ({});
 async function runAll(o: {
   bundle: ProofBundle;
   payload: string;
-  head: DayHead;
+  head: DayHead | null;
   rpc: JsonRpc;
   pinned: PinnedKey[];
   served?: { keys: { kid: string; x: string }[] };
@@ -475,10 +477,11 @@ test("出し分け攻撃（3周目 equiv.ts）: 同じ日に root の違う刻�
   ];
   const t2 = await seqRun({ seq, target: fakeD, w: x.forged, pinned: x.pinned, anchors: withFar(fakeD, x.forged.root), exactAnchors: true, start: 117 });
   assert.equal(t2.code, 1, t2.lines.join("\n"));
-  assert.ok(t2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 123") && /a second anchor of that day with another root|another root than the day bytes/.test(l)), t2.lines.join("\n"));
+  // 2026-12-09（確認役 5 回目 N2b）: 始まりより前の日（2026-01-01）を始まりの後に刻んだ nonce 122 で先に落ちる。どちらでも落ちることを見る。
+  assert.ok(t2.lines.some((l) => /^FAIL anchor_nonce nonce 12[23] /.test(l) && /a second anchor of that day with another root|another root than the day bytes|a day outside the checked range was anchored again/.test(l)), t2.lines.join("\n"));
   const o2 = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, anchors: withFar(realD, x.w.root), exactAnchors: true, start: 117 });
   assert.equal(o2.code, 1, o2.lines.join("\n"));
-  assert.ok(o2.lines.some((l) => l.startsWith("FAIL anchor_nonce") && /a second anchor of that day with another root|another root than the day bytes/.test(l)), o2.lines.join("\n"));
+  assert.ok(o2.lines.some((l) => l.startsWith("FAIL anchor_nonce") && /a second anchor of that day with another root|another root than the day bytes|a day outside the checked range was anchored again/.test(l)), o2.lines.join("\n"));
   // 前後の日を確かめる人にも、どちらの一覧を出しても落ちる。
   const { batch } = seqChain(seq, { start: 117 });
   const L1 = [...others, { day: DAY, rootHash: x.forged.root, prevRoot: PREV, anchoredTx: fakeD.hash }];
@@ -747,4 +750,49 @@ test("固定の鍵の valid_from / valid_until を ISO の時刻で書いても�
   assert.equal(r.verdict, "ok (on-chain)", r.lines.join("\n"));
   const outside = await runAll({ bundle: w.bundle, payload: w.payload, head, rpc: chain({ [TX]: anchorTx(DAY, w.root) }), pinned: [{ ...pinned, valid_until: `${DAY}T23:00:00Z` }] });
   assert.equal(outside.verdict, "mismatch", "valid_until の日は含まない");
+});
+
+// 2026-12-09 確認役 5 回目（N1a・N2・N3）
+test("5周目 N1a: 正直・封印直後で一覧が封印前のキャッシュ（D の行なし）→ 封印から4時間は retry、過ぎれば mismatch", async () => {
+  const x = seqWorld();
+  const realD = A(DAY, x.w.root);
+  const seq = [A("2026-12-07"), A("2026-12-08"), A("2026-12-09"), realD];
+  const { rpc, batch } = seqChain(seq, { start: 117 });
+  const anchors = listOf(seq).filter((a) => a.day !== DAY);
+  const seal = DAY_END + (10 * 60 + 30) * 60_000;
+  const early = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head: null, rpc, rpcBatch: batch, pinned: x.pinned, anchors, nowMs: seal + 3_600_000 });
+  assert.equal(early.code, 4, early.lines.join("\n"));
+  assert.match(early.verdict, /^retry \(vet402's anchor list does not include 2026-12-10 yet/);
+  const late = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head: null, rpc, rpcBatch: batch, pinned: x.pinned, anchors, nowMs: seal + 5 * 3_600_000 });
+  assert.equal(late.code, 1, late.lines.join("\n"));
+  // 一覧に D より後の日があるのに D の行が無いのはキャッシュでは説明できない → すぐ mismatch
+  const withLater = [...anchors, { day: "2026-12-11", rootHash: shaHex("r2026-12-11"), prevRoot: null, anchoredTx: null }];
+  const hidden = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head: null, rpc, rpcBatch: batch, pinned: x.pinned, anchors: withLater, nowMs: seal + 3_600_000 });
+  assert.equal(hidden.code, 1, hidden.lines.join("\n"));
+});
+
+test("5周目 N2: 12/10 より前の日の証明は mismatch・12/07 より前の日を nonce 117 の後に刻み直せば他人の確かめも mismatch", async () => {
+  const x = seqWorld();
+  const old = { ...x.w.bundle, day: "2026-11-30" } as ProofBundle;
+  const r = verifyProofBundle({ purchaseId: old.purchase_id, bundle: old, servedJwks: null, dayPayload: x.w.payload, head: null, pinnedKeys: x.pinned });
+  const c = r.checks.find((k) => k.name === "covered_day");
+  assert.ok(c && !c.pass, JSON.stringify(r.checks));
+  assert.equal(PROOF_FROM_DAY, "2026-12-10");
+  const realD = A(DAY, x.w.root);
+  const seq = [A("2026-12-07"), A("2026-12-08"), A("2026-11-30", shaHex("forged-1130")), A("2026-12-09"), realD];
+  const res = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, start: 117, nowMs: DAY_END + 12 * 3_600_000 });
+  assert.equal(res.code, 1, res.lines.join("\n"));
+  assert.ok(res.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("a day outside the checked range was anchored again")), res.lines.join("\n"));
+});
+
+test("5周目 N3: 照合関数を直接呼んで fromNonce を 117 より後ろにしても始まりは 117", async () => {
+  const x = seqWorld();
+  const fakeD = A(DAY, x.forged.root);
+  const realD = A(DAY, x.w.root);
+  const seq = [A("2026-12-07"), A("2026-12-08"), A("2026-12-09"), fakeD, realD];
+  const { batch } = seqChain(seq, { start: 117 });
+  const L = [...listOf(seq).filter((a) => a.day !== DAY), { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: realD.hash }];
+  const r = await checkSignerHistory({ fromDay: DAY, fromNonce: 121, anchors: L, batch, nowMs: DAY_END + 12 * 3_600_000 });
+  assert.equal(r.status, "mismatch", r.detail);
+  assert.equal(r.start ?? 117, 117);
 });

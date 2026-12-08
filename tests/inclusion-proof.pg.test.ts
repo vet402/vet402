@@ -21,6 +21,8 @@ import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const run = promisify(execFile);
+// 今日の日付の受領証で CLI を通すため、CLI の「証明が出る最初の日」（本番は 2026-12-10）を前へ動かす。execFile の子にも渡る。
+process.env.VET402_VERIFY_PROOF_FROM_DAY_FOR_TESTS = "2000-01-01";
 
 if (!TEST_DB) {
   test("inclusion proof pg (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
