@@ -192,15 +192,24 @@ export function lastDeliveredLabel(data: Pick<VerdictCardData, "lastDeliveredAt"
  * how old the last delivery is, and the API's evidence tier. For example "1 paid test, last delivery 19 days ago (aging)".
  */
 export function evidenceLine(
-  data: Pick<VerdictCardData, "paidAttempts" | "daysSinceLastDelivery" | "evidenceTier">,
+  data: Pick<VerdictCardData, "paidAttempts" | "daysSinceLastDelivery" | "evidenceTier"> &
+    Partial<Pick<VerdictCardData, "windowDays">>,
 ): string {
+  // 2026-12-08 監査 N-2: 件数は直近 window_days 日、最終配達は全期間。混ぜて読まれないよう窓を書く。
   const n = data.paidAttempts ?? 0;
-  const tests = `${n} paid ${n === 1 ? "test" : "tests"}`;
-  if (n === 0) return tests;
+  const w = data.windowDays ?? null;
+  const inWindow = w ? ` in the last ${w} days` : "";
   const d = data.daysSinceLastDelivery;
-  if (d === null) return `${tests}, none delivered`;
-  const days = Math.floor(d);
-  const ago = days === 0 ? "less than a day ago" : `${days} ${days === 1 ? "day" : "days"} ago`;
+  const ago = (x: number) => {
+    const days = Math.floor(x);
+    return days === 0 ? "less than a day ago" : `${days} ${days === 1 ? "day" : "days"} ago`;
+  };
+  if (n === 0) {
+    if (d === null || d === undefined) return `0 paid tests${inWindow}`;
+    return `No paid tests${inWindow}. Last delivery ${ago(d)}`;
+  }
+  const tests = `${n} paid ${n === 1 ? "test" : "tests"}${inWindow}`;
+  if (d === null || d === undefined) return `${tests}, none delivered`;
   const tier = data.evidenceTier && data.evidenceTier !== "none" ? ` (${data.evidenceTier})` : "";
-  return `${tests}, last delivery ${ago}${tier}`;
+  return `${tests}, last delivery ${ago(d)}${tier}`;
 }

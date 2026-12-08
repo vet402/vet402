@@ -150,7 +150,7 @@ const arbitrumAllow = {
 
 test("ALLOW card says the sample size, the age, and the API tier next to the verdict", () => {
   const d = verdictCardDataFromCheck(arbitrumAllow, "https://api.specstream.ai/v1/web-search", "x");
-  assert.equal(evidenceLine(d), "1 paid test, last delivery 19 days ago (aging)");
+  assert.equal(evidenceLine(d), "1 paid test in the last 30 days, last delivery 19 days ago (aging)");
   assert.match(read(VIEW), /data-testid="verdict-evidence"[\s\S]{0,40}evidenceLine\(data\)/);
 });
 
@@ -184,6 +184,12 @@ test("WARN with paid tests and no delivery says so, never a bare 0", () => {
     "https://api.example.com/v1/x",
     "x",
   );
-  assert.equal(evidenceLine(d), "2 paid tests, none delivered");
+  assert.equal(evidenceLine(d), "2 paid tests in the last 30 days, none delivered");
   assert.equal(d.terms, null);
+});
+
+test("audit N-2: zero tests in the window with an older delivery says both, not a bare count", () => {
+  const base = { paidAttempts: 0, evidenceTier: "stale", windowDays: 30 } as const;
+  assert.equal(evidenceLine({ ...base, daysSinceLastDelivery: 37.4 }), "No paid tests in the last 30 days. Last delivery 37 days ago");
+  assert.equal(evidenceLine({ ...base, daysSinceLastDelivery: null }), "0 paid tests in the last 30 days");
 });

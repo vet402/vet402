@@ -17,6 +17,7 @@ import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-re
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
+import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
 import { WideColumn } from "@/components/site/WideColumn";
@@ -184,6 +185,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     return n >= 0.01 ? `$${n.toFixed(2)}` : `$${n.toFixed(4).replace(/0+$/, "")}`;
   };
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const initialCheck = await readRecordPageCheck(endpoint.resourceUrl);
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Observatory", path: "/observatory" },
@@ -203,9 +205,11 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
 
         <div className="page-meta">
           <div className="page-meta-col">
-            <span>Endpoint record (L0 · L1)</span>
+            <span>Endpoint record: free probe and paid tests</span>
+            {/* 2026-12-08 監査 N-2: この語は無料の到達確認（L0）の結果で、下のカードの判定ではない。
+                "published state:" の語は surface-canary が読むので残す（大小は区別しない）。 */}
             <span className="inline-flex items-center gap-1.5">
-              Published state:{" "}
+              Free probe (no payment), published state:{" "}
               {publishedVerdict === "withdrawn" ? (
                 <span className="text-brand-lift">withdrawn</span>
               ) : (
@@ -236,7 +240,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             パステンプレートの出品は GET /api/v1/check が1つの URL に引けないので出さない。 */}
         {!isPathTemplate(endpoint.resourceUrl) ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="record-verdict-card">
-            <SellerVerdictCard host={endpointHost} listingUrl={endpoint.resourceUrl} />
+            <SellerVerdictCard host={endpointHost} listingUrl={endpoint.resourceUrl} initial={initialCheck} />
           </div>
         ) : null}
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}

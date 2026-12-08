@@ -12,12 +12,25 @@ import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
  * the same request the home paste box makes. Same-origin calls are labelled as the site and are not
  * counted as outside callers. The box keeps its height while it reads, so the page does not jump.
  */
-export function SellerVerdictCard({ host, listingUrl }: { host: string; listingUrl: string }) {
-  const [state, setState] = useState<{ kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" }>({
-    kind: "loading",
-  });
+export function SellerVerdictCard({
+  host,
+  listingUrl,
+  initial = null,
+}: {
+  host: string;
+  listingUrl: string;
+  /**
+   * 2026-12-08 監査 N-4: 記録ページはサーバーで読んだ check をそのまま渡す。HTML に判定が入り、
+   * 検索・AI・JS 無しでも結論が読める。渡されたらブラウザからは読み直さない。/sellers は渡さない（支払いのコードを読み込まない縛り）。
+   */
+  initial?: CheckJson | null;
+}) {
+  const [state, setState] = useState<{ kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" }>(
+    initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl)) } : { kind: "loading" },
+  );
 
   useEffect(() => {
+    if (initial) return;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 10_000);
     fetch(`/api/v1/check?url=${encodeURIComponent(listingUrl)}`, { signal: ac.signal })
@@ -34,7 +47,7 @@ export function SellerVerdictCard({ host, listingUrl }: { host: string; listingU
       clearTimeout(timer);
       ac.abort();
     };
-  }, [listingUrl]);
+  }, [listingUrl, initial]);
 
   if (state.kind === "ok") return <VerdictCardView data={state.data} host={host} showListing />;
   return (
