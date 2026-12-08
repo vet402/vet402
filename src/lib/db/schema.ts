@@ -1057,6 +1057,11 @@ export const x402L1Purchases = pgTable(
     index("x402_l1_purchases_pending_verify_idx")
       .on(t.attemptedAt)
       .where(sql`${t.settlementVerified} IS NULL AND ${t.txHash} IS NOT NULL`),
+    // 2026-12-08 オーナー承認: GET /api/v1/after-pay/wallet が盲検の財布かを lower(payer) で引く（after-pay/wallet-month-deps.ts）。
+    // payer は大文字まじりの行がある。本番には CREATE INDEX CONCURRENTLY で足した。
+    index("x402_l1_purchases_blind_payer_idx")
+      .on(sql`lower(${t.payer})`, t.blindUntil)
+      .where(sql`${t.blindUntil} IS NOT NULL`),
   ],
 );
 
@@ -1571,8 +1576,9 @@ export const settlementDaily = pgTable(
       .nullsNotDistinct(),
     // day 単体の索引は置かない: settlement_daily_key の先頭列が day なので、
     // センサスの期間走査も保持期間の削除もその索引で足りる。
-    // payer_id の索引も置かない（絞り込む問い合わせが無い）。集約表は
-    // 1 日 2 千行積むので、使わない索引 1 本が数十 MB になる。
+    // 2026-12-08 オーナー承認: GET /api/v1/after-pay/wallet の件数だけの日が payer_id で絞る（after-pay/wallet-month-deps.ts）。
+    // 索引が無いと表を全件読む（本番 EXPLAIN 30〜130 ms）。本番には CREATE INDEX CONCURRENTLY で足した。
+    index("settlement_daily_payer_day_idx").on(t.payerId, t.day),
     index("settlement_daily_endpoint_day_idx").on(t.endpointId, t.day),
     index("settlement_daily_payee_day_idx").on(t.payeeId, t.day),
   ],
