@@ -567,8 +567,6 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   const floor = Math.min(input.fromNonce ?? NONCE_CHECK_FROM_NONCE, NONCE_CHECK_FROM_NONCE);
   const listedStart = fromDay < NONCE_CHECK_FROM_DAY ? listedTx.get(fromDay)?.nonce ?? null : null;
   const start = listedStart === null ? floor : Math.min(floor, listedStart);
-  // 始まりの nonce が指す日。これより前の日の刻印が始まりの後にあれば、照合の範囲の外の日を刻み直したもの（確認役 5 回目 N2b）。
-  const startDay = listedStart !== null && listedStart < floor ? fromDay : NONCE_CHECK_FROM_DAY;
   if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
   for (const [d, t] of listedTx) {
     if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
@@ -626,6 +624,23 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   // 全 nonce を分ける。
   const describe = (t: SignerTx) =>
     `nonce ${t.nonce} (${t.hash}) is ${t.succeeded ? "a successful" : "a failed"} ${t.anchor ? `anchor of ${t.anchor.day}:${t.anchor.root}` : "transaction that is not an anchor"}`;
+  // 始まりの nonce の取引の日（startDay）。これより前の日の刻印が始まりの後にあるとき、その日の元の刻印は照合の範囲の外にある。
+  // 許すのは「一覧のその日の root と同じ root で、一覧がその日に載せる tx が範囲より前（nonce < start）にあり、Base で
+  // その日・その root の成功した刻印だと確かめられた」ときだけ（2026-08-14 の nonce 102 の同じ root の重複がこの型）。
+  // それ以外は範囲の外の日を刻み直したもの（確認役 5 回目 N2b）。6 回目 B1: 正直な 08-14 の重複を落としていたので直した。
+  const startDay = known.get(start)?.anchor?.day ?? NONCE_CHECK_FROM_DAY;
+  const originals = new Map<string, SignerTx | null>();
+  const originalOf = async (day: string, tx: string): Promise<SignerTx | null> => {
+    if (originals.has(day)) return originals.get(day)!;
+    const [raw, rc] = await batch([
+      { method: "eth_getTransactionByHash", params: [tx] },
+      { method: "eth_getTransactionReceipt", params: [tx] },
+    ]);
+    if (raw && rc === null) throw new RpcUnreadableError(`the RPC returned no receipt for ${tx}`);
+    const o = raw ? signerTxOf({ ...(raw as RawTx), hash: tx }, rc as { status?: string } | null) : null;
+    originals.set(day, o);
+    return o;
+  };
   let listedCount = 0;
   let dupCount = 0;
   let failedCount = 0;
@@ -639,7 +654,16 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
       continue;
     }
     if (t.anchor.day < startDay) {
-      return bad(`${describe(t)}, an anchor of a day before ${startDay} sent after the starting anchor (nonce ${start}); a day outside the checked range was anchored again`);
+      const row = listed.get(t.anchor.day);
+      const orig = row && row.tx !== t.hash.toLowerCase() ? await originalOf(t.anchor.day, row.tx) : null;
+      const sameRootDup =
+        row !== undefined && row.root === t.anchor.root && orig !== null && orig.succeeded && orig.nonce < start &&
+        orig.anchor?.day === t.anchor.day && orig.anchor.root === row.root;
+      if (!sameRootDup) {
+        return bad(`${describe(t)}, an anchor of a day before ${startDay} sent after the starting anchor (nonce ${start}) that is not a same-root copy of that day's earlier anchor; a day outside the checked range was anchored again`);
+      }
+      dupCount += 1;
+      continue;
     }
     if (input.day !== undefined && input.dayRoot !== undefined && t.anchor.day === input.day && t.anchor.root !== input.dayRoot.toLowerCase()) {
       return bad(`${describe(t)}: Base has an anchor of ${input.day} with another root than the day bytes you were served (${input.dayRoot})`);
@@ -859,7 +883,8 @@ export async function verifyAll(input: {
     const listMax = (input.anchors ?? []).reduce((m, a) => (a.day > m ? a.day : m), "");
     const sealMs = Date.parse(`${input.bundle.day}T00:00:00Z`) + 86_400_000 + SEAL_UTC_MINUTES * 60_000;
     const now = input.nowMs ?? Date.now();
-    if (failed.length === 1 && failed[0] === "day_root" && input.bundle.day > listMax && now - sealMs <= STALE_LIST_AFTER_SEAL_HOURS * 3_600_000) {
+    // まだ封印の時刻前なら、正直な vet402 は証明を出さない（未来の日の受領証で retry を続けさせない・6 回目 S6）。
+    if (failed.length === 1 && failed[0] === "day_root" && input.bundle.day > listMax && now >= sealMs && now - sealMs <= STALE_LIST_AFTER_SEAL_HOURS * 3_600_000) {
       lines.push(notCheckedNote(false));
       const line = `retry (vet402's anchor list does not include ${input.bundle.day} yet; the day was sealed at 10:30 UTC and the list can be cached for up to 3h. Try again later; it fails if the day is still missing ${STALE_LIST_AFTER_SEAL_HOURS}h after the seal)`;
       lines.push(line);

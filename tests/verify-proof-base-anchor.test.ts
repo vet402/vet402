@@ -796,3 +796,23 @@ test("5周目 N3: 照合関数を直接呼んで fromNonce を 117 より後ろ�
   assert.equal(r.status, "mismatch", r.detail);
   assert.equal(r.start ?? 117, 117);
 });
+
+test("6周目 B1: 始まりの後に、範囲より前の日の同じ root の写しがあり元の刻印が範囲の前に確かめられれば通す・元と root が違う一覧は落とす", async () => {
+  const x = seqWorld();
+  const realD = A(DAY, x.w.root);
+  const orig1206 = A("2026-12-06");
+  // nonce 116: 12/06 の元の刻印（範囲の外）、117: 12/07、118..: 12/08, 12/06 の同じ root の写し, 12/09, D
+  const seq = [orig1206, A("2026-12-07"), A("2026-12-08"), A("2026-12-06"), A("2026-12-09"), realD];
+  const { batch } = seqChain(seq, { start: 116 });
+  const L = [...listOf(seq).filter((a) => a.day !== "2026-12-06"), { day: "2026-12-06", rootHash: orig1206.root!, prevRoot: null, anchoredTx: orig1206.hash }];
+  const ok = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, anchors: L, batch, nowMs: DAY_END + 12 * 3_600_000 });
+  assert.equal(ok.status, "pass", ok.detail);
+  assert.match(ok.detail, /1 same-root duplicate/);
+  // 偽の root で刻み直し、一覧はその日に偽の root と元の（本物の root の）tx を載せる → 元の刻印と root が合わないので落とす
+  const forgedSeq = [orig1206, A("2026-12-07"), A("2026-12-08"), A("2026-12-06", shaHex("forged-1206")), A("2026-12-09"), realD];
+  const f = seqChain(forgedSeq, { start: 116 });
+  const LF = [...listOf(forgedSeq).filter((a) => a.day !== "2026-12-06"), { day: "2026-12-06", rootHash: shaHex("forged-1206"), prevRoot: null, anchoredTx: orig1206.hash }];
+  const bad = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, anchors: LF, batch: f.batch, nowMs: DAY_END + 12 * 3_600_000 });
+  assert.equal(bad.status, "mismatch", bad.detail);
+  assert.match(bad.detail, /not a same-root copy of that day's earlier anchor/);
+});
