@@ -256,22 +256,27 @@ export default function ReceiptsDocsPage() {
               its day, an anchor for a day the list leaves unanchored before its last anchored day, or a transaction that is
               not an anchor. So if vet402 anchored a day a second time with another root, no list vet402 can serve passes this
               check for a day from 2026-12-07 on: whichever of the two anchors the list names, the other is left over. This
-              rests on the RPC you use, and it runs once the day you check has its anchor on Base (not before). vet402 uses this
-              address for anchors alone, so any other transaction from it makes the check fail. Days before 2026-12-07 are
-              not checked this way (--nonce-check-from moves the first day, and the CLI then takes that day&apos;s nonce from
-              the list).
+              rests on the RPC you use. vet402 uses this address for anchors alone, so any other transaction from it makes the
+              check fail. The CLI asks /anchors with from=2026-12-07 so the list reaches the first day; a list that does not
+              reach it gives error. A receipt the RPC does not return is an error too, not a failed transaction. Days before
+              2026-12-07 are not checked this way. --nonce-check-from with an earlier day starts the check at that day&apos;s
+              anchor as the list names it, or at nonce 117 if that is earlier; a later day keeps nonce 117.
             </li>
             <li>
               Before the anchor. vet402 usually anchors a day within an hour after sealing it (sealing is 10:30 UTC on the
-              next day). Until then the day root is compared with vet402&apos;s own /anchors and not with Base, and the
-              last line says so. --require-onchain turns that case into exit 2. When 48 hours have passed since the day
-              ended and there is still no anchor, the CLI fails.
+              next day). While /anchors shows no anchoredTx for the day, the CLI still reads the anchor address from nonce 117
+              on. If Base has an anchor of that day, the answer is a mismatch when its root differs from the day bytes you
+              were served, or when /anchors already lists later anchored days; otherwise it is retry for up to four hours
+              after the anchor&apos;s block time (the list may be cached), then a mismatch. Only when Base has no anchor of
+              that day does the CLI print ok (not yet anchored on Base): the day root was then compared with vet402&apos;s own
+              /anchors and not with Base, and the last line says so. --require-onchain turns that case into exit 2. When 48
+              hours have passed since the day ended and there is still no anchor, the CLI fails.
             </li>
           </ol>
           <p className="text-[0.84375rem] text-brand">
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
             the day&apos;s end), retry (exit 4), mismatch, or error (a value could not be read). retry means Base already has an
-            anchor for a day after the newest anchored day on /anchors. /anchors is cached for up to three hours, so this
+            anchor that /anchors does not list yet, for a day after its newest anchored day or for the day you check. /anchors is cached for up to three hours, so this
             can appear for a few hours after each daily anchor. Run the CLI again later; four hours after that anchor&apos;s
             block time it is a mismatch instead. An ok line also says when the receipt was not
             compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor

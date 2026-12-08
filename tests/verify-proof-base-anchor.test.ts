@@ -14,6 +14,7 @@ import {
   PENDING_LISTING_HOURS,
   batchFromRpc,
   checkSignerHistory,
+  run,
   checkCommitments,
   dayRootOf,
   finalVerdict,
@@ -474,10 +475,10 @@ test("出し分け攻撃（3周目 equiv.ts）: 同じ日に root の違う刻�
   ];
   const t2 = await seqRun({ seq, target: fakeD, w: x.forged, pinned: x.pinned, anchors: withFar(fakeD, x.forged.root), exactAnchors: true, start: 117 });
   assert.equal(t2.code, 1, t2.lines.join("\n"));
-  assert.ok(t2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 123") && l.includes("a second anchor of that day with another root")), t2.lines.join("\n"));
+  assert.ok(t2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 123") && /a second anchor of that day with another root|another root than the day bytes/.test(l)), t2.lines.join("\n"));
   const o2 = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, anchors: withFar(realD, x.w.root), exactAnchors: true, start: 117 });
   assert.equal(o2.code, 1, o2.lines.join("\n"));
-  assert.ok(o2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 120") && l.includes("a second anchor of that day with another root")), o2.lines.join("\n"));
+  assert.ok(o2.lines.some((l) => l.startsWith("FAIL anchor_nonce") && /a second anchor of that day with another root|another root than the day bytes/.test(l)), o2.lines.join("\n"));
   // 前後の日を確かめる人にも、どちらの一覧を出しても落ちる。
   const { batch } = seqChain(seq, { start: 117 });
   const L1 = [...others, { day: DAY, rootHash: x.forged.root, prevRoot: PREV, anchoredTx: fakeD.hash }];
@@ -537,7 +538,7 @@ test("一覧に未登録の末尾の刻印: ブロック時刻から4時間以�
   const after = await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned, anchors: unlisted, nowMs: BLOCK_TIME_MS + 4.1 * 3_600_000 });
   assert.equal(after.code, 1, after.lines.join("\n"));
   assert.equal(after.verdict, "mismatch");
-  assert.ok(after.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("still not in vet402's list 4h after")), after.lines.join("\n"));
+  assert.ok(after.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("vet402 has not registered this anchor in its list 4h after")), after.lines.join("\n"));
   // 一覧を D で止めたまま3日分の刻印を送り続けても、4時間を過ぎれば落ちる。遠い未来の日の刻印を末尾に置いても同じ。
   const frozen = [...x.before(), d, A("2026-12-11"), A("2026-12-12"), A("2026-12-13")];
   const r1 = await seqRun({ seq: frozen, target: d, w: x.w, pinned: x.pinned, anchors: listOf(frozen, ["2026-12-11", "2026-12-12", "2026-12-13"]), nowMs: BLOCK_TIME_MS + 96 * 3_600_000 });
@@ -577,15 +578,17 @@ test("全 tx の照合（敵対）: 2本目の刻印・刻印でない取引・�
   }
 });
 
-test("全 tx の照合: 確かめる最初の日より前の日は確かめず NOTE に書く。呼び出しは配列でまとめ、往復の回数は日数で増えない", async () => {
+test("全 tx の照合: --nonce-check-from を後ろの日にしても始まりは 117 のまま。呼び出しは配列でまとめ、往復の回数は日数で増えない", async () => {
   const x = seqWorld();
   const d = A(DAY, x.w.root);
   const fake = A(DAY, x.forged.root);
   const seq = [...x.before(), d, fake];
-  const skipped = await seqRun({ seq, target: d, w: x.w, pinned: x.pinned, nonceCheckFromDay: "2026-12-11" });
-  assert.match(skipped.verdict, /^ok \(on-chain/);
-  assert.ok(!skipped.lines.some((l) => l.includes("anchor_nonce")));
-  assert.ok(skipped.lines.some((l) => l.startsWith("NOTE not checked") && l.includes("only Base anchor")));
+  // 4周目 S3b: 指定日を D や D より後にしても、照合は固定の nonce 117 から（後ろへずらして 2 本目を外へ出せない）。
+  for (const from of ["2026-12-11", DAY]) {
+    const later = await seqRun({ seq, target: d, w: x.w, pinned: x.pinned, nonceCheckFromDay: from });
+    assert.equal(later.verdict, "mismatch", `${from}\n${later.lines.join("\n")}`);
+    assert.ok(later.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("nonce 121")), later.lines.join("\n"));
+  }
 
   // 12-07 から 40 日分（全部一覧にある）: 往復は blockNumber・nonce・一覧の tx の 3 回。失敗 tx が混ざれば二分探索の分だけ増える（log）。
   const roundTrips = async (failedEvery: number) => {
@@ -616,6 +619,123 @@ test("全 tx の照合: 確かめる最初の日より前の日は確かめず N
   assert.equal(await callsFor(0), await callsFor(28));
   // 1 回ずつ叩く関数からも同じ形で作れる。
   assert.deepEqual(await batchFromRpc(seqChain(seq).rpc)([{ method: "eth_chainId", params: [] }]), ["0x2105"]);
+});
+
+test("4周目 S2 刻印を一覧から隠す: anchoredTx が null でも 117 から財布を走査し、Base にその日の刻印があれば ok を出さない", async () => {
+  const x = seqWorld();
+  const real = A(DAY, x.w.root);
+  const seq = [...x.before(), real];
+  const others = listOf(seq).filter((a) => a.day !== DAY);
+  const hidden = (w: ReturnType<typeof world>): DayHead => ({ day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: null });
+  const runHidden = async (o: { w: ReturnType<typeof world>; seq: STx[]; anchors: DayHead[]; nowMs?: number; requireOnchain?: boolean }) => {
+    const { rpc, batch } = seqChain(o.seq);
+    return runAll({ bundle: o.w.bundle, payload: o.w.payload, head: hidden(o.w), rpc, rpcBatch: batch, pinned: x.pinned, anchors: o.anchors, nowMs: o.nowMs, requireOnchain: o.requireOnchain });
+  };
+  // 偽の日（root が Base の刻印と違う）を刻印なしとして出す → 48h 以内でも、--require-onchain でも、47h 後でも mismatch。
+  for (const nowMs of [DAY_END + 12 * 3_600_000, DAY_END + 47 * 3_600_000]) {
+    for (const requireOnchain of [false, true]) {
+      const r = await runHidden({ w: x.forged, seq, anchors: [...others, hidden(x.forged)], nowMs, requireOnchain });
+      assert.equal(r.verdict, "mismatch", r.lines.join("\n"));
+      assert.equal(r.code, 1);
+      assert.ok(r.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("another root than the day bytes you were served")), r.lines.join("\n"));
+    }
+  }
+  // 同じ root でも、一覧が刻印なしと言うなら: 刻印から 4h 以内は retry（一覧のキャッシュ）、過ぎれば mismatch（登録していないと書く）。
+  const same = await runHidden({ w: x.w, seq, anchors: [...others, hidden(x.w)], nowMs: BLOCK_TIME_MS + 3_600_000 });
+  assert.equal(same.code, 4, same.lines.join("\n"));
+  const sameLate = await runHidden({ w: x.w, seq, anchors: [...others, hidden(x.w)], nowMs: BLOCK_TIME_MS + 5 * 3_600_000 });
+  assert.equal(sameLate.code, 1, sameLate.lines.join("\n"));
+  assert.ok(sameLate.lines.some((l) => l.includes("vet402 has not registered this anchor in its list")), sameLate.lines.join("\n"));
+  // 後の日が一覧にあるのに D を刻印なしと言う（4周目 S7 の形）→ すぐ mismatch、理由は「一覧に登録していない」。
+  const withLater = [...seq, A("2026-12-11")];
+  const s7 = await runHidden({ w: x.w, seq: withLater, anchors: [...listOf(withLater).filter((a) => a.day !== DAY), hidden(x.w)], nowMs: BLOCK_TIME_MS + 3_600_000 });
+  assert.equal(s7.code, 1, s7.lines.join("\n"));
+  assert.ok(s7.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("vet402 has not registered this anchor in its list (no anchoredTx for 2026-12-10")), s7.lines.join("\n"));
+  // 正直: Base にもその日の刻印が無い → ok (not yet anchored)、走査したと書く。48h を過ぎれば exit 3。
+  const none = x.before();
+  const honest = await runHidden({ w: x.w, seq: none, anchors: [...listOf(none), hidden(x.w)] });
+  assert.equal(honest.code, 0, honest.lines.join("\n"));
+  assert.match(honest.verdict, /^ok \(not yet anchored on Base\).*Base has no anchor of this day from the anchor wallet since nonce 117/);
+  const late = await runHidden({ w: x.w, seq: none, anchors: [...listOf(none), hidden(x.w)], nowMs: DAY_END + 49 * 3_600_000 });
+  assert.equal(late.code, 3, late.lines.join("\n"));
+});
+
+test("4周目 S3g/S3e --nonce-check-from: 一覧の日の刻印を後の同 root の刻み直しに向けても、始まりは min(117, その nonce)", async () => {
+  const x = seqWorld();
+  // nonce 110..: 12-01..12-09、偽の D、12-09 の同 root の刻み直し、本物の D。一覧は 12-09 → 刻み直し、D → 本物。
+  const days = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"].map((d) => A(d));
+  const fakeD = A(DAY, x.forged.root);
+  const re09 = A("2026-12-09");
+  const realD = A(DAY, x.w.root);
+  const seq = [...days, fakeD, re09, realD]; // 12-07 = nonce 116 だと固定値と合わないので start を 111 にして 12-07 = 117
+  const anchors = [...listOf(days).filter((a) => a.day !== "2026-12-09"), { day: "2026-12-09", rootHash: shaHex("r2026-12-09"), prevRoot: null, anchoredTx: re09.hash }];
+  for (const from of ["2026-12-09", "2026-12-01", undefined]) {
+    const r = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, anchors, nonceCheckFromDay: from, start: 111 });
+    assert.equal(r.verdict, "mismatch", `${from}\n${r.lines.join("\n")}`);
+    assert.ok(r.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes(fakeD.hash)), `${from}\n${r.lines.join("\n")}`);
+  }
+  // 正直な一覧なら、前の日を指定すればそこから（12-01 = nonce 111）照らして通る。
+  const honestSeq = [...days, realD];
+  const ok = await seqRun({ seq: honestSeq, target: realD, w: x.w, pinned: x.pinned, nonceCheckFromDay: "2026-12-01", start: 111 });
+  assert.equal(ok.code, 0, ok.lines.join("\n"));
+  assert.ok(ok.lines.some((l) => l.includes("every signer transaction from nonce 111")), ok.lines.join("\n"));
+});
+
+test("4周目 S5b RPC が receipt を null で返す: 失敗扱いにせず error（exit 1・理由つき）。刻印の tx 本体でも同じ", async () => {
+  const x = seqWorld();
+  const d = A(DAY, x.w.root);
+  const seq = [...x.before(), d, A(DAY, x.forged.root)];
+  const { rpc } = seqChain(seq);
+  const nullFor = (hash: string): JsonRpc => async (m, p) => (m === "eth_getTransactionReceipt" && String((p as unknown[])[0]).toLowerCase() === hash ? null : rpc(m, p));
+  const head: DayHead = { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: d.hash };
+  const anchors = [...listOf(seq).filter((a) => a.day !== DAY), head];
+  const second = nullFor(seq[6].hash);
+  const r = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head, rpc: second, rpcBatch: batchFromRpc(second), pinned: x.pinned, anchors });
+  assert.equal(r.code, 1, r.lines.join("\n"));
+  assert.match(r.verdict, /^error \(the RPC returned no receipt for/);
+  assert.ok(r.lines.some((l) => l.startsWith("ERROR anchor_nonce")));
+  const own = nullFor(d.hash);
+  const r2 = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head, rpc: own, rpcBatch: batchFromRpc(own), pinned: x.pinned, anchors });
+  assert.equal(r2.code, 1, r2.lines.join("\n"));
+  assert.match(r2.verdict, /^error \(the RPC returned no receipt for/);
+});
+
+test("4周目 S8 約1年後（2027-12）: from= で 2026-12-07 からの一覧を頼めば偽の失敗にならない。366 行しか返らなければ error で止まる", async () => {
+  const x = seqWorld();
+  const d = A(DAY, x.w.root);
+  const seq: STx[] = [A("2026-12-07"), A("2026-12-08"), A("2026-12-09"), d];
+  for (let t = Date.parse("2026-12-11T00:00:00Z"); t <= Date.parse("2027-12-20T00:00:00Z"); t += 86_400_000) seq.push(A(new Date(t).toISOString().slice(0, 10)));
+  const { rpc, batch } = seqChain(seq, { start: 117 });
+  const head: DayHead = { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: d.hash };
+  const full = [...listOf(seq).filter((a) => a.day !== DAY), head].sort((a, b) => b.day.localeCompare(a.day));
+  assert.ok(full.length > 366);
+  const asked: string[] = [];
+  const realFetch = globalThis.fetch;
+  const serve = (anchors: DayHead[]) =>
+    (async (url: string | URL) => {
+      const u = new URL(String(url));
+      asked.push(u.pathname + u.search);
+      if (u.pathname.endsWith("/proof")) return Response.json(x.w.bundle);
+      if (u.pathname === "/.well-known/vet402-keys.json") return Response.json({ keys: x.pinned.map((k) => ({ kid: k.kid, x: k.x })) });
+      if (u.pathname === "/api/v1/observatory/anchors/day") return new Response(x.w.payload);
+      if (u.pathname === "/api/v1/observatory/anchors") return Response.json({ anchors });
+      return new Response("nf", { status: 404 });
+    }) as typeof fetch;
+  const logs: string[] = [];
+  const realLog = console.log;
+  try {
+    console.log = (...a: unknown[]) => void logs.push(a.join(" "));
+    globalThis.fetch = serve(full);
+    const code = await run(x.w.bundle.purchase_id, "https://vet402.test", { rpc, rpcBatch: batch, pinnedKeys: x.pinned, heldReceipt: { body: x.w.bundle.receipt.receipt, receiptSha256: null } });
+    assert.equal(code, 0, logs.join("\n"));
+    assert.ok(asked.some((q) => q.startsWith("/api/v1/observatory/anchors?") && q.includes("from=2026-12-07")), asked.join("\n"));
+    assert.ok(logs.some((l) => l.startsWith("PASS anchor_nonce") && l.includes(`to ${116 + seq.length}`)), logs.join("\n"));
+    globalThis.fetch = serve(full.slice(0, 366));
+    await assert.rejects(run(x.w.bundle.purchase_id, "https://vet402.test", { rpc, rpcBatch: batch, pinnedKeys: x.pinned }), /did not return days back to 2026-12-07/);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.log = realLog;
+  }
 });
 
 test("固定の鍵の valid_from / valid_until を ISO の時刻で書いても、同じ日付なら落ちない", async () => {

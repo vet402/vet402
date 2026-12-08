@@ -43,8 +43,13 @@ export async function GET(request: NextRequest) {
   if (!Number.isFinite(days)) {
     return signedJson(request, { error: "invalid_days" }, { status: 400, headers: perCaller });
   }
+  // from=YYYY-MM-DD: その日から今までの行（days の 366 行の上限を超えて照合の始まる日まで届かせる）。
+  const fromParam = request.nextUrl.searchParams.get("from");
+  if (fromParam !== null && !/^\d{4}-\d{2}-\d{2}$/.test(fromParam)) {
+    return signedJson(request, { error: "invalid_from" }, { status: 400, headers: perCaller });
+  }
   try {
-    const anchors = (await getAnchors(days)).map(enrichAnchorRow);
+    const anchors = (await getAnchors(days, { from: fromParam })).map(enrichAnchorRow);
     const continuity = chainContinuity(anchors);
     const headDay = anchors[0]?.day ?? null;
     const publishedUtcDay = utcDayString();

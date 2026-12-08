@@ -221,4 +221,47 @@ if (!TEST_DB) {
 
     await db.execute(sql`TRUNCATE ledger_anchors, x402_l1_purchases, x402_endpoints CASCADE`);
   });
+
+  test("anchors の from=: 366 行を超えて照合の始まる日まで届く（約1年後に 2026-12-07 が一覧から落ちない）", async () => {
+    const { getAnchors } = await import("@/lib/observatory/anchors");
+    const { GET: anchorsGet } = await import("@/app/api/v1/observatory/anchors/route");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE ledger_anchors, ip_rate_limits`);
+    // 2026-12-07 から今日まで、1 日 1 行で 400 日以上（今日が 2027-12 を過ぎたのと同じ形）。
+    const start = Date.parse("2026-12-07T00:00:00Z");
+    // ヘッドは昨日（今日の日はまだ封印しない）。昨日から n 日遡る。
+    const n = Math.max(400, Math.ceil((Date.now() - DAY_MS - start) / DAY_MS) + 1);
+    const first = new Date(Date.now() - n * DAY_MS).toISOString().slice(0, 10);
+    await db.execute(sql`
+      INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, anchored_tx)
+      SELECT to_char(d, 'YYYY-MM-DD'), md5(d::text) || md5(d::text), NULL, 0, NULL
+      FROM generate_series(${first}::date, ${dayOffset(-1)}::date, interval '1 day') AS d
+    `);
+    const capped = await getAnchors(366);
+    assert.equal(capped.length, 366);
+    assert.ok(capped.at(-1)!.day > first, "days は 366 行で頭打ち");
+    const all = await getAnchors(366, { from: first });
+    assert.equal(all.length, n);
+    assert.equal(all.at(-1)!.day, first);
+    assert.equal(all[0].day > all.at(-1)!.day, true, "新しい順");
+    const res = await anchorsGet(new NextRequest(`http://localhost/api/v1/observatory/anchors?days=366&from=${first}`));
+    const body = (await res.json()) as { anchors: { day: string }[]; error?: string };
+    assert.equal(res.status, 200, JSON.stringify({ error: body.error }));
+    assert.equal(body.anchors.length, n);
+    assert.equal(body.anchors.at(-1)!.day, first);
+    const bad = await anchorsGet(new NextRequest("http://localhost/api/v1/observatory/anchors?from=2026-1-1"));
+    assert.equal(bad.status, 400);
+    assert.equal(((await bad.json()) as { error: string }).error, "invalid_from");
+    // 負荷: day は主キー（範囲の読み取りはその索引で済む）。
+    const pk = await db.execute(sql`
+      SELECT kcu.column_name FROM information_schema.table_constraints tc
+      JOIN information_schema.key_column_usage kcu ON kcu.constraint_name = tc.constraint_name
+      WHERE tc.table_name = 'ledger_anchors' AND tc.constraint_type = 'PRIMARY KEY'
+    `);
+    const pkRows = (Array.isArray(pk) ? pk : (pk as { rows?: unknown[] }).rows ?? []) as { column_name: string }[];
+    assert.deepEqual(pkRows.map((r) => r.column_name), ["day"]);
+    await db.execute(sql`TRUNCATE ledger_anchors, ip_rate_limits`);
+  });
 }

@@ -342,11 +342,26 @@ export type AnchorRow = {
   anchoredTx: string | null;
 };
 
-export async function getAnchors(days: number): Promise<AnchorRow[]> {
+/** from= で頼める行の上限（1 日 1 行なので約 10 年分。day は主キーで、範囲の読み取りはその索引で済む）。 */
+export const ANCHORS_FROM_MAX_ROWS = 3660;
+
+/**
+ * 新しい日から days 行（1〜366）。from（YYYY-MM-DD）を渡すと、その日から今までの行（新しい順・ANCHORS_FROM_MAX_ROWS まで）を返し、days は使わない。
+ * from= は検証 CLI（cli/verify-proof.ts）が、刻む財布の全 tx を照らし始める日（2026-12-07）まで一覧を届かせるための口（366 行では約 1 年で届かなくなる）。
+ */
+export async function getAnchors(days: number, opts: { from?: string | null } = {}): Promise<AnchorRow[]> {
   const span = Math.min(Math.max(Math.trunc(days) || 0, 1), 366);
   const db = getDb();
   if (!db) return [];
-  const raw = await db.execute(sql`
+  const from = opts.from ?? null;
+  if (from !== null && !DAY_RE.test(from)) throw new Error(`getAnchors: not a YYYY-MM-DD day: ${from}`);
+  const raw =
+    from !== null
+      ? await db.execute(sql`
+    SELECT day, root_hash, prev_root, entry_count, anchored_tx
+    FROM ledger_anchors WHERE day >= ${from} ORDER BY day DESC LIMIT ${ANCHORS_FROM_MAX_ROWS}
+  `)
+      : await db.execute(sql`
     SELECT day, root_hash, prev_root, entry_count, anchored_tx
     FROM ledger_anchors ORDER BY day DESC LIMIT ${span}
   `);

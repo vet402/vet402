@@ -9,14 +9,16 @@
 //   どの tx を読むか     /anchors の anchoredTx。Base で from・to・status・calldata の day と root を確かめ、日が NONCE_CHECK_FROM_DAY 以後なら
 //                       その日の刻印（既定は固定の nonce 117）から財布の今の nonce − 1 まで、刻む財布の全 tx を Base で特定し、
 //                       取得した /anchors の一覧 1 つで全部が説明できるか確かめる（checkSignerHistory）。同じ日に root の違う刻印が
-//                       2 本あれば、一覧がどちらを載せても mismatch（確かめる人ごとに一覧を出し分けても、どの一覧でも落ちる）
+//                       2 本あれば、一覧がどちらを載せても mismatch（確かめる人ごとに一覧を出し分けても、どの一覧でも落ちる）。
+//                       一覧の anchoredTx が null の日も同じ走査をし、Base にその日の刻印があれば ok を出さない
+//                       （root が違えば mismatch、同じなら刻印から4時間は retry・その後 mismatch）。RPC が receipt を返さなければ error
 //   刻印前の日の root    vet402 の /anchors とだけ照らす（最後の行に書く）。日の終わりから48時間を過ぎて刻印が無ければ失敗
 //
 // 信じる物（vet402 の API の外）:
 //   PINNED_SIGNING_KEYS  受領証の署名の公開鍵（このファイルに固定。--trust-key-file で自分が保存した鍵の束に替えられる）
 //   ANCHOR_SIGNER        日次 root を Base に刻む財布（このファイルに固定）
-//   NONCE_CHECK_FROM_*   財布の全 tx を確かめ始める日と nonce（このファイルに固定。--nonce-check-from で日を替えられる。
-//                       そのときの nonce は一覧のその日の刻印から取る）
+//   NONCE_CHECK_FROM_*   財布の全 tx を確かめ始める日と nonce（このファイルに固定。--nonce-check-from で前の日にだけ広げられ、
+//                       始まりは min(117, 一覧のその日の刻印の nonce)。後ろの日を渡しても 117 のまま）。一覧は from= でこの日から頼む
 //   Base の RPC          既定 https://mainnet.base.org（--rpc で自分のノードに替えられる）。chainId 8453 を確かめる
 //
 // 最後の行と exit:
@@ -279,6 +281,9 @@ export function verifyProofBundle(input: {
   return { ok: checks.every((c) => c.pass), checks, dayRoot, heldChecked };
 }
 
+/** RPC が値を返さなかった（null）。失敗とも成功とも決めず、error（exit 1）にする。 */
+export class RpcUnreadableError extends Error {}
+
 /** JSON-RPC を 1 回叩く関数。試験では差し替える。 */
 export type JsonRpc = (method: string, params: unknown[]) => Promise<unknown>;
 
@@ -331,7 +336,8 @@ export async function verifyBaseAnchor(input: {
   } | null;
   if (!tx) return { status: "mismatch", detail: `tx ${txHash} not found on Base` };
   const receipt = (await rpc("eth_getTransactionReceipt", [txHash])) as { status?: string } | null;
-  if (!receipt || receipt.status !== "0x1") return { status: "mismatch", detail: `tx ${txHash} did not succeed (status ${String(receipt?.status)})` };
+  if (!receipt) throw new RpcUnreadableError(`the RPC returned no receipt for ${txHash}`);
+  if (receipt.status !== "0x1") return { status: "mismatch", detail: `tx ${txHash} did not succeed (status ${String(receipt.status)})` };
   const from = String(tx.from ?? "").toLowerCase();
   if (from !== ANCHOR_SIGNER.toLowerCase()) return { status: "mismatch", detail: `from ${from} is not ${ANCHOR_SIGNER}` };
   if (String(tx.to ?? "").toLowerCase() !== from) return { status: "mismatch", detail: `to ${String(tx.to)} is not the sender` };
@@ -445,6 +451,8 @@ const isSigner = (a: unknown) => String(a ?? "").toLowerCase() === ANCHOR_SIGNER
 
 function signerTxOf(tx: RawTx, receipt: { status?: string } | null): SignerTx | null {
   if (!tx.hash || typeof tx.nonce !== "string" || !tx.blockNumber || !isSigner(tx.from)) return null;
+  // 受領（receipt）が null の取引を失敗として扱うと、成功した 2 本目を「隙間」に見せられる。読めなければ止める。
+  if (!receipt) throw new RpcUnreadableError(`the RPC returned no receipt for ${tx.hash} (nonce ${hexNum(tx.nonce)} of ${ANCHOR_SIGNER})`);
   const shaped = isSigner(tx.to) && (tx.value === undefined || BigInt(tx.value) === 0n);
   const parsed = shaped ? parseAnchorCalldata(String(tx.input ?? "")) : null;
   return {
@@ -457,13 +465,14 @@ function signerTxOf(tx: RawTx, receipt: { status?: string } | null): SignerTx | 
 }
 
 /** 照合の結果。pending は「一覧に未登録の末尾の刻印があり、その刻印から PENDING_LISTING_HOURS 以内」（retry・exit 4）。 */
-export type HistoryResult = { status: "pass" | "mismatch" | "pending"; detail: string };
+export type HistoryResult = { status: "pass" | "mismatch" | "pending" | "error"; detail: string; start?: number };
 
 /** 一覧に載っていない末尾の刻印を待つ長さ（その刻印のブロック時刻から）。一覧は CDN に最大 3 時間残る。過ぎれば失敗。 */
 export const PENDING_LISTING_HOURS = 4;
 
 /**
- * 照合の始まる nonce（fromNonce。無ければ一覧の fromDay の刻印の nonce）から、刻む財布の今の nonce − 1 まで、
+ * 照合の始まる nonce（fromNonce と、一覧の fromDay の刻印の nonce の小さい方。fromNonce は固定の 117 で、後ろへはずらせない）から、
+ * 刻む財布の今の nonce − 1 まで、
  * 全 nonce の取引を Base で特定し、どれも次のどれかであることを確かめる（一覧 1 つで全部が説明できるか）:
  *   a. 成功した刻印で、calldata の日と root が一覧のその日の root と一致する（一覧の載せる tx そのもの）
  *   b. 一覧の日と同じ日・同じ root の重複の刻印（何も変えないので許す。2026-08-14 の nonce 102 と同じ型）
@@ -476,13 +485,26 @@ export const PENDING_LISTING_HOURS = 4;
  */
 export async function checkSignerHistory(input: {
   fromDay: string;
+  /** 始まりの下限（固定の 117）。省くと NONCE_CHECK_FROM_NONCE。一覧はこれより後ろへ始まりをずらせない。 */
   fromNonce?: number | null;
   /** fromNonce の刻印のあるブロック（探す幅を狭める手がかり。違っていても答えは変わらない）。 */
   fromBlockHint?: number | null;
   anchors: readonly DayHead[];
   batch: JsonRpcBatch;
   nowMs: number;
+  /** 確かめている日と、日のバイト列から作り直した root。Base にその日の刻印が別の root であれば、一覧に関わらず mismatch。 */
+  day?: string;
+  dayRoot?: string;
 }): Promise<HistoryResult> {
+  try {
+    return await checkSignerHistoryInner(input);
+  } catch (e) {
+    if (e instanceof RpcUnreadableError) return { status: "error", detail: e.message };
+    throw e;
+  }
+}
+
+async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHistory>[0]): Promise<HistoryResult> {
   const { fromDay, batch } = input;
   const bad = (detail: string): HistoryResult => ({ status: "mismatch", detail });
   const listed = new Map<string, { tx: string; root: string }>();
@@ -492,6 +514,12 @@ export async function checkSignerHistory(input: {
     listed.set(a.day, { tx: String(a.anchoredTx).toLowerCase(), root: String(a.rootHash ?? "").toLowerCase() });
   }
   const lastListedDay = [...listed.keys()].sort().pop() ?? null;
+  // 一覧が照合の始まる日まで届いていなければ照合できない（届かない一覧で落とすと、正直な vet402 でも全員が失敗する）。
+  const oldestRow = input.anchors.map((a) => a.day).sort()[0] ?? null;
+  const reachDay = fromDay < NONCE_CHECK_FROM_DAY ? fromDay : NONCE_CHECK_FROM_DAY;
+  if (oldestRow === null || oldestRow > reachDay) {
+    return { status: "error", detail: `vet402's /anchors list does not reach back to ${reachDay} (oldest row: ${oldestRow ?? "none"}); ask with from=${reachDay}` };
+  }
 
   const [latestHex] = await batch([{ method: "eth_blockNumber", params: [] }]);
   const latest = hexNum(latestHex ?? "0x0");
@@ -515,8 +543,11 @@ export async function checkSignerHistory(input: {
     const t = listedTx.get(d);
     if (!t || !t.succeeded || t.anchor?.day !== d) return bad(`the anchor vet402 lists for ${d} (${v.tx}) is not a successful anchor of ${d} from ${ANCHOR_SIGNER}`);
   }
-  const start = input.fromNonce ?? listedTx.get(fromDay)?.nonce ?? null;
-  if (start === null) return bad(`vet402 lists no anchor for ${fromDay}, where the check of the signer's transactions starts`);
+  // 始まりは固定の nonce と一覧の fromDay の刻印の小さい方。一覧が始まりを後ろへずらして 2 本目を範囲の外へ出せない。
+  // 一覧の fromDay の刻印で始まりを前へ広げられるのは、fromDay が NONCE_CHECK_FROM_DAY より前のときだけ。
+  const floor = input.fromNonce ?? NONCE_CHECK_FROM_NONCE;
+  const listedStart = fromDay < NONCE_CHECK_FROM_DAY ? listedTx.get(fromDay)?.nonce ?? null : null;
+  const start = listedStart === null ? floor : Math.min(floor, listedStart);
   if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
   for (const [d, t] of listedTx) {
     if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
@@ -586,6 +617,9 @@ export async function checkSignerHistory(input: {
       failedCount += 1;
       continue;
     }
+    if (input.day !== undefined && input.dayRoot !== undefined && t.anchor.day === input.day && t.anchor.root !== input.dayRoot.toLowerCase()) {
+      return bad(`${describe(t)}: Base has an anchor of ${input.day} with another root than the day bytes you were served (${input.dayRoot})`);
+    }
     const row = listed.get(t.anchor.day);
     if (row) {
       if (t.anchor.root !== row.root) return bad(`${describe(t)}, but vet402's list gives ${t.anchor.day} the root ${row.root} (a second anchor of that day with another root)`);
@@ -593,21 +627,24 @@ export async function checkSignerHistory(input: {
       else dupCount += 1;
       continue;
     }
-    if (lastListedDay !== null && t.anchor.day <= lastListedDay) return bad(`${describe(t)}, a day vet402's list does not show as anchored, before its last anchored day ${lastListedDay}`);
+    if (lastListedDay !== null && t.anchor.day <= lastListedDay) {
+      return bad(`${describe(t)}, but vet402 has not registered this anchor in its list (no anchoredTx for ${t.anchor.day}, and the list has later anchored days up to ${lastListedDay})`);
+    }
     pending.push(t);
   }
   const summary = `every signer transaction from nonce ${start} to ${end - 1} is explained by vet402's list: ${listedCount} listed anchor(s), ${dupCount} same-root duplicate(s), ${failedCount} failed anchor attempt(s)`;
-  if (pending.length === 0) return { status: "pass", detail: summary };
+  if (pending.length === 0) return { status: "pass", detail: summary, start };
   const blockRes = await batch(pending.map((t) => ({ method: "eth_getBlockByNumber", params: [hexOfNum(t.block), false] })));
   for (const [i, t] of pending.entries()) {
     const ts = (blockRes[i] as { timestamp?: string } | null)?.timestamp;
     const atMs = ts ? hexNum(ts) * 1000 : null;
     if (atMs === null || input.nowMs - atMs > PENDING_LISTING_HOURS * 3_600_000) {
-      return bad(`${describe(t)}, still not in vet402's list ${PENDING_LISTING_HOURS}h after its block time${atMs ? ` ${new Date(atMs).toISOString()}` : " (unreadable)"}`);
+      return bad(`${describe(t)}, but vet402 has not registered this anchor in its list ${PENDING_LISTING_HOURS}h after its block time${atMs ? ` ${new Date(atMs).toISOString()}` : " (unreadable)"}`);
     }
   }
   return {
     status: "pending",
+    start,
     detail: `${summary}; ${pending.length} newer anchor(s) on Base are not in the list yet (${pending.map((t) => `nonce ${t.nonce} for ${t.anchor!.day}`).join(", ")})`,
   };
 }
@@ -630,12 +667,24 @@ export function finalVerdict(
   bundleOk: boolean,
   anchor: BaseAnchorResult | null,
   requireOnchain: boolean,
-  opts: { day?: string; extraOk?: boolean; heldChecked?: boolean; nowMs?: number; listPending?: boolean } = {},
+  opts: {
+    day?: string;
+    extraOk?: boolean;
+    heldChecked?: boolean;
+    nowMs?: number;
+    listPending?: boolean;
+    /** 値が読めなかった理由（RPC が null を返したなど）。あれば error（exit 1）。 */
+    error?: string | null;
+    /** 刻印が無い日について、刻む財布の全 tx を見て Base にもその日の刻印が無いと確かめた（照合の始まる nonce）。 */
+    noAnchorSinceNonce?: number | null;
+  } = {},
 ): { line: string; code: number } {
-  if (!bundleOk || anchor === null || anchor.status === "mismatch" || opts.extraOk === false) return { line: "mismatch", code: 1 };
-  if (anchor.status === "on_chain" && opts.listPending) {
+  if (!bundleOk || (anchor !== null && anchor.status === "mismatch") || opts.extraOk === false) return { line: "mismatch", code: 1 };
+  if (opts.error) return { line: `error (${opts.error})`, code: 1 };
+  if (anchor === null) return { line: "mismatch", code: 1 };
+  if (opts.listPending) {
     return {
-      line: `retry (vet402's anchor list is older than Base; a newer anchor is on Base but not listed yet. Try again in a few hours; it fails if still unlisted ${PENDING_LISTING_HOURS}h after that anchor)`,
+      line: `retry (vet402's anchor list is older than Base; an anchor is on Base but not listed yet. Try again in a few hours; it fails if still unlisted ${PENDING_LISTING_HOURS}h after that anchor)`,
       code: 4,
     };
   }
@@ -654,8 +703,12 @@ export function finalVerdict(
   if (dayEnd !== null && now - dayEnd > MAX_UNANCHORED_HOURS * 3_600_000) {
     return { line: `fail (not anchored on Base within ${MAX_UNANCHORED_HOURS}h of the day's end)`, code: 3 };
   }
+  const scanned =
+    typeof opts.noAnchorSinceNonce === "number"
+      ? `; Base has no anchor of this day from the anchor wallet since nonce ${opts.noAnchorSinceNonce}`
+      : "; Base was not searched for an anchor of this day";
   return {
-    line: `ok (not yet anchored on Base${copyNote}) — the day root was checked against vet402's own /anchors only, not against Base`,
+    line: `ok (not yet anchored on Base${copyNote}) — the day root was checked against vet402's own /anchors only, not against Base${scanned}`,
     code: requireOnchain ? 2 : 0,
   };
 }
@@ -686,7 +739,7 @@ export function loadHeldReceiptBody(path: string): Record<string, unknown> {
   return body;
 }
 
-/** --nonce-check-from <YYYY-MM-DD>（隣の nonce を確かめる最初の日を替える）。 */
+/** --nonce-check-from <YYYY-MM-DD>（財布の全 tx を確かめ始める日を前へ広げる。後ろへはずらせない）。 */
 export function parseNonceCheckFrom(v: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error("--nonce-check-from must be YYYY-MM-DD");
   return v;
@@ -731,34 +784,60 @@ export async function verifyAll(input: {
   let extraOk = true;
   let nonceChecked = false;
   let listPending = false;
+  let error: string | null = null;
+  let noAnchorSinceNonce: number | null = null;
   if (r.ok) {
-    anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
-    const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
-    lines.push(`${tag} base_anchor ${anchor.detail}`);
-    if (anchor.status === "on_chain" && anchor.commitments) {
-      const c = checkCommitments(anchor.commitments, await input.getCommitments());
-      lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
-      extraOk = extraOk && c.pass;
-    }
-    const from = input.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
-    if (anchor.status === "on_chain" && input.anchors && input.bundle.day >= from) {
-      const pinned = from === NONCE_CHECK_FROM_DAY;
-      const c = await checkSignerHistory({
-        fromDay: from,
-        fromNonce: pinned ? NONCE_CHECK_FROM_NONCE : null,
-        fromBlockHint: pinned ? NONCE_CHECK_FROM_BLOCK : null,
-        anchors: input.anchors,
-        batch: input.rpcBatch ?? batchFromRpc(input.rpc),
-        nowMs: input.nowMs ?? Date.now(),
-      });
-      lines.push(`${c.status === "pass" ? "PASS" : c.status === "pending" ? "WAIT" : "FAIL"} anchor_nonce ${c.detail}`);
-      extraOk = extraOk && c.status !== "mismatch";
-      nonceChecked = c.status === "pass";
-      listPending = c.status === "pending";
+    try {
+      anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
+      const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
+      lines.push(`${tag} base_anchor ${anchor.detail}`);
+      if (anchor.status === "on_chain" && anchor.commitments) {
+        const c = checkCommitments(anchor.commitments, await input.getCommitments());
+        lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
+        extraOk = extraOk && c.pass;
+      }
+      // 照合の始まる日は NONCE_CHECK_FROM_DAY より後へはずらせない（後ろへずらすと、その前に置いた 2 本目が範囲の外に出る）。
+      const asked = input.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
+      const from = asked < NONCE_CHECK_FROM_DAY ? asked : NONCE_CHECK_FROM_DAY;
+      // 一覧が「この日は刻印なし」と言うとき（anchoredTx が null）も走らせる。刻印を一覧から隠しただけで ok を出させない。
+      const scan = input.anchors && (anchor.status === "not_anchored" || (anchor.status === "on_chain" && input.bundle.day >= from));
+      if (scan && input.anchors) {
+        const c = await checkSignerHistory({
+          fromDay: from,
+          fromNonce: NONCE_CHECK_FROM_NONCE,
+          fromBlockHint: NONCE_CHECK_FROM_BLOCK,
+          anchors: input.anchors,
+          batch: input.rpcBatch ?? batchFromRpc(input.rpc),
+          nowMs: input.nowMs ?? Date.now(),
+          day: input.bundle.day,
+          dayRoot: r.dayRoot,
+        });
+        const tag2 = c.status === "pass" ? "PASS" : c.status === "pending" ? "WAIT" : c.status === "error" ? "ERROR" : "FAIL";
+        lines.push(`${tag2} anchor_nonce ${c.detail}`);
+        extraOk = extraOk && c.status !== "mismatch";
+        if (c.status === "error") error = c.detail;
+        nonceChecked = c.status === "pass" && anchor.status === "on_chain";
+        listPending = c.status === "pending";
+        if (c.status === "pass" && anchor.status === "not_anchored") {
+          noAnchorSinceNonce = c.start ?? NONCE_CHECK_FROM_NONCE;
+        }
+      }
+    } catch (e) {
+      if (!(e instanceof RpcUnreadableError)) throw e;
+      lines.push(`ERROR base_anchor ${e.message}`);
+      error = e.message;
     }
   }
   lines.push(notCheckedNote(nonceChecked));
-  const v = finalVerdict(r.ok, anchor, input.requireOnchain, { day: input.bundle.day, extraOk, heldChecked: r.heldChecked, nowMs: input.nowMs, listPending });
+  const v = finalVerdict(r.ok, anchor, input.requireOnchain, {
+    day: input.bundle.day,
+    extraOk,
+    heldChecked: r.heldChecked,
+    nowMs: input.nowMs,
+    listPending,
+    error,
+    noAnchorSinceNonce,
+  });
   lines.push(v.line);
   return { lines, code: v.code, verdict: v.line };
 }
@@ -779,16 +858,23 @@ export async function run(
   const dayPayload = Buffer.from(await dayRes.arrayBuffer()).toString("utf8");
   // D と、財布の全 tx を照らし始める日の両方が入る幅を頼む。
   // /anchors は新しい日から最大 366 日分しか返さない。それより古い日は head が見つからない（最後の行は fail になる）。
-  const from = opts.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
+  const asked = opts.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
+  const from = asked < NONCE_CHECK_FROM_DAY ? asked : NONCE_CHECK_FROM_DAY;
   const oldest = bundle.day < from ? bundle.day : from;
+  // from= で照合の始まる日から今までを頼む（days は 366 日で頭打ち。from= を知らない古いサーバのために days も送る）。
   const span = Math.min(366, Math.max(3, Math.ceil((Date.now() - Date.parse(`${oldest}T00:00:00Z`)) / 86_400_000) + 3));
   // ヘッドが遅れている間（anchors_head_stale・503）も本文は同じ形で封印済みの日を返す。この日の検算には使える。
-  const anchorsRes = await fetch(`${base}/api/v1/observatory/anchors?days=${span}`);
+  const anchorsRes = await fetch(`${base}/api/v1/observatory/anchors?days=${span}&from=${oldest}`);
   const anchorsBody = (await anchorsRes.json().catch(() => ({}))) as { anchors?: DayHead[]; error?: string };
   if (!Array.isArray(anchorsBody.anchors) || !(anchorsRes.ok || anchorsBody.error === "anchors_head_stale")) {
     throw new Error(`anchors -> HTTP ${anchorsRes.status} ${anchorsBody.error ?? ""}`);
   }
   if (anchorsBody.error) console.log(`INFO anchors ${anchorsBody.error} (the newest head is late; sealed days still verify)`);
+  // 一覧が照合の始まる日まで届いていなければ、照合できない（届かない一覧で落とすと、正直な vet402 でも全員が失敗する）。
+  const listedDays = anchorsBody.anchors.map((a) => a.day).sort();
+  if (listedDays.length === 0 || listedDays[0] > from) {
+    throw new Error(`vet402's /anchors did not return days back to ${from} (oldest returned: ${listedDays[0] ?? "none"}); the check of the anchor wallet cannot start`);
+  }
   const head = anchorsBody.anchors.find((a) => a.day === bundle.day) ?? null;
   const out = await verifyAll({
     purchaseId,

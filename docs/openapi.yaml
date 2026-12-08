@@ -2116,6 +2116,14 @@ paths:
           name: days
           required: false
           schema: { type: integer, minimum: 1, maximum: 366, default: 30 }
+        - in: query
+          name: from
+          required: false
+          description: >-
+            YYYY-MM-DD. Returns the days from this day to the newest (newest first,
+            up to 3660 rows) instead of days. The verification CLI asks
+            from=2026-12-07. 400 invalid_from when malformed.
+          schema: { type: string, pattern: '^\d{4}-\d{2}-\d{2}$' }
       responses:
         "200":
           description: Daily roots, newest first, and how to recompute them
@@ -3716,11 +3724,13 @@ paths:
         and root. For days from 2026-12-07 it also requires each transaction
         of that address from the 2026-12-07 anchor (nonce 117) to its current
         nonce to be explained by the /anchors list it fetched, so a second anchor
-        of a day with another root is a mismatch. Before the anchor it prints ok
-        (not yet anchored on Base), and it fails when there is still no anchor 48
-        hours after the day ended. retry (exit 4) means Base already has an anchor
-        for a day after the newest anchored day on /anchors, cached for up to
-        three hours; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a
+        of a day with another root is a mismatch. While /anchors shows no anchor
+        for the day, it still reads that address from nonce 117: an anchor of the
+        day on Base with another root is a mismatch, and with no anchor of the day
+        on Base it prints ok (not yet anchored on Base). It fails when there is
+        still no anchor 48 hours after the day ended. retry (exit 4) means Base
+        already has an anchor that /anchors (cached for up to three hours) does
+        not list yet; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a
         seller or third party who saved one can confirm vet402 did not rewrite it
         later. No key.
         30 requests per minute per IP.
@@ -10165,6 +10175,7 @@ components:
             - waitlist_unavailable
             # --- observatory reads ---
             - invalid_days
+            - invalid_from
             - invalid_day
             # 2026-09-29 監査 6 周目: CSV export は全体で同時に 1 本（503・Retry-After）。
             - export_busy

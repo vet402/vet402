@@ -47,6 +47,8 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, purchase_receipts, ledger_anchors, ip_rate_limits`);
+    // CLI は固定の nonce 117（2026-12-07 の刻印）から刻む財布の全 tx を照らすので、12-07 の行を一覧に置き、差し替えの RPC の nonce 117 に合わせる。
+    await db.execute(sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, anchored_tx) VALUES ('2026-12-07', ${D1207_ROOT}, NULL, 0, ${D1207_HASH})`);
     const [ep] = await db
       .insert(schema.x402Endpoints)
       .values({
@@ -91,27 +93,29 @@ if (!TEST_DB) {
   /** 公開の 4 つの route を、そのまま HTTP で出す（CLI は本番と同じ URL の形で取りに来る）。 */
   /** 差し替えの Base RPC が返す tx（null なら tx が無い）。CLI には常に --rpc <手元>/rpc を渡し、本物の Base には出ない。 */
   /**
-   * 刻む財布の取引: ブロック 0 に nonce 6（前の日の刻印・prev）、ブロック 1 に nonce 7（この日の刻印・tx、hash は TX_HASH）、
-   * after があればブロック 2 に nonce 8。財布の nonce はブロックごとに数える（一覧に無い nonce を探す二分探索のため）。
+   * 刻む財布の取引: ブロック 0 に nonce 117（2026-12-07 の刻印・一覧の 12-07 の行が指す）、ブロック 1 に nonce 118（この日の刻印・tx、
+   * hash は TX_HASH）、after があればブロック 2 に nonce 119。財布の nonce はブロックごとに数える（一覧に無い nonce を探す二分探索のため）。
    */
   const TX_HASH = `0x${"ab".repeat(32)}`;
-  const PREV_HASH = `0x${"9a".repeat(32)}`;
+  const D1207_HASH = `0x${"9a".repeat(32)}`;
+  const D1207_ROOT = "7".repeat(64);
   const AFTER_HASH = `0x${"bc".repeat(32)}`;
-  const fakeChain: { tx: Record<string, unknown> | null; status: string; prev: Record<string, unknown> | null; after: Record<string, unknown> | null } = {
+  const OP = "0xd9dee7e9382a73b365845cc8a989df26b2386354";
+  const fakeChain: { tx: Record<string, unknown> | null; status: string; after: Record<string, unknown> | null } = {
     tx: null,
     status: "0x1",
-    prev: null,
     after: null,
   };
   function fakeRpc(method: string, params: unknown[]): unknown {
+    const d1207 = { from: OP, to: OP, value: "0x0", input: `0x${Buffer.from(`vet402-anchor:v1:2026-12-07:${D1207_ROOT}`, "utf8").toString("hex")}` };
     const rows: [string, number, Record<string, unknown> | null, string][] = [
-      [PREV_HASH, 0, fakeChain.prev, "0x1"],
+      [D1207_HASH, 0, d1207, "0x1"],
       [TX_HASH, 1, fakeChain.tx, fakeChain.status],
       [AFTER_HASH, 2, fakeChain.after, "0x1"],
     ];
     const live = rows.filter((r) => r[2] !== null);
-    const view = ([hash, i, tx]: (typeof rows)[number]) => ({ hash, blockNumber: `0x${i.toString(16)}`, nonce: `0x${(6 + i).toString(16)}`, ...tx });
-    const countAt = (b: number) => Math.max(0, ...live.filter((r) => r[1] <= b).map((r) => 7 + r[1]));
+    const view = ([hash, i, tx]: (typeof rows)[number]) => ({ hash, blockNumber: `0x${i.toString(16)}`, nonce: `0x${(117 + i).toString(16)}`, ...tx });
+    const countAt = (b: number) => Math.max(0, ...live.filter((r) => r[1] <= b).map((r) => 118 + r[1]));
     const p0 = String(params[0] ?? "");
     switch (method) {
       case "eth_chainId":
@@ -242,11 +246,8 @@ if (!TEST_DB) {
       const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       fakeChain.status = "0x1";
-      // 前の日の刻印（nonce 6）。照合の始まる nonce（この日の刻印・7）より前なので、全 tx の照合には入らない。
-      const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-      fakeChain.prev = { from: op, to: op, value: "0x0", input: calldata("1".repeat(64), yesterday) };
       fakeChain.after = null;
-      // 財布の全 tx を確かめ始める日を、この試験の日にする（本番の既定は 2026-12-07・nonce 117）。
+      // 照合は本番の既定のまま（2026-12-07・nonce 117 から）。後ろの日を --nonce-check-from に渡しても 117 から動かない。
       const refArgs = ["--nonce-check-from", today];
       const noCopy = await cli(ids[0], base, refArgs);
       assert.equal(noCopy.code, 0, noCopy.out);
@@ -280,13 +281,26 @@ if (!TEST_DB) {
       assert.equal(stale.code, 4, stale.out);
       assert.match(stale.out.trim().split("\n").at(-1) ?? "", /^retry \(/);
       fakeChain.after = null;
+      // 4周目 S2: 一覧から刻印を隠す（anchored_tx を NULL に）。Base には刻印がある → ok を出さない。
+      await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = NULL WHERE day = ${today}`);
+      const hiddenSame = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
+      assert.equal(hiddenSame.code, 4, hiddenSame.out); // 同じ root・刻印の直後: 一覧のキャッシュかもしれないので retry
+      fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata("0".repeat(64)) };
+      const hiddenOther = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
+      assert.equal(hiddenOther.code, 1, hiddenOther.out); // 別の root: mismatch
+      assert.match(hiddenOther.out, /FAIL anchor_nonce .*another root than the day bytes you were served/);
+      fakeChain.tx = null;
+      const notYet = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
+      assert.equal(notYet.code, 0, notYet.out); // Base にも無い: ok (not yet anchored)、走査したと書く
+      assert.match(notYet.out.trim().split("\n").at(-1) ?? "", /^ok \(not yet anchored on Base\).*since nonce 117/);
+      await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = ${txHash} WHERE day = ${today}`);
+      fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       // Base の root が違う（vet402 が /anchors の root を作り直しても、Base の刻印と合わなければ落ちる）。
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata("0".repeat(64)) };
       const wrong = await cli(ids[0], base, refArgs);
       assert.equal(wrong.code, 1, wrong.out);
       assert.equal(wrong.out.trim().split("\n").at(-1), "mismatch", wrong.out);
       fakeChain.tx = null;
-      fakeChain.prev = null;
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);
