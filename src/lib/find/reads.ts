@@ -7,7 +7,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate } from "@/lib/observatory/delivery";
+import { deliveredPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -21,6 +21,11 @@ export type FindListing = {
   network: string | null;
   delivered30d: number;
   paidAttempts30d: number;
+  /**
+   * paid のうち settled の 202 Accepted・HTTP なし（結果未確認・settledResultUnseenPredicate）。足切りの分母からだけ外す
+   * （rank.ts）。返す値・順位には使わない。無い（試験の行など）ときは 0 として扱う。
+   */
+  resultUnseen30d?: number;
   lastAttemptAt: string | null;
 };
 
@@ -32,6 +37,9 @@ export type FindAlternativesOpts = {
 
 const ISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS"Z"'`);
 const DELIVERED = sql.raw(deliveredPredicate("pu"));
+// 2026-12-08.1（R3-4）: 足切りの分母から、settled の 202 Accepted・HTTP なし（vet402 が結果を見届けていない）を外す。
+// 順位の Wilson 下限（FIND_RATE_FORMULA v1.0-wilson95・分母は署名した試行）と返す paid_attempts_30d は変えない。
+const RESULT_UNSEEN = sql.raw(settledResultUnseenPredicate("pu"));
 const WILSON_Z_SQL = sql.raw("1.96::float8");
 const WILSON_Z2_SQL = sql.raw("(1.96::float8 * 1.96::float8)");
 
@@ -53,6 +61,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
       SELECT pu.endpoint_id,
              count(*)::int AS paid_attempts_30d,
              count(*) FILTER (WHERE ${DELIVERED})::int AS delivered_30d,
+             count(*) FILTER (WHERE ${RESULT_UNSEEN})::int AS result_unseen_30d,
              max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AS last_attempt_at
       FROM x402_l1_purchases pu
       WHERE pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
@@ -60,7 +69,8 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
         AND ${sql.raw(publicPurchaseVisible("pu"))}
       GROUP BY pu.endpoint_id
       HAVING count(*) >= 1
-        AND count(*) FILTER (WHERE ${DELIVERED}) * 100 >= ${minDeliveredPct}::int * count(*)
+        AND count(*) FILTER (WHERE ${DELIVERED}) * 100 >= ${minDeliveredPct}::int * count(*) FILTER (WHERE NOT ${RESULT_UNSEEN})
+        AND (${minDeliveredPct}::int <= 0 OR count(*) FILTER (WHERE NOT ${RESULT_UNSEEN}) > 0)
     ),
     ranked AS (
       SELECT e.id,
@@ -71,6 +81,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
              e.network,
              l1.delivered_30d,
              l1.paid_attempts_30d,
+             l1.result_unseen_30d,
              l1.last_attempt_at,
              CASE WHEN l1.paid_attempts_30d > 0 THEN
                (
@@ -97,6 +108,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
            network,
            delivered_30d,
            paid_attempts_30d,
+           result_unseen_30d,
            to_char(last_attempt_at AT TIME ZONE 'utc', ${ISO}) AS last_attempt_at
     FROM ranked
     ORDER BY wilson_lb DESC,
@@ -116,6 +128,7 @@ function toListing(r: Record<string, unknown>): FindListing {
     network: str(r.network),
     delivered30d: Number(r.delivered_30d ?? 0),
     paidAttempts30d: Number(r.paid_attempts_30d ?? 0),
+    resultUnseen30d: Number(r.result_unseen_30d ?? 0),
     lastAttemptAt: str(r.last_attempt_at),
   };
 }

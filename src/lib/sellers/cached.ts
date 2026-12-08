@@ -103,7 +103,7 @@ export const getSellerCalledVsDeliveredCached: (host: string) => Promise<HostCal
     if (!db) throw new SellersUnavailable("database not configured");
     return readHostCalledVsDelivered(db, host);
   },
-  ["sellers:called-vs-delivered:v1"],
+  ["sellers:called-vs-delivered:v2"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

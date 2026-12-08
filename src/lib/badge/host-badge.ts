@@ -45,7 +45,8 @@ export function hostBadgeCopy(input: HostBadgeInput): HostBadge {
     };
   }
   return {
-    line1: `${answered} of ${settled} paid calls by vet402 answered with 2xx · 30 days`,
+    // 202 Accepted も 2xx なので「2xx」だけでは数え方と合わない（answeredHttpPredicate は 202 を除く・R3-3）。幅を変えないよう同じ字数。
+    line1: `${answered} of ${settled} paid calls by vet402 got a non-202 2xx · 30 days`,
     line2,
     aria:
       `vet402 measured ${host}: of the ${settled} paid calls vet402 made in the 30 days to ${date}, ` +

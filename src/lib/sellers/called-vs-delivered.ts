@@ -1,7 +1,12 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate, inconclusiveSettledPredicate, judgedSettledCount } from "@/lib/observatory/delivery";
+import {
+  deliveredPredicate,
+  inconclusiveSettledPredicate,
+  judgedSettledCount,
+  settledResultUnseenPredicate,
+} from "@/lib/observatory/delivery";
 import { pct1 } from "@/lib/util/pct";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { sellerHostSql } from "./host";
@@ -25,6 +30,11 @@ export type HostCalledVsDelivered = {
     settled: number;
     delivered: number;
     heldSettled: number;
+    /**
+     * settled のうち 202 Accepted か HTTP の答えが無い行（vet402 が結果を見届けていない・規則 2026-12-08.1）。
+     * judged（率の分母）から外す。delivery.ts settledResultUnseenPredicate と同じ数え方（state API の l1.settledResultUnseen）。
+     */
+    resultUnseen: number;
     judged: number;
     deliveredPct: number | null;
   };
@@ -43,7 +53,8 @@ export function buildHostCalledVsDelivered(input: {
   vet402: Omit<HostCalledVsDelivered["vet402"], "windowDays" | "judged" | "deliveredPct">;
   readAt: string;
 }): HostCalledVsDelivered {
-  const judged = judgedSettledCount(input.vet402.settled, input.vet402.heldSettled);
+  // 分母は settled − 保留の 4xx − 結果未確認（202・応答なし）。3 つは互いに重ならない（4xx と 202・NULL は別の値）。
+  const judged = judgedSettledCount(input.vet402.settled, input.vet402.heldSettled + input.vet402.resultUnseen);
   return {
     host: input.host,
     bazaar: input.bazaar,
@@ -52,11 +63,17 @@ export function buildHostCalledVsDelivered(input: {
       settled: input.vet402.settled,
       delivered: input.vet402.delivered,
       heldSettled: input.vet402.heldSettled,
+      resultUnseen: input.vet402.resultUnseen,
       judged,
       deliveredPct: pct1(input.vet402.delivered, judged),
     },
     readAt: input.readAt,
   };
+}
+
+/** 画面の「result not seen」の 1 行。売り手の失点ではないことを同じ文で言う。 */
+export function resultUnseenLine(n: number): string {
+  return `${n} settled ${n === 1 ? "purchase" : "purchases"}: result not seen (a 202 Accepted or no HTTP answer before vet402 stopped waiting), not counted against the seller.`;
 }
 
 export function calledVsDeliveredLines(data: HostCalledVsDelivered): { bazaar: string[]; vet402: string[] } {
@@ -99,12 +116,18 @@ export function calledVsDeliveredLines(data: HostCalledVsDelivered): { bazaar: s
         `${v.heldSettled} settled purchases got an HTTP 4xx answer and are held as inconclusive.`,
       );
     }
+    if (v.resultUnseen > 0) {
+      vet402.push(resultUnseenLine(v.resultUnseen));
+    }
   } else {
     vet402.push(`No settled purchase vet402 could judge in the last ${v.windowDays} days.`);
     if (v.heldSettled > 0) {
       vet402.push(
         `${v.heldSettled} settled purchases got an HTTP 4xx answer and are held as inconclusive.`,
       );
+    }
+    if (v.resultUnseen > 0) {
+      vet402.push(resultUnseenLine(v.resultUnseen));
     }
   }
   return { bazaar, vet402 };
@@ -145,7 +168,8 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
   const vetRaw = await db.execute(sql`
     SELECT count(*) FILTER (WHERE pu.status = 'settled')::int AS settled,
            count(*) FILTER (WHERE pu.status = 'settled' AND ${sql.raw(deliveredPredicate("pu"))})::int AS delivered,
-           count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS held_settled
+           count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate("pu"))})::int AS held_settled,
+           count(*) FILTER (WHERE ${sql.raw(settledResultUnseenPredicate("pu"))})::int AS result_unseen
     FROM x402_l1_purchases pu
     JOIN x402_endpoints e ON e.id = pu.endpoint_id
     WHERE ${HOST_SQL} = ${host}
@@ -155,6 +179,7 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
   const settled = Number(vr.settled ?? 0);
   const delivered = Number(vr.delivered ?? 0);
   const heldSettled = Number(vr.held_settled ?? 0);
+  const resultUnseen = Number(vr.result_unseen ?? 0);
 
   return buildHostCalledVsDelivered({
     host,
@@ -169,6 +194,6 @@ export async function readHostCalledVsDelivered(db: Db, host: string): Promise<H
       observedOldestAt: br.observed_oldest ? new Date(String(br.observed_oldest)).toISOString() : null,
       observedNewestAt: br.observed_newest ? new Date(String(br.observed_newest)).toISOString() : null,
     },
-    vet402: { settled, delivered, heldSettled },
+    vet402: { settled, delivered, heldSettled, resultUnseen },
   });
 }

@@ -227,3 +227,16 @@ test("at most three unique URLs", () => {
   const keys = new Set(alternatives.map((a) => a.resourceKey));
   assert.equal(keys.size, FIND_MAX_ALTERNATIVES);
 });
+test("80% cutoff leaves 202 Accepted / no-answer rows (result not seen) out of the denominator; ranking is unchanged", () => {
+  // 8 delivered of 11 paid, 1 result not seen: 8/10 = 80% stays (before: 8/11 = 72.7% dropped).
+  const kept = listing({ url: "https://a.example/x", resourceKey: "a.example/x", delivered30d: 8, paidAttempts30d: 11, resultUnseen30d: 1 });
+  // 7 delivered of 10 paid, 0 unseen: 70% drops as before.
+  const dropped = listing({ url: "https://b.example/x", resourceKey: "b.example/x", delivered30d: 7, paidAttempts30d: 10, resultUnseen30d: 0 });
+  // every paid row unseen: no judged row, dropped.
+  const allUnseen = listing({ url: "https://c.example/x", resourceKey: "c.example/x", delivered30d: 0, paidAttempts30d: 2, resultUnseen30d: 2 });
+  const r = rankFindAlternatives([kept, dropped, allUnseen], null);
+  assert.deepEqual(r.alternatives.map((s) => s.url), ["https://a.example/x"]);
+  assert.equal(r.dropped.lowRate, 2);
+  // the returned figures are not changed (delivered_rate_pct is still delivered / paid attempts).
+  assert.equal(r.alternatives[0]!.paidAttempts30d, 11);
+});

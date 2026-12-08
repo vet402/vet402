@@ -171,4 +171,33 @@ if (!TEST_DB) {
       await client.end({ timeout: 1 });
     }
   });
+  test("readFindAlternatives: the 80% cutoff leaves 202 Accepted and no-answer settled rows out of its denominator (2026-12-08.1)", async () => {
+    const { db, insertEp, buy } = await setup();
+    const { sql } = await import("drizzle-orm");
+    const { readFindAlternatives } = await import("@/lib/find/reads");
+    const { rankFindAlternatives, FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE } = await import("@/lib/find/rank");
+    const unseen = await insertEp("https://unseen.example/v1/lookup", "Lookup unseen");
+    const failing = await insertEp("https://failing.example/v1/lookup", "Lookup failing");
+    await buy(unseen.id, 8, 0, "u");
+    await buy(failing.id, 8, 0, "f");
+    const add = async (ep: string, code: number | null, pad: string) =>
+      db.execute(sql`
+        INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, network, http_status_paid, payload_non_empty, tx_hash, spent_units, amount_units)
+        VALUES (${ep}::uuid, now() - interval '30 minutes', 'settled', 'eip155:8453', ${code}, NULL, ${"0x" + pad.repeat(64)}, '1000', '1000')`);
+    // unseen.example: 8 delivered of 11 paid, 3 result not seen -> 8/8 passes (before: 8/11 = 72.7% dropped).
+    await add(unseen.id, 202, "1");
+    await add(unseen.id, null, "2");
+    await add(unseen.id, null, "3");
+    // failing.example: 8 delivered of 11 paid, 3 answered 5xx -> 72.7% still dropped.
+    await add(failing.id, 503, "4");
+    await add(failing.id, 503, "5");
+    await add(failing.id, 500, "6");
+    const opts = { limit: FIND_POOL_SIZE, minDeliveredPct: Math.round(FIND_MIN_DELIVERED_RATE * 100), windowDays: FIND_WINDOW_DAYS };
+    const { listings } = await readFindAlternatives(db, "%lookup%", opts);
+    assert.deepEqual(listings.map((l) => l.url), ["https://unseen.example/v1/lookup"]);
+    assert.equal(listings[0]!.paidAttempts30d, 11);
+    assert.equal(listings[0]!.resultUnseen30d, 3);
+    const ranked = rankFindAlternatives(listings, null);
+    assert.deepEqual(ranked.alternatives.map((l) => l.url), ["https://unseen.example/v1/lookup"]);
+  });
 }

@@ -6,7 +6,12 @@ import { parseAbi, keccak256, toBytes, type Address } from "viem";
 import { ERC8004_ADDRESSES } from "@/lib/chain/config";
 import { heldReasonOf, isDelivered } from "@/lib/observatory/delivery";
 import type { PurchaseFeedbackRow } from "@/lib/observatory/erc8004-feedback";
-import { buildProofOfPayment } from "@/lib/observatory/erc8004-feedback";
+import {
+  buildProofOfPayment,
+  ERC8004_RESULT_UNSEEN_FROM_WEEK,
+  isErc8004ResultUnseen,
+  isoWeekAtOrAfter,
+} from "@/lib/observatory/erc8004-feedback";
 import type { Erc8004Match } from "@/lib/observatory/erc8004-match";
 import { BASE_PAYER_PERIODS } from "@/lib/sellers/payers";
 
@@ -33,15 +38,22 @@ export type AttestPopulation = {
   settled: number;
   delivered: number;
   inconclusiveSettled: number;
+  /**
+   * settled のうち 202 Accepted か HTTP なし（結果未確認）。ERC8004_RESULT_UNSEEN_FROM_WEEK 以降の週だけ数え、judged から外す。
+   * それより前の週（week を渡さない呼び出しも）は 0 で、率は前と同じ。
+   */
+  resultUnseen: number;
   judged: number;
   ratePercent: number | null;
   /** giveFeedback の int128（valueDecimals 2 → 85.5% は 8550）。 */
   value: bigint | null;
 };
 
-export function computeAttestPopulation(rows: readonly PurchaseFeedbackRow[]): AttestPopulation {
+export function computeAttestPopulation(rows: readonly PurchaseFeedbackRow[], week?: string): AttestPopulation {
   const settledRows = rows.filter((r) => r.status === "settled");
+  const unseenWeek = week !== undefined && isoWeekAtOrAfter(week, ERC8004_RESULT_UNSEEN_FROM_WEEK);
   let inconclusiveSettled = 0;
+  let resultUnseen = 0;
   let delivered = 0;
   for (const r of settledRows) {
     const held = heldReasonOf({
@@ -63,15 +75,18 @@ export function computeAttestPopulation(rows: readonly PurchaseFeedbackRow[]): A
       })
     ) {
       delivered++;
+    } else if (unseenWeek && isErc8004ResultUnseen(r)) {
+      resultUnseen++;
     }
   }
-  const judged = Math.max(0, settledRows.length - inconclusiveSettled);
+  const judged = Math.max(0, settledRows.length - inconclusiveSettled - resultUnseen);
   const ratePercent = judged > 0 ? Math.round((delivered / judged) * 10_000) / 100 : null;
   const value = ratePercent !== null ? BigInt(Math.round(ratePercent * 100)) : null;
   return {
     settled: settledRows.length,
     delivered,
     inconclusiveSettled,
+    resultUnseen,
     judged,
     ratePercent,
     value,
@@ -136,7 +151,7 @@ export function planAttestAgent(input: {
   alreadyWritten?: boolean;
 }): AttestAgentPlan | { skipReason: AttestPlanSkipReason } {
   if (input.alreadyWritten) return { skipReason: "already_written" };
-  const pop = computeAttestPopulation(input.rows);
+  const pop = computeAttestPopulation(input.rows, input.week);
   if (pop.settled < ERC8004_ATTEST_MIN_SETTLED) {
     return { skipReason: "min_settled" };
   }

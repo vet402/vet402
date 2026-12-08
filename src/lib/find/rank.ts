@@ -83,7 +83,9 @@ export function rankFindAlternatives(
       dropped.noPaidTest++;
       continue;
     }
-    const rate = s.delivered30d / s.paidAttempts30d;
+    // 足切りの分母は paid − 結果未確認（202・HTTP なし・規則 2026-12-08.1・reads.ts の HAVING と同じ）。順位（cmpListing）は変えない。
+    const judged = s.paidAttempts30d - Math.max(0, Math.min(s.paidAttempts30d, s.resultUnseen30d ?? 0));
+    const rate = judged > 0 ? s.delivered30d / judged : 0;
     if (rate < FIND_MIN_DELIVERED_RATE) {
       dropped.lowRate++;
       continue;

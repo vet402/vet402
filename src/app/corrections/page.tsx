@@ -66,7 +66,9 @@ const CORRECTIONS: Correction[] = [
       "Read on 2026-12-08 over the 30-day window: 37 listings carried l1_paid_not_delivered, and for 32 of them every such attempt after their last delivery was one of these two shapes (4 answered 202, 32 gave no answer). None of these attempts was on the seller's side on /sellers, and none of them made a BLOCK.",
     action:
       "Changed in decision rules 2026-12-08.1. Unless /sellers puts the attempt on the seller's side, these attempts are left out of l1_paid_not_delivered, settled_not_delivered_30d and the delivery rate (rate_formula v1.1-wilson95), and l1.settledNotDelivered leaves them out too and l1.settledResultUnseen counts them. " +
-      "For the payer they add l1_paid_result_unseen, a WARN that allow_without_l1 does not waive, so none of the 32 listings moves from WARN to ALLOW. The rows stay in the ledger and on /sellers as not sorted.",
+      "For the payer they add l1_paid_result_unseen, a WARN that allow_without_l1 does not waive, so none of the 32 listings moves from WARN to ALLOW. The rows stay in the ledger and on /sellers as not sorted. " +
+      "In a follow-up change they also left the delivered rate under Called and delivered on /sellers/{host}, which now counts them on a separate result-not-seen line, and the 80% delivered-rate floor of /api/v1/find and find_x402_sellers. " +
+      "In the ERC-8004 weekly JSON and the weekly successRate they are outcome result_unseen and out of the rate from ISO week 2026-W51. Earlier weeks keep their published bytes, because the feedbackHash of a sent week is on-chain.",
   },
   {
     date: "2026-11-02",

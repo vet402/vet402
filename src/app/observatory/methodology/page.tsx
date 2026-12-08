@@ -1381,7 +1381,10 @@ export default async function ObservatoryMethodologyPage() {
           <code>valueDecimals</code> is 2, and <code>value</code> is the delivered rate times 100 as an integer
           (for example 85.50% is <code>8550</code>). The population is vet402 purchase rows in that UTC week
           with status <code>settled</code>. Rows held as <code>settled_4xx</code> (paid 4xx where vet402 may be
-          at fault) are removed from the denominator, not scored against the seller. Agents with fewer than three
+          at fault) are removed from the denominator, not scored against the seller. From week 2026-W51, settled rows
+          whose paid request answered 202 Accepted or gave no HTTP answer (vet402 did not see the result) are also
+          removed from the denominator, and the feedback JSON gives them outcome <code>result_unseen</code>; earlier
+          weeks are unchanged so that their bytes still match a <code>feedbackHash</code> already on-chain. Agents with fewer than three
           settled rows in the week are skipped. <code>feedbackURI</code> points at the weekly rollup URL above;{" "}
           <code>feedbackHash</code> is the keccak256 of that JSON body (distinct from the response header{" "}
           <code>x-vet402-feedback-sha256</code>, which is SHA-256). Through week 2026-W46 the JSON lists each

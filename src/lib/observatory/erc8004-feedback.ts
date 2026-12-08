@@ -4,7 +4,7 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { ERC8004_ADDRESSES } from "@/lib/chain/config";
-import { heldReasonOf, isDelivered } from "@/lib/observatory/delivery";
+import { heldReasonOf, isDelivered, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { l2ReadingOf } from "@/lib/observatory/l2-check";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { parseErc8004AgentCaip } from "@/lib/observatory/erc8004-export-agent";
@@ -17,6 +17,15 @@ export const ERC8004_FEEDBACK_SCHEMA = "ars-evidence/0.1" as const;
  * Weeks through 2026-W46 must stay byte-identical — on-chain feedbackHash for vet402 attestments depends on it.
  */
 export const ERC8004_WEEKLY_PROOF_OF_PAYMENT_FROM_WEEK = "2026-W47" as const;
+
+/**
+ * 2026-12-08（規則 2026-12-08.1 の残り R3-2）: この ISO 週から、settled で 202 Accepted か HTTP の答えが無い行
+ * （vet402 が結果を見届けていない）を outcome "result_unseen" にし、率の分母から外す。
+ * それより前の週（2026-W46 は鎖に feedbackHash を送り済み・Base の書き手の nonce 10 = W46 の 10 件、12/08 読み取り）は
+ * 出力を 1 バイトも変えない（"not_delivered" のまま・population に resultUnseen を足さない）。
+ * 境目は 12/08 の後の最初の ISO 週。鎖の feedbackHash と食い違わないよう、遡って前の週へ動かさない。
+ */
+export const ERC8004_RESULT_UNSEEN_FROM_WEEK = "2026-W51" as const;
 
 function isoWeekParts(week: string): { year: number; ww: number } | null {
   const m = /^(\d{4})-W(\d{2})$/.exec(week.trim());
@@ -52,7 +61,8 @@ export type Erc8004ProofOfPayment = {
 };
 
 export type Erc8004FeedbackDelivery = {
-  outcome: "delivered" | "not_delivered" | "inconclusive";
+  /** result_unseen は ERC8004_RESULT_UNSEEN_FROM_WEEK 以降の行だけに付く。 */
+  outcome: "delivered" | "not_delivered" | "inconclusive" | "result_unseen";
   l1_status: string;
   http_status: number | null;
   l2_reading: string | null;
@@ -112,6 +122,23 @@ export function chainIdForNetwork(network: string | null): string {
   return network;
 }
 
+function resultUnseenFromMs(): number {
+  const b = isoWeekUtcBounds(ERC8004_RESULT_UNSEEN_FROM_WEEK);
+  if (!b) throw new Error("erc8004: ERC8004_RESULT_UNSEEN_FROM_WEEK must be YYYY-Www");
+  return b.start.getTime();
+}
+
+/**
+ * settled で、支払い付きの要求の答えが 202 Accepted か HTTP なし（delivery.ts isUnwatchedPaidAnswer・settledResultUnseenPredicate
+ * と同じ形）で、試行が ERC8004_RESULT_UNSEEN_FROM_WEEK の初め以降の行。届いた行・保留の行かは呼び手が先に見る。
+ * 行に raw_response_meta が無いので、202 の結果を後で取りに行って届いた行も result_unseen に入る（not_delivered よりは正しい）。
+ */
+export function isErc8004ResultUnseen(row: Pick<PurchaseFeedbackRow, "status" | "http_status_paid" | "attempted_at">): boolean {
+  if (row.status !== "settled" || !isUnwatchedPaidAnswer(row.http_status_paid)) return false;
+  const t = row.attempted_at instanceof Date ? row.attempted_at.getTime() : new Date(row.attempted_at).getTime();
+  return Number.isFinite(t) && t >= resultUnseenFromMs();
+}
+
 export function deliveryOutcome(row: PurchaseFeedbackRow): Erc8004FeedbackDelivery {
   const held = heldReasonOf({
     status: row.status,
@@ -138,13 +165,14 @@ export function deliveryOutcome(row: PurchaseFeedbackRow): Erc8004FeedbackDelive
           null,
         );
 
+  const attemptedAt =
+    row.attempted_at instanceof Date ? row.attempted_at.toISOString() : new Date(row.attempted_at).toISOString();
+
   let outcome: Erc8004FeedbackDelivery["outcome"];
   if (held) outcome = "inconclusive";
   else if (delivered) outcome = "delivered";
+  else if (isErc8004ResultUnseen(row)) outcome = "result_unseen";
   else outcome = "not_delivered";
-
-  const attemptedAt =
-    row.attempted_at instanceof Date ? row.attempted_at.toISOString() : new Date(row.attempted_at).toISOString();
 
   return {
     outcome,
@@ -241,7 +269,8 @@ export type Erc8004WeeklySummary = {
   week: string;
   period: { from: string; to: string };
   methodology: string;
-  population: { purchases: number; delivered: number; deliveredRate: number | null };
+  /** resultUnseen は ERC8004_RESULT_UNSEEN_FROM_WEEK 以降の週だけに出る（それより前の週の JSON は変えない）。 */
+  population: { purchases: number; delivered: number; resultUnseen?: number; deliveredRate: number | null };
   transactions: {
     purchase_id: string;
     tx_hash: string | null;
@@ -262,17 +291,27 @@ export function buildWeeklySummary(input: {
 }): Erc8004WeeklySummary {
   const deliveredCount = input.rows.filter((r) => deliveryOutcome(r).outcome === "delivered").length;
   const purchases = input.rows.length;
+  const unseenWeek = isoWeekAtOrAfter(input.week, ERC8004_RESULT_UNSEEN_FROM_WEEK);
+  const resultUnseen = unseenWeek ? input.rows.filter((r) => deliveryOutcome(r).outcome === "result_unseen").length : 0;
+  const rateDenominator = purchases - resultUnseen;
   const withoutHash: Omit<Erc8004WeeklySummary, "contentSha256"> = {
     schema: ERC8004_FEEDBACK_SCHEMA,
     agentCaip: input.agentCaip,
     week: input.week,
     period: input.period,
     methodology: "https://vet402.com/observatory/methodology#erc8004",
-    population: {
-      purchases,
-      delivered: deliveredCount,
-      deliveredRate: purchases > 0 ? Math.round((deliveredCount / purchases) * 10_000) / 100 : null,
-    },
+    population: unseenWeek
+      ? {
+          purchases,
+          delivered: deliveredCount,
+          resultUnseen,
+          deliveredRate: rateDenominator > 0 ? Math.round((deliveredCount / rateDenominator) * 10_000) / 100 : null,
+        }
+      : {
+          purchases,
+          delivered: deliveredCount,
+          deliveredRate: purchases > 0 ? Math.round((deliveredCount / purchases) * 10_000) / 100 : null,
+        },
     transactions: input.rows.map((r) => {
       const base = {
         purchase_id: r.id,

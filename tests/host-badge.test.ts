@@ -26,7 +26,7 @@ function assertAllGreySvg(svg: string) {
 
 test("line1 shows answered of settled", () => {
   const b = hostBadgeCopy({ host: "api.example.com", settled: 10, answered: 7, asOfDate: "2026-11-11" });
-  assert.equal(b.line1, "7 of 10 paid calls by vet402 answered with 2xx · 30 days");
+  assert.equal(b.line1, "7 of 10 paid calls by vet402 got a non-202 2xx · 30 days");
   assert.match(b.aria, /7 were answered/);
   assert.doesNotMatch(b.aria.toLowerCase(), /trust|safe|verified|score/);
 });
@@ -80,7 +80,7 @@ test("host badge carries the measurement date and wording in title, aria-label a
   // Visible text is exactly the three lines it was before (no wording added, host not cut).
   assert.deepEqual(visible, [
     "vet402",
-    "7 of 10 paid calls by vet402 answered with 2xx · 30 days",
+    "7 of 10 paid calls by vet402 got a non-202 2xx · 30 days",
     "api.example.com · vet402.com/sellers · 2026-11-29",
   ]);
   const zero = renderHostBadgeSvg(hostBadgeCopy({ host: "shop.example", settled: 0, answered: 0, asOfDate: "2026-11-29" }));
