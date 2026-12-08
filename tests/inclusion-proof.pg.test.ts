@@ -90,7 +90,52 @@ if (!TEST_DB) {
 
   /** 公開の 4 つの route を、そのまま HTTP で出す（CLI は本番と同じ URL の形で取りに来る）。 */
   /** 差し替えの Base RPC が返す tx（null なら tx が無い）。CLI には常に --rpc <手元>/rpc を渡し、本物の Base には出ない。 */
-  const fakeChain: { tx: Record<string, unknown> | null; status: string } = { tx: null, status: "0x1" };
+  /**
+   * 刻む財布の取引: ブロック 0 に nonce 6（前の日の刻印・prev）、ブロック 1 に nonce 7（この日の刻印・tx、hash は TX_HASH）、
+   * after があればブロック 2 に nonce 8。財布の nonce はブロックごとに数える（隣の nonce を探す二分探索のため）。
+   */
+  const TX_HASH = `0x${"ab".repeat(32)}`;
+  const PREV_HASH = `0x${"9a".repeat(32)}`;
+  const AFTER_HASH = `0x${"bc".repeat(32)}`;
+  const fakeChain: { tx: Record<string, unknown> | null; status: string; prev: Record<string, unknown> | null; after: Record<string, unknown> | null } = {
+    tx: null,
+    status: "0x1",
+    prev: null,
+    after: null,
+  };
+  function fakeRpc(method: string, params: unknown[]): unknown {
+    const rows: [string, number, Record<string, unknown> | null, string][] = [
+      [PREV_HASH, 0, fakeChain.prev, "0x1"],
+      [TX_HASH, 1, fakeChain.tx, fakeChain.status],
+      [AFTER_HASH, 2, fakeChain.after, "0x1"],
+    ];
+    const live = rows.filter((r) => r[2] !== null);
+    const view = ([hash, i, tx]: (typeof rows)[number]) => ({ hash, blockNumber: `0x${i.toString(16)}`, nonce: `0x${(6 + i).toString(16)}`, ...tx });
+    const countAt = (b: number) => Math.max(0, ...live.filter((r) => r[1] <= b).map((r) => 7 + r[1]));
+    const p0 = String(params[0] ?? "");
+    switch (method) {
+      case "eth_chainId":
+        return "0x2105";
+      case "eth_blockNumber":
+        return "0x3";
+      case "eth_getTransactionCount":
+        return `0x${countAt(params[1] === "latest" ? 3 : Number(BigInt(String(params[1])))).toString(16)}`;
+      case "eth_getTransactionByHash": {
+        const r = live.find((x) => x[0] === p0);
+        return r ? view(r) : null;
+      }
+      case "eth_getTransactionReceipt": {
+        const r = live.find((x) => x[0] === p0);
+        return r ? { status: r[3] } : null;
+      }
+      case "eth_getBlockByNumber": {
+        const b = Number(BigInt(p0));
+        return { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}`, transactions: params[1] === true ? live.filter((r) => r[1] === b).map(view) : [] };
+      }
+      default:
+        throw new Error(`unexpected ${method}`);
+    }
+  }
 
   async function serve(): Promise<{ server: Server; base: string }> {
     const { GET: proofGET } = await import("@/app/api/v1/receipts/[purchaseId]/proof/route");
@@ -105,20 +150,8 @@ if (!TEST_DB) {
       if (url.pathname === "/rpc") {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
-        const call = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string };
-        const result =
-          call.method === "eth_chainId"
-            ? "0x2105"
-            : call.method === "eth_getTransactionByHash"
-              ? fakeChain.tx && { blockNumber: "0x1", nonce: "0x7", ...fakeChain.tx }
-              : call.method === "eth_getBlockByNumber"
-                ? { timestamp: `0x${Math.floor(Date.now() / 1000).toString(16)}` }
-                : call.method === "eth_getTransactionCount"
-                  ? "0x8"
-                  : fakeChain.tx
-                  ? { status: fakeChain.status }
-                  : null;
-        out = Response.json({ jsonrpc: "2.0", id: call.id, result });
+        const call = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string; params?: unknown[] };
+        out = Response.json({ jsonrpc: "2.0", id: call.id, result: fakeRpc(call.method, call.params ?? []) });
       } else if (m) out = await proofGET(nreq, { params: Promise.resolve({ purchaseId: decodeURIComponent(m[1]) }) });
       else if (url.pathname === "/.well-known/vet402-keys.json") out = await keysGET();
       else if (url.pathname === "/api/v1/observatory/anchors/day") out = await dayGET(nreq);
@@ -201,14 +234,18 @@ if (!TEST_DB) {
       // 刻印あり: /anchors の anchoredTx を差し替えの RPC で読み、作り直した root と一致 → ok (on-chain)。
       const { getDb } = await import("@/lib/db/client");
       const { sql } = await import("drizzle-orm");
-      const txHash = `0x${"ab".repeat(32)}`;
+      const txHash = TX_HASH;
       await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = ${txHash} WHERE day = ${today}`);
       const op = "0xd9dee7e9382a73b365845cc8a989df26b2386354";
       const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       fakeChain.status = "0x1";
-      // 刻む財布の nonce の基準は、この試験の刻印（nonce 7・財布の今の nonce 8）に替える。
-      const refArgs = ["--nonce-reference", `${today}:${txHash}:7`];
+      // 前の日の刻印（nonce 6）。/anchors には載っていないので、CLI は nonce 6 を Base で探して確かめる。
+      const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+      fakeChain.prev = { from: op, to: op, value: "0x0", input: calldata("1".repeat(64), yesterday) };
+      fakeChain.after = null;
+      // 隣の nonce を確かめる最初の日を、この試験の日にする（本番の既定は 2026-12-07）。
+      const refArgs = ["--nonce-check-from", today];
       const noCopy = await cli(ids[0], base, refArgs);
       assert.equal(noCopy.code, 0, noCopy.out);
       assert.equal(noCopy.out.trim().split("\n").at(-1), "ok (on-chain, receipt as vet402 serves it now, not compared with a copy you saved)", noCopy.out);
@@ -229,16 +266,25 @@ if (!TEST_DB) {
       // 別の写し（他の購入の受領証の sha）を渡すと、vet402 はその購入の受領証として出せず落ちる。
       const otherSha = await cli(ids[0], base, [...refArgs, "--receipt-sha256", "f".repeat(64)]);
       assert.equal(otherSha.code, 1, otherSha.out);
-      // 刻む財布が最後の刻印の後に別の取引を送っている（nonce の基準を 6 にすると 1 本足りない）→ mismatch。
-      const gap = await cli(ids[0], base, ["--nonce-reference", `${today}:${txHash}:6`, "--receipt-file", copyFile]);
+      // 刻む財布がこの日の刻印の次に刻印以外の取引を送っている → mismatch。
+      fakeChain.after = { from: op, to: `0x${"3".repeat(40)}`, value: "0x0", input: "0x" };
+      const gap = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
       assert.equal(gap.code, 1, gap.out);
-      assert.match(gap.out, /FAIL anchor_nonce/);
+      assert.match(gap.out, /FAIL anchor_nonce .*not an anchor/);
+      // 次の日の刻印は Base にあるが /anchors にまだ無い（刻印の直後・CDN のキャッシュ）→ mismatch にせず retry（exit 4）。
+      const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+      fakeChain.after = { from: op, to: op, value: "0x0", input: calldata("2".repeat(64), tomorrow) };
+      const stale = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
+      assert.equal(stale.code, 4, stale.out);
+      assert.match(stale.out.trim().split("\n").at(-1) ?? "", /^retry \(/);
+      fakeChain.after = null;
       // Base の root が違う（vet402 が /anchors の root を作り直しても、Base の刻印と合わなければ落ちる）。
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata("0".repeat(64)) };
       const wrong = await cli(ids[0], base, refArgs);
       assert.equal(wrong.code, 1, wrong.out);
       assert.equal(wrong.out.trim().split("\n").at(-1), "mismatch", wrong.out);
       fakeChain.tx = null;
+      fakeChain.prev = null;
     } finally {
       server.close();
       setMerkleRootLineFromDayForTests(undefined);

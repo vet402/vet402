@@ -214,7 +214,8 @@ export default function ReceiptsDocsPage() {
         <section id="proof" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Check without trusting vet402</h2>
           <p className="text-[0.84375rem] text-brand">
-            From 2026-12-10 the day payload ends with one line merkle-root:v1:&lt;root&gt;, the Merkle root of that
+            Receipts are vet402&apos;s own purchase records. Anyone who saved a receipt, such as the seller or a third
+            party, can confirm that vet402 did not rewrite it later. From 2026-12-10 the day payload ends with one line merkle-root:v1:&lt;root&gt;, the Merkle root of that
             day&apos;s receipt_sha256 values. GET /api/v1/receipts/&#123;purchase_id&#125;/proof returns the path from one
             receipt to that root (add ?receipt_sha256= for an earlier receipt of the same purchase). The repository CLI{" "}
             <a href="https://github.com/vet402/vet402/blob/main/cli/verify-proof.ts" className="underline">
@@ -246,8 +247,12 @@ export default function ReceiptsDocsPage() {
               successful transaction from {COMMITMENTS_ANCHOR_SIGNER} to itself with value 0 (the address is pinned in the
               CLI), and calldata vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. A
               commitments fingerprint in the calldata must be in the list /api/v1/commitments publishes. For days from
-              2026-12-07, every transaction of that address from a nonce pinned in the CLI up to its current nonce must be
-              one listed anchor per day with no gap, so a second anchor for a day shows up as a gap or an extra transaction.
+              2026-12-07 the CLI also reads the transactions of that address right before and right after the anchor (nonce
+              n-1 and n+1, found on Base by nonce, not from /anchors). Each must be a successful anchor of an earlier or later
+              day, or a failed transaction that carries an anchor of a nearby day (a resend). A second successful anchor for
+              the same day or any other transaction next to it is a mismatch, so a rebuilt day anchored a second time shows up
+              next to one of its two anchors. For that reason vet402 uses this address for anchors alone: any other
+              transaction from it makes the check fail for the days next to it.
             </li>
             <li>
               Before the anchor. vet402 usually anchors a day within an hour after sealing it (sealing is 10:30 UTC on the
@@ -258,7 +263,9 @@ export default function ReceiptsDocsPage() {
           </ol>
           <p className="text-[0.84375rem] text-brand">
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
-            the day&apos;s end), mismatch, or error (a value could not be read). An ok line also says when the receipt was not
+            the day&apos;s end), retry (exit 4), mismatch, or error (a value could not be read). retry means the day is the
+            newest anchor on /anchors while Base already has the next day&apos;s anchor. /anchors is cached for up to three
+            hours, so this can appear for a few hours after each daily anchor. Run the CLI again later. An ok line also says when the receipt was not
             compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor
             leaves time to rebuild a day before it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when
             anchoring began.
@@ -270,8 +277,9 @@ export default function ReceiptsDocsPage() {
             Its receiptStore keeps the buyer&apos;s own safePay receipt, a different record.
           </p>
           <p className="text-[0.84375rem] text-brand">
-            What the CLI does not check: the honesty of the RPC it is pointed at, and, for days before 2026-12-07, that the
-            anchor it reads is the only anchor for that day. Each run prints these on a NOTE line.
+            What the CLI does not check: the honesty of the RPC it is pointed at, and, for days before 2026-12-07, the
+            transactions next to the anchor (on 2026-11-24 vet402 sent a second anchor of 2026-08-14 with the same root,
+            between the anchors of 2026-11-22 and 2026-11-23). Each run prints these on a NOTE line.
           </p>
         </section>
 
