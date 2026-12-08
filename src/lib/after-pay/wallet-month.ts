@@ -86,7 +86,8 @@ export type PaymentVerdictOf = {
 };
 
 export function verdictOf(own: OwnPurchase | null): PaymentVerdictOf {
-  const outcome = own ? deliveryOutcomeOf({ status: own.status, httpStatusPaid: own.http_status_paid, payloadNonEmpty: own.payload_non_empty }) : null;
+  // outcome は支払い付きの要求に返った HTTP の答えそのもの（202 の後の取得は下の isDelivered で別に見て、理由を分ける）。
+  const outcome = own ? deliveryOutcomeOf({ status: own.status, httpStatusPaid: own.http_status_paid, payloadNonEmpty: own.payload_non_empty, asyncResultDelivered: false }) : null;
   if (!own || !outcome) {
     return { verdict: "undetermined", reason: "vet402_did_not_see_this_response", detail: null, observed_by: null, observed_at: null, http_status: null, result_fetched_at: null };
   }
