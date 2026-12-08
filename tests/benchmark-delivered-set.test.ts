@@ -12,10 +12,10 @@ import { payeeVerdictCause } from "@/lib/benchmark/delivered-runner";
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
 
-test("rule version 1 is the published rule", () => {
+test("rule version 2 is the published rule (2026-12-08: result-not-seen rows out of judged settled)", () => {
   assert.deepEqual(DELIVERED_SET_RULE, {
     name: "l1_delivered",
-    version: 1,
+    version: 2,
     windowDays: 30,
     minDelivered: 5,
     minDeliveredPctOfJudgedSettled: 90,
@@ -23,7 +23,7 @@ test("rule version 1 is the published rule", () => {
     engine: "payee",
   });
   const doc = readFileSync("docs/ops/benchmark-delivered-set.md", "utf8");
-  for (const s of ["Rule version 1", "last 30 days", "at least 5", "at least 90%", "at most 25"]) {
+  for (const s of ["Rule version 2", "did not see", "last 30 days", "at least 5", "at least 90%", "at most 25"]) {
     assert.ok(doc.includes(s), s);
   }
 });
@@ -102,7 +102,8 @@ test("the second set's report: own causes, allow rate from minSample, caveat alw
   assert.equal(r.knownGood.total, 10);
   assert.equal(r.knownGood.allowRate, 80);
   assert.equal(r.knownGood.notAllowedCauses.below_allow_threshold, 2);
-  assert.equal(r.rule.version, 1);
+  // 2026-12-08.1: judged_settled から結果を見届けていない行を引くので規則の版は 2（delivered-set.ts）。
+  assert.equal(r.rule.version, 2);
   assert.ok(r.caveat.length > 0);
   assert.equal(computeDeliveredBenchmarkReport([]).knownGood.allowRate, null);
 });

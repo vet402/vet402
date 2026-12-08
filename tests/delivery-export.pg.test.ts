@@ -115,6 +115,7 @@ if (!TEST_DB) {
         status: "settled",
         httpStatusPaid: http === "" ? null : Number(http),
         payloadNonEmpty: payload === "" ? null : payload === "true",
+        asyncResultDelivered: false,
       });
       assert.equal(delivery, outcome?.delivery);
       assert.equal(reason, outcome?.reason ?? "");

@@ -124,7 +124,8 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
              'requestBody', CASE WHEN w.raw_response_meta ? 'requestBody' THEN
                CASE WHEN jsonb_typeof(w.raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(w.raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', w.raw_response_meta->'requestQuery',
-             'bodyHead', CASE WHEN w.status = 'settled' AND w.http_status_paid IN (400, 422) THEN left(w.raw_response_meta->>'bodyHead', 500) END)) END AS request_meta,
+             'bodyHead', CASE WHEN w.status = 'settled' AND w.http_status_paid IN (400, 422) THEN left(w.raw_response_meta->>'bodyHead', 500) END,
+             'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql("w"))} THEN 'true'::jsonb END)) END AS request_meta,
            w.amount_units, w.payer, w.pay_to, w.asset,
            (w.auth_nonce IS NOT NULL AND w.auth_nonce <> '') AS has_nonce,
            CASE WHEN w.status = 'settle_failed' AND w.tx_hash IS NOT NULL THEN

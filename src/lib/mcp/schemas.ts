@@ -476,6 +476,7 @@ export const findSellersOutput = z
           network: z.string().nullable(),
           delivered_30d: z.number().int(),
           paid_attempts_30d: z.number().int(),
+          result_unseen_30d: z.number().int(),
           delivered_rate_pct: z.number().nullable(),
           wilson_lower_bound: z.number(),
           last_attempt_at: z.string().nullable(),

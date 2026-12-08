@@ -44,7 +44,8 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
   {
     id: "l1-delivered",
     name: "Delivered purchases",
-    definition: "Settled purchases whose paid request answered HTTP 2xx other than 202 Accepted with a non-empty body.",
+    definition:
+      "Settled purchases whose paid request answered HTTP 2xx other than 202 Accepted with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2).",
     howCounted: "Settled rows that pass the delivery rule in delivery.ts.",
     source: { api: "/api/v1/observatory/state", field: "l1.delivered" },
     unit: "purchases",
@@ -56,6 +57,15 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
       "Settled rows that are not delivered, not inconclusive, and whose answer vet402 saw (a 3xx, a 5xx or an empty 2xx body). 202 Accepted and rows with no HTTP answer are in l1.settledResultUnseen instead (since rules 2026-12-08.1).",
     howCounted: "settled minus delivered minus inconclusiveSettled minus settledResultUnseen, published as l1.settledNotDelivered.",
     source: { api: "/api/v1/observatory/state", field: "l1.settledNotDelivered" },
+    unit: "purchases",
+  },
+  {
+    id: "l1-settledResultUnseen",
+    name: "Settled, result not seen",
+    definition:
+      "Settled rows where vet402 did not see the result: a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting. Not counted against the seller and left out of delivered-rate denominators (since rules 2026-12-08.1).",
+    howCounted: "settled rows matching settledResultUnseenPredicate in delivery.ts, published as l1.settledResultUnseen.",
+    source: { api: "/api/v1/observatory/state", field: "l1.settledResultUnseen" },
     unit: "purchases",
   },
   {

@@ -85,6 +85,8 @@ export type PurchaseStageRowInput = HeldRowInput & {
   status: string;
   authNonce?: string | null;
   payloadNonEmpty?: boolean | null;
+  /** 2026-12-08.2: 202 の後に結果を取りに行って届いた（isDelivered と同じ）。 */
+  asyncResultDelivered?: boolean | null;
 };
 
 export const STAGE_DEFINITIONS: Record<PurchaseStageKey, string> = {
@@ -95,13 +97,13 @@ export const STAGE_DEFINITIONS: Record<PurchaseStageKey, string> = {
   settle_claimed:
     "vet402 recorded a seller asserted settlement receipt. vet402 has not confirmed it on chain yet, or vet402 re-read the chain and the receipt did not match.",
   settled:
-    "vet402 re-read the payment on the chain. The paid request answered 202 Accepted, or HTTP 2xx with a body vet402 recorded as empty, or vet402 has no HTTP status on record, so vet402 does not call it delivered or not_delivered.",
+    "vet402 re-read the payment on the chain. The paid request answered 202 Accepted and vet402 has not fetched a completed result, or HTTP 2xx with a body vet402 recorded as empty, or vet402 has no HTTP status on record, so vet402 does not call it delivered or not_delivered.",
   delivered:
-    "vet402 re-read the payment on the chain and the paid request returned HTTP 2xx other than 202 Accepted with a body vet402 did not record as empty.",
+    "vet402 re-read the payment on the chain and the paid request returned HTTP 2xx other than 202 Accepted with a body vet402 did not record as empty, or, since rules 2026-12-08.2, answered 202 Accepted and vet402 fetched the result URL and found it complete.",
   inconclusive:
     "vet402 holds the row because the paid HTTP response was 4xx, or vet402's payer wallet was unfunded in a recorded window. vet402 keeps the row public in its own stage, apart from delivered and not_delivered.",
   not_delivered:
-    "vet402 re-read the payment on the chain. The paid request returned 5xx, or another HTTP status outside 2xx that vet402 does not leave in settled. vet402 counts HTTP 4xx as inconclusive. vet402 leaves 202 Accepted, HTTP 2xx with a body vet402 recorded as empty, and no HTTP status on record in settled. This stage does not say whose side the failure is on. See Whose side.",
+    "vet402 re-read the payment on the chain. The paid request returned 5xx, or another HTTP status outside 2xx that vet402 does not leave in settled. vet402 counts HTTP 4xx as inconclusive. vet402 leaves 202 Accepted without a completed result, HTTP 2xx with a body vet402 recorded as empty, and no HTTP status on record in settled. This stage does not say whose side the failure is on. See Whose side.",
   revoked:
     "vet402 recorded a chain re-read correction that moved this purchase out of settled. The row stays in the ledger with its new status.",
   no_402: "vet402's first request did not return HTTP 402.",
@@ -109,7 +111,7 @@ export const STAGE_DEFINITIONS: Record<PurchaseStageKey, string> = {
 };
 
 export const LIFECYCLE_NOTE =
-  "vet402 counts each purchase row once, in one lifecycle stage or one outside box. vet402 never drops a row from the total when a correction moves settled to another status. lifecycle.stages.settled holds only the rows of l1.settled whose paid request answered 202 Accepted, answered HTTP 2xx with a body vet402 recorded as empty, or has no HTTP status on record.";
+  "vet402 counts each purchase row once, in one lifecycle stage or one outside box. vet402 never drops a row from the total when a correction moves settled to another status. lifecycle.stages.settled holds only the rows of l1.settled whose paid request answered 202 Accepted without a completed result fetched by vet402, answered HTTP 2xx with a body vet402 recorded as empty, or has no HTTP status on record.";
 
 export type PurchaseLifecycleCounts = {
   stages: Record<PurchaseStage, number>;

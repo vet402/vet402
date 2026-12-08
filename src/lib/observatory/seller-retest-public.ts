@@ -10,7 +10,7 @@ import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "./blind";
-import { isDelivered } from "./delivery";
+import { asyncResultDeliveredPredicate, isDelivered } from "./delivery";
 import { PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
 import {
   SELLER_RETEST_PAYER_PLACEHOLDER,
@@ -90,7 +90,8 @@ export async function readRetestOutcomes(db: Exec, ids: readonly string[]): Prom
   if (ids.length === 0) return out;
   const raw = await db.execute(sql`
     SELECT pu.raw_response_meta->>'sellerRequestId' AS request_id,
-           pu.endpoint_id, pu.attempted_at, pu.status, pu.http_status_paid, pu.payload_non_empty
+           pu.endpoint_id, pu.attempted_at, pu.status, pu.http_status_paid, pu.payload_non_empty,
+           (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered
     FROM x402_l1_purchases pu
     WHERE pu.raw_response_meta->>'sellerRequestId' IN (${sql.join(
       ids.map((id) => sql`${id}`),
@@ -114,6 +115,7 @@ export async function readRetestOutcomes(db: Exec, ids: readonly string[]): Prom
         status,
         httpStatusPaid,
         payloadNonEmpty: r.payload_non_empty === null || r.payload_non_empty === undefined ? null : Boolean(r.payload_non_empty),
+        asyncResultDelivered: r.async_result_delivered === true,
       }),
     });
     out.set(id, list);

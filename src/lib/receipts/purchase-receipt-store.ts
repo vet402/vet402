@@ -17,6 +17,7 @@ import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { deliveryOutcomeOf } from "@/lib/observatory/delivery-values";
+import { asyncResultDeliveredPredicate } from "@/lib/observatory/delivery";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { responseBytesSql, responseSha256Sql } from "@/lib/observatory/paid-response-fingerprint";
 import { signBytesWithResponseKey } from "@/lib/signing/response-signature";
@@ -72,6 +73,8 @@ export type ReceiptSourceRow = {
   http_status_paid: number | string | null;
   status: string;
   payload_non_empty: boolean | null;
+  /** 2026-12-08: asyncResultDeliveredPredicate（202 の結果を後で取りに行き届いた行）。古い行・試験の値には無い。 */
+  async_result_delivered?: boolean | null;
   attempted_at: string;
   payer: string | null;
   tx_hash: string | null;
@@ -97,6 +100,7 @@ export function receiptStateOfRow(row: ReceiptSourceRow): PurchaseReceiptState {
     status: row.status,
     httpStatusPaid: httpStatus,
     payloadNonEmpty: row.payload_non_empty,
+    asyncResultDelivered: row.async_result_delivered === true,
   });
   return {
     type: PURCHASE_RECEIPT_TYPE,
@@ -145,6 +149,8 @@ function sourceSelectSql(): string {
            pu.http_status_paid,
            pu.status,
            pu.payload_non_empty,
+           -- 2026-12-08: 202 の結果を後で取りに行き届いたと確かめた行（isDelivered の asyncResultDelivered・state の l1.delivered と同じ）。
+           (${asyncResultDeliveredPredicate("pu")}) AS async_result_delivered,
            to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS attempted_at,
            pu.payer,
            pu.tx_hash

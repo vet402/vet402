@@ -90,7 +90,7 @@ if (!TEST_DB) {
     assert.equal((await processSafePayReport({ receipt: a }, deps as never)).body.reason, "duplicate_tx");
     assert.equal((await processSafePayReport({ receipt: b }, deps as never)).body.counted, true);
     const { safepayReportCountsForHost } = await import("@/lib/safepay-reports/read");
-    assert.deepEqual(await safepayReportCountsForHost(db, "seller-pg.example"), { delivered: 1, notDelivered: 1 });
+    assert.deepEqual(await safepayReportCountsForHost(db, "seller-pg.example"), { delivered: 1, notDelivered: 1, resultUnseen: 0 });
     const cols = (await db.execute(sql`SELECT column_name FROM information_schema.columns WHERE table_name = 'safepay_reports'`)) as unknown as { column_name: string }[];
     const names = (Array.isArray(cols) ? cols : (cols as unknown as { rows: { column_name: string }[] }).rows).map((c) => c.column_name);
     assert.ok(!names.includes("payer"), "no payer column");
@@ -124,5 +124,30 @@ if (!TEST_DB) {
     const raw = await db.execute(sql`SELECT resource_url, host FROM safepay_reports`);
     const got = (Array.isArray(raw) ? raw : (raw as unknown as { rows: Record<string, unknown>[] }).rows) as Record<string, unknown>[];
     assert.deepEqual(got.map((x) => [x.resource_url, x.host]), [["https://seller-pg.example/v1/q", "seller-pg.example"]]);
+  });
+
+  test("202 と答えなし（SDK が 0 を署名）の報告は notDelivered に入れず resultUnseen に数える（2026-12-08.1）", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`DELETE FROM safepay_reports WHERE host = 'unseen-pg.example'`);
+    const row = (n: number, delivered: boolean, responseStatus: number) => ({
+      network: "eip155:8453",
+      txHash: `0x${n.toString(16).padStart(64, "e")}`,
+      host: "unseen-pg.example",
+      resourceUrl: "https://unseen-pg.example/api",
+      payTo: `0x${"c".repeat(40)}`,
+      amount: "10000",
+      delivered,
+      responseStatus,
+      receiptSha256: "0".repeat(64),
+      verifyMethod: "ecdsa",
+    });
+    await db.insert(schema.safepayReports).values([row(1, true, 200), row(2, false, 202), row(3, false, 0), row(4, false, 500)]);
+    const { safepayReportCountsForHost, deliveryProofReportsText } = await import("@/lib/safepay-reports/read");
+    const counts = await safepayReportCountsForHost(db, "unseen-pg.example");
+    assert.deepEqual(counts, { delivered: 1, notDelivered: 1, resultUnseen: 2 });
+    assert.match(deliveryProofReportsText(counts), /1 delivered and 1 not delivered, and 2 where the seller answered 202 Accepted or gave no answer/);
   });
 }

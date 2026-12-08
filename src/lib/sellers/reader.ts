@@ -42,7 +42,14 @@ import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } fr
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
 import { BASE_NETWORKS, sellerHostSql } from "./host";
 import { networkFilterIds } from "@/lib/observatory/chains";
-import { answeredHttpPredicate, asyncMetaDeliveredSql, deliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
+import {
+  answeredHttpPredicate,
+  asyncMetaDeliveredSql,
+  asyncResultDeliveredPredicate,
+  deliveredPredicate,
+  heldReasonSql,
+  settledResultUnseenPredicate,
+} from "@/lib/observatory/delivery";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
   NONSETTLED_PAID_ATTEMPT_STATUSES,
@@ -465,7 +472,8 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
       pu.tx_hash,
-      pu.payload_non_empty
+      pu.payload_non_empty,
+      (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
@@ -486,6 +494,7 @@ export async function readSellerDetail(db: Db, host: string): Promise<SellerDeta
       httpStatusPaid: toInt(r.http_status_paid),
       txHash: str(r.tx_hash),
       payloadNonEmpty: typeof r.payload_non_empty === "boolean" ? r.payload_non_empty : null,
+      asyncResultDelivered: r.async_result_delivered === true,
     });
   }
   return buildSellerDetail(
@@ -590,7 +599,8 @@ export async function readSellerDetailListingsSlice(
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
       pu.tx_hash,
-      pu.payload_non_empty
+      pu.payload_non_empty,
+      (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
@@ -611,6 +621,7 @@ export async function readSellerDetailListingsSlice(
       httpStatusPaid: toInt(r.http_status_paid),
       txHash: str(r.tx_hash),
       payloadNonEmpty: typeof r.payload_non_empty === "boolean" ? r.payload_non_empty : null,
+      asyncResultDelivered: r.async_result_delivered === true,
     });
   }
   return buildSellerDetail(host, endpoints, rows, fetchedAt, days, otherAttempts).listings;
@@ -734,7 +745,8 @@ export async function readSellerDetailsBatch(
       to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
       pu.http_status_paid,
       pu.tx_hash,
-      pu.payload_non_empty
+      pu.payload_non_empty,
+      (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id IN (SELECT (jsonb_array_elements_text(${ids}::jsonb))::uuid)
       AND coalesce(pu.network, '') NOT IN (${BASE_A}, ${BASE_B}, '')
@@ -759,6 +771,7 @@ export async function readSellerDetailsBatch(
       httpStatusPaid: toInt(r.http_status_paid),
       txHash: str(r.tx_hash),
       payloadNonEmpty: typeof r.payload_non_empty === "boolean" ? r.payload_non_empty : null,
+      asyncResultDelivered: r.async_result_delivered === true,
     });
     otherByHost.set(host, list);
   }
@@ -845,13 +858,15 @@ export async function readRecordSides(db: Db, endpointId: string): Promise<Recor
 /**
  * 届かなかった購入行（delivered 以外）を 1 つでも持つ出品の id（2026-09-29 第5巡）。sitemap-observatory.xml は
  * これを外す（記録頁の noindex と同じ条件・board.ts の RecordSides.undelivered）。delivered は delivery.ts の isDelivered（2026-09-29 監査 7 周目から 202・空の本文を除く）
- * （settled かつ HTTP が 2xx）と同じ述語で、HTTP が NULL の行は届かなかった側に入る。本番 2026-09-29: 約 4,100 件・7 ms。
+ * （settled かつ HTTP が 2xx）と同じ述語。2026-12-08.1 から、settled で 202・HTTP なし（settledResultUnseenPredicate・結果を見届けていない）
+ * の行だけでは外さない（board.ts の RecordSides.resultUnseen）。本番 2026-09-29: 約 4,100 件・7 ms。
  */
 export async function readEndpointsWithUndeliveredL1(db: Db): Promise<Set<string>> {
   const raw = await db.execute(sql`
     SELECT DISTINCT pu.endpoint_id::text AS endpoint_id
     FROM x402_l1_purchases pu
     WHERE NOT ${sql.raw(deliveredPredicate("pu"))}
+      AND NOT ${sql.raw(settledResultUnseenPredicate("pu"))}
       AND ${sql.raw(publicPurchaseVisible("pu"))}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
 }
@@ -1038,8 +1053,10 @@ const PAYEE_CLAIM_URL_HOST = `lower(regexp_replace(
  * Hosts indexable via payee claim (verified_payees). Wallet-only claims do not
  * pull in every host that shares the pay_to (C1): the claim must bind this host
  * (url hostname matches), or the host has no signed outcome yet, or its latest
- * signed outcome (COOLDOWN_STATUSES) on Base was delivered or is held as
- * inconclusive. A latest outcome that did not deliver keeps the host out.
+ * signed outcome (COOLDOWN_STATUSES) on Base was delivered, is held as
+ * inconclusive, or settled with a result vet402 did not see (202 Accepted without a
+ * completed fetch, or no HTTP answer: settledResultUnseenPredicate, rules 2026-12-08.1).
+ * A latest outcome that did not deliver keeps the host out.
  */
 export async function readHostsWithPayeeClaim(db: Db): Promise<Set<string>> {
   const delivered = deliveredPredicate("pu");
@@ -1061,7 +1078,8 @@ export async function readHostsWithPayeeClaim(db: Db): Promise<Set<string>> {
         ${HOST_SQL} AS host,
         pu.status AS status,
         coalesce((${sql.raw(delivered)}), false) AS delivered,
-        coalesce(trim((${sql.raw(held)})), '') <> '' AS held
+        coalesce(trim((${sql.raw(held)})), '') <> '' AS held,
+        coalesce((${sql.raw(settledResultUnseenPredicate("pu"))}), false) AS result_unseen
       FROM x402_l1_purchases pu
       JOIN x402_endpoints e ON e.id = pu.endpoint_id
       WHERE ${BASE_LISTING} AND ${BASE_ROW} AND pu.status IN (${COOLDOWN_LIST})
@@ -1074,6 +1092,7 @@ export async function readHostsWithPayeeClaim(db: Db): Promise<Set<string>> {
     WHERE w.host_bound
        OR l.host IS NULL
        OR l.delivered
-       OR l.held`);
+       OR l.held
+       OR l.result_unseen`);
   return new Set(rowsOf(raw).map((r) => String(r.host)));
 }

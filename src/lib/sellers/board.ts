@@ -4,6 +4,7 @@
 // 1 出品は「最新の購入行」1 つで数える（Base の行と、network の無い行＝支払い前に止まった行）。
 // 数字は頁に書かない。毎回ここを通して DB の行から出す。
 // ============================================================
+import { isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { explorerTxUrl, paymentChainLabel } from "@/lib/observatory/chains";
 import {
   classifySellerRow,
@@ -66,6 +67,12 @@ export interface OutcomeCounts {
   seller: number;
   vet402: number;
   unsorted: number;
+  /**
+   * 2026-12-08.1: unsorted のうち、最新の行が settled で 202 Accepted か HTTP なし（vet402 が結果を見届けていない・
+   * settledResultUnseenPredicate と同じ形）の出品。unsorted に含む（内訳）。/sellers/fix-first の「did not deliver」と
+   * 「N of M」から外し、別の節（RESULT_UNSEEN_GROUP）に出す。古いキャッシュ・試験の値には無い（0 とみなす）。
+   */
+  resultUnseen?: number;
   /** 試したが vet402 が署名しなかった（L1 の結果ではない・2026-09-29 第2巡）。 */
   notPaid: number;
   /** まだ試していない出品（購入行が無い）。 */
@@ -133,10 +140,29 @@ export type RetestQueue = ReadonlyMap<string, RetestPick>;
 const RETEST_REASON_MODE: Readonly<Record<string, string>> = { unfunded: "payer_unfunded", body: "body_not_sent", query: "query_not_sent" };
 
 function zero(): OutcomeCounts {
-  return { delivered: 0, pending: 0, seller: 0, vet402: 0, unsorted: 0, notPaid: 0, notTried: 0 };
+  return { delivered: 0, pending: 0, seller: 0, vet402: 0, unsorted: 0, resultUnseen: 0, notPaid: 0, notTried: 0 };
 }
 
 const SIDE_ORDER = { seller: 0, vet402: 1, unsorted: 2, not_bought: 3 } as const;
+
+/**
+ * 2026-12-08.1: 最新の行が「結果を見届けていない」（settled・202 か HTTP なし・売り手の側（確定）でない）出品の群。
+ * 分類表（fix-modes.ts）の accepted_not_delivered（空の 2xx も含む）・stopped_waiting から、この形の行だけを抜き出す。
+ */
+export const RESULT_UNSEEN_GROUP: FixMode = {
+  key: "result_unseen",
+  title: "Paid, and vet402 has not seen the result yet",
+  what: "The payment settled on-chain, and the paid request answered 202 Accepted (vet402 has not fetched the result URL in its body and found the job complete) or gave no HTTP answer before vet402 stopped waiting. vet402 did not see whether the seller delivered.",
+  fix: "Not counted as a failed delivery and not counted against the seller. If the result can be ready at once, return it with a 200 to the paid request.",
+  side: "unsorted",
+  effort: 2,
+  sideLabel: "result not seen",
+};
+
+/** 分類が unsorted で、行が settled の 202・HTTP なし（結果を見届けていない）か。 */
+export function isBoardResultUnseen(bucket: Bucket, r: Pick<SellerRowFacts, "status" | "httpStatusPaid">): boolean {
+  return bucket === "unsorted" && r.status === "settled" && isUnwatchedPaidAnswer(r.httpStatusPaid);
+}
 const MODE_ORDER = new Map(FIX_MODES.map((m, i) => [m.key, i]));
 
 function bucketKey(b: Bucket): keyof OutcomeCounts {
@@ -173,8 +199,11 @@ export function buildSellerBoard(
   for (const r of latest) {
     const s = byHost.get(r.host);
     if (!s) continue;
-    const c = classifySellerRow(r, { sellerFailureDays: allDays.get(r.endpointId), now });
+    const c0 = classifySellerRow(r, { sellerFailureDays: allDays.get(r.endpointId), now });
+    const unseen = isBoardResultUnseen(c0.bucket, r);
+    const c = unseen ? { ...c0, mode: RESULT_UNSEEN_GROUP } : c0;
     s[bucketKey(c.bucket)]++;
+    if (unseen) s.resultUnseen = (s.resultUnseen ?? 0) + 1;
     if (!s.lastAttemptAt || r.attemptedAt > s.lastAttemptAt) s.lastAttemptAt = r.attemptedAt;
     const prev = newest.get(r.host);
     if (!prev || r.attemptedAt > prev.attemptedAt) newest.set(r.host, { ...r, modeKey: c.mode?.key ?? null });
@@ -211,6 +240,7 @@ export function buildSellerBoard(
     totals.seller += s.seller;
     totals.vet402 += s.vet402;
     totals.unsorted += s.unsorted;
+    totals.resultUnseen = (totals.resultUnseen ?? 0) + (s.resultUnseen ?? 0);
     totals.pending += s.pending;
     totals.notPaid += s.notPaid;
     totals.notTried += s.notTried;
@@ -380,6 +410,8 @@ export interface OtherChainAttempt {
   txHash?: string | null;
   /** 支払い付き要求の本文が空でなかったか。未記録は null。Base の件数には使わない。 */
   payloadNonEmpty?: boolean | null;
+  /** 202 の後に結果を取りに行って届いた（rules 2026-12-08.2）。未取得は false か undefined。 */
+  asyncResultDelivered?: boolean | null;
 }
 
 /** Precomputed from the full host read when listings are trimmed for Data Cache. */
@@ -704,6 +736,12 @@ export interface RecordSides {
    */
   undelivered: number;
   /**
+   * 2026-12-08.1: delivered でない行のうち、settled で 202 Accepted か HTTP なし（vet402 が結果を見届けていない・
+   * delivery.ts settledResultUnseenPredicate と同じ形）の行。undelivered に数えない（この行だけでは noindex にしない）。
+   * 古いキャッシュには無い。
+   */
+  resultUnseen?: number;
+  /**
    * 2026-12-08 監査 r2 C: 届いた購入行のうち一番新しい attempted_at（epoch ms）。無ければ null。
    * 記録頁はこれが RECORD_INDEX_DELIVERED_WITHIN_DAYS 日より古いと noindex（recordPageNoindex）。
    */
@@ -761,6 +799,7 @@ export function buildRecordSides(
     vet402SideHeldSettled: 0,
     confirmedSeller: 0,
     undelivered: 0,
+    resultUnseen: 0,
     lastDeliveredAtMs: null,
   };
   const map = out.rows as Map<string, ShownRow>;
@@ -768,8 +807,12 @@ export function buildRecordSides(
     const shown = showRow(r, days.get(r.endpointId), now);
     const key = recordRowKey(r.attemptedAt, r.status, r.txHash);
     if (!map.has(key)) map.set(key, shown);
-    if (shown.bucket !== "delivered") out.undelivered++;
-    else {
+    if (shown.bucket !== "delivered") {
+      // 2026-12-08.1: 結果を見届けていない settled の行（202・HTTP なし）は「届かなかった」に数えない（reader.ts の
+      // readEndpointsWithUndeliveredL1 と同じ: NOT delivered AND NOT settledResultUnseen）。
+      if (r.status === "settled" && isUnwatchedPaidAnswer(r.httpStatusPaid)) out.resultUnseen = (out.resultUnseen ?? 0) + 1;
+      else out.undelivered++;
+    } else {
       const at = Date.parse(String(r.attemptedAt));
       if (Number.isFinite(at) && (out.lastDeliveredAtMs === null || at > (out.lastDeliveredAtMs ?? 0))) out.lastDeliveredAtMs = at;
     }

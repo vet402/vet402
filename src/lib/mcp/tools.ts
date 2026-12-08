@@ -32,7 +32,14 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alter
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
-import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE, rankFindAlternatives, wilsonLower } from "@/lib/find/rank";
+import {
+  FIND_POOL_SIZE,
+  FIND_WINDOW_DAYS,
+  FIND_MIN_DELIVERED_RATE,
+  findJudgedAttempts,
+  rankFindAlternatives,
+  wilsonLower,
+} from "@/lib/find/rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import type { Erc8004CheckInput, Erc8004CheckDeps, Erc8004CheckError } from "@/lib/erc8004-check/run-check";
@@ -651,7 +658,7 @@ export function endpointNumbers(page: SellerPageData): {
       const o = l.otherChain;
       if (o) {
         paid++;
-        if (isDelivered({ status: o.status, httpStatusPaid: o.httpStatusPaid, payloadNonEmpty: o.payloadNonEmpty ?? null })) delivered++;
+        if (isDelivered({ status: o.status, httpStatusPaid: o.httpStatusPaid, payloadNonEmpty: o.payloadNonEmpty ?? null, asyncResultDelivered: o.asyncResultDelivered ?? null })) delivered++;
       }
     }
     const s = page.detail.summary;
@@ -814,8 +821,10 @@ export async function findSellers(
     network: s.network,
     delivered_30d: s.delivered30d,
     paid_attempts_30d: s.paidAttempts30d,
-    delivered_rate_pct: pct1(s.delivered30d, s.paidAttempts30d),
-    wilson_lower_bound: wilsonLower(s.delivered30d, s.paidAttempts30d),
+    result_unseen_30d: s.resultUnseen30d ?? 0,
+    // 分母は署名した試行 − 結果未確認（202・HTTP なし・FIND_RATE_FORMULA v1.1-wilson95）。
+    delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
+    wilson_lower_bound: wilsonLower(s.delivered30d, findJudgedAttempts(s)),
     last_attempt_at: s.lastAttemptAt,
     record_url: recordUrlOf(s.observatoryId),
   });

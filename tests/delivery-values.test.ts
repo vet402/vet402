@@ -55,49 +55,49 @@ function assertAsciiNoBannedEnglish(text: string, label: string) {
 }
 
 test("境界: 200＋本文→delivered・202→not_established・200＋空→no_body_observed・500→no_body_observed", () => {
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 200, payloadNonEmpty: true }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 200, payloadNonEmpty: true }), {
     delivery: "delivered",
     reason: null,
   });
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 202 }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 202 }), {
     delivery: "not_established",
     reason: "http_202",
   });
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 200, payloadNonEmpty: false }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 200, payloadNonEmpty: false }), {
     delivery: "no_body_observed",
     reason: "empty_2xx",
   });
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 500 }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 500 }), {
     delivery: "no_body_observed",
     reason: "http_5xx",
   });
 });
 
 test("境界: 決済後 404→not_established・状態なし→not_established・307→not_established", () => {
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 404 }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 404 }), {
     delivery: "not_established",
     reason: "settled_4xx",
   });
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: null }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: null }), {
     delivery: "not_established",
     reason: "no_http_status",
   });
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 307 }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 307 }), {
     delivery: "not_established",
     reason: "http_3xx",
   });
 });
 
 test("境界: 101→other_http・settled でない行→null", () => {
-  assert.deepEqual(deliveryOutcomeOf({ status: "settled", httpStatusPaid: 101 }), {
+  assert.deepEqual(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: 101 }), {
     delivery: "not_established",
     reason: "other_http",
   });
-  assert.equal(deliveryOutcomeOf({ status: "settle_failed", httpStatusPaid: 200 }), null);
+  assert.equal(deliveryOutcomeOf({ asyncResultDelivered: null, status: "settle_failed", httpStatusPaid: 200 }), null);
 });
 
 test("境界: 理由を期待値で固定（100・199・600→other_http・402→settled_4xx・200＋本文の記録なし→delivered）", () => {
-  const o = (h: number | null, p?: boolean | null) => deliveryOutcomeOf({ status: "settled", httpStatusPaid: h, payloadNonEmpty: p });
+  const o = (h: number | null, p?: boolean | null) => deliveryOutcomeOf({ asyncResultDelivered: null, status: "settled", httpStatusPaid: h, payloadNonEmpty: p });
   for (const h of [100, 199, 600]) assert.deepEqual(o(h, true), { delivery: "not_established", reason: "other_http" }, String(h));
   assert.deepEqual(o(402), { delivery: "not_established", reason: "settled_4xx" });
   assert.deepEqual(o(200, null), { delivery: "delivered", reason: null });
@@ -111,7 +111,7 @@ test("delivered は isDelivered と一致", () => {
   for (const status of ["settled", ...NON_SETTLED_STATUSES] as const) {
     for (const http of HTTP_CODES) {
       for (const payloadNonEmpty of payloadOpts) {
-        const row: DeliveryValueInput = { status, httpStatusPaid: http, payloadNonEmpty };
+        const row: DeliveryValueInput = { status, httpStatusPaid: http, payloadNonEmpty, asyncResultDelivered: null };
         const outcome = deliveryOutcomeOf(row);
         if (status !== "settled") {
           assert.equal(outcome, null);
@@ -126,7 +126,7 @@ test("delivered は isDelivered と一致", () => {
   const settledRows: DeliveryValueInput[] = [];
   for (const http of HTTP_CODES) {
     for (const payloadNonEmpty of payloadOpts) {
-      settledRows.push({ status: "settled", httpStatusPaid: http, payloadNonEmpty });
+      settledRows.push({ status: "settled", httpStatusPaid: http, payloadNonEmpty, asyncResultDelivered: null });
     }
   }
   const counts = countDeliveryValues(settledRows);

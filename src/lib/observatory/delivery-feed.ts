@@ -8,7 +8,7 @@ import { sql } from "drizzle-orm";
 import { type getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
-import { heldReasonSql } from "@/lib/observatory/delivery";
+import { asyncResultDeliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_CSV_COLUMN_NOTES,
   type DeliveryExportDbRow,
@@ -125,6 +125,7 @@ function rowMatchesDelivery(row: DeliveryExportDbRow, filter: ReadonlySet<Delive
     status: row.status,
     httpStatusPaid: row.http_status_paid,
     payloadNonEmpty: row.payload_non_empty,
+    asyncResultDelivered: row.async_result_delivered === true,
   });
   return outcome !== null && filter.has(outcome.delivery);
 }
@@ -156,6 +157,8 @@ async function fetchDeliveryFeedBatch(
            CASE WHEN jsonb_typeof(pu.raw_response_meta->'bodyBytes') = 'number'
                 THEN pu.raw_response_meta->>'bodyBytes' END AS body_bytes,
            pu.payload_non_empty,
+           -- 2026-12-08: 202 の結果を後で取りに行き届いたと確かめた行（isDelivered の asyncResultDelivered・state の l1.delivered と同じ）。
+           (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
            pu.tx_hash,
            pu.payer

@@ -43,7 +43,7 @@ test("llms.txt Key figures carries the same l1Rates bullet as the shared constan
 });
 
 test("table percentages match l1Rates from deliveredRates (same function as state API)", () => {
-  const l1 = { attempts: 24_088, delivered: 15_356, inconclusive: 6_420, awaitingReread: 2 };
+  const l1 = { attempts: 24_088, delivered: 15_356, inconclusive: 6_420, awaitingReread: 2, settledResultUnseen: 0 };
   const rates = deliveredRates(l1);
   for (const row of L1_DELIVERED_RATE_ROWS) {
     const denom = rates.denominators[row.denominatorField];

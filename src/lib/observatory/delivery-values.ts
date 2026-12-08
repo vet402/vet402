@@ -2,8 +2,8 @@
 // delivery の 3 値（2026-11-15・第 2 波 delivery）。
 //
 // x402-foundation/x402#3226 で議論された「買い手が見た物」の 3 値を、settled の行ごとに 1 つ決める。
-//   delivered         settled かつ有料応答が 2xx（202 を除く）で本文が空でない。
-//                     delivery.ts の isDelivered と同じ（l1.delivered と同じ数になる）。
+//   delivered         settled かつ有料応答が 2xx（202 を除く）で本文が空でない。または 202 で、結果を後で取りに行き
+//                     届いたと確かめた行（2026-12-08.2）。delivery.ts の isDelivered と同じ（l1.delivered と同じ数になる）。
 //   no_body_observed  settled かつ有料応答が 5xx、または本文が空の 2xx（202 を除く）。
 //                     observed_at の時点でそう見えた、という観測であって、売り手が届けないという所見ではない。
 //   not_established   settled だが届いたかを言えない: HTTP の記録なし・202・3xx・決済後の 4xx（held_reason
@@ -44,6 +44,11 @@ export type DeliveryValueInput = {
   status: string;
   httpStatusPaid: number | null;
   payloadNonEmpty?: boolean | null;
+  /**
+   * 2026-12-08: 202 の後に結果の URL を支払いなしの GET で取り、届いたと確かめた行（delivery.ts asyncResultDeliveredPredicate・
+   * isDelivered）。必須（読み手が渡し忘れて、state の l1.delivered と数が食い違わないように）。読めない行は null か false。
+   */
+  asyncResultDelivered: boolean | null;
 };
 
 export type DeliveryOutcome = { delivery: DeliveryValue; reason: DeliveryReason | null };
@@ -96,11 +101,11 @@ export function countDeliveryValues(rows: readonly DeliveryValueInput[]): Record
  */
 export const DELIVERY_VALUE_DEFINITIONS: Readonly<Record<DeliveryValue, string>> = {
   delivered:
-    "delivered: the payment settled and the paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body. A 2xx whose body was not recorded counts here, and only a body recorded as empty is left out. This is the same rule as l1.delivered.",
+    "delivered: the payment settled and the paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). A 2xx whose body was not recorded counts here, and only a body recorded as empty is left out. This is the same rule as l1.delivered.",
   no_body_observed:
     "no_body_observed: the payment settled and the paid request answered 5xx, or 2xx other than 202 with a body recorded as empty or not read to the end (delivery_reason http_5xx or empty_2xx). It is what vet402 saw on that attempt, not a finding that the seller never delivers.",
   not_established:
-    "not_established: the payment settled and the answer cannot show delivery either way. No HTTP status on record (no_http_status), 202 Accepted (http_202), a 3xx (http_3xx), a 4xx after settlement (settled_4xx, the same as held_reason), or any other status such as a 1xx (other_http). delivery_reason names which.",
+    "not_established: the payment settled and the answer cannot show delivery either way. No HTTP status on record (no_http_status), 202 Accepted not yet fetched and found complete (http_202), a 3xx (http_3xx), a 4xx after settlement (settled_4xx, the same as held_reason), or any other status such as a 1xx (other_http). delivery_reason names which.",
 };
 
 /** 定義の出所の書き方（約束・採用済みとは書かない）。 */

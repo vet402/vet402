@@ -68,6 +68,7 @@ export default async function X402PillarPage() {
         delivered: stats.l1.delivered,
         inconclusive: stats.l1.inconclusive,
         awaitingReread: awaiting,
+        settledResultUnseen: stats.l1.settledResultUnseen ?? 0,
       })
     : null;
 

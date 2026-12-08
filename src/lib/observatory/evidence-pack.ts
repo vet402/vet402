@@ -134,6 +134,7 @@ function judgmentOf(facts: ReturnType<typeof toRowFacts>): EvidencePackJudgment 
       network: facts.network,
       authNonce: facts.authNonce,
       payloadNonEmpty: facts.payloadNonEmpty,
+      asyncResultDelivered: facts.meta?.asyncDelivered === true,
     }),
     fix_mode: base.mode?.key ?? null,
     side_label: base.mode ? sideLabelOf(base.mode) : null,

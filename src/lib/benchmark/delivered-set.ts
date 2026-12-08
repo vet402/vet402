@@ -13,7 +13,9 @@
 // DELIVERED_SET_WINDOW_DAYS days, grouped by lower(pay_to):
 //   - delivered >= DELIVERED_SET_MIN_DELIVERED          (deliveredPredicate)
 //   - delivered / judged settled >= DELIVERED_SET_MIN_DELIVERED_PCT
-//       judged settled = status 'settled' minus the held settled_4xx rows
+//       judged settled = status 'settled' minus the held settled_4xx rows minus the
+//       settled rows whose result vet402 did not see (202 Accepted / no HTTP answer,
+//       settledResultUnseenPredicate, since version 2 on 2026-12-08)
 //       (the same denominator as deliveryRatePct, delivery.ts)
 //   - pay_to is an EVM address (the payee engine scores EVM wallets)
 //   - pay_to is not on the operator's own denylist (operatorExclusionPredicate)
@@ -33,11 +35,11 @@
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate, inconclusiveSettledPredicate } from "@/lib/observatory/delivery";
+import { deliveredPredicate, inconclusiveSettledPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
 
 export const DELIVERED_SET_NAME = "l1_delivered" as const;
-export const DELIVERED_SET_RULE_VERSION = 1;
+export const DELIVERED_SET_RULE_VERSION = 2;
 export const DELIVERED_SET_WINDOW_DAYS = 30;
 export const DELIVERED_SET_MIN_DELIVERED = 5;
 export const DELIVERED_SET_MIN_DELIVERED_PCT = 90;
@@ -86,14 +88,19 @@ export function selectDeliveredSet(candidates: readonly DeliveredSetCandidate[])
     .slice(0, DELIVERED_SET_MAX_ENTRIES);
 }
 
-/** Candidate SELECT over x402_l1_purchases (alias p). Returns pay_to, delivered, judged_settled. */
+/**
+ * Candidate SELECT over x402_l1_purchases (alias p). Returns pay_to, delivered, judged_settled.
+ * judged_settled = settled − held settled_4xx − settled result unseen (202 Accepted / no HTTP answer, rules 2026-12-08.1).
+ */
 export function deliveredSetCandidatesSql(): SQL {
   const delivered = sql.raw(deliveredPredicate("p"));
   const heldSettled = sql.raw(inconclusiveSettledPredicate("p"));
+  const unseen = sql.raw(settledResultUnseenPredicate("p"));
+  const judged = sql`(count(*) FILTER (WHERE p.status = 'settled') - count(*) FILTER (WHERE ${heldSettled}) - count(*) FILTER (WHERE ${unseen}))`;
   return sql`
     SELECT lower(p.pay_to) AS pay_to,
            count(*) FILTER (WHERE ${delivered})::int AS delivered,
-           (count(*) FILTER (WHERE p.status = 'settled') - count(*) FILTER (WHERE ${heldSettled}))::int AS judged_settled
+           ${judged}::int AS judged_settled
     FROM x402_l1_purchases p
     WHERE p.attempted_at > now() - make_interval(days => ${DELIVERED_SET_WINDOW_DAYS})
       AND p.pay_to ~* '^0x[0-9a-f]{40}$'
@@ -101,9 +108,8 @@ export function deliveredSetCandidatesSql(): SQL {
       AND ${sql.raw(publicPurchaseVisible("p"))}
     GROUP BY lower(p.pay_to)
     HAVING count(*) FILTER (WHERE ${delivered}) >= ${DELIVERED_SET_MIN_DELIVERED}
-       AND count(*) FILTER (WHERE ${delivered}) * 100 >=
-           ${DELIVERED_SET_MIN_DELIVERED_PCT} * (count(*) FILTER (WHERE p.status = 'settled') - count(*) FILTER (WHERE ${heldSettled}))
-       AND (count(*) FILTER (WHERE p.status = 'settled') - count(*) FILTER (WHERE ${heldSettled})) > 0
+       AND count(*) FILTER (WHERE ${delivered}) * 100 >= ${DELIVERED_SET_MIN_DELIVERED_PCT} * ${judged}
+       AND ${judged} > 0
     ORDER BY delivered DESC, pay_to ASC
     LIMIT ${DELIVERED_SET_MAX_ENTRIES}
   `;

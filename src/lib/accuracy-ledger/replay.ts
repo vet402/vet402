@@ -14,6 +14,7 @@ export const REPLAY_METHOD =
   "Counts settled rows where delivery is present and not delivered after the last delivery in time order " +
   "(per resource_key, without emitting resource_key). " +
   "Settled rows with blank delivery are counted as unknownDelivery, not paid undelivered. " +
+  "So are settled rows whose delivery_reason is no_http_status or http_202 (vet402 did not see the result, rules 2026-12-08.1). The frozen ledger itself is not rewritten. " +
   "This does not distinguish seller-side confirmed rows from not-sorted rows on the public ledger. " +
   "The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months. " +
   "The counter starts at zero in each month, so undelivered rows are not carried over from the month before, even when that month was read.";
@@ -53,11 +54,16 @@ function compareRows(a: LedgerReplayRow, b: LedgerReplayRow): number {
 
 type DeliveryKind = "delivered" | "undelivered" | "unknown" | "skip";
 
+/** 2026-12-08.1: vet402 が結果を見届けていない理由（delivery-values.ts の NOT_ESTABLISHED_REASONS のうち 202・HTTP なし）。 */
+const RESULT_UNSEEN_REASONS: ReadonlySet<string> = new Set(["no_http_status", "http_202"]);
+
 function deliveryKind(row: LedgerReplayRow): DeliveryKind {
   if (row.status !== "settled") return "skip";
   const d = (row.delivery ?? "").trim();
   if (d === "") return "unknown";
   if (d === "delivered") return "delivered";
+  // 凍結した台帳は書き換えない。読む側で、結果を見届けていない行を未配達ではなく不明に数える。
+  if (RESULT_UNSEEN_REASONS.has((row.delivery_reason ?? "").trim())) return "unknown";
   return "undelivered";
 }
 

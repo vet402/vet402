@@ -16,9 +16,11 @@ import { wilsonLower } from "@/lib/find/rank";
 export const DELIVERY_RATE_FORMULA = "v1.1-wilson95" as const;
 
 /**
- * find の順位（delivered / 署名した試行・rank.ts）の式名。分母は署名した試行のままで、v1.1 の入力の変更は当たらない。
+ * find の足切り・順位・delivered_rate_pct（rank.ts）の式名。
+ * v1.1（2026-12-08.1）: 分母を「署名した試行」から「署名した試行 − 結果未確認（settled の 202 Accepted・HTTP なし）」にした
+ * （rank.ts findJudgedAttempts・応答の result_unseen_30d）。v1.0 は署名した試行が分母。
  */
-export const FIND_RATE_FORMULA = "v1.0-wilson95" as const;
+export const FIND_RATE_FORMULA = "v1.1-wilson95" as const;
 
 export type DeliveryRateBand = "insufficient" | "provisional" | "established";
 

@@ -878,7 +878,7 @@ test("[p2d] ops counts bilateral current claims only", async () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 0, truncated: false, recordsPresent: 1, disputeCount: 1, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });

@@ -126,7 +126,7 @@ const SELLER_KEY_B = privateKeyToAccount(
 );
 
 test("buildBuyerCard: delivered and not delivered rates match direct pct1 formulas", () => {
-  const l1 = { attempts: 10, delivered: 4, inconclusive: 2, awaitingReread: 1 };
+  const l1 = { attempts: 10, delivered: 4, inconclusive: 2, awaitingReread: 1, settledResultUnseen: 0 };
   const card = buildBuyerCard({
     yourKey: { total: 1, byChain: [{ chain: "eip155:8453", count: 1 }], days: 30 },
     payments: { paymentCount: 1, verifiedUsdcUnitsSum: "1000000", unverifiedOnChainCount: 0 },
@@ -159,7 +159,7 @@ test("opsDeliveredRateUnavailableMessage: attempts zero vs all held", () => {
 });
 
 test("buildBuyerCard: all held leaves not-held rate unavailable with denominator message", () => {
-  const l1 = { attempts: 4, delivered: 0, inconclusive: 4, awaitingReread: 0 };
+  const l1 = { attempts: 4, delivered: 0, inconclusive: 4, awaitingReread: 0, settledResultUnseen: 0 };
   const card = buildBuyerCard({
     yourKey: { total: 0, byChain: [], days: 30 },
     payments: { paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 },
@@ -183,7 +183,7 @@ test("seller disputes empty copy when truncated", () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 3, truncated: true, recordsPresent: 0, disputeCount: 0, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });
@@ -212,7 +212,7 @@ test("seller disputes truncated note when records present", () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 2, truncated: true, recordsPresent: 3, disputeCount: 1, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });
@@ -229,7 +229,7 @@ test("seller disputes: E6 record without a dispute stage stays empty", () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 5, truncated: false, recordsPresent: 1, disputeCount: 0, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });
@@ -246,7 +246,7 @@ test("seller disputes: one dispute stage shows has_data", () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 5, truncated: false, recordsPresent: 2, disputeCount: 1, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });
@@ -276,7 +276,7 @@ test("loadBuyerCard keeps key usage, reported payments, and vet402 measurement a
     },
     readAggregates: async () => {
       aggCalled = true;
-      return { stats: { l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 } } };
+      return { stats: { l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 } } };
     },
   });
   assert.equal(keyArg, apiKeyId);
@@ -300,7 +300,7 @@ test("loadBuyerCard keeps key usage, reported payments, and vet402 measurement a
       unverifiedOnChainCount: 1,
     }),
     readAggregates: async () => ({
-      stats: { l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 } },
+      stats: { l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 } },
     }),
   });
   assert.equal(cardPay.paymentsReported.state, "has_data");
@@ -315,7 +315,7 @@ test("loadBuyerCard keeps key usage, reported payments, and vet402 measurement a
     fetchKeyUsage: async () => ({ total: 0, byChain: [] }),
     fetchPayments: async () => ({ paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 }),
     readAggregates: async () => ({
-      stats: { l1: { attempts: 10, delivered: 6, inconclusive: 2, awaitingReread: 1 } },
+      stats: { l1: { attempts: 10, delivered: 6, inconclusive: 2, awaitingReread: 1, settledResultUnseen: 0 } },
     }),
   });
   assert.equal(cardMeasure.vet402Measurement.state, "has_data");
@@ -429,7 +429,7 @@ test("sellerDisputesTruncatedNote: fixed copy when not truncated", () => {
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: { purchaseIdsChecked: 5, truncated: false, recordsPresent: 0, disputeCount: 0, p2Live: true },
     reputation: { pass: 0, fail: 0, withdrawn: 0, unverified: 0 },
   });
@@ -449,7 +449,7 @@ test("buildBuyerCard: empty inputs use empty state and null rates", () => {
   const card = buildBuyerCard({
     yourKey: { total: 0, byChain: [], days: 30 },
     payments: { paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 },
-    measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
   });
   assert.equal(card.yourKey.state, "empty");
   assert.equal(card.paymentsReported.state, "empty");
@@ -573,7 +573,7 @@ test("ops email and notify do not perform fetch, import mail, or call sendMail",
   const card = buildBuyerCard({
     yourKey: { total: 0, byChain: [], days: 30 },
     payments: { paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 },
-    measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
   });
   const notifySrc = readFileSync("src/lib/dashboard/ops-notify.ts", "utf8");
   const emailSrc = readFileSync("src/lib/dashboard/ops-email.ts", "utf8");
@@ -663,7 +663,7 @@ function publicEnglishSurface(file: string, src: string): string {
         buildBuyerCard({
           yourKey: { total: 1, byChain: [], days: 30 },
           payments: { paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 },
-          measurementL1: { attempts: 2, delivered: 1, inconclusive: 1, awaitingReread: 0 },
+          measurementL1: { attempts: 2, delivered: 1, inconclusive: 1, awaitingReread: 0, settledResultUnseen: 0 },
         }),
       );
       chunks.push(draft.subject, draft.text);

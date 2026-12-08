@@ -207,3 +207,32 @@ test("handleFind: the cached body does not echo the pasted query string or useri
   assert.doesNotMatch(text, /secret|sk_live_x|a%40b|a@b|frag|user:/);
   assert.equal(JSON.parse(text).input, "https://api.example.com/v1/weather");
 });
+test("handleFind: delivered_rate_pct and order leave result-not-seen rows (202 Accepted, no HTTP answer) out (v1.1-wilson95)", async () => {
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?q=search"),
+    deps(async () => ({
+      fetchedAt: "2026-12-08T11:00:00.000Z",
+      listings: [
+        // 9 of 10 judged (90%).
+        row({ url: "https://a.example/search", resourceKey: "a.example/search", delivered30d: 9, paidAttempts30d: 10, resultUnseen30d: 0 }),
+        // 9 of 12 paid, 3 not seen: 9 of 9 judged (100%) ranks first (v1.0 read 75% and dropped it below the 80% floor).
+        row({ url: "https://b.example/search", resourceKey: "b.example/search", delivered30d: 9, paidAttempts30d: 12, resultUnseen30d: 3 }),
+      ],
+    })),
+  );
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.rate_formula, "v1.1-wilson95");
+  assert.deepEqual(
+    body.alternatives.map((a: { url: string; delivered_rate_pct: number; result_unseen_30d: number; paid_attempts_30d: number }) => [
+      a.url,
+      a.delivered_rate_pct,
+      a.result_unseen_30d,
+      a.paid_attempts_30d,
+    ]),
+    [
+      ["https://b.example/search", 100, 3, 12],
+      ["https://a.example/search", 90, 0, 10],
+    ],
+  );
+});

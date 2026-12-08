@@ -44,6 +44,8 @@ type FindAlt = {
   seller_description?: string | null;
   delivered_30d: number;
   paid_attempts_30d: number;
+  /** settled で 202 Accepted・HTTP なし（結果未確認）。率の分母から外す（find の rate_formula v1.1-wilson95）。 */
+  result_unseen_30d?: number;
   last_paid_test_at?: string | null;
   price_usd?: number | null;
   record_url: string;
@@ -112,8 +114,9 @@ const HINT_ID = "lp-paste-hint";
 const CONNECTION_ERROR = "Couldn't reach vet402. Check your connection, then try again.";
 
 function deliveredRate(alt: FindAlt): number | null {
-  if (alt.paid_attempts_30d <= 0) return null;
-  return alt.delivered_30d / alt.paid_attempts_30d;
+  const judged = alt.paid_attempts_30d - Math.max(0, Math.min(alt.paid_attempts_30d, alt.result_unseen_30d ?? 0));
+  if (judged <= 0) return null;
+  return alt.delivered_30d / judged;
 }
 
 function filterAlternativesHigherDelivery(alts: FindAlt[], check: CheckBody): FindAlt[] {
@@ -651,6 +654,7 @@ export function PasteCheck({
                           <p className={s.pasteAltMeta}>
                             <span className={s.mono}>{alt.delivered_30d}</span> of{" "}
                             <span className={s.mono}>{alt.paid_attempts_30d}</span> delivered
+                            {alt.result_unseen_30d ? ` (${alt.result_unseen_30d} result not seen, not counted)` : ""}
                             {alt.last_paid_test_at ? `, last paid test ${utcDay(alt.last_paid_test_at)}` : ""}
                             {alt.price_usd != null ? ` · ${formatPriceUsd(alt.price_usd)}` : ""}
                           </p>

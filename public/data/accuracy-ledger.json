@@ -208,7 +208,7 @@
       "sha256": "49d1ce22e6af03dc91e65c47ac1a19592392abf6e227fa1bd799b048446946c1"
     }
   ],
-  "method": "Approximate L1 paid-undelivered replay on the public monthly freeze. Counts settled rows where delivery is present and not delivered after the last delivery in time order (per resource_key, without emitting resource_key). Settled rows with blank delivery are counted as unknownDelivery, not paid undelivered. This does not distinguish seller-side confirmed rows from not-sorted rows on the public ledger. The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months. The counter starts at zero in each month, so undelivered rows are not carried over from the month before, even when that month was read.",
+  "method": "Approximate L1 paid-undelivered replay on the public monthly freeze. Counts settled rows where delivery is present and not delivered after the last delivery in time order (per resource_key, without emitting resource_key). Settled rows with blank delivery are counted as unknownDelivery, not paid undelivered. So are settled rows whose delivery_reason is no_http_status or http_202 (vet402 did not see the result, rules 2026-12-08.1). The frozen ledger itself is not rewritten. This does not distinguish seller-side confirmed rows from not-sorted rows on the public ledger. The next row is looked for only in the frozen months that were read. noNextYet means no next settled row in those months. The counter starts at zero in each month, so undelivered rows are not carried over from the month before, even when that month was read.",
   "definitions": {
     "blockEpisodes": "Points in a month where the replayed L1 rule reached BLOCK for a listing (paid and undelivered rows since the last delivery reached the BLOCK threshold).",
     "confirmedNext": "BLOCK points where the next settled purchase of the same listing with a known delivery value was also undelivered.",
@@ -222,29 +222,29 @@
   "minSample": 20,
   "months": {
     "2026-10": {
-      "blockEpisodes": 101,
-      "confirmedNext": 58,
-      "deliveredNext": 2,
-      "noNextYet": 41,
-      "unknownDelivery": 0,
-      "nextUndeliveredRate": 96.7
+      "blockEpisodes": 67,
+      "confirmedNext": 47,
+      "deliveredNext": 1,
+      "noNextYet": 19,
+      "unknownDelivery": 195,
+      "nextUndeliveredRate": 97.9
     },
     "2026-11": {
-      "blockEpisodes": 20,
-      "confirmedNext": 8,
+      "blockEpisodes": 18,
+      "confirmedNext": 7,
       "deliveredNext": 0,
-      "noNextYet": 12,
-      "unknownDelivery": 0,
+      "noNextYet": 11,
+      "unknownDelivery": 52,
       "nextUndeliveredRate": null
     }
   },
   "total": {
-    "blockEpisodes": 121,
-    "confirmedNext": 66,
-    "deliveredNext": 2,
-    "noNextYet": 53,
-    "unknownDelivery": 0,
-    "nextUndeliveredRate": 97.1
+    "blockEpisodes": 85,
+    "confirmedNext": 54,
+    "deliveredNext": 1,
+    "noNextYet": 30,
+    "unknownDelivery": 247,
+    "nextUndeliveredRate": 98.2
   },
   "corrections": {
     "2026-12": {

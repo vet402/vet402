@@ -8,6 +8,7 @@ import {
   boardAsOfDay,
   exportDaysFor,
   filterSellersBySide,
+  RESULT_UNSEEN_GROUP,
   sellerHeadline,
   type SellerSideFilter,
   type FixGroup,
@@ -1676,10 +1677,14 @@ function GroupCard({ g, i }: { g: FixGroup; i: number }) {
 export function FixFirstView({ board }: { board: Pick<SellerBoard, "fetchedAt" | "totals" | "groups"> }) {
   const seller = board.groups.filter((g) => g.side === "seller");
   const ours = board.groups.filter((g) => g.side === "vet402");
-  const unsorted = board.groups.filter((g) => g.side === "unsorted");
+  // 2026-12-08.1: 最新の行が結果を見届けていない（202・HTTP なし）出品は「did not deliver」と N of M から外し、別の節に出す。
+  const unseenGroups = board.groups.filter((g) => g.key === RESULT_UNSEEN_GROUP.key);
+  const unsorted = board.groups.filter((g) => g.side === "unsorted" && g.key !== RESULT_UNSEEN_GROUP.key);
   const notPaid = board.groups.filter((g) => g.side === "not_bought");
-  const failed = board.totals.seller + board.totals.vet402 + board.totals.unsorted;
+  const resultUnseen = board.totals.resultUnseen ?? 0;
+  const failed = Math.max(0, board.totals.seller + board.totals.vet402 + board.totals.unsorted - resultUnseen);
   const paid = failed + board.totals.delivered + board.totals.pending;
+  let sec = 2;
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
@@ -1692,6 +1697,13 @@ export function FixFirstView({ board }: { board: Pick<SellerBoard, "fetchedAt" |
           <>
             {" "}
             {n(board.totals.pending)} more are awaiting on-chain verification and are not counted here.
+          </>
+        )}
+        {resultUnseen > 0 && (
+          <>
+            {" "}
+            {n(resultUnseen)} more paid listings answered 202 Accepted or gave no answer before vet402 stopped waiting;
+            vet402 has not seen their result, so they are listed apart and not counted here.
           </>
         )}{" "}
         A failure is on the seller&apos;s side when the row shows vet402 was not at fault (
@@ -1717,7 +1729,7 @@ export function FixFirstView({ board }: { board: Pick<SellerBoard, "fetchedAt" |
       {unsorted.length > 0 && (
         <>
           <h2 className="sec-head">
-            <span className="sec-no">3.</span>
+            <span className="sec-no">{++sec}.</span>
             <span>Not counted against either side</span>
           </h2>
           <ol className="list-none p-0">
@@ -1727,15 +1739,28 @@ export function FixFirstView({ board }: { board: Pick<SellerBoard, "fetchedAt" |
           </ol>
         </>
       )}
+      {unseenGroups.length > 0 && (
+        <>
+          <h2 className="sec-head">
+            <span className="sec-no">{++sec}.</span>
+            <span>Result not seen yet: not counted as did not deliver</span>
+          </h2>
+          <ol className="list-none p-0">
+            {unseenGroups.map((g, i) => (
+              <GroupCard key={g.key} g={g} i={seller.length + ours.length + unsorted.length + i} />
+            ))}
+          </ol>
+        </>
+      )}
       {notPaid.length > 0 && (
         <>
           <h2 className="sec-head">
-            <span className="sec-no">{unsorted.length > 0 ? "4." : "3."}</span>
+            <span className="sec-no">{++sec}.</span>
             <span>Not bought: vet402 did not pay</span>
           </h2>
           <ol className="list-none p-0">
             {notPaid.map((g, i) => (
-              <GroupCard key={g.key} g={g} i={seller.length + ours.length + unsorted.length + i} />
+              <GroupCard key={g.key} g={g} i={seller.length + ours.length + unsorted.length + unseenGroups.length + i} />
             ))}
           </ol>
         </>

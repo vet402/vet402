@@ -240,3 +240,9 @@ test("80% cutoff leaves 202 Accepted / no-answer rows (result not seen) out of t
   // the returned figures are not changed (delivered_rate_pct is still delivered / paid attempts).
   assert.equal(r.alternatives[0]!.paidAttempts30d, 11);
 });
+
+test("Wilson order uses paid attempts minus result-not-seen rows as the denominator", () => {
+  const a = listing({ url: "https://a.example/x", resourceKey: "a.example/x", delivered30d: 9, paidAttempts30d: 10, resultUnseen30d: 0 });
+  const b = listing({ url: "https://b.example/x", resourceKey: "b.example/x", delivered30d: 9, paidAttempts30d: 12, resultUnseen30d: 3 });
+  assert.deepEqual(rankFindAlternatives([a, b], null).alternatives.map((s) => s.url), ["https://b.example/x", "https://a.example/x"]);
+});

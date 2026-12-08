@@ -22,7 +22,11 @@ function sentenceCase(s: string): string {
 
 export function retestOutcomeSentence(p: RetestPurchaseOutcome): string {
   const http = p.httpStatusPaid === null ? "no HTTP status" : `HTTP ${p.httpStatusPaid}`;
+  if (p.delivered && p.httpStatusPaid === 202)
+    return "Delivered. The payment settled on-chain, the paid request answered HTTP 202, and vet402 fetched the result and found it complete.";
   if (p.delivered) return `Delivered. The payment settled on-chain and the paid request answered ${http} with a body.`;
+  if (p.status === "settled" && (p.httpStatusPaid === null || p.httpStatusPaid === 202))
+    return `The payment settled on-chain. The paid request answered ${http} and vet402 did not see the result, so it is counted neither as delivered nor as not delivered.`;
   if (p.status === "settled") return `The payment settled on-chain. The paid request answered ${http}, which vet402 does not count as delivered.`;
   const gloss = STATUS_GLOSS[p.status];
   return gloss ? `${sentenceCase(gloss)}.` : `Recorded as ${p.status}.`;

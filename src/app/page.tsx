@@ -143,9 +143,8 @@ export default async function Home() {
   const days = readAt ? daysBetween(FIRST_SETTLED_AT, readAt) : null;
   const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
   const endpointsPaid = stats && stats.l1.endpointsSettled > 0 ? stats.l1.endpointsSettled : null;
-  const notDelivered = ledger
-    ? Math.max(0, ledger.settled - ledger.delivered - inconclusiveSettled)
-    : 0;
+  // 2026-12-08.1: 引き算ではなく l1.settledNotDelivered（202・HTTP なしの結果未確認を外した数・用語集の定義）をそのまま出す。
+  const notDelivered = ledger && stats ? stats.l1.settledNotDelivered : 0;
   const receipt = example?.receipt ?? null;
   const decision = example?.decision ?? null;
   const sellerLine = decision
@@ -158,6 +157,7 @@ export default async function Home() {
           delivered: stats.l1.delivered,
           inconclusive: stats.l1.inconclusive,
           awaitingReread: stats.l1.awaitingReread ?? 0,
+          settledResultUnseen: stats.l1.settledResultUnseen ?? 0,
         })
       : null;
   const organization = organizationJsonLd(
@@ -387,6 +387,14 @@ export default async function Home() {
                     </MetricGlossaryLink>
                   </dt>
                   <dd>{fmt(notDelivered)}</dd>
+                </div>
+                <div className={s.fact}>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settledResultUnseen" className={s.inlineLink}>
+                      Settled, result not seen
+                    </MetricGlossaryLink>
+                  </dt>
+                  <dd>{fmt(stats?.l1.settledResultUnseen ?? 0)}</dd>
                 </div>
                 <div className={s.fact}>
                   <dt>

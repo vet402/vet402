@@ -5,7 +5,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
-import { heldReasonSql } from "@/lib/observatory/delivery";
+import { asyncResultDeliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
 import { deliveryOutcomeOf } from "@/lib/observatory/delivery-values";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
 import { ledgerExportCsvShape } from "@/lib/observatory/export-csv-ledger-shape";
@@ -73,9 +73,13 @@ export function withLedgerDeliveryColumns(r: Record<string, unknown>): Record<st
     status: String(r.status ?? ""),
     httpStatusPaid: httpStatusNumber(r.http_status_paid),
     payloadNonEmpty,
+    // 2026-12-08: 202 の結果を後で取りに行き届いた行（readLedgerExportRows が async_result_delivered を選ぶ）。
+    asyncResultDelivered: r.async_result_delivered === true,
   });
+  // 判定にだけ使う列は出さない（凍結の列は LEDGER_FREEZE_DELIVERY_COLUMNS のまま）。
+  const { async_result_delivered: _async, ...rest } = r;
   return {
-    ...r,
+    ...rest,
     delivery: outcome?.delivery ?? null,
     delivery_reason: outcome?.reason ?? null,
     payload_non_empty: outcome ? payloadNonEmptyText(payloadNonEmpty) : null,
@@ -111,7 +115,9 @@ export async function readLedgerExportRows(
   const includeDelivery = opts?.includeDelivery === true;
   const shape = ledgerExportCsvShape(opts?.includeErc8004Agent === true, opts?.includeAsyncResult === true);
   const columns: readonly string[] = includeDelivery ? [...shape.columns, ...LEDGER_FREEZE_DELIVERY_COLUMNS] : shape.columns;
-  const extraSelectSql = includeDelivery ? `${shape.extraSelectSql}, pu.payload_non_empty` : shape.extraSelectSql;
+  const extraSelectSql = includeDelivery
+    ? `${shape.extraSelectSql}, pu.payload_non_empty, (${asyncResultDeliveredPredicate("pu")}) AS async_result_delivered`
+    : shape.extraSelectSql;
 
   let timeFilter: ReturnType<typeof sql>;
   if (window.kind === "rolling_days") {

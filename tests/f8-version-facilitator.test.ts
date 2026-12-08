@@ -11,10 +11,10 @@ import { deliveredRates, L1_DELIVERED_SHARE_FORMULA } from "@/lib/observatory/de
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
 import { l1FacilitatorIdSql, L1_FACILITATOR_UNKNOWN } from "@/lib/observatory/l1-facilitator";
 
-test("deliveredRates carries ratio-pct1-v1 (simple pct1, not Wilson)", () => {
-  const r = deliveredRates({ attempts: 10, delivered: 5, inconclusive: 1, awaitingReread: 0 });
+test("deliveredRates carries ratio-pct1-v2 (simple pct1, not Wilson; v2 leaves settledResultUnseen out of finalOutcome)", () => {
+  const r = deliveredRates({ attempts: 10, delivered: 5, inconclusive: 1, awaitingReread: 0, settledResultUnseen: 0 });
   assert.equal(r.rate_formula, L1_DELIVERED_SHARE_FORMULA);
-  assert.equal(r.rate_formula, "ratio-pct1-v1");
+  assert.equal(r.rate_formula, "ratio-pct1-v2");
   assert.notEqual(r.rate_formula, DELIVERY_RATE_FORMULA);
 });
 

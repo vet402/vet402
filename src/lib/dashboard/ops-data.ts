@@ -15,6 +15,7 @@ import {
 } from "@/lib/observatory/l0-verdict";
 import {
   deliveredPredicate,
+  settledResultUnseenPredicate,
   inconclusivePredicate,
 } from "@/lib/observatory/delivery";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
@@ -167,7 +168,7 @@ export type LoadBuyerCardAggregates = {
   stats: {
     l1: Pick<
       Awaited<ReturnType<typeof readStateAggregates>>["stats"]["l1"],
-      "attempts" | "delivered" | "inconclusive" | "awaitingReread"
+      "attempts" | "delivered" | "inconclusive" | "awaitingReread" | "settledResultUnseen"
     >;
   };
 };
@@ -200,6 +201,7 @@ export async function loadBuyerCard(apiKeyId: string, deps?: LoadBuyerCardDeps):
       delivered: l1.delivered,
       inconclusive: l1.inconclusive,
       awaitingReread: l1.awaitingReread,
+      settledResultUnseen: l1.settledResultUnseen ?? 0,
     },
   });
 }
@@ -226,7 +228,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
       reportedVerifiedCount: 0,
       reportedVerifiedUnitsSum: "0",
     },
-    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+    l1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     disputes: {
       purchaseIdsChecked: 0,
       truncated: false,
@@ -274,7 +276,8 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
       SELECT count(*)::int AS attempts,
              count(*) filter (where ${sql.raw(deliveredPredicate())})::int AS delivered,
              count(*) filter (where ${sql.raw(inconclusivePredicate())})::int AS inconclusive,
-             count(*) filter (where status = 'settle_claimed')::int AS awaiting_reread
+             count(*) filter (where status = 'settle_claimed')::int AS awaiting_reread,
+             count(*) filter (where ${sql.raw(settledResultUnseenPredicate())})::int AS settled_result_unseen
       FROM x402_l1_purchases
       WHERE lower(pay_to) = ${w}
         AND status IN (${sql.raw(PAID_STATUS_SQL)})
@@ -285,6 +288,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
       delivered: number;
       inconclusive: number;
       awaiting_reread: number;
+      settled_result_unseen: number;
     }[];
 
     const disputeLimit = effectiveDisputePurchaseLimit();
@@ -372,6 +376,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
         delivered: Number(l1?.delivered ?? 0),
         inconclusive: Number(l1?.inconclusive ?? 0),
         awaitingReread: Number(l1?.awaiting_reread ?? 0),
+        settledResultUnseen: Number(l1?.settled_result_unseen ?? 0),
       },
       disputes: {
         purchaseIdsChecked: purchaseRows.length,

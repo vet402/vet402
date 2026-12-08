@@ -7,6 +7,18 @@ import { formatUsdcUnits } from "@/lib/util/usd";
 
 export type OpsSectionState = "empty" | "has_data";
 
+/**
+ * 運用画面の L1 の件数。settledResultUnseen（settled の 202 Accepted・HTTP なし・vet402 が結果を見届けていない）は必須
+ * （2026-12-08.1）。率の分母と「届かなかった」から外し、別の行で数を見せる。
+ */
+export type OpsL1Counts = {
+  attempts: number;
+  delivered: number;
+  inconclusive: number;
+  awaitingReread: number;
+  settledResultUnseen: number;
+};
+
 export type OpsDeliveredRateRow = {
   deliveredOfAttemptsPct: number | null;
   notDeliveredOfAttemptsPct: number | null;
@@ -14,7 +26,8 @@ export type OpsDeliveredRateRow = {
   notDeliveredOfNotHeldPct: number | null;
   deliveredOfFinalOutcomePct: number | null;
   notDeliveredOfFinalOutcomePct: number | null;
-  denominators: { attempts: number; notHeld: number; finalOutcome: number };
+  /** 3 つの分母はどれも結果を見届けていない行（resultUnseen）を除いた数（2026-12-08.1）。 */
+  denominators: { attempts: number; notHeld: number; finalOutcome: number; resultUnseen: number };
 };
 
 export type BuyerYourKeySection = {
@@ -41,6 +54,8 @@ export type BuyerMeasurementSection = {
   failed: number;
   held: number;
   awaitingReread: number;
+  /** settled で 202 Accepted か HTTP なし（結果を見届けていない）。failed にも率の分母にも入れない。 */
+  resultUnseen: number;
   rates: OpsDeliveredRateRow;
   emptyMessage: string;
 };
@@ -65,6 +80,8 @@ export type SellerDeliveredSection = {
   delivered: number;
   held: number;
   awaitingReread: number;
+  /** settled で 202 Accepted か HTTP なし（結果を見届けていない）。率の分母に入れない。 */
+  resultUnseen: number;
   rates: OpsDeliveredRateRow;
 };
 
@@ -110,7 +127,7 @@ export const OPS_VET402_L1_MEASUREMENT_LEDE =
   "Across all sellers vet402 measured. These counts are not limited to this API key or wallet.";
 
 export const OPS_NOT_DELIVERED_RATE_NOTE =
-  "Not delivered % is (denominator minus delivered) divided by denominator for each label above. Held rows stay in the attempts denominator. Rows awaiting a second read stay in the not held denominator.";
+  "Not delivered % is (denominator minus delivered) divided by denominator for each label above. Held rows stay in the attempts denominator. Rows awaiting a second read stay in the not held denominator. Paid rows whose result vet402 did not see (202 Accepted, or no HTTP answer before vet402 stopped waiting) are left out of every denominator and of not delivered, and are counted on their own line.";
 
 export function opsDeliveredRateUnavailableMessage(attempts: number, denominator: number): string {
   if (attempts === 0) return "No purchases on record yet";
@@ -151,32 +168,27 @@ export function sellerDisputesTruncatedNote(
   return `Purchases older than the latest ${purchaseIdsChecked} for this wallet were not checked.`;
 }
 
-export function buildOpsDeliveredRates(l1: {
-  attempts: number;
-  delivered: number;
-  inconclusive: number;
-  awaitingReread: number;
-}): OpsDeliveredRateRow {
+export function buildOpsDeliveredRates(l1: OpsL1Counts): OpsDeliveredRateRow {
+  // 2026-12-08.1: 結果を見届けていない行は、3 つの分母のどれにも、「届かなかった」にも入れない（state の l1Rates v2 は
+  // finalOutcome だけから外す。運用画面は自分の出品の画面なので 3 つとも外し、別の行で数を見せる）。
   const base = deliveredRates(l1);
-  const { attempts, notHeld, finalOutcome } = base.denominators;
+  const unseen = base.denominators.resultUnseen;
+  const attempts = Math.max(0, base.denominators.attempts - unseen);
+  const notHeld = Math.max(0, base.denominators.notHeld - unseen);
+  const finalOutcome = base.denominators.finalOutcome;
   return {
-    deliveredOfAttemptsPct: base.deliveredOfAttemptsPct,
+    deliveredOfAttemptsPct: pct1(l1.delivered, attempts),
     notDeliveredOfAttemptsPct: pct1(attempts - l1.delivered, attempts),
-    deliveredOfNotHeldPct: base.deliveredOfNotHeldPct,
+    deliveredOfNotHeldPct: pct1(l1.delivered, notHeld),
     notDeliveredOfNotHeldPct: pct1(notHeld - l1.delivered, notHeld),
     deliveredOfFinalOutcomePct: base.deliveredOfFinalOutcomePct,
     notDeliveredOfFinalOutcomePct: pct1(finalOutcome - l1.delivered, finalOutcome),
-    denominators: base.denominators,
+    denominators: { attempts, notHeld, finalOutcome, resultUnseen: unseen },
   };
 }
 
-function measurementFailedCount(l1: {
-  attempts: number;
-  delivered: number;
-  inconclusive: number;
-  awaitingReread: number;
-}): number {
-  const finalOutcome = Math.max(0, l1.attempts - l1.inconclusive - l1.awaitingReread);
+function measurementFailedCount(l1: OpsL1Counts): number {
+  const finalOutcome = Math.max(0, l1.attempts - l1.inconclusive - l1.awaitingReread - Math.max(0, l1.settledResultUnseen));
   return Math.max(0, finalOutcome - l1.delivered);
 }
 
@@ -187,12 +199,7 @@ export function buildBuyerCard(input: {
     verifiedUsdcUnitsSum: string;
     unverifiedOnChainCount: number;
   };
-  measurementL1: {
-    attempts: number;
-    delivered: number;
-    inconclusive: number;
-    awaitingReread: number;
-  };
+  measurementL1: OpsL1Counts;
 }): BuyerCard {
   const yourKeyState: OpsSectionState = input.yourKey.total === 0 ? "empty" : "has_data";
   const paymentsState: OpsSectionState = input.payments.paymentCount === 0 ? "empty" : "has_data";
@@ -221,6 +228,7 @@ export function buildBuyerCard(input: {
       failed: measurementFailedCount(input.measurementL1),
       held: input.measurementL1.inconclusive,
       awaitingReread: input.measurementL1.awaitingReread,
+      resultUnseen: Math.max(0, input.measurementL1.settledResultUnseen),
       rates,
       emptyMessage: "No purchases on record yet.",
     },
@@ -235,7 +243,7 @@ export function buildSellerCard(input: {
     reportedVerifiedCount: number;
     reportedVerifiedUnitsSum: string;
   };
-  l1: { attempts: number; delivered: number; inconclusive: number; awaitingReread: number };
+  l1: OpsL1Counts;
   disputes: {
     purchaseIdsChecked: number;
     truncated: boolean;
@@ -271,6 +279,7 @@ export function buildSellerCard(input: {
       delivered: input.l1.delivered,
       held: input.l1.inconclusive,
       awaitingReread: input.l1.awaitingReread,
+      resultUnseen: Math.max(0, input.l1.settledResultUnseen),
       rates: buildOpsDeliveredRates(input.l1),
     },
     disputes: {

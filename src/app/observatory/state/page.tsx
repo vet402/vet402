@@ -186,7 +186,7 @@ export default async function ObservatoryStatePage() {
   const awaiting1d = stats.l1.awaitingRereadOlderThan1d ?? 0;
   const awaiting7d = stats.l1.awaitingRereadOlderThan7d ?? 0;
   const awaitingOldest = stats.l1.awaitingRereadOldestAttemptAt ?? null;
-  const rates = deliveredRates({ ...stats.l1, awaitingReread: awaiting });
+  const rates = deliveredRates({ ...stats.l1, awaitingReread: awaiting, settledResultUnseen: stats.l1.settledResultUnseen ?? 0 });
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const dataset = datasetJsonLd({

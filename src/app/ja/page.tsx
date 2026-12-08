@@ -24,7 +24,8 @@ export default async function JaPage() {
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
   const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
-  const notDelivered = ledger ? Math.max(0, ledger.settled - ledger.delivered - inconclusiveSettled) : null;
+  // 2026-12-08.1: 引き算ではなく l1.settledNotDelivered（202・HTTP なしの結果未確認を外した数）。
+  const notDelivered = ledger && stats ? stats.l1.settledNotDelivered : null;
 
   return (
     <main className="px-4 py-12 sm:px-6 md:px-8">
@@ -60,6 +61,10 @@ export default async function JaPage() {
               <div>
                 <dt className="text-brand-lift">未配達（決済後に届かなかった分）</dt>
                 <dd className="tabular-nums text-brand-deep">{notDelivered === null ? "読み取れません" : fmt(notDelivered)}</dd>
+              </div>
+              <div>
+                <dt className="text-brand-lift">結果を見届けていない分（202・応答なし。売り手の未配達に数えない）</dt>
+                <dd className="tabular-nums text-brand-deep">{stats ? fmt(stats.l1.settledResultUnseen) : "読み取れません"}</dd>
               </div>
               <div>
                 <dt className="text-brand-lift">判定保留（4xx）</dt>

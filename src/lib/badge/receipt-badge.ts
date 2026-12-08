@@ -152,7 +152,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
   const aria =
     `vet402: ${settled} of ${attempts} paid attempts settled with an on-chain receipt, and ` +
     `${delivered} of those also returned a deliverable HTTP 2xx response. settled is the confirmed transfer; ` +
-    `delivered is a 2xx other than 202 with a non-empty body.` +
+    `delivered is a 2xx other than 202 with a non-empty body, or a 202 whose result vet402 fetched and found complete.` +
     (inconclusive > 0
       ? ` ${inconclusive} paid attempt${inconclusive === 1 ? " is" : "s are"} held as inconclusive ` +
         `rather than counted against the seller: a paid request that answered 4xx, settled or not, ` +

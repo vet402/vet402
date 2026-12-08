@@ -35,9 +35,11 @@ function visibleProseFromTsx(src: string): string {
     .replace(/\s+/g, " ");
 }
 
-test("home hero: not delivered and inconclusive settled partition settled minus delivered", async () => {
+test("home hero: not delivered, result not seen and inconclusive settled partition settled minus delivered", async () => {
   const page = read("src/app/page.tsx");
-  assert.match(page, /ledger\.settled - ledger\.delivered - inconclusiveSettled/);
+  // 2026-12-08.1: 未配達は l1.settledNotDelivered（202・HTTP なしを外した数）。結果未確認は別の行。
+  assert.match(page, /stats\.l1\.settledNotDelivered/);
+  assert.match(page, /MetricGlossaryLink id="l1-settledResultUnseen"/);
   assert.match(page, /MetricGlossaryLink id="l1-settledNotDelivered"/);
   assert.match(page, /MetricGlossaryLink id="l1-inconclusiveSettled"/);
   assert.match(page, /stats\?\.l1\.inconclusiveSettled/);
@@ -46,9 +48,8 @@ test("home hero: not delivered and inconclusive settled partition settled minus 
   const res = await GET(new NextRequest("http://localhost/api/v1/observatory/state"));
   assert.equal(res.status, 200);
   const body = await res.json();
-  const { settled, delivered, inconclusiveSettled } = body.l1;
-  const notDelivered = Math.max(0, settled - delivered - inconclusiveSettled);
-  assert.equal(notDelivered + inconclusiveSettled + delivered, settled);
+  const { settled, delivered, inconclusiveSettled, settledNotDelivered, settledResultUnseen } = body.l1;
+  assert.equal(settledNotDelivered + settledResultUnseen + inconclusiveSettled + delivered, settled);
 });
 
 test("PasteCheck: record update note on record and same-host outcomes", () => {

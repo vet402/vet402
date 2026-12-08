@@ -147,14 +147,14 @@ test("mainnet の判定: 名前の無い id は mainnet に入れない・Celo S
 // 6. delivered の率
 // ------------------------------------------------------------------
 test("delivered の率: 分母を 3 つ並べる（本番 2026-09-29 の値で 45.2% / 88.7%）", () => {
-  const r = deliveredRates({ attempts: 10099, delivered: 4566, inconclusive: 4949, awaitingReread: 2 });
+  const r = deliveredRates({ attempts: 10099, delivered: 4566, inconclusive: 4949, awaitingReread: 2, settledResultUnseen: 0 });
   assert.equal(r.deliveredOfAttemptsPct, 45.2);
   assert.equal(r.deliveredOfNotHeldPct, 88.7);
   assert.equal(r.denominators.notHeld, 5150);
   assert.equal(r.denominators.finalOutcome, 5148);
   assert.equal(r.deliveredOfFinalOutcomePct, 88.7);
   assert.equal(pct1(1, 0), null);
-  assert.equal(deliveredRates({ attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 }).deliveredOfAttemptsPct, null);
+  assert.equal(deliveredRates({ attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct, null);
 });
 
 // ------------------------------------------------------------------

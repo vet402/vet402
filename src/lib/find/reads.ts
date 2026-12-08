@@ -37,8 +37,8 @@ export type FindAlternativesOpts = {
 
 const ISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS"Z"'`);
 const DELIVERED = sql.raw(deliveredPredicate("pu"));
-// 2026-12-08.1（R3-4）: 足切りの分母から、settled の 202 Accepted・HTTP なし（vet402 が結果を見届けていない）を外す。
-// 順位の Wilson 下限（FIND_RATE_FORMULA v1.0-wilson95・分母は署名した試行）と返す paid_attempts_30d は変えない。
+// 2026-12-08.1（R3-4）: 足切りと順位の分母から、settled の 202 Accepted・HTTP なし（vet402 が結果を見届けていない）を外す
+// （FIND_RATE_FORMULA v1.1-wilson95）。返す paid_attempts_30d は署名した試行のまま、result_unseen_30d を別に返す。
 const RESULT_UNSEEN = sql.raw(settledResultUnseenPredicate("pu"));
 const WILSON_Z_SQL = sql.raw("1.96::float8");
 const WILSON_Z2_SQL = sql.raw("(1.96::float8 * 1.96::float8)");
@@ -62,6 +62,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
              count(*)::int AS paid_attempts_30d,
              count(*) FILTER (WHERE ${DELIVERED})::int AS delivered_30d,
              count(*) FILTER (WHERE ${RESULT_UNSEEN})::int AS result_unseen_30d,
+             count(*) FILTER (WHERE NOT ${RESULT_UNSEEN})::int AS judged_30d,
              max(pu.attempted_at) FILTER (WHERE ${sql.raw(publicPurchaseVisible("pu"))}) AS last_attempt_at
       FROM x402_l1_purchases pu
       WHERE pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
@@ -83,17 +84,18 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
              l1.paid_attempts_30d,
              l1.result_unseen_30d,
              l1.last_attempt_at,
-             CASE WHEN l1.paid_attempts_30d > 0 THEN
+             -- 分母は judged_30d（署名した試行 − 結果未確認）。rank.ts findJudgedAttempts と同じ。
+             CASE WHEN l1.judged_30d > 0 THEN
                (
-                 (l1.delivered_30d::float8 / l1.paid_attempts_30d::float8)
-                 + ${WILSON_Z2_SQL} / (2 * l1.paid_attempts_30d::float8)
+                 (l1.delivered_30d::float8 / l1.judged_30d::float8)
+                 + ${WILSON_Z2_SQL} / (2 * l1.judged_30d::float8)
                  - ${WILSON_Z_SQL} * sqrt(GREATEST(0::float8,
-                   ((l1.delivered_30d::float8 / l1.paid_attempts_30d::float8)
-                     * (1::float8 - l1.delivered_30d::float8 / l1.paid_attempts_30d::float8)
-                     + ${WILSON_Z2_SQL} / (4 * l1.paid_attempts_30d::float8))
-                   / l1.paid_attempts_30d::float8
+                   ((l1.delivered_30d::float8 / l1.judged_30d::float8)
+                     * (1::float8 - l1.delivered_30d::float8 / l1.judged_30d::float8)
+                     + ${WILSON_Z2_SQL} / (4 * l1.judged_30d::float8))
+                   / l1.judged_30d::float8
                  ))
-               ) / (1::float8 + ${WILSON_Z2_SQL} / l1.paid_attempts_30d::float8)
+               ) / (1::float8 + ${WILSON_Z2_SQL} / l1.judged_30d::float8)
              ELSE 0::float8 END AS wilson_lb
       FROM l1
       JOIN x402_endpoints e ON e.id = l1.endpoint_id

@@ -155,8 +155,9 @@ if (!TEST_DB) {
       assert.equal(facts.l1.n_delivered, purchases!.deliveredCount);
       assert.deepEqual(purchases!.inconclusiveByReason, { settled4xx: 1, unsettled4xx: 2, payerUnfunded: 3 });
       assert.equal(purchases!.inconclusiveSettledCount, 1);
-      // delivered 2 / (settled 6 − settled の保留 1)
-      assert.equal(purchases!.deliveryRatePct, 40);
+      // delivered 2 / (settled 6 − settled の保留 1 − 結果を見届けていない 202 の 1)。2026-12-08.1 で 202 を分母から外した（旧 40）。
+      assert.equal(purchases!.settledResultUnseenCount, 1);
+      assert.equal(purchases!.deliveryRatePct, 50);
     });
 
     await t.test("/observatory/state の l1 集計も同じ件数（理由別の和 = inconclusive）", async () => {

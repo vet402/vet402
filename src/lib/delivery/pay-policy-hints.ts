@@ -22,6 +22,9 @@ export function isDeliveredPurchaseRow(r: Record<string, unknown>): boolean {
     status: String(r.status),
     httpStatusPaid: r.http_status_paid === null || r.http_status_paid === undefined ? null : Number(r.http_status_paid),
     payloadNonEmpty: r.payload_non_empty === null || r.payload_non_empty === undefined ? null : Boolean(r.payload_non_empty),
+    // 2026-12-08.2: 202 の後に結果を取りに行って届いた行は配達（l1-window-purchases の request_meta.asyncDelivered）。
+    asyncResultDelivered:
+      typeof r.request_meta === "object" && r.request_meta !== null && (r.request_meta as Record<string, unknown>).asyncDelivered === true,
   });
 }
 

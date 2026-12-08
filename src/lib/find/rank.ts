@@ -24,6 +24,14 @@ export function sameListingUrl(a: string, b: string): boolean {
   return na !== null && na === nb;
 }
 
+/**
+ * 足切りと順位の分母: 署名した試行 − 結果未確認（settled の 202 Accepted・HTTP なし・規則 2026-12-08.1）。
+ * reads.ts の judged_30d と同じ。返す delivered_rate_pct もこれを分母にする（FIND_RATE_FORMULA v1.1-wilson95）。
+ */
+export function findJudgedAttempts(s: Pick<FindListing, "paidAttempts30d" | "resultUnseen30d">): number {
+  return s.paidAttempts30d - Math.max(0, Math.min(s.paidAttempts30d, s.resultUnseen30d ?? 0));
+}
+
 export function wilsonLower(delivered: number, attempts: number): number {
   if (attempts <= 0) return 0;
   const p = delivered / attempts;
@@ -36,8 +44,8 @@ export function wilsonLower(delivered: number, attempts: number): number {
 }
 
 function cmpListing(a: FindListing, b: FindListing): number {
-  const wa = wilsonLower(a.delivered30d, a.paidAttempts30d);
-  const wb = wilsonLower(b.delivered30d, b.paidAttempts30d);
+  const wa = wilsonLower(a.delivered30d, findJudgedAttempts(a));
+  const wb = wilsonLower(b.delivered30d, findJudgedAttempts(b));
   if (wb !== wa) return wb - wa;
   if (b.delivered30d !== a.delivered30d) return b.delivered30d - a.delivered30d;
   const ta = a.lastAttemptAt ? Date.parse(a.lastAttemptAt) : 0;
@@ -67,7 +75,7 @@ export function rankFindAlternatives(
       byResourceKey.set(key, s);
       continue;
     }
-    if (wilsonLower(s.delivered30d, s.paidAttempts30d) > wilsonLower(prev.delivered30d, prev.paidAttempts30d)) {
+    if (wilsonLower(s.delivered30d, findJudgedAttempts(s)) > wilsonLower(prev.delivered30d, findJudgedAttempts(prev))) {
       byResourceKey.set(key, s);
     }
   }
@@ -83,8 +91,8 @@ export function rankFindAlternatives(
       dropped.noPaidTest++;
       continue;
     }
-    // 足切りの分母は paid − 結果未確認（202・HTTP なし・規則 2026-12-08.1・reads.ts の HAVING と同じ）。順位（cmpListing）は変えない。
-    const judged = s.paidAttempts30d - Math.max(0, Math.min(s.paidAttempts30d, s.resultUnseen30d ?? 0));
+    // 足切りの分母は paid − 結果未確認（202・HTTP なし・規則 2026-12-08.1・reads.ts の HAVING と同じ）。
+    const judged = findJudgedAttempts(s);
     const rate = judged > 0 ? s.delivered30d / judged : 0;
     if (rate < FIND_MIN_DELIVERED_RATE) {
       dropped.lowRate++;

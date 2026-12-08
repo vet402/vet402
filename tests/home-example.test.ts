@@ -177,7 +177,7 @@ test("the lowest chain share drops held settled rows from the denominator", () =
     chain("Solana", 200, 80, 100),
     chain("Polygon", 150, 0, 150),
   ]);
-  assert.equal(line, " Lowest share among chains with 100 or more settled, over settled purchases that are not held: Base, 100 of 200.");
+  assert.equal(line, " Lowest share among chains with 100 or more settled, over settled purchases that are not held and whose result vet402 saw: Base, 100 of 200.");
   assert.equal(lowestChainShareLine([chain("Base", 50, 40, 0)]), "");
   assert.doesNotMatch(line, /\b(we|our|us)\b/i);
   assert.equal(line.includes(";"), false);

@@ -42,7 +42,11 @@ test("formatEndpointSettledRelations uses state values and sums", () => {
 test("settled-not-delivered ids match each page's formula", () => {
   const home = read("src/app/page.tsx");
   const ledger = read("src/components/site/HomeLedger.tsx");
-  assert.match(home, /ledger\.settled - ledger\.delivered - inconclusiveSettled/);
+  // 2026-12-08.1: 引き算（settled − delivered − inconclusiveSettled）は 202・HTTP なしを「届かなかった」に入れていた。
+  // 用語集の定義（l1.settledNotDelivered）をそのまま出す。
+  assert.doesNotMatch(home, /ledger\.settled - ledger\.delivered - inconclusiveSettled/);
+  assert.match(home, /stats\.l1\.settledNotDelivered/);
+  assert.match(home, /MetricGlossaryLink id="l1-settledResultUnseen"/);
   assert.match(home, /MetricGlossaryLink id="l1-settledNotDelivered"/);
   assert.doesNotMatch(ledger, /l1-settledNotDelivered/);
   assert.match(ledger, /l1-settledWithoutDeliveryHeld/);

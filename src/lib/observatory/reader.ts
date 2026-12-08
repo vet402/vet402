@@ -49,6 +49,8 @@ import {
 } from "./async-result-public";
 import { emptyL1AnswerCheckStats, readL1AnswerCheckStats, type L1AnswerCheckStats } from "./answer-check/state-aggregate";
 import { l2ReadingLabelOf, l2ReadingOf, type L2Detail } from "./l2-check";
+// 2026-12-08.1: 結果未確認（202・HTTP なし）を率の分母から外す（/purchases の deliveryRatePct・チェーンごとの率）。
+import { settledResultUnseenPredicate } from "./delivery";
 import {
   settledTier,
   settledTierPredicate,
@@ -514,8 +516,13 @@ export type PaidAttemptTotals = {
   delivered: number;
   /** 売り手の不履行として数えない署名済み試行（settled とは限らない）。 */
   inconclusive: number;
-  /** inconclusive のうち settled のもの。delivered の分母から外すのはこの分だけ。 */
+  /** inconclusive のうち settled のもの。delivered の分母から外す。 */
   inconclusiveSettled: number;
+  /**
+   * 2026-12-08.1: settled のうち 202 Accepted か HTTP なし（vet402 が結果を見届けていない・settledResultUnseenPredicate）。
+   * delivered の分母から外す。inconclusiveSettled と重ならない。
+   */
+  settledResultUnseen: number;
   inconclusiveByReason: InconclusiveByReason;
 };
 
@@ -525,6 +532,7 @@ const EMPTY_PAID_TOTALS: PaidAttemptTotals = {
   delivered: 0,
   inconclusive: 0,
   inconclusiveSettled: 0,
+  settledResultUnseen: 0,
   inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 },
 };
 
@@ -545,6 +553,7 @@ async function countPaidAttempts(
       settled4xx: sql<number>`count(*) filter (where (${sql.raw(heldReasonSql("x402_l1_purchases"))}) = 'settled_4xx')::int`,
       unsettled4xx: sql<number>`count(*) filter (where (${sql.raw(heldReasonSql("x402_l1_purchases"))}) = 'unsettled_4xx')::int`,
       payerUnfunded: sql<number>`count(*) filter (where (${sql.raw(heldReasonSql("x402_l1_purchases"))}) = 'payer_unfunded')::int`,
+      settledResultUnseen: sql<number>`count(*) filter (where ${sql.raw(settledResultUnseenPredicate("x402_l1_purchases"))})::int`,
     })
     .from(x402L1Purchases)
         .where(
@@ -560,6 +569,7 @@ async function countPaidAttempts(
     delivered: Number(row?.delivered ?? 0),
     inconclusive: Number(row?.inconclusive ?? 0),
     inconclusiveSettled: Number(row?.settled4xx ?? 0),
+    settledResultUnseen: Number(row?.settledResultUnseen ?? 0),
     inconclusiveByReason: {
       settled4xx: Number(row?.settled4xx ?? 0),
       unsettled4xx: Number(row?.unsettled4xx ?? 0),
@@ -729,12 +739,17 @@ export type EndpointPurchases = {
   inconclusiveCount: number;
   /** inconclusiveCount のうち settled のもの（deliveryRatePct の分母から外す分）。 */
   inconclusiveSettledCount: number;
+  /**
+   * 2026-12-08.1: settled のうち 202 Accepted か HTTP の答えが無い行（vet402 が結果を見届けていない）。
+   * 売り手の不履行に数えず、deliveryRatePct の分母から外す。
+   */
+  settledResultUnseenCount: number;
   /** 理由別の内訳。和は inconclusiveCount。 */
   inconclusiveByReason: InconclusiveByReason;
   /** settled/attempts to one decimal; null when there are no attempts (0/0 is not a rate). */
   settleRatePct: number | null;
   /**
-   * delivered / (settled - inconclusiveSettled) を一桁で。**分母は判定できた settled だけ**
+   * delivered / (settled - inconclusiveSettled - settledResultUnseen) を一桁で。**分母は判定できた settled だけ**
    * （保留にした行を分母に残すと、保留のはずのものが不履行として率に効く）。
    * 判定できた行が 0 件なら null——0/0 は率ではない。
    */
@@ -827,12 +842,14 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
       delivered: deliveredCount,
       inconclusive: inconclusiveCount,
       inconclusiveSettled: inconclusiveSettledCount,
+      settledResultUnseen: settledResultUnseenCount,
       inconclusiveByReason,
     } = totals;
     // 2026-09-05: 判定できた settled だけを分母にする。保留にした行を分母に残すと、
     // 「売り手の不履行として数えない」と言いながら率では不履行として効いてしまう。
     // 2026-09-17: 分母は settled なので、差し引くのも settled の保留分だけ。
-    const judged = judgedSettledCount(settledCount, inconclusiveSettledCount);
+    // 2026-12-08.1: 202・HTTP なし（結果未確認）も分母から外す。売り手の不履行ではない。
+    const judged = judgedSettledCount(settledCount, inconclusiveSettledCount + settledResultUnseenCount);
     return {
       endpointId: e.id,
       resourceKey: e.resourceKey,
@@ -845,6 +862,7 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
       deliveredCount,
       inconclusiveCount,
       inconclusiveSettledCount,
+      settledResultUnseenCount,
       inconclusiveByReason,
       settleRatePct:
         pct1(settledCount, attemptCount),
@@ -1071,8 +1089,13 @@ export type L1ChainStats = {
   delivered: number;
   /** 判定保留の署名済み試行（delivery.ts の heldReasonOf・settled とは限らない）。delivered とは足し合わせない。 */
   inconclusive: number;
-  /** inconclusive のうち settled（settled_4xx）。このチェーンの deliveryRatePct の分母は settled − これ。 */
+  /** inconclusive のうち settled（settled_4xx）。このチェーンの deliveryRatePct の分母は settled − これ − settledResultUnseen。 */
   inconclusiveSettled: number;
+  /**
+   * 2026-12-08.1: settled のうち 202 Accepted か HTTP なし（vet402 が結果を見届けていない・settledResultUnseenPredicate）。
+   * 届いた率の分母から外す。和は l1.settledResultUnseen。古いキャッシュには無い（0 とみなす）。
+   */
+  settledResultUnseen?: number;
   settledNonceBound: number;
   settledAmountPayeeOnly: number;
 };
@@ -1389,6 +1412,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                count(*) FILTER (WHERE ${sql.raw(deliveredPredicate())})::int AS delivered,
                count(*) FILTER (WHERE ${sql.raw(inconclusivePredicate())})::int AS inconclusive,
                count(*) FILTER (WHERE ${sql.raw(inconclusiveSettledPredicate())})::int AS inconclusive_settled,
+               count(*) FILTER (WHERE ${sql.raw(settledResultUnseenPredicate())})::int AS settled_result_unseen,
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("nonce_bound"))})::int AS settled_nonce_bound,
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("amount_payee_only"))})::int AS settled_amount_payee_only
         FROM x402_l1_purchases
@@ -1406,6 +1430,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         delivered: number;
         inconclusive: number;
         inconclusive_settled: number;
+        settled_result_unseen: number;
         settled_nonce_bound: number;
         settled_amount_payee_only: number;
       }[];
@@ -1424,6 +1449,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
           delivered: 0,
           inconclusive: 0,
           inconclusiveSettled: 0,
+          settledResultUnseen: 0,
           settledNonceBound: 0,
           settledAmountPayeeOnly: 0,
         };
@@ -1432,6 +1458,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         entry.delivered += Number(row.delivered ?? 0);
         entry.inconclusive += Number(row.inconclusive ?? 0);
         entry.inconclusiveSettled += Number(row.inconclusive_settled ?? 0);
+        entry.settledResultUnseen = (entry.settledResultUnseen ?? 0) + Number(row.settled_result_unseen ?? 0);
         entry.settledNonceBound += Number(row.settled_nonce_bound ?? 0);
         entry.settledAmountPayeeOnly += Number(row.settled_amount_payee_only ?? 0);
         folded.set(chain, entry);

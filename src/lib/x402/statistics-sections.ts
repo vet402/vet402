@@ -10,11 +10,11 @@ export const STATISTICS_DEFINITIONS = {
   attempts: "an attempt is a paid request whose payment was signed and sent, whatever the seller answered.",
   settled: "l1.settled is the transfer vet402 re-read on-chain.",
   delivered:
-    "l1.delivered is a settled attempt whose paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body.",
+    "l1.delivered is a settled attempt whose paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body, or, since rules 2026-12-08.2, answered 202 Accepted and vet402 fetched the result URL and found it complete.",
   settledNotDelivered:
     "Settled minus delivered minus inconclusiveSettled minus settledResultUnseen counts settled rows that are not delivered, not inconclusive and whose answer vet402 saw (a 3xx, a 5xx or an empty 2xx body), not a 4xx vet402 could have malformed. l1.settledNotDelivered publishes that count directly. Before rules 2026-12-08.1 it also held 202 Accepted and rows with no HTTP status on record.",
   settledResultUnseen:
-    "l1.settledResultUnseen counts settled rows where vet402 did not see the result: the paid request answered 202 Accepted and vet402 does not fetch the result later, or no HTTP answer came back before vet402 stopped waiting. They do not count against the seller.",
+    "l1.settledResultUnseen counts settled rows where vet402 did not see the result: the paid request answered 202 Accepted and vet402 has not fetched a completed result, or no HTTP answer came back before vet402 stopped waiting. They do not count against the seller.",
   endpointsAttempted: "Distinct endpoints purchased from",
   endpointsDelivered:
     "l1.endpointsDelivered counts endpoints, active or not, with at least one delivered row.",

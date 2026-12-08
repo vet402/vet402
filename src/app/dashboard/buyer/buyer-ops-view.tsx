@@ -152,6 +152,10 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
                 <dt className="dash-caption">Awaiting a second read</dt>
                 <dd className="mt-1 font-semibold tabular-nums">{card.vet402Measurement.awaitingReread}</dd>
               </div>
+              <div>
+                <dt className="dash-caption">Paid, result not seen (202 or no answer)</dt>
+                <dd className="mt-1 font-semibold tabular-nums">{card.vet402Measurement.resultUnseen ?? 0}</dd>
+              </div>
             </dl>
             <div className="space-y-2 border-t border-zinc-100 pt-4">
               <RateTriplet

@@ -290,7 +290,7 @@ if (!TEST_DB) {
     const card = buildBuyerCard({
       yourKey: { total: 0, byChain: [], days: 30 },
       payments: { paymentCount: 0, verifiedUsdcUnitsSum: "0", unverifiedOnChainCount: 0 },
-      measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0 },
+      measurementL1: { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
     });
     await dispatchOpsDigest(keyA.id, card);
     assert.equal(deliveries.length, 1);

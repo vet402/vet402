@@ -20,7 +20,13 @@ import { getDb } from "@/lib/db/client";
 import { l1BasisOf } from "@/lib/decision/rules";
 import { loadSellerFacts } from "@/lib/decision/seller-facts";
 import { explorerTxUrl, paymentChainLabel } from "@/lib/observatory/chains";
-import { deliveredPredicate, heldReasonSql, isDelivered, judgedSettledCount } from "@/lib/observatory/delivery";
+import {
+  asyncResultDeliveredPredicate,
+  deliveredPredicate,
+  heldReasonSql,
+  isDelivered,
+  judgedSettledCount,
+} from "@/lib/observatory/delivery";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { confirmedUnitsSql } from "@/lib/observatory/export-columns";
@@ -124,22 +130,23 @@ export const fmt = (n: number) => n.toLocaleString("en-US");
 
 /**
  * Lowest delivered share among chains with at least `minSettled` settled purchases.
- * The denominator is judgedSettledCount, the same one as deliveryRatePct. A chain
- * with nothing left to judge is left out. Empty when no chain qualifies.
+ * The denominator is judgedSettledCount minus settledResultUnseen (202 Accepted or no HTTP answer, rules 2026-12-08.1),
+ * the same one as deliveryRatePct. A chain with nothing left to judge is left out. Empty when no chain qualifies.
  */
 export function lowestChainShareLine(
-  chains: readonly { label: string; settled: number; delivered: number; inconclusiveSettled: number }[],
+  chains: readonly { label: string; settled: number; delivered: number; inconclusiveSettled: number; settledResultUnseen?: number }[],
   minSettled = 100,
 ): string {
-  const eligible = chains.filter((c) => c.settled >= minSettled && judgedSettledCount(c.settled, c.inconclusiveSettled) > 0);
+  const judgedOf = (c: (typeof chains)[number]) => judgedSettledCount(c.settled, c.inconclusiveSettled + (c.settledResultUnseen ?? 0));
+  const eligible = chains.filter((c) => c.settled >= minSettled && judgedOf(c) > 0);
   if (eligible.length === 0) return "";
   const picked = eligible.reduce((a, b) => {
-    const aShare = a.delivered / judgedSettledCount(a.settled, a.inconclusiveSettled);
-    const bShare = b.delivered / judgedSettledCount(b.settled, b.inconclusiveSettled);
+    const aShare = a.delivered / judgedOf(a);
+    const bShare = b.delivered / judgedOf(b);
     return bShare < aShare ? b : a;
   });
-  const judged = judgedSettledCount(picked.settled, picked.inconclusiveSettled);
-  return ` Lowest share among chains with ${minSettled} or more settled, over settled purchases that are not held: ${picked.label}, ${fmt(picked.delivered)} of ${fmt(judged)}.`;
+  const judged = judgedOf(picked);
+  return ` Lowest share among chains with ${minSettled} or more settled, over settled purchases that are not held and whose result vet402 saw: ${picked.label}, ${fmt(picked.delivered)} of ${fmt(judged)}.`;
 }
 
 /** Ledger units are 6-digit USD base units (spent_units / confirmed_units). */
@@ -177,6 +184,7 @@ type ExportRow = {
   tx_hash?: string;
   http_status_paid?: string | null;
   payload_non_empty?: boolean | null;
+  async_result_delivered?: boolean | null;
   held_reason?: string | null;
   endpoint_id?: string | null;
   l2_schema?: string | null;
@@ -229,7 +237,12 @@ export function formatSettledReceipt(
   const held = heldReason !== "";
   const delivered =
     !held &&
-    isDelivered({ status: "settled", httpStatusPaid: httpStatus, payloadNonEmpty: payloadFlag(row.payload_non_empty) });
+    isDelivered({
+      status: "settled",
+      httpStatusPaid: httpStatus,
+      payloadNonEmpty: payloadFlag(row.payload_non_empty),
+      asyncResultDelivered: row.async_result_delivered === true,
+    });
   return {
     attemptedAt: row.attempted_at as string,
     date: at.date,
@@ -307,6 +320,7 @@ async function loadLatestReceipt(): Promise<{ receipt: HomeReceipt; latest: Home
              pu.endpoint_id::text AS endpoint_id,
              pu.http_status_paid::text AS http_status_paid,
              pu.payload_non_empty,
+             (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered,
              (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
              pu.l2_schema,
              (${sql.raw(settlementSourceSql("pu"))}) AS settlement_source,

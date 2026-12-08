@@ -8,7 +8,7 @@ import { searchLikePattern } from "@/lib/observatory/reader";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, rankFindAlternatives } from "./rank";
+import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives } from "./rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { termsOfUrl } from "./terms";
@@ -26,7 +26,7 @@ export type FindDeps = {
 };
 
 export const FIND_RULE =
-  "Listings match the one use word from the later part of the pasted URL path, or from a host label when the path has none, in their URL or seller description. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. Order is the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. The pasted URL is left out. At most three are returned.";
+  "Listings match the one use word from the later part of the pasted URL path, or from a host label when the path has none, in their URL or seller description. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). Order is the 95% Wilson lower bound on that delivered share, then deliveries, then the latest paid test. The pasted URL is left out. At most three are returned.";
 
 function json(
   request: Request,
@@ -178,7 +178,8 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           network: s.network,
           delivered_30d: s.delivered30d,
           paid_attempts_30d: s.paidAttempts30d,
-          delivered_rate_pct: pct1(s.delivered30d, s.paidAttempts30d),
+          result_unseen_30d: s.resultUnseen30d ?? 0,
+          delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
           last_paid_test_at: s.lastAttemptAt,
           record_url: recordUrlOf(s.observatoryId),
         })),

@@ -3221,7 +3221,8 @@ paths:
                         network: { type: string, nullable: true }
                         delivered_30d: { type: integer }
                         paid_attempts_30d: { type: integer }
-                        delivered_rate_pct: { type: number, nullable: true }
+                        result_unseen_30d: { type: integer, description: "Settled paid requests that answered 202 Accepted or gave no HTTP answer (vet402 did not see the result). Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
+                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         record_url: { type: string, format: uri }
                   rule: { type: string }
@@ -3229,7 +3230,7 @@ paths:
                   window_days: { type: integer }
                   rate_formula:
                     type: string
-                    description: "Wilson 95% lower-bound formula version (v1.0-wilson95)."
+                    description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d."
                   rules_version:
                     type: string
                     description: "Decision rules version (DECISION_RULES_VERSION) for the ranking cutoff."
@@ -6340,7 +6341,7 @@ paths:
                     properties:
                       rate_formula:
                         type: string
-                        description: "Simple ratio formula for l1.delivered shares (pct1, one decimal, null when denominator is 0). Version ratio-pct1-v1."
+                        description: "Simple ratio formula for l1.delivered shares (pct1, one decimal, null when denominator is 0). Version ratio-pct1-v2 (since rules 2026-12-08.1 the finalOutcome denominator also leaves out l1.settledResultUnseen; ratio-pct1-v1 before)."
                       deliveredOfAttemptsPct: { type: number, nullable: true }
                       deliveredOfNotHeldPct: { type: number, nullable: true }
                       deliveredOfFinalOutcomePct: { type: number, nullable: true }
@@ -6349,7 +6350,8 @@ paths:
                         properties:
                           attempts: { type: integer }
                           notHeld: { type: integer }
-                          finalOutcome: { type: integer }
+                          finalOutcome: { type: integer, description: "attempts minus inconclusive minus awaitingReread minus resultUnseen (ratio-pct1-v2)." }
+                          resultUnseen: { type: integer, description: "l1.settledResultUnseen, left out of finalOutcome since ratio-pct1-v2." }
                   adoption:
                     type: object
                     description: >-
@@ -6708,6 +6710,9 @@ paths:
                   inconclusiveSettledCount:
                     type: integer
                     description: The settled part of inconclusiveCount (out of the deliveryRatePct denominator).
+                  settledResultUnseenCount:
+                    type: integer
+                    description: Settled attempts whose result vet402 did not see (202 Accepted not fetched later and found complete, or no HTTP answer). Not counted against the seller and out of the deliveryRatePct denominator (since rules 2026-12-08.1).
                   inconclusiveByReason:
                     type: object
                     description: Sums to inconclusiveCount. Since 2026-09-17.
@@ -6718,7 +6723,7 @@ paths:
                   deliveryRatePct:
                     type: number
                     nullable: true
-                    description: deliveredCount over settledCount minus inconclusiveSettledCount, to one decimal; null when that is 0.
+                    description: deliveredCount over settledCount minus inconclusiveSettledCount minus settledResultUnseenCount, to one decimal; null when that is 0.
                   settleRatePct:
                     type: number
                     nullable: true

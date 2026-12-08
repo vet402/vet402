@@ -20,7 +20,7 @@ import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { getDb } from "@/lib/db/client";
-import { deliveredPredicate, notPayerUnfundedPredicate } from "@/lib/observatory/delivery";
+import { deliveredPredicate, notPayerUnfundedPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
 import { TEMPO_QUERY_NETWORKS } from "@/lib/observatory/request-query";
 
@@ -35,16 +35,19 @@ export const DELIVERY_BY_PROTOCOL_DEFINITION =
   "MPP means Tempo (Machine Payments Protocol) purchases on eip155:4217 or eip155:42431, or a purchase whose listing spoke the mpp dialect. " +
   "x402 v1 and x402 v2 come from the dialect of the latest L0 probe of that listing at or before the purchase, or the first one after it when none is kept from before (v1, v2, and both counted as v2 because the probe reads the v2 header first). " +
   "Rows vet402 cannot classify (unpayable, or no L0 probe with a dialect for that listing) are unknown. " +
-  "delivered means settled and the paid response passed delivery.ts isDelivered (2xx other than 202, non-empty body when recorded). " +
-  "deliveryRate is delivered divided by settled when settled is at least " +
+  "delivered means settled and the paid response passed delivery.ts isDelivered (2xx other than 202, non-empty body when recorded, or a 202 Accepted whose result vet402 later fetched and found complete, since rules 2026-12-08.2). " +
+  "resultUnseen counts settled purchases whose result vet402 did not see (a 202 Accepted not fetched and found complete, or no HTTP answer before vet402 stopped waiting); they are not counted against the seller. " +
+  "deliveryRate is delivered divided by settled minus resultUnseen when that is at least " +
   String(DELIVERY_BY_PROTOCOL_MIN_SAMPLE) +
-  ", otherwise null. " +
+  ", otherwise null (since rules 2026-12-08.1; before it the denominator was settled). " +
   "listings is the count of catalog endpoints whose latest L0 probe dialect maps to the same protocol bucket, excluding operator endpoints.";
 
 export type ProtocolWindowStats = {
   protocol: PaymentProtocolKey;
   settled: number;
   delivered: number;
+  /** settled のうち 202 Accepted・HTTP なし（結果を見届けていない・2026-12-08.1）。deliveryRate の分母から外す。 */
+  resultUnseen: number;
   deliveryRate: number | null;
   listings: number;
 };
@@ -108,22 +111,25 @@ export function purchaseProtocolKey(input: { network: string | null; dialect: st
   return listingProtocolKey(input.dialect);
 }
 
-export function deliveryRateOrNull(delivered: number, settled: number): number | null {
-  if (settled < DELIVERY_BY_PROTOCOL_MIN_SAMPLE) return null;
-  if (settled === 0) return null;
-  return Math.round((delivered / settled) * 10_000) / 10_000;
+/** 分母は settled − resultUnseen（2026-12-08.1）。resultUnseen を省くと v1 と同じ（settled）。 */
+export function deliveryRateOrNull(delivered: number, settled: number, resultUnseen = 0): number | null {
+  const judged = Math.max(0, settled - Math.max(0, resultUnseen));
+  if (judged < DELIVERY_BY_PROTOCOL_MIN_SAMPLE) return null;
+  if (judged === 0) return null;
+  return Math.round((delivered / judged) * 10_000) / 10_000;
 }
 
 function mergeCounts(
-  purchaseRows: { protocol: string; settled: number; delivered: number }[],
+  purchaseRows: { protocol: string; settled: number; delivered: number; resultUnseen: number }[],
   listingRows: { protocol: string; listings: number }[],
 ): ProtocolWindowStats[] {
-  const base = new Map(PAYMENT_PROTOCOLS.map((p) => [p, { settled: 0, delivered: 0, listings: 0 }]));
+  const base = new Map(PAYMENT_PROTOCOLS.map((p) => [p, { settled: 0, delivered: 0, resultUnseen: 0, listings: 0 }]));
   for (const r of purchaseRows) {
     const key = PAYMENT_PROTOCOLS.includes(r.protocol as PaymentProtocolKey) ? (r.protocol as PaymentProtocolKey) : "unknown";
     const slot = base.get(key)!;
     slot.settled += Number(r.settled ?? 0);
     slot.delivered += Number(r.delivered ?? 0);
+    slot.resultUnseen += Number(r.resultUnseen ?? 0);
   }
   for (const r of listingRows) {
     const key = PAYMENT_PROTOCOLS.includes(r.protocol as PaymentProtocolKey) ? (r.protocol as PaymentProtocolKey) : "unknown";
@@ -131,8 +137,8 @@ function mergeCounts(
     slot.listings += Number(r.listings ?? 0);
   }
   return PAYMENT_PROTOCOLS.map((protocol) => {
-    const { settled, delivered, listings } = base.get(protocol)!;
-    return { protocol, settled, delivered, deliveryRate: deliveryRateOrNull(delivered, settled), listings };
+    const { settled, delivered, resultUnseen, listings } = base.get(protocol)!;
+    return { protocol, settled, delivered, resultUnseen, deliveryRate: deliveryRateOrNull(delivered, settled, resultUnseen), listings };
   });
 }
 
@@ -148,15 +154,19 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
   // dialect at or before the purchase. When none is kept from before (L1 bought before L0 recorded one),
   // the first one after the purchase is used instead.
   const deliveredFlag = `(${deliveredPredicate("pu")})`;
+  const unseenFlag = `(${settledResultUnseenPredicate("pu")})`;
   const raw = await db.execute(sql`
     SELECT bucket AS protocol,
            count(*)::int AS settled,
            count(*) FILTER (WHERE is_delivered)::int AS delivered,
            count(*) FILTER (WHERE in30)::int AS settled30,
-           count(*) FILTER (WHERE in30 AND is_delivered)::int AS delivered30
+           count(*) FILTER (WHERE in30 AND is_delivered)::int AS delivered30,
+           count(*) FILTER (WHERE is_unseen)::int AS result_unseen,
+           count(*) FILTER (WHERE in30 AND is_unseen)::int AS result_unseen30
     FROM (
       SELECT ${sql.raw(protoPu)} AS bucket,
              ${sql.raw(deliveredFlag)} AS is_delivered,
+             ${sql.raw(unseenFlag)} AS is_unseen,
              (pu.attempted_at >= ${since30}::timestamptz) AS in30
       FROM x402_l1_purchases pu
       LEFT JOIN LATERAL (
@@ -190,6 +200,8 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
     delivered: number;
     settled30: number;
     delivered30: number;
+    result_unseen: number;
+    result_unseen30: number;
   }[];
 
   const listings = async () => {
@@ -209,8 +221,18 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
   };
 
   const listingRows = await listings();
-  const last30dPurchases = purchaseRows.map((r) => ({ protocol: r.protocol, settled: r.settled30, delivered: r.delivered30 }));
-  const allTimePurchases = purchaseRows.map((r) => ({ protocol: r.protocol, settled: r.settled, delivered: r.delivered }));
+  const last30dPurchases = purchaseRows.map((r) => ({
+    protocol: r.protocol,
+    settled: r.settled30,
+    delivered: r.delivered30,
+    resultUnseen: Number(r.result_unseen30 ?? 0),
+  }));
+  const allTimePurchases = purchaseRows.map((r) => ({
+    protocol: r.protocol,
+    settled: r.settled,
+    delivered: r.delivered,
+    resultUnseen: Number(r.result_unseen ?? 0),
+  }));
 
   return {
     retrievedAt,

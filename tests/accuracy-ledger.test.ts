@@ -392,33 +392,35 @@ test("public/data/accuracy-ledger.json matches the current method and definition
   assert.equal(doc.minSample, ACCURACY_LEDGER_MIN_SAMPLE);
   const months = Object.keys(doc.months);
   assert.ok(months.length >= 1 && months.every((m) => /^\d{4}-\d{2}$/.test(m)));
-  // 2026-12-02 WO-12: 10月と11月を同じ再生で固定。BLOCK 点は月の中だけ（10月は 101 のまま）。
+  // 2026-12-02 WO-12: 10月と11月を同じ再生で固定。BLOCK 点は月の中だけ。
   // 次の行は読んだ凍結の中だけ見るので、11月を足すと 10月の内訳は 46/1/54 から動く。
+  // 2026-12-08.1: delivery_reason が no_http_status・http_202 の行（結果を見届けていない）を未配達でなく不明に数える。
+  // 同じ凍結（2026-10.csv・2026-11.csv の sha256 は変わらない）で 10月は 101 → 67、合計は 121 → 85（旧の数は未配達に 202・応答なしを含んでいた）。
   const expectedMonths: typeof doc.months = {
     "2026-10": {
-      blockEpisodes: 101,
-      confirmedNext: 58,
-      deliveredNext: 2,
-      noNextYet: 41,
-      unknownDelivery: 0,
-      nextUndeliveredRate: 96.7,
+      blockEpisodes: 67,
+      confirmedNext: 47,
+      deliveredNext: 1,
+      noNextYet: 19,
+      unknownDelivery: 195,
+      nextUndeliveredRate: 97.9,
     },
     "2026-11": {
-      blockEpisodes: 20,
-      confirmedNext: 8,
+      blockEpisodes: 18,
+      confirmedNext: 7,
       deliveredNext: 0,
-      noNextYet: 12,
-      unknownDelivery: 0,
+      noNextYet: 11,
+      unknownDelivery: 52,
       nextUndeliveredRate: null,
     },
   };
   const expectedTotal: typeof doc.total = {
-    blockEpisodes: 121,
-    confirmedNext: 66,
-    deliveredNext: 2,
-    noNextYet: 53,
-    unknownDelivery: 0,
-    nextUndeliveredRate: 97.1,
+    blockEpisodes: 85,
+    confirmedNext: 54,
+    deliveredNext: 1,
+    noNextYet: 30,
+    unknownDelivery: 247,
+    nextUndeliveredRate: 98.2,
   };
   assert.deepEqual(doc.months, expectedMonths);
   assert.deepEqual(doc.total, expectedTotal);

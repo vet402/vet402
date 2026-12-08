@@ -10,7 +10,7 @@ import { type getDb } from "@/lib/db/client";
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
-import { heldReasonSql } from "@/lib/observatory/delivery";
+import { asyncResultDeliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
 import {
   DELIVERY_VALUE_DEFINITIONS,
   deliveryOutcomeOf,
@@ -84,6 +84,8 @@ export type DeliveryExportDbRow = {
   /** raw_response_meta.bodyBytes（l1-runner が 2026-09-29 から記録・上限で頭打ち）。記録が無ければ null。 */
   body_bytes: number | string | null;
   payload_non_empty: boolean | null;
+  /** 2026-12-08: asyncResultDeliveredPredicate（202 の結果を後で取りに行き届いた行）。古い読み手・試験の行には無い。 */
+  async_result_delivered?: boolean | null;
   held_reason: string | null;
   tx_hash: string | null;
   payer: string | null;
@@ -109,6 +111,7 @@ export function deliveryCsvValuesFromRow(row: DeliveryExportDbRow): Record<Deliv
     status: row.status,
     httpStatusPaid: row.http_status_paid,
     payloadNonEmpty: row.payload_non_empty,
+    asyncResultDelivered: row.async_result_delivered === true,
   });
   const delivery: DeliveryValue | "" = outcome?.delivery ?? "";
   const deliveryReason = outcome?.reason ?? "";
@@ -162,6 +165,8 @@ export async function loadDeliveryExportRows(
            CASE WHEN jsonb_typeof(pu.raw_response_meta->'bodyBytes') = 'number'
                 THEN pu.raw_response_meta->>'bodyBytes' END AS body_bytes,
            pu.payload_non_empty,
+           -- 2026-12-08: 202 の結果を後で取りに行き届いたと確かめた行（isDelivered の asyncResultDelivered・state の l1.delivered と同じ）。
+           (${sql.raw(asyncResultDeliveredPredicate("pu"))}) AS async_result_delivered,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
            pu.tx_hash,
            pu.payer

@@ -1686,13 +1686,15 @@ export default async function ObservatoryMethodologyPage() {
           numbers, digits and generic terms. When the path has no such word, a host label in front of
           the last two is used instead. Listings match that word in their URL or seller description.
           Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at
-          least 80%. Order is the 95% Wilson lower bound on the delivered share, then deliveries,
+          least 80%. The delivered rate here is deliveries over paid tests minus those whose result vet402
+          did not see (a settled paid request that answered 202 Accepted or gave no HTTP answer, returned as
+          result_unseen_30d). Order is the 95% Wilson lower bound on that delivered share, then deliveries,
           then the latest paid test.           The pasted URL is left out. At most three are returned. Listings with no vet402 paid test do
           not appear as alternatives. The term matches listings that already have a paid test in the
           window. The description is the
           seller&apos;s text. The price is the listing price. The catalog rows carry no tags, so tags are
           not used. GET /api/v1/find returns the same rule. Responses name
-          rate_formula (v1.0-wilson95) and rules_version (rulesVersionAt at read time) so the ranking
+          rate_formula (v1.1-wilson95 since rules 2026-12-08.1) and rules_version (rulesVersionAt at read time) so the ranking
           formula and verdict rules are traceable.
         </p>
 
