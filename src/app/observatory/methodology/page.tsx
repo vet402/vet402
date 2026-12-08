@@ -1091,7 +1091,7 @@ export default async function ObservatoryMethodologyPage() {
           Since 2026-12-08, the input echo check also reads the sent values back when the stored{" "}
           <code>402</code> has its object keys in a different order from the one vet402 received (the database
           stores JSON objects with their keys reordered): it tries key orders, nested ones included, up to 5,040
-          per row, and uses the values only when the result has exactly the recorded{" "}
+          for the declared body and up to 5,040 for the declared query, and uses the values only when the result has exactly the recorded{" "}
           <code>requestBodySha256</code> or <code>requestQuerySha256</code>. Rows in the 30-day window that were
           checked before that are checked again.
         </p>
