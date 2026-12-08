@@ -25,7 +25,7 @@ import {
 
 export const WALLET_MONTH_TYPE = "wallet_month.v1";
 export const REFUND_BASIS_TYPE = "refund_basis.v1";
-/** 1 回で読む生行の上限。越えたら truncated と全件数を返す。 */
+/** 1 回で読む生行の上限。越えたら truncated: true を返し、件数・内訳・合計はこの行数ぶんだけ（月の全件数は数えない）。 */
 export const WALLET_MONTH_ROWS_MAX = 2_000;
 export const WALLET_MONTH_LIMIT_DEFAULT = 100;
 export const WALLET_MONTH_LIMIT_MAX = 500;
@@ -50,6 +50,8 @@ export type PaymentVerdict = "delivered" | "not_delivered" | "undetermined";
 export type PaymentVerdictReason =
   /** vet402 自身の払いで、空でない 2xx を見た。 */
   | "vet402_paid_and_received_a_body"
+  /** vet402 自身の払いで 202 Accepted が返り、後で結果の URL を取りに行って完了を確かめた（規則 2026-12-08.2）。 */
+  | "vet402_paid_202_then_fetched_complete_result"
   /** vet402 自身の払いで、その時点で本文を見なかった（5xx か空の 2xx）。売り手が届けないという所見ではない。 */
   | "vet402_paid_and_saw_no_body"
   /** vet402 自身の払いだが、届いたかを言えない（202・3xx・決済後の 4xx・HTTP の記録なし）。 */
@@ -66,6 +68,8 @@ export type OwnPurchase = {
   payload_non_empty: boolean | null;
   /** 202 の後に結果の URL を取りに行き届いたと確かめた（delivery.ts asyncResultDeliveredPredicate）。 */
   async_result_delivered?: boolean | null;
+  /** そのとき結果の URL を取りに行った時刻（raw_response_meta.asyncResult.fetchedAt）。 */
+  async_result_fetched_at?: string | null;
   attempted_at: string | null;
 };
 
@@ -77,14 +81,16 @@ export type PaymentVerdictOf = {
   observed_by: "vet402_own_purchase" | null;
   observed_at: string | null;
   http_status: number | null;
+  /** 202 の後に結果の URL を取りに行き完了を確かめた時刻。それ以外は null。 */
+  result_fetched_at: string | null;
 };
 
 export function verdictOf(own: OwnPurchase | null): PaymentVerdictOf {
   const outcome = own ? deliveryOutcomeOf({ status: own.status, httpStatusPaid: own.http_status_paid, payloadNonEmpty: own.payload_non_empty }) : null;
   if (!own || !outcome) {
-    return { verdict: "undetermined", reason: "vet402_did_not_see_this_response", detail: null, observed_by: null, observed_at: null, http_status: null };
+    return { verdict: "undetermined", reason: "vet402_did_not_see_this_response", detail: null, observed_by: null, observed_at: null, http_status: null, result_fetched_at: null };
   }
-  const base = { detail: outcome.reason, observed_by: "vet402_own_purchase" as const, observed_at: own.attempted_at, http_status: own.http_status_paid };
+  const base = { detail: outcome.reason, observed_by: "vet402_own_purchase" as const, observed_at: own.attempted_at, http_status: own.http_status_paid, result_fetched_at: null };
   // 202 の後に結果を取りに行って届いた行は届いたに数える（isDelivered・settledResultUnseenPredicate と同じ扱い）。
   const delivered = isDelivered({
     status: own.status,
@@ -92,7 +98,9 @@ export function verdictOf(own: OwnPurchase | null): PaymentVerdictOf {
     payloadNonEmpty: own.payload_non_empty,
     asyncResultDelivered: own.async_result_delivered === true,
   });
-  if (delivered) return { verdict: "delivered", reason: "vet402_paid_and_received_a_body", ...base, detail: null };
+  if (delivered && outcome.delivery !== "delivered") {
+    return { verdict: "delivered", reason: "vet402_paid_202_then_fetched_complete_result", ...base, detail: null, result_fetched_at: own.async_result_fetched_at ?? null };
+  }
   if (outcome.delivery === "delivered") return { verdict: "delivered", reason: "vet402_paid_and_received_a_body", ...base };
   if (outcome.delivery === "no_body_observed") return { verdict: "not_delivered", reason: "vet402_paid_and_saw_no_body", ...base };
   return { verdict: "undetermined", reason: "vet402_paid_outcome_not_established", ...base };
@@ -361,7 +369,10 @@ export async function buildWalletMonth(input: WalletMonthInput, deps: WalletMont
     note:
       "verdict says whether this payment was delivered only when vet402 made the payment itself and saw the response. " +
       "For any other payment vet402 did not see the response, so the verdict is undetermined. " +
-      "listing_record is vet402's own paid requests to that listing in the last 30 days and is not a verdict on this payment.",
+      "listing_record is vet402's own paid requests to that listing in the last 30 days and is not a verdict on this payment." +
+      (truncated
+        ? ` This month has more than ${WALLET_MONTH_ROWS_MAX} payments from this wallet. Only the latest ${WALLET_MONTH_ROWS_MAX} are read, and the counts and amounts cover those alone.`
+        : ""),
     as_of: now.toISOString(),
     documentation: AFTER_PAY_DOCS,
   };
@@ -471,6 +482,11 @@ export function refundStatement(ap: AfterPayResult, v: PaymentVerdictOf): string
   const tail: string[] = [];
   if (ap.payment.status !== "confirmed") {
     tail.push(`Checked by vet402 at ${ap.as_of}. vet402 read the chain only.`);
+  } else if (v.verdict === "delivered" && v.reason === "vet402_paid_202_then_fetched_complete_result") {
+    head.push(
+      `This payment: vet402 made this payment itself. The paid request answered 202 Accepted at ${v.observed_at ?? "an unrecorded time"}, and vet402 later fetched the result URL and found the job complete at ${v.result_fetched_at ?? "an unrecorded time"}.`,
+    );
+    tail.push(`Checked by vet402 at ${ap.as_of}. vet402 read the chain and its own record of this purchase.`);
   } else if (v.verdict === "delivered") {
     head.push(`This payment: vet402 made this payment itself and received a non-empty 2xx response at ${v.observed_at ?? "an unrecorded time"}.`);
     tail.push(`Checked by vet402 at ${ap.as_of}. vet402 read the chain and its own record of this purchase.`);

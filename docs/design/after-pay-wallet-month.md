@@ -36,3 +36,15 @@
 ## やらないこと
 
 返金の実行・売り手への送信（根拠を返すだけ）／保存期間の延長（継続支出）／MCP の道具（範囲外・次の段）／③ の証明（刻印・証明 API・検証 CLI）と 202 の公開／after-pay の応答の変更／SDK の版上げ。
+
+## 本番の索引（DDL はオーナー承認待ち・作っていない）
+
+既存の索引では2本の問い合わせが全件読みになる（12/08 本番 EXPLAIN・読み取り専用）。コードは索引を足せばそのまま乗る形にしてある。
+
+| 問い合わせ | 今（索引なし・本番） | 足す索引 | 足した場合（手元・本番と同じ行数） |
+|---|---|---|---|
+| 件数だけの日（settlement_daily） | Parallel Seq Scan・約 9.2 万行を捨てて 39〜128 ms | `CREATE INDEX CONCURRENTLY settlement_daily_payer_day_idx ON settlement_daily (payer_id, day);` | Bitmap Index Scan・0.07 ms（索引なしは手元 13.9 ms） |
+| 盲検の財布か（x402_l1_purchases） | Seq Scan・29,262 行を捨てて 12〜25 ms | `CREATE INDEX CONCURRENTLY x402_l1_purchases_blind_payer_idx ON x402_l1_purchases (lower(payer), blind_until) WHERE blind_until IS NOT NULL;` | Index Scan・0.03 ms（索引なしは手元 2.3 ms） |
+
+足すときは schema.ts にも同じ定義を書く（書かないと `drizzle-kit push` が消す）。
+

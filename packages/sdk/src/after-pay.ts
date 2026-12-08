@@ -253,6 +253,8 @@ export type Vet402RefundBasisResult = {
     observed_by: "vet402_own_purchase" | null;
     observed_at: string | null;
     http_status: number | null;
+    /** When vet402 fetched the result URL after a 202 and found the job complete. */
+    result_fetched_at: string | null;
   };
   listing_record: {
     status: Vet402AfterPayResult["delivery"]["status"];

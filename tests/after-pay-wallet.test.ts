@@ -137,13 +137,19 @@ test("月の一覧: limit は一覧の行数だけを絞り、内訳は読んだ
   assert.equal(big.totals.rows_read, WALLET_MONTH_ROWS_MAX);
   assert.equal(big.totals.payments, WALLET_MONTH_ROWS_MAX);
   assert.equal(big.totals.undetermined, WALLET_MONTH_ROWS_MAX);
+  assert.match(big.note, /more than 2000 payments/);
+  assert.match(big.note, /Only the latest 2000 are read/);
+  assert.doesNotMatch(res.note, /more than 2000 payments/);
 });
 
 test("自社購入の 202 は、後で結果を取りに行き届いたと確かめた行（async_result_delivered）だけ届いたにする", async () => {
   const { verdictOf } = await import("@/lib/after-pay/wallet-month");
-  const fetched = { ...own(1, 202), async_result_delivered: true };
+  const fetched = { ...own(1, 202), async_result_delivered: true, async_result_fetched_at: "2026-12-08T07:00:00.000Z" };
   assert.equal(verdictOf(fetched).verdict, "delivered");
+  assert.equal(verdictOf(fetched).reason, "vet402_paid_202_then_fetched_complete_result");
+  assert.equal(verdictOf(fetched).result_fetched_at, "2026-12-08T07:00:00.000Z");
   assert.equal(verdictOf(fetched).detail, null);
+  assert.equal(verdictOf(own(1, 200)).result_fetched_at, null);
   assert.equal(verdictOf({ ...own(1, 202), async_result_delivered: false }).verdict, "undetermined");
   assert.equal(verdictOf(own(1, 202)).verdict, "undetermined");
   // 202 以外に印が付いていても、その行の判定は変えない（isDelivered と同じ）。
@@ -296,6 +302,23 @@ test("返金の根拠: vet402 自身の払いで本文を見なかった回だ�
   assert.equal(pending.this_payment.verdict, "undetermined");
   assert.equal(pending.this_payment.detail, "http_202");
   assert.doesNotMatch(pending.statement, NOT_DELIVERED_CLAIM);
+});
+
+test("返金の根拠: 202 の後に結果を取りに行って届いた自社購入は、202 の時刻と取りに行った時刻をそのまま書く", async () => {
+  const { buildRefundBasis } = await import("@/lib/after-pay/wallet-month");
+  const fetched = { ...own(12, 202), async_result_delivered: true, async_result_fetched_at: "2026-12-08T07:00:00.000Z" };
+  const res = await buildRefundBasis(
+    { network: BASE, transaction: tx(12), payer: null, url: URL_A, method: "GET" },
+    refundDeps(proof(12), [fetched], null),
+  );
+  assert.equal(res.this_payment.verdict, "delivered");
+  assert.equal(res.this_payment.result_fetched_at, "2026-12-08T07:00:00.000Z");
+  assert.match(
+    res.statement,
+    /The paid request answered 202 Accepted at 2026-12-03T01:00:00Z, and vet402 later fetched the result URL and found the job complete at 2026-12-08T07:00:00.000Z\./,
+  );
+  assert.doesNotMatch(res.statement, /non-empty 2xx/);
+  assert.ok(!res.grounds.includes("vet402_saw_no_body_for_this_payment"));
 });
 
 test("返金の根拠: チェーンに無い tx は自社購入を引かず、判定不能", async () => {

@@ -182,6 +182,10 @@ if (!TEST_DB) {
 
     const fetched = await buildRefundBasis({ network: BASE, transaction: tx(8), payer: null, url: URL_A, method: "GET" }, depsFor(8));
     assert.equal(fetched.this_payment.verdict, "delivered", "202 の後に結果を取りに行き届いた自社購入");
+    assert.equal(fetched.this_payment.reason, "vet402_paid_202_then_fetched_complete_result");
+    assert.equal(fetched.this_payment.result_fetched_at, "2026-12-08T07:00:00.000Z");
+    assert.match(fetched.statement, /answered 202 Accepted at .+, and vet402 later fetched the result URL and found the job complete at 2026-12-08T07:00:00\.000Z\./);
+    assert.doesNotMatch(fetched.statement, /non-empty 2xx/);
     const stale = await buildRefundBasis({ network: BASE, transaction: tx(9), payer: null, url: URL_A, method: "GET" }, depsFor(9));
     assert.equal(stale.this_payment.verdict, "undetermined", "規則の発効より前に取りに行った印は数えない");
     assert.doesNotMatch(stale.statement, NOT_DELIVERED_CLAIM);

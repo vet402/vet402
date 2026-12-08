@@ -4041,7 +4041,7 @@ paths:
                         method: { type: string, nullable: true }
                         attribution: { type: string }
                         verdict: { type: string, enum: [delivered, not_delivered, undetermined] }
-                        verdict_reason: { type: string, enum: [vet402_paid_and_received_a_body, vet402_paid_and_saw_no_body, vet402_paid_outcome_not_established, vet402_did_not_see_this_response] }
+                        verdict_reason: { type: string, enum: [vet402_paid_and_received_a_body, vet402_paid_202_then_fetched_complete_result, vet402_paid_and_saw_no_body, vet402_paid_outcome_not_established, vet402_did_not_see_this_response] }
                         verdict_detail: { type: string, nullable: true }
                         listing_record: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_record_in_active_listings, not_checked] }
                         evidence: { type: object, properties: { explorer: { type: string, nullable: true }, listing_record_url: { type: string, nullable: true }, receipt_url: { type: string, nullable: true } } }
@@ -4107,6 +4107,7 @@ paths:
                       observed_by: { type: string, nullable: true, enum: [vet402_own_purchase] }
                       observed_at: { type: string, nullable: true }
                       http_status: { type: integer, nullable: true }
+                      result_fetched_at: { type: string, nullable: true, description: When vet402 fetched the result URL after a 202 and found the job complete. }
                   listing_record: { type: object, description: vet402's own paid requests to this listing in the last 30 days. Not a verdict on this payment. }
                   grounds: { type: array, items: { type: string } }
                   evidence: { type: array, items: { type: object, properties: { kind: { type: string, enum: [chain_transaction, listing_delivery_record, vet402_purchase_receipt] }, url: { type: string } } } }
