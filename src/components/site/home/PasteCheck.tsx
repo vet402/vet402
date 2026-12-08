@@ -199,11 +199,15 @@ export function watchHrefFor(raw: string): string {
  * 2026-12-08 監査 r2 B−6: No record から「試験を頼む」へ。既存の無料の測り直しの受け口（waitlist の seller_retest、
  * /sellers/plan#free-remeasure）に host だけ渡す。新しい種類のメールは作らない（受け口はメールを送らない）。
  */
+// utm_source=no-record: /sellers/plan の ReservationForm がページ URL の utm_source を waitlist の note に残すので
+// （`host=…` の次の行に `utm_source=no-record`）、売り手本人の測り直しの依頼と見分けられる。
+export const NO_RECORD_UTM_SOURCE = "no-record";
+
 export function retestHrefFor(raw: string): string {
   try {
-    return `/sellers/plan?host=${encodeURIComponent(new URL(raw).hostname)}#free-remeasure`;
+    return `/sellers/plan?host=${encodeURIComponent(new URL(raw).hostname)}&utm_source=${NO_RECORD_UTM_SOURCE}#free-remeasure`;
   } catch {
-    return "/sellers/plan#free-remeasure";
+    return `/sellers/plan?utm_source=${NO_RECORD_UTM_SOURCE}#free-remeasure`;
   }
 }
 

@@ -399,7 +399,7 @@ test("not_in_catalog and 503 and 429 messages", async () => {
   // 2026-12-08 audit r2 B-6: No record also offers a free test request (the existing seller_retest intake).
   const retest = dom.window.document.querySelector('[data-testid="paste-none-retest"]') as HTMLAnchorElement | null;
   assert.ok(retest, "retest link rendered");
-  assert.equal(retest!.getAttribute("href"), "/sellers/plan?host=api.example.com#free-remeasure");
+  assert.equal(retest!.getAttribute("href"), "/sellers/plan?host=api.example.com&utm_source=no-record#free-remeasure");
   assert.match(dom.window.document.body.textContent ?? "", /Ask vet402 to test this seller/);
 
   await submit("https://api.example.com/fail503");
@@ -608,7 +608,34 @@ test("a request that never reaches vet402 says so", async () => {
 
 test("audit r2 B-6: retestHrefFor passes the host only and points at the free re-measure form", async () => {
   const { retestHrefFor } = await import("@/components/site/home/PasteCheck");
-  assert.equal(retestHrefFor("https://api.example.com/v1/x?api_key=SECRET"), "/sellers/plan?host=api.example.com#free-remeasure");
-  assert.equal(retestHrefFor("not a url"), "/sellers/plan#free-remeasure");
+  assert.equal(
+    retestHrefFor("https://api.example.com/v1/x?api_key=SECRET"),
+    "/sellers/plan?host=api.example.com&utm_source=no-record#free-remeasure",
+  );
+  assert.equal(retestHrefFor("not a url"), "/sellers/plan?utm_source=no-record#free-remeasure");
   assert.match(readFileSync("src/app/sellers/plan/page.tsx", "utf8"), /id="free-remeasure"/);
+});
+
+test("No record retest requests carry utm_source=no-record into the waitlist note, apart from a seller's own request", async () => {
+  const { retestHrefFor } = await import("@/components/site/home/PasteCheck");
+  const { cleanUtmSource, hostFromWaitlistNote, packWaitlistNote, readWaitlistHost, utmSourceFromWaitlistNote } = await import(
+    "@/lib/waitlist/input"
+  );
+  // The link a buyer follows from No record.
+  const href = new URL(retestHrefFor("https://api.example.com/v1/x"), "https://vet402.com");
+  assert.equal(href.pathname, "/sellers/plan");
+  // ReservationForm sends utm_source from the page URL; the waitlist route packs host and utm_source into note.
+  const formUtm = cleanUtmSource(href.searchParams.get("utm_source"));
+  const host = readWaitlistHost({ host: href.searchParams.get("host") });
+  assert.ok(host.ok);
+  const note = packWaitlistNote(host.ok ? host.host : null, null, formUtm);
+  assert.equal(note, "host=api.example.com\nutm_source=no-record");
+  assert.equal(utmSourceFromWaitlistNote(note), "no-record");
+  assert.equal(hostFromWaitlistNote(note), "api.example.com");
+  // A seller who opens /sellers/plan directly leaves no tag, so the two stay apart.
+  assert.equal(utmSourceFromWaitlistNote(packWaitlistNote("api.example.com", null, null)), null);
+  // The form really reads utm_source from the page URL and sends it (the path above depends on it).
+  const form = readFileSync("src/components/site/ReservationForm.tsx", "utf8");
+  assert.match(form, /new URLSearchParams\(window\.location\.search\)\.get\("utm_source"\)/);
+  assert.match(form, /utm_source: utmSource/);
 });
