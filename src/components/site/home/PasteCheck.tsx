@@ -293,7 +293,7 @@ export function PasteCheck({
       const enc = encodeURIComponent(fetchQueryUrl(v));
       const checkP = fetch(`/api/v1/check?url=${enc}`, { signal: ac.signal })
         .then(async (res) => {
-          if (res.status === 400) return { err: "vet402 checks https links only. Paste one that starts with https://." as const, body: null };
+          if (res.status === 400) return { err: "vet402 looks up https links. Paste one that starts with https://." as const, body: null };
           if (res.status === 429)
             return { err: "Too many checks from this network. Try again in a minute." as const, body: null };
           if (res.status === 503 || !res.ok)
