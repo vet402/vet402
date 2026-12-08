@@ -36,8 +36,8 @@ const ROW_COLUMNS = sql`s.purchase_id, s.chain, s.tx_hash, s.payee, s.payee_id, 
 /** 盲検中の財布か（その財布の行は盲検が明けるまで全部出さない）。settlementPayerPublic と同じ一致（payer か chain:payer）。 */
 async function blindPayerActive(db: Db, payerIds: readonly string[]): Promise<boolean> {
   // payer は大文字まじりで保存されている行がある（本番 29,262 行のうち 5,650 行・12/08 読み取り専用で確認）ので lower() で比べる。
-  // 今の本番には lower(payer) の索引が無く、この表（約 3 万行）を全件読む（約 12 ms）。比べ方は 1 つの IN にまとめ、
-  // 部分索引 (lower(payer), blind_until) WHERE blind_until IS NOT NULL を足せばそのまま索引に乗る形にしてある（DDL はオーナー承認待ち）。
+  // 比べ方は 1 つの IN にまとめ、部分索引 x402_l1_purchases_blind_payer_idx (lower(payer), blind_until) WHERE blind_until IS NOT NULL に乗る
+  // （12/08 オーナー承認で本番に作成・EXPLAIN で Index Scan 0.04 ms）。
   const keys = [...new Set(payerIds.flatMap((id) => [id.slice(id.lastIndexOf(":") + 1).toLowerCase(), id.toLowerCase()]))];
   const r = rowsOf<{ one: number }>(
     await timedDbExecute(() =>
@@ -100,9 +100,9 @@ export function walletMonthReaders(db: Db): Pick<WalletMonthDeps, "settlements" 
     countsOnly: async (q) => {
       try {
         if (q.payerIds.length === 0 || (await blind(q.payerIds))) return { payments: 0, days: 0 };
-        // settlement_daily に payer_id の索引は無い。一意索引の先頭は day だが、表は保存期間（45 日）のぶんしか無く、日次の行が残る月を
-        // 頼むと表のほぼ全部が範囲に入るので、本番は Seq Scan で全件（約 9.2 万行）を読む（12/08 EXPLAIN・約 30〜130 ms）。
-        // 既存の索引だけでは避けられない。(payer_id, day) の索引を足せば索引に乗る（DDL はオーナー承認待ち）。
+        // 一意索引 settlement_daily_key の先頭は day だが、表は保存期間（45 日）のぶんしか無く、日次の行が残る月を
+        // 頼むと表のほぼ全部が範囲に入り、day 先頭の索引では絞れない。settlement_daily_payer_day_idx (payer_id, day) に乗る
+        // （12/08 オーナー承認で本番に作成・EXPLAIN で Bitmap Index Scan 0.09 ms。作る前は Seq Scan 30〜130 ms）。
         const r = rowsOf<{ n: number; days: number }>(
           await timedDbExecute(() =>
             db.execute(sql`
