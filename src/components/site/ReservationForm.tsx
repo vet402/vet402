@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { WaitlistInterest } from "@/lib/waitlist/input";
 import { cleanUtmSource } from "@/lib/waitlist/utm";
+import { track } from "@/lib/analytics";
+import { waitlistFailureKind } from "@/lib/site/event-sources";
 
 /** utm_source from the page URL, kept only when it is a plain tag. The route checks it again. */
 function pageUtmSource(): string | null {
@@ -43,8 +45,12 @@ export default function ReservationForm({
         }),
       });
       setState(res.ok ? "done" : "error");
+      // 2026-12-08: count whether the form was recorded. Only the form kind and a failure class are sent.
+      if (res.ok) track("waitlist_submit_ok", { r: interest });
+      else track("waitlist_submit_failed", { r: `${interest}.${waitlistFailureKind(res.status)}` });
     } catch {
       setState("error");
+      track("waitlist_submit_failed", { r: `${interest}.${waitlistFailureKind(null)}` });
     }
   }
 

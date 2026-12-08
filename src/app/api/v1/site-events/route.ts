@@ -8,6 +8,7 @@ import {
   homeVerdictSource,
   mcpPromptCopySource,
   navCheckClickSource,
+  waitlistSubmitSource,
 } from "@/lib/site/event-sources";
 import {
   homeResultStateSource,
@@ -63,6 +64,10 @@ export async function POST(request: NextRequest) {
     source = state;
   } else if (event === "watch_sellers_interest" && refRaw === "seller_page") {
     source = "seller_page";
+  } else if (event === "waitlist_submit_ok" || event === "waitlist_submit_failed") {
+    const kind = waitlistSubmitSource(event, refRaw);
+    if (!kind) return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
+    source = kind;
   } else if (event === "home_paste_invalid") {
     source = "invalid";
   } else if (event === "home_paste_error") {

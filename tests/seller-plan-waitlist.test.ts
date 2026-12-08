@@ -371,3 +371,18 @@ test("the reservation form reads utm_source from the page URL and the form bundl
   assert.match(form, /import type \{ WaitlistInterest \} from "@\/lib\/waitlist\/input"/);
   assert.doesNotMatch(read("src/lib/waitlist/utm.ts"), /^import /m);
 });
+
+// 2026-12-08: the tag planned for the L1 User-Agent link (/sellers/plan?utm_source=l1-ua) survives cleaning and packing.
+test("utm_source=l1-ua is kept on a seller_retest row", () => {
+  assert.equal(cleanUtmSource("l1-ua"), "l1-ua");
+  assert.equal(packWaitlistNote("api.seller.example", null, "l1-ua"), "host=api.seller.example\nutm_source=l1-ua");
+  assert.equal(utmSourceFromWaitlistNote("host=api.seller.example\nutm_source=l1-ua"), "l1-ua");
+});
+
+// 2026-12-08: the "Is this your listing?" link is click-counted and still points at the plan page with the host.
+test("SellerPlanLine renders the plan link with the host", () => {
+  const html = renderToStaticMarkup(createElement(SellerPlanLine, { host: "api.seller.example" }));
+  assert.match(html, /href="\/sellers\/plan\?host=api\.seller\.example"/);
+  assert.match(html, /Is this your listing\?/);
+  assert.match(readFileSync("src/components/site/SellerPlanLine.tsx", "utf8"), /event="seller_plan_click"/);
+});

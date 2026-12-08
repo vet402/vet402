@@ -17,6 +17,7 @@ import {
   homeResultStateSource,
   HOME_RESULT_STATES,
 } from "@/lib/site-events";
+import { waitlistFailureKind, waitlistSubmitSource } from "@/lib/site/event-sources";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -189,4 +190,82 @@ test("privacy page: site_events_daily and no Plausible", () => {
   assert.match(privacy, /site_events_daily/);
   assert.doesNotMatch(privacy, /Plausible/);
   assert.doesNotMatch(privacy, /plausible/);
+});
+
+// 2026-12-08: seller funnel instruments.
+test("pathGroup: /sellers/plan, /sellers/fix-first and /watch are not folded into /sellers/[host]", () => {
+  assert.equal(pathGroup("/sellers/plan"), "/sellers/plan");
+  assert.equal(pathGroup("/sellers/plan?host=api.example.com&utm_source=l1-ua"), "/sellers/plan");
+  assert.equal(pathGroup("/sellers/plan/"), "/sellers/plan");
+  assert.equal(pathGroup("/sellers/fix-first"), "/sellers/fix-first");
+  assert.equal(pathGroup("/watch"), "/watch");
+  assert.equal(pathGroup("/watch?url=https://api.example.com/x"), "/watch");
+  assert.equal(pathGroup("/sellers/api.example.com"), "/sellers/[host]");
+  assert.equal(pathGroup("/sellers/planet.example.com"), "/sellers/[host]");
+});
+
+test("seller funnel events are in SITE_EVENTS", () => {
+  for (const name of ["seller_plan_click", "waitlist_submit_ok", "waitlist_submit_failed"]) {
+    assert.ok(SITE_EVENTS.includes(name as (typeof SITE_EVENTS)[number]), name);
+  }
+});
+
+test("waitlistSubmitSource keeps only a form kind and failure class", () => {
+  assert.equal(waitlistSubmitSource("waitlist_submit_ok", "seller_retest"), "seller_retest");
+  assert.equal(waitlistSubmitSource("waitlist_submit_ok", "SELLER_PLAN"), "seller_plan");
+  assert.equal(waitlistSubmitSource("waitlist_submit_failed", "seller_watch.invalid"), "seller_watch.invalid");
+  assert.equal(waitlistSubmitSource("waitlist_submit_failed", "seller_plan.network"), "seller_plan.network");
+  // PII or free text never becomes a source.
+  assert.equal(waitlistSubmitSource("waitlist_submit_ok", "someone@example.com"), null);
+  assert.equal(waitlistSubmitSource("waitlist_submit_ok", "api.example.com"), null);
+  assert.equal(waitlistSubmitSource("waitlist_submit_failed", "seller_plan.someone@example.com"), null);
+  assert.equal(waitlistSubmitSource("waitlist_submit_failed", "seller_plan"), null);
+  assert.equal(waitlistSubmitSource("waitlist_submit_ok", "seller_plan.invalid"), null);
+  assert.equal(waitlistSubmitSource("page_view", "seller_plan"), null);
+  assert.equal(waitlistFailureKind(400), "invalid");
+  assert.equal(waitlistFailureKind(429), "rate_limited");
+  assert.equal(waitlistFailureKind(503), "unavailable");
+  assert.equal(waitlistFailureKind(404), "other");
+  assert.equal(waitlistFailureKind(null), "network");
+});
+
+test("site-events route stores the waitlist source, drops a bad one, and never stores the email", async () => {
+  const { POST } = await import("../src/app/api/v1/site-events/route");
+  const writes: string[] = [];
+  const params = (q: unknown): string =>
+    ((q as { queryChunks?: unknown[] }).queryChunks ?? [])
+      .filter((c) => typeof c === "string" || typeof c === "number")
+      .join("|");
+  __setDbForTests({
+    // the route's rate limit (insert … returning) sees no row and allows the call
+    insert: () => ({ values: () => ({ onConflictDoUpdate: () => ({ returning: async () => [] }) }) }),
+    execute: async (q: unknown) => {
+      writes.push(params(q));
+      return { rows: [] };
+    },
+  } as never);
+  setAfterResponseSchedulerForTest((fn) => {
+    void fn();
+  });
+  const send = (body: Record<string, string>) =>
+    POST(
+      new Request("http://localhost/api/v1/site-events", {
+        method: "POST",
+        headers: { "user-agent": "Mozilla/5.0", "sec-fetch-site": "same-origin", "x-forwarded-for": "198.51.100.7" },
+        body: JSON.stringify(body),
+      }) as never,
+    );
+  await send({ e: "waitlist_submit_failed", p: "/sellers/plan", r: "seller_retest.invalid" });
+  await send({ e: "waitlist_submit_ok", p: "/watch", r: "someone@example.com" });
+  await send({ e: "seller_plan_click", p: "/sellers/api.example.com", r: "internal" });
+  await new Promise((r) => setTimeout(r, 10));
+  const all = writes.join("\n");
+  assert.match(all, /seller_retest\.invalid/);
+  assert.match(all, /\/sellers\/plan/);
+  assert.match(all, /seller_plan_click/);
+  assert.match(all, /\/sellers\/\[host\]/);
+  assert.doesNotMatch(all, /someone@example\.com/);
+  assert.doesNotMatch(all, /198\.51\.100\.7/);
+  assert.doesNotMatch(all, /api\.example\.com/);
+  assert.equal(writes.length, 2);
 });

@@ -74,6 +74,11 @@ export const SITE_EVENTS = [
   "mcp_docs_first_prompt_copy",
   "mcp_html_redirect",
   "watch_sellers_interest",
+  // 2026-12-08: seller funnel. The "Is this your listing?" link on a seller page, and whether a reservation
+  // form (/sellers/plan, /watch) was recorded. source holds a fixed word (see waitlistSubmitSource), never what was typed.
+  "seller_plan_click",
+  "waitlist_submit_ok",
+  "waitlist_submit_failed",
 ] as const;
 
 /** home_result_state: stored in `source` (state word only, not a referrer host). */
@@ -135,6 +140,11 @@ const STATIC_SITE_PATHS: ReadonlySet<string> = new Set([
   "/dashboard",
   "/sellers",
   "/observatory/e",
+  // 2026-12-08: these were counted as /sellers/[host] (and /watch as other), so plan views could not be told
+  // apart from seller record views. Exact paths are checked before the /sellers/[host] pattern.
+  "/sellers/plan",
+  "/sellers/fix-first",
+  "/watch",
 ]);
 
 const BOT_UA_RE = /bot|crawl|spider|slurp|preview|headless|lighthouse/i;

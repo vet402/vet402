@@ -50,3 +50,39 @@ export function mcpPromptCopySource(raw: string | null | undefined): string | nu
   if (!PROMPT_ID_RE.test(s)) return null;
   return s.slice(0, 32);
 }
+
+// 2026-12-08: reservation form results (waitlist_submit_ok / waitlist_submit_failed). Pure, so the client form can import it.
+/** Reservation forms that report a submit result. */
+export const WAITLIST_FORM_INTERESTS = ["seller_plan", "seller_retest", "seller_watch", "risk_data"] as const;
+/** Why a reservation form submit failed, from the HTTP status (or "network" when fetch threw). */
+export const WAITLIST_FAILURE_KINDS = ["invalid", "rate_limited", "unavailable", "network", "other"] as const;
+export type WaitlistFailureKind = (typeof WAITLIST_FAILURE_KINDS)[number];
+
+const WAITLIST_FORM_INTEREST_SET: ReadonlySet<string> = new Set(WAITLIST_FORM_INTERESTS);
+const WAITLIST_FAILURE_KIND_SET: ReadonlySet<string> = new Set(WAITLIST_FAILURE_KINDS);
+
+/** HTTP status of POST /api/v1/waitlist → failure kind. */
+export function waitlistFailureKind(status: number | null): WaitlistFailureKind {
+  if (status === null) return "network";
+  if (status === 400) return "invalid";
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "unavailable";
+  return "other";
+}
+
+/**
+ * Stored `source` for waitlist_submit_ok (`<interest>`) and waitlist_submit_failed (`<interest>.<kind>`).
+ * Anything else (an email, a host, free text) returns null and the event is dropped.
+ */
+export function waitlistSubmitSource(event: string, raw: string | null | undefined): string | null {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (event === "waitlist_submit_ok") return WAITLIST_FORM_INTEREST_SET.has(s) ? s : null;
+  if (event === "waitlist_submit_failed") {
+    const dot = s.indexOf(".");
+    if (dot < 0) return null;
+    const interest = s.slice(0, dot);
+    const kind = s.slice(dot + 1);
+    return WAITLIST_FORM_INTEREST_SET.has(interest) && WAITLIST_FAILURE_KIND_SET.has(kind) ? s : null;
+  }
+  return null;
+}

@@ -219,7 +219,11 @@ export default async function PrivacyPage() {
               UTC day, event name, page group (for example <code>/docs/api</code> or{" "}
               <code>/blog/[slug]</code>) and source group (for example <code>google</code>,{" "}
               <code>github</code>, <code>direct</code> or <code>internal</code>, taken from the hostname
-              of the page that linked here). The browser reports this to vet402.com itself. vet402 reads
+              of the page that linked here). When a reservation form on <code>/sellers/plan</code> or{" "}
+              <code>/watch</code> is sent (since 2026-12-08), the source group is instead the form kind and,
+              if it was not recorded, a failure class (for example <code>seller_retest</code> or{" "}
+              <code>seller_retest.invalid</code>); the email, host and note typed into the form are not part
+              of this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
               counts, so a count cannot be tied to a person
