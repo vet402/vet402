@@ -105,11 +105,11 @@ export function mapLedgerExportRow(r: Record<string, unknown>): Record<string, u
 export async function readLedgerExportRows(
   db: Pick<AppDb, "execute">,
   window: LedgerExportWindow,
-  opts?: { limit?: number; includeErc8004Agent?: boolean; includeDelivery?: boolean },
+  opts?: { limit?: number; includeErc8004Agent?: boolean; includeAsyncResult?: boolean; includeDelivery?: boolean },
 ): Promise<ReadLedgerExportResult> {
   const limit = opts?.limit;
   const includeDelivery = opts?.includeDelivery === true;
-  const shape = ledgerExportCsvShape(opts?.includeErc8004Agent === true);
+  const shape = ledgerExportCsvShape(opts?.includeErc8004Agent === true, opts?.includeAsyncResult === true);
   const columns: readonly string[] = includeDelivery ? [...shape.columns, ...LEDGER_FREEZE_DELIVERY_COLUMNS] : shape.columns;
   const extraSelectSql = includeDelivery ? `${shape.extraSelectSql}, pu.payload_non_empty` : shape.extraSelectSql;
 

@@ -79,6 +79,7 @@ import { DELIVERY_CSV_BODY_BYTES_NOTE, DELIVERY_CSV_HEADER_NOTES, DELIVERY_CSV_W
 import { RETEST_L2_STALE_AFTER_DAYS } from "@/lib/observatory/retest-sellers-sql";
 import { DECLARED_BODY_SENT_SINCE } from "@/lib/observatory/request-body";
 import { PAYER_FUNDS_GATE_SINCE } from "@/lib/observatory/payer-balance-history";
+import { ASYNC_FOLLOW_MAX_ATTEMPTS, ASYNC_FOLLOW_MIN_INTERVAL_HOURS } from "@/lib/observatory/async-result-follow";
 import { BASE_PAYER_PERIODS, shortPayer } from "@/lib/sellers/payers";
 
 const MAX_PER_PURCHASE_USD = Number(MAX_PER_PURCHASE_UNITS) / 1_000_000;
@@ -1109,7 +1110,8 @@ export default async function ObservatoryMethodologyPage() {
           <strong>settled is not delivered.</strong> <code>settled</code> is a statement about the
           money: vet402 confirmed the transfer on-chain. <code>delivered</code> is a statement about
           the answer: the attempt is <code>settled</code> <em>and</em> the paid request answered HTTP{" "}
-          <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body. It does not show
+          <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body, or answered{" "}
+          <code>202 Accepted</code> and vet402 later fetched its result and found the job complete (below). It does not show
           the content is what was paid for: a <code>200</code> with an error in its body can count as
           delivered, and L2 looks at the shape alone. A seller can take the payment and answer <code>400</code>, and that row
           is settled and not delivered. Both counts are published side by side on the endpoint
@@ -1119,6 +1121,33 @@ export default async function ObservatoryMethodologyPage() {
           <code>5xx</code>), a <code>202</code>, an empty body, or no recorded answer. Until 2026-09-04 just{" "}
           <code>settled</code> was published, which let an endpoint whose every paid request
           answered <code>400</code> read as a full settle-through record.
+        </p>
+        {/* 2026-12-08: 202・応答なしで結果を見届けていない払いと、202 の結果を後で取りに行った結果（async-result-public.ts・async-result-follow.ts）。 */}
+        <p className="doc-p" id="result-unseen">
+          <strong>Paid, result not seen.</strong> Two answers to a paid request leave vet402 without a result to judge: a{" "}
+          <code>202 Accepted</code> (the seller took the job and will finish it later) and no HTTP answer before vet402
+          stopped waiting. Since decision rules 2026-12-08.1 a settled row of either kind counts as neither delivered nor
+          not delivered: <code>l1.settledResultUnseen</code> on <code>/api/v1/observatory/state</code> counts it,{" "}
+          <code>l1.settledNotDelivered</code> leaves it out, and it does not count against the seller. A held row (a{" "}
+          <code>4xx</code>) is not in it. <code>l1.settledResultUnseenByAnswer</code> splits it into{" "}
+          <code>accepted202</code> and <code>noAnswer</code>. Since rules 2026-12-08.2 vet402 goes back for the result of a
+          settled <code>202</code> whose body names a result URL on the listing&apos;s own host (https, port 443, no
+          credentials), with a plain <code>GET</code> carrying no payment, at most {ASYNC_FOLLOW_MAX_ATTEMPTS} times,{" "}
+          {ASYNC_FOLLOW_MIN_INTERVAL_HOURS} hours apart. A <code>202</code> counts as delivered only when the answer is JSON whose
+          status says the job is complete; only fetches made after rules 2026-12-08.2 took effect count.{" "}
+          <code>l1.asyncResultFollow</code> puts each settled <code>202</code> (<code>settledAccepted202</code>) in one of nine
+          buckets: <code>delivered</code> (complete, counted in <code>l1.delivered</code>), <code>pending</code> (still
+          processing), <code>unknown</code> (a <code>2xx</code> that reads as neither), <code>failed</code> (the seller said
+          failed, cancelled or expired), <code>gone</code> (<code>404</code> or <code>410</code>), <code>error</code> (another{" "}
+          <code>4xx</code> or a <code>5xx</code>), <code>refused</code> (the URL broke those rules, so vet402 did not fetch
+          it), <code>unreachable</code> (timed out or no connection) and <code>not_followed</code> (not fetched yet, including
+          a <code>202</code> whose body names no result URL). The buckets sum to <code>settledAccepted202</code>, and{" "}
+          <code>settledAccepted202</code> minus <code>delivered</code> is <code>accepted202</code>. A{" "}
+          <code>delivered</code> row leaves the unseen count; a <code>gone</code>, <code>failed</code> or{" "}
+          <code>error</code> stays unseen and is not counted against the seller. A row with no HTTP answer names no
+          result URL and is not fetched. The ledger export carries the same per row with{" "}
+          <code>?include=async_result</code>: <code>result_unseen</code> (<code>true</code> or <code>false</code> on settled
+          rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).
         </p>
         <h3 className="doc-p font-semibold" id="delivery-values">
           Delivery values on settled rows (since 2026-11-15)

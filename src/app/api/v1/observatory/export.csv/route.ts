@@ -5,6 +5,8 @@ import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } f
 import { getDb } from "@/lib/db/client";
 import { EXPORT_CSV_COLUMN_NOTES, EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import {
+  EXPORT_CSV_INCLUDE_ALLOWED,
+  EXPORT_CSV_INCLUDE_ASYNC_RESULT,
   EXPORT_CSV_INCLUDE_ERC8004_AGENT,
   EXPORT_CSV_QUERY_ALLOWED,
   ledgerExportCsvShape,
@@ -60,6 +62,10 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  *
  * 2026-11-17（段階 B）: `?include=` で任意の末尾列を足せる（export-csv-ledger-shape.ts）。既定の 19 列は変えない。
  *
+ * 2026-12-08: `?include=async_result` で末尾に 2 列（result_unseen・async_result。async-result-public.ts）。既定の 21 列は変えない。
+ *   result_unseen  settled の行で、vet402 が結果を見届けていない（202 か HTTP の答えなし・取りに行って届いた 202 を除く）なら true。
+ *   async_result   settled の 202 の行で、結果を後で取りに行った結果（delivered / pending / … / not_followed）。他の行は空。
+ *
  * 2026-11-24（F3）: さらに末尾に 2 列。既存の 19 列は変えていない。
  *   response_sha256  支払い付き応答として読んだバイト列の SHA-256（小文字 hex 64）。
  *   response_bytes     そのバイト数。空本文は 0。本文を最後まで読めた行だけ hash あり。
@@ -93,9 +99,9 @@ export async function GET(request: NextRequest) {
   const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, EXPORT_CSV_QUERY_ALLOWED, perCaller);
   if (badQuery) return badQuery;
   const includeParam = request.nextUrl.searchParams.get("include");
-  if (includeParam !== null && includeParam !== EXPORT_CSV_INCLUDE_ERC8004_AGENT) {
+  if (includeParam !== null && !(EXPORT_CSV_INCLUDE_ALLOWED as readonly string[]).includes(includeParam)) {
     return NextResponse.json(
-      { error: "invalid_include", allowed: [EXPORT_CSV_INCLUDE_ERC8004_AGENT] },
+      { error: "invalid_include", allowed: [...EXPORT_CSV_INCLUDE_ALLOWED] },
       { status: 400, headers: perCaller },
     );
   }
@@ -107,12 +113,13 @@ export async function GET(request: NextRequest) {
   if (daysParam !== null && daysParam !== String(days)) {
     const canonical = new URL(request.nextUrl.toString());
     const qs = new URLSearchParams({ days: String(days) });
-    if (includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT) qs.set("include", EXPORT_CSV_INCLUDE_ERC8004_AGENT);
+    if (includeParam !== null) qs.set("include", includeParam);
     canonical.search = `?${qs.toString()}`;
     return apiJsonRedirect(canonical, 308, perCaller);
   }
 
-  const { columns: emitColumns } = ledgerExportCsvShape(includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT);
+  const includeAsyncResult = includeParam === EXPORT_CSV_INCLUDE_ASYNC_RESULT;
+  const { columns: emitColumns } = ledgerExportCsvShape(includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT, includeAsyncResult);
 
   const db = getDb();
   if (!db) {
@@ -125,7 +132,7 @@ export async function GET(request: NextRequest) {
     const { rows: emit, truncated } = await readLedgerExportRows(
       db,
       { kind: "rolling_days", days },
-      { limit: MAX_ROWS + 1, includeErc8004Agent: includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT },
+      { limit: MAX_ROWS + 1, includeErc8004Agent: includeParam === EXPORT_CSV_INCLUDE_ERC8004_AGENT, includeAsyncResult },
     );
 
     const lines = [emitColumns.join(",")];

@@ -58,7 +58,7 @@ test("invalid include は 400 invalid_include", async () => {
       }),
     );
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { error: "invalid_include", allowed: ["erc8004_agent"] });
+    assert.deepEqual(await res.json(), { error: "invalid_include", allowed: ["erc8004_agent", "async_result"] });
   } finally {
     if (savedDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedDb;

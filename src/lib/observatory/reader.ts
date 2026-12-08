@@ -39,6 +39,14 @@ import {
   PAID_ATTEMPT_STATUSES,
 } from "./l1-public-aggregate";
 import { deliveredPredicate, heldReasonSql, inconclusivePredicate, inconclusiveSettledPredicate, judgedSettledCount } from "./delivery";
+import {
+  asyncResultPublicFromRow,
+  asyncResultPublicSelectPlain,
+  emptyAsyncResultFollowStats,
+  emptySettledResultUnseenByAnswer,
+  type AsyncResultFollowStats,
+  type SettledResultUnseenByAnswer,
+} from "./async-result-public";
 import { emptyL1AnswerCheckStats, readL1AnswerCheckStats, type L1AnswerCheckStats } from "./answer-check/state-aggregate";
 import { l2ReadingLabelOf, l2ReadingOf, type L2Detail } from "./l2-check";
 import {
@@ -922,6 +930,16 @@ export type ObservatoryStats = {
      */
     settledResultUnseen: number;
     /**
+     * 2026-12-08: settledResultUnseen の内訳（和は settledResultUnseen）。accepted202 は 202 で取りに行って届いたと確かめていない行、
+     * noAnswer は支払い付きの要求に HTTP の答えが無かった行（async-result-public.ts）。
+     */
+    settledResultUnseenByAnswer: SettledResultUnseenByAnswer;
+    /**
+     * 2026-12-08: settled の 202 の全部（settledAccepted202）と、結果を後で取りに行った結果のバケツ（和は settledAccepted202）。
+     * delivered は l1.delivered に入った分。not_followed はまだ取りに行っていない行（async-result-public.ts）。
+     */
+    asyncResultFollow: AsyncResultFollowStats;
+    /**
      * settled のうち署名 nonce（EVM: EIP-3009 の authorization nonce / Solana: 我々が
      * 生成した memo）まで束縛できた件数。2026-09-05 監査 S-4 / S-17: settled を
      * 1 段で出していたので、2026-09-04 12:00 UTC より前の「金額・宛先の一致のみ」の
@@ -1104,6 +1122,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       inconclusiveSettled: 0,
       settledNotDelivered: 0,
       settledResultUnseen: 0,
+      settledResultUnseenByAnswer: emptySettledResultUnseenByAnswer(),
+      asyncResultFollow: emptyAsyncResultFollowStats(),
       inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 },
       settledNonceBound: 0,
       settledAmountPayeeOnly: 0,
@@ -1238,6 +1258,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       inconclusiveSettled: 0,
       settledNotDelivered: 0,
       settledResultUnseen: 0,
+      settledResultUnseenByAnswer: emptySettledResultUnseenByAnswer(),
+      asyncResultFollow: emptyAsyncResultFollowStats(),
       inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 } as InconclusiveByReason,
       settledNonceBound: 0,
       settledAmountPayeeOnly: 0,
@@ -1267,6 +1289,8 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         SELECT ${sql.raw(l1PublicAggregateMetricsSelectPlain())},
                count(*) FILTER (WHERE (${sql.raw(heldReasonSql())}) = 'unsettled_4xx')::int AS inconclusive_unsettled_4xx,
                count(*) FILTER (WHERE (${sql.raw(heldReasonSql())}) = 'payer_unfunded')::int AS inconclusive_payer_unfunded,
+               -- 2026-12-08: 見届けていない行の内訳と、202 の結果を後で取りに行った結果（async-result-public.ts）。
+               ${sql.raw(asyncResultPublicSelectPlain())},
                -- 2026-09-05 監査 S-4 / S-17: settled の証拠強度は 1 段ではない。
                -- 定義は settled-tier.ts が単独で持つ（JS の分類と同じ規則）。
                count(*) FILTER (WHERE ${sql.raw(settledTierPredicate("nonce_bound"))})::int AS settled_nonce_bound,
@@ -1330,6 +1354,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
               Number(l1List[0].settled_result_unseen ?? 0),
           ),
           settledResultUnseen: Number(l1List[0].settled_result_unseen ?? 0),
+          ...asyncResultPublicFromRow(l1List[0] as unknown as Record<string, unknown>),
           inconclusiveByReason: {
             settled4xx: Number(l1List[0].inconclusive_settled ?? 0),
             unsettled4xx: Number(l1List[0].inconclusive_unsettled_4xx ?? 0),

@@ -12,6 +12,7 @@ import type {
 } from "@/lib/observatory/impact-cached-reads";
 import type { ObservatoryStats } from "@/lib/observatory/reader";
 import { emptyPurchaseLifecycle } from "@/lib/observatory/purchase-stage";
+import { emptyAsyncResultFollowStats, emptySettledResultUnseenByAnswer } from "@/lib/observatory/async-result-public";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -144,6 +145,8 @@ const sampleObservatoryStats: ObservatoryStats = {
     inconclusiveByReason: { settled4xx: 1, unsettled4xx: 0, payerUnfunded: 0 },
     settledNotDelivered: 4,
     settledResultUnseen: 0,
+    settledResultUnseenByAnswer: emptySettledResultUnseenByAnswer(),
+    asyncResultFollow: emptyAsyncResultFollowStats(),
     settledNonceBound: 30,
     settledAmountPayeeOnly: 10,
     settledLateLinked: 5,

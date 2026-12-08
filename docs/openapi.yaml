@@ -1167,7 +1167,8 @@ paths:
         `90.5` or `1e2` are 400 `invalid_days`). Any other query parameter,
         or `days` given twice, is 400 `invalid_query` (since 2026-09-29).
         Optional `include=erc8004_agent` (since 2026-11-17) appends one column at
-        the end; any other `include` value is 400 `invalid_include`. Output
+        the end, and `include=async_result` (since 2026-12-08) appends two; one
+        `include` value per request, any other value is 400 `invalid_include`. Output
         truncates at 50,000 rows and says so in
         the `x-vet402-truncated` header. IP-throttled to 6/min. The three CSV
         exports read the store one at a time across all callers; a request
@@ -1187,7 +1188,8 @@ paths:
         (since 2026-09-29), `purchase_id` (since 2026-09-29), `l2_reading`
         (since 2026-09-29), `response_sha256`, `response_bytes` (since 2026-11-24).
         With `?include=erc8004_agent`, one more column is appended:
-        `erc8004_agent` (since 2026-11-17).
+        `erc8004_agent` (since 2026-11-17). With `?include=async_result`, two
+        columns are appended: `result_unseen`, `async_result` (since 2026-12-08).
 
         vet402 keeps `auth_nonce` on purchase rows for purchases it signs
         itself (EIP-3009 / memo binding). That value is internal to the
@@ -1318,6 +1320,16 @@ paths:
           row's `pay_to` exactly matches the owner or `agentWallet` of an agent
           in vet402's Base ERC-8004 Identity Registry index, the CAIP id
           `eip155:8453:{agentId}`; blank when there is no such match.
+        - `result_unseen` — only when `?include=async_result` is set: on settled
+          rows, `true` when vet402 did not see the result (a `202` not yet
+          fetched and found complete, or no HTTP answer), else `false`; blank on
+          rows that are not settled. Summed over all rows it equals
+          `l1.settledResultUnseen` on `/api/v1/observatory/state`.
+        - `async_result` — only when `?include=async_result` is set: on settled
+          `202` rows, what vet402 found when it fetched the result URL later
+          (`delivered`, `pending`, `unknown`, `failed`, `gone`, `error`,
+          `refused`, `unreachable`, `not_followed`), the same buckets as
+          `l1.asyncResultFollow`; blank on every other row.
 
         `scripts/declared-body-before-after.mjs` recomputes, from this CSV
         alone, the paid 2xx rate of the same endpoints before and after the
@@ -1333,9 +1345,10 @@ paths:
           required: false
           schema:
             type: string
-            enum: [erc8004_agent]
+            enum: [erc8004_agent, async_result]
           description: |
-            When set to `erc8004_agent`, appends that column after `l2_reading` on every row.
+            When set to `erc8004_agent`, appends that column after `response_bytes` on every row.
+            When set to `async_result`, appends `result_unseen` and `async_result` instead.
             The default export without this parameter keeps the frozen 21 columns.
       responses:
         "200":
@@ -5870,7 +5883,33 @@ paths:
                         description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 3xx, a 5xx or an empty 2xx body). Before rules 2026-12-08.1 it also held 202 Accepted and rows with no recorded answer.
                       settledResultUnseen:
                         type: integer
-                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1).
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1). A held row is not in it.
+                      settledResultUnseenByAnswer:
+                        type: object
+                        description: Splits settledResultUnseen (since 2026-12-08). accepted202 + noAnswer = settledResultUnseen.
+                        properties:
+                          accepted202: { type: integer, description: "Settled rows answered 202 Accepted that vet402 has not fetched and found complete." }
+                          noAnswer: { type: integer, description: "Settled rows whose paid request had no HTTP answer before vet402 stopped waiting." }
+                      asyncResultFollow:
+                        type: object
+                        description: >-
+                          Every settled 202 Accepted (settledAccepted202), by what vet402 found when it
+                          fetched the result URL in the 202 body later with no payment (since rules
+                          2026-12-08.2). The nine buckets sum to settledAccepted202, and
+                          settledAccepted202 − delivered = settledResultUnseenByAnswer.accepted202.
+                          A fetch made before rules 2026-12-08.2 took effect counts as not_followed.
+                          Per row: export.csv?include=async_result.
+                        properties:
+                          settledAccepted202: { type: integer }
+                          delivered: { type: integer, description: "Complete; counted in l1.delivered." }
+                          pending: { type: integer, description: "The seller said the job is still processing." }
+                          unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing." }
+                          failed: { type: integer, description: "The seller said failed, cancelled or expired." }
+                          gone: { type: integer, description: "404 or 410." }
+                          error: { type: integer, description: "Another 4xx or a 5xx." }
+                          refused: { type: integer, description: "The URL broke vet402's fetch rules (other host, not https on 443, credentials, internal address); not fetched." }
+                          unreachable: { type: integer, description: "Timed out or no connection." }
+                          not_followed: { type: integer, description: "Not fetched yet, including a 202 with no result URL in its body." }
                       inconclusiveByReason:
                         type: object
                         description: >-
