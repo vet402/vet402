@@ -2786,6 +2786,7 @@ claims:
     means: "上の文の JSX 版（リンクは TrackedLink で seller_plan_click として数える）"
     check: null
     why_unverifiable: "methodology_l1_identity_seller_plan_from_ua と同じ"
+    verified_at: 2026-12-08
   - id: home_faster_than_a_test_payment_endpoints_paid
     surface: src/app/page.tsx
     quote: "Faster than a test payment: vet402 paid"
