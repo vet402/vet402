@@ -46,6 +46,31 @@ export default async function ForAudiencePage({ page, children }: { page: ForTyp
 
         <CodeBlock label={page.codeLabel} code={page.code} />
 
+        {(page.sections ?? []).map((sec) => (
+          <section key={sec.id} id={sec.id} className="space-y-3">
+            <h2 className="sec-head">{sec.heading}</h2>
+            {sec.paragraphs.map((p) => (
+              <p key={p.slice(0, 40)} className="max-w-[62ch] text-brand">
+                {p}
+              </p>
+            ))}
+            {sec.code ? <CodeBlock label={sec.code.label} code={sec.code.code} /> : null}
+          </section>
+        ))}
+        {page.sections?.some((s) => s.id === "mcp") ? (
+          <p className="text-brand">
+            More:{" "}
+            <Link href="/docs/safe-pay" className="doc-link">
+              pay safely with the SDK
+            </Link>{" "}
+            and{" "}
+            <Link href="/docs/mcp" className="doc-link">
+              MCP docs
+            </Link>
+            .
+          </p>
+        ) : null}
+
         {children}
 
         <p className="text-brand">

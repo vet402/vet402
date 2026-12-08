@@ -1,6 +1,6 @@
 // /for/* audience pages. Snippets come from README, beforePaySnippets, and /docs/mcp.
 // tests/for-types.test.ts locks copy, forbidden words, and sitemap rows.
-import { beforePaySnippets } from "@/lib/find/snippets";
+import { BEFORE_PAY_MCP_LINE, beforePaySnippets } from "@/lib/find/snippets";
 import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -16,6 +16,15 @@ export type ForTypePage = {
   lead: string;
   codeLabel: string;
   code: string;
+  /** 2026-12-08 監査 N-3: title が約束する手順（SDK・MCP）を本文に書く。無いページは従来どおり。 */
+  sections?: ForTypeSection[];
+};
+
+export type ForTypeSection = {
+  id: string;
+  heading: string;
+  paragraphs: string[];
+  code?: { label: string; code: string };
 };
 
 const sample = HOME_PASTE_EXAMPLE_URL;
@@ -39,6 +48,45 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
     lead: "Install vet402 and call check on the seller URL before the agent signs.",
     codeLabel: "TypeScript: check before pay",
     code: checkTs,
+    sections: [
+      {
+        id: "answer",
+        heading: "What check returns",
+        paragraphs: [
+          "check returns the same JSON as GET /api/v1/check: a recommendation (ALLOW, WARN or BLOCK), the reason codes behind it, how many paid tests vet402 ran on the URL in the last 30 days and how many delivered, and the payee, network and price vet402 paid.",
+          "A common rule is to stop on BLOCK and log WARN with its reason codes. A URL vet402 has not paid comes back with not_in_catalog set, so the agent can decide what to do with an unlisted seller.",
+        ],
+      },
+      {
+        id: "before-pay",
+        heading: "A payer that already runs a beforePay hook",
+        paragraphs: [
+          "From npm SDK 0.10.11, vet402BeforePay plugs into a payer's beforePay hook. It looks up the URL and throws when the answer is BLOCK. Pass refuseWarn: true to refuse WARN as well. Signing and paying stay with your payer.",
+          "The hook reads only the URL. To compare the payee in the 402 with the one vet402 paid, POST the 402 body to /api/v1/check/presign before signing. Each accept comes back with terms_match.",
+        ],
+        code: {
+          label: "TypeScript: beforePay hook",
+          code: `import { vet402BeforePay } from "@vet402/sdk";\n\n// Method of the paid call (the hook does not see it). Default GET.\nconst beforePay = vet402BeforePay({ method: "POST" });`,
+        },
+      },
+      {
+        id: "mcp",
+        heading: "MCP: one line in the agent's client",
+        paragraphs: [
+          "The MCP server is at https://vet402.com/mcp (Streamable HTTP). Add it to the agent's MCP client and call check_x402_seller with the seller URL. It returns the same JSON as GET /api/v1/check. check_x402_seller needs no key.",
+          "Any MCP client that speaks Streamable HTTP can use the same URL. The tool list and the other tools are on the MCP docs page.",
+        ],
+        code: { label: "Claude Code", code: BEFORE_PAY_MCP_LINE },
+      },
+      {
+        id: "curl",
+        heading: "curl, from any language",
+        paragraphs: [
+          "GET /api/v1/check needs no key. Send the seller URL, and the method when it is not GET.",
+        ],
+        code: { label: "GET /api/v1/check", code: checkCurl },
+      },
+    ],
   },
   wallets: {
     slug: "wallets",

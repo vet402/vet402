@@ -109,3 +109,17 @@ test("seller heading drops 'on Base' when the latest attempt is on another chain
   assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z", "Base"), "a.example: x402 purchase results on Base, latest attempt 2026-11-29");
   assert.equal(sellerHeading("a.example", "2026-11-29T01:00:00Z"), "a.example: x402 purchase results on Base, latest attempt 2026-11-29");
 });
+
+// 2026-12-08 audit round 2 N-3: the page keeps the title's promise (SDK and MCP steps, 300+ words).
+test("/for/agent-developers body covers the SDK and MCP paths it names in the title", () => {
+  const page = FOR_TYPE_PAGES["agent-developers"];
+  const text = [page.h1, page.lead, page.code, ...(page.sections ?? []).flatMap((s) => [s.heading, ...s.paragraphs, s.code?.code ?? ""])].join(" ");
+  const words = text.split(/\s+/).filter(Boolean).length;
+  assert.ok(words >= 300, `words ${words}`);
+  assert.ok((text.match(/MCP/g) ?? []).length >= 2);
+  assert.match(text, /https:\/\/vet402\.com\/mcp/);
+  assert.match(text, /check_x402_seller/);
+  assert.match(text, /vet402BeforePay/);
+  assert.doesNotMatch(text, /@vet402\/sdk 0\.10/);
+  assert.doesNotMatch(text, /\bwe\b/i);
+});
