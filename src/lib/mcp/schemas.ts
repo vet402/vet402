@@ -614,6 +614,8 @@ export const checkAfterPaymentOutput = z
         status: z.enum(["delivered", "not_delivered", "mixed", "no_settled_record", "no_record_in_active_listings", "not_checked"]),
         window_days: z.number().int(),
         network: z.string().nullable(),
+        counts_scope: z.enum(["paid_chain", "all_chains"]).nullable(),
+        purchase_networks: z.array(z.string()),
         paid_attempts_30d: z.number().int().nullable(),
         delivered_30d: z.number().int().nullable(),
         settled_not_delivered_30d: z.number().int().nullable(),

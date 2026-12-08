@@ -85,8 +85,12 @@ export type AfterPayResult = {
   delivery: {
     status: AfterPayDeliveryStatus;
     window_days: number;
-    /** 絞った網（払ったチェーン）。 */
+    /** 行を選んだ網（払ったチェーン）。件数がこの網だけのものかは counts_scope で読む。 */
     network: string | null;
+    /** paid_chain = 件数は払ったチェーンの購入だけ / all_chains = この掲載への購入でチェーンを問わない / null = 件数なし */
+    counts_scope: "paid_chain" | "all_chains" | null;
+    /** 件数に入っている購入の網（直近 30 日）。 */
+    purchase_networks: string[];
     paid_attempts_30d: number | null;
     delivered_30d: number | null;
     settled_not_delivered_30d: number | null;
@@ -104,6 +108,9 @@ export type AfterPayResult = {
   documentation: string;
 };
 
+/** delivery 欄の 1 行と、その行の窓の中の購入の網（件数はこの網の全部をまたぐ）。 */
+export type AfterPayDeliveryRecord = { field: BazaarDeliveryField; purchase_networks: string[] };
+
 export type AfterPayDeliveryQuery = { url: string; method: string; network: string; endpointId: string | null };
 
 export type AfterPayDeps = {
@@ -115,7 +122,7 @@ export type AfterPayDeps = {
   /** payee_id（chain:address）を受取先に掲げる行。 */
   listingsByPayee: (payeeId: string) => Promise<AfterPayCandidate[]>;
   /** vet402 の有料購入の記録（直近 30 日・掲載中の行だけ）を、払ったチェーンで絞って読む。 */
-  delivery: (q: AfterPayDeliveryQuery) => Promise<BazaarDeliveryField | null>;
+  delivery: (q: AfterPayDeliveryQuery) => Promise<AfterPayDeliveryRecord | null>;
   now?: () => Date;
 };
 
@@ -207,6 +214,8 @@ function emptyDelivery(status: AfterPayDeliveryStatus, network: string | null, n
     status,
     window_days: AFTER_PAY_WINDOW_DAYS,
     network,
+    counts_scope: null,
+    purchase_networks: [],
     paid_attempts_30d: null,
     delivered_30d: null,
     settled_not_delivered_30d: null,
@@ -334,19 +343,22 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       `${distinctUrls.size} listings name this recipient. Pass url to read the delivery record of the one you paid.`,
     );
   } else {
-    const field = await deps.delivery({
+    const record = await deps.delivery({
       url: shownCandidate.ref.canonical_url,
       method: shownCandidate.ref.method,
       network: paidNetwork,
       endpointId: compared?.matched ? compared.matched.candidate.ref.observatory_id : null,
     });
-    if (!field) {
+    if (!record) {
       delivery = emptyDelivery(
         "no_record_in_active_listings",
         paidNetwork,
         `vet402's delivery feed has no paid request by vet402 to this URL on ${paidNetwork} in the last ${AFTER_PAY_WINDOW_DAYS} days. That feed covers listings that are active in the catalog, so a delisted listing is not in it.`,
       );
     } else {
+      const field = record.field;
+      const nets = [...new Set(record.purchase_networks.map((n) => caipOf(n)))];
+      const paidChainOnly = nets.length === 1 && sameNetwork(nets[0]!, paidNetwork) && (field.network === null || sameNetwork(field.network, paidNetwork));
       const status = deliveryStatusOf(field);
       if (status === "not_delivered") grounds.push("seller_not_delivering_in_vet402_record");
       if (status === "mixed") grounds.push("seller_mixed_delivery_in_vet402_record");
@@ -354,6 +366,8 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
         status,
         window_days: AFTER_PAY_WINDOW_DAYS,
         network: paidNetwork,
+        counts_scope: paidChainOnly ? "paid_chain" : "all_chains",
+        purchase_networks: nets,
         paid_attempts_30d: field.paidAttempts30d,
         delivered_30d: field.delivered30d,
         settled_not_delivered_30d: field.settledNotDelivered30d,
@@ -430,9 +444,17 @@ export function refundSummary(parts: Parts): string {
       lines.push(`Recipient: no listing in the vet402 catalog matches this payment, so the recipient was not compared.`);
     }
     if (delivery.status === "delivered" || delivery.status === "not_delivered" || delivery.status === "mixed" || delivery.status === "no_settled_record") {
-      lines.push(
-        `Delivery record on ${delivery.network}: in the last ${delivery.window_days} days vet402 made ${delivery.paid_attempts_30d} paid requests to this listing itself. Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}. Record: ${delivery.record_url}`,
-      );
+      const counts = `Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}. Record: ${delivery.record_url}`;
+      if (delivery.counts_scope === "paid_chain") {
+        lines.push(
+          `Delivery record on ${delivery.network}: in the last ${delivery.window_days} days vet402 made ${delivery.paid_attempts_30d} paid requests to this listing itself. ${counts}`,
+        );
+      } else {
+        const nets = delivery.purchase_networks.length > 0 ? ` (chains in this window: ${delivery.purchase_networks.join(", ")})` : "";
+        lines.push(
+          `Delivery record: in the last ${delivery.window_days} days vet402 made ${delivery.paid_attempts_30d} paid requests to this listing itself, counted on any chain${nets}. ${counts}`,
+        );
+      }
     } else if (delivery.note) {
       lines.push(`Delivery record: ${delivery.note}`);
     }

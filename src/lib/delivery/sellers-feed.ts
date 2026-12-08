@@ -304,7 +304,8 @@ export async function readDeliverySellersFeedSnapshot(db: Db): Promise<DeliveryF
   return { as_of: asOf, rows };
 }
 
-function rowMatchesNetwork(row: DeliveryFeedRow, network: string): boolean {
+/** sellers.json の network 絞り込み（掲載の網か、窓の中の購入の網）。after-pay も同じ規則で読む。 */
+export function rowMatchesNetwork(row: DeliveryFeedRow, network: string): boolean {
   const ids = networkFilterIds(network);
   if (ids.length === 0) return false;
   const lower = ids.map((id) => id.toLowerCase());

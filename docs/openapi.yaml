@@ -3820,9 +3820,14 @@ paths:
         status is payee_match_asset_unverified and it is not a refund
         ground. Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
-        the recipient. It adds its own paid requests to that listing on the
-        paid chain in the last 30 days from the delivery feed, which covers
-        listings that are active in the catalog. refund_basis
+        the recipient. It reads the delivery feed row of that listing the
+        same way /api/v1/delivery/sellers.json filters by network (the
+        chain of the listing or a chain vet402 paid it on in the window), and adds
+        the counts of its own paid requests to that listing in the last 30
+        days. The feed covers listings that are active in the catalog.
+        delivery.counts_scope is paid_chain when those counts are from the
+        paid chain alone and all_chains when they are counted on any chain.
+        refund_basis
         carries grounds and an English summary the payer can send the
         seller. vet402 does not see the response the payer received.
         20 requests a minute per IP, shared with the MCP tool
@@ -3868,6 +3873,8 @@ paths:
                       status: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_record_in_active_listings, not_checked] }
                       window_days: { type: integer }
                       network: { type: string, nullable: true }
+                      counts_scope: { type: string, nullable: true, enum: [paid_chain, all_chains] }
+                      purchase_networks: { type: array, items: { type: string } }
                       paid_attempts_30d: { type: integer, nullable: true }
                       delivered_30d: { type: integer, nullable: true }
                       settled_not_delivered_30d: { type: integer, nullable: true }

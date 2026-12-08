@@ -58,6 +58,8 @@ export type Vet402AfterPayResult = {
         status: "delivered" | "not_delivered" | "mixed" | "no_settled_record" | "no_record_in_active_listings" | "not_checked";
         window_days: number;
         network: string | null;
+        counts_scope: "paid_chain" | "all_chains" | null;
+        purchase_networks: string[];
         paid_attempts_30d: number | null;
         delivered_30d: number | null;
         settled_not_delivered_30d: number | null;

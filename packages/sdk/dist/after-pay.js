@@ -4,7 +4,8 @@
  * `vet402AfterPay` posts the transaction (or the seller's PAYMENT-RESPONSE header) to vet402's keyless
  * `POST /api/v1/after-pay`. vet402 reads the transaction on its chain and compares the chain, asset and recipient with
  * each payTo its catalog lists for that URL and method (each listing row, one per chain, and each entry of its accepts).
- * It adds vet402's own paid-request record for that listing on the paid chain, and returns an English summary
+ * It adds vet402's own paid-request counts for that listing (delivery.counts_scope says whether they are from the paid chain
+ * alone or from any chain), and returns an English summary
  * the payer can send the seller. It never signs, never pays and needs no API key.
  *
  * Credential-like query parameters are removed from `url` before it leaves the process (same rule as the guard).

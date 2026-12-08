@@ -8,7 +8,7 @@ import { NextRequest } from "next/server";
 import { pad } from "viem";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import { AFTER_PAY_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
-import type { AfterPayCandidate, AfterPayDeps, DeclaredAccept } from "@/lib/after-pay/check";
+import type { AfterPayCandidate, AfterPayDeliveryRecord, AfterPayDeps, DeclaredAccept } from "@/lib/after-pay/check";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
@@ -147,7 +147,7 @@ type World = {
   byTx: Map<string, AfterPayCandidate[]>;
   byPayee: Map<string, AfterPayCandidate[]>;
   /** key = `${url}|${network}`（払ったチェーンで絞った delivery 欄）。 */
-  delivery: Map<string, BazaarDeliveryField>;
+  delivery: Map<string, BazaarDeliveryField | AfterPayDeliveryRecord>;
   proofs?: Map<string, PaymentProof>;
 };
 
@@ -189,7 +189,9 @@ async function depsOf(w: World, calls?: string[]): Promise<AfterPayDeps> {
     },
     delivery: async (q) => {
       calls?.push("delivery");
-      return w.delivery.get(`${q.url}|${q.network}`) ?? null;
+      const f = w.delivery.get(`${q.url}|${q.network}`);
+      if (!f) return null;
+      return "field" in f ? f : { field: f, purchase_networks: [f.network ?? q.network] };
     },
   };
 }
@@ -642,10 +644,97 @@ test("本番の読み手: raw_accepts の全部の要素を宣言に直す（v1 
 test("本番の読み手: delivery 欄は払ったチェーンの行だけを選び、照合に当たった行を優先する", async () => {
   const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
   const row = (endpoint_id: string, network: string | null) =>
-    ({ endpoint_id, url: EXA, method: "POST", network, delivered_30d: 1, settled_not_delivered_30d: 0, paid_attempts_30d: 1 }) as never;
+    ({ endpoint_id, url: EXA, method: "POST", network, window_purchase_networks: network ? [network] : [], delivered_30d: 1, settled_not_delivered_30d: 0, paid_attempts_30d: 1 }) as never;
   const rows = [row("base-row", BASE), row("sol-row-a", SOL), row("sol-row-b", SOL)];
   assert.equal((pickDeliveryRow(rows, { url: EXA, method: "POST", network: SOL, endpointId: "sol-row-b" }) as { endpoint_id: string }).endpoint_id, "sol-row-b");
   assert.equal((pickDeliveryRow(rows, { url: EXA, method: "POST", network: SOL, endpointId: "base-row" }) as { endpoint_id: string }).endpoint_id, "sol-row-a");
   assert.equal(pickDeliveryRow(rows, { url: EXA, method: "POST", network: "eip155:137", endpointId: null }), null);
   assert.equal(pickDeliveryRow(rows, { url: EXA, method: "GET", network: BASE, endpointId: null }), null);
+});
+
+// 本番の公開 API（2026-12-08 06:37 UTC）から写した vet402 自身の Stellar の購入:
+//   GET /api/v1/receipts?url=https://agent402.tools/api/skill/search-and-cite（POST・stellar:pubnet・tx e4d63cad…・2026-12-01）
+//   POST /api/v1/payment-proof（block 65759439・amount 930000・asset USDC:GA5Z…）
+//   GET /api/v1/delivery/sellers.json の行は eip155:8453 の 1 行だけ（b3ee6622…・paid 1・delivered 1）。
+//   同じ API に network=stellar:pubnet を付けてもこの行が返る（window_purchase_networks に Stellar が入っている）。
+const CITE = "https://agent402.tools/api/skill/search-and-cite";
+const XLM = "stellar:pubnet";
+const CITE_TX = "e4d63cadc3149c7b5d85094e97b2fb5dbe25a86b0bfeff7b09de9a0f0d5be063";
+const CITE_PAYEE = "GDNJXCKW7ZM7GEEVP674TWPU26YJNBQ2FI4ZIPRKTPTNUEJMDHFJWWRL";
+const CITE_ROW = {
+  endpoint_id: "b3ee6622-6208-4146-8230-db4e71e907a2",
+  url: CITE,
+  method: "POST",
+  network: BASE,
+  window_purchase_networks: [XLM],
+  paid_attempts_30d: 1,
+  delivered_30d: 1,
+  settled_not_delivered_30d: 0,
+  last_attempt_at_30d: "2026-12-01T00:01:25.549Z",
+  last_delivered_at_30d: "2026-12-01T00:01:25.549Z",
+  record_url: "https://vet402.com/observatory/e/b3ee6622-6208-4146-8230-db4e71e907a2",
+};
+
+test("本番の読み手: 本線（accepts[0]）以外のチェーンの購入も、sellers.json と同じく window_purchase_networks で行を選ぶ", async () => {
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const got = pickDeliveryRow([CITE_ROW as never], { url: CITE, method: "POST", network: XLM, endpointId: null }) as { endpoint_id: string } | null;
+  assert.equal(got?.endpoint_id, CITE_ROW.endpoint_id);
+  assert.equal(pickDeliveryRow([CITE_ROW as never], { url: CITE, method: "POST", network: "eip155:137", endpointId: null }), null);
+});
+
+test("本番の Stellar の支払い（search-and-cite・tx e4d63cad…）: 記録が無いとは言わず、チェーンをまたぐ件数に on <チェーン> を付けない", async () => {
+  const w = emptyWorld();
+  w.proofs = new Map([
+    [
+      CITE_TX,
+      {
+        found: true,
+        network: XLM,
+        tx: CITE_TX,
+        block: "65759439",
+        from: "GCEOU7BSH7RIVZXYQJUYBS76YCTNVB63XWZGT5ZNPWMJW6MUQKN2KX7C",
+        to: CITE_PAYEE,
+        asset: "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+        amount: "930000",
+        status: "confirmed",
+        explorer: `https://stellar.expert/explorer/public/tx/${CITE_TX}`,
+        as_of: "2026-12-08T06:37:27.243Z",
+      },
+    ],
+  ]);
+  // 行は 1 つ（代表は Base）。Stellar の受取先は accepts の 2 番目。受領証の asset は Soroban の契約 id（CCW67…）で、チェーンの読みの表記（USDC:GA5Z…）と違う。
+  const row = cand(ref(CITE, `${BASE}:0xabf4fabd7c416fb67202e5f9002389fc75e2a9d0`, CITE_ROW.endpoint_id, "POST"), [
+    accept(BASE, "0xabf4fabd7c416fb67202e5f9002389fc75e2a9d0", USDC),
+    accept(XLM, CITE_PAYEE, "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75"),
+  ]);
+  w.listings.set(CITE, [row]);
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const { bazaarDeliveryFieldFromFeedRow } = await import("@/lib/delivery/bazaar-field");
+  const deps = await depsOf(w);
+  deps.delivery = async (q) => {
+    const r = pickDeliveryRow([CITE_ROW as never], q);
+    return r ? { field: bazaarDeliveryFieldFromFeedRow(r), purchase_networks: CITE_ROW.window_purchase_networks } : null;
+  };
+  const { buildAfterPay } = await import("@/lib/after-pay/check");
+  const out = await buildAfterPay({ network: XLM, transaction: CITE_TX, payer: null, url: CITE, method: "POST" }, deps);
+  assert.equal(out.payee.status, "payee_match_asset_unverified", "受取先は合い、資産は表記が違う");
+  assert.notEqual(out.delivery.status, "no_record_in_active_listings");
+  assert.equal(out.delivery.status, "delivered");
+  assert.equal(out.delivery.delivered_30d, 1);
+  assert.deepEqual(out.refund_basis.grounds, []);
+  assert.equal(/no paid request/.test(out.refund_basis.summary), false);
+});
+
+test("Base で払った人に、他のチェーンを含む件数を on eip155:8453 と書かない", async () => {
+  const w = realWorld();
+  const c = REAL[0]!;
+  w.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt), purchase_networks: [BASE, XLM] });
+  const out = await check(w, { transaction: c.tx, url: c.url });
+  assert.equal(out.delivery.counts_scope, "all_chains");
+  assert.deepEqual(out.delivery.purchase_networks, [BASE, XLM]);
+  assert.equal(/Delivery record on eip155:8453/.test(out.refund_basis.summary), false);
+  assert.match(out.refund_basis.summary, /paid requests to this listing itself, counted on any chain \(chains in this window: eip155:8453, stellar:pubnet\)/);
+  const only = await check(realWorld(), { transaction: c.tx, url: c.url });
+  assert.equal(only.delivery.counts_scope, "paid_chain");
+  assert.match(only.refund_basis.summary, /^Delivery record on eip155:8453: /m);
 });

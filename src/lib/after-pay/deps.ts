@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { bazaarCatalogProbeMethod, bazaarDeliveryFieldFromFeedRow } from "@/lib/delivery/bazaar-field";
 import { getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
-import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
+import { rowMatchesNetwork, type DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
 import { readPaymentProof } from "@/lib/payment-proof/handle";
 import { resolve, type EndpointRef } from "@/lib/resolve/lookup";
@@ -97,13 +97,9 @@ async function listingsByPayee(payeeId: string): Promise<AfterPayCandidate[]> {
   return rows.map(candidateOfRow);
 }
 
-function rowOnNetwork(row: DeliveryFeedRow, network: string): boolean {
-  return row.network !== null && sameNetwork(row.network, network);
-}
-
 /**
- * 払ったチェーンの行だけを読む。照合に当たった行（endpointId）がその網の行ならそれを、無ければ同じ URL・method で
- * その網の行を選ぶ。どれも無ければ null（掲載中の記録の中に無い）。
+ * sellers.json と同じ絞り方（rowMatchesNetwork: 掲載の網か、窓の中の購入の網）で、同じ URL・method の行を選ぶ。
+ * 照合に当たった行（endpointId）を先に、次に掲載の網が払ったチェーンの行を選ぶ。どれも無ければ null（掲載中の記録の中に無い）。
  */
 export function pickDeliveryRow(rows: readonly DeliveryFeedRow[], q: AfterPayDeliveryQuery): DeliveryFeedRow | null {
   const c = canonicalUrl(q.url);
@@ -111,13 +107,13 @@ export function pickDeliveryRow(rows: readonly DeliveryFeedRow[], q: AfterPayDel
   const method = bazaarCatalogProbeMethod(q.method);
   const sameListing = rows.filter((r) => {
     const rc = canonicalUrl(r.url);
-    return rc !== null && rc.url === c.url && bazaarCatalogProbeMethod(r.method) === method && rowOnNetwork(r, q.network);
+    return rc !== null && rc.url === c.url && bazaarCatalogProbeMethod(r.method) === method && rowMatchesNetwork(r, q.network);
   });
   if (q.endpointId) {
     const exact = sameListing.find((r) => r.endpoint_id === q.endpointId);
     if (exact) return exact;
   }
-  return sameListing[0] ?? null;
+  return sameListing.find((r) => r.network !== null && sameNetwork(r.network, q.network)) ?? sameListing[0] ?? null;
 }
 
 export function productionAfterPayDeps(): AfterPayDeps | null {
@@ -131,7 +127,7 @@ export function productionAfterPayDeps(): AfterPayDeps | null {
     delivery: async (q) => {
       const snapshot = await getDeliveryFeedSnapshotCached(db);
       const row = pickDeliveryRow(snapshot.rows, q);
-      return row ? bazaarDeliveryFieldFromFeedRow(row) : null;
+      return row ? { field: bazaarDeliveryFieldFromFeedRow(row), purchase_networks: row.window_purchase_networks } : null;
     },
   };
 }
