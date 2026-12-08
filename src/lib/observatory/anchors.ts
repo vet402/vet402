@@ -28,6 +28,7 @@ import { jcsSerialize } from "@/lib/signing/jcs";
 import { getDb } from "@/lib/db/client";
 import { utcDayStartOf } from "@/lib/db/utc-day";
 import { anchorPayloadForDay as monthlyAnchorPayloadForDay } from "@/lib/observatory/monthly-freeze";
+import { appendMerkleRootLine } from "@/lib/receipts/inclusion-proof";
 import { appendPurchaseReceiptLines } from "@/lib/receipts/purchase-receipt";
 import { purchaseReceiptShasIssuedOnDay } from "@/lib/receipts/purchase-receipt-store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -144,7 +145,9 @@ export async function canonicalDayPayload(
  */
 export async function anchorPayloadForDay(db: Pick<Db, "execute">, day: string, ledgerPayload: string): Promise<string> {
   const withMonthly = await monthlyAnchorPayloadForDay(db, day, ledgerPayload);
-  return appendPurchaseReceiptLines(withMonthly, await purchaseReceiptShasIssuedOnDay(db, day));
+  const receiptShas = await purchaseReceiptShasIssuedOnDay(db, day);
+  // 2026-12-08 包含証明（inclusion-proof.ts）: MERKLE_ROOT_LINE_FROM_DAY 以降の受領証がある日だけ、末尾に merkle-root:v1:<root> を1行。
+  return appendMerkleRootLine(appendPurchaseReceiptLines(withMonthly, receiptShas), day, receiptShas);
 }
 
 export type AnchorResult = {

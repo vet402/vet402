@@ -332,6 +332,12 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "purchase_id": "…", "current": { "type": "purchase_receipt.v1", "receipt": { … }, "receipt_sha256": "…" }, "history": [ … ] }`,
   },
   {
+    method: "GET",
+    path: "/api/v1/receipts/:purchaseId/proof",
+    note: "Merkle proof that the current receipt of one purchase is in the ledger payload sealed for its UTC day. The day payload ends with the line merkle-root:v1:<root>. The leaves are that day's receipt_sha256 values in ascending order, leaf = sha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), and an odd node is carried up. The proof comes from the sealed bytes, not from the receipts table. Check it with npx tsx cli/verify-proof.ts <purchaseId>, which prints ok or mismatch. 404 not_covered when the sealed payload has no merkle-root line, not_sealed_yet before 10:30 UTC on the next day. No key. 30 requests per minute per IP.",
+    response: `{ "purchase_id": "…", "day": "2026-12-10", "receipt": { "type": "purchase_receipt.v1", … }, "leaf": "…", "proof": ["…"], "merkle_root": "…", "leaf_count": 3, "anchor": { "day": "2026-12-10", "root_hash": "…", "prev_root": "…", "anchored_tx": null, "chain_root": null } }`,
+  },
+  {
     method: "POST",
     path: "/api/v1/receipts/verify",
     note: "Check a verdict receipt from GET /api/v1/check or GET /api/v1/resources/:resourceId/decision, a seller record receipt from GET /api/v1/kys, or a purchase receipt from GET /api/v1/receipts. No API key. A purchase receipt is sent as served (type purchase_receipt.v1, receipt, receipt_sha256, signature). vet402 checks its Ed25519 signature with the keys in /.well-known/vet402-keys.json and recomputes receipt_sha256 and terms_hash. Errors are invalid_signature, receipt_sha256_mismatch, terms_hash_mismatch or unknown_kid. Verdict receipts send input_sha256, verdict, as_of, signer, and signature. Seller record receipts send kind seller_record, record_sha256, host, as_of, signer, and signature. vet402 rebuilds the EIP-191 message and checks it with verifyMessage. A match returns ok true. A changed field returns ok false and error invalid_signature. A field vet402 cannot read returns 400 invalid_input. When VET402_RECEIPT_SIGNER_KEY is unset, those routes omit receipt and the rest of the body stays as it is. 30 requests per minute per IP.",

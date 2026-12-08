@@ -29,6 +29,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid" },
   { method: "GET", path: "/api/v1/receipts?url=https%3A%2F%2Fseller.example%2Fpaid" },
   { method: "GET", path: "/api/v1/receipts/:purchaseId" },
+  { method: "GET", path: "/api/v1/receipts/:purchaseId/proof" },
   { method: "POST", path: "/api/v1/receipts/verify" },
   { method: "GET", path: "/api/v1/erc8004/check" },
   { method: "POST", path: "/api/v1/payment-proof" },

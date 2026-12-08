@@ -1,0 +1,252 @@
+// ============================================================
+// 配達の包含証明（2026-12-08 唸らせる案 ③・段1）の DB 統合試験。
+// 既存の購入行から受領証を出し、日を封印し、証明 API の答えを検証 CLI（cli/verify-proof.ts）が公開の API だけで ok と言う。
+// 1 文字変えた受領証・別の行の証明は mismatch。行を足す日より前の日のバイト列は変わらない。
+// Run: createdb -h localhost vt_proof && npx drizzle-kit push --force --url postgres://localhost/vt_proof \
+//        --dialect postgresql --schema ./src/lib/db/schema.ts
+//      TEST_DATABASE_URL=postgres://localhost/vt_proof \
+//        npx tsx --test --test-concurrency=1 --test-force-exit tests/inclusion-proof.pg.test.ts
+// ============================================================
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { NextRequest } from "next/server";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+const run = promisify(execFile);
+
+if (!TEST_DB) {
+  test("inclusion proof pg (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+
+  const today = new Date().toISOString().slice(0, 10);
+
+  // 今日の日付の受領証を残すと、後に走る pg 試験（今日の日次のバイト列を比べるもの）が受領証の行を拾う。
+  after(async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    await getDb()!.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, purchase_receipts, ledger_anchors, ip_rate_limits`);
+  });
+
+  async function setup() {
+    const { privateKey } = generateKeyPairSync("ed25519");
+    process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    const { resetResponseSigningCacheForTests } = await import("@/lib/signing/response-signature");
+    resetResponseSigningCacheForTests();
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, purchase_receipts, ledger_anchors, ip_rate_limits`);
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: "proof.example/api/quote",
+        resourceUrl: "https://proof.example/api/quote",
+        network: "eip155:8453",
+        method: "GET",
+        payTo: `0x${"c".repeat(40)}`,
+      })
+      .returning();
+    const at = new Date(Date.now() - 3_600_000);
+    const ids: string[] = [];
+    // 3 行（奇数の葉）。settled 2・settle_failed 1。
+    for (let i = 0; i < 3; i++) {
+      const [row] = await db
+        .insert(schema.x402L1Purchases)
+        .values({
+          endpointId: ep.id,
+          status: i === 2 ? "settle_failed" : "settled",
+          network: "eip155:8453",
+          asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          payTo: `0x${"c".repeat(40)}`,
+          amountUnits: "1000",
+          spentUnits: "1000",
+          payer: `0x${"a".repeat(40)}`,
+          txHash: `0x${String(i + 1).repeat(64)}`,
+          httpStatusPaid: 200,
+          payloadNonEmpty: true,
+          contentTypeMatch: true,
+          attemptedAt: new Date(at.getTime() + i * 60_000),
+          settlementVerified: i !== 2,
+        })
+        .returning();
+      ids.push(row.id);
+    }
+    const { issuePurchaseReceipts } = await import("@/lib/receipts/purchase-receipt-store");
+    const issued = await issuePurchaseReceipts(db);
+    assert.equal(issued.issued, 3);
+    return { db, sql, ids };
+  }
+
+  /** 公開の 4 つの route を、そのまま HTTP で出す（CLI は本番と同じ URL の形で取りに来る）。 */
+  async function serve(): Promise<{ server: Server; base: string }> {
+    const { GET: proofGET } = await import("@/app/api/v1/receipts/[purchaseId]/proof/route");
+    const { GET: keysGET } = await import("@/app/.well-known/vet402-keys.json/route");
+    const { GET: dayGET } = await import("@/app/api/v1/observatory/anchors/day/route");
+    const { GET: anchorsGET } = await import("@/app/api/v1/observatory/anchors/route");
+    const server = createServer(async (req, res) => {
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const nreq = new NextRequest(url.toString());
+      let out: Response;
+      const m = /^\/api\/v1\/receipts\/([^/]+)\/proof$/.exec(url.pathname);
+      if (m) out = await proofGET(nreq, { params: Promise.resolve({ purchaseId: decodeURIComponent(m[1]) }) });
+      else if (url.pathname === "/.well-known/vet402-keys.json") out = await keysGET();
+      else if (url.pathname === "/api/v1/observatory/anchors/day") out = await dayGET(nreq);
+      else if (url.pathname === "/api/v1/observatory/anchors") out = await anchorsGET(nreq);
+      else out = new Response("not found", { status: 404 });
+      res.writeHead(out.status, Object.fromEntries(out.headers.entries()));
+      res.end(Buffer.from(await out.arrayBuffer()));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const addr = server.address() as { port: number };
+    return { server, base: `http://127.0.0.1:${addr.port}` };
+  }
+
+  async function cli(id: string, base: string): Promise<{ code: number; out: string }> {
+    try {
+      const { stdout } = await run("npx", ["tsx", join(process.cwd(), "cli/verify-proof.ts"), id, "--base", base], { encoding: "utf8" });
+      return { code: 0, out: stdout };
+    } catch (e) {
+      const err = e as { code?: number; stdout?: string; stderr?: string };
+      return { code: err.code ?? 1, out: `${err.stdout ?? ""}${err.stderr ?? ""}` };
+    }
+  }
+
+  test("既存の行: 封印前は not_sealed_yet、封印後は証明が出て、検証 CLI が公開 API だけで ok を返す", async () => {
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    setMerkleRootLineFromDayForTests(today);
+    const { server, base } = await serve();
+    try {
+      const { ids } = await setup();
+      const { anchorDay } = await import("@/lib/observatory/anchors");
+      const before = await fetch(`${base}/api/v1/receipts/${ids[0]}/proof`);
+      assert.equal(before.status, 404);
+      assert.equal(((await before.json()) as { error: string }).error, "not_sealed_yet");
+
+      const anchored = await anchorDay(today);
+      assert.equal(anchored.status, "created");
+      const dayText = await (await fetch(`${base}/api/v1/observatory/anchors/day?day=${today}`)).text();
+      const last = dayText.split("\n").at(-1)!;
+      assert.match(last, /^merkle-root:v1:[0-9a-f]{64}$/, "封印したバイト列の最後の行が merkle-root");
+
+      const res = await fetch(`${base}/api/v1/receipts/${ids[0]}/proof`);
+      assert.equal(res.status, 200);
+      const b = (await res.json()) as { leaf_count: number; merkle_root: string; anchor: { root_hash: string } };
+      assert.equal(b.leaf_count, 3);
+      assert.equal(last, `merkle-root:v1:${b.merkle_root}`);
+      assert.equal(b.anchor.root_hash, anchored.rootHash);
+
+      for (const id of ids) {
+        const r = await cli(id, base);
+        assert.equal(r.code, 0, r.out);
+        assert.equal(r.out.trim().split("\n").at(-1), "ok", r.out);
+      }
+    } finally {
+      server.close();
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+  });
+
+  test("1 文字変えた受領証・別の行の証明・書き換えた日のバイト列は mismatch", async () => {
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    setMerkleRootLineFromDayForTests(today);
+    const { server, base } = await serve();
+    try {
+      const { ids } = await setup();
+      const { anchorDay } = await import("@/lib/observatory/anchors");
+      await anchorDay(today);
+      const { verifyProofBundle } = await import("../cli/verify-proof");
+      type Bundle = Parameters<typeof verifyProofBundle>[0]["bundle"];
+      const get = async (id: string) => (await (await fetch(`${base}/api/v1/receipts/${id}/proof`)).json()) as Bundle;
+      const jwks = (await (await fetch(`${base}/.well-known/vet402-keys.json`)).json()) as { keys: never[] };
+      const dayPayload = await (await fetch(`${base}/api/v1/observatory/anchors/day?day=${today}`)).text();
+      const { anchors } = (await (await fetch(`${base}/api/v1/observatory/anchors?days=2`)).json()) as {
+        anchors: { day: string; rootHash: string; prevRoot: string | null }[];
+      };
+      const head = anchors.find((a) => a.day === today)!;
+      const a = await get(ids[0]);
+      const other = await get(ids[1]);
+      const check = (bundle: Bundle, payload = dayPayload) => verifyProofBundle({ purchaseId: ids[0], bundle, jwks, dayPayload: payload, head });
+      assert.equal(check(a).ok, true, JSON.stringify(check(a).checks));
+
+      // 1 文字変えた受領証（receipt_sha256 はそのまま）。
+      const t1 = structuredClone(a);
+      t1.receipt.receipt.amount_paid = "1001";
+      const r1 = check(t1);
+      assert.equal(r1.ok, false);
+      assert.deepEqual(r1.checks.filter((c) => !c.pass).map((c) => c.name).sort(), ["day_lines", "merkle_proof", "receipt_sha256", "signature"]);
+
+      // 別の行の証明（受領証は A、証明は B のもの）。
+      const t2 = structuredClone(a);
+      t2.proof = other.proof;
+      const r2 = check(t2);
+      assert.equal(r2.ok, false);
+      assert.deepEqual(r2.checks.filter((c) => !c.pass).map((c) => c.name), ["merkle_proof"]);
+
+      // 別の行の受領証を A の id として出す。
+      assert.equal(verifyProofBundle({ purchaseId: ids[0], bundle: other, jwks, dayPayload, head }).ok, false);
+
+      // 日のバイト列を 1 バイト変える。
+      const r3 = check(a, dayPayload.replace('"settled"', '"settlee"'));
+      assert.deepEqual(r3.checks.filter((c) => !c.pass).map((c) => c.name), ["day_root"]);
+
+      // 同じことを CLI でも: 表の受領証の本文を 1 文字変える（試験の DB には追記だけの trigger を入れていない）。
+      const { db, sql } = await import("drizzle-orm").then(async (d) => ({ sql: d.sql, db: (await import("@/lib/db/client")).getDb()! }));
+      await db.execute(sql`UPDATE purchase_receipts SET receipt_jcs = replace(receipt_jcs, '"amount_paid":"1000"', '"amount_paid":"1001"') WHERE purchase_id = ${ids[0]}::uuid`);
+      const tampered = await cli(ids[0], base);
+      assert.equal(tampered.code, 1, tampered.out);
+      assert.equal(tampered.out.trim().split("\n").at(-1), "mismatch", tampered.out);
+      const untouched = await cli(ids[1], base);
+      assert.equal(untouched.out.trim().split("\n").at(-1), "ok", untouched.out);
+    } finally {
+      server.close();
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+  });
+
+  test("行を足す日より前: 日次のバイト列は受領証の行までで変わらず、証明 API は not_covered", async () => {
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    const { server, base } = await serve();
+    try {
+      const { db, ids } = await setup();
+      const { anchorDay, anchorPayloadForDay, canonicalDayPayload } = await import("@/lib/observatory/anchors");
+      const { anchorPayloadForDay: monthly } = await import("@/lib/observatory/monthly-freeze");
+      const { appendPurchaseReceiptLines } = await import("@/lib/receipts/purchase-receipt");
+      const { purchaseReceiptShasIssuedOnDay } = await import("@/lib/receipts/purchase-receipt-store");
+      setMerkleRootLineFromDayForTests("2099-01-01");
+      const { payload } = await canonicalDayPayload(db, today);
+      const expected = appendPurchaseReceiptLines(await monthly(db, today, payload), await purchaseReceiptShasIssuedOnDay(db, today));
+      assert.equal(await anchorPayloadForDay(db, today, payload), expected, "足す前の式とバイト一致");
+      await anchorDay(today);
+      // 封印したあとで足す日を前へ動かしても、封印したバイト列に行が無いので証明は出さない（後から root を作らない）。
+      setMerkleRootLineFromDayForTests(today);
+      const res = await fetch(`${base}/api/v1/receipts/${ids[0]}/proof`);
+      assert.equal(res.status, 404);
+      assert.equal(((await res.json()) as { error: string }).error, "not_covered");
+    } finally {
+      server.close();
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+  });
+
+  test("受領証の無い購入 id は not_found、形の悪い id は 400", async () => {
+    const { server, base } = await serve();
+    try {
+      await setup();
+      const nf = await fetch(`${base}/api/v1/receipts/00000000-0000-4000-8000-000000000000/proof`);
+      assert.equal(nf.status, 404);
+      const bad = await fetch(`${base}/api/v1/receipts/not-a-uuid/proof`);
+      assert.equal(bad.status, 400);
+    } finally {
+      server.close();
+    }
+  });
+}

@@ -1,0 +1,103 @@
+// ============================================================
+// 包含証明の読み出し（2026-12-08 唸らせる案 ③・段1）。規則は inclusion-proof.ts。
+//
+// 証明は封印したバイト列（ledger_anchors.sealed_payload）から作る。今の受領証の表から木を作り直さない:
+// 封印した後に受領証が増えても、証明は封印したときの root に対するものでなければ検算が通らない。
+// 封印したバイト列に merkle-root の行が無い日（行を足す前に封印した日）は証明を出さない（後から root を作らない）。
+// 表は読むだけ。
+// ============================================================
+import { sql } from "drizzle-orm";
+import type { getDb } from "@/lib/db/client";
+import {
+  buildReceiptMerkleTree,
+  dayCarriesMerkleRoot,
+  merkleLeafOf,
+  readMerkleLinesFromPayload,
+} from "@/lib/receipts/inclusion-proof";
+import { listPurchaseReceiptsByPurchase, type PublishedPurchaseReceipt } from "@/lib/receipts/purchase-receipt-store";
+
+type Exec = Pick<NonNullable<ReturnType<typeof getDb>>, "execute">;
+
+function rowsOf<T>(raw: unknown): T[] {
+  return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[];
+}
+
+export type InclusionProofBundle = {
+  purchase_id: string;
+  day: string;
+  receipt: PublishedPurchaseReceipt;
+  leaf: string;
+  proof: string[];
+  merkle_root: string;
+  leaf_count: number;
+  anchor: {
+    day: string;
+    root_hash: string;
+    prev_root: string | null;
+    anchored_tx: string | null;
+    /** 次に封印した日の prev_root（鎖がこの日の値として持っているもの）。次の日が無ければ null。 */
+    chain_root: string | null;
+  };
+};
+
+export type InclusionProofResult =
+  | { status: "ok"; bundle: InclusionProofBundle }
+  | { status: "invalid" }
+  | { status: "not_found"; receiptsEnabled: boolean }
+  /** 受領証の日が MERKLE_ROOT_LINE_FROM_DAY より前、または封印したバイト列に merkle-root の行が無い */
+  | { status: "not_covered"; day: string }
+  /** その日をまだ封印していない（日 D は D+1 の 10:30 UTC に封印） */
+  | { status: "not_sealed_yet"; day: string }
+  /** 封印したバイト列が無い・行が木と合わない・受領証の行が無い（整合性の食い違い。作り直さない） */
+  | { status: "inconsistent"; day: string; reason: "no_sealed_payload" | "root_line_mismatch" | "receipt_line_missing" };
+
+/** 1 つの購入の今の受領証（current）について、その発行日の封印した木での証明を返す。 */
+export async function readInclusionProof(db: Exec, purchaseId: string): Promise<InclusionProofResult> {
+  const receipts = await listPurchaseReceiptsByPurchase(db, purchaseId);
+  if (receipts === "invalid") return { status: "invalid" };
+  if (receipts === "missing_table" || receipts.length === 0) {
+    return { status: "not_found", receiptsEnabled: receipts !== "missing_table" };
+  }
+  const current = receipts[0];
+  const day = current.anchor.day;
+  if (!dayCarriesMerkleRoot(day)) return { status: "not_covered", day };
+
+  const headRows = rowsOf<{ root_hash: string; prev_root: string | null; anchored_tx: string | null; sealed_payload: string | null }>(
+    await db.execute(sql`
+      SELECT root_hash, prev_root, anchored_tx, sealed_payload FROM ledger_anchors WHERE day = ${day}
+    `),
+  );
+  if (headRows.length === 0) return { status: "not_sealed_yet", day };
+  const head = headRows[0];
+  if (head.sealed_payload === null) return { status: "inconsistent", day, reason: "no_sealed_payload" };
+
+  const { receiptSha256s, merkleRoot } = readMerkleLinesFromPayload(head.sealed_payload);
+  if (merkleRoot === null) return { status: "not_covered", day };
+  if (!receiptSha256s.includes(current.receipt_sha256)) return { status: "inconsistent", day, reason: "receipt_line_missing" };
+  const tree = buildReceiptMerkleTree(receiptSha256s);
+  if (tree.root !== merkleRoot) return { status: "inconsistent", day, reason: "root_line_mismatch" };
+  const at = tree.digests.indexOf(current.receipt_sha256);
+
+  const nextRows = rowsOf<{ prev_root: string | null }>(
+    await db.execute(sql`SELECT prev_root FROM ledger_anchors WHERE day > ${day} ORDER BY day ASC LIMIT 1`),
+  );
+  return {
+    status: "ok",
+    bundle: {
+      purchase_id: purchaseId.toLowerCase(),
+      day,
+      receipt: current,
+      leaf: merkleLeafOf(current.receipt_sha256),
+      proof: tree.proofs[at],
+      merkle_root: tree.root,
+      leaf_count: tree.digests.length,
+      anchor: {
+        day,
+        root_hash: String(head.root_hash),
+        prev_root: head.prev_root === null ? null : String(head.prev_root),
+        anchored_tx: head.anchored_tx === null ? null : String(head.anchored_tx),
+        chain_root: nextRows[0]?.prev_root ?? null,
+      },
+    },
+  };
+}

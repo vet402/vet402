@@ -3695,6 +3695,58 @@ paths:
         "404": { description: not_found (no receipt for this purchase, or receipts_enabled false) }
         "429": { description: Rate limited }
 
+  /api/v1/receipts/{purchaseId}/proof:
+    get:
+      operationId: getPurchaseReceiptProof
+      tags: [Observatory]
+      summary: Merkle proof that the current receipt is in the sealed day payload
+      description: |
+        Proof that the current receipt of one purchase (receipt.receipt_sha256)
+        is a leaf of the tree whose root is the line merkle-root:v1:<root> in
+        the day payload sealed for receipt.anchor.day. Leaves are the day's
+        receipt_sha256 values in ascending order, leaf = sha256(0x00 || digest),
+        node = sha256(0x01 || min(a, b) || max(a, b)), an odd node is carried up.
+        The proof is built from the sealed bytes, not from the receipts table.
+        Days before the first day that carries the line, and days sealed without
+        it, answer 404 not_covered. Check it offline with
+        npx tsx cli/verify-proof.ts <purchaseId>. No key. 30 requests per minute per IP.
+      security: []
+      parameters:
+        - in: path
+          name: purchaseId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The proof
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  purchase_id: { type: string, format: uuid }
+                  day: { type: string, format: date }
+                  receipt: { $ref: "#/components/schemas/PurchaseReceipt" }
+                  leaf: { type: string, pattern: "^[0-9a-f]{64}$" }
+                  proof: { type: array, items: { type: string, pattern: "^[0-9a-f]{64}$" } }
+                  merkle_root: { type: string, pattern: "^[0-9a-f]{64}$" }
+                  leaf_count: { type: integer, minimum: 1 }
+                  anchor:
+                    type: object
+                    properties:
+                      day: { type: string, format: date }
+                      root_hash: { type: string }
+                      prev_root: { type: string, nullable: true }
+                      anchored_tx: { type: string, nullable: true }
+                      chain_root: { type: string, nullable: true }
+                  rule: { type: object }
+                  day_payload_url: { type: string, format: uri }
+                  retrieved_at: { type: string, format: date-time }
+        "400": { description: invalid_purchase_id }
+        "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
+        "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
+        "429": { description: Rate limited }
+
   /api/v1/erc8004/check:
     get:
       operationId: checkErc8004Feedback
@@ -9966,6 +10018,9 @@ components:
             - week_required
             - no_erc8004_match
             - invalid_purchase_id
+            - not_covered
+            - not_sealed_yet
+            - proof_unavailable
             - feed_unavailable
             - no_stock_token_activity
             - too_busy
