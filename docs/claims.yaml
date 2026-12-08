@@ -668,6 +668,34 @@ claims:
     check: null
     why_unverifiable: "消す操作は鍵の持ち主にしか打てず、外から公開 GET で確かめられない。挙動は tests/account-deletion.pg.test.ts と tests/dashboard-account-delete-route.test.ts が固定している"
     verified_at: 2026-12-08
+  - id: privacy_keyless_daily_limit_heading
+    surface: src/app/legal/privacy/page.tsx
+    quote: "Key-less daily free limit"
+    means: "鍵なしの日ごとの無料枠のための表（keyless_daily_usage）の見出し。頻度の主張ではなく表の名前"
+    check: null
+    why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
+    verified_at: 2026-12-08
+  - id: privacy_keyless_daily_limit_count_per_day
+    surface: src/app/legal/privacy/page.tsx
+    quote: "to apply the daily free limit to key-less calls, a count per UTC day for each"
+    means: "keyless_daily_usage は sha256(週の salt + IP) ごとの UTC 日の件数だけを持つ（src/lib/keyless-daily/usage.ts）"
+    check: null
+    why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
+    verified_at: 2026-12-08
+  - id: privacy_keyless_daily_limit_purged_before_yesterday
+    surface: src/app/legal/privacy/page.tsx
+    quote: "a daily scheduled job deletes the rows for UTC days before the previous day"
+    means: "毎日の cron purge-logs（vercel.json 0 3 * * *）が前日より古い keyless_daily_usage の行を消す（src/lib/cron/log-retention.ts）"
+    check: null
+    why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
+    verified_at: 2026-12-08
+  - id: privacy_payment_records_no_scheduled_deletion
+    surface: src/app/legal/privacy/page.tsx
+    quote: "Key-less daily free limit rows are deleted once they are older than the previous UTC day."
+    means: "x402_overage_payments・safepay_reports・priority_retest_requests は消す仕組みが無い。keyless_daily_usage は前日より古い行を消す"
+    check: null
+    why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
+    verified_at: 2026-12-08
   - id: privacy_monthly_table_relation_under_3_hides_calls
     surface: src/app/legal/privacy/page.tsx
     quote: "A labeled relation with fewer than 3 owners shows"

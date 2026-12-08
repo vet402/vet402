@@ -11,6 +11,8 @@
 //
 // 表（safepay_reports）がまだ無い間は、署名もチェーンも読まずに 503 not_accepting_yet を返して何も残さない。
 // 本文も payer も保存しない。売り手頁が読むのは host ごとの数だけ（read.ts）。
+// resource_url は origin + path だけを保存する（クエリ・#・userinfo は落とす。2026-12-08 privacy D6）。買い手の
+// クエリには検索語や買い手側の識別子が入り得るし、売り手頁が要るのは host だけ。署名の確かめは受け取った原文で済ませる。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -99,6 +101,12 @@ function txKey(tx: string): string {
   return t.startsWith("0x") ? t.toLowerCase() : t;
 }
 
+/** The URL kept in safepay_reports.resource_url: origin + path, without query, fragment or userinfo. */
+export function storedResourceUrl(resource: string): string {
+  const u = new URL(resource);
+  return `${u.origin}${u.pathname}`;
+}
+
 async function receiptSha256(r: SafePayReceiptIn): Promise<string> {
   const ordered = Object.fromEntries(SAFE_PAY_RECEIPT_TYPES.SafePayReceipt.map(({ name }) => [name, r.message[name as keyof typeof r.message]]));
   const bytes = new TextEncoder().encode(JSON.stringify({ message: ordered, signature: r.signature }));
@@ -146,7 +154,7 @@ export async function processSafePayReport(raw: unknown, deps: SafePayReportDeps
       INSERT INTO safepay_reports
         (network, tx_hash, host, resource_url, pay_to, amount, delivered, response_status, receipt_sha256, verify_method, chain_block)
       VALUES
-        (${m.network}, ${txKey(m.txHash)}, ${host}, ${m.resource}, ${m.payTo}, ${m.amount}, ${m.delivered},
+        (${m.network}, ${txKey(m.txHash)}, ${host}, ${storedResourceUrl(m.resource)}, ${m.payTo}, ${m.amount}, ${m.delivered},
          ${m.responseStatus}, ${await receiptSha256(receipt)}, ${method}, ${chain.block})
       ON CONFLICT (network, tx_hash) DO NOTHING
       RETURNING id

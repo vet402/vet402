@@ -11,6 +11,7 @@
 // 切り離すもの:
 //   decision_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
 //   trust_events（問い合わせの記録）… api_key_id を NULL にする。行は保持期間どおり purge-logs が消す
+//     （鍵の無い行を free の 90 日で消す文は src/lib/cron/log-retention.ts。2026-12-08 privacy D1 まではこの行を拾えていなかった）
 // 触らないもの（プライバシーポリシーどおり、または金の記録）:
 //   api_usage（課金の件数。元の鍵 id のまま残す）・owner_usage・x402_payments（支払いの証拠）・
 //   prepaid_*・verdict_outcomes・公開の台帳と購入記録・record_subscriptions / waitlist_entries（メール単位の別の窓口）

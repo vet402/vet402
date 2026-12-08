@@ -24,11 +24,11 @@ if (!TEST_DB) {
   const PAY_TO = "0x00000000000000000000000000000000000000aa";
   const ZERO = `0x${"0".repeat(64)}`;
 
-  async function receiptFor(tx: string, delivered: boolean) {
+  async function receiptFor(tx: string, delivered: boolean, resource = "https://seller-pg.example/v1/q") {
     const { SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE } = await import("@/lib/safepay-reports/receipt-shape");
     const acct = privateKeyToAccount(generatePrivateKey());
     const message = {
-      resource: "https://seller-pg.example/v1/q", method: "GET", network: "eip155:8453", asset: "", payTo: PAY_TO,
+      resource, method: "GET", network: "eip155:8453", asset: "", payTo: PAY_TO,
       amount: "10000", payer: acct.address, txHash: tx, challengeSha256: ZERO, responseStatus: delivered ? 200 : 500,
       bodySha256: ZERO, verdict: "ALLOW", delivered, issuedAt: 1_765_000_000,
     };
@@ -94,5 +94,35 @@ if (!TEST_DB) {
     const cols = (await db.execute(sql`SELECT column_name FROM information_schema.columns WHERE table_name = 'safepay_reports'`)) as unknown as { column_name: string }[];
     const names = (Array.isArray(cols) ? cols : (cols as unknown as { rows: { column_name: string }[] }).rows).map((c) => c.column_name);
     assert.ok(!names.includes("payer"), "no payer column");
+  });
+
+  // 2026-12-08 privacy D6: 買い手のクエリ・#・userinfo は保存しない。署名は原文（クエリつき）に対して確かめる。
+  test("resource_url is stored without query, fragment or userinfo", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE safepay_reports`);
+    const { processSafePayReport } = await import("@/lib/safepay-reports/intake");
+    const { SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE } = await import("@/lib/safepay-reports/receipt-shape");
+    const deps = {
+      db,
+      isOwnPayer: async () => false,
+      eoaSignatureValid: async (r: import("@/lib/safepay-reports/receipt-shape").SafePayReceiptIn) => {
+        const m = r.message;
+        return verifyTypedData({
+          address: m.payer as `0x${string}`,
+          domain: { ...SAFE_PAY_RECEIPT_DOMAIN }, types: SAFE_PAY_RECEIPT_TYPES, primaryType: SAFE_PAY_RECEIPT_PRIMARY_TYPE,
+          message: { ...m, payer: m.payer as `0x${string}`, challengeSha256: m.challengeSha256 as `0x${string}`, bodySha256: m.bodySha256 as `0x${string}`, responseStatus: BigInt(m.responseStatus), issuedAt: BigInt(m.issuedAt) },
+          signature: r.signature as `0x${string}`,
+        });
+      },
+      readChain: async (_n: string, _tx: string, payer: string) => ({ state: "confirmed" as const, block: "7", from: payer, to: PAY_TO, asset: null, amount: "10000" }),
+    };
+    const r = await receiptFor(`0x${"44".repeat(32)}`, true, "https://buyer:secret@seller-pg.example/v1/q?email=a%40b.example&token=xyz#frag");
+    const out = await processSafePayReport({ receipt: r }, deps as never);
+    assert.equal(out.body.counted, true, JSON.stringify(out.body));
+    const raw = await db.execute(sql`SELECT resource_url, host FROM safepay_reports`);
+    const got = (Array.isArray(raw) ? raw : (raw as unknown as { rows: Record<string, unknown>[] }).rows) as Record<string, unknown>[];
+    assert.deepEqual(got.map((x) => [x.resource_url, x.host]), [["https://seller-pg.example/v1/q", "seller-pg.example"]]);
   });
 }

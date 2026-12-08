@@ -93,6 +93,15 @@ export default async function PrivacyPage() {
             <li>API usage logs (agent IDs, wallet addresses queried, scores returned)</li>
             <li>Customer whitelist/blacklist entries you configure</li>
             <li>Billing metadata via Stripe (vet402 does not store card numbers)</li>
+            {/* 2026-12-08 privacy D4: x402_overage_payments（src/lib/paid-check/ledger.ts）。列は network / rail / payer /
+                amount_atomic / tx / route / is_own_wallet / settled_at。消す仕組みは無い。 */}
+            <li>
+              <strong>Payment records for paid API calls</strong> (<code>x402_overage_payments</code>): for each call paid
+              over x402 or MPP, the network, the payment rail, the paying wallet address, the amount, the transaction
+              reference, the API route that was paid for, when it settled, and whether the payer was one of
+              vet402&apos;s own wallets. vet402 keeps these as the record of what was paid. The row holds no IP
+              address, no User-Agent and no query of the request
+            </li>
             <li>
               Request metadata for security and rate-limiting — including the IP address a request
               is made from — kept only as long as needed to run those controls. The raw IP address
@@ -235,6 +244,14 @@ export default async function PrivacyPage() {
               an account, a key or a seller. Keyed call totals are withheld when fewer than 3 key owners made
               them. No cookie and no IP address is used to make them
             </li>
+            {/* 2026-12-08 privacy D3: keyless_daily_usage（src/lib/keyless-daily/usage.ts）。ip_hash は
+                keylessDailyIpHash = sha256(週の salt + IP)。前日より古い行は purge-logs が消す（src/lib/cron/log-retention.ts）。 */}
+            <li>
+              <strong>Key-less daily free limit</strong> (<code>keyless_daily_usage</code>, since 2026-12-01): to apply
+              the daily free limit to key-less calls, a count per UTC day for each{" "}
+              <code>sha256(salt + IP address)</code>, using the weekly salt described below. The IP address itself is
+              not stored. Since 2026-12-08 a daily scheduled job deletes the rows for UTC days before the previous day
+            </li>
             <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
               secret salt that is replaced every week. For each request vet402 computes{" "}
@@ -285,6 +302,19 @@ export default async function PrivacyPage() {
               unclassified owners shows {"<3"}. This table lists keyed decision answers. Key-less
               call counts by network are kept in <code>client_usage_daily_network</code> and are not
               listed here. The table leaves out the key, the email address, and the name.
+            </li>
+            {/* 2026-12-08 privacy D6: safepay_reports（src/lib/safepay-reports/intake.ts）と priority_retest_requests
+                （src/lib/observatory/priority-retest.ts。url は目録に載った掲載の URL と一致したものだけ入る）。 */}
+            <li>
+              <strong>Purchase receipts sent to vet402</strong> (<code>safepay_reports</code>, since 2026-12-06): when a
+              buyer sends vet402 a signed receipt of a paid call, vet402 stores the network, the transaction hash, the
+              seller&apos;s hostname, the URL that was bought with its query, fragment and any user name or password
+              removed (since 2026-12-08), the seller&apos;s payout address, the amount, whether the call was delivered,
+              the HTTP status, a SHA-256 hash of the receipt, how the signature was checked, and the block number. It
+              does not store the paying wallet address or the receipt itself.{" "}
+              <strong>Priority re-test requests</strong> (<code>priority_retest_requests</code>): the listing URL as it
+              appears in the public catalog, the method, hostname, network and payout address of that listing, the
+              payment reference, and when each step was due and done
             </li>
             <li>
               <strong>Disputes</strong> (<code>disputes</code>): the endpoint the dispute is about,
@@ -397,7 +427,8 @@ export default async function PrivacyPage() {
             pack are closed by support instead. Deleting an account deletes its email address, all of its
             API keys, its webhooks, watchlist entries, payee watchers and its own allow and block lists,
             and removes the link between its query logs and its keys. The query logs themselves are
-            deleted on the schedule above.
+            deleted on the schedule above: a daily scheduled job deletes query logs that are no longer linked to an
+            existing key once they are 90 days old.
           </p>
           {/* 2026-09-04 外部監査 E・P1-12: 上の 3 つに保持期間も削除経路も書かれていなかった。
               自動失効の仕組みは無いので、無い仕組みを在ると書かずに、人が消すと書く。 */}
@@ -440,6 +471,11 @@ export default async function PrivacyPage() {
             row of each key it removes.
           </p>
           <p>
+            Payment records for paid API calls, purchase receipts and priority re-test requests have no scheduled
+            deletion and are kept without an expiry date. Key-less daily free limit rows are deleted once they are
+            older than the previous UTC day.
+          </p>
+          <p>
             A <code>key_onboarding_mail</code> row is kept while your account exists, so that vet402 does
             not send the reminder twice. When your account is deleted, vet402 deletes that row.
           </p>
@@ -464,7 +500,10 @@ export default async function PrivacyPage() {
           <ul className="list-disc space-y-1 pl-5">
             <li>
               <strong>Vercel</strong> (United States) — application hosting and edge delivery; sees
-              request metadata including IP addresses.
+              request metadata including IP addresses. Vercel&apos;s request logs for vet402 record each
+              request&apos;s path with its query string, the User-Agent, the status and the time, and Vercel
+              processes the IP address the request came from. Vercel keeps these runtime logs for a period set by
+              its plan (from 1 hour to 30 days, per Vercel&apos;s documentation).
             </li>
             <li>
               <strong>Neon</strong> (United States) — the PostgreSQL database that stores accounts,
@@ -557,6 +596,18 @@ export default async function PrivacyPage() {
               payments that listed sellers receive. Those reads carry vet402&apos;s payer address, transaction hashes
               and the payout addresses of listed sellers. Their responses include the addresses of other payers to
               those sellers. These are already public on Avalanche C-Chain. No visitor data is sent to it.
+            </li>
+            {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
+                paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）
+                と RWA の facts は bazaar:false か既定の経路で、払い手が送った resource をそのまま渡す。決済のコードはここでは変えない。 */}
+            <li>
+              <strong>Coinbase Developer Platform</strong> — the x402 payment service (facilitator)
+              that checks and settles USDC payments on Base for vet402&apos;s paid API calls. For each paid call it
+              receives the payment payload the paying client sent: the paying wallet address, the signature, the amount,
+              vet402&apos;s payout address and the URL of the paid resource. For the paid seller check (
+              <code>/api/v1/paid/check</code>) vet402 replaces that URL with the route alone, without the query. For
+              other paid routes the URL is passed as the paying client sent it, which may include the query of the
+              request.
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change

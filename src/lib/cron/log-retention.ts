@@ -15,6 +15,17 @@ export type PurgeLogsResult = {
   trustEventsDeleted: number;
   sessionsDeleted: number;
   rateLimitsDeleted: number;
+  /**
+   * trust_events rows with no live api key (api_key_id NULL — unlinked at account deletion — or pointing at a
+   * key that no longer exists) older than the free retention. vet402's own benchmark rows
+   * (signals.kind = 'benchmark_seed', also key-less) are never counted here. 2026-12-08 privacy D1.
+   */
+  unlinkedTrustEventsDeleted: number;
+  /**
+   * keyless_daily_usage rows for UTC days before yesterday (2026-12-08 privacy D3). null when the table does
+   * not exist yet (DDL not applied) — not the same as 0 deleted.
+   */
+  keylessDailyUsageDeleted: number | null;
   /** verification_requests rows whose raw requester IP was cleared. */
   requesterIpsScrubbed: number;
   /**
@@ -41,7 +52,7 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
   const paidCutoff = cutoffDate(LOG_RETENTION_DAYS.pro).toISOString();
   const now = new Date();
 
-  const [freeDeleted, paidDeleted, sessionsDeleted, rateLimitsDeleted, ipsScrubbed] =
+  const [freeDeleted, paidDeleted, unlinkedDeleted, sessionsDeleted, rateLimitsDeleted, ipsScrubbed] =
     await Promise.all([
       db.execute(sql`
         DELETE FROM trust_events te
@@ -56,6 +67,26 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
         WHERE te.api_key_id = ak.id
           AND ak.plan IN ('pro', 'scale')
           AND te.created_at < ${paidCutoff}
+      `),
+      // 2026-12-08 privacy D1: the two statements above join api_keys, so a row whose key is gone was never
+      // purged. account-deletion.ts sets api_key_id to NULL on the deleted account's rows, and a key removed
+      // by hand (docs/operations/account-deletion.md) leaves an id that matches no key. The privacy policy
+      // says those query logs are "deleted on the schedule above", so they get the free 90 days: self-service
+      // deletion only runs for free accounts, and for a key whose plan can no longer be read the shorter
+      // period is the one that keeps the promise.
+      //
+      // vet402's own measurements are also key-less (benchmark/runner.ts and delivered-runner.ts write
+      // api_key_id NULL with signals.kind = 'benchmark_seed') and must stay: they are the ledger /accuracy and
+      // the benchmark reports are computed from. They are excluded by name. IS DISTINCT FROM keeps a row with
+      // no signals or no kind in the purge, so an unnamed key-less row is treated as a query log, not kept.
+      db.execute(sql`
+        DELETE FROM trust_events te
+        WHERE te.created_at < ${freeCutoff}
+          AND (te.signals->>'kind') IS DISTINCT FROM 'benchmark_seed'
+          AND (
+            te.api_key_id IS NULL
+            OR NOT EXISTS (SELECT 1 FROM api_keys ak WHERE ak.id = te.api_key_id)
+          )
       `),
       db.delete(dashboardSessions).where(lt(dashboardSessions.expiresAt, now)).returning(),
       db.delete(ipRateLimits).where(lt(ipRateLimits.resetAt, now)).returning(),
@@ -81,6 +112,20 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
       `),
     ]);
 
+  // 2026-12-08 privacy D3: keyless_daily_usage（鍵なしの日ごとの無料枠。ip_hash = sha256(週の salt + IP)）は
+  // 消す仕組みが無く溜まっていた。枠は UTC の当日だけを数える（keyless-daily/usage.ts）ので、前日より古い行は
+  // 使い道が無い。日付の境目で前日の行をまだ読む呼び出しがあっても困らないよう、当日と前日は残す。
+  // 表がまだ無い環境では他の掃除を落とさない——null で返す。
+  let keylessDailyUsageDeleted: number | null = null;
+  try {
+    const yesterday = new Date(Date.now() - MS_PER_DAY).toISOString().slice(0, 10);
+    keylessDailyUsageDeleted = sqlDeleteCount(
+      await db.execute(sql`DELETE FROM keyless_daily_usage WHERE day < ${yesterday}::date`),
+    );
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
   // 2026-09-29 監査 5 周目: 問い合わせの重複除去の表（呼び手の HMAC）も 8 日で消す。表がまだ無い環境
   // （DDL 未適用）では他の掃除を落とさない——null で返す。
   let lookupCallersDeleted: number | null = null;
@@ -95,6 +140,8 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
 
   return {
     lookupCallersDeleted,
+    keylessDailyUsageDeleted,
+    unlinkedTrustEventsDeleted: sqlDeleteCount(unlinkedDeleted),
     trustEventsDeleted: sqlDeleteCount(freeDeleted) + sqlDeleteCount(paidDeleted),
     sessionsDeleted: sessionsDeleted.length,
     rateLimitsDeleted: rateLimitsDeleted.length,
