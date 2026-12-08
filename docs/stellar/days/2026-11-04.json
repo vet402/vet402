@@ -1,0 +1,489 @@
+{
+  "date": "2026-11-04",
+  "day": 20761,
+  "count": 16,
+  "root": "03fcf04ed15c3b07ff5619b90f888518d6d9673f2845e63e78f3bec36defe38b",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-04T12:01:35Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/youtube-hashtag",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "5b156e78b1e8b5866b81c217285b73245aa9f9fa6b4e30f0054697189e28c60b",
+        "http_status_paid": "200",
+        "latency_ms": "14285",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "5d13291fa8e706b76674c88e07319171adb63667c5cf10b90741c2410ab39242",
+        "confirmed_units": "2000",
+        "purchase_id": "01549676-3efe-4829-8f91-7756b2fc15b5",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "d20c1beafd55f2a0254bc0b6eb655a469de7077b9f8fc3d5977f0cb643b7062f",
+      "proof": [
+        "e7fb1d86f6d3b6ab11598fe5eb4b75e370d41f0fb7168af8539e2a7b3dcb96b4",
+        "9ab2f83074354520208295d62e12d6720628ef7af70dee4c753e4f55c5a0465f",
+        "cab4b61a399db73f63663666bf85bb0b3480a303776ad7e4ee2a52103f2b27b2",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T08:30:53Z",
+        "resource_key": "api.sitecheck-api.workers.dev/api/text/chunk",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "8b150be5a2c1fe945b17a0ea8d02127f2d32de46c72faf48d71d47bbab25c3b5",
+        "http_status_paid": "200",
+        "latency_ms": "13836",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "b78a357c6e4ff31b85a2ea10a0dd8c54c4f8d67cd2907e18dabe73515b690bab",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "2000",
+        "purchase_id": "07607ca0-d1fe-48af-aa51-b9cc148cde83",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "d122f33734b2a3f30b8ee0149d0d58b64f930c893dc98819c9d57aba2fd4085d",
+      "proof": [
+        "dafa7b3f5b13690514f901f531b0124e04c257cbbfe726a500aa295efea16bd3",
+        "9ab2f83074354520208295d62e12d6720628ef7af70dee4c753e4f55c5a0465f",
+        "cab4b61a399db73f63663666bf85bb0b3480a303776ad7e4ee2a52103f2b27b2",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T08:31:22Z",
+        "resource_key": "api.webintel-api.workers.dev/api/search/website-content-crawler",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "780b5840c4814f3ce13671e6f844b9c30ed8cf369d95466d0b58586c76607319",
+        "http_status_paid": "200",
+        "latency_ms": "13622",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "8edd7be79d03fd49adac10c11f77a785c1b70fad293fd1ed835e17856495ecff",
+        "confirmed_units": "2000",
+        "purchase_id": "0d686429-e359-41ed-b7f4-5bb7e01b5ee9",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "572983b82ce40bca863669faaea7a7d136485ef97d6b821d09690e771b17b5ed",
+      "proof": [
+        "b21eb9867a364a842dd83187f841379b7bcee68d6fbce4d2c4b3157afb51a6a3",
+        "42fb8c99023eec2c384feb96d98f3983238c50ae82602c3d63d872d4291a774d",
+        "cab4b61a399db73f63663666bf85bb0b3480a303776ad7e4ee2a52103f2b27b2",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T09:30:54Z",
+        "resource_key": "api.tradeenergy-api.workers.dev/api/logistics/last-mile-courier",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "4226170080b9f6cd712250ff603804896881891ce63064514a046fc77e654f20",
+        "http_status_paid": "200",
+        "latency_ms": "8688",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "9d21f4eebd44363360767f839e9bb85098249233ac54937db6229320e9d51232",
+        "confirmed_units": "2000",
+        "purchase_id": "3eaf312e-6a32-4413-9044-96e37b0c0fbe",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "23f78dd56c8db2e830dde18befba560abf7c78200958fcc64089a997f08f2f99",
+      "proof": [
+        "9db0178662b4dd4e0360ff52cc9140043967d0bc87306e9f82277adfb4da4348",
+        "42fb8c99023eec2c384feb96d98f3983238c50ae82602c3d63d872d4291a774d",
+        "cab4b61a399db73f63663666bf85bb0b3480a303776ad7e4ee2a52103f2b27b2",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T09:31:17Z",
+        "resource_key": "api.companyrecords-api.workers.dev/api/b2b/ny-business-entity",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "9f7217f9b46e2484010901cd8d2e1bf5e71569f8a962129008f5ea291a659083",
+        "http_status_paid": "200",
+        "latency_ms": "16785",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "917a69af28cfa1c9b7ef878b27df85cb62d4c368d1d2870433447e3a64708f81",
+        "confirmed_units": "2000",
+        "purchase_id": "61f07d11-42a1-423d-a13b-2cbbaa26fd83",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "227155df751d5333719d24bf4530e7f5b7ffbbb98b3ab1ddd6ce1788ad493e0e",
+      "proof": [
+        "02b9d471f9ea1a20925595c9724e4b65b722627a754057c69daa6201f7ba909c",
+        "be66d4020d6e3f06f70a19ddfe8fa7dfe81beeeb2c25c60f78fa04e3d2737506",
+        "e38170e362917b6859c95f6b84d07e8eb3383bafac703fe0ada881b34cc3f398",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T12:01:07Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/tiktok-comments",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "f8d4b2ccf3b318a48fd3bcd8441fa09522dee3c3214eb010dc5f0ae5eef87fd3",
+        "http_status_paid": "200",
+        "latency_ms": "10238",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ea9e55c75645acbb4dc1b64b7735a0ed239fd1e17b5b84e319651f24f9164dc1",
+        "confirmed_units": "2000",
+        "purchase_id": "63ec56c9-b42b-4d91-b515-bb5d451ff9ab",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "ad1c679c22d8690dd8ccbe5c5400d0215306e3ad683f4baee2d16b9621fce62b",
+      "proof": [
+        "4a8682a9967dce0b9c934334bf3a4db2537b41dc107eff425af96ea21fb23b98",
+        "be66d4020d6e3f06f70a19ddfe8fa7dfe81beeeb2c25c60f78fa04e3d2737506",
+        "e38170e362917b6859c95f6b84d07e8eb3383bafac703fe0ada881b34cc3f398",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T02:31:47Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/fda-device-gudid",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "ffe2ed463ee2edd0f193b3b7cfe5fe8a9ca5ebd8704a4cdbbb98ccc47c6054b4",
+        "http_status_paid": "200",
+        "latency_ms": "14503",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "b0da541ff7f07c80e1510e1e49990bdb052d5b4c27b6caa1b9c93ba678459fb6",
+        "confirmed_units": "2000",
+        "purchase_id": "81ffa168-d73b-4e01-a343-d3a02ecb4dc5",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "9b5900d0cf1c5402c4452a86f8dbe87896e14a8fa91c12afd371fef172b84f44",
+      "proof": [
+        "acb08a90648caa3636fdd9244f8555ce1f1bd5cc806cf58c039e2199c3dee01a",
+        "dbfaa23e8b36eddc6bec097538c9aa056799c0eb3684e702c1c0efcb6092f10f",
+        "e38170e362917b6859c95f6b84d07e8eb3383bafac703fe0ada881b34cc3f398",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T15:31:20Z",
+        "resource_key": "api.tradeenergy-api.workers.dev/api/energy/nrel-atb-cost-benchmarks",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "a1db47861cdabff63cd931168fdcc38c0d1fc505fb0d330b0e9f89b1573a1805",
+        "http_status_paid": "200",
+        "latency_ms": "15689",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "a110b867d2152fcc8e493e53449c65110bfac59735e426d5023204da68d94fe2",
+        "confirmed_units": "2000",
+        "purchase_id": "88a5d134-4b13-4074-9584-75640a4b716f",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "ba122550aa8ff46dc21756666923edeb270b59b16deaf5b7ac769209aaecfbac",
+      "proof": [
+        "af90a54c6e7546ad1912e159450d6dbf5135f91e4a23c92b1a4d251565af0521",
+        "dbfaa23e8b36eddc6bec097538c9aa056799c0eb3684e702c1c0efcb6092f10f",
+        "e38170e362917b6859c95f6b84d07e8eb3383bafac703fe0ada881b34cc3f398",
+        "063d6a1bb204527852446a99ecf596371809112b0e55674225d717bad3864214"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T18:01:47Z",
+        "resource_key": "api.companyrecords-api.workers.dev/api/gov/wikimedia-commons-license",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "98552a342c03ac5c7020df3eba4c36429753a89697c47ef50dbc72d108d8c99f",
+        "http_status_paid": "200",
+        "latency_ms": "9556",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ba68ef2a0f09fd340ad978305e544cc07658828d0b85977de4092622da5f26a3",
+        "confirmed_units": "2000",
+        "purchase_id": "8e221a63-87ec-46ee-8ce5-f567b326b1b6",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "585fe05a0c704e25646a0009d7c1b228e86a22fea5ca2b2da5be8dbe9652ac81",
+      "proof": [
+        "0e798a7948db332058f289ce685d615d25d082359e1e04984bb893a0a91cf42b",
+        "191e5d125cf67a9a4dfbe5bbe00651722e5bf3f91130be899163a884cc665e73",
+        "6132fdc5e4e98166f91e297d93e3b65a0eb56daecd9fd48953e4e13323677857",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T18:00:56Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/youtube-channel-search",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "0c41d5612feffe300e2d8426a981c73e2cf13805bcad8c34456a59b26f5ab1c3",
+        "http_status_paid": "200",
+        "latency_ms": "9968",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ea8b5f5a382d91b12d8c37d1189b1e983c118f18cd03789f173514dc5cbd73dc",
+        "confirmed_units": "2000",
+        "purchase_id": "96779c3b-311e-4a8d-a6f5-1fd51aa5ee83",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "1ddc32929e13253246c3a2c2c6b0f19e1e5c50ec9699cf7ab74e315909878323",
+      "proof": [
+        "dc7e5f880c2a17b05c1a59952fe6fa3a2aa28fe4bab581f24e2525d566e9431f",
+        "191e5d125cf67a9a4dfbe5bbe00651722e5bf3f91130be899163a884cc665e73",
+        "6132fdc5e4e98166f91e297d93e3b65a0eb56daecd9fd48953e4e13323677857",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T02:30:56Z",
+        "resource_key": "api.chainmarket-api.workers.dev/api/crypto/defillama-yields",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "71fff86f3c447b8111975e57f8686e20ab5fb8b3aea19630a5e9d84151f5247d",
+        "http_status_paid": "200",
+        "latency_ms": "14197",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "0d8c19883260aa9dc8dca9689e408b8358fc0303483fac754e40fc39e8dd2c7f",
+        "confirmed_units": "2000",
+        "purchase_id": "c6f89832-23ce-4d77-bb05-a8cf45c3eaa1",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "7f2dfecba4568fce677e15c321559826d98ff1dffe2471625e3b6521bee541f1",
+      "proof": [
+        "c8426c33a86b29aa499267d970fcf89edcb9742db4ccbab6e205b859fb1580ae",
+        "ae1851669b03869e123b95e55ca363848d4c4e3253660e5f3f7ecbd47a00d399",
+        "6132fdc5e4e98166f91e297d93e3b65a0eb56daecd9fd48953e4e13323677857",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T15:31:48Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/youtube-edu-channels",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "612cba1ce527ec9b2e50b09b68b73ab22cc4dc7e72c6df5bb53d387504f12189",
+        "http_status_paid": "200",
+        "latency_ms": "9760",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "9256c2602e2f81816c8802f5901d8bbd333afcb17bebaabd015f82fedb7872a7",
+        "confirmed_units": "2000",
+        "purchase_id": "caaa5637-060e-46f3-97a5-8ac4cce76e3e",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "449d8e583b842d76091ad3c69a5c72211a2414ab470100eb6e06bbcd95976dc7",
+      "proof": [
+        "617cee1723be7c89fee171deb4476fbf1468945f2dd04e8528cdd5148a9c06fc",
+        "ae1851669b03869e123b95e55ca363848d4c4e3253660e5f3f7ecbd47a00d399",
+        "6132fdc5e4e98166f91e297d93e3b65a0eb56daecd9fd48953e4e13323677857",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T18:01:23Z",
+        "resource_key": "api.companyrecords-api.workers.dev/api/b2b/lead-formatter",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "df7d86c22634debb0f3b65dda92804ecf887430c6190edbaa12e1729dec05d96",
+        "http_status_paid": "200",
+        "latency_ms": "9312",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "79c021b8693ab18dbada454af908a3563ed5f17da4cd32b4b29082698bfcecbf",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "2000",
+        "purchase_id": "cb3eb1cb-cbc2-483c-91d0-0a8b2b74b1c3",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "e6a3aa86aa8b9c7da1d388713ebd8db58a6041f14093187c03918fe4de5a2826",
+      "proof": [
+        "f30ab07d994d50d2a17132b61b3d60a1e7e18fd8209e149da6f259586df3d80d",
+        "ec2823ddbca5e8d56f53c0c30c77c8620ea01ededa83cce96b5c6862490bf16b",
+        "cc633bf466393fe00bf8d211f8b311db4bba8aad6d696684c056dd8164c1bd5a",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T09:31:51Z",
+        "resource_key": "agent402.tools/api/transcribe",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "30000",
+        "spent_units": "30000",
+        "tx_hash": "42e3158e199220e60652e12f57b5e2c0482fffc1aaa4a46f42ac1f7ff184304c",
+        "http_status_paid": "200",
+        "latency_ms": "8495",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "f877e8074841bed4f1abe1c671ff858a374f2918495b96a8bffd77bed3ad02df",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "30000",
+        "purchase_id": "cc80afa5-edfc-46a7-9620-5134df4a5348",
+        "l2_reading": "match"
+      },
+      "digest": "0b095ffacf17ed9da41800c42c959525d140c7eee5cc6e741fe95d5e6ff3ea55",
+      "proof": [
+        "24c3745363eac6b2186bfafb70f8d5ef10f5e80dbcf7477adf677f3dc01e382c",
+        "ec2823ddbca5e8d56f53c0c30c77c8620ea01ededa83cce96b5c6862490bf16b",
+        "cc633bf466393fe00bf8d211f8b311db4bba8aad6d696684c056dd8164c1bd5a",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T21:31:05Z",
+        "resource_key": "api.fadeandco.workers.dev/api/agent-intel/viral-trending-radar",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "961de1bbda817b6501e16626bc4686b07928e957235d1c8fc9068bd819cde151",
+        "http_status_paid": "200",
+        "latency_ms": "7768",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "66e87fce4297b5c33b0a0ae9dbf87b30adf395bb3ea74073538861e804fa02ae",
+        "confirmed_units": "2000",
+        "purchase_id": "d2b27bde-5d0d-46be-b0c0-35f2058e2fd5",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "629c53244aa2c1eb9f4c15d5c365385b000a3e467c5d80728ba681fda7ededc5",
+      "proof": [
+        "d2182ed8605121c97c7b2b69c008dabef7eaa25e9e60f21109e6ffa23f476dd3",
+        "a3b5f4985c74a0a220520e27df47fc060b186e17f28fea2951b99934858a1180",
+        "cc633bf466393fe00bf8d211f8b311db4bba8aad6d696684c056dd8164c1bd5a",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-04T21:31:33Z",
+        "resource_key": "api.chainmarket-api.workers.dev/api/crypto/crypto-liquidations-feed",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "b3a37cf2c4b737146fafcfec54868f6490b60bdb41f14cd57ab07cda0c601191",
+        "http_status_paid": "200",
+        "latency_ms": "8482",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "4d2a233d25796d8aec4c756f3723ee3d915ab7f296e545922dc5ed33627e5c5c",
+        "confirmed_units": "2000",
+        "purchase_id": "de2d4d26-aee5-4ba0-b9da-a7c14b53e4b2",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "fd871d4bfd9f3e969df75b13e0281303549aba3ed7638a43c508c32f6b2f0de3",
+      "proof": [
+        "7f9c555c4852b561b2c798693f3e6f4ef1f04102d8a83c4ff7a1fbfc0ed5f0cb",
+        "a3b5f4985c74a0a220520e27df47fc060b186e17f28fea2951b99934858a1180",
+        "cc633bf466393fe00bf8d211f8b311db4bba8aad6d696684c056dd8164c1bd5a",
+        "72cb662193621e055273102dd40f5b05bc8b1a71acc66a92041d8fd347af856d"
+      ]
+    }
+  ]
+}

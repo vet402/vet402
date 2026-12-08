@@ -1,0 +1,98 @@
+{
+  "date": "2026-11-25",
+  "day": 20782,
+  "count": 3,
+  "root": "d0a08d36df2e00830ab07b2e69d6308e3c37c42edf25ce85cea68ee32f157606",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-25T00:00:50Z",
+        "resource_key": "api.tradeenergy-api.workers.dev/api/energy/timber-lumber-random-length",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "35f6df1fb7e01dc103c23d12c6c5389830b9755ef5ff7d2a5aa643c2c5dcd4d9",
+        "http_status_paid": "200",
+        "latency_ms": "10724",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "d922ad8e31c198da5670ca616d0de1fc9b052373de005a46109c4876d1ebeb22",
+        "confirmed_units": "2000",
+        "purchase_id": "4308c245-9e77-4c84-807f-91fe73c40889",
+        "l2_reading": "match",
+        "response_sha256": "78cdaa6da74634f83ba2aa41fb6e92d6d18516354788f02445aa9dd01c3eb4a4",
+        "response_bytes": "315"
+      },
+      "digest": "eece6db01e078665147891616e3aa13ea5b69c8352cef410c44839ce552ef8e8",
+      "proof": [
+        "bfa43e8632ec8d700adb4ad5e5d0fa1bc5517efede25cc6612d2c4381f015106",
+        "f64f87169cecad44f84cbb26d1711dbd1e66fa3e3d4b70a145a45960b9cf0bdd"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-25T00:01:14Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/instagram",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "5000",
+        "spent_units": "5000",
+        "tx_hash": "205e6cd38e545a77c91eb3250cb25039dae751d36be36f751d0b90ee09e59c12",
+        "http_status_paid": "",
+        "latency_ms": "22239",
+        "l2_schema": "not_checked",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "vet402_index",
+        "request_query": "declared",
+        "request_query_sha256": "17890dc620ee2ad6f11ff8a42f1f740f9d7e492ceb80930fcabb3d0964b88396",
+        "confirmed_units": "5000",
+        "purchase_id": "546b3238-66a8-4e7c-93d0-fcc74722d329",
+        "l2_reading": "not_checked",
+        "response_sha256": "",
+        "response_bytes": ""
+      },
+      "digest": "ca4dfb65d7d170153cf72c582009913f0b390cf949c23200c5fbebfc6e018425",
+      "proof": [
+        "2aa058c99e05ab0daaa9acb2cde4e277f553d9c9d3d62f16e191fa7dcf0f8524",
+        "f64f87169cecad44f84cbb26d1711dbd1e66fa3e3d4b70a145a45960b9cf0bdd"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-25T18:01:45Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/npi-provider-registry",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "11f1d76735d4b9eba9c40555dd4939e4ccc61787e7eebd6b09a59f716e910c1e",
+        "http_status_paid": "200",
+        "latency_ms": "11452",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "94b1127a4fc55656169fc27b50e30d38a5af9bcfec70527191dd46dd12ff5664",
+        "confirmed_units": "2000",
+        "purchase_id": "918bf73f-e553-414a-8cca-a106abfe8d88",
+        "l2_reading": "match",
+        "response_sha256": "3ca120da36c6cf1490543474f1f276c697c041a50af9f60e045938597c6913d3",
+        "response_bytes": "815"
+      },
+      "digest": "9394e97a47ab4c08d81070bd03f7e7857b7651f2912c6f113eb9c26c5a593674",
+      "proof": [
+        "a6ec6ac29f43f241d7848687ca2d51074c6655bb41879038162f82c981b4a672"
+      ]
+    }
+  ]
+}

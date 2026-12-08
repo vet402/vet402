@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-30",
+  "day": 20787,
+  "count": 2,
+  "root": "b61d1fc1963728719b0f8924ada6c5a1888f38b935bae4a02f5b9c693a7ec985",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-30T12:01:49Z",
+        "resource_key": "agent402.tools/api/answer",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "80000",
+        "spent_units": "80000",
+        "tx_hash": "fb8ea8f5c1614bedc3eff27d8d899465aa642954171b27505f5590d8c181dabc",
+        "http_status_paid": "200",
+        "latency_ms": "15422",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "37a620c3c43bf1013fac0a209e9308aa755c7a9e5acd0fb1031186135fcdcf08",
+        "confirmed_units": "80000",
+        "purchase_id": "d4f30156-1d27-4ba5-8fa2-d80970f82886",
+        "l2_reading": "match",
+        "response_sha256": "bebb61a945a90c9cf7afc23841bf169f6eb35a4dea144fdb2d9088cf9d4ee97d",
+        "response_bytes": "13466"
+      },
+      "digest": "3bc3ecd4627353f7d71928542e35757506b4280680dff5fa0a7304daff99ca83",
+      "proof": [
+        "c721f71504248b3c3db8b9cfd867f201905541b937a009846da02521622b9b79"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-30T06:01:44Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/fda-adverse-events-faers",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "6975f138b5ec50d82f9825d439c1061f86273534ade2eedd61150792c4e312ab",
+        "http_status_paid": "200",
+        "latency_ms": "12496",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ffce3772a46c21d98504c41ca8b8a802953ca4817fb6ac14031e999d99bc4e20",
+        "confirmed_units": "2000",
+        "purchase_id": "e839b8a4-4cc6-4238-bb54-547ee5eba42b",
+        "l2_reading": "match",
+        "response_sha256": "c33fcfb7305c4e0274af789650b6cc16f85723545dccb44996969cf1ace989ee",
+        "response_bytes": "966"
+      },
+      "digest": "e87ee3c3ea84240ee48e173c7d5dec29ce4d0b001770072fb00c915f99f00db3",
+      "proof": [
+        "f1029dd24b07b340600105bf799c19fcc2ca2dd311ee32f4aaae53eeb0376a60"
+      ]
+    }
+  ]
+}

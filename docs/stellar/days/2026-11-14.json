@@ -1,0 +1,241 @@
+{
+  "date": "2026-11-14",
+  "day": 20771,
+  "count": 8,
+  "root": "7ba20ab75e0e0f054d2aed08275138f1a0ef2635826501072a86ba04b53544e7",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-14T03:31:36Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/fluview-influenza-cdc",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "554ba018db7117077ff5b85b3c8acde4c09ae2cbf24a32151e4412c86b81fd10",
+        "http_status_paid": "200",
+        "latency_ms": "10087",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "da4f7068f5d1d337bd34038bd1b5acf4f3abc9aea4da70284bd9e54c7d4f4841",
+        "confirmed_units": "2000",
+        "purchase_id": "235201e4-b3cf-4a5f-b31c-be92cc03b64a",
+        "l2_reading": "match"
+      },
+      "digest": "274ccff757a564985327bec3e36d5818b81155f7db4c9c3ea5ced0f1c65a16a3",
+      "proof": [
+        "fd2fb1de067b88924f79aabc34c646bcd238cc8a51c4ba2fa044cafc53505504",
+        "80c01f84a35b9a46fa87e0c1dcc5a090a82b4cc172182f57f4d3f105a95624c4",
+        "b5f352a3b253be3f84c88e04034b1483e59d7706f493c7355c7e64dbbdecf8dc"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T00:00:46Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/fda-recalls-enforcement",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "e0c87b423486b1dba4692aae17069f42618e6804699b7505e11bc8dfcfb6abbd",
+        "http_status_paid": "200",
+        "latency_ms": "9738",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ae66b3660bb5f91a59f267286c283d4f163c220f213c83e16b824ccec0a885c8",
+        "confirmed_units": "2000",
+        "purchase_id": "23b9673f-bf75-4791-8ba1-9a04d140098f",
+        "l2_reading": "match"
+      },
+      "digest": "c4317585caa232695c08480d43cd029f3afd3c80159d26f45f6285f20d410537",
+      "proof": [
+        "4d04fab3f1e7873417484bc349e962e7da8c14997c601b3c6472f5777e842e26",
+        "80c01f84a35b9a46fa87e0c1dcc5a090a82b4cc172182f57f4d3f105a95624c4",
+        "b5f352a3b253be3f84c88e04034b1483e59d7706f493c7355c7e64dbbdecf8dc"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T12:01:59Z",
+        "resource_key": "agent402.tools/v1/judge/long",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "20000",
+        "spent_units": "20000",
+        "tx_hash": "45c8f673e986470fb5a90840ea30bf01451f234dce85ffa818df5879635787de",
+        "http_status_paid": "200",
+        "latency_ms": "9752",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "760e1d6b74605ab019db2165fcd77ebd4400296c9fd661741d391d437182d49c",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "20000",
+        "purchase_id": "25b28a78-3c65-4a5d-aa13-f83604a16880",
+        "l2_reading": "match"
+      },
+      "digest": "e1b041a6d59773a352ee70772658e68d493eaf3558303a9e3cb17a8657938fca",
+      "proof": [
+        "f054c9a34fd08899c4de74a45df2b679ba96ca83adbb81b2a415a17a1601f53a",
+        "126de8af7cfbe7f7017e7d4fb53c2c1c506ff3510bd08a86e426f3aab102235f",
+        "b5f352a3b253be3f84c88e04034b1483e59d7706f493c7355c7e64dbbdecf8dc"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T03:30:58Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/health/mesh-biomedical-thesaurus",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "65573fdf93ac08df97808746aeec522ae09b07254d6eed4d3b90e01a08975c89",
+        "http_status_paid": "200",
+        "latency_ms": "14448",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "7a3386db7389942735b7a6ccec5c9611072e0896925091721c68fca59b156aef",
+        "confirmed_units": "2000",
+        "purchase_id": "402309b3-de6f-4ead-a28f-51056c074038",
+        "l2_reading": "match"
+      },
+      "digest": "a814a255ed01725e764ef1f297c36527ab9e1aaf246e976364c42c13b4c0af0e",
+      "proof": [
+        "0b4d2f5caa83c13e1fde8d929721669dfaa3ee3f5fdeb73ec0d3b99dcb596a71",
+        "126de8af7cfbe7f7017e7d4fb53c2c1c506ff3510bd08a86e426f3aab102235f",
+        "b5f352a3b253be3f84c88e04034b1483e59d7706f493c7355c7e64dbbdecf8dc"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T12:01:13Z",
+        "resource_key": "api.sitecheck-api.workers.dev/api/audit",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "20000",
+        "spent_units": "20000",
+        "tx_hash": "beba562d3dd8d4c4d6bdb4e376c02504581cd09a3764056a0b31b30bedf76b61",
+        "http_status_paid": "200",
+        "latency_ms": "8775",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "48faa436c14d99be462468df42054d651802735d640cde03f0d87dbab7cc4af1",
+        "confirmed_units": "20000",
+        "purchase_id": "89bdd43a-bd3c-4017-b9c0-e9ee7f80209e",
+        "l2_reading": "match"
+      },
+      "digest": "34e4868593465076e0b8aa4c17f1fc7bd7f6d03b6f75085ebde84dfc45315d78",
+      "proof": [
+        "f46ef4600719268f28467fc4d6c6323faede0ca298787841496bd30c3a1e385f",
+        "4ba87bdb69c9b301069b5c9db2a527757e2d157d00a2780a50a83fcada0b80b9",
+        "6dbab87d7a6eb3e85c45e1a5338f9931b60c07c38505bcad3c7e9f0d6b2fb65f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T06:01:51Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/tiktok-profile",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "5afc523fe9025d031a1f02afd7b6b346292255f436f78ae21315fc499f706045",
+        "http_status_paid": "200",
+        "latency_ms": "9438",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "17890dc620ee2ad6f11ff8a42f1f740f9d7e492ceb80930fcabb3d0964b88396",
+        "confirmed_units": "2000",
+        "purchase_id": "afe12860-8d5d-46e3-ae1a-99da24020937",
+        "l2_reading": "no_declaration"
+      },
+      "digest": "ecc181f82e14c5c7120baffd0ae795936f9d8c29d6bed1a732de36178ec75563",
+      "proof": [
+        "14d90831b53a84f21ebbad80639a17e0e692e62158e5323952d14209e7d85161",
+        "4ba87bdb69c9b301069b5c9db2a527757e2d157d00a2780a50a83fcada0b80b9",
+        "6dbab87d7a6eb3e85c45e1a5338f9931b60c07c38505bcad3c7e9f0d6b2fb65f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T06:01:28Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/ecommerce/openbeautyfacts-products",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "b116c36cf956649875d782d79d7e068b8fc49bd5233af094dad50671f13107fd",
+        "http_status_paid": "200",
+        "latency_ms": "15763",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "c9fda3c2b8dc29281fdce39444e26a74a45e560b7797c2ab385686098b667490",
+        "confirmed_units": "2000",
+        "purchase_id": "b9db053f-3dfc-44c7-b4da-e64a2235488a",
+        "l2_reading": "match"
+      },
+      "digest": "c3dafea0a161e0422ce2ab5374a86ff8dd205cebb0ee9af9516e8e46ab1bff38",
+      "proof": [
+        "c667e674941fa42e1e4ac688448fac977441eb84adde4520f1c0496c21d86f08",
+        "e48cf375d01b279e233d8c7dea5559b3fae6e3a25d2c0234212fa457fa6667da",
+        "6dbab87d7a6eb3e85c45e1a5338f9931b60c07c38505bcad3c7e9f0d6b2fb65f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-14T00:01:23Z",
+        "resource_key": "agent402.tools/api/whois",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "5000",
+        "spent_units": "5000",
+        "tx_hash": "bf0a54ef814f3e37ed5a74eedf79b5bf425e67b5dde055be605f2a6e20dd0c3d",
+        "http_status_paid": "200",
+        "latency_ms": "10922",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "b9e2a80fa92f8d5059ab90188e0691ad6730871a209cc337c7565593597fbd58",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "5000",
+        "purchase_id": "efe41e2d-780a-4120-8459-ce9d8669c116",
+        "l2_reading": "match"
+      },
+      "digest": "87b83abed40067c7810ce95d3f473e974a994ff80a98fa5b49f609f4ce442ea6",
+      "proof": [
+        "743002bf80fbc44c7d55b0111980969fa9d1b92d5bcff2f6865d3c03675c2138",
+        "e48cf375d01b279e233d8c7dea5559b3fae6e3a25d2c0234212fa457fa6667da",
+        "6dbab87d7a6eb3e85c45e1a5338f9931b60c07c38505bcad3c7e9f0d6b2fb65f"
+      ]
+    }
+  ]
+}

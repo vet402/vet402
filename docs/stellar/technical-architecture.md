@@ -116,7 +116,7 @@ Example: purchase `1fb9b73c-09bc-4de7-879c-5bae20a41841` (agent402.tools domain-
 }
 ```
 
-`day` is days since 1970-01-01 UTC. The export keeps changing (a `settle_claimed` row later becomes `settled`), so the day file is the record a root covers, not a later export. Published day files: `docs/stellar/days/` holds all 14 UTC days from 2026-10-18 through 2026-10-31 (192 rows), as of 2026-11-02. A later day stays on the job's machine until the next copy, because the job's day files reach the repository by hand today. Tranche 1 Deliverable 3 publishes them automatically.
+`day` is days since 1970-01-01 UTC. The export keeps changing (a `settle_claimed` row later becomes `settled`), so the day file is the record a root covers, not a later export. Published day files: `docs/stellar/days/` holds 49 UTC days from 2026-10-18 through 2026-12-06 (493 rows), as of 2026-12-08. 2026-11-26 had no Stellar row, so it has no file. A later day stays on the job's machine until the next copy, because the job's day files reach the repository by hand today. Tranche 1 Deliverable 3 publishes them automatically.
 
 ### 3.4 Merkle construction and proof format
 
@@ -133,7 +133,7 @@ an odd node at the end of a level is carried up unchanged
 - A proof is the list of sibling hashes from the leaf up. A level where the node was carried up has no sibling and adds nothing. A one row day has an empty proof and its root is that row's leaf.
 - A proof has at most ceil(log2(count)) entries. The 17 row day has proofs of at most 5 entries. Sixteen proofs have 5 entries. The last row's proof has 1 entry, because that odd node is carried up.
 
-Anyone can rebuild a root from a day file with `tools/roots.mjs`. Rebuilding 2026-10-19 from its file gives `4d086a4ae9a2b202ac080cd136bbe4bdeda896dbc4fe5a536a5e12b739b23278`, the value `get_root` returns for day 20745. As of 2026-11-02, rebuilding each of the 14 days from its day file, and separately from the public export, gives the root `get_root` returns for that day.
+Anyone can rebuild a root from a day file with `tools/roots.mjs`. Rebuilding 2026-10-19 from its file gives `4d086a4ae9a2b202ac080cd136bbe4bdeda896dbc4fe5a536a5e12b739b23278`, the value `get_root` returns for day 20745. As of 2026-12-08, rebuilding each of the 49 days from its day file gives the root written in that file and the root `get_root` returns for that day.
 
 ### 3.5 Root contract (`contracts/stellar-roots`)
 

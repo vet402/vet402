@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-04",
+  "day": 20791,
+  "count": 3,
+  "root": "a1543575b454d4d641e4ff5984ce85b616960e69c70d7c685f9f237653230ace",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-04T18:01:28Z",
+        "resource_key": "agent402.tools/api/skill/user-onboarding",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "8000",
+        "spent_units": "8000",
+        "tx_hash": "32d00c751a4090b4c06836a0949b81801589190f1be681b74309411d806220db",
+        "http_status_paid": "200",
+        "latency_ms": "12920",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "b1bed14d050592a33438d4b19736695a2797aa9f49f6986720dd98d1dcce736a",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "8000",
+        "purchase_id": "483ed793-3cb8-4907-841c-fe096aaca4f3",
+        "l2_reading": "match",
+        "response_sha256": "7989ab689a5d11b4b803c0f083cf932a1bf33ce5be9395848bef2482d7a107cc",
+        "response_bytes": "1068"
+      },
+      "digest": "2ca2ade200fa1e8f1bc38526be45f04e4110462e8959488d4e01c51126bfb064",
+      "proof": [
+        "e4820792d910373c9f37b684fa41f50ecfbbe4f6622e61e9e9235f96f9639f84",
+        "40c642d5ee13ee6dd4e4602d28063579990f4897ff6cd883f8be1b72318f3f2a"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-04T06:01:34Z",
+        "resource_key": "buy.fizzl.eu/v1/pay",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "12000",
+        "spent_units": "12000",
+        "tx_hash": "e22bd8dfeb1ac14e73bce2ec829c8fd4a6d47ce7961950a6983bc7b8cf5280fc",
+        "http_status_paid": "200",
+        "latency_ms": "14705",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "11367c484557215ecc90832eeb8d2fe2c666ac8162e5307417096f1cdc86dc54",
+        "confirmed_units": "12000",
+        "purchase_id": "7460f7ec-16fa-4cd1-8b2f-0f6133d5d8e8",
+        "l2_reading": "match",
+        "response_sha256": "26a669ad2b0b16216889ba1d4dd2fc6289991690ddf30820c589f21de6e28efe",
+        "response_bytes": "3046"
+      },
+      "digest": "37bc9fd475e369007ede769538e42edf57756fdc7b5b68989082a7444d77ca43",
+      "proof": [
+        "72032a55d223ca2cab7cc1105e3e1953c8f0e582fe3b83ca9ea5b7ef9868e78b",
+        "40c642d5ee13ee6dd4e4602d28063579990f4897ff6cd883f8be1b72318f3f2a"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-04T00:01:25Z",
+        "resource_key": "api.chainmarket-api.workers.dev/api/crypto/subtensor-block-events",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "20af29963c98c9388d54474f209b862ee288fb75f0f7c66e3e2083cbbc6750c2",
+        "http_status_paid": "200",
+        "latency_ms": "11707",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "86f49908428e90690cdfeea0d2a15dc88fdfe73f8f9cd85a7a292f80dec451e2",
+        "confirmed_units": "2000",
+        "purchase_id": "8b03673f-a3f1-43a2-bf6d-d1a434c227a3",
+        "l2_reading": "no_declaration",
+        "response_sha256": "2cfa5eb17bcc1aceb89de14f6b94e1eb4d23016a54703add2164afff5e481d62",
+        "response_bytes": "541"
+      },
+      "digest": "d738fceb1543f7842d27c871ece160fd8807a7ab685b5cd92f51fca4bc8c2044",
+      "proof": [
+        "3ccc79daf5781103d59dfe36a09abc5df0ff7fe359107f14237b947d17624eae"
+      ]
+    }
+  ]
+}

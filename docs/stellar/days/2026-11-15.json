@@ -1,0 +1,121 @@
+{
+  "date": "2026-11-15",
+  "day": 20772,
+  "count": 4,
+  "root": "ca59ad2da6c1cd721de8c7e3484b27bb44e3d397c8104425e07a976237ff9569",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-15T12:01:16Z",
+        "resource_key": "agent402.tools/api/cidr",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "1000",
+        "spent_units": "1000",
+        "tx_hash": "a5da6ec0bcc76fa4c9da7d5543a7de133c23a90889e69c478afac24e60a5b413",
+        "http_status_paid": "200",
+        "latency_ms": "8902",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "578431a363cffbd769242888b7f9532372379689c3fb231a18c814e49562d6fd",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "1000",
+        "purchase_id": "3c5b30da-e067-43f1-b928-0be6c8089b7d",
+        "l2_reading": "match"
+      },
+      "digest": "ad0603f9b80bff22f4a7d136c5f3e5f3712e58fd0090a3044a63486397fd4292",
+      "proof": [
+        "17ab159d7c60a37877cea61bc70fd3b85ef0ef206630f33d37e5e791d21cd454",
+        "0f07a1c756f27a3cd4acdbc29b58483eab1d6f88b4b2ee556f919dcfebd02588"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-15T18:01:00Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/travel/data-wa-gov-electric-vehicle",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "ef8ce5655fe579fb91acdd256da88f828ec39f2169a3f84a8da1f8c214abed78",
+        "http_status_paid": "200",
+        "latency_ms": "18474",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "3c7e4e4459a34c4b9137035121d33a22f1e8b63b91bd83037c21e5443f45af42",
+        "confirmed_units": "2000",
+        "purchase_id": "5a035d6f-59e6-4e4b-b991-0118eb5d6364",
+        "l2_reading": "match"
+      },
+      "digest": "aaeb4fa502890f6eded61617df64b6dd2643340e4568619d8e0cf6ec3967ff76",
+      "proof": [
+        "28f4bc3b5340ecda07df6e023068cb99077fc3c644dd4326ba1f255aac8e94c6",
+        "0f07a1c756f27a3cd4acdbc29b58483eab1d6f88b4b2ee556f919dcfebd02588"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-15T12:00:53Z",
+        "resource_key": "agent402.tools/api/time-convert",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "1000",
+        "spent_units": "1000",
+        "tx_hash": "439207ff304ea8864d8e5be7b8f869d8347bb19f9fa3075299bd4ab5fb279f5a",
+        "http_status_paid": "200",
+        "latency_ms": "10942",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "cd6007b8d4a64cdd95c67d7f8eea40eb0ed596891f7760b12b00472398934820",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "1000",
+        "purchase_id": "713fa733-b64e-46c8-95a7-59139c4e43c4",
+        "l2_reading": "match"
+      },
+      "digest": "d2560b7c3c3b274d7cfd2b8595014a1af5b1ca24b04714406f3b13964a0933bb",
+      "proof": [
+        "6c29e5a67c92e71ac47ff598ec2e1e2f109f7a31d4a101082f413cb0e0bc1c8a",
+        "a33d6817d9d7313ccc627a5894ad4df21b42ce997557b87fb8aaf90562cec16a"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-15T06:01:22Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/youtube-twitch-kick-creator-outreach",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "c24578b759551a2bed8367b67c1a2edcf237eacbc0d06cf94e9cd7e2d90773cf",
+        "http_status_paid": "200",
+        "latency_ms": "15858",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "2ebd4b5d702f2198c5aaed5c1251d840e313978c95d7945d2ed42261b64d5100",
+        "confirmed_units": "2000",
+        "purchase_id": "9c0a5534-cd2c-4724-a569-ee25bfe36f19",
+        "l2_reading": "match"
+      },
+      "digest": "c2c3ea97d7569c2d4f245563d38773d6bfb10873f55032d37192dc87a8089668",
+      "proof": [
+        "13444bcbbb50907c837e365e844e2af0fa016999de70b37c3d0fa992a91f189b",
+        "a33d6817d9d7313ccc627a5894ad4df21b42ce997557b87fb8aaf90562cec16a"
+      ]
+    }
+  ]
+}

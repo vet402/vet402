@@ -1,0 +1,98 @@
+{
+  "date": "2026-11-28",
+  "day": 20785,
+  "count": 3,
+  "root": "b1a4818a16550ed42aae2d0306d22f63518d3d95fbd288c639ca2be1899aa3fe",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-28T18:01:09Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/social/facebook-groups",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "10000",
+        "spent_units": "10000",
+        "tx_hash": "6523ed24108a4278bd807a7142ac02e7a20daf9bff7028825a9b765fff2676b9",
+        "http_status_paid": "200",
+        "latency_ms": "14773",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "64d7bfb6ec31f755b07cab72717ad8ca0aa9b390fc2b5aa1056b2da236a3c756",
+        "confirmed_units": "10000",
+        "purchase_id": "19edcace-ab15-4d46-92bc-1d4a0bd00d79",
+        "l2_reading": "no_declaration",
+        "response_sha256": "b2e34fee0f62834f0a9a843dd2af8ce4f7ead624c39f0e8843f6f68c457252f4",
+        "response_bytes": "1672"
+      },
+      "digest": "031cf15ca94e7b73c309690b49e0c51ee707fd69860f0b558d94283f40a72212",
+      "proof": [
+        "9aa88c27b0c36cdf71395630c17569080c3ca739836c3b8377e99bf68971cb25",
+        "f086a52dec7e29e6a28a3fe200bc03957b6ca2cc557b8d745f396c07e29a9bab"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-28T06:01:28Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/travel/autotrader",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "7cd1dc9ba0ff48760f2174439a2e4676fca1f9d6924ef6321ef10bf963335e08",
+        "http_status_paid": "200",
+        "latency_ms": "12350",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "337470b64a3b54433adda49396755e72c80215808b876dd0ca0134a734d20bd9",
+        "confirmed_units": "2000",
+        "purchase_id": "58d43e46-87af-4fba-bd1c-78d6505a43f6",
+        "l2_reading": "match",
+        "response_sha256": "0058129343bbd683d7aa0e89fcbf91b5ec238091693f2303906c0364877f79c9",
+        "response_bytes": "11918"
+      },
+      "digest": "2528c243daa60ec180da20071a117efcd097729d06ae935571b8bf6ac081bdae",
+      "proof": [
+        "62e868120e6aca7f105e60c41e211352ca4ed4a180bc4359cfb92ed5502a3342",
+        "f086a52dec7e29e6a28a3fe200bc03957b6ca2cc557b8d745f396c07e29a9bab"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-28T18:01:35Z",
+        "resource_key": "api.fadeandco.workers.dev/api/dev/fpl-premier-league",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "19ee57b8d57484fd11f00321c2e5898e34276c61a255807f2c63d59121b55f58",
+        "http_status_paid": "200",
+        "latency_ms": "8254",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "e3b86728a43b0e2030d18c570381cf8d8187e6b5c8751472af3adf5f9e90aa42",
+        "confirmed_units": "2000",
+        "purchase_id": "6a0ca28d-4f52-4170-8ff2-7ae5f36809d9",
+        "l2_reading": "match",
+        "response_sha256": "fc9906abf85571ac9f9084a88ea9ecb25046ea8de420da3467226d73a6eda163",
+        "response_bytes": "686"
+      },
+      "digest": "41a97e3f475a1820cda5a11980885dc5ca329bfd6bfa9313c9ad832ff56daeb7",
+      "proof": [
+        "e3f132b2975e2e50d89804f04762bd89771cdac9ac28500e133e8c5ea5a8f74b"
+      ]
+    }
+  ]
+}

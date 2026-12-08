@@ -1,0 +1,98 @@
+{
+  "date": "2026-12-06",
+  "day": 20793,
+  "count": 3,
+  "root": "49d2b3bf539b7fa4682b450904a2baa5ed961c3a842ea252bd7f3d497a56d3c6",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-06T12:01:21Z",
+        "resource_key": "agent402.tools/api/skill/room-types",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "64000",
+        "spent_units": "64000",
+        "tx_hash": "5ab86f86d4807131b5a3245c34ec492fe00859d9ca9e69f95242072a0d92e658",
+        "http_status_paid": "200",
+        "latency_ms": "15408",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "3749f90f28bd1287b3a2faf89a529d40b4dd27647942e5c2463aeb3e75f6a776",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "64000",
+        "purchase_id": "0b055a2a-1f05-4c53-a005-74657704011c",
+        "l2_reading": "match",
+        "response_sha256": "3852103f67757a47b65c82b518b4c7e64e4663802627f4f59b8c48435193805d",
+        "response_bytes": "4437"
+      },
+      "digest": "3584b8f68dc6014cc0587c391391cd8a73669d3b08b9dfec4f8fff3443313c82",
+      "proof": [
+        "f0218947a04ab26aa7715be9e39fe2a9452fac5465d6d260806c3030e39925ce",
+        "f87b7a8aeed005202e0a5a8f099b58b7d1baaf03a5b30945afb3c593642c6981"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-06T12:01:47Z",
+        "resource_key": "agent402.tools/api/skill/link-preview",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "6000",
+        "spent_units": "6000",
+        "tx_hash": "6adfea54764cae13b6ca77d8ea10706c3143f3a3d377f8f83a490dd94ef894ca",
+        "http_status_paid": "200",
+        "latency_ms": "9403",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "1ab918cdce84df7aba2b5bfbfad7e84e159527ecd606ca2722831e65fba30c0e",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "6000",
+        "purchase_id": "2b6eedf7-d4a9-4d15-b544-e03861991053",
+        "l2_reading": "match",
+        "response_sha256": "8b44ba7f7804549b75412cabf17d7111d760d5664eac3780e06d922baf26d343",
+        "response_bytes": "9548"
+      },
+      "digest": "b14aa75f5796c9ab60acead6b6db8bef994ac478e8f92ca6657c4713efe84143",
+      "proof": [
+        "04cfac770bf0c9f6609224e12c222b16c3d79edadbe691e9ab6a89a78bb11b72",
+        "f87b7a8aeed005202e0a5a8f099b58b7d1baaf03a5b30945afb3c593642c6981"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-06T18:01:31Z",
+        "resource_key": "api.sitecheck-api.workers.dev/api/uk-insolvency",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "3000",
+        "spent_units": "3000",
+        "tx_hash": "0219cb89c0e4aa69d239bf7936e60c768ba5d6c55a496a1b088c6739bf8a41fa",
+        "http_status_paid": "200",
+        "latency_ms": "20569",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "b55afcda82e83cbad2432b43a942ae4c5f0fa46a30fd59d459bcfb0d8addb003",
+        "confirmed_units": "3000",
+        "purchase_id": "4516f9af-e72c-48e2-af91-eb6a2e2423e0",
+        "l2_reading": "match",
+        "response_sha256": "ec79ee7970921d73929a3d217244c55393be0463ea61ff492a0daaf4d4e24427",
+        "response_bytes": "29492"
+      },
+      "digest": "3893aa5f58bae00bafb4997fd572d7f8320ca6ded0ea0c4fd6b1616fc986888c",
+      "proof": [
+        "3d45ebaeaf05851e69ad23daf28cb8d040a5635038796af392f9d3f7de458554"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "date": "2026-11-29",
+  "day": 20786,
+  "count": 3,
+  "root": "513bc96ea41a655be1c144013a88ebd45d30041fa826dcb17f9a6d769c4fba41",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-11-29T18:01:47Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/ecommerce/singlecare",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "10000",
+        "spent_units": "10000",
+        "tx_hash": "960927c3d54d07b81d0b64935143234297141d337745ee52f597cb0f7de62c95",
+        "http_status_paid": "200",
+        "latency_ms": "12963",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "0465ab9da304475db68a5ce41583c68039f582d154b4793e033b3e31f7042574",
+        "confirmed_units": "10000",
+        "purchase_id": "3da8b5f3-8239-41f0-854f-ea500d478205",
+        "l2_reading": "no_declaration",
+        "response_sha256": "f36d8dd5117a1fc9cb2fb7a349f86933f817f841adcefebc0b85e8660bc41805",
+        "response_bytes": "2104"
+      },
+      "digest": "44b27750f5b9031832c7458b5173b48dcb7328b401c6899c4cf757fcd2b57091",
+      "proof": [
+        "b32a7ddfe2be61452f58c70a957da6834882fc4fc63e192acedea5c3ebdd2737",
+        "51e12d8e83446d0af943de7d52cf054142b5fb8f53441620a7841c62b2a0d700"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-29T18:00:58Z",
+        "resource_key": "api.shopsocial-api.workers.dev/api/ecommerce/revzilla",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "3000",
+        "spent_units": "3000",
+        "tx_hash": "4ad4d7a8f088ac2520fd90ea2ae06bcc10cd99187b224596cd6f645deb520836",
+        "http_status_paid": "200",
+        "latency_ms": "13802",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "864ccae0339b12e47f15098fef35e846ddde83882777a9f6010df2ba5a86aef5",
+        "confirmed_units": "3000",
+        "purchase_id": "d6db382d-2d1b-4e89-a0e2-fec9193f6158",
+        "l2_reading": "no_declaration",
+        "response_sha256": "303dccf441f143079d3ea5ece12444e96cf358cf9813bb245b39ff947d8d2dc1",
+        "response_bytes": "35746"
+      },
+      "digest": "675c69d8034b5d4d4b832914f3b105ed82b304e3142a8dd8cf61f808b39612e8",
+      "proof": [
+        "3a8ca91945220f18b41535d1f1c95d4cc53451d4184b5d891366032431cf4043",
+        "51e12d8e83446d0af943de7d52cf054142b5fb8f53441620a7841c62b2a0d700"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-11-29T12:01:59Z",
+        "resource_key": "api.jobsproperty-api.workers.dev/api/realestate/hemnet",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "4000",
+        "spent_units": "4000",
+        "tx_hash": "20eff71aef9190f7d3bebe9e8303f3e0968bb2ccb002619a57f04d96ccd3448e",
+        "http_status_paid": "200",
+        "latency_ms": "21083",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "e22426021d2a61059e9c6364b4121e63012a1c6663ab021a23251dff9733357f",
+        "confirmed_units": "4000",
+        "purchase_id": "dbddbee6-03bb-4528-a1b7-0f9e503ce5b9",
+        "l2_reading": "no_declaration",
+        "response_sha256": "a520ace176c13e4d497401a173d39b8eddfaca99197e8b4e53fcd01e03697280",
+        "response_bytes": "28197"
+      },
+      "digest": "dca6945431941b58152cbe6a6a0f533ccfd7a3192b1c2eb1de1e04b9993531a0",
+      "proof": [
+        "4a97f993add5d9ca8db9a60479eddfccd561c40a7be592bc15abdf1fa2600a6c"
+      ]
+    }
+  ]
+}
