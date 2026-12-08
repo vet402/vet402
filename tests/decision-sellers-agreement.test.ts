@@ -184,7 +184,9 @@ test("x402-engine 型: 決済済みの 202（settlement_pending_reconciliation�
   const { d, facts } = decisionOf(f);
   assert.equal(facts.l1.n_delivered, 0);
   assert.equal(d.recommendation, "WARN");
-  assert.ok(d.reason_codes.includes("l1_paid_not_delivered"));
+  // 2026-12-08: 202 は vet402 が結果を見届けていない行。l1_paid_not_delivered（払ったのに届かない）に数えず、数えない理由に出す。
+  assert.ok(!d.reason_codes.includes("l1_paid_not_delivered"), d.reason_codes.join(","));
+  assert.ok(d.reason_codes.includes("l1_not_counted_unproven"), d.reason_codes.join(","));
   assert.ok(!d.reason_codes.includes("l1_delivered"));
   const { latest, exportRow } = sellersOf(f);
   assert.equal(latest?.mode?.key, "accepted_not_delivered");

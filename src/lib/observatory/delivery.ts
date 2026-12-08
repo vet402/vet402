@@ -250,3 +250,65 @@ export function inconclusiveSettledPredicate(alias = ""): string {
 export function judgedSettledCount(settled: number, heldSettled: number): number {
   return Math.max(0, settled - heldSettled);
 }
+
+// ------------------------------------------------------------
+// vet402 が結果を見届けなかった支払い済みの行（2026-12-08）。
+//
+// 202 Accepted（非同期ジョブを受け付けた）と、支払い付きの要求に HTTP の答えが無かった行（vet402 が待ちを打ち切った）は、
+// どちらも「売り手が届けなかった」ではなく「vet402 が結果を見届けなかった」。vet402 は 202 の後に結果を取りに行かず、
+// 待ちは 20 秒（チェーン・掲載によって 45〜60 秒）で切る。
+// 本番の読み取り（2026-12-08）: 直近 30 日に l1_paid_not_delivered だけで WARN になっていた 32 掲載は、最後の配達より後の
+// 支払い済み・未配達が全部この形（202 が 4 件・応答なし 32 件）。応答なしの支払い済み行はどれも tx が付いており、
+// fix-modes.ts の waitEvidenceOf が cut_short にする（売り手の側に置かれた行は 0）。
+//
+// この形の行は、売り手の側（確定）に置かれていない限り、判定の l1_paid_not_delivered と settled_not_delivered（届いた率の
+// 分母）に数えない。行は消さない（/sellers は not sorted のまま・判定では l1_not_counted_unproven に出る）。
+// ------------------------------------------------------------
+
+/** 支払い付きの要求の答えが「vet402 が結果を見届けていない」形か（HTTP が無い・202 Accepted）。 */
+export function isUnwatchedPaidAnswer(code: number | null | undefined): boolean {
+  return code === null || code === undefined || code === ACCEPTED_NOT_DONE_HTTP;
+}
+
+/** 202 の本文で結果の在処を指す鍵（本番の bodyHead に出た名前・2026-12-08 読み取り）。 */
+const ASYNC_RESULT_URL_KEYS = ["poll_url", "pollUrl", "status_url", "statusUrl", "result_url", "resultUrl", "poll", "location", "Location"] as const;
+
+/**
+ * 202 の本文（bodyHead・先頭 500 文字）から、結果を取りに行く URL を 1 つ取り出す。無ければ null。
+ * 相対パスは掲載の URL を基準に解決する。https で、ホストが掲載と同じものだけを返す（他のホストへは向けない）。
+ * 認証情報を含む URL は返さない。本文が JSON として読めない（500 文字で切れた等）ときは鍵の文字列を正規表現で探す。
+ */
+export function asyncResultUrlOf(bodyHead: unknown, resourceUrl: string | null | undefined): string | null {
+  if (typeof bodyHead !== "string" || bodyHead.length === 0) return null;
+  let base: URL | null = null;
+  try {
+    base = resourceUrl ? new URL(resourceUrl) : null;
+  } catch {
+    base = null;
+  }
+  const candidates: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(bodyHead);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const o = parsed as Record<string, unknown>;
+      for (const k of ASYNC_RESULT_URL_KEYS) if (typeof o[k] === "string") candidates.push(o[k] as string);
+    }
+  } catch {
+    for (const k of ASYNC_RESULT_URL_KEYS) {
+      const m = new RegExp(`"${k}"\\s*:\\s*"([^"\\\\]{1,400})"`).exec(bodyHead);
+      if (m) candidates.push(m[1]);
+    }
+  }
+  for (const c of candidates) {
+    let u: URL;
+    try {
+      u = base ? new URL(c, base) : new URL(c);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" || u.username !== "" || u.password !== "") continue;
+    if (base && u.hostname.toLowerCase() !== base.hostname.toLowerCase()) continue;
+    return u.toString();
+  }
+  return null;
+}

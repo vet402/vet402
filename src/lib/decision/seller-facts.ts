@@ -32,7 +32,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { inputShapeHash } from "@/lib/alternatives/input-shape";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive } from "@/lib/observatory/delivery";
+import { deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { readRecordSides } from "@/lib/sellers/reader";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
@@ -215,9 +215,12 @@ export function notCountedReasonOf(v: SellerRowView, p: PurchaseInput): NotCount
 /**
  * お金が動いて届かなかった行（l1_paid_not_delivered の材料）。vet402 の側・判定保留（held_reason）は入れない。
  * このうち売り手の側（確定）の行だけが BLOCK の根拠になる（rules.ts L1_PAID_UNDELIVERED_BLOCK）。
+ * 2026-12-08: 202 Accepted と HTTP の答えが無い行（vet402 が結果を見届けなかった・delivery.ts isUnwatchedPaidAnswer）は、
+ * 売り手の側（確定）でない限り入れない。202 は結果を取りに行っていない、応答なしは vet402 が待ちを打ち切った。
  */
-function isPaidUndelivered(v: SellerRowView): boolean {
-  return v.money === "moved" && !v.delivered && v.bucket !== "vet402" && v.held === null;
+function isPaidUndelivered(v: SellerRowView, p: Pick<PurchaseInput, "httpStatusPaid">): boolean {
+  if (v.money !== "moved" || v.delivered || v.bucket === "vet402" || v.held !== null) return false;
+  return v.bucket === "seller" || !isUnwatchedPaidAnswer(p.httpStatusPaid);
 }
 
 /**
@@ -226,7 +229,7 @@ function isPaidUndelivered(v: SellerRowView): boolean {
  */
 export function l1SettledNotDeliveredCount(input: L1Input, now: number = Date.now()): number {
   const rows = signedViews(input, now);
-  return rows.filter((x) => isPaidUndelivered(x.v)).length;
+  return rows.filter((x) => isPaidUndelivered(x.v, x.p)).length;
 }
 
 export function l1CountsOf(
@@ -490,7 +493,7 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
   // 最後の配達より**後**（同時刻は後に数えない）。配達が無ければ窓の中の全部。
   // 時刻が読めない行は数える（払う側に慎重: 読めないことを理由に BLOCK・WARN を逃さない）。
   const afterCut = (t: number): boolean => !Number.isFinite(t) || t > cut;
-  const paidUndelivered = rows.filter((x) => isPaidUndelivered(x.v));
+  const paidUndelivered = rows.filter((x) => isPaidUndelivered(x.v, x.p));
   const paidSince = paidUndelivered.filter((x) => afterCut(x.t));
   const latest = counted[0] ?? null;
   const newer = (a: string | null | undefined, b: string | null | undefined): string | null => {

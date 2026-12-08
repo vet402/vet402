@@ -327,7 +327,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "accepted_not_delivered",
     title: "Paid, and the answer held no result yet",
-    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. vet402 does not fetch a result later, so this is not counted as delivered.",
+    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. vet402 does not fetch a result later, so this is not counted as delivered. For a 202, it is not counted as a failed delivery either.",
     fix: "This page does not count it as the seller's fault. If the result can be ready at once, return it with a 200 to the paid request.",
     side: "unsorted",
     effort: 2,

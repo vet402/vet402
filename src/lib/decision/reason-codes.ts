@@ -127,7 +127,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     code: "l1_paid_not_delivered",
     role: "payer",
     effect: "WARN_OR_BLOCK",
-    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error, a 202 Accepted, or an empty body. Attempts on vet402's side and held attempts are left out.",
+    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error or an empty body. Attempts on vet402's side and held attempts are left out, and so are a 202 Accepted (vet402 does not fetch the result later) and a paid request with no HTTP answer (vet402 stopped waiting), unless /sellers puts that attempt on the seller's side.",
     forPayer: "You can lose the payment. A WARN; a BLOCK only when two or more of these are on the seller's side on /sellers (seen on two different UTC days). Not sorted ones stay a WARN.",
     sellerCanFix: "yes",
   },
@@ -177,7 +177,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning: "Attempts left out because vet402 cannot show the failure was not its own (shown as not sorted on /sellers).",
-    forPayer: "They do not count against the seller. If money moved, l1_paid_not_delivered is also there and the answer is a WARN.",
+    forPayer: "They do not count against the seller. If money moved, l1_paid_not_delivered is also there and the answer is a WARN, except for a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result.",
     sellerCanFix: "no",
   },
   {

@@ -181,7 +181,8 @@ test("空の 200・202 Accepted（settled）は配達に数えない: お金は�
   const r = run({ purchases: [paidEmpty200(9), accepted] });
   assert.equal(r.facts.l1.n_delivered, 0);
   assert.equal(r.d.recommendation, "WARN");
-  assert.equal(r.basis.n_paid_undelivered, 2);
+  // 2026-12-08: 202 は vet402 が結果を見届けていない行なので数えない。空の 200 だけが「お金は動いた未配達」。
+  assert.equal(r.basis.n_paid_undelivered, 1);
   assert.equal(rowViewOf(accepted, { method: "GET", declaredSchema: null }, NOW.getTime()).modeKey, "accepted_not_delivered");
 });
 
