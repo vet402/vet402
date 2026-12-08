@@ -247,12 +247,19 @@ export default function ReceiptsDocsPage() {
               successful transaction from {COMMITMENTS_ANCHOR_SIGNER} to itself with value 0 (the address is pinned in the
               CLI), and calldata vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. A
               commitments fingerprint in the calldata must be in the list /api/v1/commitments publishes. For days from
-              2026-12-07 the CLI also reads the transactions of that address right before and right after the anchor (nonce
-              n-1 and n+1, found on Base by nonce, not from /anchors). Each must be a successful anchor of an earlier or later
-              day, or a failed transaction that carries an anchor of a nearby day (a resend). A second successful anchor for
-              the same day or any other transaction next to it is a mismatch, so a rebuilt day anchored a second time shows up
-              next to one of its two anchors. For that reason vet402 uses this address for anchors alone: any other
-              transaction from it makes the check fail for the days next to it.
+              2026-12-07 the CLI also reads each transaction that address has sent from the 2026-12-07 anchor (nonce 117,
+              pinned in the CLI) up to its current nonce, found on Base by nonce, and requires the one /anchors list it fetched
+              to explain each of them: a successful anchor whose day and root match that day&apos;s row, a repeat of a listed
+              day with the same root, or a failed transaction that carries anchor calldata (it records nothing). An anchor for
+              a day after the list&apos;s last anchored day gives retry (exit 4) for up to four hours after its block time, and
+              a mismatch after that. Anything else is a mismatch: an anchor whose root differs from the list&apos;s root for
+              its day, an anchor for a day the list leaves unanchored before its last anchored day, or a transaction that is
+              not an anchor. So if vet402 anchored a day a second time with another root, no list vet402 can serve passes this
+              check for a day from 2026-12-07 on: whichever of the two anchors the list names, the other is left over. This
+              rests on the RPC you use, and it runs once the day you check has its anchor on Base (not before). vet402 uses this
+              address for anchors alone, so any other transaction from it makes the check fail. Days before 2026-12-07 are
+              not checked this way (--nonce-check-from moves the first day, and the CLI then takes that day&apos;s nonce from
+              the list).
             </li>
             <li>
               Before the anchor. vet402 usually anchors a day within an hour after sealing it (sealing is 10:30 UTC on the
@@ -263,9 +270,10 @@ export default function ReceiptsDocsPage() {
           </ol>
           <p className="text-[0.84375rem] text-brand">
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
-            the day&apos;s end), retry (exit 4), mismatch, or error (a value could not be read). retry means the day is the
-            newest anchor on /anchors while Base already has the next day&apos;s anchor. /anchors is cached for up to three
-            hours, so this can appear for a few hours after each daily anchor. Run the CLI again later. An ok line also says when the receipt was not
+            the day&apos;s end), retry (exit 4), mismatch, or error (a value could not be read). retry means Base already has an
+            anchor for a day after the newest anchored day on /anchors. /anchors is cached for up to three hours, so this
+            can appear for a few hours after each daily anchor. Run the CLI again later; four hours after that anchor&apos;s
+            block time it is a mismatch instead. An ok line also says when the receipt was not
             compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor
             leaves time to rebuild a day before it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when
             anchoring began.

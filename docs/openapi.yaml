@@ -3713,12 +3713,14 @@ paths:
         checks the signature with a key pinned in its source, rebuilds the day root
         itself, and reads the day's anchor transaction on Base (from
         0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day
-        and root, and the transactions of that address right before and after it
-        (a second anchor of the same day next to it is a mismatch). Before the
-        anchor it prints ok (not yet anchored on Base), and it fails when there is
-        still no anchor 48 hours after the day ended. retry (exit 4) means Base
-        already has the next day's anchor and /anchors, cached for up to three
-        hours, does not list it yet. Receipts are vet402's own purchase records; a
+        and root. For days from 2026-12-07 it also requires each transaction
+        of that address from the 2026-12-07 anchor (nonce 117) to its current
+        nonce to be explained by the /anchors list it fetched, so a second anchor
+        of a day with another root is a mismatch. Before the anchor it prints ok
+        (not yet anchored on Base), and it fails when there is still no anchor 48
+        hours after the day ended. retry (exit 4) means Base already has an anchor
+        for a day after the newest anchored day on /anchors, cached for up to
+        three hours; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a
         seller or third party who saved one can confirm vet402 did not rewrite it
         later. No key.
         30 requests per minute per IP.

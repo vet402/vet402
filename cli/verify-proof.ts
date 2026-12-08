@@ -6,26 +6,28 @@
 //   受領証の本文        固定の鍵の署名と、日のバイト列の行・Base の刻印。--receipt-file / --receipt-sha256 の写しがあれば一致も必須
 //                       （写しが無ければ「vet402 が今出している受領証」と最後の行に書く。出し直し〈supersedes〉で中身を替えられるため）
 //   証明・日のバイト列   CLI が木と day root を作り直し、Base の刻印の root と照らす
-//   どの tx を読むか     /anchors の anchoredTx。Base で from・to・status・calldata の day と root を確かめ、NONCE_CHECK_FROM_DAY から後は
-//                       刻む財布の nonce の隣（n-1 と n+1）が別の日の刻印か、刻印の calldata を持つ失敗した取引であることも確かめる
-//                       （同じ日の 2 本目・刻印以外の取引が隣にあれば mismatch。隣は nonce から Base で探すので /anchors に頼らない）
+//   どの tx を読むか     /anchors の anchoredTx。Base で from・to・status・calldata の day と root を確かめ、日が NONCE_CHECK_FROM_DAY 以後なら
+//                       その日の刻印（既定は固定の nonce 117）から財布の今の nonce − 1 まで、刻む財布の全 tx を Base で特定し、
+//                       取得した /anchors の一覧 1 つで全部が説明できるか確かめる（checkSignerHistory）。同じ日に root の違う刻印が
+//                       2 本あれば、一覧がどちらを載せても mismatch（確かめる人ごとに一覧を出し分けても、どの一覧でも落ちる）
 //   刻印前の日の root    vet402 の /anchors とだけ照らす（最後の行に書く）。日の終わりから48時間を過ぎて刻印が無ければ失敗
 //
 // 信じる物（vet402 の API の外）:
 //   PINNED_SIGNING_KEYS  受領証の署名の公開鍵（このファイルに固定。--trust-key-file で自分が保存した鍵の束に替えられる）
 //   ANCHOR_SIGNER        日次 root を Base に刻む財布（このファイルに固定）
-//   NONCE_CHECK_FROM_DAY 隣の nonce を確かめる最初の日（このファイルに固定。--nonce-check-from で替えられる）
+//   NONCE_CHECK_FROM_*   財布の全 tx を確かめ始める日と nonce（このファイルに固定。--nonce-check-from で日を替えられる。
+//                       そのときの nonce は一覧のその日の刻印から取る）
 //   Base の RPC          既定 https://mainnet.base.org（--rpc で自分のノードに替えられる）。chainId 8453 を確かめる
 //
 // 最後の行と exit:
 //   ok (on-chain[, ...])                 全部通り Base の刻印とも一致（0）。写しと照らしていなければ、遅い刻印なら、そう書く
 //   ok (not yet anchored on Base ...)    刻印がまだ無く、日の終わりから48時間以内（0。--require-onchain なら 2）
-//   retry (...)                          この日が /anchors の最新の刻印で、財布はもう次の日の刻印を送っているが一覧に載っていない
-//                                        （一覧は CDN に最大3時間残る。刻印の直後に出うる。時間をおいてもう一度・4）
+//   retry (...)                          財布が一覧の最後の日より後の日の刻印を送っていて、一覧にまだ載っていない
+//                                        （一覧は CDN に最大3時間残る。その刻印のブロック時刻から4時間以内だけ。過ぎれば mismatch・4）
 //   fail (not anchored on Base within 48h of the day's end)   刻印が無いまま48時間を過ぎた（3）
 //   mismatch                             どれかが違う（1）
 //   error                                取れなかった（1）
-// 照合していないこと（毎回 NOTE で出す）: RPC の正直さ。NONCE_CHECK_FROM_DAY より前の日は、刻印の隣の nonce。
+// 照合していないこと（毎回 NOTE で出す）: RPC の正直さ。NONCE_CHECK_FROM_DAY より前の日は、その日の刻印が 1 本だけか。
 // Usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>]
 //          [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json]
 //          [--nonce-check-from <YYYY-MM-DD>]
@@ -56,15 +58,15 @@ export const PINNED_SIGNING_KEYS: readonly PinnedKey[] = [
 export const ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
 export const BASE_CHAIN_ID = "0x2105";
 /**
- * 刻印の隣の nonce を確かめる最初の日。刻印の n-1 と n+1 が別の日の刻印（か刻印の calldata を持つ失敗した取引）であることを確かめる。
- * こうすると、同じ日に 2 本目の刻印（作り直した root）を送れば、どこに送っても、その 2 本目の隣か元の刻印の隣で見える。
- * これより前の日は確かめない: 2026-11-24 にまとめて刻んだとき、nonce 102 に 2026-08-14 の 2 本目（同じ root）を送っていて、
- * 2026-11-22（nonce 101）の次が「前の日の刻印」に見え mismatch になるため（2026-12-08 に Base で確認）。
- * 2026-12-05〜12-07（nonce 115〜117）は隣が pass（同日に Base で確認）。
+ * 刻む財布の全 tx を確かめ始める日と、その日の刻印の nonce・ブロック（2026-12-08 に Base で読んだ 12/07 の刻印
+ * 0xc3f9d36e…8183・nonce 117・block 67690658。この時点で財布の nonce は 118）。この日以後の日を確かめるとき、nonce 117 から
+ * 財布の今の nonce − 1 まで全部を見る。nonce は /anchors から取らずここに固定する（一覧が始まりをずらして 2 本目を外へ出せないように）。
+ * これより前は確かめない: 2026-11-24 にまとめて刻んだ回に、刻印の無い日の刻み直しなどが混ざっている（nonce 102 は 2026-08-14 の
+ * 同じ root の 2 本目）。
  */
 export const NONCE_CHECK_FROM_DAY = "2026-12-07";
-/** 隣を探すとき、失敗した取引をいくつまで跨ぐか。 */
-export const MAX_FAILED_NEIGHBORS = 8;
+export const NONCE_CHECK_FROM_NONCE = 117;
+export const NONCE_CHECK_FROM_BLOCK = 67_690_658;
 /** 日の終わりからこれだけ経っても刻印が無ければ、ok を出さずに失敗にする（刻印は普段、封印の約 45 分後）。 */
 export const MAX_UNANCHORED_HOURS = 48;
 export const DEFAULT_BASE_RPC = "https://mainnet.base.org";
@@ -353,161 +355,261 @@ export async function verifyBaseAnchor(input: {
   };
 }
 
+/** JSON-RPC をまとめて叩く関数（配列で送る）。結果は calls と同じ順。試験では差し替える。 */
+export type JsonRpcBatch = (calls: readonly { method: string; params: unknown[] }[]) => Promise<unknown[]>;
+
+/** 1 回ずつ叩く関数から、まとめ叩きの形を作る（試験用）。 */
+export function batchFromRpc(rpc: JsonRpc): JsonRpcBatch {
+  return (calls) => Promise.all(calls.map((c) => rpc(c.method, c.params)));
+}
+
+/** まとめ叩きから 1 回ずつ叩く関数を作る（同じ速さの制限の下で送るため）。 */
+export function rpcFromBatch(batch: JsonRpcBatch): JsonRpc {
+  return async (method, params) => (await batch([{ method, params }]))[0];
+}
+
+const rateLimited = (e: { code?: number; message?: string } | undefined) => e?.code === -32007 || /limit|too many/i.test(String(e?.message ?? ""));
+
+/**
+ * JSON-RPC を配列で送る。公開の Base RPC（mainnet.base.org）は要素ごとに数えて 1 秒 25 件までで、超えた要素は -32007 を返し、
+ * 200 件の配列は HTTP 429 になる（2026-12-08 に確かめた）。だから直近 intervalMs に送る要素を chunk 件までに抑え、制限で落ちた要素だけ待って送り直す。
+ */
+export function fetchJsonRpcBatch(url: string, opts: { chunk?: number; intervalMs?: number; maxTries?: number } = {}): JsonRpcBatch {
+  const chunk = opts.chunk ?? 20;
+  const interval = opts.intervalMs ?? 1000;
+  const maxTries = opts.maxTries ?? 8;
+  let id = 0;
+  const sent: { at: number; n: number }[] = []; // 直近 intervalMs に送った要素の数（要素ごとに数える制限に合わせる）
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const pace = async (n: number) => {
+    for (;;) {
+      const now = Date.now();
+      while (sent.length > 0 && sent[0].at <= now - interval) sent.shift();
+      const inWindow = sent.reduce((a, x) => a + x.n, 0);
+      if (inWindow + n <= chunk || sent.length === 0) break;
+      await sleep(sent[0].at + interval - now + 1);
+    }
+    sent.push({ at: Date.now(), n });
+  };
+  return async (calls) => {
+    const out: unknown[] = new Array(calls.length).fill(null);
+    let todo = calls.map((_, i) => i);
+    for (let attempt = 0; todo.length > 0; attempt += 1) {
+      if (attempt >= maxTries) throw new Error(`the RPC kept rate-limiting ${todo.length} call(s) after ${maxTries} tries (use --rpc with your own Base node)`);
+      if (attempt > 0) await sleep(interval * attempt);
+      const again: number[] = [];
+      for (let s = 0; s < todo.length; s += chunk) {
+        const part = todo.slice(s, s + chunk);
+        const ids = part.map(() => ++id);
+        await pace(part.length);
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(part.map((i, j) => ({ jsonrpc: "2.0", id: ids[j], method: calls[i].method, params: calls[i].params }))),
+        });
+        if (res.status === 429) {
+          again.push(...part);
+          continue;
+        }
+        if (!res.ok) throw new Error(`batch of ${part.length} -> HTTP ${res.status}`);
+        const body = (await res.json()) as unknown;
+        if (!Array.isArray(body)) {
+          const err = (body as { error?: { code?: number; message?: string } } | null)?.error;
+          if (rateLimited(err)) {
+            again.push(...part);
+            continue;
+          }
+          throw new Error(`the RPC does not answer JSON-RPC batches (${err?.message ?? "not an array"})`);
+        }
+        const byId = new Map((body as { id?: number; result?: unknown; error?: { code?: number; message?: string } }[]).map((r) => [r.id, r]));
+        part.forEach((i, j) => {
+          const r = byId.get(ids[j]);
+          if (!r || (r.error && rateLimited(r.error))) again.push(i);
+          else if (r.error) throw new Error(`${calls[i].method} -> ${r.error.message ?? "rpc error"}`);
+          else out[i] = r.result ?? null;
+        });
+      }
+      todo = again;
+    }
+    return out;
+  };
+}
+
+type RawTx = { hash?: string; from?: string; to?: string | null; input?: string; value?: string; nonce?: string; blockNumber?: string | null };
 /** 刻む財布の 1 つの取引を読んだ形。anchor は「自分宛て・value 0・vet402-anchor:v1 の calldata」のときだけ。 */
-type SignerTx = { hash: string; nonce: number; block: number; succeeded: boolean; anchorDay: string | null };
+type SignerTx = { hash: string; nonce: number; block: number; succeeded: boolean; anchor: { day: string; root: string } | null };
 
 const hexNum = (v: unknown): number => Number(BigInt(String(v)));
+const hexOfNum = (n: number) => `0x${n.toString(16)}`;
+const isSigner = (a: unknown) => String(a ?? "").toLowerCase() === ANCHOR_SIGNER.toLowerCase();
 
-async function signerTxFrom(rpc: JsonRpc, tx: { hash?: string; from?: string; to?: string | null; input?: string; value?: string; nonce?: string; blockNumber?: string | null }): Promise<SignerTx | null> {
-  if (!tx.hash || typeof tx.nonce !== "string" || !tx.blockNumber) return null;
-  if (String(tx.from ?? "").toLowerCase() !== ANCHOR_SIGNER.toLowerCase()) return null;
-  const receipt = (await rpc("eth_getTransactionReceipt", [tx.hash])) as { status?: string } | null;
-  const shaped = String(tx.to ?? "").toLowerCase() === ANCHOR_SIGNER.toLowerCase() && (tx.value === undefined || BigInt(tx.value) === 0n);
+function signerTxOf(tx: RawTx, receipt: { status?: string } | null): SignerTx | null {
+  if (!tx.hash || typeof tx.nonce !== "string" || !tx.blockNumber || !isSigner(tx.from)) return null;
+  const shaped = isSigner(tx.to) && (tx.value === undefined || BigInt(tx.value) === 0n);
+  const parsed = shaped ? parseAnchorCalldata(String(tx.input ?? "")) : null;
   return {
     hash: tx.hash.toLowerCase(),
     nonce: hexNum(tx.nonce),
     block: hexNum(tx.blockNumber),
     succeeded: receipt?.status === "0x1",
-    anchorDay: shaped ? parseAnchorCalldata(String(tx.input ?? ""))?.day ?? null : null,
+    anchor: parsed ? { day: parsed.day, root: parsed.root } : null,
   };
 }
 
-async function signerTxByHash(rpc: JsonRpc, hash: string): Promise<SignerTx | null> {
-  const tx = (await rpc("eth_getTransactionByHash", [hash])) as Parameters<typeof signerTxFrom>[1] | null;
-  return tx ? signerTxFrom(rpc, { ...tx, hash }) : null;
-}
+/** 照合の結果。pending は「一覧に未登録の末尾の刻印があり、その刻印から PENDING_LISTING_HOURS 以内」（retry・exit 4）。 */
+export type HistoryResult = { status: "pass" | "mismatch" | "pending"; detail: string };
+
+/** 一覧に載っていない末尾の刻印を待つ長さ（その刻印のブロック時刻から）。一覧は CDN に最大 3 時間残る。過ぎれば失敗。 */
+export const PENDING_LISTING_HOURS = 4;
 
 /**
- * 刻む財布の nonce k の取引を Base で探す（tx を nonce で引く RPC は無いので、ブロックごとの nonce を二分探索し、
- * 見つけたブロックの取引から財布の nonce k を拾う）。hi までに送っていなければ null。/anchors は使わない。
+ * 照合の始まる nonce（fromNonce。無ければ一覧の fromDay の刻印の nonce）から、刻む財布の今の nonce − 1 まで、
+ * 全 nonce の取引を Base で特定し、どれも次のどれかであることを確かめる（一覧 1 つで全部が説明できるか）:
+ *   a. 成功した刻印で、calldata の日と root が一覧のその日の root と一致する（一覧の載せる tx そのもの）
+ *   b. 一覧の日と同じ日・同じ root の重複の刻印（何も変えないので許す。2026-08-14 の nonce 102 と同じ型）
+ *   c. 刻印の calldata を持つ失敗した取引（何も刻まないので隙間として許す）
+ *   d. 一覧で最後に刻印のある日より後の日の、一覧に未登録の刻印 → pending（ブロック時刻から PENDING_LISTING_HOURS を過ぎれば mismatch）
+ * それ以外（root の食い違い・刻印でない取引・一覧の途中にある未登録の日の刻印・一覧が載せる tx が範囲に無い）は mismatch。
+ * 同じ日に root の違う刻印が 2 本あれば、一覧がどちらを載せても、もう 1 本が a にも b にも当たらず mismatch になる
+ * （確かめる人ごとに一覧を出し分けても、どの一覧でも落ちる）。
+ * tx を nonce で引く RPC は無いので、一覧の tx を手がかりに置き、残りの nonce はブロックごとの nonce を並べて二分探索する（配列でまとめて叩く）。
  */
-async function signerTxByNonce(rpc: JsonRpc, k: number, lo: number, hi: number): Promise<SignerTx | null> {
-  const seen = new Map<number, number>();
-  const countAt = async (b: number) => {
-    if (!seen.has(b)) seen.set(b, hexNum((await rpc("eth_getTransactionCount", [ANCHOR_SIGNER, `0x${b.toString(16)}`])) ?? "0x0"));
-    return seen.get(b)!;
-  };
-  if ((await countAt(hi)) <= k) return null;
-  let low = Math.max(0, Math.min(lo, hi));
-  for (let span = Math.max(1, hi - low); low > 0 && (await countAt(low)) > k; span *= 2) low = Math.max(0, low - span);
-  // count(low) <= k < count(hi): nonce k はブロック (low, hi] のどこか（low が 0 で count(0) > k ならブロック 0）。
-  let high = (await countAt(low)) > k ? low : hi;
-  while (high - low > 1) {
-    const mid = Math.floor((low + high) / 2);
-    if ((await countAt(mid)) > k) high = mid;
-    else low = mid;
-  }
-  const block = (await rpc("eth_getBlockByNumber", [`0x${high.toString(16)}`, true])) as { transactions?: unknown[] } | null;
-  for (const t of block?.transactions ?? []) {
-    if (typeof t !== "object" || t === null) continue;
-    const tx = t as Parameters<typeof signerTxFrom>[1];
-    if (String(tx.from ?? "").toLowerCase() === ANCHOR_SIGNER.toLowerCase() && typeof tx.nonce === "string" && hexNum(tx.nonce) === k) {
-      return signerTxFrom(rpc, { ...tx, blockNumber: tx.blockNumber ?? `0x${high.toString(16)}` });
-    }
-  }
-  throw new Error(`nonce ${k} of ${ANCHOR_SIGNER} not found in block ${high}`);
-}
-
-export type NeighborResult = { status: "pass" | "mismatch" | "stale"; detail: string };
-
-/** 隣を探すとき、前の刻印が /anchors に無いときに遡る幅（Base は 2 秒に 1 ブロック。2 日分）。 */
-const SEARCH_BACK_BLOCKS = 86_400;
-
-/**
- * 日 D の刻印（nonce n）の隣を確かめる。D から離れた日は見ないので、RPC の呼び出しは日が経っても増えない。
- *   n-1: D より前の日の成功した刻印。間に挟まってよいのは、D 以前の日の刻印の calldata を持つ失敗した取引（送り直し）だけ。
- *   n+1: D より後の日の成功した刻印。間に挟まってよいのは、D より後の日の刻印の calldata を持つ失敗した取引だけ。
- *   D が /anchors の最新の刻印で、財布が n+1 から先を送っているのに一覧に無ければ stale（一覧が古い。mismatch にしない）。
- * 刻印以外の取引・同じ日の 2 本目の成功した刻印・順番の逆な刻印・/anchors が別の tx を載せている日の刻印が隣にあれば mismatch。
- */
-export async function checkAnchorNeighbors(input: {
-  day: string;
-  txHash: string;
-  nonce: number;
-  block: number;
+export async function checkSignerHistory(input: {
+  fromDay: string;
+  fromNonce?: number | null;
+  /** fromNonce の刻印のあるブロック（探す幅を狭める手がかり。違っていても答えは変わらない）。 */
+  fromBlockHint?: number | null;
   anchors: readonly DayHead[];
-  rpc: JsonRpc;
-}): Promise<NeighborResult> {
-  const { day, nonce: n, block: b, rpc } = input;
-  const bad = (detail: string): NeighborResult => ({ status: "mismatch", detail });
-  const listed = new Map<string, string>();
+  batch: JsonRpcBatch;
+  nowMs: number;
+}): Promise<HistoryResult> {
+  const { fromDay, batch } = input;
+  const bad = (detail: string): HistoryResult => ({ status: "mismatch", detail });
+  const listed = new Map<string, { tx: string; root: string }>();
   for (const a of input.anchors) {
     if (!a.anchoredTx) continue;
     if (listed.has(a.day)) return bad(`vet402 lists two anchors for ${a.day}`);
-    listed.set(a.day, String(a.anchoredTx).toLowerCase());
+    listed.set(a.day, { tx: String(a.anchoredTx).toLowerCase(), root: String(a.rootHash ?? "").toLowerCase() });
   }
-  const listedDifferently = (t: SignerTx) => t.anchorDay !== null && listed.has(t.anchorDay) && listed.get(t.anchorDay) !== t.hash;
-  const days = [...listed.keys()].sort();
-  const prevDay = days.filter((d) => d < day).pop() ?? null;
-  const nextDay = days.find((d) => d > day) ?? null;
-  const describe = (t: SignerTx) =>
-    `nonce ${t.nonce} (${t.hash}) is ${t.succeeded ? "a successful" : "a failed"} ${t.anchorDay ? `anchor of ${t.anchorDay}` : "transaction that is not an anchor"}`;
+  const lastListedDay = [...listed.keys()].sort().pop() ?? null;
 
-  // n-1 の側。
-  let prevNote = "nonce 0";
-  if (n > 0) {
-    let listedPrev: SignerTx | null = null;
-    if (prevDay) {
-      listedPrev = await signerTxByHash(rpc, listed.get(prevDay)!);
-      if (!listedPrev || !listedPrev.succeeded || listedPrev.anchorDay !== prevDay) return bad(`the anchor vet402 lists for ${prevDay} is not a successful anchor of ${prevDay} from ${ANCHOR_SIGNER}`);
-      if (listedPrev.nonce >= n) return bad(`the anchor of the earlier day ${prevDay} has nonce ${listedPrev.nonce}, after ${day}'s anchor (nonce ${n})`);
+  const [latestHex] = await batch([{ method: "eth_blockNumber", params: [] }]);
+  const latest = hexNum(latestHex ?? "0x0");
+  const [endHex] = await batch([{ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(latest)] }]);
+  const end = hexNum(endHex ?? "0x0");
+
+  // 一覧の tx（fromDay から後の日）を手がかりに読む。どれも範囲の中の、その日の成功した刻印でなければならない。
+  const known = new Map<number, SignerTx>();
+  const hinted = [...listed.entries()].filter(([d]) => d >= fromDay);
+  const hintRes = await batch(hinted.flatMap(([, v]) => [
+    { method: "eth_getTransactionByHash", params: [v.tx] },
+    { method: "eth_getTransactionReceipt", params: [v.tx] },
+  ]));
+  const listedTx = new Map<string, SignerTx>();
+  hinted.forEach(([d, v], i) => {
+    const raw = hintRes[2 * i] as RawTx | null;
+    const t = raw ? signerTxOf({ ...raw, hash: v.tx }, hintRes[2 * i + 1] as { status?: string } | null) : null;
+    if (t) listedTx.set(d, t);
+  });
+  for (const [d, v] of hinted) {
+    const t = listedTx.get(d);
+    if (!t || !t.succeeded || t.anchor?.day !== d) return bad(`the anchor vet402 lists for ${d} (${v.tx}) is not a successful anchor of ${d} from ${ANCHOR_SIGNER}`);
+  }
+  const start = input.fromNonce ?? listedTx.get(fromDay)?.nonce ?? null;
+  if (start === null) return bad(`vet402 lists no anchor for ${fromDay}, where the check of the signer's transactions starts`);
+  if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
+  for (const [d, t] of listedTx) {
+    if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
+    known.set(t.nonce, t);
+  }
+
+  // 残りの nonce を二分探索で探す。count(b) = ブロック b までに財布が送った数。nonce k は count(b) > k となる最初のブロックにある。
+  // 不変条件 count(lo) <= k < count(hi)。lo = -1 は「最初のブロックの前」（count 0）。
+  const missing: number[] = [];
+  for (let k = start; k < end; k += 1) if (!known.has(k)) missing.push(k);
+  if (missing.length > 0) {
+    const knownSorted = [...known.values()].sort((x, y) => x.nonce - y.nonce);
+    const bounds = new Map<number, { lo: number; hi: number }>();
+    const hint = input.fromBlockHint ?? null;
+    let hintOk = false;
+    if (hint !== null && hint > 0) {
+      const [c] = await batch([{ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(hint - 1)] }]);
+      hintOk = hexNum(c ?? "0x0") <= start;
     }
-    let k = n - 1;
-    for (let steps = 0; ; steps += 1, k -= 1) {
-      if (k < 0) break;
-      if (steps >= MAX_FAILED_NEIGHBORS) return bad(`more than ${MAX_FAILED_NEIGHBORS} failed transactions before ${day}'s anchor`);
-      const t = listedPrev && listedPrev.nonce === k ? listedPrev : await signerTxByNonce(rpc, k, listedPrev?.block ?? Math.max(0, b - SEARCH_BACK_BLOCKS), b);
-      if (!t) return bad(`nonce ${k} of ${ANCHOR_SIGNER} not readable before ${day}'s anchor`);
-      if (!t.anchorDay) return bad(`${describe(t)}, next to ${day}'s anchor (the anchor wallet sends only anchors)`);
-      if (t.succeeded) {
-        if (t.anchorDay === day) return bad(`${describe(t)}: a second anchor of ${day}`);
-        if (t.anchorDay > day) return bad(`${describe(t)}, sent before ${day}'s anchor`);
-        if (listedDifferently(t)) return bad(`${describe(t)}, but vet402 lists ${listed.get(t.anchorDay)} for ${t.anchorDay}`);
-        prevNote = `nonce ${k} is the anchor of ${t.anchorDay}${steps > 0 ? ` (then ${steps} failed resend(s))` : ""}`;
-        break;
+    for (const k of missing) {
+      const below = knownSorted.filter((t) => t.nonce < k).pop();
+      const above = knownSorted.find((t) => t.nonce > k);
+      bounds.set(k, { lo: below ? below.block - 1 : hintOk ? hint! - 1 : -1, hi: above ? above.block : latest });
+    }
+    const counts = new Map<number, number>([[-1, 0]]);
+    for (;;) {
+      const open = [...bounds.entries()].filter(([, b]) => b.hi - b.lo > 1);
+      if (open.length === 0) break;
+      const mids = [...new Set(open.map(([, b]) => Math.floor((b.lo + b.hi) / 2)))].filter((m) => !counts.has(m));
+      const res = await batch(mids.map((m) => ({ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(m)] })));
+      mids.forEach((m, i) => counts.set(m, hexNum(res[i] ?? "0x0")));
+      for (const [k, b] of open) {
+        const mid = Math.floor((b.lo + b.hi) / 2);
+        if (counts.get(mid)! > k) b.hi = mid;
+        else b.lo = mid;
       }
-      if (t.anchorDay > day) return bad(`${describe(t)}, sent before ${day}'s anchor`);
     }
+    const blocks = [...new Set([...bounds.values()].map((b) => b.hi))];
+    const blockRes = await batch(blocks.map((b) => ({ method: "eth_getBlockByNumber", params: [hexOfNum(b), true] })));
+    const found: RawTx[] = [];
+    for (const k of missing) {
+      const b = bounds.get(k)!.hi;
+      const txs = (blockRes[blocks.indexOf(b)] as { transactions?: unknown[] } | null)?.transactions ?? [];
+      const t = txs.find((x): x is RawTx => typeof x === "object" && x !== null && isSigner((x as RawTx).from) && typeof (x as RawTx).nonce === "string" && hexNum((x as RawTx).nonce) === k);
+      if (!t || !t.hash) throw new Error(`nonce ${k} of ${ANCHOR_SIGNER} not found in block ${b}`);
+      found.push({ ...t, blockNumber: t.blockNumber ?? hexOfNum(b) });
+    }
+    const receipts = await batch(found.map((t) => ({ method: "eth_getTransactionReceipt", params: [t.hash] })));
+    found.forEach((t, i) => {
+      const s = signerTxOf(t, receipts[i] as { status?: string } | null);
+      if (s) known.set(s.nonce, s);
+    });
   }
 
-  // n+1 の側。
-  let listedNext: SignerTx | null = null;
-  if (nextDay) {
-    listedNext = await signerTxByHash(rpc, listed.get(nextDay)!);
-    if (!listedNext || !listedNext.succeeded || listedNext.anchorDay !== nextDay) return bad(`the anchor vet402 lists for ${nextDay} is not a successful anchor of ${nextDay} from ${ANCHOR_SIGNER}`);
-    if (listedNext.nonce <= n) return bad(`the anchor of the later day ${nextDay} has nonce ${listedNext.nonce}, before ${day}'s anchor (nonce ${n})`);
-  }
-  let hi: number;
-  let end: number; // 財布がここまで送っている（n+1..end-1 を見る）
-  if (listedNext) {
-    hi = listedNext.block;
-    end = listedNext.nonce + 1;
-  } else {
-    end = hexNum((await rpc("eth_getTransactionCount", [ANCHOR_SIGNER, "latest"])) ?? "0x0");
-    if (end <= n) return bad(`the signer's nonce now is ${end}, not past ${day}'s anchor (nonce ${n})`);
-    if (end === n + 1) return { status: "pass", detail: `${prevNote}; ${day}'s anchor (nonce ${n}) is the signer's latest transaction` };
-    hi = hexNum((await rpc("eth_blockNumber", [])) ?? "0x0");
-  }
-  let failed = 0;
-  for (let k = n + 1; k < end; k += 1) {
-    if (failed >= MAX_FAILED_NEIGHBORS) return bad(`more than ${MAX_FAILED_NEIGHBORS} failed transactions after ${day}'s anchor`);
-    const t = listedNext && listedNext.nonce === k ? listedNext : await signerTxByNonce(rpc, k, b, hi);
-    if (!t) return bad(`nonce ${k} of ${ANCHOR_SIGNER} not readable after ${day}'s anchor`);
-    if (!t.anchorDay) return bad(`${describe(t)}, next to ${day}'s anchor (the anchor wallet sends only anchors)`);
-    if (t.anchorDay === day && t.succeeded) return bad(`${describe(t)}: a second anchor of ${day}`);
-    if (t.anchorDay <= day) return bad(`${describe(t)}, sent after ${day}'s anchor`);
+  // 全 nonce を分ける。
+  const describe = (t: SignerTx) =>
+    `nonce ${t.nonce} (${t.hash}) is ${t.succeeded ? "a successful" : "a failed"} ${t.anchor ? `anchor of ${t.anchor.day}:${t.anchor.root}` : "transaction that is not an anchor"}`;
+  let listedCount = 0;
+  let dupCount = 0;
+  let failedCount = 0;
+  const pending: SignerTx[] = [];
+  for (let k = start; k < end; k += 1) {
+    const t = known.get(k);
+    if (!t) return bad(`nonce ${k} of ${ANCHOR_SIGNER} not readable on Base`);
+    if (!t.anchor) return bad(`${describe(t)} (the anchor wallet sends only anchors)`);
     if (!t.succeeded) {
-      failed += 1;
+      failedCount += 1;
       continue;
     }
-    if (listedDifferently(t)) return bad(`${describe(t)}, but vet402 lists ${listed.get(t.anchorDay)} for ${t.anchorDay}`);
-    if (!listedNext) {
-      return { status: "stale", detail: `${describe(t)}, which vet402's /anchors does not list yet; nothing else sits next to ${day}'s anchor` };
+    const row = listed.get(t.anchor.day);
+    if (row) {
+      if (t.anchor.root !== row.root) return bad(`${describe(t)}, but vet402's list gives ${t.anchor.day} the root ${row.root} (a second anchor of that day with another root)`);
+      if (t.hash === row.tx) listedCount += 1;
+      else dupCount += 1;
+      continue;
     }
-    return { status: "pass", detail: `${prevNote}; nonce ${k} is the anchor of ${t.anchorDay}${failed > 0 ? ` (after ${failed} failed attempt(s))` : ""}` };
+    if (lastListedDay !== null && t.anchor.day <= lastListedDay) return bad(`${describe(t)}, a day vet402's list does not show as anchored, before its last anchored day ${lastListedDay}`);
+    pending.push(t);
   }
-  // listedNext があればループの中で必ず返る。ここに来るのは、最新の刻印の後が失敗した取引だけのとき（送り直しが一覧にまだ無い）。
-  return { status: "stale", detail: `after ${day}'s anchor the signer has sent only ${failed} failed anchor attempt(s) for later days; the resend is not listed yet` };
+  const summary = `every signer transaction from nonce ${start} to ${end - 1} is explained by vet402's list: ${listedCount} listed anchor(s), ${dupCount} same-root duplicate(s), ${failedCount} failed anchor attempt(s)`;
+  if (pending.length === 0) return { status: "pass", detail: summary };
+  const blockRes = await batch(pending.map((t) => ({ method: "eth_getBlockByNumber", params: [hexOfNum(t.block), false] })));
+  for (const [i, t] of pending.entries()) {
+    const ts = (blockRes[i] as { timestamp?: string } | null)?.timestamp;
+    const atMs = ts ? hexNum(ts) * 1000 : null;
+    if (atMs === null || input.nowMs - atMs > PENDING_LISTING_HOURS * 3_600_000) {
+      return bad(`${describe(t)}, still not in vet402's list ${PENDING_LISTING_HOURS}h after its block time${atMs ? ` ${new Date(atMs).toISOString()}` : " (unreadable)"}`);
+    }
+  }
+  return {
+    status: "pending",
+    detail: `${summary}; ${pending.length} newer anchor(s) on Base are not in the list yet (${pending.map((t) => `nonce ${t.nonce} for ${t.anchor!.day}`).join(", ")})`,
+  };
 }
 
 /** calldata の commitments の指紋が、vet402 の公開する指紋の一覧にあるか。今の文書の指紋はこの CLI が sha256 を取り直す。 */
@@ -528,11 +630,14 @@ export function finalVerdict(
   bundleOk: boolean,
   anchor: BaseAnchorResult | null,
   requireOnchain: boolean,
-  opts: { day?: string; extraOk?: boolean; heldChecked?: boolean; nowMs?: number; listStale?: boolean } = {},
+  opts: { day?: string; extraOk?: boolean; heldChecked?: boolean; nowMs?: number; listPending?: boolean } = {},
 ): { line: string; code: number } {
   if (!bundleOk || anchor === null || anchor.status === "mismatch" || opts.extraOk === false) return { line: "mismatch", code: 1 };
-  if (anchor.status === "on_chain" && opts.listStale) {
-    return { line: "retry (vet402's anchor list is older than Base; the next anchor is on Base but not listed yet. Try again in a few hours)", code: 4 };
+  if (anchor.status === "on_chain" && opts.listPending) {
+    return {
+      line: `retry (vet402's anchor list is older than Base; a newer anchor is on Base but not listed yet. Try again in a few hours; it fails if still unlisted ${PENDING_LISTING_HOURS}h after that anchor)`,
+      code: 4,
+    };
   }
   const dayEnd = opts.day ? Date.parse(`${opts.day}T00:00:00Z`) + 86_400_000 : null;
   const copyNote = opts.heldChecked ? "" : ", receipt as vet402 serves it now, not compared with a copy you saved";
@@ -558,7 +663,7 @@ export function finalVerdict(
 /** 照合していないことの一覧（毎回出す）。 */
 export function notCheckedNote(nonceChecked: boolean): string {
   const items = ["the RPC itself is trusted (use --rpc with your own Base node)"];
-  if (!nonceChecked) items.unshift(`that this is the only Base anchor for the day (the signer's neighboring nonces are checked only for days from ${NONCE_CHECK_FROM_DAY} with an anchor on Base)`);
+  if (!nonceChecked) items.unshift(`that this is the only Base anchor for the day (every transaction of the anchor wallet is checked only for days from ${NONCE_CHECK_FROM_DAY} with an anchor on Base, against the list vet402 served)`);
   return `NOTE not checked: ${items.join("; ")}`;
 }
 
@@ -612,8 +717,10 @@ export async function verifyAll(input: {
   pinnedKeys?: readonly PinnedKey[];
   getCommitments: () => Promise<CommitmentsDoc>;
   heldReceipt?: HeldReceipt | null;
-  /** 刻印の隣の nonce を確かめるための /anchors の行（D のまわり）。無ければ確かめない（NOTE に出す）。 */
+  /** 財布の全 tx を照らす /anchors の一覧（照合の始まる日から今まで）。無ければ確かめない（NOTE に出す）。 */
   anchors?: readonly DayHead[];
+  /** 配列でまとめて叩く RPC。無ければ rpc を 1 回ずつ叩く。 */
+  rpcBatch?: JsonRpcBatch;
   nonceCheckFromDay?: string;
   nowMs?: number;
 }): Promise<{ lines: string[]; code: number; verdict: string }> {
@@ -623,7 +730,7 @@ export async function verifyAll(input: {
   let anchor: BaseAnchorResult | null = null;
   let extraOk = true;
   let nonceChecked = false;
-  let listStale = false;
+  let listPending = false;
   if (r.ok) {
     anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
     const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
@@ -635,20 +742,23 @@ export async function verifyAll(input: {
     }
     const from = input.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
     if (anchor.status === "on_chain" && input.anchors && input.bundle.day >= from) {
-      if (typeof anchor.nonce !== "number" || typeof anchor.block !== "number") {
-        lines.push(`FAIL anchor_nonce the anchor's nonce or block is not readable on Base`);
-        extraOk = false;
-      } else {
-        const c = await checkAnchorNeighbors({ day: input.bundle.day, txHash: String(input.head?.anchoredTx), nonce: anchor.nonce, block: anchor.block, anchors: input.anchors, rpc: input.rpc });
-        lines.push(`${c.status === "pass" ? "PASS" : c.status === "stale" ? "WAIT" : "FAIL"} anchor_nonce ${c.detail}`);
-        extraOk = extraOk && c.status !== "mismatch";
-        nonceChecked = c.status === "pass";
-        listStale = c.status === "stale";
-      }
+      const pinned = from === NONCE_CHECK_FROM_DAY;
+      const c = await checkSignerHistory({
+        fromDay: from,
+        fromNonce: pinned ? NONCE_CHECK_FROM_NONCE : null,
+        fromBlockHint: pinned ? NONCE_CHECK_FROM_BLOCK : null,
+        anchors: input.anchors,
+        batch: input.rpcBatch ?? batchFromRpc(input.rpc),
+        nowMs: input.nowMs ?? Date.now(),
+      });
+      lines.push(`${c.status === "pass" ? "PASS" : c.status === "pending" ? "WAIT" : "FAIL"} anchor_nonce ${c.detail}`);
+      extraOk = extraOk && c.status !== "mismatch";
+      nonceChecked = c.status === "pass";
+      listPending = c.status === "pending";
     }
   }
   lines.push(notCheckedNote(nonceChecked));
-  const v = finalVerdict(r.ok, anchor, input.requireOnchain, { day: input.bundle.day, extraOk, heldChecked: r.heldChecked, nowMs: input.nowMs, listStale });
+  const v = finalVerdict(r.ok, anchor, input.requireOnchain, { day: input.bundle.day, extraOk, heldChecked: r.heldChecked, nowMs: input.nowMs, listPending });
   lines.push(v.line);
   return { lines, code: v.code, verdict: v.line };
 }
@@ -656,7 +766,7 @@ export async function verifyAll(input: {
 export async function run(
   purchaseId: string,
   base: string,
-  opts: { rpc?: JsonRpc; requireOnchain?: boolean; pinnedKeys?: readonly PinnedKey[]; heldReceipt?: HeldReceipt | null; nonceCheckFromDay?: string } = {},
+  opts: { rpc?: JsonRpc; rpcBatch?: JsonRpcBatch; requireOnchain?: boolean; pinnedKeys?: readonly PinnedKey[]; heldReceipt?: HeldReceipt | null; nonceCheckFromDay?: string } = {},
 ): Promise<number> {
   // 写しがあれば、その写しの証明を頼む（出し直された後でも、写しそのものが日に入っていたかを確かめる）。
   const held = opts.heldReceipt ?? null;
@@ -667,9 +777,11 @@ export async function run(
   const dayRes = await fetch(`${base}/api/v1/observatory/anchors/day?day=${encodeURIComponent(bundle.day)}`);
   if (!dayRes.ok) throw new Error(`anchors/day -> HTTP ${dayRes.status}`);
   const dayPayload = Buffer.from(await dayRes.arrayBuffer()).toString("utf8");
-  // D と、その前後の日が入る幅だけを頼む（隣の nonce は Base で探すので、前の日が入らなくても確かめられる）。
+  // D と、財布の全 tx を照らし始める日の両方が入る幅を頼む。
   // /anchors は新しい日から最大 366 日分しか返さない。それより古い日は head が見つからない（最後の行は fail になる）。
-  const span = Math.max(3, Math.ceil((Date.now() - Date.parse(`${bundle.day}T00:00:00Z`)) / 86_400_000) + 3);
+  const from = opts.nonceCheckFromDay ?? NONCE_CHECK_FROM_DAY;
+  const oldest = bundle.day < from ? bundle.day : from;
+  const span = Math.min(366, Math.max(3, Math.ceil((Date.now() - Date.parse(`${oldest}T00:00:00Z`)) / 86_400_000) + 3));
   // ヘッドが遅れている間（anchors_head_stale・503）も本文は同じ形で封印済みの日を返す。この日の検算には使える。
   const anchorsRes = await fetch(`${base}/api/v1/observatory/anchors?days=${span}`);
   const anchorsBody = (await anchorsRes.json().catch(() => ({}))) as { anchors?: DayHead[]; error?: string };
@@ -684,7 +796,8 @@ export async function run(
     servedJwks,
     dayPayload,
     head,
-    rpc: opts.rpc ?? fetchJsonRpc(DEFAULT_BASE_RPC),
+    rpc: opts.rpc ?? (opts.rpcBatch ? rpcFromBatch(opts.rpcBatch) : fetchJsonRpc(DEFAULT_BASE_RPC)),
+    rpcBatch: opts.rpcBatch,
     requireOnchain: opts.requireOnchain === true,
     pinnedKeys: opts.pinnedKeys,
     getCommitments: async () => (await getJson(`${base}/api/v1/commitments`)) as CommitmentsDoc,
@@ -718,7 +831,7 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
   }
   if (keyFile) console.log(`INFO signing keys pinned from ${keyFile} (not from vet402)`);
   run(id, arg("base") ?? "https://vet402.com", {
-    rpc: fetchJsonRpc(arg("rpc") ?? DEFAULT_BASE_RPC),
+    rpcBatch: fetchJsonRpcBatch(arg("rpc") ?? DEFAULT_BASE_RPC),
     requireOnchain: process.argv.includes("--require-onchain"),
     pinnedKeys: keyFile ? loadTrustedKeyFile(keyFile) : undefined,
     heldReceipt,

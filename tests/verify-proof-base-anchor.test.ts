@@ -10,7 +10,10 @@ import { ANCHOR_OPERATOR as RWA_ANCHOR_OPERATOR } from "../packages/rwa/addresse
 import {
   ANCHOR_SIGNER,
   PINNED_SIGNING_KEYS,
-  checkAnchorNeighbors,
+  NONCE_CHECK_FROM_NONCE,
+  PENDING_LISTING_HOURS,
+  batchFromRpc,
+  checkSignerHistory,
   checkCommitments,
   dayRootOf,
   finalVerdict,
@@ -22,6 +25,7 @@ import {
   type DayHead,
   type HeldReceipt,
   type JsonRpc,
+  type JsonRpcBatch,
   type PinnedKey,
   type ProofBundle,
 } from "../cli/verify-proof";
@@ -128,6 +132,7 @@ async function runAll(o: {
   nowMs?: number;
   anchors?: DayHead[];
   nonceCheckFromDay?: string;
+  rpcBatch?: JsonRpcBatch;
 }) {
   return verifyAll({
     purchaseId: o.bundle.purchase_id,
@@ -143,6 +148,7 @@ async function runAll(o: {
     nowMs: o.nowMs ?? DAY_END + 12 * 3_600_000,
     anchors: o.anchors,
     nonceCheckFromDay: o.nonceCheckFromDay,
+    rpcBatch: o.rpcBatch,
   });
 }
 const DAY_END = Date.parse(`${DAY}T00:00:00Z`) + 86_400_000;
@@ -347,157 +353,269 @@ test("受1 同じ purchase_id で中身を差し替えた受領証を日に入�
   assert.match(none.verdict, /not compared with a copy you saved/);
 });
 
-/** 刻印の隣の nonce の試験の世界: 12-08 が nonce 118、12-09 が 119、この日（12-10）が 120。 */
-function neighborWorld() {
+// ---- 刻む財布の全 tx の照合（checkSignerHistory）。Base の模型: 財布の取引を nonce 順に並べ、1 日分（43,200 ブロック）ずつ置く。
+// eth_getTransactionCount はブロックごとに数え、eth_getBlockByNumber のブロック時刻はどれも DAY_END + 11h。
+type STx = { hash: string; day?: string; root?: string; from?: string; to?: string; input?: string; status?: string; sameBlockAsPrev?: boolean };
+let stxSeq = 0x5000;
+const newHash = () => `0x${(++stxSeq).toString(16).padStart(64, "0")}`;
+const A = (day: string, root = shaHex(`r${day}`), extra: Partial<STx> = {}): STx => ({ hash: newHash(), day, root, ...extra });
+const BLOCK_TIME_MS = DAY_END + 11 * 3_600_000;
+
+function seqChain(seq: STx[], opts: { start?: number; batches?: number[] } = {}) {
+  const start = opts.start ?? 115;
+  let blk = 1_000_000;
+  const txs = seq.map((t, i) => ({ ...t, from: t.from ?? ANCHOR_SIGNER, nonce: start + i, block: t.sameBlockAsPrev ? blk : (blk += 43_200) }));
+  const head = blk + 10;
+  const view = (t: (typeof txs)[number]) => ({
+    hash: t.hash,
+    from: t.from,
+    to: t.to ?? t.from,
+    value: "0x0",
+    nonce: `0x${t.nonce.toString(16)}`,
+    blockNumber: `0x${t.block.toString(16)}`,
+    input: t.input ?? hexOf(`vet402-anchor:v1:${t.day}:${t.root}`),
+  });
+  const find = (h: unknown) => txs.find((t) => t.hash === String(h).toLowerCase());
+  const rpc: JsonRpc = async (method, params) => {
+    const p = params as unknown[];
+    if (method === "eth_chainId") return "0x2105";
+    if (method === "eth_blockNumber") return `0x${head.toString(16)}`;
+    if (method === "eth_getTransactionByHash") {
+      const t = find(p[0]);
+      return t ? view(t) : null;
+    }
+    if (method === "eth_getTransactionReceipt") {
+      const t = find(p[0]);
+      return t ? { status: t.status ?? "0x1" } : null;
+    }
+    if (method === "eth_getTransactionCount") {
+      const b = p[1] === "latest" ? head : Number(BigInt(String(p[1])));
+      return `0x${(start + txs.filter((t) => t.from === ANCHOR_SIGNER && t.block <= b).length).toString(16)}`;
+    }
+    if (method === "eth_getBlockByNumber") {
+      const b = Number(BigInt(String(p[0])));
+      return { timestamp: `0x${Math.floor(BLOCK_TIME_MS / 1000).toString(16)}`, transactions: p[1] === true ? txs.filter((t) => t.block === b).map(view) : [] };
+    }
+    throw new Error(`unexpected ${method}`);
+  };
+  const batch: JsonRpcBatch = async (calls) => {
+    opts.batches?.push(calls.length);
+    return Promise.all(calls.map((c) => rpc(c.method, c.params)));
+  };
+  return { rpc, batch, txs };
+}
+
+/** /anchors の一覧を Base の並びから作る（2026-12〜2027 の日だけ・成功した最初の刻印・skip の日は載せない・override で tx を差し替え）。 */
+function listOf(seq: STx[], skip: string[] = [], override: Record<string, string | null> = {}): DayHead[] {
+  const m = new Map<string, DayHead>();
+  for (const t of seq) {
+    if (!t.day || t.status === "0x0" || (t.from && t.from !== ANCHOR_SIGNER) || t.to || t.input || skip.includes(t.day) || m.has(t.day)) continue;
+    if (t.day < "2026-12-01" || t.day > "2027-12-31") continue; // 攻撃に使う遠い日（2026-01-01・2099-…）は載せない
+    m.set(t.day, { day: t.day, rootHash: t.root!, prevRoot: null, anchoredTx: t.hash });
+  }
+  for (const [d, h] of Object.entries(override)) m.set(d, { ...(m.get(d) ?? { day: d, rootHash: shaHex(`r${d}`), prevRoot: null }), anchoredTx: h });
+  return [...m.values()].sort((a, b) => b.day.localeCompare(a.day));
+}
+
+function seqWorld() {
   const { priv, pinned } = keyOf();
   const w = world(ids.map((id) => signedReceipt(priv, pinned.kid, id)));
   const forged = world([...ids, "44444444-4444-4444-8444-444444444444"].map((id) => signedReceipt(priv, pinned.kid, id)), 3);
-  const th = (n: number) => `0x${n.toString(16).padStart(2, "0").repeat(32)}`;
-  const [T8, T9, T10, T11, FAKE, T12] = [th(0x08), th(0x09), th(0x10), th(0x11), th(0xfa), th(0x12)];
-  const r = (d: string) => shaHex(d);
-  const txs = (extra: Record<string, Tx> = {}): Record<string, Tx> => ({
-    [T8]: anchorTx("2026-12-08", r("d8"), ANCHOR_SIGNER, { nonce: 118 }),
-    [T9]: anchorTx(OTHER_DAY, r("d9"), ANCHOR_SIGNER, { nonce: 119 }),
-    [T10]: anchorTx(DAY, w.root, ANCHOR_SIGNER, { nonce: 120 }),
-    ...extra,
-  });
-  const h8: DayHead = { day: "2026-12-08", rootHash: r("d8"), prevRoot: null, anchoredTx: T8 };
-  const h9: DayHead = { day: OTHER_DAY, rootHash: r("d9"), prevRoot: null, anchoredTx: T9 };
-  const head: DayHead = { day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: T10 };
-  const headF: DayHead = { day: DAY, rootHash: forged.root, prevRoot: PREV, anchoredTx: FAKE };
-  const h11: DayHead = { day: "2026-12-11", rootHash: r("d11"), prevRoot: null, anchoredTx: T11 };
-  const honest = { bundle: w.bundle, payload: w.payload, head, pinned: [pinned] };
-  const fake = { bundle: forged.bundle, payload: forged.payload, head: headF, pinned: [pinned] };
-  return { w, forged, txs, h8, h9, head, headF, h11, honest, fake, r, T8, T9, T10, T11, T12, FAKE };
+  const before = () => ["2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09"].map((d) => A(d)); // nonce 115..119（12-07 = 117）
+  return { w, forged, pinned: [pinned], before };
 }
 
-test("隣の nonce（正直な vet402）: 前の日が n-1・最新か次の日が n+1 → pass。刻印直後に一覧が古ければ retry（exit 4）で mismatch にしない", async () => {
-  const x = neighborWorld();
-  const latest = await runAll({ ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs()) });
-  assert.equal(latest.verdict, "ok (on-chain)", latest.lines.join("\n"));
-  assert.ok(latest.lines.some((l) => l.startsWith("PASS anchor_nonce") && l.includes("latest transaction")));
-  assert.ok(latest.lines.some((l) => l.startsWith("NOTE not checked") && !l.includes("only Base anchor")));
+/** D の検算を全部通す。target は D の刻印として一覧が載せる tx。 */
+async function seqRun(o: {
+  seq: STx[];
+  target: STx;
+  w: ReturnType<typeof world>;
+  pinned: PinnedKey[];
+  anchors?: DayHead[];
+  nowMs?: number;
+  held?: HeldReceipt | null;
+  nonceCheckFromDay?: string;
+  start?: number;
+  /** anchors をそのまま渡す（D の行を差し替えない）。 */
+  exactAnchors?: boolean;
+}) {
+  const { rpc, batch } = seqChain(o.seq, { start: o.start });
+  const head: DayHead = { day: DAY, rootHash: o.w.root, prevRoot: PREV, anchoredTx: o.target.hash };
+  const anchors = o.exactAnchors ? o.anchors! : [...(o.anchors ?? listOf(o.seq)).filter((a) => a.day !== DAY), head];
+  return runAll({ bundle: o.w.bundle, payload: o.w.payload, head, rpc, rpcBatch: batch, pinned: o.pinned, anchors, nowMs: o.nowMs, held: o.held, nonceCheckFromDay: o.nonceCheckFromDay });
+}
 
-  const withNext = await runAll({
-    ...x.honest,
-    anchors: [x.h8, x.h9, x.head, x.h11],
-    rpc: chain(x.txs({ [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 121 }) })),
-  });
-  assert.equal(withNext.verdict, "ok (on-chain)", withNext.lines.join("\n"));
-
-  // 偽失敗1: 次の日の刻印は採掘済みだが、/anchors はまだ載せていない（登録待ちか CDN のキャッシュ）。
-  const mined = await runAll({ ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 121 }) })) });
-  assert.match(mined.verdict, /^retry \(/, mined.lines.join("\n"));
-  assert.equal(mined.code, 4);
-  assert.ok(mined.lines.some((l) => l.startsWith("WAIT anchor_nonce")));
-  assert.ok(!mined.lines.some((l) => l.startsWith("FAIL")));
-
-  // 偽失敗2: 次の日の刻印が失敗した（nonce だけ進み、登録されない）。送り直しが来るまで retry、来て載れば pass。
-  const failedTx = anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 121, status: "0x0" });
-  const failed = await runAll({ ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.T12]: failedTx })) });
-  assert.equal(failed.code, 4, failed.lines.join("\n"));
-  assert.ok(!failed.lines.some((l) => l.startsWith("FAIL")));
-  const resent = await runAll({
-    ...x.honest,
-    anchors: [x.h8, x.h9, x.head, x.h11],
-    rpc: chain(x.txs({ [x.T12]: failedTx, [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 122 }) })),
-  });
-  assert.equal(resent.verdict, "ok (on-chain)", resent.lines.join("\n"));
-  // 後の日を確かめるときも、前に挟まった失敗した送り直しで落ちない。
-  const before = await checkAnchorNeighbors({
-    day: "2026-12-11",
-    txHash: x.T11,
-    nonce: 122,
-    block: 1122,
-    anchors: [x.h9, x.head, x.h11],
-    rpc: chain(x.txs({ [x.T12]: failedTx, [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 122 }) })),
-  });
-  assert.equal(before.status, "pass", before.detail);
-
-  // /anchors に刻印の無い日（null）が挟まる。
-  const gap = await runAll({
-    ...x.honest,
-    anchors: [x.h8, { ...x.h9, anchoredTx: null }, x.head],
-    rpc: chain({ [x.T8]: anchorTx("2026-12-08", x.r("d8"), ANCHOR_SIGNER, { nonce: 119 }), [x.T10]: anchorTx(DAY, x.w.root, ANCHOR_SIGNER, { nonce: 120 }) }),
-  });
-  assert.equal(gap.verdict, "ok (on-chain)", gap.lines.join("\n"));
-  // 前の日が /anchors の幅に入っていなくても、nonce n-1 を Base で探して確かめる。
-  const noPrev = await runAll({ ...x.honest, anchors: [x.head], rpc: chain(x.txs()) });
-  assert.equal(noPrev.verdict, "ok (on-chain)", noPrev.lines.join("\n"));
+test("全 tx の照合の固定値: 12/07 の刻印は nonce 117 から", () => {
+  assert.equal(NONCE_CHECK_FROM_NONCE, 117);
+  assert.equal(PENDING_LISTING_HOURS, 4);
 });
 
-test("隣の nonce（敵対）: 同じ日の2本目・刻印以外の取引・順番の逆・別の日として載せる → mismatch。前の回で守った形も全部", async () => {
-  const x = neighborWorld();
-  const fakeTx = (nonce: number) => anchorTx(DAY, x.forged.root, ANCHOR_SIGNER, { nonce });
-  const cases: [string, Parameters<typeof runAll>[0]][] = [
-    ["2本目(n+1)を /anchors が指す", { ...x.fake, anchors: [x.h8, x.h9, x.headF], rpc: chain(x.txs({ [x.FAKE]: fakeTx(121) })) }],
-    ["2本目が送られ /anchors は正直な1本目を指す", { ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.FAKE]: fakeTx(121) })) }],
-    [
-      "2本目を先に・1本目を後に送って後を隠す",
-      { ...x.fake, anchors: [x.h8, x.h9, x.headF], rpc: chain({ ...x.txs(), [x.FAKE]: fakeTx(120), [x.T10]: anchorTx(DAY, x.w.root, ANCHOR_SIGNER, { nonce: 121 }) }) },
-    ],
-    [
-      "2本目を /anchors で別の日として載せる",
-      { ...x.fake, anchors: [x.h8, x.h9, x.headF, { ...x.h11, anchoredTx: x.T10 }], rpc: chain(x.txs({ [x.FAKE]: fakeTx(121) })) },
-    ],
-    ["同じ日を2行載せる", { ...x.honest, anchors: [x.h8, x.h9, x.head, { ...x.head, anchoredTx: x.FAKE }], rpc: chain(x.txs({ [x.FAKE]: anchorTx(DAY, x.w.root, ANCHOR_SIGNER, { nonce: 121 }) })) }],
-    [
-      "n-1 が刻印以外の取引（送金）",
-      { ...x.honest, anchors: [x.h8, x.head], rpc: chain({ ...x.txs(), [x.T9]: { from: ANCHOR_SIGNER, to: STRANGER, input: "0x", nonce: 119 } }) },
-    ],
-    ["n+1 が刻印以外の取引（最新の日）", { ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.T12]: { from: ANCHOR_SIGNER, to: STRANGER, input: "0x", nonce: 121 } })) }],
-    [
-      "n+1 が刻印以外の失敗した取引",
-      { ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.T12]: { from: ANCHOR_SIGNER, to: ANCHOR_SIGNER, input: "0x", nonce: 121, status: "0x0" } })) },
-    ],
-    [
-      "2本目を何日も後に送り、その日の刻印の nonce に紛れさせる（/anchors はそれを指す）",
-      {
-        ...x.fake,
-        anchors: [x.h8, x.h9, x.headF, x.h11],
-        rpc: chain(
-          x.txs({
-            [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 121 }),
-            [`0x${"c2".repeat(32)}`]: anchorTx("2026-12-12", x.r("d12"), ANCHOR_SIGNER, { nonce: 122 }),
-            [`0x${"c3".repeat(32)}`]: anchorTx("2026-12-13", x.r("d13"), ANCHOR_SIGNER, { nonce: 123 }),
-            [`0x${"c4".repeat(32)}`]: anchorTx("2026-12-14", x.r("d14"), ANCHOR_SIGNER, { nonce: 124 }),
-            [x.FAKE]: fakeTx(125),
-          }),
-        ),
-      },
-    ],
-    [
-      "前の日の刻印として /anchors が別の tx を載せる（n-1 は本当の前の日の刻印）",
-      { ...x.honest, anchors: [x.h8, { ...x.h9, anchoredTx: x.T12 }, x.head], rpc: chain(x.txs({ [x.T12]: anchorTx(OTHER_DAY, x.r("d9"), ANCHOR_SIGNER, { nonce: 117 }) })) },
-    ],
-    [
-      "次の日の刻印の nonce が n より前",
-      { ...x.honest, anchors: [x.h9, x.head, x.h11], rpc: chain({ ...x.txs(), [x.T11]: anchorTx("2026-12-11", x.r("d11"), ANCHOR_SIGNER, { nonce: 117 }) }) },
-    ],
+test("出し分け攻撃（3周目 equiv.ts）: 同じ日に root の違う刻印を2本・遠い日の刻印で挟み・一覧を人ごとに出し分ける → 狙われた人もほかの人も mismatch", async () => {
+  const x = seqWorld();
+  const fakeD = A(DAY, x.forged.root);
+  const realD = A(DAY, x.w.root);
+  // nonce 117..125: 12-07, 12-08, 12-09, 偽の D, 2099-01-01, 2026-01-01, 本物の D, 12-11, 12-12
+  const seq = [A("2026-12-07"), A("2026-12-08"), A("2026-12-09"), fakeD, A("2099-01-01"), A("2026-01-01"), realD, A("2026-12-11"), A("2026-12-12")];
+  const others = listOf(seq).filter((a) => a.day !== DAY);
+  const targeted = await seqRun({ seq, target: fakeD, w: x.forged, pinned: x.pinned, anchors: others, start: 117 });
+  assert.equal(targeted.verdict, "mismatch", targeted.lines.join("\n"));
+  assert.equal(targeted.code, 1);
+  assert.ok(targeted.lines.some((l) => l.startsWith("FAIL anchor_nonce")), targeted.lines.join("\n"));
+  const everyoneElse = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, anchors: others, start: 117 });
+  assert.equal(everyoneElse.verdict, "mismatch", everyoneElse.lines.join("\n"));
+  assert.equal(everyoneElse.code, 1);
+  assert.ok(targeted.lines.some((l) => l.includes("nonce 122") && l.includes("2026-01-01")), "挟んだ遠い日は一覧の途中の未登録の日");
+  // 遠い日も一覧に載せて挟みを「説明」しても、同じ日 D の root の違う2本はどちらの一覧でも落ちる。
+  const withFar = (dTx: STx, root: string) => [
+    ...others,
+    { day: "2099-01-01", rootHash: shaHex("r2099-01-01"), prevRoot: null, anchoredTx: seq[4].hash },
+    { day: "2026-01-01", rootHash: shaHex("r2026-01-01"), prevRoot: null, anchoredTx: seq[5].hash },
+    { day: DAY, rootHash: root, prevRoot: PREV, anchoredTx: dTx.hash },
   ];
-  for (const [name, o] of cases) {
-    const r = await runAll(o);
-    assert.equal(r.verdict, "mismatch", `${name}\n${r.lines.join("\n")}`);
-    assert.equal(r.code, 1, name);
-    assert.ok(r.lines.some((l) => l.startsWith("FAIL anchor_nonce") || l.startsWith("FAIL base_anchor")), name);
+  const t2 = await seqRun({ seq, target: fakeD, w: x.forged, pinned: x.pinned, anchors: withFar(fakeD, x.forged.root), exactAnchors: true, start: 117 });
+  assert.equal(t2.code, 1, t2.lines.join("\n"));
+  assert.ok(t2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 123") && l.includes("a second anchor of that day with another root")), t2.lines.join("\n"));
+  const o2 = await seqRun({ seq, target: realD, w: x.w, pinned: x.pinned, anchors: withFar(realD, x.w.root), exactAnchors: true, start: 117 });
+  assert.equal(o2.code, 1, o2.lines.join("\n"));
+  assert.ok(o2.lines.some((l) => l.startsWith("FAIL anchor_nonce nonce 120") && l.includes("a second anchor of that day with another root")), o2.lines.join("\n"));
+  // 前後の日を確かめる人にも、どちらの一覧を出しても落ちる。
+  const { batch } = seqChain(seq, { start: 117 });
+  const L1 = [...others, { day: DAY, rootHash: x.forged.root, prevRoot: PREV, anchoredTx: fakeD.hash }];
+  const L2 = [...others, { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: realD.hash }];
+  for (const L of [L1, L2]) {
+    const r = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, anchors: L, batch, nowMs: DAY_END + 12 * 3_600_000 });
+    assert.equal(r.status, "mismatch", r.detail);
   }
 });
 
-test("隣の nonce: 確かめる最初の日より前の日は確かめず NOTE に書く。RPC の呼び出しは /anchors の日数が増えても増えない", async () => {
-  const x = neighborWorld();
-  const skipped = await runAll({ ...x.honest, anchors: [x.h8, x.h9, x.head], rpc: chain(x.txs({ [x.FAKE]: anchorTx(DAY, x.forged.root, ANCHOR_SIGNER, { nonce: 121 }) })), nonceCheckFromDay: "2026-12-11" });
+test("正直な vet402（3周目 attack3.ts の表の全行）: 偽の失敗なし。重複の刻印・失敗 tx・同じブロック・刻印の無い日も通る", async () => {
+  const x = seqWorld();
+  const ok = (r: Awaited<ReturnType<typeof seqRun>>, name: string) => {
+    assert.equal(r.code, 0, `${name}\n${r.lines.join("\n")}`);
+    assert.match(r.verdict, /^ok \(on-chain/, name);
+    assert.ok(!r.lines.some((l) => l.startsWith("FAIL") || l.startsWith("WAIT")), name);
+    assert.ok(r.lines.some((l) => l.startsWith("PASS anchor_nonce") && l.includes("every signer transaction from nonce 117")), `${name}\n${r.lines.join("\n")}`);
+  };
+  {
+    const d = A(DAY, x.w.root);
+    const s = [...x.before(), d, A("2026-12-11"), A("2026-12-12")];
+    ok(await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned, held: null }), "正直・写しなし");
+    ok(await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned }), "正直・写しあり");
+  }
+  const s0 = x.before();
+  const d = A(DAY, x.w.root);
+  const s = [...s0, d];
+  ok(await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned }), "D が最新・次はまだ");
+  const f = A("2026-12-11", undefined, { status: "0x0" });
+  ok(await seqRun({ seq: [...s, f, A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }), "次の日の刻印が失敗→送り直し成功（登録済）");
+  ok(await seqRun({ seq: [...s, f], target: d, w: x.w, pinned: x.pinned }), "次の日の失敗だけ（送り直し前）");
+  ok(await seqRun({ seq: [...s0, A(DAY, x.w.root, { status: "0x0" }), d, A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }), "D の刻印が1回失敗→送り直し");
+  ok(await seqRun({ seq: [...s, A("2026-12-12")], target: d, w: x.w, pinned: x.pinned }), "D+1 に刻印が無く D+2 が次");
+  ok(await seqRun({ seq: [...s0, { ...d, sameBlockAsPrev: true }, A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }), "同じブロックに財布の取引が2本");
+  ok(await seqRun({ seq: [...s, A(DAY, x.w.root), A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }), "同じ root の2本目（2026-08-14 型の重複）がすぐ後");
+  ok(await seqRun({ seq: [...s, A("2026-12-11"), A("2026-12-12"), A(DAY, x.w.root), A("2026-12-13")], target: d, w: x.w, pinned: x.pinned }), "同じ root の2本目が何日も後");
+  ok(await seqRun({ seq: [...s0, A(DAY, x.forged.root, { status: "0x0" }), d, A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }), "別の root の刻印 calldata を持つ失敗 tx（何も刻まない）");
+  ok(await seqRun({ seq: [...s0, A("2026-12-08", undefined, { status: "0x0" }), A("2026-12-08", undefined, { status: "0x0" }), d], target: d, w: x.w, pinned: x.pinned }), "失敗 tx が続けて2本");
+  // 一覧に刻印の無い日（null）が挟まる・一覧の始まる日を --nonce-check-from で替える（nonce は一覧のその日の刻印から）。
+  const noD8 = [...s0.filter((t) => t.day !== "2026-12-08"), d];
+  ok(await seqRun({ seq: noD8, target: d, w: x.w, pinned: x.pinned, anchors: [...listOf(noD8), { day: "2026-12-08", rootHash: shaHex("r8"), prevRoot: null, anchoredTx: null }] }), "一覧の 12-08 が null で Base にも刻印が無い");
+  const from5 = await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned, nonceCheckFromDay: "2026-12-05" });
+  assert.equal(from5.code, 0, from5.lines.join("\n"));
+  assert.ok(from5.lines.some((l) => l.includes("every signer transaction from nonce 115")), from5.lines.join("\n"));
+});
+
+test("一覧に未登録の末尾の刻印: ブロック時刻から4時間以内は retry（exit 4）、過ぎたら mismatch（exit 1・理由つき）", async () => {
+  const x = seqWorld();
+  const d = A(DAY, x.w.root);
+  const s = [...x.before(), d, A("2026-12-11")];
+  const unlisted = listOf(s, ["2026-12-11"]);
+  const within = await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned, anchors: unlisted, nowMs: BLOCK_TIME_MS + 3.9 * 3_600_000 });
+  assert.equal(within.code, 4, within.lines.join("\n"));
+  assert.match(within.verdict, /^retry \(/);
+  assert.ok(within.lines.some((l) => l.startsWith("WAIT anchor_nonce") && l.includes("nonce 121 for 2026-12-11")), within.lines.join("\n"));
+  assert.ok(!within.lines.some((l) => l.startsWith("FAIL")));
+  const after = await seqRun({ seq: s, target: d, w: x.w, pinned: x.pinned, anchors: unlisted, nowMs: BLOCK_TIME_MS + 4.1 * 3_600_000 });
+  assert.equal(after.code, 1, after.lines.join("\n"));
+  assert.equal(after.verdict, "mismatch");
+  assert.ok(after.lines.some((l) => l.startsWith("FAIL anchor_nonce") && l.includes("still not in vet402's list 4h after")), after.lines.join("\n"));
+  // 一覧を D で止めたまま3日分の刻印を送り続けても、4時間を過ぎれば落ちる。遠い未来の日の刻印を末尾に置いても同じ。
+  const frozen = [...x.before(), d, A("2026-12-11"), A("2026-12-12"), A("2026-12-13")];
+  const r1 = await seqRun({ seq: frozen, target: d, w: x.w, pinned: x.pinned, anchors: listOf(frozen, ["2026-12-11", "2026-12-12", "2026-12-13"]), nowMs: BLOCK_TIME_MS + 96 * 3_600_000 });
+  assert.equal(r1.code, 1, r1.lines.join("\n"));
+  const far = [...x.before(), d, A("2099-01-01")];
+  assert.equal((await seqRun({ seq: far, target: d, w: x.w, pinned: x.pinned, nowMs: BLOCK_TIME_MS + 3_600_000 })).code, 4);
+  assert.equal((await seqRun({ seq: far, target: d, w: x.w, pinned: x.pinned, nowMs: BLOCK_TIME_MS + 5 * 3_600_000 })).code, 1);
+});
+
+test("全 tx の照合（敵対）: 2本目の刻印・刻印でない取引・一覧の途中の未登録の日・別の tx を載せる → どこにあっても mismatch", async () => {
+  const x = seqWorld();
+  const d = A(DAY, x.w.root);
+  const fake = A(DAY, x.forged.root);
+  const send = (extra: Partial<STx> = {}): STx => ({ hash: newHash(), to: STRANGER, input: "0x", ...extra });
+  const b = x.before();
+  const d11 = A("2026-12-11");
+  const cases: [string, Parameters<typeof seqRun>[0]][] = [
+    ["2本目がすぐ後・一覧は2本目", { seq: [...b, d, fake, A("2026-12-11")], target: fake, w: x.forged, pinned: x.pinned }],
+    ["2本目がすぐ後・一覧は本物", { seq: [...b, d, fake, A("2026-12-11")], target: d, w: x.w, pinned: x.pinned }],
+    ["2本目を先に・本物を後に・一覧は2本目", { seq: [...b, fake, d, A("2026-12-11")], target: fake, w: x.forged, pinned: x.pinned }],
+    ["2本目を何日も後に・一覧は2本目", { seq: [...b, d, A("2026-12-11"), A("2026-12-12"), fake, A("2026-12-13")], target: fake, w: x.forged, pinned: x.pinned }],
+    ["2本目を遠い日の刻印で二重に挟む", { seq: [...b, d, A("2026-12-11"), A("2099-01-02"), A("2026-01-01"), fake, A("2099-01-01"), A("2026-01-02"), A("2026-12-13")], target: fake, w: x.forged, pinned: x.pinned }],
+    ["2本目を一覧の末尾より後に置く（未登録の末尾に見せかける）", { seq: [...b, d, A("2026-12-11"), fake], target: d, w: x.w, pinned: x.pinned }],
+    ["本物を一覧で別の日（12-11）として載せる", { seq: [...b, d, fake], target: fake, w: x.forged, pinned: x.pinned, anchors: listOf([...b], [], { "2026-12-11": d.hash }) }],
+    ["一覧の途中の日（12-08）を載せない", { seq: [...b, d, d11], target: d, w: x.w, pinned: x.pinned, anchors: listOf([...b, d, d11], ["2026-12-08"]) }],
+    ["一覧の 12-09 が他人の財布の tx を指す", { seq: [...b, d], target: d, w: x.w, pinned: x.pinned, anchors: listOf(b, [], { "2026-12-09": OTHER_TX }) }],
+    ["刻印でない取引（送金）が途中", { seq: [...b.slice(0, 3), send(), ...b.slice(3), d], target: d, w: x.w, pinned: x.pinned }],
+    ["刻印でない取引が末尾", { seq: [...b, d, send()], target: d, w: x.w, pinned: x.pinned }],
+    ["刻印でない失敗した取引", { seq: [...b, d, send({ to: undefined, status: "0x0" })], target: d, w: x.w, pinned: x.pinned }],
+    ["一覧に同じ日が2行", { seq: [...b, d, A(DAY, x.w.root)], target: d, w: x.w, pinned: x.pinned, anchors: [...listOf(b), { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: d.hash }, { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: newHash() }], exactAnchors: true }],
+  ];
+  for (const [name, o] of cases) {
+    const r = await seqRun(o);
+    assert.equal(r.verdict, "mismatch", `${name}\n${r.lines.join("\n")}`);
+    assert.equal(r.code, 1, name);
+    assert.ok(r.lines.some((l) => l.startsWith("FAIL anchor_nonce") || l.startsWith("FAIL base_anchor")), `${name}\n${r.lines.join("\n")}`);
+  }
+});
+
+test("全 tx の照合: 確かめる最初の日より前の日は確かめず NOTE に書く。呼び出しは配列でまとめ、往復の回数は日数で増えない", async () => {
+  const x = seqWorld();
+  const d = A(DAY, x.w.root);
+  const fake = A(DAY, x.forged.root);
+  const seq = [...x.before(), d, fake];
+  const skipped = await seqRun({ seq, target: d, w: x.w, pinned: x.pinned, nonceCheckFromDay: "2026-12-11" });
   assert.match(skipped.verdict, /^ok \(on-chain/);
   assert.ok(!skipped.lines.some((l) => l.includes("anchor_nonce")));
   assert.ok(skipped.lines.some((l) => l.startsWith("NOTE not checked") && l.includes("only Base anchor")));
 
-  const callsFor = async (extraDays: number) => {
-    const calls: string[] = [];
-    const older: DayHead[] = Array.from({ length: extraDays }, (_, i) => ({ day: `2026-${i < 30 ? "11" : "10"}-${String((i % 28) + 1).padStart(2, "0")}`, rootHash: x.r(`o${i}`), prevRoot: null, anchoredTx: null }));
-    const r = await runAll({ ...x.honest, anchors: [...older, x.h8, x.h9, x.head], rpc: chain(x.txs(), undefined, calls) });
-    assert.equal(r.verdict, "ok (on-chain)", r.lines.join("\n"));
-    return calls.length;
+  // 12-07 から 40 日分（全部一覧にある）: 往復は blockNumber・nonce・一覧の tx の 3 回。失敗 tx が混ざれば二分探索の分だけ増える（log）。
+  const roundTrips = async (failedEvery: number) => {
+    const days: STx[] = [];
+    for (let i = 0; i < 40; i += 1) {
+      const day = new Date(Date.parse("2026-12-07T00:00:00Z") + i * 86_400_000).toISOString().slice(0, 10);
+      if (failedEvery > 0 && i % failedEvery === 1) days.push(A(day, undefined, { status: "0x0" }));
+      days.push(A(day));
+    }
+    const batches: number[] = [];
+    const { batch } = seqChain(days, { start: 117, batches });
+    const r = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, fromBlockHint: 1_043_200, anchors: listOf(days), batch, nowMs: BLOCK_TIME_MS });
+    assert.equal(r.status, "pass", r.detail);
+    return batches.length;
   };
-  assert.equal(await callsFor(0), await callsFor(55));
+  assert.equal(await roundTrips(0), 3);
+  assert.ok((await roundTrips(5)) <= 3 + 1 + 25 + 2, "失敗 tx の二分探索は並べて叩く");
+  // 一覧の古い日（照合の始まる日より前）が増えても呼び出しは増えない。
+  const callsFor = async (extraDays: number) => {
+    const batches: number[] = [];
+    const { batch } = seqChain(seq.slice(0, 6), { batches });
+    const older: DayHead[] = Array.from({ length: extraDays }, (_, i) => ({ day: `2026-11-${String((i % 28) + 1).padStart(2, "0")}`, rootHash: shaHex(`o${i}`), prevRoot: null, anchoredTx: newHash() }));
+    const head: DayHead = { day: DAY, rootHash: x.w.root, prevRoot: PREV, anchoredTx: d.hash };
+    const r = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, anchors: [...older.slice(0, 28), ...listOf(seq.slice(0, 5)), head], batch, nowMs: BLOCK_TIME_MS });
+    assert.equal(r.status, "pass", r.detail);
+    return batches.reduce((a, b) => a + b, 0);
+  };
+  assert.equal(await callsFor(0), await callsFor(28));
+  // 1 回ずつ叩く関数からも同じ形で作れる。
+  assert.deepEqual(await batchFromRpc(seqChain(seq).rpc)([{ method: "eth_chainId", params: [] }]), ["0x2105"]);
 });
 
 test("固定の鍵の valid_from / valid_until を ISO の時刻で書いても、同じ日付なら落ちない", async () => {

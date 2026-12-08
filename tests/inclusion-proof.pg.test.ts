@@ -92,7 +92,7 @@ if (!TEST_DB) {
   /** 差し替えの Base RPC が返す tx（null なら tx が無い）。CLI には常に --rpc <手元>/rpc を渡し、本物の Base には出ない。 */
   /**
    * 刻む財布の取引: ブロック 0 に nonce 6（前の日の刻印・prev）、ブロック 1 に nonce 7（この日の刻印・tx、hash は TX_HASH）、
-   * after があればブロック 2 に nonce 8。財布の nonce はブロックごとに数える（隣の nonce を探す二分探索のため）。
+   * after があればブロック 2 に nonce 8。財布の nonce はブロックごとに数える（一覧に無い nonce を探す二分探索のため）。
    */
   const TX_HASH = `0x${"ab".repeat(32)}`;
   const PREV_HASH = `0x${"9a".repeat(32)}`;
@@ -150,8 +150,10 @@ if (!TEST_DB) {
       if (url.pathname === "/rpc") {
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
-        const call = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string; params?: unknown[] };
-        out = Response.json({ jsonrpc: "2.0", id: call.id, result: fakeRpc(call.method, call.params ?? []) });
+        // CLI は配列（JSON-RPC のバッチ）で送る。1 件の形も受ける。
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { id: number; method: string; params?: unknown[] } | { id: number; method: string; params?: unknown[] }[];
+        const answer = (call: { id: number; method: string; params?: unknown[] }) => ({ jsonrpc: "2.0", id: call.id, result: fakeRpc(call.method, call.params ?? []) });
+        out = Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
       } else if (m) out = await proofGET(nreq, { params: Promise.resolve({ purchaseId: decodeURIComponent(m[1]) }) });
       else if (url.pathname === "/.well-known/vet402-keys.json") out = await keysGET();
       else if (url.pathname === "/api/v1/observatory/anchors/day") out = await dayGET(nreq);
@@ -240,11 +242,11 @@ if (!TEST_DB) {
       const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       fakeChain.status = "0x1";
-      // 前の日の刻印（nonce 6）。/anchors には載っていないので、CLI は nonce 6 を Base で探して確かめる。
+      // 前の日の刻印（nonce 6）。照合の始まる nonce（この日の刻印・7）より前なので、全 tx の照合には入らない。
       const yesterday = new Date(Date.parse(`${today}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
       fakeChain.prev = { from: op, to: op, value: "0x0", input: calldata("1".repeat(64), yesterday) };
       fakeChain.after = null;
-      // 隣の nonce を確かめる最初の日を、この試験の日にする（本番の既定は 2026-12-07）。
+      // 財布の全 tx を確かめ始める日を、この試験の日にする（本番の既定は 2026-12-07・nonce 117）。
       const refArgs = ["--nonce-check-from", today];
       const noCopy = await cli(ids[0], base, refArgs);
       assert.equal(noCopy.code, 0, noCopy.out);
