@@ -628,7 +628,8 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   // 許すのは「一覧のその日の root と同じ root で、一覧がその日に載せる tx が範囲より前（nonce < start）にあり、Base で
   // その日・その root の成功した刻印だと確かめられた」ときだけ（2026-08-14 の nonce 102 の同じ root の重複がこの型）。
   // それ以外は範囲の外の日を刻み直したもの（確認役 5 回目 N2b）。6 回目 B1: 正直な 08-14 の重複を落としていたので直した。
-  const startDay = known.get(start)?.anchor?.day ?? NONCE_CHECK_FROM_DAY;
+  const startDayRaw = known.get(start)?.anchor?.day ?? NONCE_CHECK_FROM_DAY;
+  const startDay = startDayRaw < NONCE_CHECK_FROM_DAY ? startDayRaw : NONCE_CHECK_FROM_DAY;
   const originals = new Map<string, SignerTx | null>();
   const originalOf = async (day: string, tx: string): Promise<SignerTx | null> => {
     if (originals.has(day)) return originals.get(day)!;

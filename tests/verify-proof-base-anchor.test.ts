@@ -816,3 +816,16 @@ test("6周目 B1: 始まりの後に、範囲より前の日の同じ root の�
   assert.equal(bad.status, "mismatch", bad.detail);
   assert.match(bad.detail, /not a same-root copy of that day's earlier anchor/);
 });
+
+test("7周目: 封印の時刻前（D+1 10:30 UTC より前）は一覧に D が無くても retry にしない（mismatch）", async () => {
+  const x = seqWorld();
+  const realD = A(DAY, x.w.root);
+  const seq = [A("2026-12-07"), A("2026-12-08"), A("2026-12-09"), realD];
+  const { rpc, batch } = seqChain(seq, { start: 117 });
+  const anchors = listOf(seq).filter((a) => a.day !== DAY);
+  const seal = DAY_END + (10 * 60 + 30) * 60_000;
+  const before = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head: null, rpc, rpcBatch: batch, pinned: x.pinned, anchors, nowMs: seal - 60_000 });
+  assert.equal(before.code, 1, before.lines.join("\n"));
+  const at = await runAll({ bundle: x.w.bundle, payload: x.w.payload, head: null, rpc, rpcBatch: batch, pinned: x.pinned, anchors, nowMs: seal });
+  assert.equal(at.code, 4, at.lines.join("\n"));
+});
