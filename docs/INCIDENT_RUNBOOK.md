@@ -229,8 +229,9 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 `--preserve-under-name` で巻き戻し前の状態を別名の分岐に残す（後から、失った行を拾える）。
 巻き戻しの前後で §1 の停止・再開を挟む。巻き戻しの間は接続が切れる。
 
-- **巻き戻せる期間（history retention）**: 【要確認】。Neon のプランとプロジェクト設定で
-  決まる。事故に気づくのが保持期間より遅ければ、この手段は無い。
+- **巻き戻せる期間（history retention）**: **7日**（2026-12-08 に Neon コンソールの
+  Project settings → History window で確認。スライダーは 0h〜7d の最大値 7d）。
+  事故に気づくのが7日より遅ければ、この手段は無い。
   確認先: Neon コンソールの Project settings（または `npx neonctl projects get <project-id>`
   の history retention の値）。
 - 巻き戻しで `DATABASE_URL` の接続先が変わるか【要確認】。変わったら Vercel env を
