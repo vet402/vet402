@@ -384,8 +384,16 @@ export default async function PrivacyPage() {
         <section id="retention" className="scroll-mt-24 space-y-2">
           <h2 className="sec-head">Retention</h2>
           <p>
-            Query logs are retained per your plan (90 days Free, 1 year Pro+). You may request
-            deletion of your account by contacting support.
+            Query logs are retained per your plan (90 days Free, 1 year Pro+).
+          </p>
+          {/* 2026-12-08 監査 round 2（G 法務・H 継続）: 自分で消す道を出したので、何が消えて何が残るかを書く。 */}
+          <p>
+            You can delete your account yourself from the dashboard (API keys, then Delete account) by
+            pasting one of your API keys. Accounts with a paid plan, a Stripe subscription or a prepaid
+            pack are closed by support instead. Deleting an account deletes its email address, all of its
+            API keys, its webhooks, watchlist entries, payee watchers and its own allow and block lists,
+            and removes the link between its query logs and its keys. The query logs themselves are
+            deleted on the schedule above.
           </p>
           {/* 2026-09-04 外部監査 E・P1-12: 上の 3 つに保持期間も削除経路も書かれていなかった。
               自動失効の仕組みは無いので、無い仕組みを在ると書かずに、人が消すと書く。 */}
