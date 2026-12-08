@@ -1126,3 +1126,25 @@ test("withinLedgerWindow: a latest row just outside the 90-day ledger copy is no
   assert.equal(withinLedgerWindow("2026-11-22T00:00:00Z", read), true);
   assert.equal(withinLedgerWindow("", read), true, "no time: keep comparing");
 });
+
+test("規則 2026-12-08.1: 応答なしの決済済み行を n_paid_undelivered から外した判定に、paid_undelivered_vs_ledger が赤を出さない", () => {
+  const x = listing(7, "allow", ["delivered"]);
+  assert.ok(x.ledgerRows.ok === true && x.decision.ok === true);
+  const d = structuredClone(x.decision.value);
+  // 判定がこの台帳に返す形: 応答なしの決済済み行は n_paid_undelivered に入らず l1_paid_result_unseen
+  d.recommendation = "WARN";
+  d.reason_codes = ["l0_pass", "l1_delivered", "l1_paid_result_unseen", "l2_undeclared"];
+  d.facts!.l1 = { n_delivered: 1, n_settled: 2, n_attempts: 2, last_attempt_at: "2026-09-21T12:00:00Z" };
+  d.l1_basis = { window_days: 30, n_paid_undelivered: 0, last_delivered_at: "2026-09-20T12:00:00Z" };
+  x.decision = { ok: true, value: d };
+  const noAnswer = { ...x.ledgerRows.value[0]!, attempted_at: "2026-09-21T12:00:00Z", tx_hash: "0x" + "d".repeat(64), http_status_paid: "", l2_schema: "not_checked", purchase_id: "p-noans" };
+  x.ledgerRows = { ok: true, value: [...x.ledgerRows.value, noAnswer] };
+  const c = compareListing(x, registry()).checks.find((k) => k.rule === "paid_undelivered_vs_ledger");
+  assert.ok(c, "paid_undelivered_vs_ledger was not checked");
+  assert.equal(c.ok, true, JSON.stringify(c));
+  // 答えのある 5xx は従来どおり下限に入る（判定が 0 なら赤）。
+  const fivexx = { ...noAnswer, http_status_paid: "500", purchase_id: "p-500" };
+  x.ledgerRows = { ok: true, value: [...x.ledgerRows.value.filter((r) => r.purchase_id !== "p-noans"), fivexx] };
+  const c2 = compareListing(x, registry()).checks.find((k) => k.rule === "paid_undelivered_vs_ledger");
+  assert.equal(c2?.ok, false, JSON.stringify(c2));
+});

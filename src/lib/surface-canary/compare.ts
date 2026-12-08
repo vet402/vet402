@@ -17,6 +17,9 @@
 // ============================================================
 import type { OpenApiReasonCodes, ReasonTableRow, RecordPage, SellerListing, Side } from "./parse";
 import { sideFromOutcome, sideFromWords } from "./parse";
+// 2026-12-08（規則 2026-12-08.1）: 判定が n_paid_undelivered から外す「結果を見届けていない」行（202・HTTP の答えなし）は、
+// 判定と同じ述語で下限から外す（線を写すと定義がずれる。delivery.ts は DB も支払いも読まない純関数だけ）。
+import { isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 
 export const ITEMS = ["verdict", "reason_codes", "side", "money_moved", "failure_count", "l0_state", "l2_state", "rules_version"] as const;
 export type Item = (typeof ITEMS)[number];
@@ -138,6 +141,12 @@ const is2xx = (h: string | number | null | undefined) => {
  * 実装は import しない（本番の出力だけを比べる）ので、線をここに写す。202 は受け付けただけで、判定の L2 はその行を読まない。
  */
 const isDeliveryHttp = (h: string | number | null | undefined) => is2xx(h) && Number(h) !== 202;
+/** 台帳の CSV の HTTP 欄（空欄は答えなし）を数か null に。 */
+const httpCodeOf = (h: string | number | null | undefined): number | null => {
+  if (h === null || h === undefined || h === "") return null;
+  const n = typeof h === "number" ? h : Number(h);
+  return Number.isFinite(n) ? n : null;
+};
 const minuteOf = (iso: string | null | undefined): string | null =>
   iso && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(iso) ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : null;
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso.replace(" ", "T").replace(/\+00$/, "Z")) : NaN);
@@ -341,13 +350,17 @@ export function compareListing(x: ListingInput, reg: Registry): { checks: Check[
       { surface: "decision", value: `facts.l1.n_settled=${l1.n_settled}` },
       { surface: "ledger", value: `${moved.length} rows with confirmed_units>0 in ${windowDays}d` },
     ]);
-    const lower = win!.filter((r) => moneyMoved(r) && !is2xx(r.http_status_paid) && r.held_reason === "").length;
+    // 下限: お金が動いて 2xx でなく、保留でなく、結果を見届けた行（HTTP の答えがある）。判定は応答なし・202 を
+    // 売り手の側（確定）でない限り n_paid_undelivered に数えない（l1_paid_result_unseen）。台帳から側は分からないので下限から外す。
+    const lower = win!.filter(
+      (r) => moneyMoved(r) && !is2xx(r.http_status_paid) && r.held_reason === "" && !isUnwatchedPaidAnswer(httpCodeOf(r.http_status_paid)),
+    ).length;
     const upper = win!.filter((r) => (moneyMoved(r) || (r.status === "settle_failed" && r.tx_hash !== "")) && r.held_reason === "").length;
     const npu = d!.l1_basis?.n_paid_undelivered;
     if (typeof npu === "number")
       push("money_moved", "paid_undelivered_vs_ledger", npu >= lower && npu <= upper, [
         { surface: "decision", value: `l1_basis.n_paid_undelivered=${npu}` },
-        { surface: "ledger", value: `between ${lower} (settled, non-2xx, not held) and ${upper} (money moved or tx on record, not held)` },
+        { surface: "ledger", value: `between ${lower} (settled, answered non-2xx, not held) and ${upper} (money moved or tx on record, not held)` },
       ]);
     if (codes.includes("l1_paid_not_delivered"))
       push("money_moved", "paid_not_delivered_has_money", upper >= 1, [
