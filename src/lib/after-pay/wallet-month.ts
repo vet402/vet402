@@ -7,6 +7,7 @@
 //   - 掲載への vet402 の購入の記録（listing_record）は別欄。その払いの判定に混ぜない。
 //   - 月は UTC の暦月。時刻は coalesce(block_time, observed_at)（rollup・census と同じ）。
 //   - 生行は RAW_RETENTION_DAYS 日、日次集約は DAILY_RETENTION_DAYS 日で消える。coverage に必ず書く。
+import { isDelivered } from "@/lib/observatory/delivery";
 import { deliveryOutcomeOf, type DeliveryReason } from "@/lib/observatory/delivery-values";
 import { explorerTxUrl, toCaip2 } from "@/lib/observatory/chains";
 import {
@@ -63,6 +64,8 @@ export type OwnPurchase = {
   status: string;
   http_status_paid: number | null;
   payload_non_empty: boolean | null;
+  /** 202 の後に結果の URL を取りに行き届いたと確かめた（delivery.ts asyncResultDeliveredPredicate）。 */
+  async_result_delivered?: boolean | null;
   attempted_at: string | null;
 };
 
@@ -82,6 +85,14 @@ export function verdictOf(own: OwnPurchase | null): PaymentVerdictOf {
     return { verdict: "undetermined", reason: "vet402_did_not_see_this_response", detail: null, observed_by: null, observed_at: null, http_status: null };
   }
   const base = { detail: outcome.reason, observed_by: "vet402_own_purchase" as const, observed_at: own.attempted_at, http_status: own.http_status_paid };
+  // 202 の後に結果を取りに行って届いた行は届いたに数える（isDelivered・settledResultUnseenPredicate と同じ扱い）。
+  const delivered = isDelivered({
+    status: own.status,
+    httpStatusPaid: own.http_status_paid,
+    payloadNonEmpty: own.payload_non_empty,
+    asyncResultDelivered: own.async_result_delivered === true,
+  });
+  if (delivered) return { verdict: "delivered", reason: "vet402_paid_and_received_a_body", ...base, detail: null };
   if (outcome.delivery === "delivered") return { verdict: "delivered", reason: "vet402_paid_and_received_a_body", ...base };
   if (outcome.delivery === "no_body_observed") return { verdict: "not_delivered", reason: "vet402_paid_and_saw_no_body", ...base };
   return { verdict: "undetermined", reason: "vet402_paid_outcome_not_established", ...base };
@@ -181,8 +192,8 @@ export type WalletSettlementRow = {
 export type WalletMonthQuery = { payerIds: string[]; from: Date; to: Date; max: number };
 
 export type WalletMonthDeps = {
-  /** その月の行（新しい順）。max + 1 行まで読む。total は月の全件数。 */
-  settlements: (q: WalletMonthQuery) => Promise<{ rows: WalletSettlementRow[]; total: number }>;
+  /** その月の行（新しい順）。max + 1 行まで読む（月の全件数は数えない・払いの多い財布で遅いため）。 */
+  settlements: (q: WalletMonthQuery) => Promise<{ rows: WalletSettlementRow[] }>;
   /** その月の畳まれた日の件数（tx なし）。表が無ければ null。 */
   countsOnly: (q: Omit<WalletMonthQuery, "max">) => Promise<{ payments: number; days: number } | null>;
   /** vet402 自身の購入（公開してよい settled 行）を tx で引く。 */
@@ -204,9 +215,8 @@ export type WalletMonthPayment = {
   amount: string | null;
   url: string | null;
   method: string | null;
-  /** settlements の帰属（confirmed | probable | unmatched）。 */
+  /** settlements の帰属（confirmed | probable | unmatched）。source（どの経路で索引に入ったか）は出さない: /resolve も出さず、payments_api は vet402 の鍵の客だと分かる。 */
   attribution: string;
-  source: string;
   verdict: PaymentVerdict;
   verdict_reason: PaymentVerdictReason;
   verdict_detail: DeliveryReason | null;
@@ -223,10 +233,10 @@ export type WalletMonthResult = {
   period: { from: string; to: string };
   coverage: WalletMonthCoverage;
   totals: {
-    /** その月の tx つきの全件数（truncated でも全件）。 */
+    /** 読んだ tx つきの行数（最大 WALLET_MONTH_ROWS_MAX）。内訳と合計はこの行だけ。 */
     payments: number;
-    /** 内訳は読んだ行（rows_read）だけ。truncated なら全件ではない。 */
     rows_read: number;
+    /** その月に WALLET_MONTH_ROWS_MAX を越える行がある（全件ではない）。 */
     truncated: boolean;
     delivered: number;
     not_delivered: number;
@@ -265,7 +275,7 @@ export async function buildWalletMonth(input: WalletMonthInput, deps: WalletMont
   const { range } = input;
   const q = { payerIds: input.payerIds, from: range.from, to: range.to };
   const [read, counts] = await Promise.all([deps.settlements({ ...q, max: WALLET_MONTH_ROWS_MAX }), deps.countsOnly(q)]);
-  const truncated = read.rows.length > WALLET_MONTH_ROWS_MAX || read.total > WALLET_MONTH_ROWS_MAX;
+  const truncated = read.rows.length > WALLET_MONTH_ROWS_MAX;
   const rows = read.rows.slice(0, WALLET_MONTH_ROWS_MAX);
 
   const ownWanted = rows.filter((r) => r.source === "l1_purchase").map((r) => ({ network: r.chain, tx: r.tx_hash }));
@@ -316,7 +326,6 @@ export async function buildWalletMonth(input: WalletMonthInput, deps: WalletMont
       url: r.url,
       method: r.method,
       attribution: r.attribution,
-      source: r.source,
       verdict: v.verdict,
       verdict_reason: v.reason,
       verdict_detail: v.detail,
@@ -338,7 +347,7 @@ export async function buildWalletMonth(input: WalletMonthInput, deps: WalletMont
     period: { from: range.from.toISOString(), to: range.to.toISOString() },
     coverage,
     totals: {
-      payments: Math.max(read.total, rows.length),
+      payments: rows.length,
       rows_read: rows.length,
       truncated,
       delivered: counted.delivered,

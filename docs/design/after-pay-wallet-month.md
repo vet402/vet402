@@ -28,7 +28,10 @@
    - 掲載への vet402 の購入の記録（直近30日）は `listing_record` として別欄に置く。これはその払いの判定ではない。`not_delivering` でも、その払いを「届かなかった」とは書かない。
 4. **返金の根拠に入れる物**: tx・網・送り元・受取先・額・資産・ブロック・explorer の URL／払った URL と method・受取先の照合（after-pay の payee）／その払いの判定と理由・観測時刻／掲載の記録の状態と件数／証拠の場所（explorer・delivery の記録 URL・自社購入なら `/api/v1/receipts/{purchase_id}`）／根拠の語（grounds）／英語の文。
 5. **売り手を誤って非難しない書き方**: 判定不能の行の文は「vet402 はこの払いが届いたかを言えない。払った人が受け取った応答を見ていない」と書き、Request（返金のお願い）は after-pay と同じ条件（受取先の不一致、または vet402 自身の記録）でしか立てない。自社購入の `not_delivered` も「その時点でそう見えた観測」と書き、売り手が届けないとは書かない。
-6. **件数の上限**: 1回で読む行は 2,000 行まで。越えたら `truncated: true` と全件数を返し、内訳はその 2,000 行だけと明記する。`network` で絞れる。
+6. **件数の上限**: 1回で読む行は 2,000 行まで。越えたら `truncated: true` を返し、件数・内訳・合計はその 2,000 行だけ。月の全件数は数えない（払いの多い財布で count が本番 2.1 秒・12/08 EXPLAIN）。`network` で絞れる。
+7. **索引に乗る形で読む**（12/08 確認役の指摘）: `payer_id` は値の並び（`IN ($1, …)`）、月は `block_time` の範囲（NULL の行だけ `observed_at`）で書き、payer_id ごとに (payer_id, block_time) の索引を読んで LIMIT する。盲検の財布かは財布ごとに1回だけ引く（/resolve の settlementPayerPublic と同じ一致）。
+8. **202 の後に結果を取りに行って届いた自社購入は「届いた」**: `asyncResultDeliveredPredicate`（規則 2026-12-08.2 の発効後の印だけ）を読み、`isDelivered` に渡す。
+9. **`source`（どの経路で索引に入ったか）は返さない**: /resolve も出さず、`payments_api` だとその財布が vet402 の鍵の客だと分かるため。
 
 ## やらないこと
 

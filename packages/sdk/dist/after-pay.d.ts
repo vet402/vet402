@@ -135,7 +135,6 @@ export type Vet402AfterPayWalletResult = {
         url: string | null;
         method: string | null;
         attribution: string;
-        source: string;
         /** delivered / not_delivered only when vet402 made this payment itself and saw the response. */
         verdict: Vet402PaymentVerdict;
         verdict_reason: string;

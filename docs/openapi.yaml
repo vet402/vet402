@@ -4017,9 +4017,9 @@ paths:
                   totals:
                     type: object
                     properties:
-                      payments: { type: integer }
+                      payments: { type: integer, description: Payments read, at most 2000. The verdict counts and amounts cover these. }
                       rows_read: { type: integer }
-                      truncated: { type: boolean, description: More than 2000 rows. The verdict counts cover rows_read only. }
+                      truncated: { type: boolean, description: The month has more than 2000 payments. vet402 does not count the rest. }
                       delivered: { type: integer }
                       not_delivered: { type: integer }
                       undetermined: { type: integer }
@@ -4040,7 +4040,6 @@ paths:
                         url: { type: string, nullable: true }
                         method: { type: string, nullable: true }
                         attribution: { type: string }
-                        source: { type: string }
                         verdict: { type: string, enum: [delivered, not_delivered, undetermined] }
                         verdict_reason: { type: string, enum: [vet402_paid_and_received_a_body, vet402_paid_and_saw_no_body, vet402_paid_outcome_not_established, vet402_did_not_see_this_response] }
                         verdict_detail: { type: string, nullable: true }

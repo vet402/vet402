@@ -1,6 +1,7 @@
 // 財布の月の一覧と返金の根拠を、本物の Postgres の読み手（wallet-month-deps.ts）で確かめる。
 //   1. 月（UTC）の中の行だけ、新しい順。前の月・別の財布の行は入らない。
-//   2. 自社購入の settled 行だけが届いた／届いていない。他人の払いは判定不能。
+//   2. 自社購入の settled 行だけが届いた／届いていない（202 の後に結果を取りに行き届いた行は届いた）。他人の払いは判定不能。
+//      block_time が無い行は observed_at で月に入る。応答に source を出さない。
 //   3. 盲検中の財布の行は出さない（settlementPayerPublic）。盲検中の自社購入は判定に使わない（publicPurchaseVisible）。
 //   4. 畳まれた日の件数は counts_only に入る。
 //   5. 返金の根拠: 判定不能の行で「届かなかった」と言い切らない。
@@ -49,18 +50,28 @@ if (!TEST_DB) {
               ${at}::timestamptz, 'confirmed', ${endpoint}::uuid, ${source})`;
     await db.execute(s(1, PAYER, inMonth(10), "l1_purchase", EP)); // 自社購入・届いた
     await db.execute(s(2, PAYER, inMonth(20), "l1_purchase", EP)); // 自社購入・5xx
-    await db.execute(s(3, PAYER, inMonth(30), "chain_index", EP)); // 他人の払いと同じ扱い（判定不能）
+    await db.execute(s(3, PAYER, inMonth(30), "payments_api", EP)); // 他人の払いと同じ扱い（判定不能）・source は応答に出さない
+    await db.execute(s(8, PAYER, inMonth(32), "l1_purchase", EP)); // 自社購入・202 の後に結果を取りに行き届いた
+    await db.execute(s(9, PAYER, inMonth(34), "l1_purchase", EP)); // 自社購入・202 のまま（判定不能）
+    // block_time が無い行（observed_at は今）。索引の別の枝で読む。
+    await db.execute(sql`
+      INSERT INTO settlements (chain, tx_hash, purchase_id, asset, amount, payer, payee, payer_id, payee_id, attribution, endpoint_id, source)
+      VALUES (${BASE}, ${tx(10)}, ${`${BASE}:${tx(10)}`}, ${USDC}, '10000', ${PAYER}, ${SELLER}, ${`${BASE}:${PAYER}`}, ${`${BASE}:${SELLER}`}, 'unmatched', NULL, 'chain_index')`);
     await db.execute(s(4, BLIND, inMonth(40), "l1_purchase", EP)); // 盲検中の自社購入 → 一覧にも判定にも出さない
     await db.execute(s(5, PAYER, prevMonth, "chain_index", EP)); // 前の月
     await db.execute(s(6, OTHER, inMonth(50), "chain_index", EP)); // 別の財布
     await db.execute(s(7, BLIND, inMonth(60), "chain_index", EP)); // 盲検中の財布
-    const l1 = (n: number, payer: string, http: number, body: boolean, blind: boolean) => sql`
-      INSERT INTO x402_l1_purchases (endpoint_id, status, network, payer, tx_hash, http_status_paid, payload_non_empty, attempted_at, blind_until)
+    const l1 = (n: number, payer: string, http: number, body: boolean, blind: boolean, meta: unknown = null) => sql`
+      INSERT INTO x402_l1_purchases (endpoint_id, status, network, payer, tx_hash, http_status_paid, payload_non_empty, attempted_at, blind_until, raw_response_meta)
       VALUES (${EP}::uuid, 'settled', ${BASE}, ${payer}, ${tx(n)}, ${http}, ${body}, now() - interval '1 hour',
-              ${blind ? sql`now() + interval '7 days'` : sql`NULL`})`;
+              ${blind ? sql`now() + interval '7 days'` : sql`NULL`}, ${meta === null ? null : JSON.stringify(meta)}::jsonb)`;
     await db.execute(l1(1, PAYER, 200, true, false));
     await db.execute(l1(2, PAYER, 502, false, false));
     await db.execute(l1(4, BLIND, 200, true, true)); // BLIND は盲検中の財布
+    // 202 の後に結果の URL を取りに行き届いた印（規則 2026-12-08.2 の発効 06:00Z より後の fetchedAt）。
+    await db.execute(l1(8, PAYER, 202, true, false, { asyncResult: { delivered: true, fetchedAt: "2026-12-08T07:00:00.000Z" } }));
+    // 発効より前に取りに行った印は数えない（判定を遡って変えない）。
+    await db.execute(l1(9, PAYER, 202, true, false, { asyncResult: { delivered: true, fetchedAt: "2026-12-08T05:00:00.000Z" } }));
     // 畳まれた日（tx なし）: 今月の 1 日に 3 件。
     await db.execute(sql`
       INSERT INTO settlement_daily (day, chain, payee_id, payer_id, wash_flag, source, attribution, endpoint_id, n, amount_sum)
@@ -84,21 +95,27 @@ if (!TEST_DB) {
     assert.deepEqual(
       res.payments.map((p) => [p.tx, p.verdict]),
       [
+        [tx(10), "undetermined"],
+        [tx(9), "undetermined"],
+        [tx(8), "delivered"],
         [tx(3), "undetermined"],
         [tx(2), "not_delivered"],
         [tx(1), "delivered"],
       ],
     );
-    assert.equal(res.payments[0]!.verdict_reason, "vet402_did_not_see_this_response");
-    assert.equal(res.payments[0]!.url, URL_A);
-    assert.equal(res.payments[0]!.listing_record, "no_record_in_active_listings");
+    const ext = res.payments.find((p) => p.tx === tx(3))!;
+    assert.equal(ext.verdict_reason, "vet402_did_not_see_this_response");
+    assert.equal(ext.url, URL_A);
+    assert.equal(ext.listing_record, "no_record_in_active_listings");
+    assert.equal(res.payments.find((p) => p.tx === tx(9))!.verdict_detail, "http_202");
+    assert.equal(JSON.stringify(res).includes("payments_api"), false, "source を応答に出さない");
     assert.deepEqual(
       { d: res.totals.delivered, n: res.totals.not_delivered, u: res.totals.undetermined, all: res.totals.payments },
-      { d: 1, n: 1, u: 1, all: 3 },
+      { d: 2, n: 1, u: 3, all: 6 },
     );
     assert.equal(res.totals.counts_only_payments, 3);
     assert.equal(res.totals.counts_only_days, 1);
-    assert.deepEqual(res.totals.amount_by_asset, [{ network: BASE, asset: USDC, amount: "30000" }]);
+    assert.deepEqual(res.totals.amount_by_asset, [{ network: BASE, asset: USDC, amount: "60000" }]);
 
     // 盲検中の財布の払いは、払った当人の財布の行でも、盲検が明けるまで出さない（/resolve と同じ規則）。
     const blind = await buildWalletMonth({ wallet: BLIND, networks: [BASE], payerIds: [`${BASE}:${BLIND}`], range, limit: 100 }, deps);
@@ -162,5 +179,11 @@ if (!TEST_DB) {
     assert.equal(ownMiss.this_payment.http_status, 502);
     assert.ok(ownMiss.grounds.includes("vet402_saw_no_body_for_this_payment"));
     assert.ok(ownMiss.evidence.some((e) => e.kind === "vet402_purchase_receipt"));
+
+    const fetched = await buildRefundBasis({ network: BASE, transaction: tx(8), payer: null, url: URL_A, method: "GET" }, depsFor(8));
+    assert.equal(fetched.this_payment.verdict, "delivered", "202 の後に結果を取りに行き届いた自社購入");
+    const stale = await buildRefundBasis({ network: BASE, transaction: tx(9), payer: null, url: URL_A, method: "GET" }, depsFor(9));
+    assert.equal(stale.this_payment.verdict, "undetermined", "規則の発効より前に取りに行った印は数えない");
+    assert.doesNotMatch(stale.statement, NOT_DELIVERED_CLAIM);
   });
 }

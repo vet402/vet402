@@ -63,7 +63,7 @@ function field(delivered: number, missed: number): BazaarDeliveryField {
 
 function monthDeps(rows: WalletSettlementRow[], owns: OwnPurchase[], record: AfterPayDeliveryRecord | null, extra: Partial<WalletMonthDeps> = {}): WalletMonthDeps {
   return {
-    settlements: async (q) => ({ rows: rows.slice(0, q.max + 1), total: rows.length }),
+    settlements: async (q) => ({ rows: rows.slice(0, q.max + 1) }),
     countsOnly: async () => ({ payments: 0, days: 0 }),
     ownPurchases: async (txs) => owns.filter((o) => txs.some((t) => t.tx.toLowerCase() === o.tx_hash.toLowerCase())),
     listingRecord: async () => record,
@@ -131,11 +131,35 @@ test("月の一覧: limit は一覧の行数だけを絞り、内訳は読んだ
   const many = Array.from({ length: WALLET_MONTH_ROWS_MAX + 1 }, (_, i) => row(i + 100, "chain_index", "2026-12-02T00:00:00Z"));
   const big = await buildWalletMonth(
     { wallet: PAYER, networks: [BASE], payerIds: [`${BASE}:${PAYER}`], range, limit: 1 },
-    monthDeps(many, [], null, { settlements: async () => ({ rows: many, total: 4321 }) }),
+    monthDeps(many, [], null),
   );
   assert.equal(big.totals.truncated, true);
   assert.equal(big.totals.rows_read, WALLET_MONTH_ROWS_MAX);
-  assert.equal(big.totals.payments, 4321);
+  assert.equal(big.totals.payments, WALLET_MONTH_ROWS_MAX);
+  assert.equal(big.totals.undetermined, WALLET_MONTH_ROWS_MAX);
+});
+
+test("自社購入の 202 は、後で結果を取りに行き届いたと確かめた行（async_result_delivered）だけ届いたにする", async () => {
+  const { verdictOf } = await import("@/lib/after-pay/wallet-month");
+  const fetched = { ...own(1, 202), async_result_delivered: true };
+  assert.equal(verdictOf(fetched).verdict, "delivered");
+  assert.equal(verdictOf(fetched).detail, null);
+  assert.equal(verdictOf({ ...own(1, 202), async_result_delivered: false }).verdict, "undetermined");
+  assert.equal(verdictOf(own(1, 202)).verdict, "undetermined");
+  // 202 以外に印が付いていても、その行の判定は変えない（isDelivered と同じ）。
+  assert.equal(verdictOf({ ...own(1, 502, false), async_result_delivered: true }).verdict, "not_delivered");
+});
+
+test("月の一覧の行に source（どの経路で索引に入ったか）を出さない", async () => {
+  const { buildWalletMonth, parseMonth } = await import("@/lib/after-pay/wallet-month");
+  const range = parseMonth("2026-12", NOW) as Exclude<ReturnType<typeof parseMonth>, string>;
+  const res = await buildWalletMonth(
+    { wallet: PAYER, networks: [BASE], payerIds: [`${BASE}:${PAYER}`], range, limit: 10 },
+    monthDeps([row(1, "payments_api", "2026-12-02T00:00:00Z")], [], null),
+  );
+  assert.equal(res.payments.length, 1);
+  assert.equal("source" in res.payments[0]!, false);
+  assert.equal(JSON.stringify(res).includes("payments_api"), false);
 });
 
 test("月の区切りは UTC の暦月、保存期間の外は coverage に書く", async () => {

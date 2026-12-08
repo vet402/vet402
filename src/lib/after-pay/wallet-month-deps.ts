@@ -1,16 +1,19 @@
 // 本番の読み手（財布の月の一覧と 1 件の返金の根拠）。読むだけ。書かない。
-//   settlements: 盲検中の財布の行は settlementPayerPublic で外す（/resolve と同じ規則）。
+//   settlements: 盲検中の財布の行は外す（/resolve の settlementPayerPublic と同じ一致を、財布ごとに 1 回だけ引く）。
 //   settlement_daily: 畳まれた日の件数（tx なし）。表が無ければ null。
 //   x402_l1_purchases: vet402 自身の購入を tx で引く。公開してよい行（publicPurchaseVisible）の settled だけ。
 //   掲載の記録: after-pay と同じ delivery 欄のスナップショット（pickDeliveryRow）。
-// 生の応答・支払いのペイロード・402 の本文の列は読まない。DB が無ければ null（route は 503）。
+// 生の応答の本文・支払いのペイロード・402 の本文の列は読まない（raw_response_meta は 202 の後の届いた印だけを述語で読む）。
+// settlements.source は内部でだけ使い、応答に出さない（/resolve も出さない）。DB が無ければ null（route は 503）。
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { bazaarDeliveryFieldFromFeedRow } from "@/lib/delivery/bazaar-field";
 import { getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
-import { publicPurchaseVisible, settlementPayerPublic } from "@/lib/observatory/blind";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { toCaip2 } from "@/lib/observatory/chains";
+import { asyncResultDeliveredPredicate } from "@/lib/observatory/delivery";
 import { DAILY_RETENTION_DAYS, RAW_RETENTION_DAYS } from "@/lib/settlements/rollup";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { pickDeliveryRow, productionAfterPayDeps } from "./deps";
@@ -18,42 +21,91 @@ import type { OwnPurchase, RefundBasisDeps, WalletMonthDeps, WalletSettlementRow
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
-const AT = sql`coalesce(s.block_time, s.observed_at)`;
+// 月の範囲は (payer_id, block_time) の索引に乗る形で書く（2026-12-08 確認役: jsonb の IN は索引を使わず全件を読んでいた。
+// 本番 EXPLAIN で 0 件の財布でも 1.9〜19 秒）。block_time が NULL の行だけ observed_at で月に入れる（coalesce と同じ集合）。
+function idList(ids: readonly string[]) {
+  return sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  );
+}
+
+const ROW_COLUMNS = sql`s.purchase_id, s.chain, s.tx_hash, s.payee, s.payee_id, s.asset, s.amount, s.endpoint_id,
+  coalesce(s.block_time, s.observed_at) AS at_ts, s.attribution, s.source`;
+
+/** 盲検中の財布か（その財布の行は盲検が明けるまで全部出さない）。settlementPayerPublic と同じ一致（payer か chain:payer）。 */
+async function blindPayerActive(db: Db, payerIds: readonly string[]): Promise<boolean> {
+  const addrs = [...new Set(payerIds.map((id) => id.slice(id.lastIndexOf(":") + 1).toLowerCase()))];
+  const lowered = [...new Set(payerIds.map((id) => id.toLowerCase()))];
+  const r = rowsOf<{ one: number }>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT 1 AS one
+        FROM x402_l1_purchases bp
+        -- blind-allow: reads active blind payers only, to drop that wallet's rows from the public wallet month report
+        WHERE bp.payer IS NOT NULL AND bp.blind_until IS NOT NULL AND bp.blind_until > now()
+          AND (lower(bp.payer) IN (${idList(addrs)}) OR lower(bp.payer) IN (${idList(lowered)}))
+        LIMIT 1`),
+    ),
+  );
+  return r.length > 0;
+}
 
 export function walletMonthReaders(db: Db): Pick<WalletMonthDeps, "settlements" | "countsOnly" | "ownPurchases"> {
+  // 1 回の問い合わせで一覧と件数の両方が盲検を引く。同じ財布なら 1 回だけ読む。
+  const blindCache = new Map<string, Promise<boolean>>();
+  const blind = (ids: readonly string[]) => {
+    const key = ids.join(",");
+    let p = blindCache.get(key);
+    if (!p) {
+      p = blindPayerActive(db, ids);
+      blindCache.set(key, p);
+    }
+    return p;
+  };
   return {
     settlements: async (q) => {
-      const ids = JSON.stringify(q.payerIds);
-      const where = sql`s.payer_id IN (SELECT jsonb_array_elements_text(${ids}::jsonb))
-          AND ${AT} >= ${q.from.toISOString()}::timestamptz AND ${AT} < ${q.to.toISOString()}::timestamptz
-          AND ${sql.raw(settlementPayerPublic("s.payer_id"))}`;
-      const [rows, total] = await Promise.all([
-        timedDbExecute(() =>
+      if (q.payerIds.length === 0 || (await blind(q.payerIds))) return { rows: [] };
+      const n = q.max + 1;
+      const f = q.from.toISOString();
+      const t = q.to.toISOString();
+      // payer_id ごとに索引を逆向きに読み LIMIT（Merge Append）。block_time が NULL の行は別の枝で読む。
+      const perPayer = q.payerIds.map(
+        (id) => sql`(SELECT ${ROW_COLUMNS} FROM settlements s
+          WHERE s.payer_id = ${id} AND s.block_time >= ${f}::timestamptz AND s.block_time < ${t}::timestamptz
+          ORDER BY s.block_time DESC LIMIT ${n})`,
+      );
+      const nullBlock = sql`(SELECT ${ROW_COLUMNS} FROM settlements s
+          WHERE s.payer_id IN (${idList(q.payerIds)}) AND s.block_time IS NULL
+            AND s.observed_at >= ${f}::timestamptz AND s.observed_at < ${t}::timestamptz
+          ORDER BY s.observed_at DESC LIMIT ${n})`;
+      // 月の全件数は数えない: 払いの多い財布で count が 2 秒かかった（本番 EXPLAIN・12/08）。max + 1 行で「もっとある」だけを知る。
+      const rows = await timedDbExecute(() =>
           db.execute(sql`
-            SELECT s.purchase_id, s.chain, s.tx_hash, s.payee, s.payee_id, s.asset, s.amount,
-                   to_char(${AT} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
-                   s.attribution, s.source,
+            SELECT u.purchase_id, u.chain, u.tx_hash, u.payee, u.payee_id, u.asset, u.amount,
+                   to_char(u.at_ts AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at,
+                   u.attribution, u.source,
                    coalesce(e.canonical_url, e.resource_url) AS url, e.method
-            FROM settlements s
-            LEFT JOIN x402_endpoints e ON e.id = s.endpoint_id
-            WHERE ${where}
-            ORDER BY ${AT} DESC, s.purchase_id
-            LIMIT ${q.max + 1}`),
-        ),
-        timedDbExecute(() => db.execute(sql`SELECT count(*)::int AS n FROM settlements s WHERE ${where}`)),
-      ]);
-      return { rows: rowsOf<WalletSettlementRow>(rows), total: rowsOf<{ n: number }>(total)[0]?.n ?? 0 };
+            FROM (
+              SELECT * FROM (${sql.join([...perPayer, nullBlock], sql` UNION ALL `)}) m
+              ORDER BY m.at_ts DESC, m.purchase_id LIMIT ${n}
+            ) u
+            LEFT JOIN x402_endpoints e ON e.id = u.endpoint_id
+            ORDER BY u.at_ts DESC, u.purchase_id`),
+      );
+      return { rows: rowsOf<WalletSettlementRow>(rows) };
     },
     countsOnly: async (q) => {
       try {
+        if (q.payerIds.length === 0 || (await blind(q.payerIds))) return { payments: 0, days: 0 };
+        // settlement_daily に payer_id の索引は無い。先頭列が day の一意索引で月の日だけ読み、payer_id で絞る。
         const r = rowsOf<{ n: number; days: number }>(
           await timedDbExecute(() =>
             db.execute(sql`
               SELECT coalesce(sum(n), 0)::int AS n, count(DISTINCT day)::int AS days
               FROM settlement_daily
-              WHERE payer_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(q.payerIds)}::jsonb))
-                AND day >= ${q.from.toISOString().slice(0, 10)}::date AND day < ${q.to.toISOString().slice(0, 10)}::date
-                AND ${sql.raw(settlementPayerPublic("payer_id"))}`),
+              WHERE day >= ${q.from.toISOString().slice(0, 10)}::date AND day < ${q.to.toISOString().slice(0, 10)}::date
+                AND payer_id IN (${idList(q.payerIds)})`),
           ),
         )[0];
         return { payments: r?.n ?? 0, days: r?.days ?? 0 };
@@ -64,15 +116,19 @@ export function walletMonthReaders(db: Db): Pick<WalletMonthDeps, "settlements" 
     },
     ownPurchases: async (txs) => {
       if (txs.length === 0) return [];
-      const lowered = JSON.stringify([...new Set(txs.map((t) => t.tx.toLowerCase()))]);
+      const lowered = [...new Set(txs.map((t) => t.tx.toLowerCase()))];
+      const networks = [...new Set(txs.map((t) => toCaip2(t.network) ?? t.network))];
+      // 202 の後に結果を取りに行って届いた行は asyncResultDeliveredPredicate（delivery.ts・規則 2026-12-08.2）で読む。
       return rowsOf<OwnPurchase>(
         await timedDbExecute(() =>
           db.execute(sql`
             SELECT p.network, p.tx_hash, p.status, p.http_status_paid, p.payload_non_empty,
+                   ${sql.raw(asyncResultDeliveredPredicate("p"))} AS async_result_delivered,
                    to_char(p.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at
             FROM x402_l1_purchases p
             WHERE p.tx_hash IS NOT NULL
-              AND lower(p.tx_hash) IN (SELECT jsonb_array_elements_text(${lowered}::jsonb))
+              AND p.network IN (${idList(networks)})
+              AND lower(p.tx_hash) IN (${idList(lowered)})
               AND p.status = 'settled'
               AND ${sql.raw(publicPurchaseVisible("p"))}`),
         ),
