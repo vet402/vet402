@@ -591,7 +591,7 @@ export const checkAfterPaymentOutput = z
     payment: checkPaymentProofOutput,
     payee: z
       .object({
-        status: z.enum(["match", "mismatch", "no_listing", "no_declaration", "not_checked"]),
+        status: z.enum(["match", "payee_match_asset_unverified", "mismatch", "no_listing", "no_declaration", "not_checked"]),
         paid_to: z.string().nullable(),
         listing: z
           .object({

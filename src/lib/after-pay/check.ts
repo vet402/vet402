@@ -39,7 +39,17 @@ export type AfterPayListing = {
   matched_by: "url" | "settlement_index" | "payee_index";
 };
 
-export type AfterPayPayeeStatus = "match" | "mismatch" | "no_listing" | "no_declaration" | "not_checked";
+/**
+ * payee_match_asset_unverified: 払ったチェーンの受取先は宣言のどれかと合うが、資産が宣言と違う（表記の違いを含む）。
+ * 売り手を誤って責めないため、返金の根拠にも英語の返金の要約の Request にも入れない（2026-12-08 確認役の指示）。
+ */
+export type AfterPayPayeeStatus =
+  | "match"
+  | "payee_match_asset_unverified"
+  | "mismatch"
+  | "no_listing"
+  | "no_declaration"
+  | "not_checked";
 export type AfterPayDeliveryStatus =
   | "delivered"
   | "not_delivered"
@@ -160,16 +170,26 @@ export function declaredOf(candidate: AfterPayCandidate): DeclaredAccept[] {
   return out;
 }
 
-/** 払ったチェーン・受取先・資産が宣言に当たるか。資産は両方に値があるときだけ比べる。 */
-export function acceptMatches(payment: PaymentProof, d: DeclaredAccept): boolean {
-  if (!payment.to) return false;
+/**
+ * 払ったチェーン・受取先・資産が宣言に当たるか。
+ *   full      チェーン・受取先が合い、資産も合う（どちらかに資産の値が無ければ比べない）
+ *   recipient チェーン・受取先は合うが、資産が宣言と違う（表記の違いを含む）
+ *   null      チェーンか受取先が合わない
+ */
+export function acceptMatch(payment: PaymentProof, d: DeclaredAccept): "full" | "recipient" | null {
+  if (!payment.to) return null;
   const net = caipOf(payment.network);
-  if (!sameNetwork(d.network, net)) return false;
-  if (!sameAddress(net, d.pay_to, payment.to)) return false;
+  if (!sameNetwork(d.network, net)) return null;
+  if (!sameAddress(net, d.pay_to, payment.to)) return null;
   if (d.asset && payment.asset) {
-    return isEvm(net) ? d.asset.toLowerCase() === payment.asset.toLowerCase() : d.asset === payment.asset;
+    const same = isEvm(net) ? d.asset.toLowerCase() === payment.asset.toLowerCase() : d.asset === payment.asset;
+    return same ? "full" : "recipient";
   }
-  return true;
+  return "full";
+}
+
+export function acceptMatches(payment: PaymentProof, d: DeclaredAccept): boolean {
+  return acceptMatch(payment, d) === "full";
 }
 
 function listingOf(c: AfterPayCandidate, matchedBy: AfterPayListing["matched_by"], hit: DeclaredAccept | null): AfterPayListing {
@@ -217,19 +237,31 @@ function compareAll(payment: PaymentProof, candidates: AfterPayCandidate[]): Com
   const declared: string[] = [];
   let first: Compared["matched"] = null;
   const matchedCandidates: AfterPayCandidate[] = [];
+  let recipientOnly: Compared["matched"] = null;
+  const recipientCandidates: AfterPayCandidate[] = [];
   for (const c of candidates) {
     let hitHere: DeclaredAccept | null = null;
+    let recipientHere: DeclaredAccept | null = null;
     for (const d of declaredOf(c)) {
       const id = partyIdOf(d.network, d.pay_to);
       if (!declared.includes(id)) declared.push(id);
-      if (!hitHere && acceptMatches(payment, d)) hitHere = d;
+      const m = acceptMatch(payment, d);
+      if (!hitHere && m === "full") hitHere = d;
+      if (!recipientHere && m === "recipient") recipientHere = d;
     }
     if (hitHere) {
       matchedCandidates.push(c);
       if (!first) first = { candidate: c, accept: hitHere };
+    } else if (recipientHere) {
+      recipientCandidates.push(c);
+      if (!recipientOnly) recipientOnly = { candidate: c, accept: recipientHere };
     }
   }
   if (first) return { status: "match", matched: first, matchedCandidates, declared };
+  // 受取先は合い資産だけが違う: mismatch にしない（返金の根拠にしない）。届いたかはその行で読む。
+  if (recipientOnly) {
+    return { status: "payee_match_asset_unverified", matched: recipientOnly, matchedCandidates: recipientCandidates, declared };
+  }
   return { status: declared.length === 0 ? "no_declaration" : "mismatch", matched: null, matchedCandidates, declared };
 }
 
@@ -381,6 +413,10 @@ export function refundSummary(parts: Parts): string {
     if (payee.status === "match" && l) {
       lines.push(
         `Recipient: ${payment.network}:${payment.to} is one of the ${declaredCount} payTo entries the vet402 catalog lists for ${l.method} ${l.url} across ${payee.listings_checked} listing rows.`,
+      );
+    } else if (payee.status === "payee_match_asset_unverified" && l) {
+      lines.push(
+        `Recipient: ${payment.network}:${payment.to} is a payTo the vet402 catalog lists for ${l.method} ${l.url}. The asset of this payment (${payment.asset ?? "unknown"}) is not the asset written in that catalog entry, or is written differently, so vet402 did not confirm the asset. This is not counted as a wrong recipient.`,
       );
     } else if (payee.status === "mismatch" && l) {
       const shown = payee.declared_pay_tos.slice(0, SUMMARY_DECLARED_SHOWN).join(", ");

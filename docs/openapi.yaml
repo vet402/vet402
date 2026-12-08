@@ -3815,7 +3815,10 @@ paths:
         compares the chain, asset and recipient with each payTo its catalog
         lists for that URL and method (each listing row, one per chain, and
         each entry of its accepts). It is a match when one of them fits and
-        a mismatch when none fits. Without url it reads the listing its
+        a mismatch when no recipient fits. When the recipient fits but the
+        asset differs from the listing, or is written differently, the
+        status is payee_match_asset_unverified and it is not a refund
+        ground. Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
         the recipient. It adds its own paid requests to that listing on the
         paid chain in the last 30 days from the delivery feed, which covers
@@ -3852,7 +3855,7 @@ paths:
                   payee:
                     type: object
                     properties:
-                      status: { type: string, enum: [match, mismatch, no_listing, no_declaration, not_checked] }
+                      status: { type: string, enum: [match, payee_match_asset_unverified, mismatch, no_listing, no_declaration, not_checked] }
                       paid_to: { type: string, nullable: true }
                       listing: { type: object, nullable: true }
                       listings_checked: { type: integer }

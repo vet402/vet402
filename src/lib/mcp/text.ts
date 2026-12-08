@@ -142,7 +142,7 @@ export const TOOL_TEXT = {
     description:
       "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hash on that chain). Optional: url you paid, method, payer. " +
       "Use it after your own wallet paid an x402 seller. It reads the transaction on its chain, compares the chain, asset and recipient with each payTo the vet402 catalog lists for that URL and method (each listing row, one per chain, and each entry of its accepts). " +
-      "It is a match when one of them fits and a mismatch when none fits. It adds the vet402 record of its own paid requests to that listing on the paid chain in the last 30 days. " +
+      "It is a match when one of them fits and a mismatch when no recipient fits. When the recipient fits but the asset differs from the listing, or is written differently, the status is payee_match_asset_unverified and it is not a refund ground. It adds the vet402 record of its own paid requests to that listing on the paid chain in the last 30 days. " +
       "refund_basis lists the grounds found (for example paid_to_not_declared_pay_to or seller_not_delivering_in_vet402_record) and an English summary you can send the seller. " +
       "vet402 does not see the response you received. It does not pay and does not sign. " +
       "It changes no data, needs no API key and has no charge. Up to 20 calls per minute per IP.",

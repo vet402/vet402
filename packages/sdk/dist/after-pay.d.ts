@@ -40,7 +40,7 @@ export type Vet402AfterPayResult = {
         as_of: string;
     };
     payee: {
-        status: "match" | "mismatch" | "no_listing" | "no_declaration" | "not_checked";
+        status: "match" | "payee_match_asset_unverified" | "mismatch" | "no_listing" | "no_declaration" | "not_checked";
         paid_to: string | null;
         listing: {
             url: string;

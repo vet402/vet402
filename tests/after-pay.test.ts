@@ -302,16 +302,42 @@ test("どの行・どの accepts にも払ったチェーンの受取先が無�
   assert.equal(out.payee.status, "mismatch");
 });
 
-test("受取先が合っても資産が宣言と違えば当たらない", async () => {
+test("受取先は合い資産だけが宣言と違えば payee_match_asset_unverified で、返金の根拠にも要約の Request にも入れない", async () => {
   const w = emptyWorld();
   const url = "https://api.example.com/asset";
   const tx = `0x${"d1".repeat(32)}`;
   const payee = "0x2222222222222222222222222222222222222222";
   w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", payee, 1n, 10n));
-  w.listings.set(url, [cand(ref(url, `${BASE}:${payee}`), [accept(BASE, payee, "0x00000000000000000000000000000000000000aa")])]);
-  // payee_id の代表は資産を持たないので、そこから当たらないよう accepts と同じ受取先にしてある。
+  w.listings.set(url, [cand(ref(url, `${BASE}:${payee}`, "55555555-5555-4555-8555-555555555555"), [accept(BASE, payee, "0x00000000000000000000000000000000000000aa")])]);
+  w.delivery.set(`${url}|${BASE}`, field(2, 0, "55555555-5555-4555-8555-555555555555", "2026-12-06T00:00:00.000Z"));
+  const out = await check(w, { transaction: tx, url });
+  assert.equal(out.payee.status, "payee_match_asset_unverified");
+  assert.equal(out.payee.listing?.declared_pay_to, `${BASE}:${payee}`);
+  assert.deepEqual(out.refund_basis.grounds, []);
+  assert.equal(/Request:/.test(out.refund_basis.summary), false);
+  assert.match(out.refund_basis.summary, /did not confirm the asset\. This is not counted as a wrong recipient\./);
+  assert.equal(out.delivery.status, "delivered", "届いたかは受取先の合った行で読む");
+});
+
+test("資産の表記だけが違う（大文字小文字の違う Solana の mint）も mismatch にしない", async () => {
+  const w = exaWorld();
+  const solRow = w.listings.get(EXA)![1]!;
+  const lowered = { ...solRow, accepts: [accept(SOL, "12Ec2cJmfR1C9uwejzxcuMhUgEC7wDrLgm1wBvvR5w9E", "epjfwdd5aufqssqem2qn1xzybapc8g4wegGkzwytdt1v")] };
+  w.listings.set(EXA, [w.listings.get(EXA)![0]!, lowered]);
+  const out = await check(w, { network: SOL, transaction: EXA_TX, url: EXA });
+  assert.equal(out.payee.status, "payee_match_asset_unverified");
+  assert.deepEqual(out.refund_basis.grounds, []);
+});
+
+test("受取先がどれにも合わないときは、資産に関係なく mismatch で根拠が立つ（今までどおり）", async () => {
+  const w = emptyWorld();
+  const url = "https://api.example.com/asset-and-payee";
+  const tx = `0x${"d2".repeat(32)}`;
+  w.receipts.set(tx, transferReceipt("0x1111111111111111111111111111111111111111", "0x3333333333333333333333333333333333333333", 1n, 10n));
+  w.listings.set(url, [cand(ref(url, `${BASE}:0x2222222222222222222222222222222222222222`), [accept(BASE, "0x2222222222222222222222222222222222222222", "0x00000000000000000000000000000000000000aa")])]);
   const out = await check(w, { transaction: tx, url });
   assert.equal(out.payee.status, "mismatch");
+  assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
 });
 
 // 本番の公開 API（2026-12-08 06:10 UTC）から写した vet402 自身の Solana の購入:
