@@ -1323,8 +1323,10 @@ paths:
         - `result_unseen` — only when `?include=async_result` is set: on settled
           rows, `true` when vet402 did not see the result (a `202` not yet
           fetched and found complete, or no HTTP answer), else `false`; blank on
-          rows that are not settled. Summed over all rows it equals
-          `l1.settledResultUnseen` on `/api/v1/observatory/state`.
+          rows that are not settled. The state endpoint has no window and the
+          export defaults to 90 days, so the sum equals
+          `l1.settledResultUnseen` on `/api/v1/observatory/state` only when the
+          export window covers every row (for example `?days=366`).
         - `async_result` — only when `?include=async_result` is set: on settled
           `202` rows, what vet402 found when it fetched the result URL later
           (`delivered`, `pending`, `unknown`, `failed`, `gone`, `error`,
