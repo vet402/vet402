@@ -41,11 +41,12 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         Asking does not change how the verdict is read.
       </p>
       <p className="doc-p">
-        For a re-measure a seller asks for, and only for that one, vet402 keeps a private record of the paid request it
-        sent: the full URL with its query, exactly as sent, and every request header vet402 set except the payment
+        For a re-measure a seller asks for, and only for that one, vet402 can keep a private record of the paid request
+        it sent: the full URL with its query, exactly as sent, and every request header vet402 set except the payment
         header. The payment and authorization values are never recorded. On request, vet402 sends that record to the
-        seller who asked, so it can be laid next to the listing. The record is not part of the public record or the
-        exports. Other purchases get no such record.
+        seller who asked, so it can be laid next to the listing. Some purchases are made without a record, and then
+        vet402 says so in the reply. The record is not part of the public record or the exports. Other purchases get
+        no such record.
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
       <p className="doc-p">
