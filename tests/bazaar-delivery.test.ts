@@ -191,7 +191,7 @@ test("annotate: 記録なし URL は delivery null", async () => {
     assert.equal(res.status, 200);
     const body = (await res.json()) as { items: { delivery: null }[]; rate_formula: string; rules_version: string; as_of: string };
     assert.equal(body.items[0]?.delivery, null);
-    assert.equal(body.rate_formula, "v1.0-wilson95");
+    assert.equal(body.rate_formula, "v1.1-wilson95");
     assert.ok(body.rules_version);
     assert.ok(body.as_of);
   } finally {

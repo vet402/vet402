@@ -2697,11 +2697,26 @@ claims:
   - id: integrity_decision_carries_rules_version
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"
-    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は publicRulesVersion(at)。2026-12-05 より前は 2026-11-30.1、以後は 2026-12-05.1。"
+    means: "判定の応答（/api/v1/check と /api/v1/resources/{id}/decision）は rules_version を返す。版は publicRulesVersion(at)。2026-12-05 より前は 2026-11-30.1、2026-12-05 から 2026-12-05.1、2026-12-09 から 2026-12-09.1。"
     check:
       url: https://vet402.com/api/v1/check?url=https://api.exa.ai/search
       assert: "rules_version != null"
     verified_at: 2026-11-27
+  # 2026-12-08（規則 2026-12-09.1）: 202 Accepted・応答なしを l1_paid_not_delivered から外し l1_paid_result_unseen にした。
+  - id: reason_l1_paid_result_unseen_never_block
+    surface: src/lib/decision/reason-codes.ts
+    quote: "A WARN, never a BLOCK, and allow_without_l1 does not waive it."
+    means: "l1_paid_result_unseen は rules.ts decidePayer の warn 式と l1Unwaivable に入り、block 式には入らない。tests/l1-paid-result-unseen-decision.test.ts が allow_without_l1=true でも WARN を固定する。"
+    check: null
+    why_unverifiable: "判定の規則（src/lib/decision/rules.ts）が固定する。試験 tests/l1-paid-result-unseen-decision.test.ts と tests/decision-reason-codes.test.ts（効き目と判定の一致）"
+    verified_at: 2026-12-08
+  - id: correction_20261209_unseen_attempts_read
+    surface: src/app/corrections/page.tsx
+    quote: "for 32 of them every such attempt after their last delivery was one of these two shapes"
+    means: "2026-12-08 の本番 DB の読み取り（直近 30 日・読み取り専用）で、l1_paid_not_delivered の付く 37 掲載のうち 32 掲載は、最後の配達より後のお金が動いた未配達が全部 202 か HTTP の答えなし（202 が 4 件・答えなし 32 件）。同じ行を新旧の l1TimelineOf に通すと 37→5 掲載。"
+    check: null
+    why_unverifiable: "過去の時点の本番 DB の読み取り（2026-12-08）。行は台帳に残るので同じ問い合わせで再現できるが、30 日の窓は日々動く"
+    verified_at: 2026-12-08
   - id: integrity_every_reason_code_listed
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "every reason code is listed with its effect"

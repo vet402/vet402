@@ -22,7 +22,7 @@ Machine readable schema: [bazaar-delivery-field.schema.json](./schemas/bazaar-de
 }
 ```
 
-The HTTP response also includes `as_of` (snapshot time), `window_days` (30), `rate_formula` (`v1.0-wilson95`, same string as `sellers.json`), and `rules_version`.
+The HTTP response also includes `as_of` (snapshot time), `window_days` (30), `rate_formula` (`v1.1-wilson95`, same string as `sellers.json`; v1.1 since rules 2026-12-09.1 leaves 202 Accepted and paid requests with no HTTP answer out of `settledNotDelivered30d`), and `rules_version`.
 
 ## Mapping to `sellers.json` row fields
 

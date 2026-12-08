@@ -8,7 +8,7 @@
 // ============================================================
 import { pct1 } from "@/lib/util/pct";
 
-/** l1Rates の3列は pct1 の単純比。Wilson 下限は find・sellers フィード（v1.0-wilson95）だけ。 */
+/** l1Rates の3列は pct1 の単純比。Wilson 下限は find（v1.0-wilson95）・sellers フィード（v1.1-wilson95）だけ。 */
 export const L1_DELIVERED_SHARE_FORMULA = "ratio-pct1-v1" as const;
 
 export type DeliveredRates = {

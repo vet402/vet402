@@ -224,6 +224,16 @@ function isPaidUndelivered(v: SellerRowView, p: Pick<PurchaseInput, "httpStatusP
 }
 
 /**
+ * 2026-12-08: お金が動いて、vet402 が結果を見届けなかった行（isPaidUndelivered から外した 202・応答なし）。
+ * 売り手の非には数えないが、払う側には「払っても結果が返らなかった」材料なので、判定の l1_paid_result_unseen（WARN・
+ * allow_without_l1 でも免除しない）に使う。
+ */
+function isPaidResultUnseen(v: SellerRowView, p: Pick<PurchaseInput, "httpStatusPaid">): boolean {
+  if (v.money !== "moved" || v.delivered || v.bucket === "vet402" || v.bucket === "seller" || v.held !== null) return false;
+  return isUnwatchedPaidAnswer(p.httpStatusPaid);
+}
+
+/**
  * 窓内の署名行のうち、isPaidUndelivered に該当する件数（l1TimelineOf の n_paid_undelivered と同じ）。
  * l1CountsOf は full timeline を走らせずここだけ使う。
  */
@@ -509,6 +519,7 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     n_paid_undelivered_since_delivery: paidSince.length,
     n_paid_undelivered_seller_side_since_delivery: paidSince.filter((x) => x.v.bucket === "seller").length,
     n_settlement_unknown_since_delivery: rows.filter((x) => x.reason === "settlement_unknown" && afterCut(x.t)).length,
+    n_paid_result_unseen_since_delivery: rows.filter((x) => isPaidResultUnseen(x.v, x.p) && afterCut(x.t)).length,
     // 公開面は ISO8601 UTC（::text の "2026-09-16 00:00:10.94+00" をそのまま出さない）。
     latest_counted: latest ? { at: toIsoUtc(latest.p.attemptedAt) ?? latest.p.attemptedAt, delivered: latest.v.delivered } : null,
     last_delivered_at: toIsoUtc(newer(lastDeliveredInWindow?.p.attemptedAt ?? null, input.lastDeliveredAt ?? null)),

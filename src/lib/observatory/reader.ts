@@ -912,10 +912,15 @@ export type ObservatoryStats = {
     /** 理由別の内訳（和は inconclusive）。 */
     inconclusiveByReason: InconclusiveByReason;
     /**
-     * settled − delivered − inconclusiveSettled（2026-11-27）。決済が成立し、届かず、保留の 4xx でもない行
-     * （5xx・202・空の 2xx・HTTP 状態の記録なし）。引き算を読み手にさせず、照会を 1 欄で済ませる。
+     * settled − delivered − inconclusiveSettled − settledResultUnseen（2026-11-27・2026-12-09.1 で 202 と応答なしを外した）。
+     * 決済が成立し、届かず、保留の 4xx でもなく、vet402 が結果を見届けた行（5xx・空の 2xx）。引き算を読み手にさせない。
      */
     settledNotDelivered: number;
+    /**
+     * 2026-12-09.1: settled のうち 202 Accepted か HTTP の答えが無い行（vet402 が結果を取りに行かない・待ちを打ち切った）。
+     * 売り手の不履行に数えない（delivery.ts settledResultUnseenPredicate）。
+     */
+    settledResultUnseen: number;
     /**
      * settled のうち署名 nonce（EVM: EIP-3009 の authorization nonce / Solana: 我々が
      * 生成した memo）まで束縛できた件数。2026-09-05 監査 S-4 / S-17: settled を
@@ -1098,6 +1103,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       inconclusive: 0,
       inconclusiveSettled: 0,
       settledNotDelivered: 0,
+      settledResultUnseen: 0,
       inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 },
       settledNonceBound: 0,
       settledAmountPayeeOnly: 0,
@@ -1231,6 +1237,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       inconclusive: 0,
       inconclusiveSettled: 0,
       settledNotDelivered: 0,
+      settledResultUnseen: 0,
       inconclusiveByReason: { settled4xx: 0, unsettled4xx: 0, payerUnfunded: 0 } as InconclusiveByReason,
       settledNonceBound: 0,
       settledAmountPayeeOnly: 0,
@@ -1291,6 +1298,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         delivered: number;
         inconclusive: number;
         inconclusive_settled: number;
+        settled_result_unseen: number;
         inconclusive_unsettled_4xx: number;
         inconclusive_payer_unfunded: number;
         settled_nonce_bound: number;
@@ -1316,8 +1324,12 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
           inconclusiveSettled: Number(l1List[0].inconclusive_settled ?? 0),
           settledNotDelivered: Math.max(
             0,
-            Number(l1List[0].settled) - Number(l1List[0].delivered ?? 0) - Number(l1List[0].inconclusive_settled ?? 0),
+            Number(l1List[0].settled) -
+              Number(l1List[0].delivered ?? 0) -
+              Number(l1List[0].inconclusive_settled ?? 0) -
+              Number(l1List[0].settled_result_unseen ?? 0),
           ),
+          settledResultUnseen: Number(l1List[0].settled_result_unseen ?? 0),
           inconclusiveByReason: {
             settled4xx: Number(l1List[0].inconclusive_settled ?? 0),
             unsettled4xx: Number(l1List[0].inconclusive_unsettled_4xx ?? 0),

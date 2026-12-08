@@ -172,7 +172,8 @@ test("(b) release: before 2026-12-05 stays on prior; at and after 2026-12-05 use
 test("(b2) scheduled release: boundary readers flip with the same release object", () => {
   assert.equal(rulesVersionAt(SAMPLE_BEFORE, SAMPLE), PRIOR);
   assert.equal(rulesVersionAt(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
-  assert.equal(publicRulesVersion(SAMPLE_AFTER), V13);
+  // 本番の読み手は本番の版の表（2030 には LATER_RULES_ROWS の 2026-12-09.1）。
+  assert.equal(publicRulesVersion(SAMPLE_AFTER), "2026-12-09.1");
   assert.equal(publishedDecisionRulesVersion(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
   assert.match(decisionRulesTextAt(SAMPLE_AFTER, SAMPLE), new RegExp(`^Rules ${SAMPLE.version.replace(/\./g, "\\.")}`));
   assert.equal(
@@ -187,8 +188,8 @@ test("(b2) scheduled release: boundary readers flip with the same release object
         csv_url: "https://vet402.com/api/v1/reports/2030-06.csv",
       },
     }).rules_version,
-    V13,
-    "evidence-pack stamps production INTEGRITY_1_3_RELEASE schedule",
+    "2026-12-09.1",
+    "evidence-pack stamps the production schedule",
   );
 });
 

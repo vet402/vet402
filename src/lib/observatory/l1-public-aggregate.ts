@@ -8,6 +8,7 @@ import {
   deliveredPredicate,
   inconclusivePredicate,
   inconclusiveSettledPredicate,
+  settledResultUnseenPredicate,
 } from "./delivery";
 
 /**
@@ -58,11 +59,14 @@ export function l1PublicAggregateMetricsSelectPlain(tableAlias = ""): string {
   const dp = deliveredPredicate(tableAlias);
   const ip = inconclusivePredicate(tableAlias);
   const isp = inconclusiveSettledPredicate(tableAlias);
+  // 2026-12-09.1: settled のうち 202 Accepted・HTTP の答えなし（vet402 が結果を見届けていない）。settledNotDelivered から外す。
+  const rup = settledResultUnseenPredicate(tableAlias);
   return `count(*)::int AS attempts,
                count(*) FILTER (WHERE ${prefix}status = 'settled')::int AS settled,
                count(*) FILTER (WHERE ${dp})::int AS delivered,
                count(*) FILTER (WHERE ${ip})::int AS inconclusive,
-               count(*) FILTER (WHERE ${isp})::int AS inconclusive_settled`;
+               count(*) FILTER (WHERE ${isp})::int AS inconclusive_settled,
+               count(*) FILTER (WHERE ${rup})::int AS settled_result_unseen`;
 }
 
 /**

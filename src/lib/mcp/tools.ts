@@ -34,7 +34,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE, rankFindAlternatives, wilsonLower } from "@/lib/find/rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
-import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
+import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import type { Erc8004CheckInput, Erc8004CheckDeps, Erc8004CheckError } from "@/lib/erc8004-check/run-check";
 import type { Erc8004CheckResult } from "@/lib/erc8004-check/types";
 import { getErc8004CheckCached } from "@/lib/erc8004-check/cache";
@@ -768,7 +768,7 @@ export async function findSellers(
       untested: [],
       note: TOOL_EMPTY_HINT.find_x402_sellers,
       method_url: METHOD_URL,
-      rate_formula: DELIVERY_RATE_FORMULA,
+      rate_formula: FIND_RATE_FORMULA,
       rules_version: publicRulesVersion(deps.now?.() ?? new Date()),
       as_of: (deps.now?.() ?? new Date()).toISOString(),
       truncated: false,
@@ -809,7 +809,7 @@ export async function findSellers(
         record_url: recordUrlOf(s.observatoryId),
       })),
       method_url: METHOD_URL,
-      rate_formula: DELIVERY_RATE_FORMULA,
+      rate_formula: FIND_RATE_FORMULA,
       rules_version: publicRulesVersion(new Date(pool.fetchedAt)),
       as_of: pool.fetchedAt,
       truncated: false,

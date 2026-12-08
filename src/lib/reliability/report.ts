@@ -23,6 +23,8 @@ export type ReliabilityL1Counts = {
   settled: number;
   delivered: number;
   settledNotDelivered: number;
+  /** 2026-12-09.1: settled のうち 202 Accepted・HTTP の答えなし（settledNotDelivered に入れない）。 */
+  settledResultUnseen: number;
   inconclusive: number;
   inconclusiveSettled: number;
 };
@@ -46,6 +48,7 @@ export type ReliabilityDefinitions = {
   settled: string;
   delivered: string;
   settledNotDelivered: string;
+  settledResultUnseen: string;
   inconclusive: string;
   inconclusiveSettled: string;
   refundTransfers: string;
@@ -79,21 +82,23 @@ function isoUtcSeconds(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-function settledNotDeliveredFromRow(settled: number, delivered: number, inconclusiveSettled: number): number {
-  return Math.max(0, settled - delivered - inconclusiveSettled);
+function settledNotDeliveredFromRow(settled: number, delivered: number, inconclusiveSettled: number, resultUnseen: number): number {
+  return Math.max(0, settled - delivered - inconclusiveSettled - resultUnseen);
 }
 
 function mapAggregateRow(row: Record<string, unknown>): ReliabilityL1Counts {
   const settled = Number(row.settled ?? 0);
   const delivered = Number(row.delivered ?? 0);
   const inconclusiveSettled = Number(row.inconclusive_settled ?? 0);
+  const settledResultUnseen = Number(row.settled_result_unseen ?? 0);
   return {
     attempts: Number(row.attempts ?? 0),
     settled,
     delivered,
     inconclusive: Number(row.inconclusive ?? 0),
     inconclusiveSettled,
-    settledNotDelivered: settledNotDeliveredFromRow(settled, delivered, inconclusiveSettled),
+    settledNotDelivered: settledNotDeliveredFromRow(settled, delivered, inconclusiveSettled, settledResultUnseen),
+    settledResultUnseen,
   };
 }
 
@@ -106,6 +111,7 @@ export const RELIABILITY_DEFINITIONS: ReliabilityDefinitions = {
   settled: STATISTICS_DEFINITIONS.settled,
   delivered: STATISTICS_DEFINITIONS.delivered,
   settledNotDelivered: STATISTICS_DEFINITIONS.settledNotDelivered,
+  settledResultUnseen: STATISTICS_DEFINITIONS.settledResultUnseen,
   inconclusive:
     "Paid attempts held rather than counted against the seller (settled 4xx, unsettled 4xx without a receipt, or payer unfunded during vet402's Base wallet outage).",
   inconclusiveSettled: "The settled part of inconclusive. Out of the denominator for delivered.",
@@ -203,6 +209,7 @@ export async function readReliabilityReportUncached(
         inconclusive: 0,
         inconclusiveSettled: 0,
         settledNotDelivered: 0,
+        settledResultUnseen: 0,
       };
       const slice = mapAggregateRow(row);
       entry.attempts += slice.attempts;
@@ -211,6 +218,7 @@ export async function readReliabilityReportUncached(
       entry.inconclusive += slice.inconclusive;
       entry.inconclusiveSettled += slice.inconclusiveSettled;
       entry.settledNotDelivered += slice.settledNotDelivered;
+      entry.settledResultUnseen += slice.settledResultUnseen;
       folded.set(chainKey, entry);
     }
     const byChain = [...folded.values()].sort((a, b) => b.attempts - a.attempts);

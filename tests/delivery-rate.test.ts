@@ -5,7 +5,7 @@ import { DELIVERY_RATE_FORMULA, deliveryRate, deliveryRateBand, wilsonLowerBps }
 import { deliveryFeedPublicRow, DELIVERY_FEED_PUBLIC_ROW_KEYS } from "@/lib/delivery/sellers-feed";
 
 test("formula id is pinned", () => {
-  assert.equal(DELIVERY_RATE_FORMULA, "v1.0-wilson95");
+  assert.equal(DELIVERY_RATE_FORMULA, "v1.1-wilson95");
 });
 
 test("small samples do not read as 100%", () => {

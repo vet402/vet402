@@ -849,9 +849,10 @@ export default async function ObservatoryStatePage() {
                 </tr>
                 <tr>
                   <td className="text-brand">
-                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>5xx</code>,{" "}
-                    <code>202 Accepted</code>, an empty <code>2xx</code> body, or no status on record). vet402 does not
-                    count these as a malformed request
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className="underline" /> (a <code>5xx</code> or an
+                    empty <code>2xx</code> body). vet402 does not count these as a malformed request. A{" "}
+                    <code>202 Accepted</code> or no answer before vet402 stopped waiting is not here: vet402 did not
+                    see the result ({stats.l1.settledResultUnseen.toLocaleString()} rows, <code>l1.settledResultUnseen</code>)
                   </td>
                   <td className="num">{stats.l1.settledNotDelivered.toLocaleString()}</td>
                   <td className="num">{pct(stats.l1.settledNotDelivered, stats.l1.attempts)} of attempts</td>

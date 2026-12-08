@@ -10,7 +10,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, rankFindAlternatives } from "./rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
-import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
+import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { termsOfUrl } from "./terms";
 
 const ALLOWED_QUERY = ["url", "q"] as const;
@@ -125,7 +125,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         rule: FIND_RULE,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
-        rate_formula: DELIVERY_RATE_FORMULA,
+        rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
@@ -149,7 +149,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           rule: FIND_RULE,
           method_url: FIND_METHOD_URL,
           window_days: FIND_WINDOW_DAYS,
-          rate_formula: DELIVERY_RATE_FORMULA,
+          rate_formula: FIND_RATE_FORMULA,
           rules_version: publicRulesVersion(new Date(asOf)),
           as_of: asOf,
           license: FIND_LICENSE,
@@ -185,7 +185,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         rule: FIND_RULE,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
-        rate_formula: DELIVERY_RATE_FORMULA,
+        rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,

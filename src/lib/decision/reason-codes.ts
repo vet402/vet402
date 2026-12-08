@@ -127,7 +127,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     code: "l1_paid_not_delivered",
     role: "payer",
     effect: "WARN_OR_BLOCK",
-    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error or an empty body. Attempts on vet402's side and held attempts are left out, and so are a 202 Accepted (vet402 does not fetch the result later) and a paid request with no HTTP answer (vet402 stopped waiting), unless /sellers puts that attempt on the seller's side.",
+    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error or an empty body. Attempts on vet402's side and held attempts are left out, and so are a 202 Accepted (vet402 does not fetch the result later) and a paid request with no HTTP answer (vet402 stopped waiting), unless /sellers puts that attempt on the seller's side. Those are l1_paid_result_unseen.",
     forPayer: "You can lose the payment. A WARN; a BLOCK only when two or more of these are on the seller's side on /sellers (seen on two different UTC days). Not sorted ones stay a WARN.",
     sellerCanFix: "yes",
   },
@@ -147,6 +147,15 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
       "After the last delivery in the window, a paid attempt brought no result back and it is not yet known whether it moved money: a 2xx with an empty body and no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements.",
     forPayer: "Not counted as a failure yet, and not an ALLOW until it is settled. If a settlement is linked and nothing was delivered, the attempt counts as l1_paid_not_delivered.",
     sellerCanFix: "yes",
+  },
+  {
+    code: "l1_paid_result_unseen",
+    role: "payer",
+    effect: "WARN",
+    meaning:
+      "After the last delivery in the window, a payment moved money (settled on-chain) and vet402 did not see the result: the paid request answered 202 Accepted and vet402 does not fetch the result later, or it gave no HTTP answer before vet402 stopped waiting. It does not count against the seller and is not part of l1_paid_not_delivered.",
+    forPayer: "You may pay and get no result back in the answer, or have to wait longer than vet402 did. A WARN, never a BLOCK, and allow_without_l1 does not waive it.",
+    sellerCanFix: "partly",
   },
   {
     code: "l1_not_counted_vet402_side",
@@ -177,7 +186,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning: "Attempts left out because vet402 cannot show the failure was not its own (shown as not sorted on /sellers).",
-    forPayer: "They do not count against the seller. If money moved, l1_paid_not_delivered is also there and the answer is a WARN, except for a 202 Accepted or a paid request with no HTTP answer, where vet402 did not see the result.",
+    forPayer: "They do not count against the seller. If money moved, l1_paid_not_delivered (or, for a 202 Accepted or a paid request with no HTTP answer, l1_paid_result_unseen) is also there and the answer is a WARN.",
     sellerCanFix: "no",
   },
   {

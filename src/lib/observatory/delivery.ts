@@ -262,7 +262,8 @@ export function judgedSettledCount(settled: number, heldSettled: number): number
 // fix-modes.ts の waitEvidenceOf が cut_short にする（売り手の側に置かれた行は 0）。
 //
 // この形の行は、売り手の側（確定）に置かれていない限り、判定の l1_paid_not_delivered と settled_not_delivered（届いた率の
-// 分母）に数えない。行は消さない（/sellers は not sorted のまま・判定では l1_not_counted_unproven に出る）。
+// 分母）に数えない。行は消さない（/sellers は not sorted のまま）。払う側には判定の l1_paid_result_unseen（WARN）で残す
+// （規則 2026-12-09.1）。公開の集計（/api/v1/observatory/state）は l1.settledResultUnseen に分けて出す。
 // ------------------------------------------------------------
 
 /** 支払い付きの要求の答えが「vet402 が結果を見届けていない」形か（HTTP が無い・202 Accepted）。 */
@@ -311,4 +312,10 @@ export function asyncResultUrlOf(bodyHead: unknown, resourceUrl: string | null |
     return u.toString();
   }
   return null;
+}
+
+/** `isUnwatchedPaidAnswer` の settled 版の SQL 述語（公開の集計 l1.settledResultUnseen・settledNotDelivered から外す分）。 */
+export function settledResultUnseenPredicate(alias = ""): string {
+  const p = assertAlias("settledResultUnseenPredicate", alias);
+  return `coalesce((${p}status = 'settled' AND (${p}http_status_paid IS NULL OR ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP})), false)`;
 }

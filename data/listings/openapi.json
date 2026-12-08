@@ -1061,6 +1061,13 @@
             "nullable": true,
             "type": "string"
           },
+          "pay_to_flags": {
+            "description": "Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags. Empty when nothing matched or the URL is not in the catalog.",
+            "items": {
+              "$ref": "#/components/schemas/PayToFlag"
+            },
+            "type": "array"
+          },
           "reason_codes": {
             "items": {
               "type": "string"
@@ -1366,6 +1373,7 @@
           "l1_paid_not_delivered",
           "l1_latest_failed",
           "l1_empty_2xx_settlement_unknown",
+          "l1_paid_result_unseen",
           "l1_not_counted_vet402_side",
           "l1_not_counted_held",
           "l1_not_counted_no_charge",
@@ -1551,6 +1559,13 @@
             "nullable": true,
             "type": "string"
           },
+          "pay_to_flags": {
+            "description": "Since 2026-12-07, shown only. Each payTo in this document (verified_terms, verified_pay_to_by_network, facts.payees) that is listed as a digital currency address on the public OFAC SDN list, with the list, its source URL and when vet402 read it. recommendation and reason_codes do not read it. A match is a lookup in a public list and not a sanctions screening verdict. Empty when nothing matched and for role=payee.",
+            "items": {
+              "$ref": "#/components/schemas/PayToFlag"
+            },
+            "type": "array"
+          },
           "payer": {
             "description": "payer_id (chain:address) when role=payee; null for role=payer.",
             "nullable": true,
@@ -1563,7 +1578,7 @@
             "type": "string"
           },
           "reason_codes": {
-            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-12-05.1 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.",
+            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-12-05.1 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A 202 Accepted and a paid request with no HTTP answer are left out of l1_paid_not_delivered unless /sellers puts them on the seller's side: vet402 did not fetch the result or stopped waiting, so it did not see whether the seller delivered. Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.",
             "items": {
               "type": "string"
             },
@@ -2648,6 +2663,51 @@
           "unknown"
         ],
         "type": "string"
+      },
+      "PayToFlag": {
+        "description": "Since 2026-12-07. One payTo that matched a public list. Source of ofac_sdn: https://www.treasury.gov/ofac/downloads/sdn.csv (digital currency addresses in the SDN remarks).",
+        "properties": {
+          "currency": {
+            "description": "Currency code OFAC published next to the address (ETH, USDC, SOL, ...).",
+            "type": "string"
+          },
+          "entry_id": {
+            "description": "SDN entry number (ent_num).",
+            "type": "string"
+          },
+          "entry_name": {
+            "description": "SDN name of that entry.",
+            "type": "string"
+          },
+          "fetched_at": {
+            "description": "When vet402 read the list (ISO 8601 UTC).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "list": {
+            "enum": [
+              "ofac_sdn"
+            ],
+            "type": "string"
+          },
+          "pay_to": {
+            "description": "The payTo as shown in this answer.",
+            "type": "string"
+          },
+          "source_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pay_to",
+          "list",
+          "entry_id",
+          "entry_name",
+          "currency",
+          "source_url",
+          "fetched_at"
+        ],
+        "type": "object"
       },
       "PayeeEndpointsResponse": {
         "properties": {
@@ -6155,9 +6215,147 @@
         ]
       }
     },
+    "/api/v1/commitments": {
+      "get": {
+        "description": "The commitments listed on /commitments, as one JSON document, and its\nfingerprint. The fingerprint is the sha256 of the document after RFC 8785\ncanonicalization (JCS) in UTF-8. The daily Base anchor (11:15 UTC) carries\nit in the calldata vet402-anchor:v1:<day>:<ledger root>:commitments:<fingerprint>.\nfirstAnchor is the first anchor transaction found with the current fingerprint,\nnull until the next anchor writes it. history lists the fingerprints published\nso far, oldest first. With format=canonical the answer is the exact bytes that\nare hashed, with no trailing newline. No key needed. 30/min.\n",
+        "operationId": "getCommitmentsFingerprint",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "enum": [
+                "canonical"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "about": {
+                      "type": "string"
+                    },
+                    "algorithm": {
+                      "example": "sha256",
+                      "type": "string"
+                    },
+                    "anchor": {
+                      "type": "object"
+                    },
+                    "canonicalJson": {
+                      "type": "string"
+                    },
+                    "canonicalUrl": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "canonicalization": {
+                      "type": "string"
+                    },
+                    "changes": {
+                      "type": "string"
+                    },
+                    "commitments": {
+                      "type": "object"
+                    },
+                    "firstAnchor": {
+                      "nullable": true,
+                      "properties": {
+                        "chainId": {
+                          "example": 8453,
+                          "type": "integer"
+                        },
+                        "day": {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "txHash": {
+                          "type": "string"
+                        },
+                        "txUrl": {
+                          "format": "uri",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "hash": {
+                      "description": "sha256 of canonicalJson as 64 lowercase hex",
+                      "type": "string"
+                    },
+                    "history": {
+                      "items": {
+                        "properties": {
+                          "firstAnchor": {
+                            "nullable": true,
+                            "type": "object"
+                          },
+                          "hash": {
+                            "type": "string"
+                          },
+                          "publishedOn": {
+                            "format": "date",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "humanReadable": {
+                      "format": "uri",
+                      "type": "string"
+                    },
+                    "retrievedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "verify": {
+                      "items": {
+                        "properties": {
+                          "command": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Fingerprint, canonical JSON, first anchor, history and how to check",
+            "headers": {
+              "Vet402-Signature": {
+                "$ref": "#/components/headers/Vet402Signature"
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        },
+        "security": [],
+        "summary": "Fingerprint of the published commitments and its Base anchor",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/decision": {
       "get": {
-        "description": "Same JSON body, per-IP limit, and RateLimit-* headers as `GET /api/v1/check`.\nResponses are not shared across callers (`Cache-Control: private, no-store`).\nUse either path. When `not_in_catalog` is true, the body includes `diagnose_url`.\n",
+        "description": "Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.\nWithout a key, the first 100 calls per IP each UTC day are free. After that the call answers\n402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base). With an API key the\ndaily cap does not apply and each 200 draws one unit from the monthly quota (X-RateLimit-* headers).\nA keyed call that does not answer 200 gives its unit back.\nResponses are not shared across callers (`Cache-Control: private, no-store`).\nUse either path. When `not_in_catalog` is true, the body includes `diagnose_url`.\n",
         "operationId": "decisionX402Seller",
         "parameters": [
           {
@@ -6200,6 +6398,9 @@
           "400": {
             "description": "invalid_query, invalid_url or invalid_method."
           },
+          "401": {
+            "description": "invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance."
+          },
           "429": {
             "description": "Rate limited"
           },
@@ -6208,7 +6409,7 @@
           }
         },
         "security": [],
-        "summary": "Key-less alias of GET /api/v1/check",
+        "summary": "Seller decision by URL, same body as GET /api/v1/check",
         "tags": [
           "Observatory"
         ]
@@ -6274,7 +6475,7 @@
                     },
                     "rate_formula": {
                       "enum": [
-                        "v1.0-wilson95"
+                        "v1.1-wilson95"
                       ],
                       "type": "string"
                     },
@@ -6320,7 +6521,7 @@
     },
     "/api/v1/delivery/by-resource": {
       "get": {
-        "description": "Key-less read of vet402 L1 delivery facts for a Bazaar `resource` URL in the last\n30 days. The `url` query is normalized the same way vet402 keys its catalog (HTTPS, lowercase\nhost, trailing slash on the path removed, volatile query keys stripped). Optional\n`method` narrows to one HTTP verb from the Bazaar listing, otherwise GET then POST.\n`delivery` is null when no matching sellers.json snapshot row exists for that resource,\nnot a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`\n(`v1.0-wilson95`), `window_days`, and `as_of`. Spec:\nhttps://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
+        "description": "Key-less read of vet402 L1 delivery facts for a Bazaar `resource` URL in the last\n30 days. The `url` query is normalized the same way vet402 keys its catalog (HTTPS, lowercase\nhost, trailing slash on the path removed, volatile query keys stripped). Optional\n`method` narrows to one HTTP verb from the Bazaar listing, otherwise GET then POST.\n`delivery` is null when no matching sellers.json snapshot row exists for that resource,\nnot a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`\n(`v1.1-wilson95`), `window_days`, and `as_of`. Spec:\nhttps://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
         "operationId": "getBazaarDeliveryByResource",
         "parameters": [
           {
@@ -6367,7 +6568,7 @@
                     },
                     "rate_formula": {
                       "enum": [
-                        "v1.0-wilson95"
+                        "v1.1-wilson95"
                       ],
                       "type": "string"
                     },
@@ -6488,7 +6689,7 @@
                       "type": "string"
                     },
                     "rate_formula": {
-                      "description": "Version of the delivery rate formula. v1.0-wilson95 is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.",
+                      "description": "Version of the delivery rate formula. v1.1-wilson95 (since rules 2026-12-09.1; v1.0 before it) is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.",
                       "type": "string"
                     },
                     "row_count": {
@@ -6515,7 +6716,7 @@
                             "type": "string"
                           },
                           "delivery_rate_lower_bps_30d": {
-                            "description": "95% Wilson lower bound of delivered_30d over settled purchases (delivered_30d plus settled_not_delivered_30d), 0 to 10000 basis points. Null when nothing settled in the window.",
+                            "description": "95% Wilson lower bound of delivered_30d over delivered_30d plus settled_not_delivered_30d, 0 to 10000 basis points. Null when that sum is 0. Since rules 2026-12-09.1 (rate_formula v1.1-wilson95), settled_not_delivered_30d leaves out a 202 Accepted and a paid request with no HTTP answer (vet402 did not see the result) unless /sellers puts the row on the seller's side.",
                             "nullable": true,
                             "type": "integer"
                           },
@@ -10603,7 +10804,11 @@
                           "type": "integer"
                         },
                         "settledNotDelivered": {
-                          "description": "settled − delivered − inconclusiveSettled, published directly (never below 0). Money moved without a 4xx and the paid request did not count as delivered.",
+                          "description": "settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 5xx, a 3xx or an empty body). Before rules 2026-12-09.1 it also held 202 Accepted and rows with no recorded answer.",
+                          "type": "integer"
+                        },
+                        "settledResultUnseen": {
+                          "description": "Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-09.1).",
                           "type": "integer"
                         },
                         "settledTimeWindowOk": {
@@ -12420,6 +12625,9 @@
                           },
                           "settledNotDelivered": {
                             "type": "integer"
+                          },
+                          "settledResultUnseen": {
+                            "type": "integer"
                           }
                         },
                         "type": "object"
@@ -12513,6 +12721,10 @@
                           "type": "integer"
                         },
                         "settledNotDelivered": {
+                          "type": "integer"
+                        },
+                        "settledResultUnseen": {
+                          "description": "Settled rows answered 202 Accepted or with no HTTP answer (since rules 2026-12-09.1). Not in settledNotDelivered.",
                           "type": "integer"
                         }
                       },
@@ -14892,7 +15104,7 @@
     },
     "/api/v1/usage/weekly": {
       "get": {
-        "description": "One UTC week starting Monday, one row per client name. keyless_calls counts\n200 answers made without an API key (client_usage_daily). keyed_calls counts\n200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,\nGET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).\nnew_keys counts API keys whose first authenticated call fell in the week, under\nthe client of the first keyed call recorded for that key, or unattributed when\nnone was recorded. paid_calls and paid_amount_atomic count calls paid over x402\nor MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats\nthe week's totals from the payment ledger, which has no client name.\nClients self-monitor, crawler, site and rate_limited and vet402's own monitors are\nleft out. Client names come from the caller's User-Agent and can be spoofed.\nThe response holds no key id, owner, User-Agent or IP.\nKey-less. 60 requests per minute.\n",
+        "description": "One UTC week starting Monday, one row per client name. keyless_calls counts\n200 answers made without an API key (client_usage_daily). keyed_calls counts\n200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,\nGET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).\nnew_keys counts API keys whose first authenticated call fell in the week, under\nthe client of the first keyed call recorded for that key, or unattributed when\nnone was recorded. paid_calls and paid_amount_atomic count calls paid over x402\nor MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats\nthe week's totals from the payment ledger, which has no client name.\nClients self-monitor, crawler, site and rate_limited and vet402's own monitors are\nleft out. Client names come from the caller's User-Agent and can be spoofed.\nThe response holds no key id, owner, User-Agent or IP.\nkeyed_calls and new_keys are null with keyed_withheld true for a client whose\nkeys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic\nare null with paid_withheld true for a client with 1 or 2 paid calls, or when fewer\nthan 3 wallets paid that week. Withheld figures are summed in withheld_combined\nunder the same rule, and a total that would reveal a withheld figure is null.\nKey-less counts are shown in full.\nKey-less. 60 requests per minute.\n",
         "operationId": "getWeeklyClientUsage",
         "parameters": [
           {
@@ -14924,19 +15136,29 @@
                             "type": "string"
                           },
                           "keyed_calls": {
+                            "nullable": true,
                             "type": "integer"
+                          },
+                          "keyed_withheld": {
+                            "type": "boolean"
                           },
                           "keyless_calls": {
                             "type": "integer"
                           },
                           "new_keys": {
+                            "nullable": true,
                             "type": "integer"
                           },
                           "paid_amount_atomic": {
+                            "nullable": true,
                             "type": "string"
                           },
                           "paid_calls": {
+                            "nullable": true,
                             "type": "integer"
+                          },
+                          "paid_withheld": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -14944,8 +15166,10 @@
                           "keyless_calls",
                           "keyed_calls",
                           "new_keys",
+                          "keyed_withheld",
                           "paid_calls",
-                          "paid_amount_atomic"
+                          "paid_amount_atomic",
+                          "paid_withheld"
                         ],
                         "type": "object"
                       },
@@ -14967,13 +15191,18 @@
                       "nullable": true,
                       "properties": {
                         "amount_atomic": {
+                          "nullable": true,
                           "type": "string"
                         },
                         "calls": {
+                          "nullable": true,
                           "type": "integer"
                         },
                         "own_wallet_calls": {
                           "type": "integer"
+                        },
+                        "withheld": {
+                          "type": "boolean"
                         }
                       },
                       "type": "object"
@@ -14981,19 +15210,29 @@
                     "totals": {
                       "properties": {
                         "keyed_calls": {
+                          "nullable": true,
                           "type": "integer"
+                        },
+                        "keyed_withheld": {
+                          "type": "boolean"
                         },
                         "keyless_calls": {
                           "type": "integer"
                         },
                         "new_keys": {
+                          "nullable": true,
                           "type": "integer"
                         },
                         "paid_amount_atomic": {
+                          "nullable": true,
                           "type": "string"
                         },
                         "paid_calls": {
+                          "nullable": true,
                           "type": "integer"
+                        },
+                        "paid_withheld": {
+                          "type": "boolean"
                         }
                       },
                       "type": "object"
@@ -15005,6 +15244,56 @@
                     "week_start": {
                       "format": "date",
                       "type": "string"
+                    },
+                    "withheld_combined": {
+                      "properties": {
+                        "clients": {
+                          "type": "integer"
+                        },
+                        "keyed_calls": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "keyed_withheld": {
+                          "type": "boolean"
+                        },
+                        "new_keys": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "paid_amount_atomic": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "paid_calls": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "paid_withheld": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "withholding": {
+                      "properties": {
+                        "min_key_owners": {
+                          "example": 3,
+                          "type": "integer"
+                        },
+                        "min_paid_calls": {
+                          "example": 3,
+                          "type": "integer"
+                        },
+                        "min_paying_wallets": {
+                          "example": 3,
+                          "type": "integer"
+                        },
+                        "rule": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -15013,8 +15302,10 @@
                     "closed",
                     "as_of",
                     "clients",
+                    "withheld_combined",
                     "totals",
                     "paid_ledger",
+                    "withholding",
                     "excluded_clients",
                     "note"
                   ],

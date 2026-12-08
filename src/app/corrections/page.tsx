@@ -58,6 +58,17 @@ type Correction = {
  */
 const CORRECTIONS: Correction[] = [
   {
+    date: "2026-12-09",
+    subject: "A 202 Accepted or a paid request with no HTTP answer counted as paid and not delivered",
+    wrong:
+      "After a payment moved money, a 202 Accepted (the seller queued the work) and a paid request that gave no HTTP answer before vet402 stopped waiting were counted in l1_paid_not_delivered, in settled_not_delivered_30d and in the delivery rate of /api/v1/delivery/sellers.json, and in l1.settledNotDelivered on /api/v1/observatory/state. " +
+      "vet402 does not fetch a queued result later, and it waits 20 seconds on most chains, so in both cases vet402 did not see whether the seller delivered. " +
+      "Read on 2026-12-08 over the 30-day window: 37 listings carried l1_paid_not_delivered, and for 32 of them every such attempt after their last delivery was one of these two shapes (4 answered 202, 32 gave no answer). None of these attempts was on the seller's side on /sellers, and none of them made a BLOCK.",
+    action:
+      "Changed in decision rules 2026-12-09.1. Unless /sellers puts the attempt on the seller's side, these attempts are left out of l1_paid_not_delivered, settled_not_delivered_30d and the delivery rate (rate_formula v1.1-wilson95), and l1.settledNotDelivered leaves them out too and l1.settledResultUnseen counts them. " +
+      "For the payer they add l1_paid_result_unseen, a WARN that allow_without_l1 does not waive, so none of the 32 listings moves from WARN to ALLOW. The rows stay in the ledger and on /sellers as not sorted.",
+  },
+  {
     date: "2026-11-02",
     subject: "role=payee answering BLOCK with retry_burst for payers who buy from one resource often",
     wrong:

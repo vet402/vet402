@@ -6,7 +6,7 @@ import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 
 const BEFORE = new Date("2026-12-04T23:59:59.000Z");
 const AFTER = new Date("2026-12-05T00:00:00.000Z");
-import { DELIVERY_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
+import { DELIVERY_RATE_FORMULA, FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { deliveredRates, L1_DELIVERED_SHARE_FORMULA } from "@/lib/observatory/delivered-rates";
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
 import { l1FacilitatorIdSql, L1_FACILITATOR_UNKNOWN } from "@/lib/observatory/l1-facilitator";
@@ -72,6 +72,7 @@ test("handleFind includes rules_version and Wilson rate_formula", async () => {
     const body = await res.json();
     assert.equal(body.rules_version, expected);
     assert.equal(body.as_of, asOf);
-    assert.equal(body.rate_formula, DELIVERY_RATE_FORMULA);
+    // find の分母は署名した試行のまま（v1.1 の入力の変更は当たらない）。
+    assert.equal(body.rate_formula, FIND_RATE_FORMULA);
   }
 });

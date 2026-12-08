@@ -101,11 +101,14 @@
 //     (1) カタログが空でも、購入の行の宣言で L2 を読む。mismatch は欠けたキーがあれば BLOCK、無ければ WARN になりうる（以前は l2_undeclared で ALLOW になりえた）。
 //     (2) 必須キー0の宣言の match に l2_conform_no_required_keys を載せる。推奨は変えない。
 //     (3) 購入行に宣言があり読み直しが not_checked なら not_checked（WARN）。以前は undeclared で ALLOW になりえた。
+//   2026-12-09.1（202 と応答なし）: お金が動いた 202 Accepted と、支払い付きの要求に HTTP の答えが無い行（vet402 が結果を
+//     見届けなかった）は、売り手の側（確定）でない限り l1_paid_not_delivered と settled_not_delivered に数えない。代わりに
+//     l1_paid_result_unseen（WARN・allow_without_l1 でも免除しない）を付ける。本番 30 日で 32 掲載の理由が入れ替わる。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
 //            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅) ∨ wash_dominated ∨ operator_blacklist
 //   WARN  if l0 = unverified ∨ L1 の証拠なし／古い（オプトイン無し）∨ 結論なし（l1_inconclusive）
 //            ∨ 未配達（conclusive ≥ 1）∨ paid_undelivered_since_delivery ≥ 1 ∨ 最新の数えた試行が失敗
-//            ∨ settlement_unknown_since_delivery ≥ 1（決済が未確定）∨ l2 = not_checked
+//            ∨ settlement_unknown_since_delivery ≥ 1（決済が未確定）∨ paid_result_unseen_since_delivery ≥ 1 ∨ l2 = not_checked
 //            ∨ (l2 = mismatch ∧ missing_keys = ∅) ∨ drifting ∨ thin ∨ 呼び手方言と不一致
 //   ALLOW if l0 = pass ∧ (n_delivered ≥ 1 ∨ L1 なし ALLOW をオプトイン) ∧ l2 ≠ mismatch ∧ ¬BLOCK ∧ ¬WARN
 //
@@ -224,6 +227,12 @@ export type L1Timeline = {
    * 未確定の行（seller-facts.ts isSettlementUnknownRow）。1 以上なら WARN。省略時は l1NotCounted.by.settlement_unknown。
    */
   n_settlement_unknown_since_delivery?: number;
+  /**
+   * 2026-12-08（2026-12-09.1）: 最後の配達より後（配達が無ければ窓の中の全部）の、お金が動いて vet402 が結果を見届けなかった
+   * 行（202 Accepted・支払い付きの要求に HTTP の答えが無い・売り手の側（確定）でない）。l1_paid_not_delivered には数えない。
+   * 1 以上なら l1_paid_result_unseen で WARN（allow_without_l1 でも免除しない）。省略時は 0。
+   */
+  n_paid_result_unseen_since_delivery?: number;
 };
 
 /** 応答の l1_basis（role=payer）。判定が L1 について何を読んだかを、そのまま数と時刻で出す。 */
@@ -271,6 +280,13 @@ export const NOT_COUNTED_REASON_CODES = {
  * 失敗には数えないが WARN（ALLOW に戻さない）。決済が結び付けば l1_paid_not_delivered として数える。
  */
 export const L1_EMPTY_2XX_SETTLEMENT_UNKNOWN = "l1_empty_2xx_settlement_unknown";
+
+/**
+ * 2026-12-09.1: 最後の配達より後に、お金が動いて vet402 が結果を見届けなかった試行がある（202 Accepted で結果を取りに
+ * 行っていない、または支払い付きの要求に HTTP の答えが無いまま待ちを打ち切った）。売り手の非には数えない
+ * （l1_paid_not_delivered に入れない・BLOCK の根拠にしない）が、払う側には WARN。allow_without_l1 でも免除しない。
+ */
+export const L1_PAID_RESULT_UNSEEN = "l1_paid_result_unseen";
 
 /** 2026-09-29.3: l2 = mismatch だが、記録に欠けたキーが無い（何が違ったかを示せない）。WARN・BLOCK にしない。 */
 export const L2_MISMATCH_UNEXPLAINED = "l2_mismatch_unexplained";
@@ -391,6 +407,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   if (paidUndelivered >= 1) r.push("l1_paid_not_delivered");
   const settlementUnknown = t.n_settlement_unknown_since_delivery ?? o.l1NotCounted?.by.settlement_unknown ?? 0;
   if (settlementUnknown >= 1) r.push(L1_EMPTY_2XX_SETTLEMENT_UNKNOWN);
+  const resultUnseen = t.n_paid_result_unseen_since_delivery ?? 0;
+  if (resultUnseen >= 1) r.push(L1_PAID_RESULT_UNSEEN);
   const latestFailed = (f.l1.n_delivered >= 1 || v.deliveredOutsideWindowOnly) && t.latest_counted !== null && !t.latest_counted.delivered;
   if (latestFailed) r.push("l1_latest_failed");
   if (v.staleDelivery) r.push("l1_stale");
@@ -415,7 +433,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   // 2026-09-29.3（判定のレビュー）: オプトインが免除するのは「L1 の証拠が無い／古い」だけ。免除できない L1 の理由
   // （未確定の空の 2xx・払ったのに届かない・数えた失敗・最新の失敗）が答えを WARN / BLOCK に留めているときは、
   // l1_waived_by_operator を付けない。
-  const l1Unwaivable = settlementUnknown >= 1 || paidUndelivered >= 1 || latestFailed || (conclusive > 0 && f.l1.n_delivered === 0);
+  const l1Unwaivable =
+    settlementUnknown >= 1 || resultUnseen >= 1 || paidUndelivered >= 1 || latestFailed || (conclusive > 0 && f.l1.n_delivered === 0);
   if ((noL1Evidence || v.staleDelivery) && o.allowWithoutL1 && !l1Unwaivable) r.push("l1_waived_by_operator");
 
   // 2026-09-29 監査 7 周目: BLOCK は「測って食い違った」ものだけ。unverified（未プローブ・測れていない）は WARN、
@@ -433,6 +452,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
     (noL1Evidence && !o.allowWithoutL1) ||
     (conclusive > 0 && f.l1.n_delivered === 0) ||
     paidUndelivered >= 1 ||
+    // 2026-12-09.1: お金が動いて結果を見届けていない（202・応答なし）。売り手の非ではないが払う側には WARN。免除しない。
+    resultUnseen >= 1 ||
     // 決済が未確定（照合待ち・遅延回収の待ち・空の 2xx）。allow_without_l1 でも免除しない。
     settlementUnknown >= 1 ||
     latestFailed ||

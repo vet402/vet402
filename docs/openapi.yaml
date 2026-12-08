@@ -1680,7 +1680,7 @@ paths:
                   license_url: { type: string, format: uri }
                   rate_formula:
                     type: string
-                    description: Version of the delivery rate formula. v1.0-wilson95 is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.
+                    description: Version of the delivery rate formula. v1.1-wilson95 (since rules 2026-12-09.1; v1.0 before it) is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.
                   row_count: { type: integer, description: Rows in this page. }
                   total_rows: { type: integer, description: Rows after filters, all pages. }
                   next_cursor: { type: string, nullable: true }
@@ -1707,7 +1707,7 @@ paths:
                         delivery_rate_lower_bps_30d:
                           type: integer
                           nullable: true
-                          description: 95% Wilson lower bound of delivered_30d over settled purchases (delivered_30d plus settled_not_delivered_30d), 0 to 10000 basis points. Null when nothing settled in the window.
+                          description: 95% Wilson lower bound of delivered_30d over delivered_30d plus settled_not_delivered_30d, 0 to 10000 basis points. Null when that sum is 0. Since rules 2026-12-09.1 (rate_formula v1.1-wilson95), settled_not_delivered_30d leaves out a 202 Accepted and a paid request with no HTTP answer (vet402 did not see the result) unless /sellers puts the row on the seller's side.
                         delivery_rate_band_30d:
                           type: string
                           enum: [insufficient, provisional, established]
@@ -1860,7 +1860,7 @@ paths:
         `delivery` is null when no matching sellers.json snapshot row exists for that resource,
         not a zero object. Values are copied from the same snapshot as `GET /api/v1/delivery/sellers.json`.
         30 requests per minute per IP. Response includes `rules_version`, `rate_formula`
-        (`v1.0-wilson95`), `window_days`, and `as_of`. Spec:
+        (`v1.1-wilson95`), `window_days`, and `as_of`. Spec:
         https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md
       security: []
       parameters:
@@ -1888,7 +1888,7 @@ paths:
                       - type: "null"
                       - $ref: "#/components/schemas/BazaarDeliveryField"
                   rules_version: { type: string }
-                  rate_formula: { type: string, enum: [v1.0-wilson95] }
+                  rate_formula: { type: string, enum: [v1.1-wilson95] }
                   window_days: { type: integer, enum: [30] }
                   as_of: { type: string, format: date-time }
                   disclaimer: { type: string }
@@ -1945,7 +1945,7 @@ paths:
                             - type: "null"
                             - $ref: "#/components/schemas/BazaarDeliveryField"
                   rules_version: { type: string }
-                  rate_formula: { type: string, enum: [v1.0-wilson95] }
+                  rate_formula: { type: string, enum: [v1.1-wilson95] }
                   window_days: { type: integer, enum: [30] }
                   as_of: { type: string, format: date-time }
                   disclaimer: { type: string }
@@ -5461,6 +5461,7 @@ paths:
                       settled: { type: integer }
                       delivered: { type: integer }
                       settledNotDelivered: { type: integer }
+                      settledResultUnseen: { type: integer, description: "Settled rows answered 202 Accepted or with no HTTP answer (since rules 2026-12-09.1). Not in settledNotDelivered." }
                       inconclusive: { type: integer }
                       inconclusiveSettled: { type: integer }
                   byChain:
@@ -5475,6 +5476,7 @@ paths:
                         settled: { type: integer }
                         delivered: { type: integer }
                         settledNotDelivered: { type: integer }
+                        settledResultUnseen: { type: integer }
                         inconclusive: { type: integer }
                         inconclusiveSettled: { type: integer }
                   refunds:
@@ -5704,7 +5706,10 @@ paths:
                         description: The settled part of inconclusive; settled − delivered − inconclusiveSettled is money that moved without a 4xx and did not count as delivered (a 5xx, a 3xx, a 202, an empty body or no recorded answer).
                       settledNotDelivered:
                         type: integer
-                        description: settled − delivered − inconclusiveSettled, published directly (never below 0). Money moved without a 4xx and the paid request did not count as delivered.
+                        description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 5xx, a 3xx or an empty body). Before rules 2026-12-09.1 it also held 202 Accepted and rows with no recorded answer.
+                      settledResultUnseen:
+                        type: integer
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-09.1).
                       inconclusiveByReason:
                         type: object
                         description: >-
@@ -8060,7 +8065,7 @@ components:
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     DecisionResult:
@@ -8138,53 +8143,55 @@ components:
             never toward a BLOCK. /api/v1/sellers/export.csv follows
             /sellers. The ledger export.csv does not change. L1: after the
             last delivery in the 30-day window, an attempt that moved money
-            and did not deliver adds l1_paid_not_delivered; A 202 Accepted
-            and a paid request with no HTTP answer are left out of it unless
-            /sellers puts them on the seller's side: vet402 did not fetch
-            the result or stopped waiting, so it did not see whether the
-            seller delivered. it is a BLOCK only when two or more of them
-            are on the seller's side (seen on 2 different UTC days), and a
-            WARN otherwise, including when /sellers leaves them not sorted.
-            A failure where no money moved is at most a WARN
-            (l1_never_delivered when nothing was ever delivered). When no
-            result came back and it is not yet known whether money moved (an
-            empty 2xx with no settlement linked, a receipt still awaiting
-            on-chain verification, or a signed attempt that failed less than
-            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
-            WARN, never an ALLOW, until it settles. l1_latest_failed
-            (something delivered, but the latest counted attempt did not) is
-            a WARN. ALLOW needs a delivery within 30 days
-            (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the
-            word when the only delivery is older than the window or every
-            signed attempt is (l1_not_attempted means none was ever signed).
-            l1_basis carries the counts, the last attempt, signed attempt
-            and delivery, and the days since each. L0: l0_fail (two measured
-            failures in a row) is a BLOCK. l0_unverified (not probed yet, no
-            probe in the last 30 days, a URL with a path parameter vet402
-            cannot fill, a probe that could not complete, or one failure so
-            far) is a WARN with degraded: true, next to
-            l0_unverified_<cause>; unverified is not a failure. L2:
-            l2_mismatch is a BLOCK when the evidence names missing keys
-            (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained
-            and a WARN. L2 reads the latest delivery at any age, so a
-            mismatch holds until a later delivery replaces it. A listing
-            that declares an output schema but whose latest delivery vet402
-            has not checked against it (no delivery, a body over 256 KiB or
-            cut off) is l2_not_checked, a WARN; l2_undeclared means neither
-            the catalog nor the purchase row of the latest delivery gives an
-            output declaration to check against. l2_conform_no_required_keys
-            next to l2_conform means the declaration marks no key as
-            required, so vet402 checked that the body is a JSON object or
-            array, not which keys it carries. verified_terms.amount is in
-            6-decimal ledger units: multiply it by 10^12 on BNB Chain and by
-            10 on Stellar before comparing it with a 402. Every code, its
-            effect and whether the seller can fix it:
-            https://vet402.com/docs/api#reason-codes. Limit of the method:
-            most purchases use a fixed, published User-Agent and listed
-            wallets. The share made from unlisted wallets is small, so a
-            seller that answers vet402 differently can still go unseen for a
-            while. Other buyers' settlements show that they paid. They do
-            not show what those buyers received.
+            and did not deliver adds l1_paid_not_delivered; it is a BLOCK
+            only when two or more of them are on the seller's side (seen on
+            2 different UTC days), and a WARN otherwise, including when
+            /sellers leaves them not sorted. A 202 Accepted and a paid
+            request with no HTTP answer are left out of
+            l1_paid_not_delivered unless /sellers puts them on the seller's
+            side: vet402 did not fetch the result or stopped waiting, so it
+            did not see whether the seller delivered. Those add
+            l1_paid_result_unseen instead, a WARN that allow_without_l1 does
+            not waive and never a BLOCK. A failure where no money moved is
+            at most a WARN (l1_never_delivered when nothing was ever
+            delivered). When no result came back and it is not yet known
+            whether money moved (an empty 2xx with no settlement linked, a
+            receipt still awaiting on-chain verification, or a signed
+            attempt that failed less than 90 minutes ago),
+            l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW,
+            until it settles. l1_latest_failed (something delivered, but the
+            latest counted attempt did not) is a WARN. ALLOW needs a
+            delivery within 30 days (l1_basis.fresh_days); otherwise
+            l1_stale and a WARN, also the word when the only delivery is
+            older than the window or every signed attempt is
+            (l1_not_attempted means none was ever signed). l1_basis carries
+            the counts, the last attempt, signed attempt and delivery, and
+            the days since each. L0: l0_fail (two measured failures in a
+            row) is a BLOCK. l0_unverified (not probed yet, no probe in the
+            last 30 days, a URL with a path parameter vet402 cannot fill, a
+            probe that could not complete, or one failure so far) is a WARN
+            with degraded: true, next to l0_unverified_<cause>; unverified
+            is not a failure. L2: l2_mismatch is a BLOCK when the evidence
+            names missing keys (mismatch_kind missing_keys), otherwise
+            l2_mismatch_unexplained and a WARN. L2 reads the latest delivery
+            at any age, so a mismatch holds until a later delivery replaces
+            it. A listing that declares an output schema but whose latest
+            delivery vet402 has not checked against it (no delivery, a body
+            over 256 KiB or cut off) is l2_not_checked, a WARN;
+            l2_undeclared means neither the catalog nor the purchase row of
+            the latest delivery gives an output declaration to check
+            against. l2_conform_no_required_keys next to l2_conform means
+            the declaration marks no key as required, so vet402 checked that
+            the body is a JSON object or array, not which keys it carries.
+            verified_terms.amount is in 6-decimal ledger units: multiply it
+            by 10^12 on BNB Chain and by 10 on Stellar before comparing it
+            with a 402. Every code, its effect and whether the seller can
+            fix it: https://vet402.com/docs/api#reason-codes. Limit of the
+            method: most purchases use a fixed, published User-Agent and
+            listed wallets. The share made from unlisted wallets is small,
+            so a seller that answers vet402 differently can still go unseen
+            for a while. Other buyers' settlements show that they paid. They
+            do not show what those buyers received.
         reasons:
           type: array
           items: { $ref: "#/components/schemas/ReasonExplanation" }

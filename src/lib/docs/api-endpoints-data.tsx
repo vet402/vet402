@@ -571,7 +571,7 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   "method_url": "https://vet402.com/observatory/methodology",
   "license": "CC-BY-4.0",
   "license_url": "https://creativecommons.org/licenses/by/4.0/",
-  "rate_formula": "v1.0-wilson95",
+  "rate_formula": "v1.1-wilson95",
   "row_count": 1,
   "total_rows": 1,
   "next_cursor": null,
@@ -648,7 +648,7 @@ allow:
     "network": "eip155:8453"
   },
   "rules_version": "2026-11-13.1",
-  "rate_formula": "v1.0-wilson95",
+  "rate_formula": "v1.1-wilson95",
   "window_days": 30,
   "as_of": "2026-11-25T00:00:00.000Z"
 }`,
@@ -664,7 +664,7 @@ allow:
     "delivery": null
   }],
   "rules_version": "2026-11-13.1",
-  "rate_formula": "v1.0-wilson95",
+  "rate_formula": "v1.1-wilson95",
   "window_days": 30,
   "as_of": "2026-11-25T00:00:00.000Z"
 }`,

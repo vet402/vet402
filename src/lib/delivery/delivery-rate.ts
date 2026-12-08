@@ -11,7 +11,14 @@
 
 import { wilsonLower } from "@/lib/find/rank";
 
-export const DELIVERY_RATE_FORMULA = "v1.0-wilson95" as const;
+// v1.1（2026-12-09.1）: 式は v1.0 と同じ。入力の settled_not_delivered から、お金が動いた 202 Accepted と HTTP の答えが無い
+// 行（vet402 が結果を見届けていない・売り手の側（確定）を除く）を外した。入力の定義が変わったので版を上げた。
+export const DELIVERY_RATE_FORMULA = "v1.1-wilson95" as const;
+
+/**
+ * find の順位（delivered / 署名した試行・rank.ts）の式名。分母は署名した試行のままで、v1.1 の入力の変更は当たらない。
+ */
+export const FIND_RATE_FORMULA = "v1.0-wilson95" as const;
 
 export type DeliveryRateBand = "insufficient" | "provisional" | "established";
 

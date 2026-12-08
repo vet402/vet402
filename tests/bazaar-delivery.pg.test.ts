@@ -109,7 +109,7 @@ if (!TEST_DB) {
     };
     assert.equal(byJson.url, canonical);
     assert.equal(byJson.as_of, feedJson.as_of);
-    assert.equal(byJson.rate_formula, "v1.0-wilson95");
+    assert.equal(byJson.rate_formula, "v1.1-wilson95");
     assert.ok(byJson.delivery);
 
     // Compare with the sellers.json response row itself, field by field (no rebuilding).
@@ -211,7 +211,7 @@ if (!TEST_DB) {
     const byJson = (await byRes.json()) as { url: string; delivery: Record<string, unknown> | null; rate_formula: string };
     assert.equal(byJson.url, canonical);
     assert.ok(byJson.delivery);
-    assert.equal(byJson.rate_formula, "v1.0-wilson95");
+    assert.equal(byJson.rate_formula, "v1.1-wilson95");
 
     const annRes = await POST(
       new NextRequest("http://localhost/api/v1/delivery/annotate", {

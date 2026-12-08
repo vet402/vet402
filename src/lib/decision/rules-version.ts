@@ -16,11 +16,27 @@ export const INTEGRITY_1_3_RELEASE: Integrity13Release | null = {
 
 const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00:00:00.000Z" } as const;
 
+/**
+ * Integrity 1.3 より後の版（発効 UTC の昇順）。1 行 = 判定の答えが変わる規則の変更 1 つ。
+ *   2026-12-09.1  お金が動いた 202 Accepted・HTTP の答えなしを l1_paid_not_delivered から外し、l1_paid_result_unseen（WARN）にした。
+ */
+export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
+  { version: "2026-12-09.1", effectiveAtUtc: "2026-12-09T00:00:00.000Z" },
+];
+
+/**
+ * LATER_RULES_ROWS は本番の Integrity 1.3（INTEGRITY_1_3_RELEASE）の上に積んだ版。仮の release（試験・what-if）を渡した
+ * ときは積まない（その release の前後だけを見る）。行は発効 UTC の昇順に並べ直す。
+ */
+function laterRowsFor(release: Integrity13Release | null): readonly { version: string; effectiveAtUtc: string }[] {
+  return release === INTEGRITY_1_3_RELEASE ? LATER_RULES_ROWS : [];
+}
+
 export function decisionRulesVersionSchedule(
   release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
 ): readonly { version: string; effectiveAtUtc: string }[] {
-  if (release === null) return [BASE_RULES_ROW];
-  return [BASE_RULES_ROW, release];
+  const rows = release === null ? [BASE_RULES_ROW, ...laterRowsFor(release)] : [BASE_RULES_ROW, release, ...laterRowsFor(release)];
+  return [...rows].sort((a, b) => Date.parse(a.effectiveAtUtc) - Date.parse(b.effectiveAtUtc));
 }
 
 /** 発効 UTC 時刻の昇順（本番の INTEGRITY_1_3_RELEASE から組み立てる）。 */

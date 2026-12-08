@@ -53,8 +53,8 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-settledNotDelivered",
     name: "Settled, not delivered",
     definition:
-      "Settled rows that are not delivered and not inconclusive (5xx, 202 Accepted, empty 2xx, or no HTTP status on record).",
-    howCounted: "settled minus delivered minus inconclusiveSettled, published as l1.settledNotDelivered.",
+      "Settled rows that are not delivered, not inconclusive, and whose answer vet402 saw (5xx or empty 2xx). 202 Accepted and rows with no HTTP answer are in l1.settledResultUnseen instead (since rules 2026-12-09.1).",
+    howCounted: "settled minus delivered minus inconclusiveSettled minus settledResultUnseen, published as l1.settledNotDelivered.",
     source: { api: "/api/v1/observatory/state", field: "l1.settledNotDelivered" },
     unit: "purchases",
   },

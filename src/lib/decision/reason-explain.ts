@@ -257,6 +257,7 @@ function evidenceForCode(
     code === "l1_inconclusive" ||
     code.startsWith("l1_not_counted_") ||
     code === "l1_empty_2xx_settlement_unknown" ||
+    code === "l1_paid_result_unseen" ||
     code === "l2_not_checked"
   ) {
     return [{ kind: "record", id: null, url: purchasesUrl(observatoryId) }];
