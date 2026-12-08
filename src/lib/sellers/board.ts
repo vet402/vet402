@@ -703,6 +703,24 @@ export interface RecordSides {
    * 外すまで）。L0 のプローブだけの頁と、全部 delivered の頁は従来どおり。
    */
   undelivered: number;
+  /**
+   * 2026-12-08 監査 r2 C: 届いた購入行のうち一番新しい attempted_at（epoch ms）。無ければ null。
+   * 記録頁はこれが RECORD_INDEX_DELIVERED_WITHIN_DAYS 日より古いと noindex（recordPageNoindex）。
+   */
+  lastDeliveredAtMs?: number | null;
+}
+
+/**
+ * 2026-12-08 監査 r2 C（量産頁 約7,400件の表示 0）: 記録頁を検索に出すのは、vet402 の購入が直近 30 日に届いた出品だけ。
+ * 判定カードの delivery.window_days・売り手頁の SELLER_INDEX_DELIVERY_WINDOW_DAYS と同じ 30 日。
+ * 本番（2026-12-08 読み取り専用で実測）: 最新の L0 が pass で届かなかった行が無い出品のうち、30 日以内に届いたのは 1,964 件
+ * （前は L0 だけの頁を含め 108,796 件が index・sitemap は 6,065 件）。sitemap-observatory.xml も同じ条件。
+ */
+export const RECORD_INDEX_DELIVERED_WITHIN_DAYS = 30;
+
+/** 2026-12-08 監査 r2 C: 記録頁の H1。resource_key は {host}{path}（例 api.example.com/v1/search）。 */
+export function recordPageHeading(resourceKey: string): string {
+  return `Does ${resourceKey} deliver when paid?`;
 }
 
 /** 記録頁の行（reader.ts の getEndpointDetail の行）と、ここで分類した行を突き合わせる鍵。 */
@@ -718,8 +736,15 @@ export function recordRowKey(attemptedAt: string | Date | null, status: string, 
  *   3. 最新の公開 L0 判定が pass でない（fail・unverified・プローブ無し）: 個人名入りのホストの fail の頁を検索に出さない
  * sitemap-observatory.xml は 2 と 3 を SQL で同じく外す（getSitemapEndpoints は最新のプローブが pass の出品だけ）。
  */
-export function recordPageNoindex(publishedVerdict: string | null | undefined, sides: Pick<RecordSides, "undelivered"> | null): boolean {
-  return sides === null || sides.undelivered > 0 || publishedVerdict !== "pass";
+export function recordPageNoindex(
+  publishedVerdict: string | null | undefined,
+  sides: (Pick<RecordSides, "undelivered"> & Partial<Pick<RecordSides, "lastDeliveredAtMs">>) | null,
+  now: number = Date.now(),
+): boolean {
+  if (sides === null || sides.undelivered > 0 || publishedVerdict !== "pass") return true;
+  // 2026-12-08 監査 r2 C: 直近 30 日に届いた購入が無い頁（L0 のプローブだけの頁を含む）は noindex。
+  const last = sides.lastDeliveredAtMs ?? null;
+  return last === null || now - last > RECORD_INDEX_DELIVERED_WITHIN_DAYS * 86_400_000;
 }
 
 export function buildRecordSides(
@@ -736,6 +761,7 @@ export function buildRecordSides(
     vet402SideHeldSettled: 0,
     confirmedSeller: 0,
     undelivered: 0,
+    lastDeliveredAtMs: null,
   };
   const map = out.rows as Map<string, ShownRow>;
   for (const r of rows) {
@@ -743,6 +769,10 @@ export function buildRecordSides(
     const key = recordRowKey(r.attemptedAt, r.status, r.txHash);
     if (!map.has(key)) map.set(key, shown);
     if (shown.bucket !== "delivered") out.undelivered++;
+    else {
+      const at = Date.parse(String(r.attemptedAt));
+      if (Number.isFinite(at) && (out.lastDeliveredAtMs === null || at > (out.lastDeliveredAtMs ?? 0))) out.lastDeliveredAtMs = at;
+    }
     if (!SIGNED_ROW_STATUSES.has(r.status)) continue;
     if (shown.confirmedSeller) out.confirmedSeller++;
     if (shown.bucket !== "vet402") continue;

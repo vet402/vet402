@@ -212,12 +212,13 @@ test("2: 記録頁・/observatory・L1 の比は用語集の購入行名。recei
 // ---------------------------------------------------------------- 3
 
 test("3: 最新の公開 L0 判定が pass でない記録頁は noindex（届かなかった行・読めない場合と同じ）", () => {
-  const none = { undelivered: 0 };
+  // 2026-12-08 監査 r2 C: index には直近 30 日の配達も要る（tests/audit-api-seo-1208.test.ts）。ここは L0 の条件だけを見る。
+  const none = { undelivered: 0, lastDeliveredAtMs: Date.now() - 86_400_000 };
   assert.equal(recordPageNoindex("pass", none), false);
   assert.equal(recordPageNoindex("fail", none), true);
   assert.equal(recordPageNoindex("unverified", none), true);
   assert.equal(recordPageNoindex(null, none), true);
-  assert.equal(recordPageNoindex("pass", { undelivered: 1 }), true);
+  assert.equal(recordPageNoindex("pass", { undelivered: 1, lastDeliveredAtMs: Date.now() }), true);
   assert.equal(recordPageNoindex("pass", null), true);
   // sitemap は最新のプローブが pass の出品だけ（publishedVerdict の pass と同じ条件）
   const reader = read("src/lib/observatory/reader.ts");

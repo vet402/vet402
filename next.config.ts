@@ -128,7 +128,9 @@ const nextConfig: NextConfig = {
       // home paste field, and the nav, FAQ, About and Observatory all link there. A trial user on 2026-12-07 read
       // the jump as odd mostly because the delivered-share table under the field showed white on the dark theme
       // (fixed in home.module.css). Kept as 307 so a future standalone /check page has no cached 308 to fight.
-      { source: "/check", destination: "/#lp-paste-url", permanent: false },
+      // 2026-12-08 audit r2 B/C: /check?url=<x402 URL> is a page (src/app/check/page.tsx) with the verdict drawn on the
+      // server, so it reads without JS. Only /check without `url` still goes to the home paste field.
+      { source: "/check", missing: [{ type: "query", key: "url" }], destination: "/#lp-paste-url", permanent: false },
       // 2026-09-02 敵対的監査: /docs が 404 だった。正典は /docs/api で、これが
       // 別ページに昇格する予定は無いので 308（permanent）。/agent も 404 だが、
       // 旧 URL として何を指していたかが不明なので行き先を推測して足さない。

@@ -1,0 +1,129 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { pageMetadata } from "@/lib/seo";
+import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
+import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
+import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
+import { isPathTemplate } from "@/lib/observatory/path-template";
+import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
+import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
+import { checkApiUrl } from "@/lib/verdict/fetch-check";
+import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
+import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
+
+/**
+ * /check?url=<x402 URL>[&method=] — the seller check as a page whose verdict is in the server HTML
+ * (2026-12-08 audit r2 B/C: "the verdict only appears after JS"). Same server read as the record page
+ * (readRecordPageCheck: the cached GET /api/v1/check document, 2.5 s cap, null falls back to the browser read)
+ * and the same card. Without `url`, next.config.ts still sends /check to the home paste field.
+ *
+ * noindex,follow: the URL space is whatever anyone types, so it is not for search. The record pages
+ * (/observatory/e/{id}) are the indexable form of the same verdict. The server read draws from the same
+ * per-IP bucket size as GET /api/v1/check under its own key; past it the page falls back to the browser read.
+ */
+export const dynamic = "force-dynamic";
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+function one(v: string | string[] | undefined): string | null {
+  const x = Array.isArray(v) ? v[0] : v;
+  return typeof x === "string" ? x.trim() : null;
+}
+
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const url = one((await searchParams).url);
+  const subject = url && isHttpsAbsoluteUrl(url) ? checkPageSubject(url) : null;
+  return pageMetadata({
+    title: subject && url ? checkPageHeading(url) : "Check an x402 seller",
+    description: "What vet402 recorded when it paid this x402 URL: the verdict, paid tests and the last delivery.",
+    path: "/check",
+    noindex: true,
+  });
+}
+
+export default async function CheckPage({ searchParams }: Props) {
+  const sp = await searchParams;
+  const url = one(sp.url);
+  if (!url) redirect("/#lp-paste-url");
+  const methodRaw = one(sp.method);
+  const method = methodRaw && /^[A-Za-z]{1,10}$/.test(methodRaw) ? methodRaw.toUpperCase() : undefined;
+
+  if (!isHttpsAbsoluteUrl(url) || url.length > 2048) {
+    return (
+      <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+        <article className="sheet">
+          <h1 className="page-title">Check an x402 seller</h1>
+          <p className="doc-p" role="alert">
+            Paste the full https URL your agent would pay, for example https://api.example.com/v1/search.
+          </p>
+          <p className="doc-p">
+            <Link href="/#lp-paste-url" className="underline">
+              Back to the check box
+            </Link>
+          </p>
+        </article>
+      </main>
+    );
+  }
+
+  const subject = checkPageSubject(url);
+  const reqHeaders = await headers();
+  const ip = getClientIp(new Request("http://internal", { headers: reqHeaders }));
+  const limited = await consumeIpRateLimit(`check_page:${ip}`, RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS).catch(
+    () => ({ allowed: false }),
+  );
+  const initial = limited.allowed && !isPathTemplate(url) ? await readRecordPageCheck(url, { method }) : null;
+  const host = (() => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return subject;
+    }
+  })();
+  const apiUrl = method ? `${checkApiUrl(url)}&method=${method}` : checkApiUrl(url);
+
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <article className="sheet">
+        <div className="page-meta">
+          <div className="page-meta-col">
+            <span>Seller check{method ? ` (${method})` : ""}</span>
+          </div>
+          <div className="page-meta-col">
+            <span>
+              <Link href="/#lp-paste-url" className="underline">
+                Check another URL
+              </Link>
+            </span>
+          </div>
+        </div>
+        <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{checkPageHeading(url)}</h1>
+        {initial?.not_in_catalog ? (
+          <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-no-record">
+            <p className="doc-p">
+              <strong>No record.</strong> {NO_RECORD_NEXT}
+            </p>
+            <p className="doc-p">
+              <Link href={`/watch?host=${encodeURIComponent(host)}`} className="underline">
+                Watch {host}
+              </Link>
+            </p>
+          </div>
+        ) : (
+          <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-verdict-card">
+            <SellerVerdictCard key={`${method ?? ""} ${url}`} host={host} listingUrl={url} initial={initial} />
+          </div>
+        )}
+        <p className="doc-p mt-6 text-[0.84375rem]">
+          The same document as JSON:{" "}
+          <a href={apiUrl} className="underline break-all" rel="nofollow">
+            GET /api/v1/check
+          </a>
+          . No key needed.
+        </p>
+      </article>
+    </main>
+  );
+}

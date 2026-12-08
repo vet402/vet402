@@ -27,6 +27,7 @@
 import { getSitemapEndpoints, SITEMAP_ENDPOINT_LIMIT } from "@/lib/observatory/reader";
 import { getDb } from "@/lib/db/client";
 import { readEndpointsWithUndeliveredL1, readEndpointsWithDeliveredL1 } from "@/lib/sellers/reader";
+import { RECORD_INDEX_DELIVERED_WITHIN_DAYS } from "@/lib/sellers/board";
 import { SITE_URL } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +41,8 @@ export async function GET() {
   try {
     const db = getDb();
     undelivered = db ? await readEndpointsWithUndeliveredL1(db) : new Set();
-    delivered = db ? await readEndpointsWithDeliveredL1(db) : new Set();
+    // 2026-12-08 監査 r2 C: 記録頁の index と同じく、直近 RECORD_INDEX_DELIVERED_WITHIN_DAYS 日に届いた出品だけ。
+    delivered = db ? await readEndpointsWithDeliveredL1(db, RECORD_INDEX_DELIVERED_WITHIN_DAYS) : new Set();
   } catch {
     return new Response("sitemap temporarily unavailable\n", { status: 503, headers: { "Retry-After": "600" } });
   }

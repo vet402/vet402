@@ -859,12 +859,16 @@ export async function readEndpointsWithUndeliveredL1(db: Db): Promise<Set<string
  * sitemap-observatory.xml は、これに入り、しかも届かなかった行の無い出品だけを載せる
  * （L0 のプローブだけの薄い頁でクロールを使わず、購入の証拠がある頁へ回す）。
  */
-export async function readEndpointsWithDeliveredL1(db: Db): Promise<Set<string>> {
+export async function readEndpointsWithDeliveredL1(db: Db, withinDays?: number): Promise<Set<string>> {
+  // 2026-12-08 監査 r2 C: withinDays を渡すと、届いた行がその日数以内にある出品だけ（記録頁の index と同じ 30 日）。
+  const window =
+    withinDays === undefined ? sql`` : sql`AND pu.attempted_at >= now() - make_interval(days => ${withinDays}::int)`;
   const raw = await db.execute(sql`
     SELECT DISTINCT pu.endpoint_id::text AS endpoint_id
     FROM x402_l1_purchases pu
     WHERE ${sql.raw(deliveredPredicate("pu"))}
-      AND ${sql.raw(publicPurchaseVisible("pu"))}`);
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
+      ${window}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
 }
 

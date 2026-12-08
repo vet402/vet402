@@ -99,11 +99,11 @@ function LoginForm({ redirectError }: { redirectError: string | null }) {
           <h1 className="dash-title mt-3">Sign in</h1>
           <p className="dash-lede">
             Paste the API key shown at signup. We keep a session cookie, not the key. Lost the key?
-            If this browser is still signed in, create a spare on{" "}
+            If this browser is still signed in, open{" "}
             <a href="/dashboard/keys" className="font-medium text-zinc-900 underline">
               API keys
-            </a>
-            . Otherwise email{" "}
+            </a>{" "}
+            and choose Replace secret (the old secret stops working). Otherwise email{" "}
             <a href={SUPPORT_MAILTO} className="font-medium text-zinc-900 underline">
               {SUPPORT_EMAIL}
             </a>{" "}

@@ -13,14 +13,15 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const RECORD_PAGE_CHECK_TIMEOUT_MS = 2_500;
 
-export type RecordPageCheckReader = (url: string) => Promise<CheckJson>;
+export type RecordPageCheckReader = (url: string, method?: string) => Promise<CheckJson>;
 
-const defaultReader: RecordPageCheckReader = (url) =>
-  getCheckSellerCached({ ...mcpDeps(), captureUsageNetwork: () => {} }, { url });
+const defaultReader: RecordPageCheckReader = (url, method) =>
+  getCheckSellerCached({ ...mcpDeps(), captureUsageNetwork: () => {} }, method ? { url, method } : { url });
 
 export async function readRecordPageCheck(
   listingUrl: string,
-  opts: { reader?: RecordPageCheckReader; timeoutMs?: number } = {},
+  // 2026-12-08 監査 r2 B: /check?url=&method= のページも同じ読みを使う（method は /api/v1/check と同じく任意）。
+  opts: { reader?: RecordPageCheckReader; timeoutMs?: number; method?: string } = {},
 ): Promise<CheckJson | null> {
   if (isPathTemplate(listingUrl)) return null;
   const reader = opts.reader ?? defaultReader;
@@ -30,7 +31,7 @@ export async function readRecordPageCheck(
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), timeoutMs);
     });
-    const out = await Promise.race([reader(listingUrl), timeout]);
+    const out = await Promise.race([opts.method ? reader(listingUrl, opts.method) : reader(listingUrl), timeout]);
     if (!out) return null;
     // 停止中（spending_halted）や判定の無い本文は、ブラウザ側の読みと同じく扱う（カードがそのまま描く）。
     return out;

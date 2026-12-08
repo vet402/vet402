@@ -21,7 +21,7 @@ import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
 import { WideColumn } from "@/components/site/WideColumn";
-import { recordPageNoindex, recordRowKey } from "@/lib/sellers/board";
+import { recordPageHeading, recordPageNoindex, recordRowKey } from "@/lib/sellers/board";
 import { HELD_GLOSS, STATUS_GLOSS } from "@/lib/sellers/fix-modes";
 import { DISPUTE_NO_PURCHASE, RECORD_DISPUTE_ANCHOR, UNDER_RECHECK, WhoseSide } from "@/components/site/sellers/SellersViews";
 import { formDisputeReprobeOf, recordPageDisputeText } from "@/lib/observatory/dispute-ack";
@@ -235,7 +235,8 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
           </div>
         </div>
 
-        <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{endpoint.resourceKey}</h1>
+        {/* 2026-12-08 監査 r2 C: 見出しを検索の問いの形にする（resource_key は {host}{path}）。 */}
+        <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{recordPageHeading(endpoint.resourceKey)}</h1>
         {/* 2026-12-08 UI 監査 P1-8: 判定（ALLOW/WARN/BLOCK・配達数 n/m・最終日）を h1 の直下に。ホームと同じカード。
             パステンプレートの出品は GET /api/v1/check が1つの URL に引けないので出さない。 */}
         {!isPathTemplate(endpoint.resourceUrl) ? (

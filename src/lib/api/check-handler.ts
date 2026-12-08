@@ -21,7 +21,25 @@ export const CHECK_API_KEY_HINT = {
   adds: `This seller check needs no key. A free key adds payee and wallet scores (${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} lookups a month), a watchlist and webhooks.`,
 } as const;
 
-export type CheckHandlerOptions = { keyHint?: boolean };
+/**
+ * 2026-12-08 監査 r2 B: /check は鍵の要らない読みなので、照合して拒んだ Bearer 鍵でも答えは返す（401 にしない理由は
+ * keyless-check-route.ts）。ただし黙らない。200 の本文に、鍵が使われなかったことと次の一手を 1 か所足す。
+ * 鍵なしのヒント（CHECK_API_KEY_HINT）と同じ `api_key` 欄に入れ、`status` で見分ける。署名の前に入れる。
+ */
+export const CHECK_INVALID_KEY_NOTICE = {
+  status: "invalid",
+  used: false,
+  message:
+    "The Bearer key sent with this request is not a valid vet402 key, so it was ignored. This seller check needs no key and the answer is the same without one. Keyed routes such as GET /api/v1/decision answer 401 invalid_api_key for this key.",
+  manage: "https://vet402.com/dashboard/keys",
+  get: "https://vet402.com/signup",
+} as const;
+
+export type CheckHandlerOptions = {
+  keyHint?: boolean;
+  /** Resolves true when the request carried a Bearer key the server checked and refused. Awaited before signing. */
+  invalidKey?: Promise<boolean>;
+};
 
 const ALLOWED_QUERY = ["url", "method"] as const;
 const CHECK_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -105,7 +123,12 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       out,
       verdict ? { canonicalInput: checkCanonicalInput(urlRaw, method), verdict, asOf: out.as_of } : null,
     );
-    const body = options.keyHint ? { ...withReceipt, api_key: CHECK_API_KEY_HINT } : withReceipt;
+    const invalidKey = options.invalidKey ? await options.invalidKey.catch(() => false) : false;
+    const body = invalidKey
+      ? { ...withReceipt, api_key: CHECK_INVALID_KEY_NOTICE }
+      : options.keyHint
+        ? { ...withReceipt, api_key: CHECK_API_KEY_HINT }
+        : withReceipt;
     const retrievedAt = out.as_of;
     const res = signedJson(request, body, {
       headers: withNoindex(successHeaders(retrievedAt, baseHeaders)),

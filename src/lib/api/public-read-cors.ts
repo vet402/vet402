@@ -6,7 +6,7 @@ export const PUBLIC_READ_CORS_HEADERS: Readonly<Record<string, string>> = {
   "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "content-type, accept",
   "Access-Control-Expose-Headers":
-    "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, rat402-signature",
+    "retry-after, ratelimit-limit, ratelimit-remaining, ratelimit-reset, vet402-signature, x-vet402-key",
   "Access-Control-Max-Age": "86400",
 };
 

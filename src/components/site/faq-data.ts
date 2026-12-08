@@ -109,7 +109,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "I lost my API key. How do I get back in?",
     answer:
-      "The key is shown once at signup and is not stored in recoverable form. If you still have a dashboard session, open API keys and create a spare. If the session expired, email support@vet402.com from the address you used at signup: vet402 issues a replacement after verifying control. Signing up again with the same email is refused.",
+      "The key is shown once at signup and is not stored in recoverable form. If this browser is still signed in to the dashboard, open API keys and choose Replace secret: the same key gets a new secret, shown once, and the old secret stops working at once. Plan, quota and settings stay with the key. If the session expired, email support@vet402.com from the address you used at signup: vet402 issues a replacement after verifying control. Signing up again with the same email is refused.",
   },
   {
     question: "How do I integrate it?",

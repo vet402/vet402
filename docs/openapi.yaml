@@ -2521,6 +2521,16 @@ paths:
         /api/v1/receipts/verify checks that signature with no API key. When
         the variable is unset, receipt is omitted and the rest of the body
         stays as it is.
+        No API key is needed and a key does not change the answer. A request that
+        sends an Authorization header gets `x-vet402-key` back: `valid`,
+        `invalid` (a Bearer key vet402 checked and refused), `ignored` (not a
+        Bearer key) or `unchecked` (the key store could not be read). An invalid
+        key is not a 401 here: the answer is still returned, and the 200 body
+        carries `api_key` with `status: "invalid"`, `used: false`, a `message`
+        and links to manage or get a key. Keyed routes such as
+        `GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.
+        A request with no Authorization header gets no `x-vet402-key`, and its
+        200 body carries `api_key` with `get` and `adds` (where a free key helps).
       security: []
       parameters:
         - in: query
@@ -2541,6 +2551,11 @@ paths:
           headers:
             Vet402-Signature:
               $ref: "#/components/headers/Vet402Signature"
+            x-vet402-key:
+              description: >-
+                Only when the request sent an Authorization header. valid,
+                invalid, ignored or unchecked. The answer is the same in every case.
+              schema: { type: string, enum: [valid, invalid, ignored, unchecked] }
           content:
             application/json:
               schema:

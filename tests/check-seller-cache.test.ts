@@ -973,7 +973,9 @@ test("concurrent stale reads of one key share one checkSeller call", async () =>
 
 // 2026-12-04: a key-less GET /api/v1/check names the free key once (api_key), inside the signed body.
 // The existing keys stay as they are, and a request with a key gets no hint.
-test("key-less /check carries api_key with the signup URL, a keyed one does not, and the other keys are unchanged", async () => {
+// 2026-12-08 監査 r2 B: 照合して拒んだ鍵（下の vk_test_not_real）は黙らず api_key.status "invalid" を返す。
+// 有効な鍵は従来どおり api_key を持たない（DEV_API_KEY で確かめる）。
+test("key-less /check carries api_key with the signup URL, a valid key does not, a refused key says invalid, and the other keys are unchanged", async () => {
   await withGenericClientIp(async () => {
     const deps = countingDeps("2026-11-18T10:00:00.000Z");
     __setCheckSellerCacheForTests(storingCache());
@@ -985,13 +987,28 @@ test("key-less /check carries api_key with the signup URL, a keyed one does not,
     const hint = a.api_key as { get?: string; adds?: string } | undefined;
     assert.equal(hint?.get, "https://vet402.com/signup");
     assert.match(hint?.adds ?? "", /needs no key/);
-    const keyed = await getCheck(
+    const refused = await getCheck(
       new NextRequest(url, { headers: { "x-forwarded-for": "198.51.100.92", authorization: "Bearer vk_test_not_real" } }),
     );
-    assert.equal(keyed.status, 200);
-    const b = (await keyed.json()) as Record<string, unknown>;
-    assert.equal("api_key" in b, false);
-    const { api_key: _hint, ...rest } = a;
-    assert.deepEqual(Object.keys(rest).sort(), Object.keys(b).sort());
+    assert.equal(refused.status, 200);
+    assert.equal(refused.headers.get("x-vet402-key"), "invalid");
+    const c = (await refused.json()) as Record<string, unknown>;
+    assert.equal((c.api_key as { status?: string } | undefined)?.status, "invalid");
+    process.env.DEV_API_KEY = "dev-key-check-seller-cache";
+    try {
+      const keyed = await getCheck(
+        new NextRequest(url, { headers: { "x-forwarded-for": "198.51.100.93", authorization: "Bearer dev-key-check-seller-cache" } }),
+      );
+      assert.equal(keyed.status, 200);
+      assert.equal(keyed.headers.get("x-vet402-key"), "valid");
+      const b = (await keyed.json()) as Record<string, unknown>;
+      assert.equal("api_key" in b, false);
+      const { api_key: _hint, ...rest } = a;
+      assert.deepEqual(Object.keys(rest).sort(), Object.keys(b).sort());
+      const { api_key: _notice, ...restC } = c;
+      assert.deepEqual(Object.keys(restC).sort(), Object.keys(b).sort());
+    } finally {
+      delete process.env.DEV_API_KEY;
+    }
   });
 });

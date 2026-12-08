@@ -77,10 +77,12 @@ export async function verifyApiKey(token: string): Promise<ApiKeyRecord | null> 
     safeCompare(record.keyHash, legacyHash) &&
     !safeCompare(record.keyHash, primaryHash)
   ) {
+    // 2026-12-08: 書き換えは、読んだ時の旧ハッシュのままの行だけ。間に rotateApiKey が走っていたら、古い鍵の
+    // ハッシュで新しい鍵を上書きして失効を取り消してしまう。
     void db
       .update(apiKeys)
       .set({ keyHash: hashApiKey(token) })
-      .where(eq(apiKeys.id, record.id))
+      .where(and(eq(apiKeys.id, record.id), eq(apiKeys.keyHash, legacyHash), isNull(apiKeys.revokedAt)))
       .catch((error) => logServerErrorSafe("api_key_rehash", error));
   }
 
@@ -190,6 +192,30 @@ export async function revokeApiKey(id: string): Promise<boolean> {
     .returning();
 
   return result.length > 0;
+}
+
+/**
+ * 2026-12-08 監査 r2 B（鍵を失くしたらサポートへメール、だった）: 鍵の秘密だけを新しくする。古い秘密はこの UPDATE の時点で
+ * 照合に通らなくなり（verifyApiKey は key_hash で引く）、新しい秘密を 1 回だけ返す。
+ * 鍵の id・user_id・plan は変えない。月の枠（owner_usage・user_id）、前払い（prepaid_*・user_id）、Stripe（accounts）、
+ * 鍵ごとの行（api_usage・watchlist・webhooks・customer_lists・decision_usage_daily・x402_payments は api_key_id）が
+ * どれも同じ鍵に付いたままなので、課金も設定もずれない。失効済みの鍵は null（作り直さない）。
+ */
+export async function rotateApiKey(id: string): Promise<{ id: string; key: string; plan: string } | null> {
+  const db = getDb();
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  if (isProduction() && !process.env.API_KEY_PEPPER) {
+    throw new Error("API_KEY_PEPPER is required in production");
+  }
+  const key = generateApiKey();
+  const rows = await db
+    .update(apiKeys)
+    .set({ keyHash: hashApiKey(key) })
+    .where(and(eq(apiKeys.id, id), isNull(apiKeys.revokedAt)))
+    .returning();
+  const row = rows[0];
+  if (!row) return null;
+  return { id: row.id, key, plan: normalizePlan(row.plan) };
 }
 
 export async function ensureOwnerUserId(apiKeyId: string): Promise<string> {

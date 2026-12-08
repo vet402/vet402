@@ -29,6 +29,24 @@ function withPolicy(headers: Record<string, string>): Record<string, string> {
   return { ...headers, "RateLimit-Policy": KEYLESS_POLICY };
 }
 
+/** 2026-12-08 監査 r2 B: /check に付いた鍵をどう扱ったか。鍵なしの呼び出しには付けない（応答は今までどおり）。 */
+export const KEY_STATUS_HEADER = "x-vet402-key";
+
+/** valid: 照合できた鍵。invalid: 照合して拒んだ Bearer 鍵（答えには使っていない）。ignored: Bearer でない値。
+ *  unchecked: 鍵の表が読めず確かめられなかった。どれでも /check の答えは鍵なしと同じ。 */
+export function keyStatusHeaderValue(attempt: ApiKeyAttempt): "valid" | "invalid" | "ignored" | "unchecked" {
+  switch (attempt.kind) {
+    case "valid":
+      return "valid";
+    case "rejected":
+      return "invalid";
+    case "unavailable":
+      return "unchecked";
+    default:
+      return "ignored";
+  }
+}
+
 const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
 
 /** 新鮮な判定の 200 だけ。replay・not_in_catalog・network 無しは空文字。 */
@@ -131,7 +149,17 @@ export async function handleKeylessCheckRoute(
   };
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
   const keyHint = usageRoute === "rest:check" && keyless && handler === handleCheck;
-  const runHandler = () => (keyHint ? handleCheck(request, deps, { keyHint: true }) : handler(request, deps));
+  // 2026-12-08 監査 r2 B: /check に Authorization が付いていたら、照合の結果を `x-vet402-key` で返し、拒んだ鍵は本文の
+  // `api_key` 欄でも知らせる。401 にはしない: /check は鍵で答えも枠も変わらない読みで、@vet402/sdk・vet402・MCP サーバは
+  // /check を呼ばない（resolve と resources/{id}/decision を呼び、そちらは前から 401）。/check を呼ぶのは鍵を全部の呼び出しに
+  // 付ける外の統合（docs/handoffs/changes/2026-12-03-keyed-check-usage.md）で、401 にすると古い鍵のまま答えが止まる。
+  const keyNotice = usageRoute === "rest:check" && !keyless;
+  const runHandler = () =>
+    keyHint
+      ? handleCheck(request, deps, { keyHint: true })
+      : keyNotice && handler === handleCheck
+        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected") })
+        : handler(request, deps);
   if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
     const hasValidKey = (await loadKeyId()) !== null;
     const daily = await keylessDailyHttpGate(
@@ -155,7 +183,7 @@ export async function handleKeylessCheckRoute(
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }
-  const res = keyHint ? await handleCheck(request, deps, { keyHint: true }) : await handler(request, deps);
+  const res = keyHint || (keyNotice && handler === handleCheck) ? await runHandler() : await handler(request, deps);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
@@ -169,6 +197,7 @@ export async function handleKeylessCheckRoute(
   if (usageRoute === "rest:presign") {
     appendServerTiming(headers, `rl;dur=${rlMs.toFixed(1)}`);
   }
+  if (keyNotice) headers.set(KEY_STATUS_HEADER, keyStatusHeaderValue(await loadKeyAttempt()));
   // 書き込みは recordDecisionUsage の runAfterResponse。200 のときだけ、もう走っている鍵の照合を待つ。
   // 鍵が無い応答は本文を読まない。
   if (tracksKeyedDecision && res.status === 200) {

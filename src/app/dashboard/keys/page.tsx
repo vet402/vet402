@@ -67,6 +67,23 @@ export default function DashboardKeysPage() {
     }
   }
 
+  // 2026-12-08 監査 r2 B: 鍵を失くした・漏れたときに、サポートへのメールを待たず自分で秘密を差し替える。
+  // 古い秘密はすぐ使えなくなり、新しい秘密は 1 回だけ出る。鍵の id・プラン・枠・前払いは変わらない。
+  async function rotateKey(id: string) {
+    if (!confirm("Replace this key's secret? The old secret stops working now. Plan, quota and settings stay with the key.")) return;
+
+    setError(null);
+    try {
+      const rotated = await dashboardFetch<{ id: string; key: string; plan: string }>(`/api/dashboard/keys/${id}/rotate`, {
+        method: "POST",
+      });
+      setNewKey(rotated.key);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "rotate_failed");
+    }
+  }
+
   async function revokeKey(id: string) {
     if (!confirm("Revoke this API key? This cannot be undone.")) return;
 
@@ -95,7 +112,9 @@ export default function DashboardKeysPage() {
         <h2 className="dash-title">API keys</h2>
         <p className="dash-lede">
           Create a spare key while you are signed in. The secret is shown once and cannot be
-          retrieved later. The key used for this session cannot be revoked here.
+          retrieved later. Lost a secret, or think it leaked? Replace secret gives the same key a new
+          secret and the old one stops working at once. Plan, quota and settings stay with the key.
+          The key used for this session cannot be revoked here.
         </p>
       </div>
 
@@ -137,11 +156,20 @@ export default function DashboardKeysPage() {
                   {key.lastUsedAt ? new Date(key.lastUsedAt).toLocaleString() : "—"}
                 </td>
                 <td className="dash-td text-right">
+                  {!key.revokedAt && (
+                    <button
+                      type="button"
+                      onClick={() => rotateKey(key.id)}
+                      className="inline-flex min-h-11 items-center px-2 text-xs text-zinc-900 hover:underline"
+                    >
+                      Replace secret
+                    </button>
+                  )}
                   {!key.revokedAt && key.id !== currentKeyId && (
                     <button
                       type="button"
                       onClick={() => revokeKey(key.id)}
-                      className="text-xs text-red-600 hover:underline"
+                      className="inline-flex min-h-11 items-center px-2 text-xs text-red-600 hover:underline"
                     >
                       Revoke
                     </button>
@@ -170,7 +198,7 @@ export default function DashboardKeysPage() {
 
       {newKey && (
         <div className="dash-card border-amber-200 bg-amber-50 text-[0.84375rem] text-amber-900">
-          <p className="font-medium">New API key (copy now — shown once):</p>
+          <p className="font-medium">New API key secret (copy now — shown once):</p>
           <code className="mt-2 block break-all font-mono text-xs">{newKey}</code>
         </div>
       )}
