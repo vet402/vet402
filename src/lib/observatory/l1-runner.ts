@@ -110,7 +110,7 @@ import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
 import { paidResponseFingerprintRecord } from "./paid-response-fingerprint";
 import { requestBodyRecord } from "./request-body";
-import { deliveredPredicate, isDeliveryHttp } from "./delivery";
+import { deliveredHttpOnlyPredicate, isDeliveryHttp } from "./delivery";
 import {
   REFRESH_MIN_AGE_DAYS,
   REFRESH_SELECTION,
@@ -1380,7 +1380,7 @@ export type UnprovenGate = {
 };
 
 export async function loadUnprovenGate(db: NonNullable<ReturnType<typeof getDb>>): Promise<UnprovenGate> {
-  const delivered = sql.raw(deliveredPredicate("pv"));
+  const delivered = sql.raw(deliveredHttpOnlyPredicate("pv"));
   const raw = await db.execute(sql`
     SELECT 'payto' AS kind, ${payToNormSql(sql`pv.pay_to`)} AS unit
     FROM x402_l1_purchases pv
@@ -1633,7 +1633,7 @@ async function reserveSpend(input: {
   // $0.10 を超える購入全体の日次枠（2026-11-02 独立レビュー）。実績の有無を問わない。
   const overDimeCap = String(overDimeDailyCapUnits());
   const overDimeLine = String(OVER_DIME_THRESHOLD_UNITS);
-  const deliveredRow = sql.raw(deliveredPredicate("pv"));
+  const deliveredRow = sql.raw(deliveredHttpOnlyPredicate("pv"));
   // 予約の条件。行を書く INSERT と、数の行を足す INSERT が同じ条件を見る（断られた予約で数の行を増やさない）。
   const reserveGates = sql`NOT dup.taken
         AND day.spent + ${amountUnits}::numeric <= ${String(DAILY_BUDGET_UNITS)}::numeric
@@ -2475,7 +2475,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       SELECT DISTINCT ON (x.host) x.host, x.endpoint_id, x.attempted_at, x.delivered
       FROM (
         SELECT ${censusHostSql(sql`re.resource_key`)} AS host, pu.endpoint_id, pu.attempted_at, pu.id,
-               ${sql.raw(deliveredPredicate("pu"))} AS delivered
+               ${sql.raw(deliveredHttpOnlyPredicate("pu"))} AS delivered
         FROM x402_l1_purchases pu
         JOIN x402_endpoints re ON re.id = pu.endpoint_id
       ) x

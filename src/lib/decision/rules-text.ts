@@ -36,6 +36,7 @@ function rulesCoreText(rulesVersion: string): string {
   `it is a BLOCK only when ${TWO} or more of them are on the seller's side (seen on ${SELLER_CONFIRM_DAYS} different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. ` +
   "A 202 Accepted and a paid request with no HTTP answer are left out of l1_paid_not_delivered unless /sellers puts them on the seller's side: vet402 did not fetch the result or stopped waiting, so it did not see whether the seller delivered. " +
   "Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. " +
+  "A 202 Accepted counts as delivered once vet402 fetches the result URL named in its body (https, same host as the listing, no payment) and the answer says the job is complete; one that never completes stays unseen. " +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

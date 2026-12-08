@@ -127,7 +127,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     code: "l1_paid_not_delivered",
     role: "payer",
     effect: "WARN_OR_BLOCK",
-    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error or an empty body. Attempts on vet402's side and held attempts are left out, and so are a 202 Accepted (vet402 does not fetch the result later) and a paid request with no HTTP answer (vet402 stopped waiting), unless /sellers puts that attempt on the seller's side. Those are l1_paid_result_unseen.",
+    meaning: "After the last delivery in the window, a payment moved money (settled on-chain) and no delivery came back: an error or an empty body. Attempts on vet402's side and held attempts are left out, and so are a 202 Accepted whose result vet402 has not seen complete and a paid request with no HTTP answer (vet402 stopped waiting), unless /sellers puts that attempt on the seller's side. Those are l1_paid_result_unseen.",
     forPayer: "You can lose the payment. A WARN; a BLOCK only when two or more of these are on the seller's side on /sellers (seen on two different UTC days). Not sorted ones stay a WARN.",
     sellerCanFix: "yes",
   },
@@ -153,7 +153,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning:
-      "After the last delivery in the window, a payment moved money (settled on-chain) and vet402 did not see the result: the paid request answered 202 Accepted and vet402 does not fetch the result later, or it gave no HTTP answer before vet402 stopped waiting. It does not count against the seller and is not part of l1_paid_not_delivered.",
+      "After the last delivery in the window, a payment moved money (settled on-chain) and vet402 did not see the result: the paid request answered 202 Accepted and vet402 has not fetched the result and seen it complete, or it gave no HTTP answer before vet402 stopped waiting. It does not count against the seller and is not part of l1_paid_not_delivered.",
     forPayer: "You may pay and get no result back in the answer, or have to wait longer than vet402 did. A WARN, never a BLOCK, and allow_without_l1 does not waive it.",
     sellerCanFix: "partly",
   },

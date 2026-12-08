@@ -8,7 +8,7 @@
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate, heldReasonSql } from "./delivery";
+import { deliveredHttpOnlyPredicate, heldReasonSql } from "./delivery";
 import { bodyNotSentOnOurSideSql } from "./request-body";
 import { queryNotSentOnBaseBeforeCutoffSql } from "./request-query";
 
@@ -115,7 +115,7 @@ export const RETEST_L2_STALE_SQL = sql`
            CASE WHEN jsonb_typeof(tp.raw_response_meta) = 'object' THEN left(tp.raw_response_meta->>'bodyHead', 500) END AS body_head,
            CASE WHEN jsonb_typeof(tp.raw_response_meta) = 'object' THEN left(tp.raw_response_meta->>'contentType', 60) END AS content_type
     FROM x402_l1_purchases tp
-    WHERE ${sql.raw(deliveredPredicate("tp"))} AND (${sql.raw(heldReasonSql("tp"))}) IS NULL
+    WHERE ${sql.raw(deliveredHttpOnlyPredicate("tp"))} AND (${sql.raw(heldReasonSql("tp"))}) IS NULL
       AND ${sql.raw(publicPurchaseVisible("tp"))}
     ORDER BY tp.endpoint_id, tp.attempted_at DESC, tp.id DESC
   ) ld

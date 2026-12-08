@@ -33,8 +33,15 @@ export function isDeliveryHttp(code: number | null | undefined): code is number 
  * payloadNonEmpty を持たない呼び手（未記録）は本文の条件を問わない（false と記録された行だけ外す）。
  * 判定（seller-facts）・/sellers・export.csv は fix-modes.ts の classifySellerRow を通してこの 1 つを読む。
  */
-export function isDelivered(row: { status: string; httpStatusPaid: number | null; payloadNonEmpty?: boolean | null }): boolean {
+export function isDelivered(row: {
+  status: string;
+  httpStatusPaid: number | null;
+  payloadNonEmpty?: boolean | null;
+  /** 2026-12-08: 202 の後に結果の URL を支払いなしの GET で取り、届いたと確かめた（raw_response_meta.asyncResult.delivered）。 */
+  asyncResultDelivered?: boolean | null;
+}): boolean {
   if (row.status !== "settled") return false;
+  if (row.httpStatusPaid === ACCEPTED_NOT_DONE_HTTP && row.asyncResultDelivered === true) return true;
   if (row.payloadNonEmpty === false) return false;
   return isDeliveryHttp(row.httpStatusPaid);
 }
@@ -177,12 +184,43 @@ function assertAlias(fn: string, alias: string): string {
  * （利用者入力は通らないが、境界を式で伸ばせないことを型でなく検査で固定する）。
  */
 export function deliveredPredicate(alias = ""): string {
-  const p = assertAlias("deliveredPredicate", alias);
+  assertAlias("deliveredPredicate", alias);
   // isDelivered と同じ: 202 と本文が空と記録された行は外す（2026-10-29 まで SQL だけ 202 を数えていた）。
   // coalesce で NULL を false にする。HTTP が NULL の行は NOT(述語) でも「届いていない」側に入る。
+  // 2026-12-08: 202 のうち、結果の URL を支払いなしの GET で取って届いたと確かめた行（asyncResultDeliveredPredicate と同じ条件）は数える。
+  // 全体を 1 つの coalesce(..., false) で包む（NOT(述語) で NULL の行を落とさない）。
+  const p = alias === "" ? "" : `${alias}.`;
+  return (
+    `coalesce((${p}status = 'settled' AND ((${p}http_status_paid BETWEEN ${DELIVERED_HTTP_MIN} AND ${DELIVERED_HTTP_MAX}` +
+    ` AND ${p}http_status_paid <> ${ACCEPTED_NOT_DONE_HTTP} AND ${p}payload_non_empty IS DISTINCT FROM false)` +
+    ` OR (${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND jsonb_typeof(${p}raw_response_meta) = 'object'` +
+    ` AND (${p}raw_response_meta->'asyncResult'->>'delivered') = 'true'))), false)`
+  );
+}
+
+/**
+ * 2026-12-08 より前の deliveredPredicate と同じ文字列（支払い付きの要求への答えだけで決める）。
+ * **購入の判断（l1-runner.ts の実績の関門・測り直しの候補・retest-sellers-sql.ts）はこちらを使う**。202 の結果を後で
+ * 取りに行く処理（async-result-follow.ts）が、署名・支払い・購入の選び方を変えないため。tests/l1-async-result-follow.test.ts が
+ * 文字列の一致と、購入側のファイルが deliveredPredicate を呼ばないことを固定する。
+ */
+export function deliveredHttpOnlyPredicate(alias = ""): string {
+  const p = assertAlias("deliveredHttpOnlyPredicate", alias);
   return (
     `coalesce((${p}status = 'settled' AND ${p}http_status_paid BETWEEN ${DELIVERED_HTTP_MIN} AND ${DELIVERED_HTTP_MAX}` +
     ` AND ${p}http_status_paid <> ${ACCEPTED_NOT_DONE_HTTP} AND ${p}payload_non_empty IS DISTINCT FROM false), false)`
+  );
+}
+
+/**
+ * 2026-12-08: settled の 202 で、結果の URL を支払いなしの GET で取り、届いたと確かめた行
+ * （raw_response_meta.asyncResult.delivered = true・async-result-follow.ts が書く）。isDelivered の asyncResultDelivered と同じ。
+ */
+export function asyncResultDeliveredPredicate(alias = ""): string {
+  const p = assertAlias("asyncResultDeliveredPredicate", alias);
+  return (
+    `coalesce((${p}status = 'settled' AND ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP}` +
+    ` AND jsonb_typeof(${p}raw_response_meta) = 'object' AND (${p}raw_response_meta->'asyncResult'->>'delivered') = 'true'), false)`
   );
 }
 
@@ -317,5 +355,6 @@ export function asyncResultUrlOf(bodyHead: unknown, resourceUrl: string | null |
 /** `isUnwatchedPaidAnswer` の settled 版の SQL 述語（公開の集計 l1.settledResultUnseen・settledNotDelivered から外す分）。 */
 export function settledResultUnseenPredicate(alias = ""): string {
   const p = assertAlias("settledResultUnseenPredicate", alias);
-  return `coalesce((${p}status = 'settled' AND (${p}http_status_paid IS NULL OR ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP})), false)`;
+  // 2026-12-08: 202 の結果を後で取りに行き、届いたと確かめた行は外す（delivered に数える）。
+  return `coalesce((${p}status = 'settled' AND (${p}http_status_paid IS NULL OR ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP})), false) AND NOT ${asyncResultDeliveredPredicate(alias)}`;
 }

@@ -32,7 +32,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { inputShapeHash } from "@/lib/alternatives/input-shape";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
+import { ACCEPTED_NOT_DONE_HTTP, deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { readRecordSides } from "@/lib/sellers/reader";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
@@ -128,6 +128,11 @@ export type PurchaseInput = {
   authNonce?: string | null;
   /** 2026-09-29.3: 支払い付き応答の Content-Type（raw_response_meta.contentType・60 文字まで）。L2 の evidence に使う。 */
   contentType?: string | null;
+  /**
+   * 2026-12-08: 202 の後に結果の URL を支払いなしの GET で取り、届いたと確かめた（raw_response_meta.asyncResult.delivered）。
+   * delivery.ts isDelivered がこれを読む。true の行は届いた行で、l1_paid_result_unseen に入らない。
+   */
+  asyncResultDelivered?: boolean | null;
 };
 
 /** 1 行の分類の要点（fix-modes.ts classifySellerRow の結果・board.ts の ShownRow から）。 */
@@ -177,7 +182,7 @@ export function rowViewOf(
     attemptedAt: toIsoUtc(p.attemptedAt) ?? p.attemptedAt,
     network: p.network,
     method: endpoint.method,
-    meta: p.requestMeta ?? null,
+    meta: p.asyncResultDelivered === true ? { ...(p.requestMeta ?? {}), asyncDelivered: true } : (p.requestMeta ?? null),
     schema: endpoint.declaredSchema ?? null,
     declaredInput: endpoint.declaredInput ?? null,
     unpaidStatus: null,
@@ -403,9 +408,17 @@ export function l0VerdictsNeededBeforeWindow(probesNewestFirst: readonly ProbeIn
   return probesNewestFirst.every((p) => p.verdict === "fail") ? MIN_CONSECUTIVE_FAILS_TO_PUBLISH - n : 0;
 }
 
-/** 窓の中で最後の配達（新しい順）。facts.l1.n_delivered と同じ述語。 */
+/**
+ * L2 を読める配達か。2026-12-08: 202 の後に結果を取りに行って届いた行（asyncResultDelivered）は、L1 では届いたに数えるが、
+ * 有料の応答の本文は 202 の受付なので L2（宣言との照合）の材料にしない。L2 は本文を見た最後の配達を読む。
+ */
+function isL2ReadableDelivery(p: PurchaseInput): boolean {
+  return isDelivered(p) && p.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP;
+}
+
+/** 窓の中で L2 を読める最後の配達（新しい順）。facts.l1.n_delivered と同じ述語から、取りに行って届いた 202 を除いたもの。 */
 function latestDeliveredInWindow(purchases: readonly PurchaseInput[]): PurchaseInput | null {
-  return purchases.find((p) => isDelivered(p) && !isInconclusive(p)) ?? null;
+  return purchases.find((p) => isL2ReadableDelivery(p) && !isInconclusive(p)) ?? null;
 }
 
 /**
@@ -614,7 +627,7 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   let l2ObservedAt: string | null = null;
   let l2Detail: PurchaseInput["l2Detail"] = null;
   let l2ConformNoRequiredKeys = false;
-  const lastDelivered = delivered[0] ?? input.lastDeliveryOutsideWindow ?? null;
+  const lastDelivered = delivered.find(isL2ReadableDelivery) ?? input.lastDeliveryOutsideWindow ?? null;
   if (lastDelivered) {
     const purchaseDecl = purchaseDeclaresOutput(lastDelivered.l2Detail);
     if (catalogNonNull || purchaseDecl) {

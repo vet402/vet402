@@ -327,7 +327,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "accepted_not_delivered",
     title: "Paid, and the answer held no result yet",
-    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. vet402 does not fetch a result later, so this is not counted as delivered. For a 202, it is not counted as a failed delivery either.",
+    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. This is not counted as delivered unless vet402 later fetches the result URL named in the 202 body, without paying, and sees the job complete. For a 202, it is not counted as a failed delivery either.",
     fix: "This page does not count it as the seller's fault. If the result can be ready at once, return it with a 200 to the paid request.",
     side: "unsorted",
     effort: 2,
@@ -1008,7 +1008,10 @@ export function classifyRow(r: SellerRowFacts): RowClass {
     attemptedAt: r.attemptedAt,
     network: r.network,
   });
-  if (isDelivered({ status: r.status, httpStatusPaid: r.httpStatusPaid, payloadNonEmpty: r.payloadNonEmpty })) return { bucket: "delivered", mode: null, held };
+  // 2026-12-08: 202 の結果を後で支払いなしの GET で取り、届いたと確かめた行（meta.asyncDelivered・reader.ts META_MIN）も届いた。
+  const asyncResultDelivered = r.meta?.asyncDelivered === true;
+  if (isDelivered({ status: r.status, httpStatusPaid: r.httpStatusPaid, payloadNonEmpty: r.payloadNonEmpty, asyncResultDelivered }))
+    return { bucket: "delivered", mode: null, held };
   if (r.status === "settle_claimed") return { bucket: "pending", mode: null, held };
   const mode = fixMode(modeKeyOf(r, held));
   return { bucket: mode.side, mode, held };

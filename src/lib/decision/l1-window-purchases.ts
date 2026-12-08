@@ -8,7 +8,7 @@ import { recordRowKey } from "@/lib/sellers/board";
 import type { RecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql } from "@/lib/sellers/reader";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { deliveredPredicate } from "@/lib/observatory/delivery";
+import { deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
 
@@ -54,6 +54,9 @@ export function purchaseInputFromL1WindowRow(r: Record<string, unknown>, sides: 
     sellerView: sellerViewOfRow(r, sides),
     authNonce,
     contentType: typeof r.content_type === "string" && r.content_type !== "" ? r.content_type : null,
+    // 2026-12-08: 202 の結果を後で取りに行って届いたと確かめた行（request_meta.asyncDelivered・delivery.ts isDelivered）。
+    asyncResultDelivered:
+      typeof r.request_meta === "object" && r.request_meta !== null && (r.request_meta as Record<string, unknown>).asyncDelivered === true,
   };
 }
 
@@ -69,7 +72,8 @@ const PURCHASE_INPUT_COLUMNS = sql`
              'requestBody', CASE WHEN raw_response_meta ? 'requestBody' THEN
                CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', raw_response_meta->'requestQuery',
-             'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END)) END AS request_meta,
+             'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END,
+             'asyncDelivered', CASE WHEN (raw_response_meta->'asyncResult'->>'delivered') = 'true' THEN 'true'::jsonb END)) END AS request_meta,
            amount_units, p.payer, left(p.auth_nonce, 80) AS auth_nonce,
            CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
@@ -92,13 +96,13 @@ export async function fetchL1WindowPurchaseRows(db: Db, endpointId: string): Pro
 
 /**
  * 2026-11-02.2: 全履歴の最後の配達 1 行（L2 を読む材料・seller-facts l2NeedsDeliveryOutsideWindow のときだけ呼ぶ）。
- * 述語は verified_terms と同じ deliveredPredicate（isDelivered の SQL）。無ければ null。
+ * 述語は L2 を読める配達（deliveredHttpOnlyPredicate・2026-12-08: 取りに行って届いた 202 は本文が受付なので L2 の材料にしない）。無ければ null。
  */
 export async function fetchLastDeliveredPurchaseRow(db: Db, endpointId: string): Promise<Record<string, unknown> | null> {
   const rows = rowsFrom(
     await db.execute(sql`
     SELECT ${PURCHASE_INPUT_COLUMNS}
-    FROM x402_l1_purchases p WHERE endpoint_id = ${endpointId}::uuid AND ${sql.raw(deliveredPredicate())}
+    FROM x402_l1_purchases p WHERE endpoint_id = ${endpointId}::uuid AND ${sql.raw(deliveredHttpOnlyPredicate())}
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT 1
   `),

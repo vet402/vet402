@@ -5724,7 +5724,7 @@ paths:
                         description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 3xx, a 5xx or an empty 2xx body). Before rules 2026-12-08.1 it also held 202 Accepted and rows with no recorded answer.
                       settledResultUnseen:
                         type: integer
-                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 does not fetch later, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1).
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted, whose result vet402 has not fetched and seen complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1).
                       inconclusiveByReason:
                         type: object
                         description: >-
@@ -8167,46 +8167,50 @@ components:
             side: vet402 did not fetch the result or stopped waiting, so it
             did not see whether the seller delivered. Those add
             l1_paid_result_unseen instead, a WARN that allow_without_l1 does
-            not waive and never a BLOCK. A failure where no money moved is
-            at most a WARN (l1_never_delivered when nothing was ever
-            delivered). When no result came back and it is not yet known
-            whether money moved (an empty 2xx with no settlement linked, a
-            receipt still awaiting on-chain verification, or a signed
-            attempt that failed less than 90 minutes ago),
-            l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW,
-            until it settles. l1_latest_failed (something delivered, but the
-            latest counted attempt did not) is a WARN. ALLOW needs a
-            delivery within 30 days (l1_basis.fresh_days); otherwise
-            l1_stale and a WARN, also the word when the only delivery is
-            older than the window or every signed attempt is
-            (l1_not_attempted means none was ever signed). l1_basis carries
-            the counts, the last attempt, signed attempt and delivery, and
-            the days since each. L0: l0_fail (two measured failures in a
-            row) is a BLOCK. l0_unverified (not probed yet, no probe in the
-            last 30 days, a URL with a path parameter vet402 cannot fill, a
-            probe that could not complete, or one failure so far) is a WARN
-            with degraded: true, next to l0_unverified_<cause>; unverified
-            is not a failure. L2: l2_mismatch is a BLOCK when the evidence
-            names missing keys (mismatch_kind missing_keys), otherwise
-            l2_mismatch_unexplained and a WARN. L2 reads the latest delivery
-            at any age, so a mismatch holds until a later delivery replaces
-            it. A listing that declares an output schema but whose latest
-            delivery vet402 has not checked against it (no delivery, a body
-            over 256 KiB or cut off) is l2_not_checked, a WARN;
-            l2_undeclared means neither the catalog nor the purchase row of
-            the latest delivery gives an output declaration to check
-            against. l2_conform_no_required_keys next to l2_conform means
-            the declaration marks no key as required, so vet402 checked that
-            the body is a JSON object or array, not which keys it carries.
-            verified_terms.amount is in 6-decimal ledger units: multiply it
-            by 10^12 on BNB Chain and by 10 on Stellar before comparing it
-            with a 402. Every code, its effect and whether the seller can
-            fix it: https://vet402.com/docs/api#reason-codes. Limit of the
-            method: most purchases use a fixed, published User-Agent and
-            listed wallets. The share made from unlisted wallets is small,
-            so a seller that answers vet402 differently can still go unseen
-            for a while. Other buyers' settlements show that they paid. They
-            do not show what those buyers received.
+            not waive and never a BLOCK. A 202 Accepted counts as delivered
+            once vet402 fetches the result URL named in its body (https,
+            same host as the listing, no payment) and the answer says the
+            job is complete; one that never completes stays unseen. A
+            failure where no money moved is at most a WARN
+            (l1_never_delivered when nothing was ever delivered). When no
+            result came back and it is not yet known whether money moved (an
+            empty 2xx with no settlement linked, a receipt still awaiting
+            on-chain verification, or a signed attempt that failed less than
+            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
+            WARN, never an ALLOW, until it settles. l1_latest_failed
+            (something delivered, but the latest counted attempt did not) is
+            a WARN. ALLOW needs a delivery within 30 days
+            (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the
+            word when the only delivery is older than the window or every
+            signed attempt is (l1_not_attempted means none was ever signed).
+            l1_basis carries the counts, the last attempt, signed attempt
+            and delivery, and the days since each. L0: l0_fail (two measured
+            failures in a row) is a BLOCK. l0_unverified (not probed yet, no
+            probe in the last 30 days, a URL with a path parameter vet402
+            cannot fill, a probe that could not complete, or one failure so
+            far) is a WARN with degraded: true, next to
+            l0_unverified_<cause>; unverified is not a failure. L2:
+            l2_mismatch is a BLOCK when the evidence names missing keys
+            (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained
+            and a WARN. L2 reads the latest delivery at any age, so a
+            mismatch holds until a later delivery replaces it. A listing
+            that declares an output schema but whose latest delivery vet402
+            has not checked against it (no delivery, a body over 256 KiB or
+            cut off) is l2_not_checked, a WARN; l2_undeclared means neither
+            the catalog nor the purchase row of the latest delivery gives an
+            output declaration to check against. l2_conform_no_required_keys
+            next to l2_conform means the declaration marks no key as
+            required, so vet402 checked that the body is a JSON object or
+            array, not which keys it carries. verified_terms.amount is in
+            6-decimal ledger units: multiply it by 10^12 on BNB Chain and by
+            10 on Stellar before comparing it with a 402. Every code, its
+            effect and whether the seller can fix it:
+            https://vet402.com/docs/api#reason-codes. Limit of the method:
+            most purchases use a fixed, published User-Agent and listed
+            wallets. The share made from unlisted wallets is small, so a
+            seller that answers vet402 differently can still go unseen for a
+            while. Other buyers' settlements show that they paid. They do
+            not show what those buyers received.
         reasons:
           type: array
           items: { $ref: "#/components/schemas/ReasonExplanation" }
