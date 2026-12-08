@@ -58,6 +58,7 @@ type Row = {
   selection: unknown;
   seller_request_id: unknown;
   protocol: unknown;
+  request_user_agent_kind: unknown;
   challenge_402: unknown;
   payment_header_name: string | null;
   resource_url: string;
@@ -91,6 +92,7 @@ async function main(): Promise<number> {
                pu.raw_response_meta->'selection' AS selection,
                pu.raw_response_meta->'sellerRequestId' AS seller_request_id,
                pu.raw_response_meta->'protocol' AS protocol,
+               pu.raw_response_meta->'requestUserAgentKind' AS request_user_agent_kind,
                pu.challenge_402,
                pu.payment_payload->>'headerName' AS payment_header_name,
                e.resource_url, e.method, e.source
@@ -120,8 +122,9 @@ async function main(): Promise<number> {
         selection: r.selection,
         sellerRequestId: r.seller_request_id,
         protocol: r.protocol,
+        requestUserAgentKind: r.request_user_agent_kind,
       },
-      challenge402: r.challenge_402,
+      challengeEvidence: r.challenge_402,
       paymentHeaderName: r.payment_header_name,
     };
     const result = buildRequestAsSent(

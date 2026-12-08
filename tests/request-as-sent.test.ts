@@ -69,7 +69,7 @@ function row(over: Partial<RequestAsSentRow> = {}, meta: Partial<RequestAsSentRo
       sellerRequestId: "seller-a",
       ...meta,
     },
-    challenge402: { v: 1, protocol: "x402", document: jsonbOrder(ORIGINAL_DOC) },
+    challengeEvidence: { v: 1, protocol: "x402", document: jsonbOrder(ORIGINAL_DOC) },
     paymentHeaderName: "PAYMENT-SIGNATURE",
     ...over,
   };
@@ -189,7 +189,7 @@ test("売り手の申し込みに結び付かない行は --any が要る（vet4
 
 test("依頼の URL の支払い元プレースホルダは行の payer で埋め直す（endpoint 行が新しい payer に上書きされていても）", () => {
   const r = buildRequestAsSent(
-    row({ challenge402: { v: 1, protocol: "x402", document: { x402Version: 2, accepts: [] } } }, {
+    row({ challengeEvidence: { v: 1, protocol: "x402", document: { x402Version: 2, accepts: [] } } }, {
       sellerRequestId: "seller-get-payer",
       requestQuery: "empty",
       requestQuerySha256: undefined,
@@ -211,7 +211,7 @@ test("依頼の POST 本文はそのまま送ったもの（hash で確かめる
   const body = SELLER_REQUESTS[3]!.body!;
   const ok = buildRequestAsSent(
     row(
-      { challenge402: { v: 1, protocol: "x402", document: { x402Version: 2, accepts: [], extensions: { bazaar: { info: { input: { body: { other: 1 } } } } } } } },
+      { challengeEvidence: { v: 1, protocol: "x402", document: { x402Version: 2, accepts: [], extensions: { bazaar: { info: { input: { body: { other: 1 } } } } } } } },
       { sellerRequestId: "seller-post-body", requestQuery: "empty", requestQuerySha256: undefined, requestBodySha256: sha(body) },
     ),
     { resourceUrl: "https://rpc.example/evm", method: "POST", source: "seller_retest_request" },
@@ -269,4 +269,26 @@ test("clientDefaultHeaders は undici の fetch が実際に足すヘッダー�
   const src = readFileSync(require.resolve("undici/lib/web/fetch/index.js"), "utf8");
   const https = clientDefaultHeaders(new URL("https://seller.example/"), null).find((h) => h.name === "accept-encoding")!.value;
   assert.ok(src.includes(`'accept-encoding', '${https}'`));
+});
+
+test("requestUserAgentKind が vet402 の行は、Integrity 1.3 の発効後の Base 以外の網でも組み立てる", () => {
+  const r = buildRequestAsSent(row({ network: "eip155:42220" }, { requestUserAgentKind: "vet402" }), ENDPOINT, OPTS);
+  assert.ok(!r.refused && r.verified, JSON.stringify(r));
+  assert.deepEqual(r.request.headers.find((h) => h.name === "user-agent"), { name: "user-agent", value: UA });
+});
+
+test("requestUserAgentKind が browser_like・blind の行は断り、ブラウザ風の UA を出さない", () => {
+  const like = buildRequestAsSent(row({ network: "eip155:42220" }, { requestUserAgentKind: "browser_like" }), ENDPOINT, { ...OPTS, any: true });
+  assert.ok(like.refused);
+  assert.equal(like.reason, "browser_like_user_agent");
+  const blind = buildRequestAsSent(row({}, { requestUserAgentKind: "blind" }), ENDPOINT, { ...OPTS, any: true });
+  assert.ok(blind.refused);
+  assert.equal(blind.reason, "blind_purchase");
+  for (const r of [like, blind]) assert.ok(!JSON.stringify(r).includes("Mozilla"));
+});
+
+test("requestUserAgentKind が知らない値なら、キーが無い行と同じに扱う（発効後の Base 以外は断る）", () => {
+  const r = buildRequestAsSent(row({ network: "eip155:42220" }, { requestUserAgentKind: "something" }), ENDPOINT, OPTS);
+  assert.ok(r.refused);
+  assert.equal(r.reason, "user_agent_not_recorded");
 });

@@ -105,6 +105,7 @@ import { censusHostSql, RETEST_L2_STALE_SQL, RETEST_LISTINGS_SQL, RETEST_SELLERS
 import { NO_DOMAIN_TRACK_RECORD_JSON, registeredDomainOf, registeredDomainSql } from "./registered-domain";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
 import { declaredRequestBody, declaredRequestUrl, selectPaidRequestBody, type RequestBodySource, type RequestQuerySource } from "./declared-input";
+import type { RequestUserAgentKind } from "./request-user-agent-kind";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
 import { paidResponseFingerprintRecord } from "./paid-response-fingerprint";
@@ -4457,6 +4458,9 @@ async function purchaseOne(input: {
           : account.address.toLowerCase();
   let signAccount = account;
   let httpUserAgent = VET402_L1_USER_AGENT;
+  // 2026-12-08（オーナー承認）: 実際に送った User-Agent の種類だけを行の raw_response_meta.requestUserAgentKind に残す
+  // （request-user-agent-kind.ts）。httpUserAgent を代入する 3 か所で一緒に決める。送る値・署名・判断には使わない。
+  let requestUserAgentKind: RequestUserAgentKind = "vet402";
   let blindRowExtras: { blindUntil?: Date | null; blindSalt?: string | null } = {};
   const blindSampleEntropy = randomBytes(4);
 
@@ -4532,6 +4536,7 @@ async function purchaseOne(input: {
     blindSampleHit(hiddenSampleShare(), blindSampleEntropy)
   ) {
     httpUserAgent = BLIND_L1_USER_AGENT;
+    requestUserAgentKind = "browser_like";
   }
 
   // Unpaid request → expect the wall.
@@ -4959,6 +4964,7 @@ async function purchaseOne(input: {
     signAccount = blindPlan.signAccount;
     payerLabel = blindPlan.payerLabel;
     httpUserAgent = blindPlan.userAgent;
+    requestUserAgentKind = "blind";
     blindRowExtras = { blindUntil: blindPlan.blindUntil, blindSalt: blindPlan.blindSalt };
   }
   // asset も定数の大文字 hex で書く（2026-09-18 レビュー S2）: 壁が `RLUSD` リテラルや小文字 hex を名乗っても、
@@ -5928,6 +5934,8 @@ async function purchaseOne(input: {
       phase: "paid",
       // 支払い付き要求で張った待ち（ミリ秒）。分類はこれを読む。無い行は 20 秒とみなす。
       paidTimeoutMs,
+      // 送った User-Agent の種類（2026-12-08・内部専用・公開面には出さない）。
+      requestUserAgentKind,
       status: paid?.status ?? null,
       contentType,
       // Tempo は MPP（WWW-Authenticate: Payment / Authorization: Payment / Payment-Receipt）。
@@ -6096,6 +6104,7 @@ async function purchaseOne(input: {
             ...pgSafeJson({
               phase: "paid",
               paidTimeoutMs,
+              requestUserAgentKind,
               status: paid?.status ?? null,
               contentType,
               ...(isTempo ? { protocol: "mpp" } : {}),

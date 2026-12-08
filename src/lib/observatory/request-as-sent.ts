@@ -3,24 +3,26 @@
 //
 // なぜ在るか。x402 の Slack で holistis に「売り手から頼まれた測り直しでは、vet402 が送ったクエリ全体と、
 // 支払い以外のヘッダーの名前と値を記録し、その売り手に送る」と約束した。行はクエリと本文を **hash だけ**
-// 残している（request-query.ts / request-body.ts）。値は、その購入で受け取った 402（challenge_402・
+// 残している（request-query.ts / request-body.ts）。値は、その購入で受け取った 402（購入ごとの 402 の証拠の列・
 // purchase-evidence.ts）と、ランナーと同じ規則（declared-input-rules.ts の純粋関数）から組み立て直し、
 // 記録の sha256 と一致したときだけ出す。決済の経路（l1-runner の購入・署名・cron）は読むだけで変えない。
 //
 // 落とし穴（2026-12-08 本番で実測）:
-//   challenge_402 は jsonb の列で、jsonb はオブジェクトのキーの順番を保たない（短いキーから並べ直す）。
+//   402 の証拠の列は jsonb で、jsonb はオブジェクトのキーの順番を保たない（短いキーから並べ直す）。
 //   ランナーは受け取った 402 の **元の順番** で queryParams を足し、body を JSON.stringify した。だから
 //   jsonb から読んだ文書をそのまま規則に通すと、キーが 2 つ以上ある宣言の約 4 割で hash が合わない
 //   （直近 300 行: クエリ 101 一致 / 70 不一致、本文 78 / 54）。値は同じで順番だけが失われているので、
 //   キーの並べ方を探して記録の sha256 と一致する並びを見つける。一致した並びが送った文字列そのもの
 //   （sha256 が一致する別の文字列を偶然作ることはできない）。探す数には上限があり、超えたら verified: false。
 //
-// 出さないもの: 支払いヘッダーの値（名前と "[redacted]" だけ）・署名・財布の秘密・payment_payload。
+// 出さないもの: 支払いヘッダーの値（名前と "[redacted]" だけ）・署名・財布の秘密・支払いペイロードの証拠の列。
 // 断るもの:
 //   - 盲検の行（blind_until / blind_salt がある）。User-Agent と財布を渡すと、盲検の財布が vet402 だと分かる。
 //   - User-Agent を行から決められない行。Integrity 1.3 の発効（rules-version.ts）以降、ランナーは標本に当たった
 //     購入の User-Agent を Base 以外のチェーンでもブラウザ風に変える（l1-runner の blindSampleHit）が、盲検の
 //     財布は Base だけなので、その行は盲検の印を持たない。どちらの User-Agent で送ったかは行に残っていない。
+//     2026-12-08 からの行は raw_response_meta.requestUserAgentKind を持つ（request-user-agent-kind.ts）。vet402 の行は
+//     網と日付に依らず組み立て、blind・browser_like の行は断る（ブラウザ風の UA を売り手に渡さない）。キーの無い行は従来どおり。
 //   - 有料の要求を出していない行（署名していない・presign の印のまま）。
 //   - 本文の記録（requestBody）が無い行（2026-09-20 より前）。
 //   - 売り手の申し込み（seller-retest-requests.ts の requestedBy が seller の依頼）に結び付かない行は、
@@ -28,6 +30,7 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { declaredRequestBodyFromDoc, declaredRequestUrlFromDoc, selectPaidRequestBody } from "./declared-input-rules";
+import { requestUserAgentKindOf } from "./request-user-agent-kind";
 import { resolveSellerRetestUrl, type SellerRetestRequest } from "./seller-retest-requests";
 
 /** ランナーが有料の要求に自分で付けるヘッダーの値（l1-runner.ts の有料の fetch と同じ）。 */
@@ -52,6 +55,8 @@ export type RequestAsSentMeta = {
   selection?: unknown;
   sellerRequestId?: unknown;
   protocol?: unknown;
+  /** 送った User-Agent の種類（2026-12-08 から・request-user-agent-kind.ts）。 */
+  requestUserAgentKind?: unknown;
 };
 
 export type RequestAsSentRow = {
@@ -66,9 +71,9 @@ export type RequestAsSentRow = {
   /** auth_nonce が在るか、presign の印か（値は読まない）。 */
   authNonce: "none" | "presign" | "signed";
   meta: RequestAsSentMeta;
-  /** challenge_402 の列（jsonb から読んだ値）。 */
-  challenge402: unknown;
-  /** payment_payload.headerName だけ（値は読まない）。 */
+  /** 購入ごとの 402 の証拠の列（purchase-evidence.ts・jsonb から読んだ値）。 */
+  challengeEvidence: unknown;
+  /** 支払いペイロードの証拠の headerName だけ（値は読まない）。 */
   paymentHeaderName: string | null;
 };
 
@@ -102,6 +107,7 @@ export type RequestAsSentRefusal = {
   refused: true;
   reason:
     | "blind_purchase"
+    | "browser_like_user_agent"
     | "user_agent_not_recorded"
     | "no_paid_request"
     | "request_shape_not_recorded"
@@ -340,9 +346,16 @@ export function buildRequestAsSent(row: RequestAsSentRow, endpoint: RequestAsSen
   // 1. 盲検の行は理由を問わず断る（引退した財布でも、ブラウザ風の User-Agent を渡すと今の盲検の要求が見分けられる）。
   if (row.blind) return refuse("blind_purchase", "This purchase was a blind purchase. Its User-Agent and wallet are not handed to the seller.");
 
-  // 2. User-Agent を行から決められない行。
+  // 2. User-Agent。2026-12-08 からの行は送った種類を持つ（request-user-agent-kind.ts）。vet402 なら網と日付に依らず決まる。
+  //    blind・browser_like はブラウザ風の UA を送った行。その文字列を売り手に渡すと、盲検の要求を見分ける手掛かりになる。
+  const uaKind = requestUserAgentKindOf(row.meta.requestUserAgentKind);
+  if (uaKind === "blind") return refuse("blind_purchase", "This purchase was a blind purchase. Its User-Agent and wallet are not handed to the seller.");
+  if (uaKind === "browser_like") {
+    return refuse("browser_like_user_agent", "This purchase was sent with the browser-like User-Agent used for blind purchases. That string is not handed to sellers.");
+  }
+  // キーが無い行（2026-12-08 より前）: 決められない行を断る。
   const attemptedMs = row.attemptedAt.getTime();
-  if (opts.integrity13EffectiveMs !== null && attemptedMs >= opts.integrity13EffectiveMs && !isBaseNetwork(row.network)) {
+  if (uaKind === null && opts.integrity13EffectiveMs !== null && attemptedMs >= opts.integrity13EffectiveMs && !isBaseNetwork(row.network)) {
     return refuse(
       "user_agent_not_recorded",
       "On non-Base networks after the Integrity 1.3 release, a sampled purchase may carry a browser-like User-Agent without a blind wallet, and the row does not record which User-Agent was sent.",
@@ -390,8 +403,8 @@ export function buildRequestAsSent(row: RequestAsSentRow, endpoint: RequestAsSen
   if (!methodOk) reasons.push("method_mismatch");
   const method = isPost ? "POST" : listedMethod;
 
-  const doc = asRecord(row.challenge402)?.document;
-  const isMpp = row.meta.protocol === "mpp" || asRecord(row.challenge402)?.protocol === "mpp";
+  const doc = asRecord(row.challengeEvidence)?.document;
+  const isMpp = row.meta.protocol === "mpp" || asRecord(row.challengeEvidence)?.protocol === "mpp";
 
   // クエリ。
   const recordedQuery = str(row.meta.requestQuery);
