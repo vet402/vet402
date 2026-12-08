@@ -5,6 +5,7 @@
  * Since 2026-12-07 the calldata also carries the /commitments fingerprint (sha256 of the canonical JSON):
  * vet402-anchor:v1:<day>:<root>:commitments:<sha256>. If that fingerprint cannot be read, the root is
  * still anchored without it and the run exits 3 so the daily wrapper raises an alert.
+ * If registering the mined tx still fails after retries, it prints `unregistered <day> <tx>` and exits 4.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -113,25 +114,61 @@ async function estimateCost(client, from, data) {
   return { gas, maxWei: gas * price, price };
 }
 
+/**
+ * 2026-12-09: 刻んだ tx の登録（POST /anchors/tx）は、一時的な失敗（通信・429・5xx）なら待って送り直す。
+ * 登録が抜けると、受領証の検証 CLI は刻印財布の tx を一覧で説明できず、次の刻印まで全員 FAIL になる
+ * （敵対的確認 4周目 S7）。4xx（409 を除く）は送り直しても変わらないので、すぐ諦める。409 はその日に tx が登録済み
+ * （前の試行の返事だけが失われた同じ tx か、同じ root の別 tx。root はサーバが初回登録で照合済み）。検証 CLI は
+ * 同じ日・同じ root の重複を許すので、登録済みとして扱う。
+ * 返り値: true=登録済み、false=諦めた（呼び手が unregistered を出して exit 4）。
+ */
+export async function registerTxWithRetry(day, txHash, opts = {}) {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const delaysMs = opts.delaysMs ?? [5_000, 15_000, 30_000, 60_000, 120_000, 240_000];
+  const base = opts.apiBase ?? apiBase;
+  const secret = opts.postSecret ?? postSecret;
+  for (let attempt = 0; ; attempt++) {
+    let status = 0;
+    let error = "";
+    try {
+      const res = await fetchImpl(`${base}/api/v1/observatory/anchors/tx`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${secret}`, "content-type": "application/json" },
+        body: JSON.stringify({ day, txHash, chainId: CHAIN_ID }),
+      });
+      status = res.status;
+      const body = await res.json().catch(() => ({}));
+      if (res.ok) {
+        console.log(`registered ${day} → ${txHash}`);
+        return true;
+      }
+      if (status === 409) {
+        console.log(`registered ${day} → ${txHash} (already registered: ${body.error ?? "409"})`);
+        return true;
+      }
+      error = body.error ?? res.statusText ?? "";
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    const transient = status === 0 || status === 429 || status >= 500;
+    console.error(`register attempt ${attempt + 1} failed (${status || "network"}): ${error}`);
+    if (!transient || attempt >= delaysMs.length) return false;
+    await sleep(delaysMs[attempt]);
+  }
+}
+
 async function registerTx(day, txHash) {
   if (!postSecret) {
     console.error("ANCHOR_POST_SECRET is not set; cannot register the tx");
-    process.exit(2);
+    console.log(`unregistered ${day} ${txHash}`);
+    process.exit(4);
   }
-  const res = await fetch(`${apiBase}/api/v1/observatory/anchors/tx`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${postSecret}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ day, txHash, chainId: CHAIN_ID }),
-  });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    console.error(`register failed (${res.status}): ${body.error ?? res.statusText}`);
-    process.exit(2);
+  if (!(await registerTxWithRetry(day, txHash))) {
+    // 刻印は Base に載っている。日次の包みがこの行を ALERTS に書き、手で POST するか次の実行で登録する。
+    console.log(`unregistered ${day} ${txHash}`);
+    process.exit(4);
   }
-  console.log(`registered ${day} → ${txHash}`);
 }
 
 async function main() {
