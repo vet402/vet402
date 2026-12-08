@@ -80,9 +80,13 @@ export default function DocsToc({ items }: { items: TocItem[] }) {
   // 「On this page — On this page」という間の抜けた表示になるので出さない。
   const activeLabel = flatten(items).find((i) => i.href === activeHref)?.label ?? null;
 
-  const linkClass = (href: string, indented: boolean) =>
+  // 2026-12-08 監査 r2 E: モバイルの開閉リストは 360/390 幅で 1 項目 28px だった。タップ対象は 44px（tall）。
+  // デスクトップの横一列は帯の高さを変えないため従来の py-1.5 のまま。
+  const linkClass = (href: string, indented: boolean, tall = false) =>
     [
-      "block rounded-[2px] px-2 py-1.5 underline-offset-4 hover:underline",
+      tall
+        ? "flex min-h-11 items-center rounded-[2px] px-2 py-1.5 underline-offset-4 hover:underline"
+        : "block rounded-[2px] px-2 py-1.5 underline-offset-4 hover:underline",
       indented ? "pl-5 text-[0.75rem]" : "",
       // 現在地は地色ではなく「左の1本罫＋紺のインク」で示す。紙面に灰色の
       // 塗りブロックが乗るとこの世界の文法から外れる。
@@ -105,7 +109,7 @@ export default function DocsToc({ items }: { items: TocItem[] }) {
     >
       {/* モバイル: 開閉式の全項目リスト */}
       <details ref={detailsRef} className="mx-auto w-full max-w-[var(--column)] px-[var(--sheet-pad)] md:hidden">
-        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-1 text-xs text-brand">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 py-1 text-xs text-brand">
           <span className="truncate">
             On this page
             {activeLabel ? (
@@ -138,7 +142,7 @@ export default function DocsToc({ items }: { items: TocItem[] }) {
                   detailsRef.current && (detailsRef.current.open = false);
                   openDocSectionFromHash(item.href);
                 }}
-                className={linkClass(item.href, false)}
+                className={linkClass(item.href, false, true)}
               >
                 {item.label}
               </a>
@@ -153,7 +157,7 @@ export default function DocsToc({ items }: { items: TocItem[] }) {
                           detailsRef.current && (detailsRef.current.open = false);
                           openDocSectionFromHash(child.href);
                         }}
-                        className={linkClass(child.href, true)}
+                        className={linkClass(child.href, true, true)}
                       >
                         {child.label}
                       </a>

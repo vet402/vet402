@@ -124,3 +124,9 @@ test("/for/agent-developers body covers the SDK and MCP paths it names in the ti
   assert.doesNotMatch(text, /check returns the same JSON/);
   assert.doesNotMatch(text, /\bwe\b/i);
 });
+
+test("audit r2 C-1: the seller page band above the h1 names no chain, so it cannot contradict an Arbitrum One h1", () => {
+  const src = readFileSync(join(ROOT, "src/components/site/sellers/SellersViews.tsx"), "utf8");
+  assert.match(src, /<DocHead title="Seller: x402 purchase results"/);
+  assert.doesNotMatch(src, /<DocHead title="Seller: purchase results on Base"/);
+});

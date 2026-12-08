@@ -58,7 +58,7 @@ export function TryItPanel({ path, label }: { path: string; label: string }) {
           onClick={run}
           aria-busy={loading}
           aria-controls={resultId}
-          className="border border-brand-deep px-3 py-1 text-[0.75rem] font-semibold uppercase tracking-wide text-brand-deep hover:bg-white aria-busy:opacity-50"
+          className="min-h-11 border border-brand-deep px-3 py-1 text-[0.75rem] font-semibold uppercase tracking-wide text-brand-deep hover:bg-white aria-busy:opacity-50"
         >
           {loading ? "Running…" : "Run this request"}
         </button>

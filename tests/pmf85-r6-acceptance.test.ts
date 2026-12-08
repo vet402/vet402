@@ -82,7 +82,10 @@ test("stale seller reputation H1 and rows match check WARN", () => {
 test("PricingSection drops Usage-based for monthly quota wording", async () => {
   const { PricingSection } = await import("@/components/site/PricingSection");
   const html = renderToStaticMarkup(PricingSection({ titleId: "r6-pricing" }));
-  assert.match(html, /Monthly plans with a score lookup quota/);
+  // 2026-12-08 監査 r2 A−7: 冒頭は有料で増える物（見張り・Webhook・履歴）を先に言う。
+  assert.match(html, /A paid plan adds more watched agents and wallets \(50 per key on Pro, 500 on Scale, against 10 on Free\)/);
+  assert.match(html, /Score history API, which Free does not include/);
+  assert.doesNotMatch(html, /Monthly plans with a score lookup quota/);
   assert.doesNotMatch(html, /Usage-based/);
 });
 

@@ -4,7 +4,7 @@ import { AggregatorContract } from "@/components/site/AggregatorContract";
 import { PricingPageDetails } from "@/components/site/PricingPageDetails";
 import { PricingSection } from "@/components/site/PricingSection";
 import { PRICING_OG_DESCRIPTION, PRICING_OG_TITLE } from "@/lib/og/pricing-copy";
-// Paid plans include more score lookups per month on the score API.
+// Paid plans add watched agents and wallets, webhook endpoints, the Score history API, and more score lookups per month (BILLING_PLANS).
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 

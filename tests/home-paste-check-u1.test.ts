@@ -396,6 +396,11 @@ test("not_in_catalog and 503 and 429 messages", async () => {
   const watch = dom.window.document.querySelector('[data-testid="paste-none-watch"]') as HTMLAnchorElement | null;
   assert.ok(watch, "watch link rendered");
   assert.equal(watch!.getAttribute("href"), "/watch?host=api.example.com");
+  // 2026-12-08 audit r2 B-6: No record also offers a free test request (the existing seller_retest intake).
+  const retest = dom.window.document.querySelector('[data-testid="paste-none-retest"]') as HTMLAnchorElement | null;
+  assert.ok(retest, "retest link rendered");
+  assert.equal(retest!.getAttribute("href"), "/sellers/plan?host=api.example.com#free-remeasure");
+  assert.match(dom.window.document.body.textContent ?? "", /Ask vet402 to test this seller/);
 
   await submit("https://api.example.com/fail503");
   assert.match(dom.window.document.body.textContent ?? "", /could not read its records/);
@@ -599,4 +604,11 @@ test("a request that never reaches vet402 says so", async () => {
   const btn = dom.window.document.querySelector('[data-testid="paste-submit"]') as HTMLButtonElement;
   assert.equal(btn.textContent, "Check");
   unmount();
+});
+
+test("audit r2 B-6: retestHrefFor passes the host only and points at the free re-measure form", async () => {
+  const { retestHrefFor } = await import("@/components/site/home/PasteCheck");
+  assert.equal(retestHrefFor("https://api.example.com/v1/x?api_key=SECRET"), "/sellers/plan?host=api.example.com#free-remeasure");
+  assert.equal(retestHrefFor("not a url"), "/sellers/plan#free-remeasure");
+  assert.match(readFileSync("src/app/sellers/plan/page.tsx", "utf8"), /id="free-remeasure"/);
 });

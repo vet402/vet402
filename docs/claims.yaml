@@ -2786,4 +2786,32 @@ claims:
     means: "上の文の JSX 版（リンクは TrackedLink で seller_plan_click として数える）"
     check: null
     why_unverifiable: "methodology_l1_identity_seller_plan_from_ua と同じ"
+  - id: home_faster_than_a_test_payment_endpoints_paid
+    surface: src/app/page.tsx
+    quote: "Faster than a test payment: vet402 paid"
+    means: "h1 直下の1行（2026-12-08 監査 r2 A−8）。vet402 が既に払った endpoint の数（公開 state の l1.endpointsSettled を描画時に読む）。数が読めないときは行ごと出さない"
+    check:
+      url: https://vet402.com/api/v1/observatory/state
+      assert: "l1.endpointsSettled >= 1"
+    verified_at: 2026-12-08
+  - id: home_faster_line_one_get_returns_record
+    surface: src/app/page.tsx
+    quote: "endpoints. One GET returns the record."
+    means: "鍵の要らない GET /api/v1/check 1回で、vet402 が払ったときの記録が返る（自分で払って試す代わりになる）"
+    check: null
+    why_unverifiable: "1回の GET で記録が返るという手順の性質で、公開 GET が数値で返す種類の主張ではない。鍵なしで答えることは /pricing の表（BILLING_PLANS）と keyless 系の試験が固定する"
+    verified_at: 2026-12-08
+  - id: pricing_paid_plan_adds_watch_webhooks_history
+    surface: src/components/site/PricingSection.tsx
+    quote: "A paid plan adds more watched agents and wallets"
+    means: "/pricing の冒頭（2026-12-08 監査 r2 A−7）。有料で増えるのは watchlist の上限・Webhook の上限・score history API・月の lookup 数。数はすべて src/lib/billing/plans.ts の BILLING_PLANS から描画し、上限は src/lib/watchlist.ts・src/app/api/v1/webhooks/route.ts・src/app/api/v1/agents/[agentId]/history/route.ts が実際に効かせている"
+    check: null
+    why_unverifiable: "プランの上限は鍵ごとの書き込みで初めて効く値で、公開 GET は返さない。上限の強制は tests の watchlist・webhooks・history の試験と BILLING_PLANS が固定する"
+    verified_at: 2026-12-08
+  - id: paste_no_record_free_test_request
+    surface: src/components/site/home/PasteCheck.tsx
+    quote: "vet402 reads each request and buys from the URL when it can pay"
+    means: "No record から無料の測り直しの受け口（waitlist の seller_retest、/sellers/plan#free-remeasure）へ。vet402 は依頼を読み、払える 402 を返す URL なら自分の財布で買う。メールは送らない。/sellers/plan の同じ節と同じ約束"
+    check: null
+    why_unverifiable: "依頼を読んで買うのは人の運用で、公開 GET は依頼の件数も処理の有無も返さない。買った結果は記録頁と seller-retest-requests.ts（リポで公開）に残る"
     verified_at: 2026-12-08

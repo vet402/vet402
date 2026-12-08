@@ -1369,7 +1369,8 @@ export function SellerDetailView({
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
-      <DocHead title="Seller: purchase results on Base" fetched={<FetchedAt at={detail.fetchedAt} />} />
+      {/* 2026-12-08 監査 r2 C−1: h1 が「on Arbitrum One」のとき上の帯が「on Base」と言って並びが食い違った。帯は網を言わない。 */}
+      <DocHead title="Seller: x402 purchase results" fetched={<FetchedAt at={detail.fetchedAt} />} />
       {/* 2026-09-29: 表題は最新の購入日つきの事実の言い方（sellerHeading）。ホスト名は長いのでどこででも折り返す。 */}
       <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{sellerHeading(detail.host, head.at, head.chain)}</h1>
       {afterTitle}

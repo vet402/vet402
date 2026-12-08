@@ -33,7 +33,8 @@ export function AggregatorContract() {
               {item.status === "available" && item.href ? (
                 <>
                   Available now:{" "}
-                  <a href={item.href} className="doc-link">
+                  {/* 2026-12-08 監査 r2 E: 360/390 幅で高さ 16〜38px だった。当たり判定を 44px に。 */}
+                  <a href={item.href} className="doc-link inline-flex min-h-11 items-center">
                     <code>{item.hrefLabel}</code>
                   </a>
                 </>

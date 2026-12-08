@@ -142,6 +142,7 @@ export default async function Home() {
   const readAt = stats?.readAt ?? null;
   const days = readAt ? daysBetween(FIRST_SETTLED_AT, readAt) : null;
   const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
+  const endpointsPaid = stats && stats.l1.endpointsSettled > 0 ? stats.l1.endpointsSettled : null;
   const notDelivered = ledger
     ? Math.max(0, ledger.settled - ledger.delivered - inconclusiveSettled)
     : 0;
@@ -252,6 +253,15 @@ export default async function Home() {
             <h1 id="lp-title" className={s.h1}>
               Know if an x402 seller delivers before your agent pays.
             </h1>
+            {/* 2026-12-08 監査 r2 A−8: 代替（自分で払って試す）より何が速いかを h1 の直下に1行。数は公開 state の
+                l1.endpointsSettled（描画時に読む）。読めないときは数の無い主張を出さず、行ごと出さない。
+                語数は tests/home-density.test.ts の上限（main 157 語）に収める。 */}
+            {endpointsPaid !== null && (
+              <p className={s.quick}>
+                Faster than a test payment: vet402 paid{" "}
+                <span className={s.nowrap}>{fmt(endpointsPaid)}</span> endpoints. One GET returns the record.
+              </p>
+            )}
             <p className={s.lede}>
               vet402 pays x402 sellers with its own money and publishes what came back. Paste a URL to see the record.
               These are measurements, not a guarantee.

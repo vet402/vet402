@@ -195,6 +195,18 @@ export function watchHrefFor(raw: string): string {
   }
 }
 
+/**
+ * 2026-12-08 監査 r2 B−6: No record から「試験を頼む」へ。既存の無料の測り直しの受け口（waitlist の seller_retest、
+ * /sellers/plan#free-remeasure）に host だけ渡す。新しい種類のメールは作らない（受け口はメールを送らない）。
+ */
+export function retestHrefFor(raw: string): string {
+  try {
+    return `/sellers/plan?host=${encodeURIComponent(new URL(raw).hostname)}#free-remeasure`;
+  } catch {
+    return "/sellers/plan#free-remeasure";
+  }
+}
+
 export function withHttpsScheme(raw: string): string {
   const v = raw.trim();
   if (v === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
@@ -458,7 +470,7 @@ export function PasteCheck({
             {phase === "loading" ? "Checking\u2026" : "Check"}
           </button>
         </div>
-        <button type="button" className={s.inlineLink} onClick={runExample} data-testid="paste-try-example">
+        <button type="button" className={`${s.inlineLink} ${s.pasteTry}`} onClick={runExample} data-testid="paste-try-example">
           Try an example
         </button>
       </form>
@@ -569,17 +581,31 @@ export function PasteCheck({
                   <code>{submittedUrl ? diagnoseCurlLine(submittedUrl) : diagnoseCurlLine(url.trim())}</code>
                 </pre>
                 <p className={s.pasteBlock}>diagnose reads the 402 now. It does not pay.</p>
-                {/* 2026-12-08 監査 P1-9: 行き止まりにしない。/watch は需要を数える受け皿（通知はまだ無いと書いてある）。 */}
-                <p className={s.pasteBlock}>
-                  <Link
-                    href={watchHrefFor(submittedUrl || url.trim())}
-                    className="underline"
-                    data-testid="paste-none-watch"
-                    onClick={() => track("home_cta", { target: "watch_no_record" })}
-                  >
-                    Ask to hear when vet402 has a record for this seller
-                  </Link>
-                </p>
+                {/* 2026-12-08 監査 P1-9 / r2 B−6: 行き止まりにしない。試験の依頼は無料の測り直しの受け口（seller_retest）、
+                    知らせは /watch（需要を数える受け皿。通知はまだ無いと /watch に書いてある）。どちらもメールを送らない。 */}
+                <ul className={s.pasteBlock} data-testid="paste-none-next">
+                  <li>
+                    <Link
+                      href={retestHrefFor(submittedUrl || url.trim())}
+                      className="inline-flex min-h-11 items-center underline"
+                      data-testid="paste-none-retest"
+                    >
+                      Ask vet402 to test this seller
+                    </Link>{" "}
+                    (free. Put the full URL in the note. vet402 reads each request and buys from the URL when it can pay
+                    it.)
+                  </li>
+                  <li>
+                    <Link
+                      href={watchHrefFor(submittedUrl || url.trim())}
+                      className="inline-flex min-h-11 items-center underline"
+                      data-testid="paste-none-watch"
+                      onClick={() => track("home_cta", { target: "watch_no_record" })}
+                    >
+                      Ask for an alert on this seller
+                    </Link>
+                  </li>
+                </ul>
                 <button type="button" className={s.btn} onClick={fillExample}>
                   Try the example URL
                 </button>

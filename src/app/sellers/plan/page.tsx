@@ -32,7 +32,9 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
           Integrity Terms
         </Link>
       </p>
-      <h2 className="sec-head mt-10">Ask for a free re-measure</h2>
+      <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
+        Ask for a free re-measure
+      </h2>
       <p className="doc-p">
         Free, with no plan. vet402 reads each request. When the listing answers with a payment request vet402 can pay,
         vet402 buys from it again with its own wallet and adds that purchase to the public record, whatever comes back.

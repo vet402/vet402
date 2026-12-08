@@ -62,9 +62,16 @@ export function PricingSection({
         {number ? <span className="sec-no">{number}</span> : null}
         <span>{title}</span>
       </h2>
+      {/* 2026-12-08 監査 r2 A−7: 冒頭は「有料で何が増えるか」。数は BILLING_PLANS から引き、実装にある上限だけを書く。 */}
+      <p className="doc-p" data-testid="pricing-paid-adds">
+        A paid plan adds more watched agents and wallets ({fmt(BILLING_PLANS.pro.watchlistLimit)} per key on Pro,{" "}
+        {fmt(BILLING_PLANS.scale.watchlistLimit)} on Scale, against {fmt(BILLING_PLANS.free.watchlistLimit)} on Free), more
+        webhook endpoints per key ({fmt(BILLING_PLANS.pro.webhookLimit)} and {fmt(BILLING_PLANS.scale.webhookLimit)}, against{" "}
+        {fmt(BILLING_PLANS.free.webhookLimit)}), and the Score history API, which Free does not include. Each tier also
+        raises the monthly score lookups shown in the table.
+      </p>
       <p className="doc-p">
-        Monthly plans with a score lookup quota. The free tier is enough to wire a check into an x402 flow and see real results
-        before committing to anything.
+        The free tier is enough to wire a check into an x402 flow and see real results before committing to anything.
       </p>
       <p className="doc-p">
         Seller checks (<code className="text-brand-deep">/api/v1/check</code>) need no key and do not
@@ -80,7 +87,9 @@ export function PricingSection({
           <caption className="sr-only">vet402 access tiers and per-plan limits</caption>
           <thead>
             <tr>
-              <th scope="col" />
+              <th scope="col">
+                <span className="sr-only">Limit</span>
+              </th>
               {PLAN_ORDER.map((id) => (
                 <th key={id} scope="col" className="num">
                   {BILLING_PLANS[id].name}

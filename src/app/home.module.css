@@ -212,6 +212,22 @@
   color: var(--lp-ink-3);
 }
 
+/* 2026-12-08 監査 r2 A−8: h1 直下の1行（自分で払って試すより何が速いか）。 */
+.quick {
+  margin: 16px 0 0;
+  max-width: 34em;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--lp-ink);
+  text-wrap: pretty;
+}
+@media (max-width: 640px) {
+  .quick {
+    font-size: 1rem;
+  }
+}
+
 .lede {
   margin: 24px 0 0;
   max-width: 34em;
@@ -241,7 +257,8 @@
   text-decoration-color: var(--lp-ink-4);
   text-underline-offset: 3px;
   padding: 4px 2px;
-  min-height: 24px;
+  /* 2026-12-08 監査 r2 E: 360/390 幅で高さ 31px だった。タップ対象は 44px。 */
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
 }
@@ -1422,4 +1439,11 @@
   .lp :global(.table-scroll) :global(.fact-table) td:first-child {
     box-shadow: inset 0 -1px 0 var(--lp-rule);
   }
+}
+
+/* 2026-12-08 監査 r2 E: 「Try an example」が 360/390 幅で高さ 34px だった。文字の大きさは変えず当たり判定を 44px に。 */
+.pasteTry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
