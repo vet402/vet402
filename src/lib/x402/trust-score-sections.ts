@@ -27,7 +27,7 @@ export const TRUST_SCORE_PAGE = {
     counts: {
       title: "Delivery counts and dates",
       body:
-        "For a seller URL, GET /api/v1/check returns delivery.paid_attempts, delivery.delivered, and delivery.settled_not_delivered in a rolling window, plus as_of with the read time. Headline L1 totals and l1.byChain rows live on /api/v1/observatory/state with retrievedAt as the date to cite.",
+        "For a seller URL, GET /api/v1/check returns delivery.paid_attempts, delivery.delivered, delivery.settled_not_delivered and delivery.result_unseen (a 202 Accepted or no HTTP answer, so vet402 did not see the result, since rules 2026-12-08.1) in a rolling window, plus as_of with the read time. Headline L1 totals and l1.byChain rows live on /api/v1/observatory/state with retrievedAt as the date to cite.",
     },
     verify: {
       title: "How to verify",

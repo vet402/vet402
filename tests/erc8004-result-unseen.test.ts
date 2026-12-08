@@ -114,3 +114,19 @@ test("computeAttestPopulation without a week keeps the old denominator", () => {
   const w = WEEKS["2026-W51"];
   assert.equal(computeAttestPopulation(weekRows(w.monday, w.prefix)).ratePercent, 40);
 });
+
+test("2026-W51: 202 の後に取りに行って届いた行は delivered（材料の行に async_result_delivered）。W50 の行は変えない", () => {
+  const w51 = weekRows(WEEKS["2026-W51"].monday, WEEKS["2026-W51"].prefix);
+  w51[2] = { ...w51[2]!, async_result_delivered: true };
+  assert.equal(deliveryOutcome(w51[2]!).outcome, "delivered");
+  const pop = computeAttestPopulation(w51, "2026-W51");
+  // settled 6 − 保留 1 − 結果未確認 1 = 4（届いた 3）。
+  assert.equal(pop.delivered, 3);
+  assert.equal(pop.resultUnseen, 1);
+  assert.equal(pop.judged, 4);
+  const w50 = weekRows(WEEKS["2026-W50"].monday, WEEKS["2026-W50"].prefix);
+  const before = deliveryOutcome(w50[2]!).outcome;
+  w50[2] = { ...w50[2]!, async_result_delivered: true };
+  assert.equal(deliveryOutcome(w50[2]!).outcome, before, "W51 より前の行は前のまま（送る前の週のハッシュを変えない）");
+  assert.equal(docsHash("2026-W50"), BEFORE["2026-W50"].docs);
+});

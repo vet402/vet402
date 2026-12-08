@@ -4,6 +4,7 @@
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import { reasonCodeDocOf } from "./reason-codes";
 import { reasonTextOf } from "./reason-text";
+import { withAsyncResultNote } from "./async-result-note";
 import { blockReasonCodes, L1_FRESH_DAYS, type L1Basis } from "./rules";
 import type { SellerFacts, VerifiedTerms } from "./types";
 
@@ -278,7 +279,7 @@ export function explainReasons(input: {
   sellerHost?: string | null;
 }): ReasonExplanation[] {
   return input.codes.map((code) => {
-    const text = reasonTextOf(code) ?? MISSING_TEXT;
+    const text = withAsyncResultNote(code, reasonTextOf(code) ?? MISSING_TEXT);
     const effect =
       input.role === "payer" ? effectForPayer(code, input.codes, input.basis) : effectForPayee(code);
     const evidence = input.role === "payee" ? [] : evidenceForCode(code, input);

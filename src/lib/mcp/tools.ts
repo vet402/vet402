@@ -467,6 +467,8 @@ export async function checkSeller(
       paid_attempts: facts.l1.n_attempts,
       delivered: facts.l1.n_delivered,
       settled_not_delivered: decision.l1_basis?.n_paid_undelivered ?? 0,
+      // 2026-12-08.1: お金が動いて vet402 が結果を見届けなかった試行（202・HTTP の答えなし）。届いた率の分母から外す数。足すだけの欄。
+      result_unseen: decision.l1_result_unseen ?? 0,
       last_attempt_at: facts.l1.last_attempt_at,
       window_days: L1_WINDOW_DAYS,
     },

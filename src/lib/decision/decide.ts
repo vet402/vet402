@@ -88,6 +88,12 @@ export type DecisionResult = {
    */
   l1_basis: L1Basis | null;
   /**
+   * 2026-12-08.1: 窓の中で、お金が動いて vet402 が結果を見届けなかった試行の数（202 Accepted・HTTP の答えなし・売り手の側でない）。
+   * 判定（recommendation・reason_codes）には使わない数で、l1_basis の形は変えずに外へ置く（足すだけ）。role=payee は null。
+   * /check の delivery.result_unseen はこの値。届いた率の分母から外す（売り手を誤って非難しない）。
+   */
+  l1_result_unseen: number | null;
+  /**
    * 2026-09-29 監査 5 周目（高）: vet402 が最後に配達を確かめた購入で払った条件（role=payer・無ければ null。payee は null）。
    * 呼び手は受け取った 402 の payTo・asset・network・scheme がこれと違う、または額がこれを超えるなら払わない。
    * ALLOW は「この条件で届いた」事実で、別の受取先・別の額への支払いを保証しない。
@@ -273,6 +279,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
         : null,
       freshness: { l0: f.l0.observed_at, l1: f.l1.observed_at, l2: f.l2.observed_at },
       l1_basis,
+      l1_result_unseen: options.l1Timeline?.n_paid_result_unseen ?? 0,
       verified_terms: input.verifiedTerms ?? null,
       verified_pay_to_by_network: input.verifiedPayToByNetwork ? input.verifiedPayToByNetwork.map((v) => ({ ...v })) : [],
       // 見せるだけ。decidePayer の後に作り、d を書き換えない。
@@ -309,6 +316,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
     not_attempted_reason: null,
     freshness: { l0: null, l1: input.facts.last_seen, l2: null },
     l1_basis: null,
+    l1_result_unseen: null,
     verified_terms: null,
     verified_pay_to_by_network: [],
     pay_to_flags: [],

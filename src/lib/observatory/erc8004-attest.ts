@@ -9,6 +9,7 @@ import type { PurchaseFeedbackRow } from "@/lib/observatory/erc8004-feedback";
 import {
   buildProofOfPayment,
   ERC8004_RESULT_UNSEEN_FROM_WEEK,
+  erc8004AsyncDelivered,
   isErc8004ResultUnseen,
   isoWeekAtOrAfter,
 } from "@/lib/observatory/erc8004-feedback";
@@ -72,6 +73,7 @@ export function computeAttestPopulation(rows: readonly PurchaseFeedbackRow[], we
         status: r.status,
         httpStatusPaid: r.http_status_paid,
         payloadNonEmpty: r.payload_non_empty,
+        asyncResultDelivered: erc8004AsyncDelivered(r),
       })
     ) {
       delivered++;

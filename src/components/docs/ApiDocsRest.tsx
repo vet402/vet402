@@ -18,6 +18,7 @@ import {
 } from "@/lib/api/keyless-limits";
 import { publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
+import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
 import {
   DELIVERY_CSV_BODY_BYTES_NOTE,
@@ -531,7 +532,7 @@ app.use("/api/paid", createExpressGate({
                     {r.role === "payee" ? <span className="block text-xs text-brand-lift">role=payee</span> : null}
                   </td>
                   <td className="whitespace-nowrap text-brand-deep">{EFFECT_LABEL[r.effect]}</td>
-                  <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">{r.meaning}</td>
+                  <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">{withAsyncResultNote(r.code, r.meaning)}</td>
                   <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">{r.forPayer}</td>
                   <td className="whitespace-nowrap text-brand">{SELLER_FIX_LABEL[r.sellerCanFix]}</td>
                 </tr>

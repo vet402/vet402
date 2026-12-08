@@ -111,6 +111,11 @@ export type PurchaseFeedbackRow = {
   pay_to: string | null;
   payer: string | null;
   payload_non_empty: boolean | null;
+  /**
+   * 2026-12-08.2: 202 の後に結果の URL を取りに行って届いた行（asyncResultDeliveredPredicate）。古い行・試験の行には無い。
+   * 使うのは ERC8004_RESULT_UNSEEN_FROM_WEEK の初め以降の行だけ（それより前の週の JSON とハッシュを変えない）。
+   */
+  async_result_delivered?: boolean | null;
   erc8004_agent: string | null;
   erc8004_match_kind: string | null;
 };
@@ -131,10 +136,17 @@ function resultUnseenFromMs(): number {
 /**
  * settled で、支払い付きの要求の答えが 202 Accepted か HTTP なし（delivery.ts isUnwatchedPaidAnswer・settledResultUnseenPredicate
  * と同じ形）で、試行が ERC8004_RESULT_UNSEEN_FROM_WEEK の初め以降の行。届いた行・保留の行かは呼び手が先に見る。
- * 行に raw_response_meta が無いので、202 の結果を後で取りに行って届いた行も result_unseen に入る（not_delivered よりは正しい）。
+ * 202 の結果を後で取りに行って届いた行（async_result_delivered）は届いた行で、ここには来ない（erc8004AsyncDelivered）。
  */
 export function isErc8004ResultUnseen(row: Pick<PurchaseFeedbackRow, "status" | "http_status_paid" | "attempted_at">): boolean {
   if (row.status !== "settled" || !isUnwatchedPaidAnswer(row.http_status_paid)) return false;
+  const t = row.attempted_at instanceof Date ? row.attempted_at.getTime() : new Date(row.attempted_at).getTime();
+  return Number.isFinite(t) && t >= resultUnseenFromMs();
+}
+
+/** 202 の後に取りに行って届いた行を届いたに数えるか。ERC8004_RESULT_UNSEEN_FROM_WEEK の初め以降の行だけ（過去の週は変えない）。 */
+export function erc8004AsyncDelivered(row: Pick<PurchaseFeedbackRow, "async_result_delivered" | "attempted_at">): boolean {
+  if (row.async_result_delivered !== true) return false;
   const t = row.attempted_at instanceof Date ? row.attempted_at.getTime() : new Date(row.attempted_at).getTime();
   return Number.isFinite(t) && t >= resultUnseenFromMs();
 }
@@ -151,6 +163,7 @@ export function deliveryOutcome(row: PurchaseFeedbackRow): Erc8004FeedbackDelive
     status: row.status,
     httpStatusPaid: row.http_status_paid,
     payloadNonEmpty: row.payload_non_empty,
+    asyncResultDelivered: erc8004AsyncDelivered(row),
   });
   const l2Reading =
     row.l2_schema === null || row.l2_schema === undefined

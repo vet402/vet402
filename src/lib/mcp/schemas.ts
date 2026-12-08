@@ -344,6 +344,7 @@ export const checkSellerOutput = z
         paid_attempts: z.number().int(),
         delivered: z.number().int(),
         settled_not_delivered: z.number().int(),
+        result_unseen: z.number().int(),
         last_attempt_at: z.string().nullable(),
         window_days: z.number().int(),
       })

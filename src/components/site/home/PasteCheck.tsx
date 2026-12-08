@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
+import { currentDeliveredRate } from "@/lib/find/current-delivered-rate";
 import { NO_RECORD_NEXT, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
 import { VerdictCardView } from "@/components/site/verdict/VerdictCardView";
@@ -19,6 +20,8 @@ type CheckBody = {
   delivery?: {
     paid_attempts?: number;
     delivered?: number;
+    /** 2026-12-08.1: paid attempts whose result vet402 did not see (202 Accepted or no HTTP answer). Left out of the rate. */
+    result_unseen?: number;
     window_days?: number;
     last_attempt_at?: string | null;
   };
@@ -120,9 +123,7 @@ function deliveredRate(alt: FindAlt): number | null {
 }
 
 function filterAlternativesHigherDelivery(alts: FindAlt[], check: CheckBody): FindAlt[] {
-  const paid = check.delivery?.paid_attempts ?? 0;
-  const delivered = check.delivery?.delivered ?? 0;
-  const currentRate = paid > 0 ? delivered / paid : null;
+  const currentRate = currentDeliveredRate(check);
   if (currentRate === null) return alts;
   return alts.filter((alt) => {
     const rate = deliveredRate(alt);

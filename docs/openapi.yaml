@@ -6341,17 +6341,17 @@ paths:
                     properties:
                       rate_formula:
                         type: string
-                        description: "Simple ratio formula for l1.delivered shares (pct1, one decimal, null when denominator is 0). Version ratio-pct1-v2 (since rules 2026-12-08.1 the finalOutcome denominator also leaves out l1.settledResultUnseen; ratio-pct1-v1 before)."
+                        description: "Simple ratio formula for l1.delivered shares (pct1, one decimal, null when denominator is 0). Version ratio-pct1-v2 (since rules 2026-12-08.1 all three denominators leave out l1.settledResultUnseen). ratio-pct1-v1 before."
                       deliveredOfAttemptsPct: { type: number, nullable: true }
                       deliveredOfNotHeldPct: { type: number, nullable: true }
                       deliveredOfFinalOutcomePct: { type: number, nullable: true }
                       denominators:
                         type: object
                         properties:
-                          attempts: { type: integer }
-                          notHeld: { type: integer }
-                          finalOutcome: { type: integer, description: "attempts minus inconclusive minus awaitingReread minus resultUnseen (ratio-pct1-v2)." }
-                          resultUnseen: { type: integer, description: "l1.settledResultUnseen, left out of finalOutcome since ratio-pct1-v2." }
+                          attempts: { type: integer, description: "l1.attempts minus resultUnseen (ratio-pct1-v2)." }
+                          notHeld: { type: integer, description: "l1.attempts minus inconclusive minus resultUnseen (ratio-pct1-v2)." }
+                          finalOutcome: { type: integer, description: "notHeld minus awaitingReread (ratio-pct1-v2)." }
+                          resultUnseen: { type: integer, description: "l1.settledResultUnseen, left out of all three denominators since ratio-pct1-v2." }
                   adoption:
                     type: object
                     description: >-
@@ -8290,6 +8290,12 @@ components:
         delivery:
           type: object
           nullable: true
+          description: >-
+            paid_attempts, delivered, settled_not_delivered, result_unseen,
+            last_attempt_at and window_days. result_unseen (since rules
+            2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose
+            result vet402 did not see. A delivered rate is delivered over
+            paid_attempts minus result_unseen.
         refunds:
           type: object
           nullable: true
@@ -8598,6 +8604,15 @@ components:
         freshness:
           type: object
           description: Observation times of l0 / l1 / l2 (ISO 8601 or null).
+        l1_result_unseen:
+          type: integer
+          nullable: true
+          description: >-
+            Since rules 2026-12-08.1. Paid attempts in the 30-day window where the
+            payment moved and vet402 did not see the result (a 202 Accepted without
+            a completed result fetch, or no HTTP answer), not on the seller's side.
+            Not used by the recommendation. Leave it out of a delivered rate. Null
+            for role=payee.
         l1_basis:
           type: object
           nullable: true

@@ -10,24 +10,24 @@ import { pct1 } from "@/lib/util/pct";
 
 /**
  * l1Rates の3列は pct1 の単純比。Wilson 下限は find（v1.1-wilson95）・sellers フィード（v1.1-wilson95）だけ。
- * v2（2026-12-08.1）: finalOutcome の分母から settledResultUnseen（settled の 202 Accepted・HTTP なし・vet402 が結果を見届けて
- * いない）を引いた。attempts と notHeld の分母は v1 と同じ（定義どおり全部の試行・保留を除いた試行）。
+ * v2（2026-12-08.1）: 3 つの分母（attempts・notHeld・finalOutcome）のどれからも settledResultUnseen（settled の 202 Accepted・
+ * HTTP なし・vet402 が結果を見届けていない）を引いた。運用画面（dashboard/ops-card.ts）も同じ値を使う。
  */
 export const L1_DELIVERED_SHARE_FORMULA = "ratio-pct1-v2" as const;
 
 export type DeliveredRates = {
   /** 単純比の式（pct1・小数 1 桁）。 */
   rate_formula: typeof L1_DELIVERED_SHARE_FORMULA;
-  /** l1.delivered / l1.attempts（保留も照合待ちも分母に入る）。 */
+  /** l1.delivered / (l1.attempts - l1.settledResultUnseen)（保留も照合待ちも分母に入る）。 */
   deliveredOfAttemptsPct: number | null;
-  /** l1.delivered / (l1.attempts - l1.inconclusive)（保留を除く・照合待ちは分母に残る）。 */
+  /** l1.delivered / (l1.attempts - l1.inconclusive - l1.settledResultUnseen)（保留を除く・照合待ちは分母に残る）。 */
   deliveredOfNotHeldPct: number | null;
   /**
    * l1.delivered / (l1.attempts - l1.inconclusive - l1.awaitingReread - l1.settledResultUnseen)
    * （数える結果が出た試行だけ。v2 から結果を見届けていない行も外す）。
    */
   deliveredOfFinalOutcomePct: number | null;
-  /** resultUnseen は finalOutcome から外した l1.settledResultUnseen（v2）。 */
+  /** resultUnseen は 3 つの分母から外した l1.settledResultUnseen（v2）。 */
   denominators: { attempts: number; notHeld: number; finalOutcome: number; resultUnseen: number };
 };
 
@@ -44,10 +44,10 @@ export function deliveredRates(l1: {
   awaitingReread: number;
   settledResultUnseen: number;
 }): DeliveredRates {
-  const attempts = Math.max(0, l1.attempts);
-  const notHeld = Math.max(0, attempts - l1.inconclusive);
   const resultUnseen = Math.max(0, l1.settledResultUnseen);
-  const finalOutcome = Math.max(0, notHeld - l1.awaitingReread - resultUnseen);
+  const attempts = Math.max(0, l1.attempts - resultUnseen);
+  const notHeld = Math.max(0, l1.attempts - l1.inconclusive - resultUnseen);
+  const finalOutcome = Math.max(0, notHeld - l1.awaitingReread);
   return {
     rate_formula: L1_DELIVERED_SHARE_FORMULA,
     deliveredOfAttemptsPct: pct1(l1.delivered, attempts),

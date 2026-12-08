@@ -59,6 +59,21 @@ type Correction = {
 const CORRECTIONS: Correction[] = [
   {
     date: "2026-12-08",
+    subject: "The same 202 Accepted and no-answer payments still counted as not delivered in other published numbers",
+    wrong:
+      "The change in decision rules 2026-12-08.1 below left other published numbers as they were. They still counted a 202 Accepted and a paid request with no HTTP answer as not delivered, or kept them in the denominator of a delivered rate, although vet402 did not see the result. " +
+      "Read on 2026-12-08: the l1Rates shares on /api/v1/observatory/state were 63.7% of paid attempts and 86.4% both excluding held attempts and of attempts with a final outcome, with 419 such rows in their denominators. " +
+      "The home page showed 550 settled and not delivered where l1.settledNotDelivered was 131. " +
+      "The accuracy ledger replay counted them as paid and undelivered: 101 BLOCK points in October 2026 and 0 rows of unknown delivery. " +
+      "The same shape reached the purchases API and the delivery rate on the record page of 301 listings, the noindex rule of record pages (6,990 listings counted as not delivered), the fix-first board on /sellers (158 listings whose latest attempt is one of these), the seller and buyer dashboards, safePay buyer reports, the delivered rate on the home paste check and the rate per chain and per payment protocol.",
+    action:
+      "Changed on 2026-12-08 in rate_formula ratio-pct1-v2 of l1Rates. The three denominators now leave out l1.settledResultUnseen, which l1Rates.denominators.resultUnseen carries, so the shares read 64.8%, 88.5% and 88.5% on the same read. The dashboards use the same three denominators. " +
+      "The home page shows l1.settledNotDelivered (131) and a separate line for results vet402 did not see. The accuracy ledger counts these rows as unknown delivery and does not rewrite the frozen months: 67 BLOCK points in October 2026 and 247 rows of unknown delivery over October and November. " +
+      "The purchases API, the record pages, the fix-first board, safePay buyer reports and the per-chain and per-protocol rates leave them out of not delivered and count them on their own line. /api/v1/check adds delivery.result_unseen, and the home paste check leaves it out of the rate it compares. " +
+      "The entry below says that vet402 does not fetch a queued result later. Since decision rules 2026-12-08.2 (06:00 UTC the same day) vet402 fetches the result URL named in a 202 Accepted body with no payment, and a result that says the job is complete counts as delivered on the surfaces above, including the delivery values in delivery.csv and export.csv.",
+  },
+  {
+    date: "2026-12-08",
     subject: "A 202 Accepted or a paid request with no HTTP answer counted as paid and not delivered",
     wrong:
       "After a payment moved money, a 202 Accepted (the seller queued the work) and a paid request that gave no HTTP answer before vet402 stopped waiting were counted in l1_paid_not_delivered, in settled_not_delivered_30d and in the delivery rate of /api/v1/delivery/sellers.json, and in l1.settledNotDelivered on /api/v1/observatory/state. " +

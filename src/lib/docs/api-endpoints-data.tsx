@@ -230,7 +230,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/v1/decision?url=https%3A%2F%2Fapi.example.com%2Fx402",
     note: `Same JSON body as GET /api/v1/check and the same per-minute limit per IP (${keylessResolvePerMinute()} requests per minute). Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} decision calls per IP each UTC day are free. After that the call answers 402 keyless_daily_limit, and one call costs $0.002 in USDC paid through x402 on Base or MPP on Solana. With an API key the daily cap does not apply and each 200 draws one unit from the monthly quota, shown in X-RateLimit-Limit, X-RateLimit-Used and X-RateLimit-Remaining. A keyed call that does not answer 200 gives its unit back. Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller.`,
-    response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
+    response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "result_unseen": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
     method: "GET",
@@ -273,7 +273,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     path: "/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
     primaryIntegration: true,
     note: `Key-less REST twin of MCP check_x402_seller, the same JSON document (recommendation, delivery, the five latest purchases, verified_terms, verified_pay_to_by_network, pay_to_flags, alternatives when WARN or BLOCK). pay_to_flags (since 2026-12-07) lists each payTo in the answer that is a digital currency address on the public OFAC SDN list, with the source URL and the date vet402 read the list. It is shown only and does not change recommendation. check reads vet402 purchase records. GET /api/v1/diagnose fetches the URL now and reads the 402 response. When not_in_catalog is true, diagnose_url links to diagnose for that URL. Optional method= narrows the HTTP method like /resolve. Counts against the same per-IP limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and method). url must be https (http gives invalid_url), bad method gives invalid_method. 503 temporarily_unavailable when the store cannot be read. When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt. POST /api/v1/receipts/verify checks it. When the variable is unset, receipt is omitted and the rest of the body stays as it is.`,
-    response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
+    response: `{ "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "result_unseen": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
     method: "GET",
@@ -399,7 +399,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   "jsonrpc": "2.0", "id": 1,
   "result": {
     "structuredContent": { "not_in_catalog": false, "recommendation": "ALLOW", "reason_codes": ["l0_pass", "l1_delivered"],
-      "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "last_attempt_at": "…", "window_days": 30 },
+      "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "result_unseen": 0, "last_attempt_at": "…", "window_days": 30 },
       "l1_purchases": [ { "attempted_at": "…", "network": "eip155:8453", "status": "settled", "tx_hash": "0x…", "explorer_url": "https://basescan.org/tx/0x…" } ],
       "record_url": "https://vet402.com/observatory/e/521e929e-…", "method_url": "https://vet402.com/observatory/methodology", "as_of": "…" },
     "content": [ { "type": "text", "text": "{ …the same JSON… }" } ]

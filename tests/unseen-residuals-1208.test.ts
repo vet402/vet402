@@ -39,14 +39,27 @@ function row(p: Partial<SellerRowFacts>): SellerRowFacts {
   } as SellerRowFacts;
 }
 
-test("state l1Rates v2: finalOutcome の分母から結果を見届けていない行を外す", () => {
+test("state l1Rates v2: 3 つの分母のどれからも結果を見届けていない行を外す", () => {
   assert.equal(L1_DELIVERED_SHARE_FORMULA, "ratio-pct1-v2");
   const r = deliveredRates({ attempts: 100, delivered: 40, inconclusive: 10, awaitingReread: 0, settledResultUnseen: 10 });
-  assert.equal(r.denominators.attempts, 100);
-  assert.equal(r.denominators.notHeld, 90);
-  assert.equal(r.denominators.finalOutcome, 80);
-  assert.equal(r.denominators.resultUnseen, 10);
+  assert.deepEqual(r.denominators, { attempts: 90, notHeld: 80, finalOutcome: 80, resultUnseen: 10 });
+  assert.equal(r.deliveredOfNotHeldPct, 50);
   assert.equal(r.deliveredOfFinalOutcomePct, 50);
+});
+
+test("運用画面と state の分母は同じ（ずれを残さない）", () => {
+  for (const l1 of [
+    { attempts: 100, delivered: 40, inconclusive: 10, awaitingReread: 3, settledResultUnseen: 10 },
+    { attempts: 7, delivered: 0, inconclusive: 7, awaitingReread: 0, settledResultUnseen: 0 },
+    { attempts: 0, delivered: 0, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 },
+  ]) {
+    const s = deliveredRates(l1);
+    const o = buildOpsDeliveredRates(l1);
+    assert.deepEqual(o.denominators, s.denominators);
+    assert.equal(o.deliveredOfAttemptsPct, s.deliveredOfAttemptsPct);
+    assert.equal(o.deliveredOfNotHeldPct, s.deliveredOfNotHeldPct);
+    assert.equal(o.deliveredOfFinalOutcomePct, s.deliveredOfFinalOutcomePct);
+  }
 });
 
 test("運用画面: 3 つの分母のどれからも結果を見届けていない行を外し、届かなかったにも入れない", () => {

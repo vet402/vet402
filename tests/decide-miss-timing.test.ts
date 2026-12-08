@@ -310,6 +310,7 @@ function seededDecision(): DecisionResult {
     not_attempted_reason: null,
     freshness: { l0: null, l1: null, l2: null },
     l1_basis: null,
+    l1_result_unseen: null,
     verified_terms: null,
     verified_pay_to_by_network: [],
     pay_to_flags: [],

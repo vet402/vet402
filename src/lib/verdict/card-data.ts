@@ -2,6 +2,7 @@ import type { L0Verdict } from "@/components/site/Figures";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { layerVerdictsFromCheck } from "@/lib/verdict/layers";
 import { reasonTextOf } from "@/lib/decision/reason-text";
+import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { blockReasonCodes } from "@/lib/decision/rules";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import type { SellerDetail } from "@/lib/sellers/board";
@@ -151,7 +152,7 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
   });
   const reasonCodes = ordered.slice(0, 8).map((code) => ({
     code,
-    text: check.reasons?.find((r) => r.code === code)?.text ?? reasonTextOf(code) ?? code,
+    text: check.reasons?.find((r) => r.code === code)?.text ?? withAsyncResultNote(code, reasonTextOf(code) ?? code),
     decisive: decisiveSet.has(code),
   }));
   const tx = deliveredTx(check);

@@ -2,6 +2,7 @@
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { asyncResultDeliveredPredicate } from "@/lib/observatory/delivery";
 import { erc8004AgentColumnSql } from "@/lib/observatory/erc8004-export-agent";
 // 2026-11-17: l2 の材料は列ではなく raw_response_meta の中。存在しない列を読んで本番の feedback・weekly が 503 だった。
 import { l2ReadingColumnsSql } from "@/lib/observatory/l2-check";
@@ -38,6 +39,7 @@ const PURCHASE_FEEDBACK_SELECT = `
   pu.pay_to,
   pu.payer,
   pu.payload_non_empty,
+  (${asyncResultDeliveredPredicate("pu")}) AS async_result_delivered,
   (${erc8004AgentColumnSql("pu")}) AS erc8004_agent,
   (${MATCH_KIND_SQL}) AS erc8004_match_kind
 `;
@@ -65,6 +67,7 @@ function rowToPurchase(row: Record<string, unknown>): PurchaseFeedbackRow {
     pay_to: row.pay_to === null || row.pay_to === undefined ? null : String(row.pay_to),
     payer: row.payer === null || row.payer === undefined ? null : String(row.payer),
     payload_non_empty: row.payload_non_empty === null || row.payload_non_empty === undefined ? null : Boolean(row.payload_non_empty),
+    async_result_delivered: row.async_result_delivered === true,
     erc8004_agent: row.erc8004_agent === null || row.erc8004_agent === undefined ? null : String(row.erc8004_agent),
     erc8004_match_kind:
       row.erc8004_match_kind === null || row.erc8004_match_kind === undefined ? null : String(row.erc8004_match_kind),

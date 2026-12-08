@@ -169,21 +169,17 @@ export function sellerDisputesTruncatedNote(
 }
 
 export function buildOpsDeliveredRates(l1: OpsL1Counts): OpsDeliveredRateRow {
-  // 2026-12-08.1: 結果を見届けていない行は、3 つの分母のどれにも、「届かなかった」にも入れない（state の l1Rates v2 は
-  // finalOutcome だけから外す。運用画面は自分の出品の画面なので 3 つとも外し、別の行で数を見せる）。
+  // 2026-12-08.1: 分母は state の l1Rates（ratio-pct1-v2）と同じ。3 つとも結果を見届けていない行を外し、別の行で数を見せる。
   const base = deliveredRates(l1);
-  const unseen = base.denominators.resultUnseen;
-  const attempts = Math.max(0, base.denominators.attempts - unseen);
-  const notHeld = Math.max(0, base.denominators.notHeld - unseen);
-  const finalOutcome = base.denominators.finalOutcome;
+  const { attempts, notHeld, finalOutcome } = base.denominators;
   return {
-    deliveredOfAttemptsPct: pct1(l1.delivered, attempts),
+    deliveredOfAttemptsPct: base.deliveredOfAttemptsPct,
     notDeliveredOfAttemptsPct: pct1(attempts - l1.delivered, attempts),
-    deliveredOfNotHeldPct: pct1(l1.delivered, notHeld),
+    deliveredOfNotHeldPct: base.deliveredOfNotHeldPct,
     notDeliveredOfNotHeldPct: pct1(notHeld - l1.delivered, notHeld),
     deliveredOfFinalOutcomePct: base.deliveredOfFinalOutcomePct,
     notDeliveredOfFinalOutcomePct: pct1(finalOutcome - l1.delivered, finalOutcome),
-    denominators: { attempts, notHeld, finalOutcome, resultUnseen: unseen },
+    denominators: { ...base.denominators },
   };
 }
 

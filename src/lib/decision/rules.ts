@@ -233,6 +233,11 @@ export type L1Timeline = {
    * 1 以上なら l1_paid_result_unseen で WARN（allow_without_l1 でも免除しない）。省略時は 0。
    */
   n_paid_result_unseen_since_delivery?: number;
+  /**
+   * 2026-12-08.1: 窓の中の全部の、お金が動いて vet402 が結果を見届けなかった行（isPaidResultUnseen・最後の配達の前も含む）。
+   * 判定には使わない。/check の delivery.result_unseen と、ホームの貼り付け欄の率の分母から外す数。省略時は 0。
+   */
+  n_paid_result_unseen?: number;
 };
 
 /** 応答の l1_basis（role=payer）。判定が L1 について何を読んだかを、そのまま数と時刻で出す。 */
