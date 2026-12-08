@@ -131,3 +131,16 @@ test("4: 被害の上限——全員が実績を持ち payers を水増しして
   // 優先の窓は 1 日なので、1 本は 1 日に 1 回まで。
   assert.ok(total * BigInt(PRIORITY_SWEEP_WINDOW_DAYS) <= DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS, `total=${total}`);
 });
+
+test("公開文: 方法論と FAQ が動的な優先の本数・閾値・上限を書き、1 日の合計額は書かない（2026-12-09）", async () => {
+  const { readFileSync } = await import("node:fs");
+  const m = readFileSync("src/app/observatory/methodology/page.tsx", "utf8");
+  assert.match(m, /DYNAMIC_PRIORITY_TOP_N/);
+  assert.match(m, /DYNAMIC_PRIORITY_MIN_PAYERS_30D/);
+  assert.match(m, /DYNAMIC_PRIORITY_MAX_PRICE_UNITS/);
+  assert.match(m, /so that their series is not cut/);
+  assert.match(m, /A seller can inflate\s+its own payer count/);
+  assert.doesNotMatch(m, /DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS|\$0\.5\b|0\.50 per day/, "日中の入れ替わりで超えうる 1 日の合計は書かない");
+  const faq = readFileSync("src/components/site/faq-data.ts", "utf8");
+  assert.ok(faq.includes(`plus up to ${DYNAMIC_PRIORITY_TOP_N} high-demand listings`), "FAQ の本数は定数と同じ");
+});

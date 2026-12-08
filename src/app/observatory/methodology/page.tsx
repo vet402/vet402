@@ -30,6 +30,11 @@ import {
   PRIORITY_SWEEP_WINDOW_DAYS,
   SWEEP_WINDOW_DAYS,
 } from "@/lib/observatory/l1-runner";
+import {
+  DYNAMIC_PRIORITY_MAX_PRICE_UNITS,
+  DYNAMIC_PRIORITY_MIN_PAYERS_30D,
+  DYNAMIC_PRIORITY_TOP_N,
+} from "@/lib/observatory/l1-priority";
 import { PINNED_PURCHASES_SOURCE } from "@/lib/observatory/pinned-purchases";
 import {
   getObservatoryStatsCached,
@@ -758,7 +763,7 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           An L1 purchase is a real transaction: one purchase per endpoint, at most once per{" "}
           {SWEEP_WINDOW_DAYS}-day window for the catalog at large, see the priority list below for
-          the {PRIORITY_SELLER_HOSTS.length} hosts bought from more often, and the paragraph after
+          the {PRIORITY_SELLER_HOSTS.length} hosts and up to {DYNAMIC_PRIORITY_TOP_N} listings bought from more often, and the paragraph after
           it for endpoints vet402 has already settled with {MATURE_SETTLED_MIN} times, targeting endpoints
           whose most recent L0 verdict is <code>pass</code>, prioritised by real observed demand
           (30-day payer and call counts reported by the catalog). Endpoints with no purchase row of any
@@ -832,6 +837,13 @@ export default async function ObservatoryMethodologyPage() {
             register
           </Link>
           , which is the number to judge this list against.
+          vet402 keeps these {PRIORITY_SELLER_HOSTS.length} hosts on the list so that their series is not cut,
+          even where their current demand has fallen. In addition, since 2026-12-09 vet402 may re-purchase up to{" "}
+          {DYNAMIC_PRIORITY_TOP_N} more listings once a day, in order of payers. Each one has at least{" "}
+          {DYNAMIC_PRIORITY_MIN_PAYERS_30D} distinct payers over 30 days in the Bazaar catalog, comes from a
+          seller vet402 has actually received a delivery from, and costs at most $
+          {(Number(DYNAMIC_PRIORITY_MAX_PRICE_UNITS) / 1_000_000).toFixed(2)} per purchase. A seller can inflate
+          its own payer count, so vet402 caps both the number of these listings and the price of each one.
           Two things this does <em>not</em> change: the measurement is the identical pipeline
           with the identical gates, and the result publishes exactly as anyone else&apos;s does,
           pass and fail alike. What differs is how often vet402 buys, and that is stated here rather
@@ -854,7 +866,7 @@ export default async function ObservatoryMethodologyPage() {
           {" "}- a seller claim vet402 has not verified does not count), its window widens from{" "}
           {SWEEP_WINDOW_DAYS} days to {MATURE_SWEEP_WINDOW_DAYS}. A fourth confirmed row on the same
           endpoint does not change what this site says about it, and the budget it would have taken
-          goes to endpoints nobody has measured yet. The priority hosts above are exempt and stay on
+          goes to endpoints nobody has measured yet. The priority hosts and listings above are exempt and stay on
           their{" "}
           {PRIORITY_SWEEP_WINDOW_DAYS === 1 ? "daily" : `${PRIORITY_SWEEP_WINDOW_DAYS}-day`} window,
           because there the series itself is the measurement. Separately, at most{" "}
