@@ -107,7 +107,8 @@ export async function fetchLastDeliveredPurchaseRow(db: Db, endpointId: string):
     SELECT ${PURCHASE_INPUT_COLUMNS}
     FROM x402_l1_purchases p WHERE endpoint_id = ${endpointId}::uuid
       AND (${sql.raw(deliveredHttpOnlyPredicate())}
-           OR (${sql.raw(asyncResultDeliveredPredicate())} AND jsonb_typeof(raw_response_meta->'l2') = 'object'))
+           OR (${sql.raw(asyncResultDeliveredPredicate())} AND jsonb_typeof(raw_response_meta->'l2') = 'object'
+               AND coalesce(raw_response_meta->'l2'->>'reason', '') <> 'async_result_shape_unverified'))
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT 1
   `),

@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 // ============================================================
 // 有料の優先測り直し（SAFE_PAY C3・H-SELLER-RETEST-PAID）。2026-12-07 オーナー承認で開いた。
 //
@@ -416,6 +417,24 @@ export function priorityRetestReservationRef(from: string, nonce: string): strin
  * だけで、その行は reserved: の印を持ち、毎時の回は測らず（金を使わず）、15 分で refused に閉じ、運営者は from と nonce で
  * 鎖の上の支払いの有無を確かめられる。
  */
+/**
+ * 申し込みの id を支払いの署名（from と nonce）から作る（2026-12-09 監査 5 回目）。主キーが同じ署名の 2 件目を、状態を問わず
+ * DB の一意性で断つ（同時の申し込みでも、確定して payment_ref が tx に替わった後でも）。新しい列（DDL）を足さずに済む。
+ * 鍵付きの HMAC なので、鎖の上の from と nonce からは id（状態を読む鍵）を作れない。形は UUID（版 8・RFC 9562 の自由形式）。
+ */
+export function priorityRetestSignatureId(from: string, nonce: string, secret: string): string {
+  const h = createHmac("sha256", `vet402-priority-retest-id:${secret}`).update(`${from.toLowerCase()}:${nonce.toLowerCase()}`).digest("hex");
+  const v = ((parseInt(h[16]!, 16) & 0x3) | 0x8).toString(16);
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${v}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  for (let e: unknown = err, i = 0; e && i < 4; e = (e as { cause?: unknown }).cause, i++) {
+    if ((e as { code?: unknown }).code === "23505") return true;
+  }
+  return false;
+}
+
 export async function reservePriorityRetest(
   db: Exec,
   row: PriorityRetestRow,
@@ -425,8 +444,9 @@ export async function reservePriorityRetest(
   // 2026-12-09 監査 4 回目: 同じ支払いの署名（from と nonce）の予約・不明の行が、状態を問わずもうあれば入れない
   // （別の掲載への同時の申し込みで 1 つの支払いが 2 件を買う形を、settle の前に断つ）。
   const otherRef = unknownRef ?? reservationRef;
-  const rows = rowsOf<{ id: string }>(
-    await db.execute(sql`
+  let inserted: unknown;
+  try {
+    inserted = await db.execute(sql`
       INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
       SELECT ${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
              ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
@@ -434,8 +454,13 @@ export async function reservePriorityRetest(
       WHERE NOT EXISTS (SELECT 1 FROM priority_retest_requests WHERE payment_ref IN (${reservationRef}, ${otherRef}))
       ON CONFLICT (url, method) WHERE status IN ('pending', 'l0_done') DO NOTHING
       RETURNING id
-    `),
-  );
+    `);
+  } catch (err) {
+    // 同じ署名の id がもうある（主キー）。同時のもう 1 つは先の行の確定を待ってからここに来る。
+    if (isUniqueViolation(err)) return "payment_used";
+    throw err;
+  }
+  const rows = rowsOf<{ id: string }>(inserted as never);
   if (rows.length === 1) return "reserved";
   const used = rowsOf<{ n: string | number }>(
     await db.execute(sql`SELECT count(*) AS n FROM priority_retest_requests WHERE payment_ref IN (${reservationRef}, ${otherRef})`),
@@ -505,40 +530,24 @@ export async function confirmPaidPriorityRetest(
 }
 
 /**
- * settle の結果が分からない: 予約の payment_ref を unknown:<from>:<nonce> に替えて残す（申し込みは受ける・手で突き合わせる）。
- * 同じ ref の行がもうあれば（同じ署名の 2 回目）替えずに "reused"（呼び手は予約を消して 409）。予約が見つからなければ "reservation_missing"。
+ * settle の結果が分からない（2026-12-09 監査 5 回目で変えた）: 受けない。予約の payment_ref を unknown:<from>:<nonce> に替え、
+ * その場で refused に閉じる（L1 を買わない＝vet402 のお金を使わない）。払われていれば返金の一覧に「払いの確かめられない行」として出て、
+ * 運営者が鎖の上で nonce の tx を確かめ、その tx が別の申し込みの payment_ref でないことを確かめてから返す。
+ * 1 つの署名で測り直しと返金の両方を得る形（使用済みの nonce への settle が不明で返る）を、受けないことで断つ。
+ * 同じ ref の行がもうあれば（同じ署名の 2 回目）替えずに "reused"。予約が見つからなければ "reservation_missing"。
  */
 export async function markUnknownPriorityRetest(
   db: Exec,
   id: string,
   reservationRef: string,
   paymentRef: string,
-  payerFrom?: string,
-): Promise<"updated" | "reused" | "reservation_missing" | "suspect_reuse"> {
-  // 2026-12-09 監査 4 回目: 同じ財布の確かめられた支払いが 15 分以内にあれば、この不明の settle は同じ署名の使い回しの
-  // 疑いがある（tx の行には nonce が残らないので突き合わせられない）。受けずに refused で閉じ（L1 を買わない）、
-  // 払いの確かめられない行として返金の一覧に出す。運営者は nonce の tx が別の申し込みの payment_ref でないかを確かめてから返す。
-  if (payerFrom) {
-    const since = new Date(Date.now() - PRIORITY_RETEST_RESERVATION_STALE_MS).toISOString();
-    const sus = rowsOf<{ id: string }>(
-      await db.execute(sql`
-        UPDATE priority_retest_requests SET payment_ref = ${paymentRef}, status = 'refused'
-        WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
-          AND EXISTS (
-            SELECT 1 FROM x402_overage_payments
-            WHERE route = ${PRIORITY_RETEST_ROUTE} AND lower(payer) = ${payerFrom.toLowerCase()} AND settled_at >= ${since}::timestamptz
-          )
-        RETURNING id
-      `),
-    );
-    if (sus.length === 1) return "suspect_reuse";
-  }
+): Promise<"closed" | "reused" | "reservation_missing"> {
   const rows = rowsOf<{ reserved: boolean; updated: string | number }>(
     await db.execute(sql`
       WITH held AS (
         SELECT id FROM priority_retest_requests WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
       ), upd AS (
-        UPDATE priority_retest_requests SET payment_ref = ${paymentRef}
+        UPDATE priority_retest_requests SET payment_ref = ${paymentRef}, status = 'refused'
         WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
           AND NOT EXISTS (SELECT 1 FROM priority_retest_requests WHERE payment_ref = ${paymentRef})
         RETURNING id
@@ -547,7 +556,7 @@ export async function markUnknownPriorityRetest(
     `),
   );
   const r = rows[0];
-  if (r && Number(r.updated) === 1) return "updated";
+  if (r && Number(r.updated) === 1) return "closed";
   if (r && r.reserved === true) return "reused";
   return "reservation_missing";
 }
@@ -612,7 +621,9 @@ export function priorityRetestRefundRow(r: Record<string, unknown>, priceAtomic:
         : "no paid L1 attempt by l1_due_at"
       : ref !== null && ref.startsWith(PRIORITY_RETEST_RESERVED_PREFIX)
         ? "payment not confirmed after settle (stale reservation)"
-        : "listing left the catalog after payment";
+        : ref !== null && ref.startsWith("unknown:")
+          ? "settle result unknown, not measured: find the nonce's tx on chain and check that tx is not another request's payment_ref before returning"
+          : "listing left the catalog after payment";
   const requestedAt = d(r.requested_at);
   return {
     id: String(r.id),

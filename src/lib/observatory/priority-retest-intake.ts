@@ -50,6 +50,7 @@ import {
   releasePriorityRetestReservation,
   reservePriorityRetest,
   closeStaleReservationFor,
+  priorityRetestSignatureId,
   type CatalogListing,
   type PriorityRetestDb,
   type PriorityRetestRow,
@@ -235,7 +236,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     (deps.newId ?? randomUUID)(),
   );
   if (!built.ok) return json({ error: `listing_${built.error}`, charged: false, free_request: PRIORITY_RETEST_FREE_PATH }, 422, rate);
-  const row = built.row;
+  let row = built.row;
 
   const open = await openPriorityRetestFor(db, row.url, row.method);
   if (open) return json({ error: "already_queued", charged: false, request: queuedBody(open) }, 409, rate);
@@ -298,6 +299,8 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   const nonce = String(auth?.nonce ?? "").toLowerCase();
   const reservationRef = priorityRetestReservationRef(from, nonce);
   const unknownRef = `unknown:${from}:${nonce}`;
+  // 2026-12-09 監査 5 回目: id を署名から作り、主キーで同じ署名の 2 件目を断つ（priorityRetestSignatureId）。
+  row = { ...row, id: priorityRetestSignatureId(from, nonce, process.env.CDP_API_KEY_SECRET ?? "") };
   let reserved: "reserved" | "taken" | "payment_used";
   try {
     await closeStaleReservationFor(db, row.url, row.method, new Date(nowMs()));
@@ -340,10 +343,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     const ref = unknownRef;
     logServerErrorSafe("priority_retest_settle_unknown", new Error(`${outcome.detail} ${ref} request=${row.id}`));
     try {
-      const put = await markUnknownPriorityRetest(db, row.id, reservationRef, ref, from);
-      if (put === "suspect_reuse") {
-        return json({ error: "payment_already_used", charged: "unknown", refund: "checked_on_chain" }, 409, rate);
-      }
+      const put = await markUnknownPriorityRetest(db, row.id, reservationRef, ref);
       if (put === "reused") {
         await release();
         return json({ error: "payment_already_used", charged: "unknown" }, 409, rate);
@@ -353,9 +353,16 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
       logServerErrorSafe("priority_retest_record_failed", new Error(`${ref} request=${row.id} ${err instanceof Error ? err.message : "error"}`));
       return json({ error: "record_failed", charged: "unknown" }, 500, rate);
     }
+    // 2026-12-09 監査 5 回目: 結果の分からない支払いでは測らない（受けない）。払われていれば運営者が 7 日以内に同じ財布へ返す。
     return json(
-      { accepted: true, ...dueBody(row), payment: { status: "unknown" }, free_request: PRIORITY_RETEST_FREE_PATH },
-      200,
+      {
+        accepted: false,
+        error: "payment_unconfirmed",
+        charged: "unknown",
+        refund: "This request is not measured. If the payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days.",
+        free_request: PRIORITY_RETEST_FREE_PATH,
+      },
+      502,
       rate,
       { "X-Payment-Status": "unknown" },
     );

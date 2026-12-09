@@ -205,6 +205,7 @@ function fakeDb() {
       if (text.includes("LIMIT 0")) return [];
       if (text.includes("INSERT INTO priority_retest_requests") && text.includes("ON CONFLICT (url, method)")) {
         const [id, url, method, , , , , , , ref, ref2, ref3] = paramsOf(q);
+        if (requests.some((r) => r.id === id)) throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
         if (requests.some((r) => r.payment_ref === ref2 || r.payment_ref === ref3)) return [];
         if (requests.some((r) => r.url === url && r.method === method && (r.status === "pending" || r.status === "l0_done"))) return [];
         requests.push({ id, url, method, payment_ref: ref, status: "pending" });
@@ -368,9 +369,15 @@ test("C3-10 the same transaction cannot buy a second request", async () => {
   const { deps } = intakeDeps(db);
   assert.equal((await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps)).status, 200);
   requests[0].status = "done"; // the first request has run, so already_queued does not answer first
+  // 2026-12-09 監査 5 回目: 同じ署名は id（主キー）で settle の前に断る。
   const second = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
   assert.equal(second.status, 409);
-  assert.deepEqual(await second.json(), { error: "payment_already_used", transaction: TX });
+  assert.deepEqual(await second.json(), { error: "payment_already_used", charged: false });
+  assert.equal(requests.length, 1);
+  // 別の署名で、facilitator が同じ tx を返したとき: tx の一意で断る
+  const third = await handlePriorityRetest(post({ url: LISTING }, await signedPayment({ nonce: `0x${"33".repeat(32)}` })), deps);
+  assert.equal(third.status, 409);
+  assert.deepEqual(await third.json(), { error: "payment_already_used", transaction: TX });
   assert.equal(requests.length, 1);
 });
 

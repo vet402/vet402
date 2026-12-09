@@ -83,7 +83,7 @@ export const listingDeclaredSchemaMinSql = SCHEMA_MIN;
 // 2026-09-29 第2巡: requestBody は有無だけでなく値（declared / empty / none）も読む（(d) の根拠）。値は runner が書く短い語。
 // 2026-10-19: paidTimeoutMs は支払い付き要求で張った待ち（ミリ秒）。無い行は分類が 20 秒とみなす。
 // 2026-12-08: asyncDelivered は 202 の結果を後で取りに行って届いたと確かめた印（async-result-follow.ts・delivery.ts isDelivered）。
-// 2026-12-09.1: asyncFinal・asyncFinalAt は追いかけて final の failed・gone と確かめた印とその時刻（delivery.ts asyncFinalMetaPairsSql・fix-modes.ts）。
+// 2026-12-09.1: asyncFinal・asyncFinalAt は追いかけて final の failed と確かめた印とその時刻（delivery.ts asyncFinalMetaPairsSql・fix-modes.ts）。
 const META_MIN = sql.raw(`CASE WHEN jsonb_typeof(pu.raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
     'requestBody', CASE WHEN pu.raw_response_meta ? 'requestBody' THEN
       CASE WHEN jsonb_typeof(pu.raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(pu.raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,

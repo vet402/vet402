@@ -512,8 +512,8 @@ export default async function TermsPage() {
             <code>202 Accepted</code> and vet402 later fetched the result without paying and confirmed it was
             delivered. Since rules version {ASYNC_RESULT_CONTENT_RULES_ROW.version} (
             {ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC) that result has to carry
-            something other than status words, and a result vet402 fetched itself whose final answer said the job failed,
-            was cancelled or rejected can count as a failure on the seller&apos;s side under the same
+            something other than status words, and a result vet402 fetched itself whose final answer said the job failed
+            or was cancelled can count as a failure on the seller&apos;s side under the same
             two-day rule as any other failure. {ASYNC_FINAL_FAILURE_CONDITION_TEXT}A <code>202</code> vet402 could not fetch, stopped fetching, or bought from an
             unlisted wallet is never counted against the seller),{" "}
             <strong>settle_failed</strong>, and the settlement-claim states. An L1 result is never

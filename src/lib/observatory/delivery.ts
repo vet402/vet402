@@ -245,7 +245,7 @@ export function asyncMetaDeliveredSql(alias = ""): string {
 }
 
 /**
- * 2026-12-09.1（オーナー決定 12/09）: 202 で待たせた売り手を、vet402 が自分で追いかけて final の failed・gone と確かめた行。
+ * 2026-12-09.1（オーナー決定 12/09）: 202 で待たせた売り手を、vet402 が自分で追いかけて final の failed と確かめた行。
  * 売り手の側の失敗の候補にする（fix-modes.ts async_result_failed。確定は他の失敗と同じく別の UTC 日に 2 回。日は vet402 が
  * final を確かめた時刻 fetchedAt の UTC 日で数える・fix-modes.ts sellerFailureDayOf）。
  * 誤って非難しないため、数えるのは次を全部満たす行だけ:
@@ -284,7 +284,7 @@ export function asyncMetaFinalFailureSql(alias = ""): string {
 
 /**
  * 読み手の射影に入れる印の 2 つの鍵（jsonb_build_object の引数・3 つの読み手が同じこの 1 本を使う）:
- *   asyncFinal    final の outcome（failed・gone）
+ *   asyncFinal    final の outcome（failed だけ）
  *   asyncFinalAt  vet402 が final を確かめた時刻（fetchedAt・2 回確定の日はこの UTC 日）
  * 印の無い行は両方 NULL（jsonb_strip_nulls で消える）。
  */

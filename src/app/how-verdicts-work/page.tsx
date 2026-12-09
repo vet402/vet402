@@ -133,7 +133,7 @@ export default async function HowVerdictsWorkPage() {
           <p className="doc-p">
             A 202 Accepted means the seller took the job and will finish it later. vet402 fetches the result URL in its
             body without paying. Since rules 2026-12-09.1, when vet402 fetched that URL itself and the final answer said
-            the job failed, was cancelled or rejected, the purchase is a failure on the seller&apos;s
+            the job failed or was cancelled, the purchase is a failure on the seller&apos;s
             side once vet402 can show from the row that the failure was not its own, and it is confirmed only when such a
             failure is seen on two different UTC days. A 202 vet402 could not fetch, one it stopped fetching before a
             final answer, and one bought from an unlisted wallet stay result unseen, a WARN that never counts against

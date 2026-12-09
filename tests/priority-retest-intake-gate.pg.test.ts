@@ -407,24 +407,28 @@ if (!TEST_DB) {
     assert.equal(list.length, 2);
   });
 
-  test("audit 4: an unknown settle right after the same wallet's confirmed payment closes as refused (no L1 bought) and answers 409; a stale reservation no longer blocks the listing", async () => {
+  test("audit 4・5: an unknown settle is never measured (refused, 502 payment_unconfirmed), the same signature cannot buy again after it is confirmed, and a stale reservation no longer blocks the listing", async () => {
     const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
     const { db, sql } = await ctx();
     await seed();
     const ok = facilitator(`0x${"7".repeat(62)}a1`);
-    assert.equal((await handlePriorityRetest(post(await signedPayment("c1")), ok.deps)).status, 200);
+    const sigC1 = await signedPayment("c1");
+    assert.equal((await handlePriorityRetest(post(sigC1), ok.deps)).status, 200);
     await db.execute(sql`UPDATE priority_retest_requests SET status = 'done'`);
-    const unknown = {
-      ...ok.deps,
-      settlePayment: async () => ({ kind: "unknown" as const, detail: "status 400" }),
-    };
+    // the same signature again, after its row is confirmed (payment_ref is now the tx): refused before settle
+    const again = facilitator(`0x${"7".repeat(62)}a2`);
+    const r2 = await handlePriorityRetest(post(sigC1), again.deps);
+    assert.equal(r2.status, 409);
+    assert.equal(((await r2.json()) as { error: string }).error, "payment_already_used");
+    assert.equal(again.calls.settle, 0);
+    // a new signature whose settle result is unknown: not measured
+    const unknown = { ...ok.deps, settlePayment: async () => ({ kind: "unknown" as const, detail: "status 400" }) };
     const res = await handlePriorityRetest(post(await signedPayment("c2")), unknown as never);
-    assert.equal(res.status, 409);
-    const body = (await res.json()) as { error: string; charged: unknown };
-    assert.deepEqual({ error: body.error, charged: body.charged }, { error: "payment_already_used", charged: "unknown" });
-    const r = rows(await db.execute(sql`SELECT status, payment_ref FROM priority_retest_requests WHERE payment_ref LIKE 'unknown:%'`)) as { status: string; payment_ref: string }[];
-    assert.equal(r.length, 1);
-    assert.equal(r[0]!.status, "refused", "never measured with vet402's money");
+    assert.equal(res.status, 502);
+    const body = (await res.json()) as { error: string; charged: unknown; accepted: unknown };
+    assert.deepEqual({ error: body.error, charged: body.charged, accepted: body.accepted }, { error: "payment_unconfirmed", charged: "unknown", accepted: false });
+    const r = rows(await db.execute(sql`SELECT status FROM priority_retest_requests WHERE payment_ref LIKE 'unknown:%'`)) as { status: string }[];
+    assert.deepEqual(r.map((x) => x.status), ["refused"], "never measured with vet402's money");
 
     // A reservation left 20 minutes ago (the intake died after reserving) is closed on the next POST, which goes through.
     await seed();
@@ -436,5 +440,28 @@ if (!TEST_DB) {
     assert.equal((await handlePriorityRetest(post(await signedPayment("c3")), fresh.deps)).status, 200);
     const stale = rows(await db.execute(sql`SELECT status FROM priority_retest_requests WHERE payment_ref = 'reserved:0xdead:0x01'`)) as { status: string }[];
     assert.equal(stale[0]!.status, "refused");
+  });
+
+  test("audit 5: 20 racing reservations of one signature for different listings: exactly one row, the rest payment_used (the id is the primary key)", async () => {
+    const { reservePriorityRetest, priorityRetestSignatureId } = await import("@/lib/observatory/priority-retest");
+    const { db, sql } = await ctx();
+    await seed();
+    const id = priorityRetestSignatureId("0xabc", "0x01", "test-secret");
+    const now = new Date();
+    const out = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        reservePriorityRetest(
+          db as never,
+          { id, url: `https://race-${i}.example/q`, method: "GET", host: `race-${i}.example`, network: BASE, payTo: LISTING_PAY_TO, requestedAt: now, l0DueAt: now, l1DueAt: now, l0DoneAt: null, l1DoneAt: null, status: "pending" } as never,
+          "reserved:0xabc:0x01",
+          "unknown:0xabc:0x01",
+        ),
+      ),
+    );
+    assert.equal(out.filter((o) => o === "reserved").length, 1, JSON.stringify(out));
+    assert.equal(out.filter((o) => o === "payment_used").length, 19);
+    assert.equal(rows(await db.execute(sql`SELECT 1 FROM priority_retest_requests WHERE id = ${id}::uuid`)).length, 1);
+    assert.notEqual(priorityRetestSignatureId("0xabc", "0x01", "other-secret"), id, "the id needs the server secret");
+    assert.equal(priorityRetestSignatureId("0xABC", "0x01", "test-secret"), id, "case of from and nonce does not matter");
   });
 }

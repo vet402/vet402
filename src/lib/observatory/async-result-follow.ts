@@ -176,7 +176,7 @@ const PENDING_WORDS = new Set([
 /**
  * 2026-12-09 監査 4 回目: 売り手が「失敗した」と自分で言った語だけ。売り手の失敗に数える（delivery.ts asyncMetaFinalFailureSql）。
  */
-const FAILED_WORDS = new Set(["failed", "failure", "cancelled", "canceled", "rejected"]);
+const FAILED_WORDS = new Set(["failed", "failure", "cancelled", "canceled"]);
 /**
  * 結果が無くなった・見つからない、とも読める語。取りに行くのは数時間おきなので、結果に期限を付ける売り手と
  * 渡さない売り手を分けられない。404 / 410 と同じく gone にし、売り手の失敗に数えない。
@@ -259,6 +259,19 @@ function hasSubstance(v: unknown, depth: number): boolean {
   return false;
 }
 
+/** 失敗の答えに付いていてよい欄（理由・識別子・時刻）。これ以外に中身があれば、その分野の答えとみて売り手の失敗に数えない。 */
+const FAILURE_META_KEYS = new Set([
+  "status", "state", "job_status", "jobStatus", "error", "errors", "message", "reason", "detail", "details", "code",
+  "id", "job_id", "jobId", "task_id", "taskId", "request_id", "requestId", "created_at", "updated_at", "completed_at", "failed_at",
+]);
+
+/** 2026-12-09 監査 5 回目: 最上位に failed と書いた答えが、理由・識別子・時刻のほかに結果らしい中身を持つか。 */
+function failureCarriesResult(o: unknown): boolean {
+  if (!o || typeof o !== "object" || Array.isArray(o)) return true;
+  const rest = Object.entries(o as Record<string, unknown>).filter(([k]) => !FAILURE_META_KEYS.has(k));
+  return rest.length > 0 && hasSubstance(Object.fromEntries(rest), 0);
+}
+
 /**
  * 結果の本文に、status などの状態の語以外の中身があるか（純関数・2026-12-09.1）。200 の経路の「本文が空でない」と同じ関所を
  * 202 の結果に置く。`{"status":"done"}`・`{"job_id":"x","status":"completed"}`・`{"status":"complete","result":{}}` は中身なし。
@@ -301,7 +314,14 @@ export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType:
   // 2026-12-09.1: 完了の語だけで中身の無い答えは届いたにしない（unknown・final にしない）。
   if (word === "done") return asyncAnswerHasContent(a) ? "delivered" : "unknown";
   if (word === "pending") return "pending";
-  if (word === "failed") return "failed";
+  if (word === "failed") {
+    // 2026-12-09 監査 5 回目: 売り手の失敗に数えるのは、最上位の status に失敗の語があり、ほかに中身が無い答えだけ。
+    // 入れ物の中の failed・中身のある答え（照合で「一致しなかった」など、その分野の正しい答え）は、売り手の失敗と読めない。
+    const top = isJson && parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? STATUS_KEYS.some((k) => wordClass((parsed as Record<string, unknown>)[k]) === "failed")
+      : false;
+    return top && !failureCarriesResult(parsed) ? "failed" : "unknown";
+  }
   if (word === "gone") return "gone";
   if (!isJson && mentionsPending(a.text)) return "pending";
   return "unknown";

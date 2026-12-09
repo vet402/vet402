@@ -3570,7 +3570,7 @@ paths:
         cannot be read. The request reaches status done only when a paid L1
         attempt made for this request is recorded (a purchase from the daily
         run does not count). With none by l1_due_at it closes as expired, and
-        a listing that leaves the catalog after payment closes it as refused.
+        a listing that leaves the catalog after payment, or a payment vet402 could not record, closes it as refused.
         For an expired or refused request, the operator returns the same
         amount of USDC by hand to the wallet that paid, within 7 days. Read the
         status with GET and the id from the 200 answer. The price is
@@ -3610,7 +3610,7 @@ paths:
           description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at. If no paid L1 attempt is recorded by then, the request closes as expired and the operator returns the payment by hand within 7 days.
           headers:
             PAYMENT-RESPONSE: { description: Base64 JSON settle result, schema: { type: string } }
-            X-Payment-Status: { description: settled or unknown, schema: { type: string } }
+            X-Payment-Status: { description: settled, schema: { type: string } }
           content:
             application/json:
               schema:
@@ -3627,7 +3627,7 @@ paths:
                   payment:
                     type: object
                     properties:
-                      status: { type: string, enum: [settled, unknown] }
+                      status: { type: string, enum: [settled] }
                       network: { type: string }
                       amount: { type: string }
                       transaction: { type: string }
@@ -3707,7 +3707,7 @@ paths:
                   free_request: { type: string }
         "429": { description: Rate limited }
         "500": { description: record_failed. The payment settled and the row was not stored. The answer carries the transaction. }
-        "502": { description: facilitator_unavailable. No charge. }
+        "502": { description: "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days." }
         "503":
           description: |
             spending_halted (vet402 has stopped its own purchases),
@@ -6242,7 +6242,7 @@ paths:
                           delivered: { type: integer, description: "Complete; counted in l1.delivered." }
                           pending: { type: integer, description: "The seller said the job is still processing." }
                           unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing, or says complete with nothing but status words." }
-                          failed: { type: integer, description: "The seller said failed, cancelled or rejected." }
+                          failed: { type: integer, description: "The seller said failed or cancelled." }
                           gone: { type: integer, description: "404 or 410, or an answer saying expired, error, timeout or not found. Not counted against the seller." }
                           error: { type: integer, description: "Another 4xx or a 5xx." }
                           refused: { type: integer, description: "The URL broke vet402's fetch rules (other host, not https on 443, credentials, internal address); not fetched." }
@@ -8741,8 +8741,8 @@ components:
             carry something other than status words (an answer such as
             {"status":"done"} alone is not a delivery), and L2 checks the
             body of that answer. A 202 whose result URL vet402 fetched
-            itself and whose final answer said the job failed, was cancelled
-            or rejected, is a failure on the seller's side when vet402 can
+            itself and whose final answer said the job failed or was
+            cancelled, is a failure on the seller's side when vet402 can
             show from the row that the failure was not its own, and like any
             seller-side failure it is confirmed once seen on 2 different UTC
             days. A 404 or 410 from the result URL is not counted against
@@ -8750,12 +8750,16 @@ components:
             timeout or not found: vet402 fetches it every few hours, so it
             cannot tell a seller that removed a finished result early from
             one that never delivered, and it never sends authentication.
-            Only purchases made on or after 2026-12-09 00:00 UTC count, and
-            the UTC days are the days vet402 confirmed the final answer. A
-            202 vet402 could not fetch, one it stopped fetching before a
-            final answer, and one bought from an unlisted wallet still add
-            l1_paid_result_unseen and never count against the seller. A
-            failure where no money moved is at most a WARN
+            Only an answer whose top-level status says failed or cancelled,
+            with nothing else beyond a reason, an id or a time, counts. A
+            failed status inside a result object, or a failed answer that
+            carries a result, is read as the service's own answer and is not
+            counted. Only purchases made on or after 2026-12-09 00:00 UTC
+            count, and the UTC days are the days vet402 confirmed the final
+            answer. A 202 vet402 could not fetch, one it stopped fetching
+            before a final answer, and one bought from an unlisted wallet
+            still add l1_paid_result_unseen and never count against the
+            seller. A failure where no money moved is at most a WARN
             (l1_never_delivered when nothing was ever delivered). When no
             result came back and it is not yet known whether money moved (an
             empty 2xx with no settlement linked, a receipt still awaiting

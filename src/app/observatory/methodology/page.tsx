@@ -1194,14 +1194,14 @@ export default async function ObservatoryMethodologyPage() {
           buckets: <code>delivered</code> (complete, counted in <code>l1.delivered</code>), <code>pending</code> (still
           processing), <code>unknown</code> (a <code>2xx</code> that reads as neither, or says complete with nothing but status
           words in it), <code>failed</code> (the seller said
-          failed, cancelled or rejected), <code>gone</code> (<code>404</code> or <code>410</code>, or an answer saying expired, error, timeout or not found), <code>error</code> (another{" "}
+          failed or cancelled), <code>gone</code> (<code>404</code> or <code>410</code>, or an answer saying expired, error, timeout or not found), <code>error</code> (another{" "}
           <code>4xx</code> or a <code>5xx</code>), <code>refused</code> (the URL broke those rules, so vet402 did not fetch
           it), <code>unreachable</code> (timed out or no connection) and <code>not_followed</code> (not fetched yet, including
           a <code>202</code> whose body names no result URL). The buckets sum to <code>settledAccepted202</code>, and{" "}
           <code>settledAccepted202</code> minus <code>delivered</code> is <code>accepted202</code>. A{" "}
           <code>delivered</code> row leaves the unseen count; a <code>gone</code>, <code>failed</code> or{" "}
           <code>error</code> stays in the unseen count. Since rules 2026-12-09.1 a <code>failed</code>{" "}
-          that is final (vet402 fetched the URL itself and the seller said failed, cancelled or rejected) is a failure on the seller&apos;s side on{" "}
+          that is final (vet402 fetched the URL itself and the seller said failed or cancelled) is a failure on the seller&apos;s side on{" "}
           <code>/sellers</code> and in the decision when vet402 can show from the row that the failure was not its own
           (signed, terms recorded, funded, declared input sent), confirmed like any other seller-side failure on two
           different UTC days. {ASYNC_FINAL_FAILURE_CONDITION_TEXT}A row vet402 could not fetch (<code>refused</code>, <code>not_followed</code>), one it

@@ -240,8 +240,13 @@ function settled202(p: Partial<SellerRowFacts>): SellerRowFacts {
   };
 }
 
-test("決定 12/09: 追いかけて final の failed・gone と確かめた 202 は売り手の側の候補。別の UTC 日に 2 回で確定、1 回は once", () => {
-  for (const outcome of ["failed", "gone"]) {
+test("決定 12/09（gone は監査 3〜5 回目で外した）: gone の印は数えない", () => {
+  const r = settled202({ meta: { requestBody: "none", requestQuery: "empty", asyncFinal: "gone", asyncFinalAt: "2026-12-09T18:00:00.000Z" } });
+  assert.equal(isAsyncFinalFailure(r), false);
+});
+
+test("決定 12/09: 追いかけて final の failed と確かめた 202 は売り手の側の候補。別の UTC 日に 2 回で確定、1 回は once", () => {
+  for (const outcome of ["failed"]) {
     const r = settled202({ meta: { requestBody: "none", requestQuery: "empty", asyncFinal: outcome, asyncFinalAt: "2026-12-09T18:00:00.000Z" } });
     assert.equal(isAsyncFinalFailure(r), true);
     const once = classifySellerRow(r);
@@ -440,10 +445,22 @@ test("決定 12/09: 確定した final の失敗が 2 回で BLOCK（l1_paid_not
   assert.equal(unseen.timeline.n_paid_undelivered_seller_side_since_delivery, 0);
 });
 
-test("監査 4 回目: expired・error・not found の答えは gone（売り手の失敗に数えない）、failed・cancelled・rejected だけが failed", () => {
+test("監査 4 回目: expired・error・not found の答えは gone（売り手の失敗に数えない）、failed・cancelled だけが failed（rejected は監査 5 回目で外した）", () => {
   const ans = (body: string) => classifyAsyncAnswer({ httpStatus: 200, contentType: "application/json", bytes: body.length, text: body });
   for (const w of ["expired", "error", "errored", "timeout", "timed_out", "not_found"]) assert.equal(ans(`{"status":"${w}"}`), "gone", w);
   assert.equal(ans('{"status":"error","message":"job not found"}'), "gone");
-  for (const w of ["failed", "failure", "cancelled", "canceled", "rejected"]) assert.equal(ans(`{"status":"${w}"}`), "failed", w);
+  for (const w of ["failed", "failure", "cancelled", "canceled"]) assert.equal(ans(`{"status":"${w}"}`), "failed", w);
   assert.equal(ans('{"job":{"status":"expired"}}'), "gone");
+});
+
+test("監査 5 回目: 売り手の失敗に数える failed は、最上位の status で、理由・識別子・時刻のほかに中身が無い答えだけ", () => {
+  const ans = (body: string) => classifyAsyncAnswer({ httpStatus: 200, contentType: "application/json", bytes: body.length, text: body });
+  assert.equal(ans('{"status":"failed"}'), "failed");
+  assert.equal(ans('{"status":"failed","error":"out of memory","job_id":"j1","failed_at":"2026-12-10T00:00:00Z"}'), "failed");
+  assert.equal(ans('{"status":"cancelled","reason":"timeout"}'), "failed");
+  // その分野の答え（照合の結果）は数えない
+  assert.equal(ans('{"status":"failed","result":{"check":"sanctions","matched":true}}'), "unknown");
+  assert.equal(ans('{"data":{"status":"rejected","score":0.1}}'), "unknown");
+  assert.equal(ans('{"data":{"status":"failed"}}'), "unknown", "入れ物の中の failed は数えない");
+  assert.equal(ans('{"status":"rejected"}'), "unknown", "rejected は失敗の語に入れない");
 });

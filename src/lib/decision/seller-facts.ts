@@ -417,7 +417,14 @@ export function l0VerdictsNeededBeforeWindow(probesNewestFirst: readonly ProbeIn
 export function isL2ReadableDelivery(p: PurchaseInput): boolean {
   if (!isDelivered(p)) return false;
   if (p.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP) return true;
-  return p.asyncResultDelivered === true && p.l2Detail !== null && p.l2Detail !== undefined;
+  // 2026-12-09 監査 5 回目: 包みを開いても宣言と合わなかった行（async_result_shape_unverified）は L2 の材料にしない。
+  // 読むと、その前の 200 の配達の L2 を押しのけて ALLOW→WARN・BLOCK→WARN に動かす。
+  return (
+    p.asyncResultDelivered === true &&
+    p.l2Detail !== null &&
+    p.l2Detail !== undefined &&
+    p.l2Detail.reason !== "async_result_shape_unverified"
+  );
 }
 
 /** 窓の中で L2 を読める最後の配達（新しい順）。facts.l1.n_delivered と同じ述語から、取りに行って届いた 202 を除いたもの。 */
