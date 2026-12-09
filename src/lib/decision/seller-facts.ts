@@ -411,9 +411,13 @@ export function l0VerdictsNeededBeforeWindow(probesNewestFirst: readonly ProbeIn
 /**
  * L2 を読める配達か。2026-12-08: 202 の後に結果を取りに行って届いた行（asyncResultDelivered）は、L1 では届いたに数えるが、
  * 有料の応答の本文は 202 の受付なので L2（宣言との照合）の材料にしない。L2 は本文を見た最後の配達を読む。
+ * 2026-12-09.1: 取りに行った結果の本文に L2 を当てた行（async-result-follow.ts が l2_schema と raw_response_meta.l2 を書いた
+ * 行・l2Detail がある）は読む。2026-12-08.2 のときに届いた 202 の行は l2Detail が無いので、今までどおり読まない。
  */
-function isL2ReadableDelivery(p: PurchaseInput): boolean {
-  return isDelivered(p) && p.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP;
+export function isL2ReadableDelivery(p: PurchaseInput): boolean {
+  if (!isDelivered(p)) return false;
+  if (p.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP) return true;
+  return p.asyncResultDelivered === true && p.l2Detail !== null && p.l2Detail !== undefined;
 }
 
 /** 窓の中で L2 を読める最後の配達（新しい順）。facts.l1.n_delivered と同じ述語から、取りに行って届いた 202 を除いたもの。 */

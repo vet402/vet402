@@ -13,7 +13,7 @@
 // 判定はこのファイルに 1 つだけ置く。SQL 側の述語も同じ定数から組み立てるので、
 // TS と SQL で 2xx の境界が食い違うことがない。
 // ============================================================
-import { ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
+import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
 
 export const DELIVERED_HTTP_MIN = 200;
 export const DELIVERED_HTTP_MAX = 299;
@@ -231,11 +231,41 @@ export function asyncResultDeliveredPredicate(alias = ""): string {
 export function asyncMetaDeliveredSql(alias = ""): string {
   const p = assertAlias("asyncMetaDeliveredSql", alias);
   const m = `${p}raw_response_meta->'asyncResult'`;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(ASYNC_RESULT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_RULES_ROW must be ISO8601 UTC");
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  if (!iso.test(ASYNC_RESULT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_RULES_ROW must be ISO8601 UTC");
+  if (!iso.test(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_CONTENT_RULES_ROW must be ISO8601 UTC");
+  // 2026-12-09.1: 発効より後に取りに行った行は、結果の本文に状態の語以外の中身がある印（hasContent）も要る。
   return (
     `(jsonb_typeof(${p}raw_response_meta) = 'object' AND (${m}->>'delivered') = 'true'` +
     ` AND (${m}->>'fetchedAt') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'` +
-    ` AND (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_RULES_ROW.effectiveAtUtc}'::timestamptz)`
+    ` AND (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_RULES_ROW.effectiveAtUtc}'::timestamptz` +
+    ` AND ((${m}->>'fetchedAt')::timestamptz < '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz` +
+    ` OR (${m}->>'hasContent') = 'true'))`
+  );
+}
+
+/**
+ * 2026-12-09.1（オーナー決定 12/09）: 202 で待たせた売り手を、vet402 が自分で追いかけて final の failed・gone と確かめた行。
+ * 売り手の側の失敗の候補にする（fix-modes.ts async_result_failed。確定は他の失敗と同じく別の UTC 日に 2 回）。
+ * 誤って非難しないため、数えるのは次を全部満たす行だけ:
+ *   - settled の 202・盲検でない（blind_until IS NULL。盲検の行は数えない）
+ *   - asyncResult.final = true かつ outcome が failed か gone（追いかけられなかった行＝印なし・refused、途中で止まった行＝
+ *     final でない・回数切れで pending / unknown / unreachable / error のまま、は入らない）
+ *   - fetchedAt が 2026-12-09.1 の発効より後（遡って数えない）
+ */
+export const ASYNC_FINAL_FAILURE_OUTCOMES = ["failed", "gone"] as const;
+
+export function asyncMetaFinalFailureSql(alias = ""): string {
+  const p = assertAlias("asyncMetaFinalFailureSql", alias);
+  const m = `${p}raw_response_meta->'asyncResult'`;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_CONTENT_RULES_ROW must be ISO8601 UTC");
+  const outs = ASYNC_FINAL_FAILURE_OUTCOMES.map((o) => `'${o}'`).join(", ");
+  return (
+    `coalesce((${p}status = 'settled' AND ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND ${p}blind_until IS NULL` +
+    ` AND jsonb_typeof(${p}raw_response_meta) = 'object' AND jsonb_typeof(${m}) = 'object'` +
+    ` AND (${m}->>'final') = 'true' AND (${m}->>'outcome') IN (${outs})` +
+    ` AND CASE WHEN (${m}->>'fetchedAt') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'` +
+    ` THEN (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz ELSE false END), false)`
   );
 }
 

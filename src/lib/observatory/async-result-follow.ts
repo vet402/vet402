@@ -15,7 +15,10 @@
 //   - 盲検の購入（blind_until がある行）は、購入と同じ一般的なブラウザの UA で取りに行く（vet402 を名乗らない）。
 //     それ以外は購入と同じ vet402 の UA。名乗りを購入から変えない。
 //   - 結果は raw_response_meta.asyncResult に書く。本文と URL は残さない（URL に売り手が渡したトークンが載ることがある）。
-//   - 届いた（JSON の本文の status が完了の語）行だけを delivered: true にする。JSON でない本文は届いたにしない。待っても来ない・消えた・
+//   - 届いた（JSON の本文の status が完了の語で、かつ status などの状態の語以外の中身がある）行だけを delivered: true にする
+//     （規則 2026-12-09.1・`{"status":"done"}` だけの答えは届いたにしない。中身の印は asyncResult.hasContent）。
+//     届いた行には L2（宣言との照合）も結果の本文に当て、行の l2_schema と raw_response_meta.l2 に書く（202 の行は今まで not_checked）。
+//     宣言はカタログの declared_schema だけを使う（支払いなしの 402 は取り直さない）。JSON でない本文は届いたにしない。待っても来ない・消えた・
 //     読めない行は delivered: false のまま。売り手を責める側（l1_paid_not_delivered）には入れない（delivery.ts）。
 //
 // 規則の版: 2026-12-08.2（rules-version.ts ASYNC_RESULT_RULES_ROW）。発効より前は取りに行かず、発効より前の fetchedAt は
@@ -34,6 +37,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { ACCEPTED_NOT_DONE_HTTP, asyncResultUrlOf } from "@/lib/observatory/delivery";
 import { ASYNC_RESULT_COUNTED_SINCE_MS } from "@/lib/decision/rules-version";
+import { checkL2Detailed, topLevelKeysOfJsonHead, L1_BODY_OVER_CAP_REASON, type L2Detail } from "@/lib/observatory/l2-check";
 import { createSafeFetchImpl, UnsafeTargetError } from "@/lib/net/safe-fetch";
 import { pinnedFetch, type PinnedFetchImpl } from "@/lib/net/pinned-fetch";
 import type { AddressResolver } from "@/lib/net/public-address";
@@ -69,12 +73,12 @@ export const ASYNC_FOLLOW_BLIND_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; 
 
 /**
  * 1 回の GET の結果の分類。
- *   delivered  届いた（JSON の本文の status が完了の語のときだけ）
+ *   delivered  届いた（JSON の本文の status が完了の語で、状態の語以外の中身があるときだけ・2026-12-09.1）
  *   pending    まだ処理中（202・本文の status が処理中の語・JSON でない本文に処理中の語）
  *   failed     売り手が失敗・取消・期限切れと答えた
  *   gone       404 / 410（結果が無い・消えた）
  *   error      それ以外の 4xx / 5xx
- *   unknown    2xx だが届いたと言える形でない（status の無い JSON・JSON でない本文・空）。final にしない
+ *   unknown    2xx だが届いたと言える形でない（status の無い JSON・JSON でない本文・空・完了の語だけで中身が無い JSON）。final にしない
  *   refused    行き先が規則に合わない（他のホスト・443 以外・http・認証情報付き・内部の IP・解決先が内部・他のホストへの
  *              リダイレクト）。GET はしていない、
  *              またはリダイレクトの先には行っていない
@@ -100,6 +104,13 @@ export type AsyncResultMeta = {
   delivered: boolean;
   /** もう取りに行かない（届いた・消えた・失敗と答えた・回数を使い切った・行き先が規則に合わない）。 */
   final: boolean;
+  /**
+   * 2026-12-09.1: 最後の GET の本文に、status などの状態の語以外の中身があったか。2026-12-09.1 の発効より後の fetchedAt の行は、
+   * これが true でなければ delivered でも届いたに数えない（delivery.ts asyncMetaDeliveredSql）。
+   */
+  hasContent: boolean;
+  /** 2026-12-09.1: 届いた行だけ、結果の本文に当てた L2 の判定（行の l2_schema に書いた値と同じ）。 */
+  l2Status?: string;
 };
 
 // ------------------------------------------------------------
@@ -200,9 +211,54 @@ function mentionsPending(text: string): boolean {
 }
 
 /**
+ * 状態・識別子・時刻・結果の在処を表す鍵（2026-12-09.1）。この鍵の値だけの本文は「中身が無い」。
+ * job / data / result / task / order は入れ物として下を見る（鍵そのものは中身の鍵）。
+ */
+const NON_CONTENT_KEYS = new Set(
+  [
+    ...STATUS_KEYS,
+    "id", "job_id", "jobId", "task_id", "taskId", "request_id", "requestId", "order_id", "orderId",
+    "created_at", "createdAt", "updated_at", "updatedAt", "completed_at", "completedAt", "finished_at", "finishedAt",
+    "started_at", "startedAt", "expires_at", "expiresAt",
+    "progress", "message", "ok", "success", "error", "errors", "object", "type", "kind",
+    "poll_url", "pollUrl", "status_url", "statusUrl", "result_url", "resultUrl", "poll", "location", "Location",
+  ].map((k) => k.toLowerCase()),
+);
+const MAX_CONTENT_DEPTH = 8;
+
+function hasSubstance(v: unknown, depth: number): boolean {
+  if (v === null || v === undefined || depth > MAX_CONTENT_DEPTH) return false;
+  if (typeof v === "string") return v.trim() !== "" && wordClass(v) === null;
+  if (typeof v === "number" || typeof v === "boolean") return true;
+  if (Array.isArray(v)) return v.some((x) => hasSubstance(x, depth + 1));
+  if (typeof v === "object") {
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (NON_CONTENT_KEYS.has(k.toLowerCase())) continue;
+      if (hasSubstance(x, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 結果の本文に、status などの状態の語以外の中身があるか（純関数・2026-12-09.1）。200 の経路の「本文が空でない」と同じ関所を
+ * 202 の結果に置く。`{"status":"done"}`・`{"job_id":"x","status":"completed"}`・`{"status":"complete","result":{}}` は中身なし。
+ * 上限で切れた JSON は、最上位に状態の鍵以外の鍵が見えるときだけ中身あり。
+ */
+export function asyncAnswerHasContent(a: { text: string; truncated?: boolean }): boolean {
+  try {
+    return hasSubstance(JSON.parse(a.text) as unknown, 0);
+  } catch {
+    if (a.truncated !== true) return false;
+    for (const k of topLevelKeysOfJsonHead(a.text)) if (!NON_CONTENT_KEYS.has(k.toLowerCase())) return true;
+    return false;
+  }
+}
+
+/**
  * 1 回の GET の答えを分類する（純関数）。
  * 届いた（delivered）は、本文が JSON で、status（state・job_status、または job / data / result / task / order の 1 段下）の
- * 語が完了の語のときだけ。公開の規則の文「the answer says the job is complete」と同じ。JSON でない本文は、中身が
+ * 語が完了の語で、状態の語以外の中身がある（asyncAnswerHasContent）ときだけ。公開の規則の文「the answer says the job is complete」と同じ。JSON でない本文は、中身が
  * 何であっても delivered にしない（処理中の語があれば pending、なければ unknown。どちらも final にしない）。
  */
 export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType: string | null; bytes: number; text: string; truncated?: boolean }): AsyncOutcome {
@@ -223,7 +279,8 @@ export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType:
   let word: "done" | "pending" | "failed" | null = null;
   if (isJson) word = statusWordOfJson(parsed);
   else if (a.truncated === true && (a.contentType ?? "").toLowerCase().includes("json")) word = statusWordOfTruncatedJson(a.text);
-  if (word === "done") return "delivered";
+  // 2026-12-09.1: 完了の語だけで中身の無い答えは届いたにしない（unknown・final にしない）。
+  if (word === "done") return asyncAnswerHasContent(a) ? "delivered" : "unknown";
   if (word === "pending") return "pending";
   if (word === "failed") return "failed";
   if (!isJson && mentionsPending(a.text)) return "pending";
@@ -234,7 +291,7 @@ export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType:
 export function nextAsyncMeta(
   prev: Partial<AsyncResultMeta> | null | undefined,
   now: Date,
-  r: { outcome: AsyncOutcome; httpStatus: number | null; bytes: number; contentType: string | null },
+  r: { outcome: AsyncOutcome; httpStatus: number | null; bytes: number; contentType: string | null; hasContent?: boolean; l2?: AsyncL2 | null },
 ): AsyncResultMeta {
   const attempts = (typeof prev?.attempts === "number" && Number.isFinite(prev.attempts) ? prev.attempts : 0) + 1;
   const at = now.toISOString();
@@ -250,6 +307,8 @@ export function nextAsyncMeta(
     outcome: r.outcome,
     delivered,
     final: terminal || attempts >= ASYNC_FOLLOW_MAX_ATTEMPTS,
+    hasContent: r.hasContent === true,
+    ...(delivered && r.l2 ? { l2Status: r.l2.status } : {}),
   };
 }
 
@@ -292,7 +351,37 @@ async function readCapped(res: Response, maxBytes: number): Promise<{ bytes: num
   return { bytes: total, text: new TextDecoder("utf-8", { fatal: false }).decode(buf) };
 }
 
-export type AsyncFetchResult = { outcome: AsyncOutcome; httpStatus: number | null; bytes: number; contentType: string | null };
+/** 結果の本文に当てた L2（届いた行だけ）。status は行の l2_schema、detail は raw_response_meta.l2 に書く。 */
+export type AsyncL2 = { status: string; detail: L2Detail };
+
+export type AsyncFetchResult = {
+  outcome: AsyncOutcome;
+  httpStatus: number | null;
+  bytes: number;
+  contentType: string | null;
+  /** 2026-12-09.1: 本文に状態の語以外の中身があったか。 */
+  hasContent?: boolean;
+  /** 2026-12-09.1: 届いた行だけ、結果の本文に当てた L2。 */
+  l2?: AsyncL2 | null;
+};
+
+/**
+ * 結果の本文に L2 を当てる（純関数・2026-12-09.1）。宣言はカタログの declared_schema（購入の L2 と同じ checkL2Detailed）。
+ * 本文が上限で切れていれば not_checked（body_over_cap）。購入と同じく mismatch のときだけ declarationSource を付ける。
+ */
+export function asyncResultL2Of(declaredSchema: unknown, text: string, contentType: string | null, truncated: boolean): AsyncL2 {
+  const d = checkL2Detailed(declaredSchema ?? null, text, contentType, truncated ? L1_BODY_OVER_CAP_REASON : null);
+  return {
+    status: d.status,
+    detail: {
+      missing: d.missing,
+      declarationHash: d.declarationHash,
+      responseHash: d.responseHash,
+      reason: d.reason,
+      ...(d.status === "mismatch" && (d.declarationSource === "live_402" || d.declarationSource === "catalog") ? { declarationSource: d.declarationSource } : {}),
+    },
+  };
+}
 
 /** 行き先が規則に合わない（他のホスト・443 以外のポート・http・認証情報付き）ので、その先へは繋がない。 */
 class AsyncTargetRefused extends Error {}
@@ -306,7 +395,7 @@ class AsyncTargetRefused extends Error {}
  */
 export async function fetchAsyncResult(
   url: string,
-  opts: { resourceUrl: string; blind: boolean; fetchImpl?: FetchLike; resolve?: AddressResolver; timeoutMs?: number; maxBytes?: number },
+  opts: { resourceUrl: string; blind: boolean; fetchImpl?: FetchLike; resolve?: AddressResolver; timeoutMs?: number; maxBytes?: number; declaredSchema?: unknown },
 ): Promise<AsyncFetchResult> {
   if (!isAllowedAsyncTarget(url, opts.resourceUrl)) return { outcome: "refused", httpStatus: null, bytes: 0, contentType: null };
   const transport: FetchLike = opts.fetchImpl ?? pinnedFetch;
@@ -335,8 +424,11 @@ export async function fetchAsyncResult(
     const contentType = res.headers.get("content-type");
     const maxBytes = opts.maxBytes ?? ASYNC_FOLLOW_MAX_BYTES;
     const body = await readCapped(res, maxBytes);
-    const outcome = classifyAsyncAnswer({ httpStatus: res.status, contentType, bytes: body.bytes, text: body.text, truncated: body.bytes >= maxBytes });
-    return { outcome, httpStatus: res.status, bytes: body.bytes, contentType };
+    const truncated = body.bytes >= maxBytes;
+    const outcome = classifyAsyncAnswer({ httpStatus: res.status, contentType, bytes: body.bytes, text: body.text, truncated });
+    const hasContent = res.status >= 200 && res.status <= 299 && body.bytes > 0 && asyncAnswerHasContent({ text: body.text, truncated });
+    const l2 = outcome === "delivered" ? asyncResultL2Of(opts.declaredSchema, body.text, contentType, truncated) : null;
+    return { outcome, httpStatus: res.status, bytes: body.bytes, contentType, hasContent, l2 };
   } catch (error) {
     if (error instanceof AsyncTargetRefused) return { outcome: "refused", httpStatus: null, bytes: 0, contentType: null };
     if (error instanceof UnsafeTargetError) {
@@ -387,6 +479,8 @@ export type AsyncCandidate = {
   blind: boolean;
   automatedAccessProhibited: boolean;
   prev: Partial<AsyncResultMeta> | null;
+  /** 2026-12-09.1: 掲載のカタログの宣言（x402_endpoints.declared_schema）。結果の本文の L2 に使う。 */
+  declaredSchema?: unknown;
 };
 
 /** 候補を選ぶ（純関数）: URL がある行だけ・自動アクセス禁止の掲載を外す・ホストごとと全体の上限。 */
@@ -424,7 +518,7 @@ async function loadCandidates(db: Executor, now: Date): Promise<AsyncCandidate[]
     SELECT p.id::text AS id, e.resource_url, p.raw_response_meta->>'bodyHead' AS body_head,
            (p.blind_until IS NOT NULL) AS blind,
            coalesce(e.automated_access_prohibited, false) AS automated_access_prohibited,
-           p.raw_response_meta->${ASYNC_RESULT_META_KEY} AS prev
+           p.raw_response_meta->${ASYNC_RESULT_META_KEY} AS prev, e.declared_schema
     FROM x402_l1_purchases p
     JOIN x402_endpoints e ON e.id = p.endpoint_id
     -- blind-allow: 内部の cron だけが読む。盲検の行は購入と同じブラウザの UA で取りに行き、公開の面には何も出さない。
@@ -446,11 +540,29 @@ async function loadCandidates(db: Executor, now: Date): Promise<AsyncCandidate[]
     blind: r.blind === true || r.blind === "t",
     automatedAccessProhibited: r.automated_access_prohibited === true || r.automated_access_prohibited === "t",
     prev: asPrev(r.prev),
+    declaredSchema: r.declared_schema ?? null,
   }));
 }
 
-/** raw_response_meta.asyncResult だけを書く。202・settled の行にだけ当たる（他の列は触らない）。 */
-async function writeAsyncMeta(db: Executor, id: string, meta: AsyncResultMeta): Promise<void> {
+/**
+ * raw_response_meta.asyncResult を書く。202・settled の行にだけ当たる。
+ * 2026-12-09.1: 届いた行で L2 を当てたときだけ、l2_schema と raw_response_meta.l2 も書く。購入が書いた値（202 の行は
+ * not_checked・l2 なし）のときだけ書き、他の値は上書きしない。他の列は触らない。
+ */
+async function writeAsyncMeta(db: Executor, id: string, meta: AsyncResultMeta, l2: AsyncL2 | null = null): Promise<void> {
+  if (meta.delivered && l2) {
+    await db.execute(sql`
+      UPDATE x402_l1_purchases
+      SET raw_response_meta = raw_response_meta || jsonb_build_object(${ASYNC_RESULT_META_KEY}::text, ${JSON.stringify(meta)}::jsonb)
+            || CASE WHEN (l2_schema IS NULL OR l2_schema = 'not_checked') AND coalesce(jsonb_typeof(raw_response_meta->'l2'), 'null') = 'null'
+                    THEN jsonb_build_object('l2', ${JSON.stringify(l2.detail)}::jsonb) ELSE '{}'::jsonb END,
+          l2_schema = CASE WHEN (l2_schema IS NULL OR l2_schema = 'not_checked') AND coalesce(jsonb_typeof(raw_response_meta->'l2'), 'null') = 'null'
+                           THEN ${l2.status} ELSE l2_schema END
+      WHERE id = ${id}::uuid AND status = 'settled' AND http_status_paid = ${ACCEPTED_NOT_DONE_HTTP}
+        AND jsonb_typeof(raw_response_meta) = 'object'
+    `);
+    return;
+  }
   await db.execute(sql`
     UPDATE x402_l1_purchases
     SET raw_response_meta = raw_response_meta || jsonb_build_object(${ASYNC_RESULT_META_KEY}::text, ${JSON.stringify(meta)}::jsonb)
@@ -481,9 +593,10 @@ export async function runAsyncResultFollow(
   const targets = pickAsyncTargets(rows);
   const outcomes: Partial<Record<AsyncOutcome, number>> = {};
   for (const t of targets) {
-    const r = await fetchAsyncResult(t.url, { resourceUrl: t.row.resourceUrl, blind: t.row.blind, fetchImpl: deps.fetchImpl, resolve: deps.resolve });
+    const r = await fetchAsyncResult(t.url, { resourceUrl: t.row.resourceUrl, blind: t.row.blind, fetchImpl: deps.fetchImpl, resolve: deps.resolve, declaredSchema: t.row.declaredSchema });
     outcomes[r.outcome] = (outcomes[r.outcome] ?? 0) + 1;
-    await writeAsyncMeta(db, t.row.id, nextAsyncMeta(t.row.prev, (deps.now ?? (() => new Date()))(), r));
+    const meta = nextAsyncMeta(t.row.prev, (deps.now ?? (() => new Date()))(), r);
+    await writeAsyncMeta(db, t.row.id, meta, r.l2 ?? null);
   }
   return { enabled: true, reason: flag.reason, candidates: rows.length, fetched: targets.length, outcomes };
 }

@@ -14,7 +14,7 @@ import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 const PATH = "/how-verdicts-work";
-const PAGE_DATE = "2026-11-30";
+const PAGE_DATE = "2026-12-09";
 
 export const metadata: Metadata = pageMetadata({
   title: "How vet402 verdicts work",
@@ -130,6 +130,15 @@ export default async function HowVerdictsWorkPage() {
             evidence, stale delivery, money that moved without delivery, and similar patterns each carry their own
             reason codes in the tables below.
           </p>
+          <p className="doc-p">
+            A 202 Accepted means the seller took the job and will finish it later. vet402 fetches the result URL in its
+            body without paying. Since rules 2026-12-09.1, when vet402 fetched that URL itself and the final answer said
+            the job failed, was cancelled or expired, or was a 404 or 410, the purchase is a failure on the seller&apos;s
+            side once vet402 can show from the row that the failure was not its own, and it is confirmed only when such a
+            failure is seen on two different UTC days. A 202 vet402 could not fetch, one it stopped fetching before a
+            final answer, and one bought from an unlisted wallet stay result unseen, a WARN that never counts against
+            the seller.
+          </p>
         </section>
 
         <section className="space-y-2">
@@ -138,7 +147,7 @@ export default async function HowVerdictsWorkPage() {
             <span>As promised (L2)</span>
           </h2>
           <p className="doc-p">
-            L2 runs only when the paid request in the same purchase answered 2xx other than 202 Accepted. A 202 Accepted whose result vet402 later fetched and found complete counts as delivered for L1 since rules 2026-12-08.2, and L2 does not check it, because the paid response body is the 202 receipt. vet402 checks
+            L2 runs when the paid request in the same purchase answered 2xx other than 202 Accepted. A 202 Accepted whose result vet402 later fetched and found complete counts as delivered for L1 since rules 2026-12-08.2. Since rules 2026-12-09.1 that result counts only when it carries something other than status words (an answer such as {'{"status":"done"}'} alone does not), and L2 checks the body of that result, because the paid response body is only the 202 receipt. A 202 delivered before 2026-12-09.1 keeps no L2 reading. vet402 checks
             whether the delivered body carries the keys the seller&apos;s output declaration marks as required. It does not
             judge whether the values are correct. A listing with no declaration to check against reads undeclared. A body
             vet402 has not yet compared against a declaration reads not checked.

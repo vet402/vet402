@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { awayFromUtcMidnight } from "./helpers/utc-midnight";
 
 const FUNDED_PAYER = async () => 1_000_000_000n;
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -231,6 +232,8 @@ if (!TEST_DB) {
     };
 
     await t.test("旗 OFF・設定 0: summary と有料リクエストの順が旗なし経路と deepEqual", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       await setSpendingHalt({ enabled: false, reason: "test", updatedBy: "test" });
       const variants: (() => void)[] = [
         () => setTierFlags(false),
@@ -274,6 +277,8 @@ if (!TEST_DB) {
     });
 
     await t.test("旗 ON: 決済インデックス上位を古い順に買う（topN の外・周期内・価格超は選ばない）", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       await seedRanking();
       const w = wall(ALL);
       const s = await run(w);
@@ -284,6 +289,8 @@ if (!TEST_DB) {
     });
 
     await t.test("日次上限: tier_agg の 1 日 $0.014 なら 2 件まで。3 件目は capSkipped", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, { L1_AGG_DAILY_CAP_USDC: "0.014", AGG_TIER_TOP_N: "10" });
       await seedRanking();
       const w = wall(ALL);
@@ -294,6 +301,8 @@ if (!TEST_DB) {
     });
 
     await t.test("周期: 48 時間以内に tier_agg で買っていた host は選ばない", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, { L1_AGG_TARGET_INTERVAL_H: "48", AGG_TIER_TOP_N: "5" });
       await seedRanking();
       await paidHistory(A.url, { hours: 12 });
@@ -306,6 +315,8 @@ if (!TEST_DB) {
     });
 
     await t.test("目録は 1 回の上限以下、402 の額は上限超: 署名も支払いもせず tier_agg_lane_cap", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, {
         L1_AGG_DAILY_CAP_USDC: "1",
         L1_AGG_MAX_PRICE_PER_CALL_USDC: "0.05",
@@ -324,6 +335,8 @@ if (!TEST_DB) {
     });
 
     await t.test("1 回の価格: 402 の額が上限を超えたら署名しない", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, { L1_AGG_MAX_PRICE_PER_CALL_USDC: "0.01" });
       const F2: Listing = { ...F, wallAmount: "15000" };
       const listings = [A, B, C, D, E, F2, ORDINARY];
@@ -343,6 +356,8 @@ if (!TEST_DB) {
     });
 
     await t.test("topN: 指数 4 位以下は tier_agg に入らない", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, { AGG_TIER_TOP_N: "2" });
       await seedRanking();
       await run(wall(ALL));
@@ -353,6 +368,8 @@ if (!TEST_DB) {
     });
 
     await t.test("共有の日次 $25 の内側: 残り $0.01 なら tier_agg は 1 件だけ", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       setTierFlags(true, { L1_AGG_DAILY_CAP_USDC: "1" });
       await seedRanking();
       const zId = await endpointId(ORDINARY.url);
@@ -368,6 +385,8 @@ if (!TEST_DB) {
     });
 
     await t.test("停止スイッチ: 立っていれば tier_agg も 1 リクエストも出さない", async () => {
+      // 種・実行・「今日の行」の読みを同じ UTC 日に置く（2026-12-09 00:00:00Z ちょうどに [] で落ちた）。
+      await awayFromUtcMidnight();
       await seedRanking();
       await setSpendingHalt({ enabled: true, reason: "test halt", updatedBy: "test" });
       try {

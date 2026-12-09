@@ -46,8 +46,8 @@ import {
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
 import { decidePayer, l1BasisOf, type PayerOptions } from "@/lib/decision/rules";
-import { ASYNC_RESULT_COUNTED_SINCE_MS, ASYNC_RESULT_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
-import { ASYNC_RESULT_RULE_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
+import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_COUNTED_SINCE_MS, ASYNC_RESULT_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { ASYNC_RESULT_CONTENT_RULE_TEXT, ASYNC_RESULT_RULE_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { asyncMetaDeliveredSql } from "@/lib/observatory/delivery";
 import { buildAsyncFollowOffSnapshot } from "./helpers/async-follow-off-snapshot";
 import { buildRecordSides, recordRowKey } from "@/lib/sellers/board";
@@ -228,9 +228,13 @@ test("async-result-follow.ts は署名・支払いのモジュールを import �
       "@/lib/net/public-address",
       "@/lib/net/safe-fetch",
       "@/lib/observatory/delivery",
+      // 2026-12-09.1: 結果の本文に L2 を当てる純関数（node:crypto だけを読む・下で固定）。
+      "@/lib/observatory/l2-check",
       "drizzle-orm",
     ].sort(),
   );
+  const l2Deps = [...readFileSync(join(process.cwd(), "src/lib/observatory/l2-check.ts"), "utf8").matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(l2Deps, ["node:crypto"]);
   for (const f of ["src/lib/net/safe-fetch.ts", "src/lib/net/pinned-fetch.ts", "src/lib/net/public-address.ts"]) {
     const deps = [...readFileSync(join(process.cwd(), f), "utf8").matchAll(/from "([^"]+)"/g)].map((m) => m[1]);
     for (const d of deps) assert.ok(["./pinned-fetch", "./public-address", "node:dns/promises", "node:net", "undici"].includes(d), `${f} imports ${d}`);
@@ -244,8 +248,10 @@ test("async-result-follow.ts は署名・支払いのモジュールを import �
 test("分類: 200 でも status が処理中なら届いていない（本番 cc0.company の形）", () => {
   const j = (o: unknown) => ({ httpStatus: 200, contentType: "application/json", bytes: 100, text: JSON.stringify(o) });
   assert.equal(classifyAsyncAnswer(j({ job: { id: "x", status: "processing" } })), "pending");
-  assert.equal(classifyAsyncAnswer(j({ status: "complete", deliverable: {} })), "delivered");
-  assert.equal(classifyAsyncAnswer(j({ job_id: "x", status: "completed" })), "delivered");
+  // 2026-12-09.1: 完了の語に加えて状態の語以外の中身が要る（空の deliverable・job_id だけは届いていない）。
+  assert.equal(classifyAsyncAnswer(j({ status: "complete", deliverable: { url: "https://cdn.example/x.png" } })), "delivered");
+  assert.equal(classifyAsyncAnswer(j({ status: "complete", deliverable: {} })), "unknown");
+  assert.equal(classifyAsyncAnswer(j({ job_id: "x", status: "completed" })), "unknown");
   assert.equal(classifyAsyncAnswer(j({ status: "failed" })), "failed");
   assert.equal(classifyAsyncAnswer(j({ result: "something" })), "unknown");
   assert.equal(classifyAsyncAnswer({ httpStatus: 404, contentType: "application/json", bytes: 25, text: '{"error":"Job not found"}' }), "gone");
@@ -278,7 +284,8 @@ test("記録: 回数を数え、届いた・消えた・回数を使い切った
   assert.equal(d.delivered, true);
   assert.equal(d.final, true);
   assert.equal(nextAsyncMeta(null, t, { outcome: "gone", httpStatus: 404, bytes: 0, contentType: null }).final, true);
-  assert.deepEqual(Object.keys(d).sort(), ["attempts", "bytes", "contentType", "delivered", "fetchedAt", "final", "firstFetchedAt", "httpStatus", "outcome"]);
+  // 2026-12-09.1: hasContent（結果の本文に状態の語以外の中身があったか）を足した。本文と URL は残さない。
+  assert.deepEqual(Object.keys(d).sort(), ["attempts", "bytes", "contentType", "delivered", "fetchedAt", "final", "firstFetchedAt", "hasContent", "httpStatus", "outcome"]);
 });
 
 // ------------------------------------------------------------
@@ -343,7 +350,7 @@ test("スイッチが入っているときだけ取りに行き、行ごとに 1
     resolve: PUBLIC_DNS,
     fetchImpl: async (url) => {
       urls.push(url);
-      return new Response(JSON.stringify({ status: "completed" }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ status: "completed", result: { text: "ok" } }), { status: 200, headers: { "content-type": "application/json" } });
     },
     loadRows: async () => [
       { id: "11111111-1111-1111-1111-111111111111", resourceUrl: RES, bodyHead: '{"poll_url":"/jobs/1"}', blind: false, automatedAccessProhibited: false, prev: null },
@@ -526,13 +533,18 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   // 判定（WARN/ALLOW・理由・L1/L2 の数・settledNotDelivered）と理由の文は 1 文字も変わらない。
   assert.deepEqual(got.decisions, expected.decisions);
   assert.deepEqual(got.texts.reasonText, expected.texts.reasonText);
-  // 許す差 1: 版名（main は 2026-12-08.1、変更後は 2026-12-08.2）。
+  // 許す差 1: 版名（main は 2026-12-08.1、変更後は 2026-12-08.2、2026-12-09 から 2026-12-09.1）。
   assert.equal(expected.texts.rulesVersion, "2026-12-08.1");
-  assert.equal(got.texts.rulesVersion, ASYNC_RESULT_RULES_ROW.version);
-  // 許す差 2: 規則の文に足した 1 文と、その文の頭の版名。これを戻すと main の文と一致する。
+  assert.equal(got.texts.rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW.version);
+  // 許す差 2: 規則の文に足した文（2026-12-08.2 と 2026-12-09.1 の 1 文ずつ）と、その文の頭の版名。これを戻すと main の文と一致する。
   const back = (t: string) => {
     assert.ok(t.includes(ASYNC_RESULT_RULE_TEXT), "the added rule sentence must be present");
-    return t.replace(ASYNC_RESULT_RULE_TEXT, "").split(`Rules ${ASYNC_RESULT_RULES_ROW.version} `).join(`Rules ${expected.texts.rulesVersion} `);
+    assert.ok(t.includes(ASYNC_RESULT_CONTENT_RULE_TEXT), "the 2026-12-09.1 rule sentence must be present");
+    return t
+      .replace(ASYNC_RESULT_RULE_TEXT, "")
+      .replace(ASYNC_RESULT_CONTENT_RULE_TEXT, "")
+      .split(`Rules ${ASYNC_RESULT_CONTENT_RULES_ROW.version} `)
+      .join(`Rules ${expected.texts.rulesVersion} `);
   };
   assert.equal(back(got.texts.rules), expected.texts.rules);
   assert.equal(back(got.texts.openapiReasonCodes), expected.texts.openapiReasonCodes);

@@ -1159,7 +1159,8 @@ export default async function ObservatoryMethodologyPage() {
           money: vet402 confirmed the transfer on-chain. <code>delivered</code> is a statement about
           the answer: the attempt is <code>settled</code> <em>and</em> the paid request answered HTTP{" "}
           <code>2xx</code> other than <code>202 Accepted</code> with a non-empty body, or answered{" "}
-          <code>202 Accepted</code> and vet402 later fetched its result and found the job complete (below). It does not show
+          <code>202 Accepted</code> and vet402 later fetched its result and found the job complete with something other than
+          status words in the answer (below). It does not show
           the content is what was paid for: a <code>200</code> with an error in its body can count as
           delivered, and L2 looks at the shape alone. A seller can take the payment and answer <code>400</code>, and that row
           is settled and not delivered. Both counts are published side by side on the endpoint
@@ -1182,17 +1183,27 @@ export default async function ObservatoryMethodologyPage() {
           settled <code>202</code> whose body names a result URL on the listing&apos;s own host (https, port 443, no
           credentials), with a plain <code>GET</code> carrying no payment, at most {ASYNC_FOLLOW_MAX_ATTEMPTS} times,{" "}
           {ASYNC_FOLLOW_MIN_INTERVAL_HOURS} hours apart. A <code>202</code> counts as delivered only when the answer is JSON whose
-          status says the job is complete; only fetches made after rules 2026-12-08.2 took effect count.{" "}
+          status says the job is complete. Only fetches made after rules 2026-12-08.2 took effect count. Since rules
+          2026-12-09.1 the answer must also carry something other than status words, ids, timestamps and result URLs (
+          {'{"status":"done"}'} alone is not a delivery), and L2 checks that answer against the catalog&apos;s output
+          declaration and writes the reading to the row&apos;s <code>l2_schema</code>.{" "}
           <code>l1.asyncResultFollow</code> puts each settled <code>202</code> (<code>settledAccepted202</code>) in one of nine
           buckets: <code>delivered</code> (complete, counted in <code>l1.delivered</code>), <code>pending</code> (still
-          processing), <code>unknown</code> (a <code>2xx</code> that reads as neither), <code>failed</code> (the seller said
+          processing), <code>unknown</code> (a <code>2xx</code> that reads as neither, or says complete with nothing but status
+          words in it), <code>failed</code> (the seller said
           failed, cancelled or expired), <code>gone</code> (<code>404</code> or <code>410</code>), <code>error</code> (another{" "}
           <code>4xx</code> or a <code>5xx</code>), <code>refused</code> (the URL broke those rules, so vet402 did not fetch
           it), <code>unreachable</code> (timed out or no connection) and <code>not_followed</code> (not fetched yet, including
           a <code>202</code> whose body names no result URL). The buckets sum to <code>settledAccepted202</code>, and{" "}
           <code>settledAccepted202</code> minus <code>delivered</code> is <code>accepted202</code>. A{" "}
           <code>delivered</code> row leaves the unseen count; a <code>gone</code>, <code>failed</code> or{" "}
-          <code>error</code> stays unseen and is not counted against the seller. A row with no HTTP answer names no
+          <code>error</code> stays in the unseen count. Since rules 2026-12-09.1 a <code>gone</code> or <code>failed</code>{" "}
+          that is final (vet402 fetched the URL itself and got that answer) is a failure on the seller&apos;s side on{" "}
+          <code>/sellers</code> and in the decision when vet402 can show from the row that the failure was not its own
+          (signed, terms recorded, funded, declared input sent), confirmed like any other seller-side failure on two
+          different UTC days. A row vet402 could not fetch (<code>refused</code>, <code>not_followed</code>), one it
+          stopped fetching before a final answer (<code>pending</code>, <code>unknown</code>, <code>unreachable</code>,{" "}
+          <code>error</code>), and a row bought from an unlisted wallet are never counted against the seller. A row with no HTTP answer names no
           result URL and is not fetched. The ledger export carries the same per row with{" "}
           <code>?include=async_result</code>: <code>result_unseen</code> (<code>true</code> or <code>false</code> on settled
           rows) and <code>async_result</code> (the bucket, on settled <code>202</code> rows).

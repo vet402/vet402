@@ -352,7 +352,10 @@ if (!TEST_DB) {
       assert.equal(verifyProofBundle({ purchaseId: ids[0], bundle: other, servedJwks: jwks, dayPayload, head, pinnedKeys }).ok, false);
 
       // 日のバイト列を 1 バイト変える。
-      const r3 = check(a, dayPayload.replace('"settled"', '"settlee"'));
+      const tamperedDay = dayPayload.replace('"settled"', '"settlee"');
+      // 置き換えが当たらなければ同じバイト列を渡すだけになり、day_root が落ちる理由を確かめていないことになる。
+      assert.notEqual(tamperedDay, dayPayload, "日のバイト列に \"settled\" が無く、書き換えが起きていない");
+      const r3 = check(a, tamperedDay);
       assert.deepEqual(r3.checks.filter((c) => !c.pass).map((c) => c.name), ["day_root"]);
 
       // 同じことを CLI でも: 表の受領証の本文を 1 文字変える（試験の DB には追記だけの trigger を入れていない）。

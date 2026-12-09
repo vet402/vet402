@@ -53,7 +53,7 @@
 //
 // 公開面の文言を持つので tests/claims-registry.test.ts の走査対象（publicSurfaces）に入っている。
 // ============================================================
-import { heldReasonOf, isDelivered, type HeldReason } from "@/lib/observatory/delivery";
+import { ACCEPTED_NOT_DONE_HTTP, heldReasonOf, isDelivered, type HeldReason } from "@/lib/observatory/delivery";
 import {
   BODY_NOT_SENT_REFUSAL_HTTP,
   bodyNotSentOnOurSide,
@@ -177,6 +177,17 @@ const BASE_FIX_MODES: readonly FixMode[] = [
     title: "Server error on the paid request",
     what: "vet402 signed the payment and the paid request got a 5xx.",
     fix: "Check the route's logs: the handler or its upstream failed on the paid request.",
+    side: "seller",
+    effort: 2,
+  },
+  // 2026-12-09.1（オーナー決定 12/09）: 決済済みの 202 で、vet402 が結果の URL を自分で追いかけ、売り手が final の失敗
+  // （failed・取消・期限切れ）か 404 / 410 と答えた行。delivery.ts asyncMetaFinalFailureSql の印（meta.asyncFinal）がある行だけ。
+  // 追いかけられなかった行・途中で止まった行・盲検の行には印が付かないので、ここに来ない（accepted_not_delivered のまま）。
+  {
+    key: "async_result_failed",
+    title: "Paid, queued, and the job then failed",
+    what: "The payment settled on-chain and the paid request got 202 Accepted with a result URL. vet402 fetched that URL itself (https, same host as the listing, no payment) and the seller's final answer said the job failed, was cancelled or expired, or the result URL answered 404 or 410.",
+    fix: "Finish the job the payment was taken for, or return the result with a 200 to the paid request. Keep the result URL in the 202 answering until the result has been fetched.",
     side: "seller",
     effort: 2,
   },
@@ -327,7 +338,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "accepted_not_delivered",
     title: "Paid, and the answer held no result yet",
-    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. Since rules 2026-12-08.2 vet402 fetches the result URL named in a 202 body (https, same host as the listing, no payment) and counts the purchase as delivered once that answer says the job is complete. Until then it is not counted as delivered. For a 202, it is not counted as a failed delivery either.",
+    what: "The payment settled on-chain, and the paid request got 202 Accepted (the work was queued, for example with a status such as processing or settlement_pending_reconciliation) or a 2xx with an empty body. Since rules 2026-12-08.2 vet402 fetches the result URL named in a 202 body (https, same host as the listing, no payment) and counts the purchase as delivered once that answer says the job is complete and, since rules 2026-12-09.1, carries something other than status words. Until then it is not counted as delivered. For a 202, it is not counted as a failed delivery either, unless that answer is a final failure (see Paid, queued, and the job then failed).",
     fix: "This page does not count it as the seller's fault. If the result can be ready at once, return it with a 200 to the paid request.",
     side: "unsorted",
     effort: 2,
@@ -830,6 +841,16 @@ export function evidenceOf(r: SellerRowFacts): SellerSideEvidence {
   };
 }
 
+/**
+ * 2026-12-09.1: 決済済みの 202 で、vet402 が追いかけて final の failed・gone と確かめた印があるか
+ * （delivery.ts asyncMetaFinalFailureSql が読み手の SQL で付ける meta.asyncFinal。盲検・発効前・final でない行には付かない）。
+ */
+export function isAsyncFinalFailure(r: Pick<SellerRowFacts, "status" | "httpStatusPaid" | "meta">): boolean {
+  if (r.status !== "settled" || r.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP) return false;
+  const v = r.meta?.asyncFinal;
+  return v === "failed" || v === "gone";
+}
+
 /** 有料の要求（署名した後）の HTTP から。 */
 function paidMode(code: number | null, settled: boolean): string {
   if (code === null) return "no_response_paid";
@@ -877,7 +898,12 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (held === "unsettled_4xx") return "refused_no_charge";
   if (isAnsweredWithoutCharge(r)) return "answered_no_charge";
   // 決済済みの 2xx で届いた形でない（202 Accepted・空の本文）: お金は動いたが結果は届いていない（2026-09-29 監査 7 周目）。
-  if (r.status === "settled" && inRange(r.httpStatusPaid, 200, 299)) return "accepted_not_delivered";
+  // 2026-12-09.1: そのうち 202 で、vet402 が追いかけて final の failed・gone と確かめた行（meta.asyncFinal）は、vet402 に落ち度が
+  // 無いと示せるとき（署名・条件の記録・資金・宣言の入力を送った）だけ売り手の側の候補。示せなければ今までどおり not sorted。
+  if (r.status === "settled" && inRange(r.httpStatusPaid, 200, 299)) {
+    if (isAsyncFinalFailure(r) && ev.signed && ev.terms && ev.funds === "funded" && ev.inputs === "sent") return "async_result_failed";
+    return "accepted_not_delivered";
+  }
   // (a) 署名していない
   if (NOT_PAID_STATUSES.has(r.status)) {
     if (r.status === "no_402") return unpaidMode(r.unpaidStatus);

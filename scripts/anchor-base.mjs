@@ -6,6 +6,9 @@
  * vet402-anchor:v1:<day>:<root>:commitments:<sha256>. If that fingerprint cannot be read, the root is
  * still anchored without it and the run exits 3 so the daily wrapper raises an alert.
  * If registering the mined tx still fails after retries, it prints `unregistered <day> <tx>` and exits 4.
+ * Since 2026-12-09 each run first looks on Base for anchors this wallet already sent for a sealed day that
+ * /anchors still lists without anchoredTx (a run that exited 4, or stopped between sending and registering),
+ * and registers them instead of sending a second anchor. That step only reads the chain; it signs nothing.
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -25,6 +28,10 @@ const PREFIX = "vet402-anchor:v1";
 const COMMITMENTS_TAG = "commitments";
 const CHAIN_ID = 8453;
 const HASH_RE = /^[0-9a-f]{64}$/;
+const ANCHOR_MESSAGE_RE = /^vet402-anchor:v1:(\d{4}-\d{2}-\d{2}):([0-9a-f]{64})(?::commitments:([0-9a-f]{64}))?$/;
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+/** How many of the wallet's newest nonces to look back at when /anchors names no anchoredTx at all. */
+const RECOVER_MAX_SCAN = 16;
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -88,7 +95,7 @@ function loadKey() {
   return raw;
 }
 
-async function pendingDays() {
+async function anchorRows() {
   // The public GET is CDN-cached. A stale list re-sent an already anchored day on 2026-11-24
   // (2026-08-14, second tx 0xc01f7b90…, register 409). Read past the cache every time.
   const res = await fetch(`${apiBase}/api/v1/observatory/anchors?days=366&fresh=${Date.now()}`, {
@@ -100,11 +107,92 @@ async function pendingDays() {
     process.exit(2);
   }
   const body = await res.json();
-  const anchors = Array.isArray(body.anchors) ? body.anchors : [];
-  return anchors
+  return Array.isArray(body.anchors) ? body.anchors : [];
+}
+
+/** Sealed days without anchoredTx, oldest first. */
+export function pendingOf(rows) {
+  return rows
     .filter((r) => r && r.rootHash && r.anchoredTx == null)
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
-    .slice(0, Math.max(1, maxN));
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+
+/**
+ * 2026-12-09: 刻んだのに登録されていない日を Base から探す（読むだけ・署名しない）。
+ * /anchors で anchoredTx が空の封印日について、刻む財布が送った tx を nonce で辿り、その日・その root の成功した刻印
+ * （自分宛て・value 0・calldata が vet402-anchor:v1:<day>:<root>）を返す。辿るのは、/anchors が載せる最新の登録済み tx の
+ * nonce の次から今の nonce − 1 まで（登録済みが無ければ最新の RECOVER_MAX_SCAN 本）。nonce の tx は、財布の nonce が
+ * k を超える最初のブロックを二分探索して見つける（cli/verify-proof.ts と同じ読み方）。同じ日の刻印が 2 本あれば先の 1 本。
+ * client: viem の public client と同じ形（getTransactionCount・getBlockNumber・getBlock・getTransaction・getTransactionReceipt）。
+ */
+export async function findUnregisteredAnchors({ client, signer, rows, maxScan = RECOVER_MAX_SCAN }) {
+  const pending = new Map(pendingOf(rows).map((r) => [r.day, String(r.rootHash).toLowerCase()]));
+  if (pending.size === 0) return [];
+  const sig = signer.toLowerCase();
+  const nonceNow = Number(await client.getTransactionCount({ address: signer, blockTag: "latest" }));
+  let fromNonce = Math.max(0, nonceNow - maxScan);
+  let lo = 0n;
+  const listed = rows
+    .filter((r) => r && typeof r.anchoredTx === "string" && r.anchoredTx !== "")
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+  for (const row of listed.slice(0, 1)) {
+    const t = await client.getTransaction({ hash: row.anchoredTx });
+    if (t && String(t.from).toLowerCase() === sig && t.blockNumber != null) {
+      fromNonce = Math.max(fromNonce, Number(t.nonce) + 1);
+      lo = BigInt(t.blockNumber);
+    }
+  }
+  if (fromNonce >= nonceNow) return [];
+  const head = BigInt(await client.getBlockNumber());
+  const found = [];
+  for (let k = fromNonce; k < nonceNow && pending.size > 0; k += 1) {
+    let a = lo;
+    let b = head;
+    while (a < b) {
+      const mid = (a + b) / 2n;
+      const c = Number(await client.getTransactionCount({ address: signer, blockNumber: mid }));
+      if (c > k) b = mid;
+      else a = mid + 1n;
+    }
+    const block = await client.getBlock({ blockNumber: a, includeTransactions: true });
+    const tx = (block?.transactions ?? []).find(
+      (t) => typeof t === "object" && t !== null && String(t.from).toLowerCase() === sig && Number(t.nonce) === k,
+    );
+    if (!tx) continue;
+    lo = a;
+    if (String(tx.to ?? "").toLowerCase() !== sig || BigInt(tx.value ?? 0n) !== 0n) continue;
+    let message = "";
+    try {
+      message = hexToString(tx.input);
+    } catch {
+      continue;
+    }
+    const m = ANCHOR_MESSAGE_RE.exec(message);
+    if (!m || pending.get(m[1]) !== m[2]) continue;
+    const rc = await client.getTransactionReceipt({ hash: tx.hash });
+    if (!rc || rc.status !== "success") continue;
+    found.push({ day: m[1], txHash: tx.hash, nonce: k });
+    pending.delete(m[1]);
+  }
+  return found;
+}
+
+/** /anchors が今その日に載せている tx（読めなければ null）。409 のときに、登録済みの tx が自分の tx かを確かめる。 */
+export async function readRegisteredTx(day, opts = {}) {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const base = opts.apiBase ?? apiBase;
+  try {
+    const res = await fetchImpl(`${base}/api/v1/observatory/anchors?days=366&from=${day}&fresh=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "cache-control": "no-cache" },
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const row = (Array.isArray(body?.anchors) ? body.anchors : []).find((r) => r && r.day === day);
+    return row && typeof row.anchoredTx === "string" && row.anchoredTx !== "" ? row.anchoredTx : null;
+  } catch {
+    return null;
+  }
 }
 
 async function estimateCost(client, from, data) {
@@ -144,7 +232,15 @@ export async function registerTxWithRetry(day, txHash, opts = {}) {
         return true;
       }
       if (status === 409) {
-        console.log(`registered ${day} → ${txHash} (already registered: ${body.error ?? "409"})`);
+        // 2026-12-09: 409 は「その日に tx が登録済み」。登録済みの tx が自分の tx とは限らないので読み直して出し分ける。
+        const current = await readRegisteredTx(day, { fetchImpl, apiBase: base });
+        if (current !== null && current.toLowerCase() === String(txHash).toLowerCase()) {
+          console.log(`registered ${day} → ${txHash} (already registered: ${body.error ?? "409"})`);
+        } else if (current !== null) {
+          console.log(`already registered ${day} → ${current} (another tx; this tx ${txHash} is not the registered one: ${body.error ?? "409"})`);
+        } else {
+          console.log(`already registered ${day} → unknown tx (${body.error ?? "409"}; /anchors could not be read to compare with ${txHash})`);
+        }
         return true;
       }
       error = body.error ?? res.statusText ?? "";
@@ -172,16 +268,52 @@ async function registerTx(day, txHash) {
 }
 
 async function main() {
-  const pending = await pendingDays();
-  if (pending.length === 0) {
+  const rows = await anchorRows();
+  if (pendingOf(rows).length === 0) {
     console.log("no sealed days with empty anchoredTx");
+    return;
+  }
+  const key = loadKey();
+  const publicClient = createPublicClient({ chain: base, transport: http(rpcUrl) });
+  // 2026-12-09: 刻んだのに登録されていない日を先に登録する（刻み直さない・チェーンを読むだけ）。
+  const signer = key ? privateKeyToAccount(key).address : (process.env.ANCHOR_BASE_SIGNER ?? "").trim();
+  const recoveredDays = new Set();
+  let recoverFailed = false;
+  if (ADDRESS_RE.test(signer)) {
+    let found;
+    try {
+      found = await findUnregisteredAnchors({ client: publicClient, signer, rows });
+    } catch (e) {
+      // 読めないまま刻むと、同じ日を 2 本刻むことがある。刻まずに止める（次の実行で読み直す）。
+      console.error(`unregistered anchor scan failed, not anchoring this run: ${e instanceof Error ? e.message : String(e)}`);
+      process.exit(2);
+    }
+    for (const f of found) {
+      recoveredDays.add(f.day);
+      console.log(`found unregistered anchor ${f.day} ${f.txHash} (nonce ${f.nonce})`);
+      if (dryRun) {
+        console.log(`would register ${f.day} → ${f.txHash}`);
+        continue;
+      }
+      if (!postSecret || !(await registerTxWithRetry(f.day, f.txHash))) {
+        console.log(`unregistered ${f.day} ${f.txHash}`);
+        recoverFailed = true;
+      }
+    }
+  } else {
+    console.log("unregistered anchor scan skipped: set ANCHOR_BASE_SIGNER for a dry run");
+  }
+  const pending = pendingOf(rows)
+    .filter((r) => !recoveredDays.has(r.day))
+    .slice(0, Math.max(1, maxN));
+  if (pending.length === 0) {
+    if (recoverFailed) process.exit(4);
+    console.log("no sealed days left to anchor after registering found anchors");
     return;
   }
   const commitmentsHash = await readCommitmentsHash();
   if (commitmentsHash) console.log(`commitments ${commitmentsHash}`);
   else console.error("commitments fingerprint unavailable: anchoring the root without it");
-  const key = loadKey();
-  const publicClient = createPublicClient({ chain: base, transport: http(rpcUrl) });
   const capWei = parseEther(String(maxGasEth));
   let spentWei = 0n;
 
@@ -236,6 +368,7 @@ async function main() {
     spentWei += est.maxWei;
     await registerTx(day, hash);
   }
+  if (recoverFailed) process.exit(4);
   if (!commitmentsHash) {
     console.error("commitments fingerprint was not anchored in this run");
     process.exit(3);

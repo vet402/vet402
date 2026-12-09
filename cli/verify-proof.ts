@@ -762,6 +762,23 @@ export function finalVerdict(
   };
 }
 
+/**
+ * 2026-12-09: 証明の API が not_covered（その日の payload に merkle-root の行が無い・PROOF_FROM_DAY より前の日）と答えたときの
+ * 最後の行と exit コード。error（値が読めなかった・exit 1）と区別する。この CLI では確かめられない日であって、偽物の証拠ではない。
+ * 受領証の行（purchase-receipt:v1）は scripts/verify-receipt.ts で日の payload と照らせる。
+ */
+export const NOT_COVERED_EXIT = 5;
+export function notCoveredVerdict(status: number, body: unknown): { line: string; code: number } | null {
+  if (status !== 404 || typeof body !== "object" || body === null) return null;
+  const b = body as { error?: unknown; day?: unknown };
+  if (b.error !== "not_covered") return null;
+  const day = typeof b.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.day) ? b.day : null;
+  return {
+    line: `not_covered (${day ? `${day} is` : "the day is"} before ${proofFromDay()}, when the day payload began to carry a merkle-root line; this CLI cannot check it. Check the purchase-receipt line in the day payload with scripts/verify-receipt.ts instead)`,
+    code: NOT_COVERED_EXIT,
+  };
+}
+
 /** 照合していないことの一覧（毎回出す）。 */
 export function notCheckedNote(nonceChecked: boolean): string {
   const items = ["the RPC itself is trusted (use --rpc with your own Base node)"];
@@ -915,7 +932,24 @@ export async function run(
   const held = opts.heldReceipt ?? null;
   const heldSha = held?.body ? shaHex(PREFIX + jcs(held.body)) : held?.receiptSha256?.toLowerCase() ?? null;
   const q = heldSha ? `?receipt_sha256=${heldSha}` : "";
-  const bundle = (await getJson(`${base}/api/v1/receipts/${encodeURIComponent(purchaseId)}/proof${q}`)) as ProofBundle;
+  const proofUrl = `${base}/api/v1/receipts/${encodeURIComponent(purchaseId)}/proof${q}`;
+  const proofRes = await fetch(proofUrl);
+  if (!proofRes.ok) {
+    const text = await proofRes.text();
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+    const nc = notCoveredVerdict(proofRes.status, parsed);
+    if (nc) {
+      console.log(nc.line);
+      return nc.code;
+    }
+    throw new Error(`${proofUrl} -> HTTP ${proofRes.status}: ${text.slice(0, 200)}`);
+  }
+  const bundle = (await proofRes.json()) as ProofBundle;
   const servedJwks = (await getJson(`${base}/.well-known/vet402-keys.json`).catch(() => null)) as { keys: Jwk[] } | null;
   const dayRes = await fetch(`${base}/api/v1/observatory/anchors/day?day=${encodeURIComponent(bundle.day)}`);
   if (!dayRes.ok) throw new Error(`anchors/day -> HTTP ${dayRes.status}`);

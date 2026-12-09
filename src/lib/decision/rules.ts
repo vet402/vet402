@@ -104,6 +104,11 @@
 //   2026-12-08.1（202 と応答なし）: お金が動いた 202 Accepted と、支払い付きの要求に HTTP の答えが無い行（vet402 が結果を
 //     見届けなかった）は、売り手の側（確定）でない限り l1_paid_not_delivered と settled_not_delivered に数えない。代わりに
 //     l1_paid_result_unseen（WARN・allow_without_l1 でも免除しない）を付ける。本番 30 日で 32 掲載の理由が入れ替わる。
+//   2026-12-09.1（202 の結果・オーナー決定 12/09）: (1) 取りに行った 202 の結果は、本文に状態の語以外の中身があるときだけ届いた
+//     （async-result-follow.ts）。L2 も結果の本文に当てる（seller-facts.ts isL2ReadableDelivery）。(2) vet402 が自分で追いかけて
+//     final の failed・gone と確かめた 202（盲検でない・発効より後）は、fix-modes.ts async_result_failed で売り手の側の候補になり、
+//     他の失敗と同じく別の UTC 日に 2 回で確定する。確定した行は paid_undelivered_seller_side に入り、2 回以上で BLOCK。この式は
+//     変えない（入れる行が増えるだけ）。追いかけられなかった・途中で止まった・盲検の 202 は今までどおり l1_paid_result_unseen（WARN）。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
 //            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅) ∨ wash_dominated ∨ operator_blacklist
 //   WARN  if l0 = unverified ∨ L1 の証拠なし／古い（オプトイン無し）∨ 結論なし（l1_inconclusive）

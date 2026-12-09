@@ -24,13 +24,27 @@ const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00
  */
 export const ASYNC_RESULT_RULES_ROW = { version: "2026-12-08.2", effectiveAtUtc: "2026-12-08T06:00:00.000Z" } as const;
 
+/**
+ *   2026-12-09.1  取りに行った 202 の結果は、本文に status などの状態の語以外の中身があるときだけ届いたに数える
+ *                 （`{"status":"done"}` だけの答えは届いたにしない。200 の経路の「本文が空でない」と同じ関所）。L2 も結果の本文に当てる。
+ *                 数え方: fetchedAt が発効より後の行は、async-result-follow.ts が書く印 asyncResult.hasContent = true も要る
+ *                 （delivery.ts asyncMetaDeliveredSql）。発効より前に取りに行った行の数は変えない。
+ *                 発効を過去の時刻に置くのは 2026-12-08.2 と同じ理由（静的な面に書き出す版が時限で古くならない）。発効から
+ *                 この版の配備までに古い取りに行き方で delivered と書いた行は、印が無いので数えない（厳しい側に倒れる）。
+ */
+export const ASYNC_RESULT_CONTENT_RULES_ROW = { version: "2026-12-09.1", effectiveAtUtc: "2026-12-09T00:00:00.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
+  ASYNC_RESULT_CONTENT_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */
 export const ASYNC_RESULT_COUNTED_SINCE_MS = Date.parse(ASYNC_RESULT_RULES_ROW.effectiveAtUtc);
+
+/** 2026-12-09.1 の発効（ミリ秒）。これより後に取りに行った行は、結果の本文の中身の印（hasContent）も要る。 */
+export const ASYNC_RESULT_CONTENT_REQUIRED_SINCE_MS = Date.parse(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc);
 
 /**
  * LATER_RULES_ROWS は本番の Integrity 1.3（INTEGRITY_1_3_RELEASE）の上に積んだ版。仮の release（試験・what-if）を渡した

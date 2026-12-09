@@ -7,7 +7,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
-import { ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
+import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
 import { PRIORITY_RETEST_FREE_PATH, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
 /**
@@ -509,7 +509,12 @@ export default async function TermsPage() {
             with a non-empty body, or, since rules version {ASYNC_RESULT_RULES_ROW.version} (
             {ASYNC_RESULT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC), settled and answered{" "}
             <code>202 Accepted</code> and vet402 later fetched the result without paying and confirmed it was
-            delivered),{" "}
+            delivered. Since rules version {ASYNC_RESULT_CONTENT_RULES_ROW.version} (
+            {ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC) that result has to carry
+            something other than status words, and a result vet402 fetched itself whose final answer said the job failed,
+            or was a <code>404</code> or <code>410</code>, can count as a failure on the seller&apos;s side under the same
+            two-day rule as any other failure. A <code>202</code> vet402 could not fetch, stopped fetching, or bought from an
+            unlisted wallet is never counted against the seller),{" "}
             <strong>settle_failed</strong>, and the settlement-claim states. An L1 result is never
             reported as a pass or a fail, and an L0 pass is never a statement that the endpoint
             delivered. A temporary outage can produce the same record as a permanent one, which is

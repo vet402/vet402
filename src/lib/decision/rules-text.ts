@@ -12,7 +12,7 @@
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
 import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
-import { ASYNC_RESULT_RULES_ROW, DECISION_RULES_VERSION_SCHEDULE, INTEGRITY_1_3_RELEASE, rulesVersionAt, type Integrity13Release } from "./rules-version";
+import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW, DECISION_RULES_VERSION_SCHEDULE, INTEGRITY_1_3_RELEASE, rulesVersionAt, type Integrity13Release } from "./rules-version";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 
 const KIB = Math.round(L1_PAID_BODY_CAP_BYTES / 1024);
@@ -29,16 +29,31 @@ export const PURCHASE_CLASSIFICATION_TEXT =
   "In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. " +
   "/api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change.";
 
-/** その版が 2026-12-08.2（取りに行って届いた 202 を数える）以後か。本番の版の表の並びで決める（仮の release の版は含めない）。 */
-function asyncResultRuleIn(rulesVersion: string): boolean {
+/** その版が row.version 以後か。本番の版の表の並びで決める（仮の release の版は含めない）。 */
+function ruleRowIn(rulesVersion: string, row: { version: string }): boolean {
   const order = DECISION_RULES_VERSION_SCHEDULE.map((r) => r.version);
   const i = order.indexOf(rulesVersion);
-  return i >= 0 && i >= order.indexOf(ASYNC_RESULT_RULES_ROW.version);
+  return i >= 0 && i >= order.indexOf(row.version);
+}
+
+/** その版が 2026-12-08.2（取りに行って届いた 202 を数える）以後か。 */
+function asyncResultRuleIn(rulesVersion: string): boolean {
+  return ruleRowIn(rulesVersion, ASYNC_RESULT_RULES_ROW);
 }
 
 /** 2026-12-08.2 で足す 1 文。発効より前の版の文には入れない（公開の文を発効まで変えない）。 */
 export const ASYNC_RESULT_RULE_TEXT =
   `Since rules ${ASYNC_RESULT_RULES_ROW.version}, a 202 Accepted counts as delivered once vet402 fetches the result URL named in its body (https, same host as the listing, no payment) and the answer says the job is complete; only fetches made after that version took effect count, and one that never completes stays unseen. `;
+
+/**
+ * 2026-12-09.1 で足す 1 文（オーナー決定 12/09 を含む）。発効より前の版の文には入れない。
+ * 公開の文: 英語・主語は vet402・we / our / us・em dash・セミコロンを使わない。
+ */
+export const ASYNC_RESULT_CONTENT_RULE_TEXT =
+  `Since rules ${ASYNC_RESULT_CONTENT_RULES_ROW.version}, that answer must also carry something other than status words (an answer such as {"status":"done"} alone is not a delivery), and L2 checks the body of that answer. ` +
+  "A 202 whose result URL vet402 fetched itself and whose final answer said the job failed, was cancelled or expired, or was a 404 or 410, is a failure on the seller's side when vet402 can show from the row that the failure was not its own, " +
+  `and like any seller-side failure it is confirmed once seen on ${SELLER_CONFIRM_DAYS} different UTC days. ` +
+  "A 202 vet402 could not fetch, one it stopped fetching before a final answer, and one bought from an unlisted wallet still add l1_paid_result_unseen and never count against the seller. ";
 
 function rulesCoreText(rulesVersion: string): string {
   return (
@@ -48,6 +63,7 @@ function rulesCoreText(rulesVersion: string): string {
   "A 202 Accepted and a paid request with no HTTP answer are left out of l1_paid_not_delivered unless /sellers puts them on the seller's side: vet402 did not fetch the result or stopped waiting, so it did not see whether the seller delivered. " +
   "Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. " +
   (asyncResultRuleIn(rulesVersion) ? ASYNC_RESULT_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW) ? ASYNC_RESULT_CONTENT_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

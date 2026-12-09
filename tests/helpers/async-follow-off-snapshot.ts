@@ -92,7 +92,7 @@ function decide(f: Fixture, allow: boolean) {
   };
 }
 
-// 文を読む時刻（2026-12-08.1 と 2026-12-08.2 のどちらの発効よりも後）。main では 2026-12-08.1、変更後は 2026-12-08.2 の文になる。
+// 文を読む時刻（2026-12-08.1・2026-12-08.2・2026-12-09.1 のどの発効よりも後）。main では 2026-12-08.1、今は 2026-12-09.1 の文になる。
 const TEXT_AT = new Date("2026-12-09T23:59:59.000Z");
 export function buildAsyncFollowOffSnapshot() {
   return {
