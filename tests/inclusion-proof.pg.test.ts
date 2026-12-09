@@ -61,7 +61,8 @@ if (!TEST_DB) {
         payTo: `0x${"c".repeat(40)}`,
       })
       .returning();
-    const at = new Date(Date.now() - 3_600_000);
+    // 1 時間前が UTC の前日に落ちる 00:00〜01:00 UTC でも、同じ UTC 日に置く（2026-12-09 CI が 00:13Z に落ちた）。
+    const at = new Date(Math.max(Date.now() - 3_600_000, Date.parse(`${today}T00:00:01Z`)));
     const ids: string[] = [];
     // 3 行（奇数の葉）。settled 2・settle_failed 1。
     for (let i = 0; i < 3; i++) {
