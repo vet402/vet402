@@ -204,7 +204,8 @@ function fakeDb() {
       const text = sqlText(q);
       if (text.includes("LIMIT 0")) return [];
       if (text.includes("INSERT INTO priority_retest_requests") && text.includes("ON CONFLICT (url, method)")) {
-        const [id, url, method, , , , , , , ref] = paramsOf(q);
+        const [id, url, method, , , , , , , ref, ref2, ref3] = paramsOf(q);
+        if (requests.some((r) => r.payment_ref === ref2 || r.payment_ref === ref3)) return [];
         if (requests.some((r) => r.url === url && r.method === method && (r.status === "pending" || r.status === "l0_done"))) return [];
         requests.push({ id, url, method, payment_ref: ref, status: "pending" });
         return [{ id }];
@@ -218,6 +219,11 @@ function fakeDb() {
         held.payment_ref = tx;
         return [{ reserved: true, updated: "1" }];
       }
+      if (text.includes("UPDATE priority_retest_requests SET status = 'refused'") && text.includes("WHERE url =")) return [];
+      if (text.includes("SELECT count(*) AS n FROM priority_retest_requests WHERE payment_ref IN")) {
+        const [a, b] = paramsOf(q);
+        return [{ n: String(requests.filter((r) => r.payment_ref === a || r.payment_ref === b).length) }];
+      }
       if (text.includes("DELETE FROM priority_retest_requests")) {
         const [id, ref] = paramsOf(q);
         const i = requests.findIndex((r) => r.id === id && r.payment_ref === ref && r.status === "pending");
@@ -225,7 +231,8 @@ function fakeDb() {
         return [];
       }
       if (text.includes("FROM priority_retest_requests WHERE url")) {
-        return requests.filter((r) => r.status === "pending").map((r) => ({
+        const [url] = paramsOf(q);
+        return requests.filter((r) => r.status === "pending" && (url === undefined || r.url === url)).map((r) => ({
           ...r, host: "seller.example", network: "eip155:8453", pay_to: LISTING_PAY_TO,
           requested_at: T0.toISOString(), l0_due_at: T0.toISOString(), l1_due_at: T0.toISOString(), l0_done_at: null, l1_done_at: null,
         }));
@@ -776,4 +783,32 @@ test("A12 a 409 already_queued never carries the request id (the id is the key t
   assert.ok(body.request, "409 still says when the open request is due");
   assert.equal("id" in (body.request ?? {}), false);
   assert.equal(JSON.stringify(body).includes(firstBody.id!), false);
+});
+
+test("A13 one payment signature (same from and nonce, any hex case) for two listings at once: settle runs once, the other gets 409 payment_already_used charged false (2026-12-09 audit 4)", async () => {
+  const LISTING_B = "https://seller.example/b";
+  for (const [n1, n2] of [[`0x${"ab".repeat(32)}`, `0x${"ab".repeat(32)}`], [`0x${"cd".repeat(32)}`, `0x${"CD".repeat(32)}`]] as const) {
+    const { db, requests } = fakeDb();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let settles = 0;
+    const { deps } = intakeDeps(db, {
+      findListing: async (url) => (url === LISTING || url === LISTING_B ? { id: url, network: "eip155:8453", payTo: LISTING_PAY_TO } : null),
+      settlePayment: async () => {
+        settles++;
+        await gate;
+        return { kind: "settled", result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } };
+      },
+    });
+    const first = handlePriorityRetest(post({ url: LISTING }, await signedPayment({ nonce: n1 })), deps);
+    await new Promise((r) => setTimeout(r, 20));
+    const second = await handlePriorityRetest(post({ url: LISTING_B }, await signedPayment({ nonce: n2 })), deps);
+    release();
+    assert.equal((await first).status, 200);
+    assert.equal(second.status, 409, n2);
+    const body = (await second.json()) as { error: string; charged: unknown };
+    assert.deepEqual({ error: body.error, charged: body.charged }, { error: "payment_already_used", charged: false });
+    assert.equal(settles, 1);
+    assert.equal(requests.length, 1);
+  }
 });

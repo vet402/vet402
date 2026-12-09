@@ -276,8 +276,8 @@ export default function ReceiptsDocsPage() {
           <p className="text-[0.84375rem] text-brand">
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
             the day&apos;s end), retry (exit 4), not_covered (exit 5), mismatch, or error (a value could not be read).
-            not_covered means vet402 answered that the receipt&apos;s day is before 2026-12-10, when the day payload began to
-            carry a merkle-root line, so there is no proof for this CLI to check. It is not an error and not a failed check.
+            not_covered means vet402 answered that the receipt&apos;s day is before 2026-12-10, the first day whose payload
+            carries a merkle-root line, so there is no proof for this CLI to check. It is not an error and not a failed check.
             For such a day, check the purchase-receipt line in the day payload with scripts/verify-receipt.ts. retry means Base already has an
             anchor that /anchors does not list yet, for a day after its newest anchored day or for the day you check. /anchors is cached for up to three hours, so this
             can appear for a few hours after each daily anchor. Run the CLI again later; four hours after that anchor&apos;s

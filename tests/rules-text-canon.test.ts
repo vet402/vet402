@@ -89,3 +89,14 @@ test("区分の説明は BUCKET_DOCS の 1 か所（export.csv の列の説明�
 test("理由コードの表（型以外を import しない純データ）に書いた数は定数と同じ", () => {
   assert.match(reasonCodeDocOf("l1_empty_2xx_settlement_unknown")!.meaning, new RegExp(`less than ${LATE_LINK_PENDING_MINUTES} minutes`));
 });
+
+test("監査 4 回目: npm に出す MCP の dist も、src の生成物と同じ規則の文を持つ（src だけ直して dist が古いまま出さない）", () => {
+  const srcText = read("packages/mcp-server/src/rules-text.generated.ts");
+  const distText = read("packages/mcp-server/dist/rules-text.generated.js");
+  const lit = (t: string) => {
+    const m = /export const DECISION_RULES_TEXT = ("(?:[^"\\]|\\.)*");/.exec(t);
+    assert.ok(m, "DECISION_RULES_TEXT の文字列");
+    return JSON.parse(m[1]!) as string;
+  };
+  assert.equal(lit(distText), lit(srcText), "cd packages/mcp-server && npm run build");
+});

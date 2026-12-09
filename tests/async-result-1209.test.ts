@@ -128,12 +128,16 @@ test("要件1: 版 2026-12-09.1 は発効から。直前は 2026-12-08.2。規�
 /** カタログの形（properties.output.properties.example が JSON Schema の文書）。 */
 const DECLARED = { properties: { output: { properties: { example: { type: "object", required: ["answer"], properties: { answer: { type: "string" } } } } } } };
 
-test("要件1(L2): 届いた結果の本文に宣言を当てる（欠けたキーは mismatch・揃えば match・切れた本文は not_checked）", async () => {
+test("要件1(L2)・監査 4 回目: 届いた結果の本文に宣言を当てる（揃えば match・包みを 1 段開いて揃えば match・合わなければ BLOCK に使わない not_checked）", async () => {
   assert.equal(asyncResultL2Of(DECLARED, '{"status":"done","answer":"x"}', "application/json", false).status, "match");
   const mis = asyncResultL2Of(DECLARED, '{"status":"done","other":"x"}', "application/json", false);
-  assert.equal(mis.status, "mismatch");
+  assert.equal(mis.status, "not_checked", "取りに行った結果だけで mismatch（BLOCK）にしない");
+  assert.equal(mis.detail.reason, "async_result_shape_unverified");
   assert.deepEqual(mis.detail.missing, ["answer"]);
-  assert.equal(mis.detail.declarationSource, "catalog");
+  for (const box of ["result", "data", "output", "job"]) {
+    const w = asyncResultL2Of(DECLARED, `{"status":"completed","job_id":"j1","${box}":{"answer":"hi"}}`, "application/json", false);
+    assert.equal(w.status, "match", `包み ${box}`);
+  }
   assert.equal(asyncResultL2Of(DECLARED, '{"status":"done","answer":"x', "application/json", true).status, "not_checked");
   const r = await fetchAsyncResult("https://shop.example-seller.com/jobs/1", {
     resourceUrl: RES,
@@ -143,8 +147,8 @@ test("要件1(L2): 届いた結果の本文に宣言を当てる（欠けたキ�
     fetchImpl: async () => new Response('{"status":"done","other":1}', { status: 200, headers: { "content-type": "application/json" } }),
   });
   assert.equal(r.outcome, "delivered");
-  assert.equal(r.l2?.status, "mismatch");
-  assert.equal(nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), r).l2Status, "mismatch");
+  assert.equal(r.l2?.status, "not_checked");
+  assert.equal(nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), r).l2Status, "not_checked");
   // 届いていない答えには L2 を当てない
   const p = await fetchAsyncResult("https://shop.example-seller.com/jobs/1", {
     resourceUrl: RES,
@@ -434,4 +438,12 @@ test("決定 12/09: 確定した final の失敗が 2 回で BLOCK（l1_paid_not
   assert.ok(unseen.d.reason_codes.includes("l1_paid_result_unseen"));
   assert.ok(!unseen.d.reason_codes.includes("l1_paid_not_delivered"));
   assert.equal(unseen.timeline.n_paid_undelivered_seller_side_since_delivery, 0);
+});
+
+test("監査 4 回目: expired・error・not found の答えは gone（売り手の失敗に数えない）、failed・cancelled・rejected だけが failed", () => {
+  const ans = (body: string) => classifyAsyncAnswer({ httpStatus: 200, contentType: "application/json", bytes: body.length, text: body });
+  for (const w of ["expired", "error", "errored", "timeout", "timed_out", "not_found"]) assert.equal(ans(`{"status":"${w}"}`), "gone", w);
+  assert.equal(ans('{"status":"error","message":"job not found"}'), "gone");
+  for (const w of ["failed", "failure", "cancelled", "canceled", "rejected"]) assert.equal(ans(`{"status":"${w}"}`), "failed", w);
+  assert.equal(ans('{"job":{"status":"expired"}}'), "gone");
 });

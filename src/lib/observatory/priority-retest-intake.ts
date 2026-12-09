@@ -49,6 +49,7 @@ import {
   isPriorityRetestId,
   releasePriorityRetestReservation,
   reservePriorityRetest,
+  closeStaleReservationFor,
   type CatalogListing,
   type PriorityRetestDb,
   type PriorityRetestRow,
@@ -149,7 +150,7 @@ export function priorityRetestX402Body(resourceUrl: string, payTo: string, error
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
     terms: {
       verdict: PRIORITY_RETEST_VERDICT_LINE,
-      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment. For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
+      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment or vet402 could not record the payment (the operator then checks it on chain). For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
       status: `GET ${resourceUrl}?id=<id from the 200 answer>`,
       terms_url: "https://vet402.com/legal/terms#priority-re-measure",
       free_request: PRIORITY_RETEST_FREE_PATH,
@@ -293,16 +294,22 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   // settle の前に申し込みの行を予約で入れる。同じ掲載の開いた行（同時のもう 1 つの申し込みを含む）があれば入らない＝払わせない。
   const auth = (payment.payload as { authorization?: { from?: string; nonce?: string } }).authorization;
   const from = String(auth?.from ?? "").toLowerCase();
-  const nonce = String(auth?.nonce ?? "");
+  // 2026-12-09 監査 4 回目: nonce も小文字に揃える（大文字の同じ nonce を別の署名として通さない）。
+  const nonce = String(auth?.nonce ?? "").toLowerCase();
   const reservationRef = priorityRetestReservationRef(from, nonce);
-  let reserved: "reserved" | "taken";
+  const unknownRef = `unknown:${from}:${nonce}`;
+  let reserved: "reserved" | "taken" | "payment_used";
   try {
-    reserved = await reservePriorityRetest(db, row, reservationRef);
+    await closeStaleReservationFor(db, row.url, row.method, new Date(nowMs()));
+    reserved = await reservePriorityRetest(db, row, reservationRef, unknownRef);
   } catch (err) {
     // 部分一意索引がまだ無い DB でもここに来る（ON CONFLICT の指定が通らない・42P10）。払わせずに断る。
     // ログに PG のエラーコード（drizzle は原因を err.cause に包む）を出す（2026-12-09 監査 SRE#5）。
     logServerErrorSafe("priority_retest_reserve_failed", new Error(`pg_code=${pgErrorCode(err) ?? "none"} request=${row.id} ${err instanceof Error ? err.message : "error"}`));
     return json({ error: "not_accepting_yet", charged: false }, 503, rate);
+  }
+  if (reserved === "payment_used") {
+    return json({ error: "payment_already_used", charged: false }, 409, rate);
   }
   if (reserved === "taken") {
     const queued = await openPriorityRetestFor(db, row.url, row.method).catch(() => null);
@@ -330,10 +337,13 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   }
 
   if (outcome.kind === "unknown") {
-    const ref = `unknown:${from}:${nonce}`;
+    const ref = unknownRef;
     logServerErrorSafe("priority_retest_settle_unknown", new Error(`${outcome.detail} ${ref} request=${row.id}`));
     try {
-      const put = await markUnknownPriorityRetest(db, row.id, reservationRef, ref);
+      const put = await markUnknownPriorityRetest(db, row.id, reservationRef, ref, from);
+      if (put === "suspect_reuse") {
+        return json({ error: "payment_already_used", charged: "unknown", refund: "checked_on_chain" }, 409, rate);
+      }
       if (put === "reused") {
         await release();
         return json({ error: "payment_already_used", charged: "unknown" }, 409, rate);

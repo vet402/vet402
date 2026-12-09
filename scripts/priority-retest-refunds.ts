@@ -36,8 +36,10 @@ function databaseUrl(): string {
 }
 
 async function main(): Promise<void> {
-  const sql = postgres(databaseUrl(), { max: 1, connection: { default_transaction_read_only: "on" } as Record<string, string> });
+  // 2026-12-09 監査 4 回目: postgres() も try の中へ（形の崩れた URL で Node の TypeError が input に接続の文字列を出さない）。
+  let sql: ReturnType<typeof postgres> | null = null;
   try {
+    sql = postgres(databaseUrl(), { max: 1, connection: { default_transaction_read_only: "on" } as Record<string, string> });
     const rows = await sql.begin(async (tx) => {
       const ro = await tx<{ transaction_read_only: string }[]>`SHOW transaction_read_only`;
       if (ro[0]?.transaction_read_only !== "on") throw new Error("refusing: the transaction is not read-only");
@@ -50,7 +52,7 @@ async function main(): Promise<void> {
     console.error(`could not read: ${err instanceof Error ? err.name : "error"} ${(err as { code?: string }).code ?? ""}`.trim());
     process.exitCode = 2;
   } finally {
-    await sql.end({ timeout: 5 });
+    await sql?.end({ timeout: 5 });
   }
 }
 

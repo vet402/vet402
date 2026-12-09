@@ -333,6 +333,8 @@ export async function openPriorityRetestFor(db: Exec, url: string, method: strin
     await db.execute(sql`
       SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status
       FROM priority_retest_requests WHERE url = ${url} AND method = ${method} AND status IN ('pending', 'l0_done')
+        -- 2026-12-09 監査 4 回目: 15 分を過ぎた予約（受け口が予約の後に落ちた行）は開いた行に数えない（受け口が閉じてから入れる）。
+        AND NOT (payment_ref LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"} AND requested_at < now() - make_interval(secs => ${PRIORITY_RETEST_RESERVATION_STALE_MS / 1000}))
       ORDER BY requested_at DESC LIMIT 1
     `),
   );
@@ -414,18 +416,46 @@ export function priorityRetestReservationRef(from: string, nonce: string): strin
  * だけで、その行は reserved: の印を持ち、毎時の回は測らず（金を使わず）、15 分で refused に閉じ、運営者は from と nonce で
  * 鎖の上の支払いの有無を確かめられる。
  */
-export async function reservePriorityRetest(db: Exec, row: PriorityRetestRow, reservationRef: string): Promise<"reserved" | "taken"> {
+export async function reservePriorityRetest(
+  db: Exec,
+  row: PriorityRetestRow,
+  reservationRef: string,
+  unknownRef?: string,
+): Promise<"reserved" | "taken" | "payment_used"> {
+  // 2026-12-09 監査 4 回目: 同じ支払いの署名（from と nonce）の予約・不明の行が、状態を問わずもうあれば入れない
+  // （別の掲載への同時の申し込みで 1 つの支払いが 2 件を買う形を、settle の前に断つ）。
+  const otherRef = unknownRef ?? reservationRef;
   const rows = rowsOf<{ id: string }>(
     await db.execute(sql`
       INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
-      VALUES (${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
-              ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
-              ${reservationRef}, 'pending')
+      SELECT ${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
+             ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
+             ${reservationRef}, 'pending'
+      WHERE NOT EXISTS (SELECT 1 FROM priority_retest_requests WHERE payment_ref IN (${reservationRef}, ${otherRef}))
       ON CONFLICT (url, method) WHERE status IN ('pending', 'l0_done') DO NOTHING
       RETURNING id
     `),
   );
-  return rows.length === 1 ? "reserved" : "taken";
+  if (rows.length === 1) return "reserved";
+  const used = rowsOf<{ n: string | number }>(
+    await db.execute(sql`SELECT count(*) AS n FROM priority_retest_requests WHERE payment_ref IN (${reservationRef}, ${otherRef})`),
+  );
+  return Number(used[0]?.n ?? 0) > 0 ? "payment_used" : "taken";
+}
+
+/**
+ * 受け口の頭で、この掲載の古くなった予約（15 分を過ぎた reserved:）だけを refused で閉じる（2026-12-09 監査 4 回目）。
+ * 受け口が予約の後に落ちた行が、毎時の回まで最長 75 分その掲載を 409 で塞がないように。閉じた行は毎時の回で閉じた行と同じく
+ * 払いの確かめられない refused として返金の一覧に出る。
+ */
+export async function closeStaleReservationFor(db: Exec, url: string, method: string, now: Date): Promise<void> {
+  const cutoff = new Date(now.getTime() - PRIORITY_RETEST_RESERVATION_STALE_MS).toISOString();
+  await db.execute(sql`
+    UPDATE priority_retest_requests SET status = 'refused'
+    WHERE url = ${url} AND method = ${method} AND status IN ('pending', 'l0_done')
+      AND payment_ref LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"}
+      AND requested_at < ${cutoff}::timestamptz
+  `);
 }
 
 /** settle が断られた（お金は動いていない）: 予約を消す。予約の印がまだ付いた行だけ。 */
@@ -483,7 +513,26 @@ export async function markUnknownPriorityRetest(
   id: string,
   reservationRef: string,
   paymentRef: string,
-): Promise<"updated" | "reused" | "reservation_missing"> {
+  payerFrom?: string,
+): Promise<"updated" | "reused" | "reservation_missing" | "suspect_reuse"> {
+  // 2026-12-09 監査 4 回目: 同じ財布の確かめられた支払いが 15 分以内にあれば、この不明の settle は同じ署名の使い回しの
+  // 疑いがある（tx の行には nonce が残らないので突き合わせられない）。受けずに refused で閉じ（L1 を買わない）、
+  // 払いの確かめられない行として返金の一覧に出す。運営者は nonce の tx が別の申し込みの payment_ref でないかを確かめてから返す。
+  if (payerFrom) {
+    const since = new Date(Date.now() - PRIORITY_RETEST_RESERVATION_STALE_MS).toISOString();
+    const sus = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        UPDATE priority_retest_requests SET payment_ref = ${paymentRef}, status = 'refused'
+        WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
+          AND EXISTS (
+            SELECT 1 FROM x402_overage_payments
+            WHERE route = ${PRIORITY_RETEST_ROUTE} AND lower(payer) = ${payerFrom.toLowerCase()} AND settled_at >= ${since}::timestamptz
+          )
+        RETURNING id
+      `),
+    );
+    if (sus.length === 1) return "suspect_reuse";
+  }
   const rows = rowsOf<{ reserved: boolean; updated: string | number }>(
     await db.execute(sql`
       WITH held AS (
@@ -851,7 +900,9 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
     }
     // priorityRetestRequestId（2026-12-09）: 直近に買った掲載でもスイープ窓で外さず、この申し込み 1 件に 1 回だけ買う。
     // 予算・1 件の上限・売り手の上限・停止スイッチは毎日のバッチと同じ。盲検の標本には入れない（公開の User-Agent で買う）。
-    await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS, priorityRetestRequestId: row.id });
+    // 2026-12-09 監査 4 回目: 1 回の cron の残りの時間を、購入の枠（既定 210 秒）として渡す（maxDuration 300 を越えない）。
+    const remainingMs = Math.max(1_000, budgetMs - (nowMs() - started));
+    await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS, priorityRetestRequestId: row.id, batchBudgetMs: remainingMs });
     l1Ran++;
     // 予算・停止スイッチ・売り手の上限で署名しなかった回は有料の試行の行が無い。l0_done のまま次の回で買い直す。
     const bought = await paidAttemptSince(db, row);

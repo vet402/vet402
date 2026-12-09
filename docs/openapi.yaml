@@ -3549,8 +3549,12 @@ paths:
     post:
       operationId: requestPriorityRetest
       tags: [Observatory]
-      summary: Paid priority re-measure of one listing (5 USDC on Base via x402)
+      summary: Paid priority re-measure of one listing (5 USDC on Base via x402). Paused at the moment.
       description: |
+        Paused at the moment: every POST answers 503 priority_retest_paused with
+        charged false and Retry-After 86400, and no payment is taken. The GET
+        above still reads past requests. The free re-test request
+        (https://vet402.com/sellers/plan) stays open. When the route reopens:
         A paid request to measure one catalogued listing again. vet402 runs L0,
         a free check of the listing's 402 answer, on the first hourly run after
         the paid request, and records it like any other L0 check. A failed L0
@@ -6217,7 +6221,7 @@ paths:
                         description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 3xx, a 5xx or an empty 2xx body). Before rules 2026-12-08.1 it also held 202 Accepted and rows with no recorded answer.
                       settledResultUnseen:
                         type: integer
-                        description: Settled rows where vet402 did not see the result (a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1). A held row is not in it.
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1), except a final failed answer from the seller, counted since rules 2026-12-09.1. A held row is not in it.
                       settledResultUnseenByAnswer:
                         type: object
                         description: Splits settledResultUnseen (since 2026-12-08). accepted202 + noAnswer = settledResultUnseen.
@@ -6237,9 +6241,9 @@ paths:
                           settledAccepted202: { type: integer }
                           delivered: { type: integer, description: "Complete; counted in l1.delivered." }
                           pending: { type: integer, description: "The seller said the job is still processing." }
-                          unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing." }
-                          failed: { type: integer, description: "The seller said failed, cancelled or expired." }
-                          gone: { type: integer, description: "404 or 410." }
+                          unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing, or says complete with nothing but status words." }
+                          failed: { type: integer, description: "The seller said failed, cancelled or rejected." }
+                          gone: { type: integer, description: "404 or 410, or an answer saying expired, error, timeout or not found. Not counted against the seller." }
                           error: { type: integer, description: "Another 4xx or a 5xx." }
                           refused: { type: integer, description: "The URL broke vet402's fetch rules (other host, not https on 443, credentials, internal address); not fetched." }
                           unreachable: { type: integer, description: "Timed out or no connection." }
@@ -8738,17 +8742,18 @@ components:
             {"status":"done"} alone is not a delivery), and L2 checks the
             body of that answer. A 202 whose result URL vet402 fetched
             itself and whose final answer said the job failed, was cancelled
-            or expired, is a failure on the seller's side when vet402 can
+            or rejected, is a failure on the seller's side when vet402 can
             show from the row that the failure was not its own, and like any
             seller-side failure it is confirmed once seen on 2 different UTC
             days. A 404 or 410 from the result URL is not counted against
-            the seller: vet402 fetches it every few hours, so it cannot tell
-            a seller that removed a finished result early from one that
-            never delivered, and it never sends authentication. Only
-            purchases made on or after 2026-12-09 00:00 UTC count, and the
-            UTC days are the days vet402 confirmed the final answer. A 202
-            vet402 could not fetch, one it stopped fetching before a final
-            answer, and one bought from an unlisted wallet still add
+            the seller, and neither is an answer that says expired, error,
+            timeout or not found: vet402 fetches it every few hours, so it
+            cannot tell a seller that removed a finished result early from
+            one that never delivered, and it never sends authentication.
+            Only purchases made on or after 2026-12-09 00:00 UTC count, and
+            the UTC days are the days vet402 confirmed the final answer. A
+            202 vet402 could not fetch, one it stopped fetching before a
+            final answer, and one bought from an unlisted wallet still add
             l1_paid_result_unseen and never count against the seller. A
             failure where no money moved is at most a WARN
             (l1_never_delivered when nothing was ever delivered). When no

@@ -271,7 +271,7 @@ export async function registerTxWithRetry(day, txHash, opts = {}) {
       }
       error = body.error ?? res.statusText ?? "";
     } catch (e) {
-      error = e instanceof Error ? e.message : String(e);
+      error = redactUrls(e);
     }
     const transient = status === 0 || status === 429 || status >= 500;
     console.error(`register attempt ${attempt + 1} failed (${status || "network"}): ${error}`);
@@ -326,7 +326,7 @@ async function main() {
       found = await findUnregisteredAnchors({ client: publicClient, signer, rows });
     } catch (e) {
       // 読めないまま刻むと、同じ日を 2 本刻むことがある。刻まずに止める（次の実行で読み直す）。
-      console.error(`unregistered anchor scan failed, not anchoring this run: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`unregistered anchor scan failed, not anchoring this run: ${redactUrls(e)}`);
       process.exit(2);
     }
     for (const f of found) {
@@ -373,7 +373,7 @@ async function main() {
           const est = await estimateCost(publicClient, from, data);
           console.log(`gas_estimate ${est.gas} max_cost_eth ${formatEther(est.maxWei)}`);
         } catch (e) {
-          console.log(`gas_estimate skipped: ${e instanceof Error ? e.message : String(e)}`);
+          console.log(`gas_estimate skipped: ${redactUrls(e)}`);
         }
       } else {
         console.log("gas_estimate skipped: set ANCHOR_BASE_SIGNER for an estimate");
@@ -417,9 +417,18 @@ async function main() {
   }
 }
 
+/**
+ * 2026-12-09 監査 4 回目: viem の誤りの本文には RPC の URL（鍵入りの RPC では鍵）が入る。出す前に URL を伏せる。
+ * @param {unknown} e
+ */
+export function redactUrls(e) {
+  const m = e instanceof Error ? e.message : String(e);
+  return m.replace(/\b(?:https?|wss?):\/\/[^\s"'<>)]+/gi, "<url>");
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((e) => {
-    console.error(e instanceof Error ? e.message : String(e));
+    console.error(redactUrls(e));
     process.exit(2);
   });
 }

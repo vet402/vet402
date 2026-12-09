@@ -117,5 +117,5 @@ test("G: /legal/notice revision and last updated use LEGAL_NOTICE_DISPLAY", asyn
   assert.match(notice, /LEGAL_NOTICE_DISPLAY/);
   assert.match(notice, new RegExp(`Last updated: \\{LEGAL_NOTICE_DISPLAY\\}`));
   assert.doesNotMatch(notice, /Last updated: November 8, 2026/);
-  assert.equal(LEGAL_NOTICE_DISPLAY, "November 28, 2026");
+  assert.equal(LEGAL_NOTICE_DISPLAY, "December 9, 2026"); // 2026-12-09: 優先測り直しの節と返金の範囲を足した
 });

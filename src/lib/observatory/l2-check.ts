@@ -34,7 +34,14 @@ export const L1_BODY_OVER_CAP_REASON = "body_over_cap" as const;
 export const BODY_HEAD_CHARS = 500;
 
 /** L2 を判定しなかった理由（本文を読み切れなかった）。 */
-export type L2NotCheckedReason = typeof L1_BODY_OVER_CAP_REASON | "body_timeout" | "body_read_error" | "legacy_body_cut" | "legacy_no_evidence";
+export type L2NotCheckedReason =
+  | typeof L1_BODY_OVER_CAP_REASON
+  | "body_timeout"
+  | "body_read_error"
+  | "legacy_body_cut"
+  | "legacy_no_evidence"
+  /** 2026-12-09 監査 4 回目: 202 の後に取りに行った結果が、包みを 1 段開いても宣言と合わない（売り手を BLOCK しない）。 */
+  | "async_result_shape_unverified";
 /**
  * L2 の判定が何で決まったか（raw_response_meta.l2.reason・2026-09-29 から）。これより前の行には無い。
  *   not_json_content_type  必須キーを宣言しているのに Content-Type が JSON でない（mismatch）

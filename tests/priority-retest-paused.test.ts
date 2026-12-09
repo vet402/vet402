@@ -19,3 +19,13 @@ test("priority-retest paused: 503, charged false, even with a payment header", a
   assert.equal(body.charged, false);
   assert.equal(res.headers.get("x-payment-status"), null);
 });
+
+test("監査 4 回目: openapi の POST の summary と description は、止めている間だけ先頭で止めていると書く（再開のときに直し忘れない）", async () => {
+  const { PRIORITY_RETEST_PAUSED } = await import("@/lib/observatory/priority-retest-price");
+  const { readFileSync } = await import("node:fs");
+  for (const f of ["docs/openapi.yaml", "data/listings/openapi.json"]) {
+    const t = readFileSync(f, "utf8");
+    assert.equal(t.includes("Paid priority re-measure of one listing (5 USDC on Base via x402). Paused at the moment."), PRIORITY_RETEST_PAUSED, f);
+    assert.equal(t.includes("Paused at the moment: every POST answers 503 priority_retest_paused"), PRIORITY_RETEST_PAUSED, f);
+  }
+});

@@ -97,7 +97,7 @@ if (!TEST_DB) {
     assert.equal(e.l2_schema, "not_checked", "届いていない行の L2 は書かない");
     const f = byId.get(full)!;
     assert.equal(f.delivered, true);
-    assert.equal(f.l2_schema, "mismatch", "結果の本文に宣言の answer が無い");
+    assert.equal(f.l2_schema, "not_checked", "結果の本文に宣言の answer が無い（取りに行った結果だけで BLOCK にしない・監査 4 回目）");
     assert.deepEqual((f.l2 as Record<string, unknown>).missing, ["answer"]);
   });
 

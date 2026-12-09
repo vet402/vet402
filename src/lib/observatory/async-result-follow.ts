@@ -173,14 +173,23 @@ const PENDING_WORDS = new Set([
   "scheduled",
   "generating",
 ]);
-const FAILED_WORDS = new Set(["failed", "failure", "error", "errored", "cancelled", "canceled", "expired", "rejected", "timeout", "timed_out"]);
+/**
+ * 2026-12-09 監査 4 回目: 売り手が「失敗した」と自分で言った語だけ。売り手の失敗に数える（delivery.ts asyncMetaFinalFailureSql）。
+ */
+const FAILED_WORDS = new Set(["failed", "failure", "cancelled", "canceled", "rejected"]);
+/**
+ * 結果が無くなった・見つからない、とも読める語。取りに行くのは数時間おきなので、結果に期限を付ける売り手と
+ * 渡さない売り手を分けられない。404 / 410 と同じく gone にし、売り手の失敗に数えない。
+ */
+const GONE_WORDS = new Set(["expired", "error", "errored", "timeout", "timed_out", "not_found", "notfound", "gone", "deleted", "purged"]);
 
-function wordClass(w: unknown): "done" | "pending" | "failed" | null {
+function wordClass(w: unknown): "done" | "pending" | "failed" | "gone" | null {
   if (typeof w !== "string") return null;
   const k = w.trim().toLowerCase();
   if (DONE_WORDS.has(k)) return "done";
   if (PENDING_WORDS.has(k)) return "pending";
   if (FAILED_WORDS.has(k)) return "failed";
+  if (GONE_WORDS.has(k)) return "gone";
   return null;
 }
 
@@ -188,7 +197,7 @@ const STATUS_KEYS = ["status", "state", "job_status", "jobStatus"] as const;
 const NEST_KEYS = ["job", "data", "result", "task", "order"] as const;
 
 /** JSON の本文から status の語を拾う（最上位、なければ job / data / result / task / order の 1 段下）。 */
-function statusWordOfJson(o: unknown): "done" | "pending" | "failed" | null {
+function statusWordOfJson(o: unknown): "done" | "pending" | "failed" | "gone" | null {
   if (!o || typeof o !== "object" || Array.isArray(o)) return null;
   const r = o as Record<string, unknown>;
   for (const k of STATUS_KEYS) {
@@ -208,7 +217,7 @@ function statusWordOfJson(o: unknown): "done" | "pending" | "failed" | null {
 }
 
 /** 本文が上限で切れて JSON として読めないとき（JSON の Content-Type で上限まで読んだときだけ）、最初の "status": "…" を拾う。 */
-function statusWordOfTruncatedJson(text: string): "done" | "pending" | "failed" | null {
+function statusWordOfTruncatedJson(text: string): "done" | "pending" | "failed" | "gone" | null {
   const m = /^\s*\{[\s\S]*?"(?:status|state|job_status|jobStatus)"\s*:\s*"([A-Za-z_-]{2,24})"/.exec(text);
   return m ? wordClass(m[1]) : null;
 }
@@ -286,13 +295,14 @@ export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType:
   } catch {
     isJson = false;
   }
-  let word: "done" | "pending" | "failed" | null = null;
+  let word: "done" | "pending" | "failed" | "gone" | null = null;
   if (isJson) word = statusWordOfJson(parsed);
   else if (a.truncated === true && (a.contentType ?? "").toLowerCase().includes("json")) word = statusWordOfTruncatedJson(a.text);
   // 2026-12-09.1: 完了の語だけで中身の無い答えは届いたにしない（unknown・final にしない）。
   if (word === "done") return asyncAnswerHasContent(a) ? "delivered" : "unknown";
   if (word === "pending") return "pending";
   if (word === "failed") return "failed";
+  if (word === "gone") return "gone";
   if (!isJson && mentionsPending(a.text)) return "pending";
   return "unknown";
 }
@@ -389,19 +399,37 @@ export type AsyncFetchResult = {
 
 /**
  * 結果の本文に L2 を当てる（純関数・2026-12-09.1）。宣言はカタログの declared_schema（購入の L2 と同じ checkL2Detailed）。
- * 本文が上限で切れていれば not_checked（body_over_cap）。購入と同じく mismatch のときだけ declarationSource を付ける。
+ * 本文が上限で切れていれば not_checked（body_over_cap）。
+ *
+ * 2026-12-09 監査 4 回目: 宣言は支払いの応答の形で、結果の URL は `{"status":"completed","result":{…}}` のように
+ * 包んで返すことが多い。最上位で合わなければ、完了の語を探すのと同じ入れ物（job・data・result・task・order・output）を
+ * 1 段開いて当て直す。それでも合わなければ mismatch にせず not_checked（async_result_shape_unverified）にする。
+ * 包みの形は売り手ごとに違い、vet402 には包みの外し方が分からないので、取りに行った結果だけで売り手を BLOCK しない。
  */
 export function asyncResultL2Of(declaredSchema: unknown, text: string, contentType: string | null, truncated: boolean): AsyncL2 {
-  const d = checkL2Detailed(declaredSchema ?? null, text, contentType, truncated ? L1_BODY_OVER_CAP_REASON : null);
-  return {
+  const pack = (d: ReturnType<typeof checkL2Detailed>): AsyncL2 => ({
     status: d.status,
-    detail: {
-      missing: d.missing,
-      declarationHash: d.declarationHash,
-      responseHash: d.responseHash,
-      reason: d.reason,
-      ...(d.status === "mismatch" && (d.declarationSource === "live_402" || d.declarationSource === "catalog") ? { declarationSource: d.declarationSource } : {}),
-    },
+    detail: { missing: d.missing, declarationHash: d.declarationHash, responseHash: d.responseHash, reason: d.reason },
+  });
+  const top = checkL2Detailed(declaredSchema ?? null, text, contentType, truncated ? L1_BODY_OVER_CAP_REASON : null);
+  if (top.status !== "mismatch") return pack(top);
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+    for (const k of [...NEST_KEYS, "output"] as const) {
+      const inner = (parsed as Record<string, unknown>)[k];
+      if (!inner || typeof inner !== "object") continue;
+      const d = checkL2Detailed(declaredSchema ?? null, JSON.stringify(inner), "application/json", null);
+      if (d.status === "match") return pack({ ...d, responseHash: top.responseHash });
+    }
+  }
+  return {
+    status: "not_checked",
+    detail: { missing: top.missing, declarationHash: top.declarationHash, responseHash: top.responseHash, reason: "async_result_shape_unverified" },
   };
 }
 

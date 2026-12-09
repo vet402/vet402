@@ -406,4 +406,35 @@ if (!TEST_DB) {
     assert.equal(new Date(settled.refundBy).getTime() - new Date(settled.requestedAt).getTime(), 7 * 24 * 3_600_000);
     assert.equal(list.length, 2);
   });
+
+  test("audit 4: an unknown settle right after the same wallet's confirmed payment closes as refused (no L1 bought) and answers 409; a stale reservation no longer blocks the listing", async () => {
+    const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
+    const { db, sql } = await ctx();
+    await seed();
+    const ok = facilitator(`0x${"7".repeat(62)}a1`);
+    assert.equal((await handlePriorityRetest(post(await signedPayment("c1")), ok.deps)).status, 200);
+    await db.execute(sql`UPDATE priority_retest_requests SET status = 'done'`);
+    const unknown = {
+      ...ok.deps,
+      settlePayment: async () => ({ kind: "unknown" as const, detail: "status 400" }),
+    };
+    const res = await handlePriorityRetest(post(await signedPayment("c2")), unknown as never);
+    assert.equal(res.status, 409);
+    const body = (await res.json()) as { error: string; charged: unknown };
+    assert.deepEqual({ error: body.error, charged: body.charged }, { error: "payment_already_used", charged: "unknown" });
+    const r = rows(await db.execute(sql`SELECT status, payment_ref FROM priority_retest_requests WHERE payment_ref LIKE 'unknown:%'`)) as { status: string; payment_ref: string }[];
+    assert.equal(r.length, 1);
+    assert.equal(r[0]!.status, "refused", "never measured with vet402's money");
+
+    // A reservation left 20 minutes ago (the intake died after reserving) is closed on the next POST, which goes through.
+    await seed();
+    await db.execute(sql`
+      INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
+      VALUES (gen_random_uuid(), ${LISTING}, 'GET', 'gate-pg.example', ${BASE}, ${LISTING_PAY_TO}, now() - interval '20 minutes', now(), now() + interval '1 day', 'reserved:0xdead:0x01', 'pending')
+    `);
+    const fresh = facilitator(`0x${"7".repeat(62)}a3`);
+    assert.equal((await handlePriorityRetest(post(await signedPayment("c3")), fresh.deps)).status, 200);
+    const stale = rows(await db.execute(sql`SELECT status FROM priority_retest_requests WHERE payment_ref = 'reserved:0xdead:0x01'`)) as { status: string }[];
+    assert.equal(stale[0]!.status, "refused");
+  });
 }
