@@ -888,8 +888,13 @@ export default async function ObservatoryMethodologyPage() {
           {priorityRetestPriceLabel()} on Base for a priority re-test of one listed endpoint. A separate run,{" "}
           {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 and buys it at L1 through the same
           single-endpoint path as any other purchase, so the L0 gate, the exclusion of vet402&apos;s own
-          endpoints, the daily budget and the per-seller limit apply unchanged. Paying moves when vet402
-          measures. It does not change the verdict.
+          endpoints, the daily budget and the per-seller limit apply unchanged. Only the sweep window is
+          replaced by one purchase per paid request, and that purchase is never a blind one. Before it takes
+          the payment, vet402 checks the same spending stop, daily budget, per-seller limit and candidate
+          rules, and refuses without charging when one of them already blocks the purchase. A paid request
+          with no paid L1 attempt within 24 hours closes as expired, and the operator returns the payment by
+          hand within 7 days (terms, section 17). Paying moves when vet402 measures. It does not change the
+          verdict.
         </p>
         <p className="doc-p">
           <strong>Endpoints already proved, and the daily intake limit.</strong> Once an endpoint

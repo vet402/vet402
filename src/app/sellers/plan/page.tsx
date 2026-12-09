@@ -55,7 +55,8 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
           {initialHost ? `the page for ${initialHost}` : "find your seller page"}
         </Link>
-        .
+        . If vet402 cannot buy it in that time, the request closes as expired and the operator returns the same amount
+        of USDC by hand to the wallet that paid, within 7 days.
       </p>
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">

@@ -1293,22 +1293,28 @@ export function isL1PurchasableListing(candidate: { resourceUrl: string; payTo: 
  * 上限に届いた受取先・ホストの出品を外す。**上限を締めるのは reserveSpend**（ここはバッチ開始時点の値で、
  * 402 を取りに行く無駄を省くだけ）。サブクエリは相関しないので 1 回だけ評価される。NOT IN の相手に NULL を入れない。
  */
-function sellerCapExclusionSql(): SQL {
+function sellerCapExclusionSql(addUnits?: bigint): SQL {
   const cap = String(sellerDailyCapUnits());
   const domainCap = String(domainDailyCapUnits());
   const day = utcDayStart();
+  // addUnits（有料の優先測り直しの受け口・2026-12-09）: 当日の支出にこの額を足すと上限を超える売り手も外す（reserveSpend の
+  // `spent + amount <= cap` と同じ向き）。渡さない呼び手（毎日のバッチの候補 SQL）は従来の `>= cap` のまま、文字列も変わらない。
+  const over = (spent: SQL, limit: string): SQL =>
+    addUnits !== undefined && addUnits > 0n
+      ? sql`${spent} + ${String(addUnits)}::numeric > ${limit}::numeric`
+      : sql`${spent} >= ${limit}::numeric`;
   return sql`AND ${payToNormSql(sql`e.pay_to`)} NOT IN (
         SELECT ${payToNormSql(sql`cp_pu.pay_to`)} FROM x402_l1_purchases cp_pu
         WHERE cp_pu.attempted_at >= ${day} AND cp_pu.pay_to IS NOT NULL
-        GROUP BY 1 HAVING coalesce(sum(cp_pu.spent_units::numeric), 0) >= ${cap}::numeric)
+        GROUP BY 1 HAVING ${over(sql`coalesce(sum(cp_pu.spent_units::numeric), 0)`, cap)})
       AND ${censusHostSql(sql`e.resource_key`)} NOT IN (
         SELECT ${censusHostSql(sql`cp_e.resource_key`)} FROM x402_l1_purchases cp_hu JOIN x402_endpoints cp_e ON cp_e.id = cp_hu.endpoint_id
         WHERE cp_hu.attempted_at >= ${day}
-        GROUP BY 1 HAVING coalesce(sum(cp_hu.spent_units::numeric), 0) >= ${cap}::numeric)
+        GROUP BY 1 HAVING ${over(sql`coalesce(sum(cp_hu.spent_units::numeric), 0)`, cap)})
       AND ${registeredDomainSql(censusHostSql(sql`e.resource_key`))} NOT IN (
         SELECT ${registeredDomainSql(censusHostSql(sql`cp_d.resource_key`))} FROM x402_l1_purchases cp_du JOIN x402_endpoints cp_d ON cp_d.id = cp_du.endpoint_id
         WHERE cp_du.attempted_at >= ${day}
-        GROUP BY 1 HAVING coalesce(sum(cp_du.spent_units::numeric), 0) >= ${domainCap}::numeric)`;
+        GROUP BY 1 HAVING ${over(sql`coalesce(sum(cp_du.spent_units::numeric), 0)`, domainCap)})`;
 }
 
 /**
@@ -1983,6 +1989,174 @@ export async function releaseUnsignedReservation(
  * fail-loud にする（cron の応答からは haltReason の文言で区別できるが、
  * 障害はログにも出ていなければ誰も気づかない）。
  */
+/**
+ * 当日（UTC）の L1 の支出の合計（spent_units・USDC 基本単位）。読めなければ投げる（Fail-closed: 読めない台帳を
+ * 「今日はまだ使っていない」と読むのは、日次の予算を新しく開けてしまう唯一の誤り）。runL1Batch と優先測り直しの受け口が同じものを使う。
+ */
+async function readL1SpentTodayUnits(db: NonNullable<ReturnType<typeof getDb>>): Promise<bigint> {
+  const raw = await db.execute(sql`
+      SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
+      FROM x402_l1_purchases
+      WHERE attempted_at >= ${utcDayStart()}
+    `);
+  const list = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as {
+    spent: string;
+  }[];
+  const spentRaw = list[0]?.spent;
+  if (typeof spentRaw !== "string") throw new Error("l1 daily spend query returned no total");
+  return BigInt(spentRaw.split(".")[0]);
+}
+
+/**
+ * 別枠を持つレーンが今買えるか（runL1Batch の 2.5 と優先測り直しの受け口が同じものを使う）。
+ * ready でない・その日の別枠が尽きた・読めない、のどれでも selectable false（外す側へ倒す）。spent は開いているときだけ。
+ */
+async function readLaneSelectable(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  chain: CappedChain,
+  ready: boolean,
+): Promise<{ selectable: boolean; spent: bigint | null }> {
+  if (!ready) return { selectable: false, spent: null };
+  try {
+    const capPredicate =
+      chain === "arc" || chain === "arc_gateway"
+        ? chainCapNetworkSql(chain, CHAIN_DAILY_CAPS[chain].networkLike)
+        : sql`network LIKE ${CHAIN_DAILY_CAPS[chain].networkLike}`;
+    const rawLane = await db.execute(sql`
+          SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
+          FROM x402_l1_purchases
+          WHERE attempted_at >= ${utcDayStart()} AND ${capPredicate}
+        `);
+    const laneRows = (Array.isArray(rawLane) ? rawLane : (rawLane as { rows?: unknown[] }).rows ?? []) as { spent: string }[];
+    const spentRaw = laneRows[0]?.spent;
+    if (typeof spentRaw !== "string") return { selectable: false, spent: null };
+    const spentNow = BigInt(spentRaw.split(".")[0]);
+    const open = chain === "arc_gateway" ? arcGatewayCapOpen(spentNow) : spentNow < chainDailyCapUnits(chain);
+    return open ? { selectable: true, spent: spentNow } : { selectable: false, spent: null };
+  } catch (error) {
+    logServerErrorSafe(`observatory.l1.${chain}_cap_read`, redactedError(error));
+    return { selectable: false, spent: null };
+  }
+}
+
+/** 買えないレーンの行を候補 SQL から外す句（runL1Batch の laneExclusions と同じ）。 */
+function laneExclusionClause(chain: CappedChain): SQL {
+  return sql`AND (e.network IS NULL OR e.network NOT LIKE ${CHAIN_DAILY_CAPS[chain].networkLike})`;
+}
+
+/**
+ * 初回購入の日次枠（FIRST_PURCHASE_DAILY_QUOTA）と census の枠に、今日まだ空きがあるか。読めなければ外す側へ倒す
+ * （初回購入を 1 日見送っても翌日また候補になる）。runL1Batch の 2.6 と優先測り直しの受け口が同じものを使う。
+ */
+async function readFirstPurchaseQuota(
+  db: NonNullable<ReturnType<typeof getDb>>,
+): Promise<{ firstPurchasesSelectable: boolean; censusFirstSelectable: boolean }> {
+  const censusFirstQuota = censusFirstPurchaseQuota(FIRST_PURCHASE_DAILY_QUOTA);
+  let firstPurchasesSelectable = true;
+  let censusFirstSelectable = true;
+  try {
+    const rawFirst = await db.execute(sql`SELECT ${firstPurchasesTodayCountSql()}::text AS n`);
+    const firstRows = (Array.isArray(rawFirst)
+      ? rawFirst
+      : ((rawFirst as { rows?: unknown[] }).rows ?? [])) as { n: string }[];
+    const firstRaw = firstRows[0]?.n;
+    if (typeof firstRaw !== "string" || Number(firstRaw) >= FIRST_PURCHASE_DAILY_QUOTA) {
+      firstPurchasesSelectable = false;
+    }
+    if (typeof firstRaw !== "string" || !Number.isFinite(Number(firstRaw)) || Number(firstRaw) >= censusFirstQuota) {
+      censusFirstSelectable = false;
+    }
+  } catch (error) {
+    logServerErrorSafe("observatory.l1.first_purchase_quota_read", redactedError(error));
+    firstPurchasesSelectable = false;
+    censusFirstSelectable = false;
+  }
+  return { firstPurchasesSelectable, censusFirstSelectable };
+}
+
+/** 有料の優先測り直しを settle の前に断る理由（priorityRetestPurchaseGate）。 */
+export type PriorityRetestPurchaseRefusal =
+  | "l1_disabled"
+  | "spending_halted"
+  | "daily_budget"
+  | "over_purchase_cap"
+  | "seller_daily_cap"
+  | "chain_daily_cap"
+  | "not_selectable";
+
+export type PriorityRetestPurchaseGate = { ok: true } | { ok: false; reason: PriorityRetestPurchaseRefusal };
+
+/**
+ * 有料の優先測り直し（priority-retest-intake.ts・2026-12-09 オーナー承認）: 払わせる前に「この申し込みで、毎時の回が今この掲載を
+ * 買えるか」を、runL1Batch が使うのと同じ部品で確かめる。判定を別に書かない:
+ *   - L1 の主スイッチと停止スイッチ（isL1Enabled・haltGate）
+ *   - 1 件の上限（MAX_PER_PURCHASE_UNITS）と日次の予算（checkL1Budget・readL1SpentTodayUnits）。額は目録の宣言額（listingLedgerUnitsOf）
+ *   - 売り手ごとの上限（sellerCapExclusionSql。当日の支出 + 宣言額が上限を超えるか）
+ *   - Celo の別枠（readLaneSelectable。受け口が受ける掲載は Base か Celo だけ）
+ *   - 候補 SQL（l1TargetsSqlBuilders・onlyEndpointId + priorityRetestRequestId）: 自分の除外・目録の鮮度・冷却・初回購入の枠・
+ *     実績のない売り手の上限・申し込み id ごとに 1 回（Fix A の窓の除外）。最新の L0 が pass という条件だけは外す
+ *     （申し込みの後に新しい L0 を測ってから買う。払う前の古い L0 の fail で断ると、直した売り手が申し込めない）。
+ * 通っても買えるとは限らない（予算は毎日のバッチと分け合い、L0 が fail なら買わない、402 の額が宣言と違う、など）。
+ * 買えずに閉じた申し込み（expired・refused）は運営者が 7 日以内に手で返金する（公開の約束・terms §17）。
+ */
+export async function priorityRetestPurchaseGate(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  input: { endpointId: string; requestId: string },
+): Promise<PriorityRetestPurchaseGate> {
+  if (!isL1Enabled()) return { ok: false, reason: "l1_disabled" };
+  const halt = await haltGate(db);
+  if (halt.halted) return { ok: false, reason: "spending_halted" };
+  const listingRow = rowsOf(
+    await db.execute(sql`SELECT network, price_amount FROM x402_endpoints WHERE id = ${input.endpointId}::uuid`),
+  )[0];
+  if (!listingRow) return { ok: false, reason: "not_selectable" };
+  const listing = {
+    network: typeof listingRow.network === "string" ? listingRow.network : null,
+    priceAmount: typeof listingRow.price_amount === "string" ? listingRow.price_amount : null,
+  };
+  const priceUnits = listingLedgerUnitsOf(listing.network, listing.priceAmount);
+  if (priceUnits !== null && priceUnits > MAX_PER_PURCHASE_UNITS) return { ok: false, reason: "over_purchase_cap" };
+  // 宣言額が読めない掲載は 1 単位で見る（今日の予算に空きがあるかだけ）。
+  const budgetUnits = priceUnits !== null && priceUnits > 0n ? priceUnits : 1n;
+  const budget = checkL1Budget({ spentTodayUsd: unitsToUsd(await readL1SpentTodayUnits(db)), requestUsd: unitsToUsd(budgetUnits) });
+  if (!budget.allowed) return { ok: false, reason: budget.reason === "l1_disabled" ? "l1_disabled" : "daily_budget" };
+  const notCapped = rowsOf(
+    await db.execute(sql`SELECT 1 AS ok FROM x402_endpoints e WHERE e.id = ${input.endpointId}::uuid ${sellerCapExclusionSql(budgetUnits)}`),
+  );
+  if (notCapped.length === 0) return { ok: false, reason: "seller_daily_cap" };
+  // 受け口が受ける掲載は Base（別枠なし）か Celo。Celo は runL1Batch と同じ読みで、旗が無い・別枠が尽きた日は断る。
+  const laneExclusions: SQL[] = [];
+  if (cappedChainFor(listing.network ?? "") === "celo") {
+    const celo = await readLaneSelectable(db, "celo", isCeloL1Enabled());
+    if (!celo.selectable) return { ok: false, reason: "chain_daily_cap" };
+  }
+  const { firstPurchasesSelectable, censusFirstSelectable } = await readFirstPurchaseQuota(db);
+  let unprovenGate: UnprovenGate | null = null;
+  try {
+    unprovenGate = await loadUnprovenGate(db);
+  } catch (error) {
+    logServerErrorSafe("observatory.l1.unproven_gate_read", redactedError(error));
+  }
+  const { targetsSql, primaryExtra } = l1TargetsSqlBuilders({
+    limit: 1,
+    onlyEndpointId: input.endpointId,
+    laneExclusions,
+    firstPurchasesSelectable,
+    censusFirstSelectable,
+    unprovenGate,
+    priorityRetestRequestId: input.requestId,
+    ignoreLatestL0Verdict: true,
+    sellerCapAddUnits: budgetUnits,
+  });
+  const picked = rowsOf(
+    await withDailyFallback(
+      async () => await db.execute(targetsSql(true, undefined, undefined, undefined, primaryExtra)),
+      async () => await db.execute(targetsSql(false, undefined, undefined, undefined, primaryExtra)),
+    ),
+  );
+  return picked.some((r) => String(r.id) === input.endpointId) ? { ok: true } : { ok: false, reason: "not_selectable" };
+}
+
 async function haltGate(db: NonNullable<ReturnType<typeof getDb>>): Promise<HaltVerdict> {
   const verdict = await isSpendingHalted(db);
   if (verdict.halted && verdict.source === "unreachable") {
@@ -2022,8 +2196,10 @@ function lazyPrimaryTargetsSql(input: {
   extraWhere: SQL;
   limit: number;
   firstPurchasesSelectable: boolean;
+  /** 最新の L0 が pass の行だけに絞る句（l0PassJoinSql）。優先測り直しの受け口の事前の判定だけが空にする。 */
+  l0PassJoin: SQL;
 }): SQL {
-  const { daily, baseColumns, coreWhere, purchaseWhere, extraWhere, limit, firstPurchasesSelectable } = input;
+  const { daily, baseColumns, coreWhere, purchaseWhere, extraWhere, limit, firstPurchasesSelectable, l0PassJoin } = input;
   const ordKeys = (a: string) => {
     const t = sql.raw(a);
     return sql`${t}.ord_unbought DESC, ${t}.ord_priority DESC, ${t}.ord_payers DESC NULLS LAST, ${t}.ord_calls DESC NULLS LAST,
@@ -2039,11 +2215,7 @@ function lazyPrimaryTargetsSql(input: {
         ORDER BY ${ordKeys("e")}
       ) w
       JOIN x402_endpoints e ON e.id = w.id
-      JOIN LATERAL (
-        SELECT verdict FROM x402_l0_probes p
-        WHERE p.endpoint_id = e.id
-        ORDER BY probed_at DESC LIMIT 1
-      ) lp ON lp.verdict = 'pass'
+      ${l0PassJoin}
       WHERE true
         ${extraWhere}
       ORDER BY ${ordKeys("w")}
@@ -2098,6 +2270,17 @@ export type L1TargetsSqlContext = {
    */
   priorityRetestRequestId?: string;
   /**
+   * 有料の優先測り直しの受け口（priority-retest-intake.ts・2026-12-09）が settle の前に「この申し込みで買えるか」を確かめるときだけ true。
+   * 最新の L0 が pass という条件を外す（申し込みの後に新しい L0 を測ってから買うので、払う前の古い L0 で断らない）。
+   * priorityRetestRequestId と一緒でなければ効かない。runL1Batch は渡さない（買う回は従来どおり L0 の pass を見る）。
+   */
+  ignoreLatestL0Verdict?: boolean;
+  /**
+   * 優先測り直しの受け口だけ: 売り手ごとの上限を「当日の支出 + この額 > 上限」で外す（sellerCapExclusionSql の addUnits）。
+   * priorityRetestRequestId と一緒でなければ効かない。
+   */
+  sellerCapAddUnits?: bigint;
+  /**
    * Test seam（2026-10-27）: false でレーン枠の前置きの絞り込み（laneNetworkPrefilterSql）を外す。DB 試験が
    * 「足しても選ぶ行と並びが同じ」を、足す前の文と並べて確かめるためだけに使う。本番の呼び手は渡さない（既定 true）。
    */
@@ -2112,6 +2295,15 @@ export type L1TargetsSqlContext = {
 export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   const { limit, onlyEndpointId, laneExclusions, firstPurchasesSelectable, censusFirstSelectable } = ctx;
   const priorityRetestRequestId = onlyEndpointId && ctx.priorityRetestRequestId ? ctx.priorityRetestRequestId : undefined;
+  const l0PassJoin =
+    priorityRetestRequestId && ctx.ignoreLatestL0Verdict === true
+      ? sql``
+      : sql`JOIN LATERAL (
+        SELECT verdict FROM x402_l0_probes p
+        WHERE p.endpoint_id = e.id
+        ORDER BY probed_at DESC LIMIT 1
+      ) lp ON lp.verdict = 'pass'`;
+  const sellerCapAddUnits = priorityRetestRequestId ? ctx.sellerCapAddUnits : undefined;
   const lanePrefilter = ctx.lanePrefilter !== false;
   const primaryLazyWalk = ctx.primaryLazyWalk !== false;
   const selfExclusion = sql`AND ${operatorExclusionPredicate("e")}`;
@@ -2258,7 +2450,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       AND (e.source <> ${CATALOG_SOURCE} OR e.last_seen_at > now() - make_interval(hours => ${CDP_BAZAAR_L1_FRESH_HOURS}))
       -- 売り手ごとの日次上限（budget.ts SELLER_DAILY_CAP_USD）に当日もう届いた受取先・ホストは候補にしない。
       -- 締めるのは reserveSpend の同じ 1 文（ここは 402 を取りに行く無駄を省くだけ・バッチ開始時点の値）。
-      ${sellerCapExclusionSql()}
+      ${sellerCapExclusionSql(sellerCapAddUnits)}
       -- 実績のない売り手の上限（budget.ts UNPROVEN_*）。締めるのは reserveSpend の同じ 1 文。
       ${unprovenExclusionSql(ctx.unprovenGate)}`;
   const targetsSql = (
@@ -2344,7 +2536,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                ) = 0
       )`;
     if (lazyPrimary) {
-      return lazyPrimaryTargetsSql({ daily, baseColumns, coreWhere, purchaseWhere, extraWhere, limit, firstPurchasesSelectable });
+      return lazyPrimaryTargetsSql({ daily, baseColumns, coreWhere, purchaseWhere, extraWhere, limit, firstPurchasesSelectable, l0PassJoin });
     }
     const query = sql`
     SELECT ${baseColumns}
@@ -2380,11 +2572,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                  : sql``
            }
     FROM x402_endpoints e
-    JOIN LATERAL (
-      SELECT verdict FROM x402_l0_probes p
-      WHERE p.endpoint_id = e.id
-      ORDER BY probed_at DESC LIMIT 1
-    ) lp ON lp.verdict = 'pass'
+    ${l0PassJoin}
     ${
       // census の値段（2026-09-28・独立レビュー W2 で改訂）: **実際に払う額**＝e.price_amount（カタログの
       // accepts[0].amount）。selectAccept が壁の accept と照合するのはこの宣言額なので、raw_accepts の別の
@@ -2832,19 +3020,7 @@ export async function runL1Batch(
   // 2. Today's spend from the ledger (UTC day).
   let spentToday = 0n;
   try {
-    const raw = await db.execute(sql`
-      SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
-      FROM x402_l1_purchases
-      WHERE attempted_at >= ${utcDayStart()}
-    `);
-    const list = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as {
-      spent: string;
-    }[];
-    // Fail-closed: an unreadable ledger must never read as "nothing spent
-    // today" — that is the one wrong answer that opens a fresh daily budget.
-    const spentRaw = list[0]?.spent;
-    if (typeof spentRaw !== "string") throw new Error("l1 daily spend query returned no total");
-    spentToday = BigInt(spentRaw.split(".")[0]);
+    spentToday = await readL1SpentTodayUnits(db);
   } catch (error) {
     if (!isMissingSchemaError(error)) throw error;
     return summary; // table missing → cold start, nothing to do safely
@@ -2889,33 +3065,9 @@ export async function runL1Batch(
   /** そのレーンの当日支出（バッチ開始時の台帳 + このバッチで署名した額）。別枠を使い切ったら優先を止める（レビュー C2）。 */
   const laneSpent = new Map<CappedChain, bigint>();
   for (const lane of lanes) {
-    let selectable = lane.ready;
-    if (selectable) {
-      try {
-        const capPredicate =
-          lane.chain === "arc" || lane.chain === "arc_gateway"
-            ? chainCapNetworkSql(lane.chain, CHAIN_DAILY_CAPS[lane.chain].networkLike)
-            : sql`network LIKE ${CHAIN_DAILY_CAPS[lane.chain].networkLike}`;
-        const rawLane = await db.execute(sql`
-          SELECT coalesce(sum(spent_units::numeric), 0)::text AS spent
-          FROM x402_l1_purchases
-          WHERE attempted_at >= ${utcDayStart()} AND ${capPredicate}
-        `);
-        const laneRows = (Array.isArray(rawLane) ? rawLane : (rawLane as { rows?: unknown[] }).rows ?? []) as { spent: string }[];
-        const spentRaw = laneRows[0]?.spent;
-        if (typeof spentRaw !== "string") {
-          selectable = false;
-        } else {
-          const spentNow = BigInt(spentRaw.split(".")[0]);
-          const open = lane.chain === "arc_gateway" ? arcGatewayCapOpen(spentNow) : spentNow < chainDailyCapUnits(lane.chain);
-          if (!open) selectable = false;
-          else laneSpent.set(lane.chain, spentNow);
-        }
-      } catch (error) {
-        logServerErrorSafe(`observatory.l1.${lane.chain}_cap_read`, redactedError(error));
-        selectable = false;
-      }
-    }
+    const read = await readLaneSelectable(db, lane.chain, lane.ready);
+    const selectable = read.selectable;
+    if (read.spent !== null) laneSpent.set(lane.chain, read.spent);
     // レーンが無効（フラグ無し or 鍵が読めない）か別枠が尽きた間は、候補から SQL の段階で
     // 外す——「試行して skip」の雑音でなく、最初から対象外。行も書かない。
     laneSelectable.set(lane.chain, selectable);
@@ -2926,10 +3078,7 @@ export async function runL1Batch(
       (lane.chain === "stellar" && process.env.OBSERVATORY_STELLAR_L1_ENABLED !== "true") ||
       (lane.chain === "bnb" && process.env.OBSERVATORY_BNB_L1_ENABLED !== "true");
     if (!selectable && !flagOffKeepsCandidates) {
-      laneExclusionChains.push({
-        chain: lane.chain,
-        clause: sql`AND (e.network IS NULL OR e.network NOT LIKE ${CHAIN_DAILY_CAPS[lane.chain].networkLike})`,
-      });
+      laneExclusionChains.push({ chain: lane.chain, clause: laneExclusionClause(lane.chain) });
     }
   }
   // 主候補は従来どおり。Gateway の専用取得だけは、ネイティブ Arc が止まっていても eip155:5042 を隠さない
@@ -2944,28 +3093,9 @@ export async function runL1Batch(
   //     まだ 1 件も無いエンドポイント」を候補から外す（買い直しは続く）。読めなければ
   //     外す側へ倒す——初回購入を 1 日見送っても翌日また候補になるが、枠を数えられない
   //     まま走ると、カタログが跳ねた日に初回購入だけで日次予算を使い切る。
-  let firstPurchasesSelectable = true;
   // census の候補（selection = "census"）だけは censusFirstPurchaseQuota（2026-09-29・既定は同じ 120）まで。
   // 数え方は同じ（当日の初回購入の総数）。読めなければ census も外す側へ倒す。
-  const censusFirstQuota = censusFirstPurchaseQuota(FIRST_PURCHASE_DAILY_QUOTA);
-  let censusFirstSelectable = true;
-  try {
-    const rawFirst = await db.execute(sql`SELECT ${firstPurchasesTodayCountSql()}::text AS n`);
-    const firstRows = (Array.isArray(rawFirst)
-      ? rawFirst
-      : ((rawFirst as { rows?: unknown[] }).rows ?? [])) as { n: string }[];
-    const firstRaw = firstRows[0]?.n;
-    if (typeof firstRaw !== "string" || Number(firstRaw) >= FIRST_PURCHASE_DAILY_QUOTA) {
-      firstPurchasesSelectable = false;
-    }
-    if (typeof firstRaw !== "string" || !Number.isFinite(Number(firstRaw)) || Number(firstRaw) >= censusFirstQuota) {
-      censusFirstSelectable = false;
-    }
-  } catch (error) {
-    logServerErrorSafe("observatory.l1.first_purchase_quota_read", redactedError(error));
-    firstPurchasesSelectable = false;
-    censusFirstSelectable = false;
-  }
+  const { firstPurchasesSelectable, censusFirstSelectable } = await readFirstPurchaseQuota(db);
 
   // 2.7 実績のない売り手の関門（2026-11-02・監査 H-1）。読めなければ候補は絞らない（締めるのは予約で、読めない日も上限は効く）。
   let unprovenGate: UnprovenGate | null = null;

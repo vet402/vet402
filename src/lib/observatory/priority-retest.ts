@@ -1,14 +1,21 @@
 // ============================================================
 // 有料の優先測り直し（SAFE_PAY C3・H-SELLER-RETEST-PAID）。2026-12-07 オーナー承認で開いた。
 //
-// 申し込みから L0 を 1 時間以内、L1 を 24 時間以内に回す。今ある無料の seller_retest（版管理の一覧・毎日のバッチ）とは別の経路で、
+// 申し込みから L0 を 1 時間以内に回し、L1 は 24 時間のうち毎時の回で買いを試す（買えなければ expired で閉じ、運営者が返金する）。今ある無料の seller_retest（版管理の一覧・毎日のバッチ）とは別の経路で、
 // 無料の申し込み（https://vet402.com/sellers/plan）は残す。
 //   - 値段: 1 回 5 USDC（PRIORITY_RETEST_PRICE_UNITS = 5000000・6 桁）。Base の USDC（eip155:8453）・exact だけ。
 //     受け取り先と検証は /api/v1/paid/check と同じ（PAID_CHECK_BASE_PAYTO・parsePaymentHeader・checkSignature・CDP の verify/settle）。
 //     paid/check の x402 の口は Base だけなので、ここも Celo では受けない。
 //   - 申し込みの受け口: POST /api/v1/sellers/priority-retest（priority-retest-intake.ts）。支払いが無ければ 402。
-//     settle の後、x402_overage_payments（route = paid:priority-retest）への 1 行と priority_retest_requests への 1 行を
-//     1 つの SQL 文で入れる。x402_overage_payments.tx の UNIQUE で、同じ tx では 2 回申し込めない。
+//     払わせる前に、毎時の回が今この掲載を買えるか（停止スイッチ・日次の予算・売り手ごとの上限・冷却など）を
+//     l1-runner.ts の priorityRetestPurchaseGate で確かめ、買えなければ settle せずに断る（2026-12-09）。
+//     settle の前に申し込みの行を「予約」（payment_ref = reserved:<from>:<nonce>）で入れる。(url, method) の開いた行
+//     （pending・l0_done）は部分一意索引 priority_retest_requests_open_uq で 1 つだけなので、同時の 2 つの申し込みの片方は
+//     settle の前に 409 already_queued で断られる（2026-12-09・scripts/sql/2026-12-09-priority-retest-open-uq.sql）。
+//     settle が済んだら x402_overage_payments（route = paid:priority-retest）への 1 行と、予約の payment_ref を tx に替える更新を
+//     1 つの SQL 文で行う。settle が断られたら予約を消す。結果が分からなければ予約を unknown:<from>:<nonce> に替えて残す。
+//     x402_overage_payments.tx の UNIQUE で、同じ tx では 2 回申し込めない。
+//     予約のまま 15 分を過ぎた行（settle の後に書けなかった・消せなかった）は毎時の回が refused で閉じ、運営者が鎖の上で確かめる。
 //   - 回す側: /api/cron/priority-retest（毎時）。
 //   - L0 は probeEndpoint を 1 回。L1 は長い待ちの経路と同じく runL1Batch の 1 件指定（onlyEndpointId）で買う。
 //     1 件指定の経路なので、L0 の pass・自分の除外・日次の予算・売り手ごとの上限は毎日のバッチと同じものが掛かる。
@@ -20,7 +27,8 @@
 //     予算・停止スイッチ・売り手の上限で買えなかったら l0_done のまま、次の毎時の回で買い直す。
 //   - 返金が要る状態は expired（l1_due_at までに有料の試行が無かった）と refused（払った後に目録から外れた）の 2 つ。
 //     どちらも払われた申し込みなので、閉じるときに運営者向けの知らせ（logServerErrorSafe・既存のアラートの経路）へ 1 行出す。
-//     返金はここでは実行しない（人が決める）。
+//     公開の約束（2026-12-09 オーナー承認・terms §17）: 運営者（the operator）が閉じてから 7 日以内に、払った財布へ同じ額の USDC を
+//     手で返す。返金はここでは実行しない（自動の送金はしない）。対象の一覧は scripts/priority-retest-refunds.ts（読むだけ）。
 //   - やめる線: 2027-01-16 までに有料の申し込みが 0 件なら閉じる（PRIORITY_RETEST_PRICED を false に戻す）。
 //   - 払っても判定は変わらない（測る時期が早まるだけ）。
 // ============================================================
@@ -184,7 +192,9 @@ export async function openPriorityRetests(db: Exec): Promise<PriorityRetestRow[]
     const rows = rowsOf<Record<string, unknown>>(
       await db.execute(sql`
         SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status, payment_ref
-        FROM priority_retest_requests WHERE status IN ('pending', 'l0_done') ORDER BY l1_due_at LIMIT 50
+        FROM priority_retest_requests WHERE status IN ('pending', 'l0_done')
+          AND coalesce(payment_ref, '') NOT LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"}
+        ORDER BY l1_due_at LIMIT 50
       `),
     );
     return rows.map(rowOf);
@@ -324,6 +334,192 @@ export async function insertUnknownPaymentPriorityRetest(db: Exec, row: Priority
   return rows.length === 1 ? "inserted" : "reused";
 }
 
+/** settle の前に入れる予約の行の payment_ref の頭（reserved:<from>:<nonce>）。毎時の回はこの行を測らない。 */
+export const PRIORITY_RETEST_RESERVED_PREFIX = "reserved:";
+/** これより古い予約は settle の後に書けなかった（または消せなかった）行。毎時の回が refused で閉じる。settle は 38 秒で打ち切る。 */
+export const PRIORITY_RETEST_RESERVATION_STALE_MS = 15 * 60 * 1000;
+
+/** 予約の payment_ref。支払いの署名の from（小文字）と nonce で、運営者が鎖の上で使われたかを確かめられる。 */
+export function priorityRetestReservationRef(from: string, nonce: string): string {
+  return `${PRIORITY_RETEST_RESERVED_PREFIX}${from.toLowerCase()}:${nonce}`;
+}
+
+/**
+ * settle の前に申し込みの行を予約で入れる（2026-12-09）。同じ (url, method) の開いた行（pending・l0_done）があれば
+ * 部分一意索引 priority_retest_requests_open_uq で入らず "taken"（settle せずに 409）。索引がまだ無い DB では
+ * ON CONFLICT の指定が通らずに投げる（呼び手は settle せずに 503。払わせてから二重になる形を作らない）。
+ *
+ * 予約を settle の前に入れる理由（settle の後に入れて一意違反で断る形を採らない理由）: 後に入れる形では、同時の 2 つ目は
+ * settle が済んでから一意違反になり「払ったのに行が無い」になる。前に入れる形で起きうるのは「行があるのに払っていない」
+ * だけで、その行は reserved: の印を持ち、毎時の回は測らず（金を使わず）、15 分で refused に閉じ、運営者は from と nonce で
+ * 鎖の上の支払いの有無を確かめられる。
+ */
+export async function reservePriorityRetest(db: Exec, row: PriorityRetestRow, reservationRef: string): Promise<"reserved" | "taken"> {
+  const rows = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
+      VALUES (${row.id}::uuid, ${row.url}, ${row.method}, ${row.host}, ${row.network}, ${row.payTo},
+              ${row.requestedAt.toISOString()}::timestamptz, ${row.l0DueAt.toISOString()}::timestamptz, ${row.l1DueAt.toISOString()}::timestamptz,
+              ${reservationRef}, 'pending')
+      ON CONFLICT (url, method) WHERE status IN ('pending', 'l0_done') DO NOTHING
+      RETURNING id
+    `),
+  );
+  return rows.length === 1 ? "reserved" : "taken";
+}
+
+/** settle が断られた（お金は動いていない）: 予約を消す。予約の印がまだ付いた行だけ。 */
+export async function releasePriorityRetestReservation(db: Exec, id: string, reservationRef: string): Promise<void> {
+  await db.execute(sql`
+    DELETE FROM priority_retest_requests
+    WHERE id = ${id}::uuid AND payment_ref = ${reservationRef} AND status = 'pending'
+  `);
+}
+
+/**
+ * settle が済んだ: x402_overage_payments に支払いの 1 行を入れ、予約の payment_ref を tx に替える。1 つの SQL 文（neon-http は
+ * 対話のトランザクションを持たない）。支払いの行は予約がまだあるときだけ入れる（2 つの表が食い違わない）。
+ *   - "confirmed": 両方書けた
+ *   - "reused": 同じ tx がもう別の申し込みを買っている（どちらも書かない。呼び手は予約を消して 409）
+ *   - "reservation_missing": 予約が見つからない（どちらも書かない。支払いは済んでいるので、呼び手は tx をログに残して 500）
+ */
+export async function confirmPaidPriorityRetest(
+  db: Exec,
+  id: string,
+  reservationRef: string,
+  payment: PriorityRetestPayment,
+): Promise<"confirmed" | "reused" | "reservation_missing"> {
+  const rows = rowsOf<{ reserved: boolean; updated: string | number }>(
+    await db.execute(sql`
+      WITH held AS (
+        SELECT id FROM priority_retest_requests WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
+      ), claim AS (
+        INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
+        SELECT ${payment.network}, 'x402', ${payment.payer}, ${payment.amountAtomic}, ${payment.tx}, ${PRIORITY_RETEST_ROUTE}, ${payment.isOwnWallet}
+        WHERE EXISTS (SELECT 1 FROM held)
+        ON CONFLICT (tx) DO NOTHING
+        RETURNING tx
+      ), upd AS (
+        UPDATE priority_retest_requests q SET payment_ref = claim.tx
+        FROM claim
+        WHERE q.id = ${id}::uuid AND q.payment_ref = ${reservationRef}
+        RETURNING q.id
+      )
+      SELECT EXISTS (SELECT 1 FROM held) AS reserved, (SELECT count(*) FROM upd) AS updated
+    `),
+  );
+  const r = rows[0];
+  if (r && Number(r.updated) === 1) return "confirmed";
+  if (r && r.reserved === true) return "reused";
+  return "reservation_missing";
+}
+
+/**
+ * settle の結果が分からない: 予約の payment_ref を unknown:<from>:<nonce> に替えて残す（申し込みは受ける・手で突き合わせる）。
+ * 同じ ref の行がもうあれば（同じ署名の 2 回目）替えずに "reused"（呼び手は予約を消して 409）。予約が見つからなければ "reservation_missing"。
+ */
+export async function markUnknownPriorityRetest(
+  db: Exec,
+  id: string,
+  reservationRef: string,
+  paymentRef: string,
+): Promise<"updated" | "reused" | "reservation_missing"> {
+  const rows = rowsOf<{ reserved: boolean; updated: string | number }>(
+    await db.execute(sql`
+      WITH held AS (
+        SELECT id FROM priority_retest_requests WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
+      ), upd AS (
+        UPDATE priority_retest_requests SET payment_ref = ${paymentRef}
+        WHERE id = ${id}::uuid AND payment_ref = ${reservationRef}
+          AND NOT EXISTS (SELECT 1 FROM priority_retest_requests WHERE payment_ref = ${paymentRef})
+        RETURNING id
+      )
+      SELECT EXISTS (SELECT 1 FROM held) AS reserved, (SELECT count(*) FROM upd) AS updated
+    `),
+  );
+  const r = rows[0];
+  if (r && Number(r.updated) === 1) return "updated";
+  if (r && r.reserved === true) return "reused";
+  return "reservation_missing";
+}
+
+/** 予約のまま古くなった行を refused で閉じ、閉じた行を返す（毎時の回の頭で 1 回）。 */
+async function closeStaleReservations(db: Exec, now: Date): Promise<PriorityRetestRow[]> {
+  const cutoff = new Date(now.getTime() - PRIORITY_RETEST_RESERVATION_STALE_MS).toISOString();
+  const rows = rowsOf<Record<string, unknown>>(
+    await db.execute(sql`
+      UPDATE priority_retest_requests SET status = 'refused'
+      WHERE status IN ('pending', 'l0_done')
+        AND payment_ref LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"}
+        AND requested_at < ${cutoff}::timestamptz
+      RETURNING id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status, payment_ref
+    `),
+  );
+  return rows.map(rowOf);
+}
+
+/**
+ * 返金の対象の一覧（scripts/priority-retest-refunds.ts・読むだけ）。expired と refused の申し込みと、払った財布・額（x402_overage_payments）。
+ * 閉じた時刻の列は表に無い（足すのは DDL）。閉じた時刻は l1_due_at の後の最初の毎時の回（expired）か、それより前（refused）。
+ */
+export const PRIORITY_RETEST_REFUNDS_SQL = `
+  SELECT q.id, q.status, q.host, q.url, q.method, q.requested_at, q.l0_done_at, q.l1_due_at, q.payment_ref,
+         o.payer, o.amount_atomic, o.network AS payment_network, o.is_own_wallet
+  FROM priority_retest_requests q
+  LEFT JOIN x402_overage_payments o ON o.tx = q.payment_ref AND o.route = '${PRIORITY_RETEST_ROUTE}'
+  WHERE q.status IN ('expired', 'refused')
+  ORDER BY q.requested_at, q.id
+`;
+
+export type PriorityRetestRefundRow = {
+  id: string;
+  /** 払った財布。settle が済んだ行は x402_overage_payments.payer、分からない・予約のままの行は署名の from。 */
+  payer: string | null;
+  /** 返す額（USDC の 6 桁の基本単位）。settle が済んでいない行は値段（鎖の上で支払いを確かめてから返す）。 */
+  amountAtomic: string;
+  status: "expired" | "refused";
+  /** 閉じた理由。 */
+  reason: string;
+  /** 支払いを鎖の上で確かめる必要があるか（payment_ref が unknown: か reserved:）。 */
+  paymentConfirmed: boolean;
+  paymentRef: string | null;
+  requestedAt: string;
+  l1DueAt: string;
+  /** 閉じた時刻の列が無いので、申し込み時刻 + 7 日（閉じた時刻 + 7 日より早いか同じ。払った側に不利にならない締め切り）。 */
+  refundBy: string;
+  isOwnWallet: boolean;
+};
+
+export function priorityRetestRefundRow(r: Record<string, unknown>, priceAtomic: string): PriorityRetestRefundRow {
+  const d = (v: unknown) => new Date(v as string);
+  const ref = r.payment_ref === null || r.payment_ref === undefined ? null : String(r.payment_ref);
+  const unconfirmed = ref === null || ref.startsWith("unknown:") || ref.startsWith(PRIORITY_RETEST_RESERVED_PREFIX);
+  const fromRef = ref && unconfirmed ? (ref.split(":")[1] ?? null) : null;
+  const status = String(r.status) as "expired" | "refused";
+  const reason =
+    status === "expired"
+      ? r.l0_done_at === null || r.l0_done_at === undefined
+        ? "no L0 by l1_due_at"
+        : "no paid L1 attempt by l1_due_at"
+      : ref !== null && ref.startsWith(PRIORITY_RETEST_RESERVED_PREFIX)
+        ? "payment not confirmed after settle (stale reservation)"
+        : "listing left the catalog after payment";
+  const requestedAt = d(r.requested_at);
+  return {
+    id: String(r.id),
+    payer: r.payer === null || r.payer === undefined ? fromRef : String(r.payer),
+    amountAtomic: r.amount_atomic === null || r.amount_atomic === undefined ? priceAtomic : String(r.amount_atomic),
+    status,
+    reason,
+    paymentConfirmed: !unconfirmed && r.amount_atomic !== null && r.amount_atomic !== undefined,
+    paymentRef: ref,
+    requestedAt: requestedAt.toISOString(),
+    l1DueAt: d(r.l1_due_at).toISOString(),
+    refundBy: new Date(requestedAt.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    isOwnWallet: r.is_own_wallet === true,
+  };
+}
+
 export type PaidAttempt = { id: string; attemptedAt: Date };
 
 /**
@@ -399,6 +595,15 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
     else refused++;
     refundNeeded.push(row.id);
   };
+  // settle の後に書けなかった（または消せなかった）予約。測らずに refused で閉じ、運営者が from と nonce で鎖の上の支払いを確かめる。
+  for (const stale of await closeStaleReservations(db, now())) {
+    logServerErrorSafe(
+      PRIORITY_RETEST_REFUND_LOG_TAG,
+      `refund check: priority re-measure ${stale.id} closed as refused (payment_unconfirmed) host ${stale.host} payment_ref ${stale.paymentRef ?? "unknown"} requested_at ${stale.requestedAt.toISOString()}`,
+    );
+    refused++;
+    refundNeeded.push(stale.id);
+  }
   for (const row of open) {
     const at = now();
     const step = planPriorityRetest(row, at);

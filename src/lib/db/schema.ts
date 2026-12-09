@@ -2150,9 +2150,10 @@ export const safepayReports = pgTable(
 );
 
 /**
- * Priority retest requests (SAFE_PAY C3, opened 2026-12-07). A paid request (5 USDC on Base via x402) adds one row
- * with payment_ref = the settle tx, written in the same statement as its x402_overage_payments row
- * (src/lib/observatory/priority-retest.ts). SQL: scripts/sql/2026-12-06-safepay-reports.sql
+ * Priority retest requests (SAFE_PAY C3, opened 2026-12-07). Since 2026-12-09 the intake inserts the row before settle as a
+ * reservation (payment_ref = reserved:<from>:<nonce>), then swaps payment_ref to the settle tx in the same statement as its
+ * x402_overage_payments row (src/lib/observatory/priority-retest.ts). SQL: scripts/sql/2026-12-06-safepay-reports.sql and
+ * scripts/sql/2026-12-09-priority-retest-open-uq.sql (the partial unique index on open rows).
  */
 export const priorityRetestRequests = pgTable(
   "priority_retest_requests",
@@ -2174,6 +2175,11 @@ export const priorityRetestRequests = pgTable(
   },
   (t) => [
     index("priority_retest_requests_open_idx").on(t.status, t.l1DueAt),
+    // 2026-12-09: 1 つの掲載（url・method）に開いた申し込み（pending・l0_done）は 1 つだけ。受け口は settle の前に予約の行を入れ、
+    // この索引で同時の 2 つ目を払わせずに断る。SQL: scripts/sql/2026-12-09-priority-retest-open-uq.sql
+    uniqueIndex("priority_retest_requests_open_uq")
+      .on(t.url, t.method)
+      .where(sql`${t.status} IN ('pending', 'l0_done')`),
     check("priority_retest_requests_method_check", sql`${t.method} IN ('GET', 'POST')`),
     check("priority_retest_requests_status_check", sql`${t.status} IN ('pending', 'l0_done', 'done', 'expired', 'refused')`),
   ],

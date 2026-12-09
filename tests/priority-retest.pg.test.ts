@@ -70,6 +70,8 @@ if (!TEST_DB) {
       verifyPayment: async () => ({ isValid: true }),
       settlePayment: async () => ({ kind: "settled" as const, result: { success: true, transaction: tx, network: "eip155:8453", payer: payer.address } }),
       isOwnPayer: async () => false,
+      // The purchase gate before settle is tested on real rows in tests/priority-retest-intake-gate.pg.test.ts. Here the cron is the subject.
+      purchaseGate: async () => ({ ok: true as const }),
     };
   }
 

@@ -2242,6 +2242,14 @@ claims:
     check: null
     why_unverifiable: "HTML 頁で JSON を返さない。読み取りは src/lib/sellers/cached.ts（unstable_cache・PUBLIC_READ_REVALIDATE）と reader.ts で、tests/sellers-views.test.ts が取得時刻の表示を、tests/sellers-reader.pg.test.ts が読み取りを固定する"
     verified_at: 2026-09-28
+  # --- 2026-12-09 有料の優先測り直し（terms §17・オーナー承認）: 払う前に断る条件と、毎時の回で買いを試す約束 ---
+  - id: terms_priority_re_measure_hourly_and_gate
+    surface: src/app/legal/terms/page.tsx
+    quote: "vet402 runs L0 on that listing within 1 hour of the paid request"
+    means: "払われた申し込みは毎時の cron（/api/cron/priority-retest）が L0 を 1 時間以内に 1 回、その後 24 時間のうち毎時の回で runL1Batch の 1 件指定（申し込み id ごとに 1 回）で買いを試す。払う前に l1-runner.ts の priorityRetestPurchaseGate（停止スイッチ・日次の予算・売り手ごとの上限・候補 SQL）で断る。買えずに閉じた expired・refused は運営者が 7 日以内に手で返金する"
+    check: null
+    why_unverifiable: "公開 GET は申し込みの行を返さない（件数だけ /api/v1/observatory/state の priorityRetestClosedUnmet）。tests/priority-retest-intake-gate.pg.test.ts が払う前に断る条件と settle の回数を、tests/priority-retest.pg.test.ts と tests/priority-retest-window.pg.test.ts が毎時の回を固定する"
+    verified_at: 2026-12-09
   # --- 2026-11-15 C4: /sellers の返金率（届かなかった Base 購入のあと payTo から vet402 支払元へ戻った USDC） ---
   - id: sellers_refund_usdc_window
     surface: src/components/site/sellers/SellerRefundSection.tsx

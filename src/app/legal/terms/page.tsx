@@ -8,6 +8,7 @@ import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 import { ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
+import { PRIORITY_RETEST_FREE_PATH, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
 /**
  * Terms of Service.
@@ -705,10 +706,39 @@ export default async function TermsPage() {
           </p>
         </section>
 
+        {/* 2026-12-09 オーナー承認: 有料の優先測り直しの約束と返金（priority-retest-intake.ts・docs/operations/priority-retest-open-uq.md）。 */}
+        <section id="priority-re-measure" className="space-y-2 scroll-mt-24">
+          <h2 className="sec-head">
+            <span className="sec-no">17.</span>
+            <span>Paid priority re-measure</span>
+          </h2>
+          <p>
+            Anyone can pay {priorityRetestPriceLabel()} on Base over x402 to ask vet402 to measure one listing in its
+            catalog sooner. Paying moves when vet402 measures. It does not change a verdict. The free re-measure request
+            at <a className="doc-link" href={PRIORITY_RETEST_FREE_PATH}>{PRIORITY_RETEST_FREE_PATH}</a> stays open. While
+            the route answers <code>priority_retest_paused</code>, it takes no payment.
+          </p>
+          <p>
+            <strong>What you buy.</strong> vet402 runs L0 on that listing within 1 hour of the paid request. Then, on each
+            hourly run for 24 hours, it tries to buy the listing once at L1 with its own wallet. vet402 does not promise that
+            the purchase happens: the daily budget, the per-seller cap, the spending stop or a failed L0 can keep it from
+            buying. Before it takes the payment, vet402 checks the spending stop, the daily budget, the per-seller cap and
+            whether its L1 run would pick the listing now, and refuses the request without charging when one of them already
+            blocks the purchase.
+          </p>
+          <p>
+            <strong>Refund.</strong> A paid request closes as expired when no paid L1 attempt on the listing is recorded
+            within 24 hours, and as refused when the listing leaves the catalog after payment. For an expired or refused
+            request, the operator of vet402 returns the same amount of USDC by hand to the wallet that paid, on Base, within
+            7 days of the close. A request that reaches done, because a paid L1 attempt was recorded, is not refunded,
+            whatever that attempt showed.
+          </p>
+        </section>
+
         {prepaidConfigured() && (
           <section id="prepaid-lookups" className="space-y-2 scroll-mt-24">
             <h2 className="sec-head">
-              <span className="sec-no">17.</span>
+              <span className="sec-no">18.</span>
               <span>Prepaid lookup packs</span>
             </h2>
             <p>

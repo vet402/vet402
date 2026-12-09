@@ -6,7 +6,8 @@ import { PRIORITY_RETEST_ROUTE, priorityRetestPriceAtomic } from "@/lib/observat
 
 /**
  * POST /api/v1/sellers/priority-retest (SAFE_PAY C3, opened 2026-12-07)
- * The paid priority re-measure: L0 within 1 hour and L1 within 24 hours of a paid request.
+ * The paid priority re-measure: L0 within 1 hour of a paid request, then an L1 purchase tried on each hourly run for 24 hours.
+ * A request closed as expired or refused is refunded by hand by the operator within 7 days (terms section 17).
  * x402 on Base USDC, exact, 5 USDC. Without PAYMENT-SIGNATURE it answers 402 with the terms.
  * The receiver and the payment checks are the ones /api/v1/paid/check uses.
  * The free re-measure request stays at https://vet402.com/sellers/plan.

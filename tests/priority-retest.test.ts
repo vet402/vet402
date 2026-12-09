@@ -90,6 +90,8 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
   const db = {
     execute: async (q: unknown) => {
       const text = sqlText(q);
+      // 2026-12-09: the run first closes stale reservations (none here).
+      if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
       if (text.includes("FROM priority_retest_requests")) {
         if (state.status === "done") return [];
         return [{ id: "r1", url: "https://seller.example/v1/q", method: "GET", host: "seller.example", network: "eip155:8453", pay_to: PAY_TO,
@@ -182,21 +184,39 @@ async function signedPayment(o: { amount?: string; to?: string; network?: string
   return Buffer.from(JSON.stringify(p)).toString("base64");
 }
 
-/** In-memory stand-in for the two tables the intake writes. */
+/**
+ * In-memory stand-in for the two tables the intake writes. Since 2026-12-09 the intake reserves the request row before settle
+ * (one open row per url and method, like the partial unique index), then confirms it with the payment row, or releases it.
+ */
 function fakeDb() {
   const overage = new Map<string, { route: string; amount: string; payer: string | null; network: string }>();
   const requests: { id: string; url: string; method: string; payment_ref: string; status: string }[] = [];
+  const paramsOf = (q: unknown) =>
+    (q as { queryChunks: unknown[] }).queryChunks.filter((c) => !(typeof c === "object" && c && ("value" in c || "queryChunks" in c))) as string[];
   const db = {
     execute: async (q: unknown) => {
       const text = sqlText(q);
       if (text.includes("LIMIT 0")) return [];
-      if (text.includes("WITH claim AS")) {
-        const params = (q as { queryChunks: unknown[] }).queryChunks.filter((c) => !(typeof c === "object" && c && "value" in c));
-        const [network, payerP, amount, tx, route, , id, url, method] = params as string[];
-        if (overage.has(tx)) return [];
-        overage.set(tx, { route, amount, payer: payerP, network });
-        requests.push({ id, url, method, payment_ref: tx, status: "pending" });
+      if (text.includes("INSERT INTO priority_retest_requests") && text.includes("ON CONFLICT (url, method)")) {
+        const [id, url, method, , , , , , , ref] = paramsOf(q);
+        if (requests.some((r) => r.url === url && r.method === method && (r.status === "pending" || r.status === "l0_done"))) return [];
+        requests.push({ id, url, method, payment_ref: ref, status: "pending" });
         return [{ id }];
+      }
+      if (text.includes("WITH held AS") && text.includes("INSERT INTO x402_overage_payments")) {
+        const [id, ref, network, payerP, amount, tx, route] = paramsOf(q);
+        const held = requests.find((r) => r.id === id && r.payment_ref === ref);
+        if (!held) return [{ reserved: false, updated: "0" }];
+        if (overage.has(tx)) return [{ reserved: true, updated: "0" }];
+        overage.set(tx, { route, amount, payer: payerP, network });
+        held.payment_ref = tx;
+        return [{ reserved: true, updated: "1" }];
+      }
+      if (text.includes("DELETE FROM priority_retest_requests")) {
+        const [id, ref] = paramsOf(q);
+        const i = requests.findIndex((r) => r.id === id && r.payment_ref === ref && r.status === "pending");
+        if (i >= 0) requests.splice(i, 1);
+        return [];
       }
       if (text.includes("FROM priority_retest_requests WHERE url")) {
         return requests.filter((r) => r.status === "pending").map((r) => ({
@@ -229,6 +249,8 @@ function intakeDeps(db: ReturnType<typeof fakeDb>["db"], extra: Partial<Priority
     isOwnPayer: async () => false,
     now: () => T0,
     newId: () => `00000000-0000-4000-8000-00000000000${++n}`,
+    // The purchase gate (settle refused before payment) runs on a real database: tests/priority-retest-intake-gate.pg.test.ts.
+    purchaseGate: async () => ({ ok: true }),
     ...extra,
   };
   return { deps, calls };

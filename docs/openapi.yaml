@@ -3507,11 +3507,16 @@ paths:
         A paid request to measure one catalogued listing again. vet402 runs L0
         within 1 hour of the paid request, then tries the L1 purchase on each
         hourly run until l1_due_at (24 hours after the request). The daily
-        budget, the per-seller cap or the spending stop can hold a purchase
-        back. The request reaches status done only when a paid L1 attempt on
-        that listing is recorded after the request. With none by l1_due_at it
-        closes as expired, and a listing that leaves the catalog after payment
-        closes it as refused. The price is
+        budget, the per-seller cap, the spending stop or a failed L0 can hold a
+        purchase back. Before it takes the payment, vet402 checks the spending
+        stop, the daily budget, the per-seller cap and whether its L1 run would
+        pick the listing now, and refuses with charged false when one of them
+        already blocks the purchase. The request reaches status done only when
+        a paid L1 attempt on that listing is recorded after the request. With
+        none by l1_due_at it closes as expired, and a listing that leaves the
+        catalog after payment closes it as refused. For an expired or refused
+        request, the operator returns the same amount of USDC by hand to the
+        wallet that paid, within 7 days. The price is
         5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme
         exact, paid over x402 to the same receiver as /api/v1/paid/check.
         Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms
@@ -3521,7 +3526,8 @@ paths:
         and stores one request per transaction. A second request with the same
         transaction answers 409 payment_already_used. A URL outside the
         catalog answers 404 before any payment, and a listing that already has
-        an open request answers 409 already_queued before any payment.
+        an open request answers 409 already_queued before any payment, also
+        when two requests for one listing arrive at the same time.
         Paying does not change a verdict. The free re-measure request stays at
         https://vet402.com/sellers/plan. 10 requests a minute per IP.
       security: []
@@ -3543,7 +3549,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at.
+          description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at. If no paid L1 attempt is recorded by then, the request closes as expired and the operator returns the payment by hand within 7 days.
           headers:
             PAYMENT-RESPONSE: { description: Base64 JSON settle result, schema: { type: string } }
             X-Payment-Status: { description: settled or unknown, schema: { type: string } }
@@ -3616,19 +3622,33 @@ paths:
                   charged: { type: boolean }
                   transaction: { type: string }
         "422":
-          description: The catalogued listing has a network or payTo vet402 cannot measure here. No charge.
+          description: |
+            The catalogued listing has a network or payTo vet402 cannot measure
+            here, or vet402's L1 run would not buy it now
+            (listing_not_purchasable: a price over the per-purchase cap, a
+            cooldown after repeated non-settling attempts, the daily cap on new
+            or unproven sellers, or a listing vet402 never buys). No charge.
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  error: { type: string, enum: [listing_unsupported_network, listing_invalid_pay_to, listing_invalid_url, listing_invalid_method] }
+                  error: { type: string, enum: [listing_unsupported_network, listing_invalid_pay_to, listing_invalid_url, listing_invalid_method, listing_not_purchasable] }
+                  reason: { type: string }
                   charged: { type: boolean }
                   free_request: { type: string }
         "429": { description: Rate limited }
         "500": { description: record_failed. The payment settled and the row was not stored. The answer carries the transaction. }
         "502": { description: facilitator_unavailable. No charge. }
-        "503": { description: "not_accepting_yet, payment_not_configured, facilitator_unconfigured, too_slow_retry or temporarily_unavailable. No charge." }
+        "503":
+          description: |
+            spending_halted (vet402 has stopped its own purchases),
+            purchase_budget_exhausted (the daily L1 budget is spent) or
+            seller_daily_cap_reached (the per-seller daily cap is reached),
+            each with Retry-After at the next UTC midnight where it applies.
+            Also not_accepting_yet, payment_not_configured,
+            facilitator_unconfigured, too_slow_retry, temporarily_unavailable
+            or priority_retest_paused. No charge.
 
   /api/v1/receipts:
     get:
@@ -10166,6 +10186,10 @@ components:
             - l1_busy
             # 2026-09-05: 実行時の支出停止スイッチが立っている（503）。障害ではなく運用者の停止。
             - spending_halted
+            # 2026-12-09: paid priority re-measure refused before settle (no charge).
+            - purchase_budget_exhausted
+            - seller_daily_cap_reached
+            - listing_not_purchasable
             - demo_unavailable
             - contributions_unavailable
             - requests_unavailable

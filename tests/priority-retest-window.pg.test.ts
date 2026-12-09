@@ -238,11 +238,12 @@ if (!TEST_DB) {
       assert.equal(empty.status, "ok");
       assert.equal(empty.status === "ok" && empty.count, 0);
       assert.equal(empty.status === "ok" && empty.oldestRequestedAt, null);
+      // 1 つの掲載に開いた申し込みは 1 つだけ（部分一意索引 priority_retest_requests_open_uq・2026-12-09）なので、1 件ずつ閉じてから次を入れる。
       const a = await paidRequest();
-      const b = await paidRequest();
-      const c = await paidRequest();
       await db.execute(sql`UPDATE priority_retest_requests SET status = 'expired', requested_at = '2026-12-01T00:00:00Z' WHERE id = ${a}::uuid`);
+      const b = await paidRequest();
       await db.execute(sql`UPDATE priority_retest_requests SET status = 'refused', requested_at = '2026-12-03T00:00:00Z' WHERE id = ${b}::uuid`);
+      const c = await paidRequest();
       await db.execute(sql`UPDATE priority_retest_requests SET status = 'done', requested_at = '2026-11-01T00:00:00Z' WHERE id = ${c}::uuid`);
       const out = await readPriorityRetestClosedUnmet(db, new Date("2026-12-09T00:00:00Z"));
       assert.deepEqual(out, {
