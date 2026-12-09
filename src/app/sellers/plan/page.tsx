@@ -50,7 +50,8 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
       <p className="doc-p">
-        Need the purchase within 24 hours? Each seller page has a priority re-measure:{" "}
+        Need a sooner purchase? Each seller page has a priority re-measure, which tries the purchase each hour for 24
+        hours:{" "}
         <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
           {initialHost ? `the page for ${initialHost}` : "find your seller page"}
         </Link>

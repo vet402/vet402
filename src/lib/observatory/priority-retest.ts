@@ -13,6 +13,12 @@
 //   - L0 は probeEndpoint を 1 回。L1 は長い待ちの経路と同じく runL1Batch の 1 件指定（onlyEndpointId）で買う。
 //     1 件指定の経路なので、L0 の pass・自分の除外・日次の予算・売り手ごとの上限は毎日のバッチと同じものが掛かる。
 //   - 対象は目録に載った active の掲載だけ（目録に無い URL は払う前に 404）。
+//   - 「済み」（done）は、申し込みの後にその掲載（URL と method が同じ x402_endpoints）で、売り手の結果に数える有料の試行
+//     （PAID_ATTEMPT_STATUSES の x402_l1_purchases の行）が記帳されたときだけ（2026-12-09）。runL1Batch を呼んだだけでは済みにしない。
+//     予算・停止スイッチ・売り手の上限で買えなかったら l0_done のまま、次の毎時の回で買い直す。
+//   - 返金が要る状態は expired（l1_due_at までに有料の試行が無かった）と refused（払った後に目録から外れた）の 2 つ。
+//     どちらも払われた申し込みなので、閉じるときに運営者向けの知らせ（logServerErrorSafe・既存のアラートの経路）へ 1 行出す。
+//     返金はここでは実行しない（人が決める）。
 //   - やめる線: 2027-01-16 までに有料の申し込みが 0 件なら閉じる（PRIORITY_RETEST_PRICED を false に戻す）。
 //   - 払っても判定は変わらない（測る時期が早まるだけ）。
 // ============================================================
@@ -21,6 +27,8 @@ import { getDb } from "@/lib/db/client";
 import { x402Endpoints } from "@/lib/db/schema";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { PAID_ATTEMPT_STATUSES } from "./l1-public-aggregate";
 import { L1_REQUEST_TIMEOUT_MS } from "./l1-timing";
 import type { runL1Batch, L1BatchSummary } from "./l1-runner";
 import type { probeEndpoint, ProbeResult } from "./l0-probe";
@@ -50,7 +58,17 @@ export type PriorityRetestRow = {
   l0DoneAt: Date | null;
   l1DoneAt: Date | null;
   status: "pending" | "l0_done" | "done" | "expired" | "refused";
+  /** 支払いの tx（または unknown:<from>:<nonce>）。返金の突き合わせに使う。読まなかった行は null。 */
+  paymentRef?: string | null;
 };
+
+/** 払われたのに L1 を買えずに閉じた状態。返金が要る（返金は人が決める・ここでは実行しない）。 */
+export const PRIORITY_RETEST_REFUND_NEEDED_STATUSES = ["expired", "refused"] as const;
+export function priorityRetestNeedsRefund(status: PriorityRetestRow["status"]): boolean {
+  return (PRIORITY_RETEST_REFUND_NEEDED_STATUSES as readonly string[]).includes(status);
+}
+/** 運営者向けの知らせの見出し（logServerErrorSafe の context）。テストはこの文字列で拾う。 */
+export const PRIORITY_RETEST_REFUND_LOG_TAG = "priority-retest.refund_needed";
 
 export type PriorityRetestInput = { url: string; method?: string; network?: string; payTo?: string };
 
@@ -122,6 +140,7 @@ function rowOf(r: Record<string, unknown>): PriorityRetestRow {
     l0DoneAt: d(r.l0_done_at),
     l1DoneAt: d(r.l1_done_at),
     status: String(r.status) as PriorityRetestRow["status"],
+    paymentRef: r.payment_ref === null || r.payment_ref === undefined ? null : String(r.payment_ref),
   };
 }
 
@@ -130,7 +149,7 @@ export async function openPriorityRetests(db: Exec): Promise<PriorityRetestRow[]
   try {
     const rows = rowsOf<Record<string, unknown>>(
       await db.execute(sql`
-        SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status
+        SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status, payment_ref
         FROM priority_retest_requests WHERE status IN ('pending', 'l0_done') ORDER BY l1_due_at LIMIT 50
       `),
     );
@@ -153,7 +172,20 @@ export type PriorityRetestDeps = {
 
 export type PriorityRetestSummary =
   | { skipped: "not_priced" | "no_db" | "no_table" }
-  | { skipped: null; open: number; l0Ran: number; l1Ran: number; refused: number; late: string[] };
+  | {
+      skipped: null;
+      open: number;
+      l0Ran: number;
+      /** runBatch を呼んだ回数（買えたかどうかは問わない）。 */
+      l1Ran: number;
+      /** 有料の試行の行が見つかって done にした件数。 */
+      l1Bought: number;
+      refused: number;
+      expired: number;
+      /** この回で expired か refused に閉じた申し込みの id（返金が要る）。 */
+      refundNeeded: string[];
+      late: string[];
+    };
 
 export type CatalogListing = { id: string; network: string | null; payTo: string | null };
 
@@ -258,6 +290,57 @@ export async function insertUnknownPaymentPriorityRetest(db: Exec, row: Priority
   return rows.length === 1 ? "inserted" : "reused";
 }
 
+export type PaidAttempt = { id: string; attemptedAt: Date };
+
+/**
+ * 申し込みを受けた後に、その掲載（URL と method が同じ x402_endpoints の行）で記帳された、売り手の結果に数える有料の試行
+ * （PAID_ATTEMPT_STATUSES）の最初の 1 行。budget_denied・halted・in_flight・request_error などは数えない。無ければ null。
+ */
+export async function paidAttemptSince(db: Exec, row: PriorityRetestRow): Promise<PaidAttempt | null> {
+  const statuses = sql.join(PAID_ATTEMPT_STATUSES.map((st) => sql`${st}`), sql`, `);
+  const rows = rowsOf<{ id: string; attempted_at: string | Date }>(
+    await db.execute(sql`
+      SELECT p.id, p.attempted_at
+      FROM x402_l1_purchases p
+      -- blind-allow: a blind purchase is still a paid attempt that fulfils the request; only the id and time feed the request status, nothing is published
+      JOIN x402_endpoints e ON e.id = p.endpoint_id
+      WHERE e.resource_url = ${row.url}
+        AND upper(coalesce(nullif(e.method, ''), 'GET')) = ${row.method}
+        AND p.status IN (${statuses})
+        AND p.attempted_at >= ${row.requestedAt.toISOString()}::timestamptz
+      ORDER BY p.attempted_at
+      LIMIT 1
+    `),
+  );
+  const r = rows[0];
+  return r ? { id: String(r.id), attemptedAt: new Date(r.attempted_at) } : null;
+}
+
+async function markDone(db: Exec, row: PriorityRetestRow, attempt: PaidAttempt): Promise<void> {
+  await db.execute(sql`
+    UPDATE priority_retest_requests
+    SET l1_done_at = ${attempt.attemptedAt.toISOString()}::timestamptz, l1_purchase_id = ${attempt.id}::uuid, status = 'done'
+    WHERE id = ${row.id} AND status IN ('pending', 'l0_done')
+  `);
+}
+
+/** 払われた申し込みを返金が要る状態で閉じる。閉じたのがこの回なら運営者向けに 1 行出して true。返金は実行しない。 */
+async function closeForRefund(db: Exec, row: PriorityRetestRow, status: "expired" | "refused", reason: string): Promise<boolean> {
+  const closed = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      UPDATE priority_retest_requests SET status = ${status}
+      WHERE id = ${row.id} AND status IN ('pending', 'l0_done')
+      RETURNING id
+    `),
+  );
+  if (closed.length === 0) return false;
+  logServerErrorSafe(
+    PRIORITY_RETEST_REFUND_LOG_TAG,
+    `refund needed: priority re-measure ${row.id} closed as ${status} (${reason}) host ${row.host} payment_ref ${row.paymentRef ?? "unknown"} requested_at ${row.requestedAt.toISOString()}`,
+  );
+  return true;
+}
+
 export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<PriorityRetestSummary> {
   if (!(deps.priced ?? PRIORITY_RETEST_PRICED)) return { skipped: "not_priced" };
   const db = deps.db === undefined ? getDb() : deps.db;
@@ -271,16 +354,30 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
   const maxL1 = deps.maxL1PerRun ?? PRIORITY_RETEST_L1_MAX_PER_RUN;
   let l0Ran = 0;
   let l1Ran = 0;
+  let l1Bought = 0;
   let refused = 0;
+  let expired = 0;
+  const refundNeeded: string[] = [];
   const late: string[] = [];
+  const close = async (row: PriorityRetestRow, status: "expired" | "refused", reason: string) => {
+    if (!(await closeForRefund(db, row, status, reason))) return;
+    if (status === "expired") expired++;
+    else refused++;
+    refundNeeded.push(row.id);
+  };
   for (const row of open) {
-    const step = planPriorityRetest(row, now());
+    const at = now();
+    const step = planPriorityRetest(row, at);
     if (step.l0Late || step.l1Late) late.push(row.id);
+    const pastL1Due = at > row.l1DueAt;
     if (step.l0) {
+      if (pastL1Due) {
+        await close(row, "expired", "no_l0_by_l1_due");
+        continue;
+      }
       const endpointId = await resolve(row);
       if (!endpointId) {
-        await db.execute(sql`UPDATE priority_retest_requests SET status = 'refused' WHERE id = ${row.id}`);
-        refused++;
+        await close(row, "refused", "not_in_catalog");
         continue;
       }
       await probe({ resourceUrl: row.url, method: row.method, payTo: row.payTo, network: row.network, priceAmount: null, priceAsset: null } as Parameters<typeof probeEndpoint>[0]);
@@ -288,17 +385,32 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
       l0Ran++;
       continue; // L1 は次の回（L0 の結果を読んでから）。毎時なので 24 時間の内に十分回る。
     }
-    if (step.l1 && l1Ran < maxL1) {
-      const endpointId = await resolve(row);
-      if (!endpointId) {
-        await db.execute(sql`UPDATE priority_retest_requests SET status = 'refused' WHERE id = ${row.id}`);
-        refused++;
-        continue;
-      }
-      await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS });
-      await db.execute(sql`UPDATE priority_retest_requests SET l1_done_at = now(), status = 'done' WHERE id = ${row.id}`);
-      l1Ran++;
+    if (!step.l1) continue;
+    // 毎日のバッチなど別の経路で、申し込みの後に既に買えていれば、それで済み（同じ掲載を二重に買わない）。
+    const already = await paidAttemptSince(db, row);
+    if (already) {
+      await markDone(db, row, already);
+      l1Bought++;
+      continue;
+    }
+    if (pastL1Due) {
+      await close(row, "expired", "no_paid_attempt_by_l1_due");
+      continue;
+    }
+    if (l1Ran >= maxL1) continue;
+    const endpointId = await resolve(row);
+    if (!endpointId) {
+      await close(row, "refused", "not_in_catalog");
+      continue;
+    }
+    await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS });
+    l1Ran++;
+    // 予算・停止スイッチ・売り手の上限で署名しなかった回は有料の試行の行が無い。l0_done のまま次の回で買い直す。
+    const bought = await paidAttemptSince(db, row);
+    if (bought) {
+      await markDone(db, row, bought);
+      l1Bought++;
     }
   }
-  return { skipped: null, open: open.length, l0Ran, l1Ran, refused, late };
+  return { skipped: null, open: open.length, l0Ran, l1Ran, l1Bought, refused, expired, refundNeeded, late };
 }

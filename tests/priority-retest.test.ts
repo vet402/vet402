@@ -86,7 +86,7 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
   const noTable = await runPriorityRetest({ priced: true, db: { execute: async () => { throw Object.assign(new Error("x"), { code: "42P01" }); } } });
   assert.deepEqual(noTable, { skipped: "no_table" });
 
-  const state = { l0: null as string | null, l1: null as string | null, status: "pending" };
+  const state = { l0: null as string | null, l1: null as string | null, status: "pending", bought: false };
   const db = {
     execute: async (q: unknown) => {
       const text = sqlText(q);
@@ -96,6 +96,7 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
           requested_at: T0.toISOString(), l0_due_at: new Date(T0.getTime() + 3_600_000).toISOString(), l1_due_at: new Date(T0.getTime() + 86_400_000).toISOString(),
           l0_done_at: state.l0, l1_done_at: state.l1, status: state.status }];
       }
+      if (text.includes("FROM x402_l1_purchases")) return state.bought ? [{ id: "00000000-0000-4000-8000-0000000000a1", attempted_at: new Date(T0.getTime() + 60_000).toISOString() }] : [];
       if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
       if (text.includes("SET l1_done_at")) { state.l1 = T0.toISOString(); state.status = "done"; return []; }
       throw new Error(`unexpected: ${text}`);
@@ -107,17 +108,17 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
     priced: true, db, now: () => new Date(T0.getTime() + 60_000),
     probe: async (t: { resourceUrl: string }) => { probes.push(t.resourceUrl); return {} as never; },
     resolveEndpointId: async () => "ep-1",
-    runBatch: async (o: unknown) => { batches.push(o); return {} as never; },
+    runBatch: async (o: unknown) => { batches.push(o); state.bought = true; return {} as never; },
   };
   const first = await runPriorityRetest(deps);
-  assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, refused: 0, late: [] });
+  assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
   const second = await runPriorityRetest(deps);
-  assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, refused: 0, late: [] });
+  assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
   assert.deepEqual(probes, ["https://seller.example/v1/q"]);
   assert.equal(batches.length, 1);
   assert.equal((batches[0] as { onlyEndpointId: string }).onlyEndpointId, "ep-1");
   const third = await runPriorityRetest(deps);
-  assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, refused: 0, late: [] });
+  assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
 });
 
 // ---------------------------------------------------------------- the paid intake

@@ -3505,7 +3505,13 @@ paths:
       summary: Paid priority re-measure of one listing (5 USDC on Base via x402)
       description: |
         A paid request to measure one catalogued listing again. vet402 runs L0
-        within 1 hour and L1 within 24 hours of the paid request. The price is
+        within 1 hour of the paid request, then tries the L1 purchase on each
+        hourly run until l1_due_at (24 hours after the request). The daily
+        budget, the per-seller cap or the spending stop can hold a purchase
+        back. The request reaches status done only when a paid L1 attempt on
+        that listing is recorded after the request. With none by l1_due_at it
+        closes as expired, and a listing that leaves the catalog after payment
+        closes it as refused. The price is
         5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme
         exact, paid over x402 to the same receiver as /api/v1/paid/check.
         Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms
@@ -3537,7 +3543,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Paid and stored. The request runs L0 by l0_due_at and L1 by l1_due_at.
+          description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at.
           headers:
             PAYMENT-RESPONSE: { description: Base64 JSON settle result, schema: { type: string } }
             X-Payment-Status: { description: settled or unknown, schema: { type: string } }

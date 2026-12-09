@@ -2,6 +2,9 @@
 //   1. A good payment stores one priority_retest_requests row and one x402_overage_payments row (route paid:priority-retest).
 //   2. The same transaction cannot buy a second request, also when 10 claims race.
 //   3. The hourly cron moves a pending request to L0 and then to L1 (status pending → l0_done → done).
+//   4. done only when a paid attempt row (PAID_ATTEMPT_STATUSES) for that listing lands after the request (2026-12-09):
+//      budget denied, kill switch, seller cap and a listing that left the catalog do not count. Past l1_due_at with no
+//      paid attempt closes as expired, a delisted listing closes as refused, and both write one refund-needed log line.
 // The facilitator, the catalog lookup, the probe and the L1 batch are fakes. The payer is a test key. No network, no money.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -111,34 +114,155 @@ if (!TEST_DB) {
     assert.equal(rows(await db.execute(sql`SELECT 1 FROM priority_retest_requests WHERE payment_ref = ${tx}`)).length, 1);
   });
 
-  test("the cron moves a pending request to L0 within the hour, then to L1", async () => {
-    const { db, sql } = await setup();
+  const EP = "00000000-0000-4000-8000-0000000000e1";
+
+  async function seedListing(db: { execute: (q: never) => Promise<unknown> }, sql: typeof import("drizzle-orm").sql) {
+    await db.execute(sql`TRUNCATE x402_l1_purchases, x402_endpoints RESTART IDENTITY CASCADE` as never);
+    await db.execute(sql`
+      INSERT INTO x402_endpoints (id, resource_key, resource_url, canonical_url, method, status)
+      VALUES (${EP}::uuid, 'seller-pg.example/v1/q', ${LISTING}, ${LISTING}, 'GET', 'active')` as never);
+  }
+
+  /** A fake runL1Batch: writes the row the real runner writes for that outcome (or none), with the endpoint id it was given. */
+  function fakeBatch(db: { execute: (q: never) => Promise<unknown> }, sql: typeof import("drizzle-orm").sql, status: string | null, calls: { onlyEndpointId?: string }[]) {
+    return async (o: { onlyEndpointId?: string }) => {
+      calls.push(o);
+      if (status) {
+        await db.execute(sql`
+          INSERT INTO x402_l1_purchases (endpoint_id, status, network, spent_units, attempted_at)
+          VALUES (${o.onlyEndpointId!}::uuid, ${status}, 'eip155:8453', ${status === "settle_claimed" ? "10000" : "0"}, now())` as never);
+      }
+      return {} as never;
+    };
+  }
+
+  async function paidRequest(nonce: string, txByte: string) {
     const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
-    const { runPriorityRetest } = await import("@/lib/observatory/priority-retest");
-    const ok = await handlePriorityRetest(post(await signedPayment(`0x${"42".repeat(32)}`)), deps(`0x${"c3".repeat(32)}`));
+    const ok = await handlePriorityRetest(post(await signedPayment(`0x${nonce.repeat(32)}`)), deps(`0x${txByte.repeat(32)}`));
     assert.equal(ok.status, 200);
+    return (await ok.json()).id as string;
+  }
+
+  async function captureLogs<T>(fn: () => Promise<T>): Promise<{ out: T; lines: string[] }> {
+    const lines: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+    try {
+      return { out: await fn(), lines };
+    } finally {
+      console.error = orig;
+    }
+  }
+
+  test("the cron moves a pending request to L0 within the hour, then to L1 once a paid attempt is recorded", async () => {
+    const { db, sql } = await setup();
+    await seedListing(db as never, sql);
+    const { runPriorityRetest } = await import("@/lib/observatory/priority-retest");
+    await paidRequest("42", "c3");
     const probes: string[] = [];
     const batches: { onlyEndpointId?: string }[] = [];
     const cronDeps = {
       db,
       probe: async (t: { resourceUrl: string }) => { probes.push(t.resourceUrl); return {} as never; },
-      resolveEndpointId: async () => "00000000-0000-4000-8000-0000000000e1",
-      runBatch: async (o: { onlyEndpointId?: string }) => { batches.push(o); return {} as never; },
+      resolveEndpointId: async () => EP,
+      runBatch: fakeBatch(db as never, sql, "settle_claimed", batches),
     };
     const first = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, refused: 0, late: [] });
+    assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
     let r = rows(await db.execute(sql`SELECT status, l0_done_at <= l0_due_at AS on_time, l1_done_at FROM priority_retest_requests`))[0];
     assert.equal(r.status, "l0_done");
     assert.equal(r.on_time, true);
     assert.equal(r.l1_done_at, null);
     const second = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, refused: 0, late: [] });
-    r = rows(await db.execute(sql`SELECT status, l1_done_at <= l1_due_at AS on_time FROM priority_retest_requests`))[0];
+    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    r = rows(await db.execute(sql`
+      SELECT q.status, q.l1_done_at <= q.l1_due_at AS on_time, q.l1_purchase_id = p.id AS linked
+      FROM priority_retest_requests q LEFT JOIN x402_l1_purchases p ON p.id = q.l1_purchase_id`))[0];
     assert.equal(r.status, "done");
     assert.equal(r.on_time, true);
+    assert.equal(r.linked, true);
     assert.deepEqual(probes, [LISTING]);
-    assert.equal(batches[0]?.onlyEndpointId, "00000000-0000-4000-8000-0000000000e1");
+    assert.equal(batches[0]?.onlyEndpointId, EP);
     const third = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, refused: 0, late: [] });
+    assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+  });
+
+  // The runner writes budget_denied / halted rows (spent 0, never signed) and no row at all for the seller cap.
+  for (const c of [
+    { name: "daily budget denied", status: "budget_denied", nonce: "51", tx: "d1" },
+    { name: "kill switch (halted)", status: "halted", nonce: "52", tx: "d2" },
+    { name: "seller daily cap (no row)", status: null, nonce: "53", tx: "d3" },
+  ]) {
+    test(`${c.name}: no paid attempt, the request stays l0_done and is retried, then closes as expired after l1_due_at`, async () => {
+      const { db, sql } = await setup();
+      await seedListing(db as never, sql);
+      const { runPriorityRetest, PRIORITY_RETEST_REFUND_LOG_TAG } = await import("@/lib/observatory/priority-retest");
+      const id = await paidRequest(c.nonce, c.tx);
+      await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done'`);
+      const batches: { onlyEndpointId?: string }[] = [];
+      const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => EP, runBatch: fakeBatch(db as never, sql, c.status, batches) };
+      for (let hour = 0; hour < 2; hour++) {
+        const out = await runPriorityRetest(cronDeps as never);
+        assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+        const r = rows(await db.execute(sql`SELECT status, l1_done_at, l1_purchase_id FROM priority_retest_requests`))[0];
+        assert.deepEqual({ ...r }, { status: "l0_done", l1_done_at: null, l1_purchase_id: null });
+      }
+      assert.equal(batches.length, 2, "retried on the next hourly run");
+      // 24 hours later and still nothing bought: expired, refund needed, one log line, no more buying.
+      const late = new Date(Date.now() + 24 * 3_600_000 + 60_000);
+      const { out, lines } = await captureLogs(() => runPriorityRetest({ ...cronDeps, now: () => late } as never));
+      assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 1, refundNeeded: [id], late: [id] });
+      assert.equal(batches.length, 2, "no purchase after the due time");
+      assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "expired");
+      const alerts = lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG));
+      assert.equal(alerts.length, 1);
+      assert.match(alerts[0], new RegExp(`${id} closed as expired .*payment_ref 0x${c.tx.repeat(32)}`));
+      // A closed request is not picked up again (no second alert).
+      const again = await captureLogs(() => runPriorityRetest({ ...cronDeps, now: () => late } as never));
+      assert.equal(again.out.skipped === null && again.out.open, 0);
+      assert.equal(again.lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG)).length, 0);
+    });
+  }
+
+  test("delisted after payment: refused at L0 and at L1, refund needed, one log line each, nothing bought", async () => {
+    const { db, sql } = await setup();
+    await seedListing(db as never, sql);
+    const { runPriorityRetest, PRIORITY_RETEST_REFUND_LOG_TAG } = await import("@/lib/observatory/priority-retest");
+    const atL0 = await paidRequest("61", "e1");
+    const batches: { onlyEndpointId?: string }[] = [];
+    const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => null, runBatch: fakeBatch(db as never, sql, "settle_claimed", batches) };
+    const first = await captureLogs(() => runPriorityRetest(cronDeps as never));
+    assert.deepEqual(first.out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL0], late: [] });
+    assert.equal(first.lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG) && l.includes(`${atL0} closed as refused (not_in_catalog)`)).length, 1);
+
+    // Delisted between L0 and L1.
+    await db.execute(sql`TRUNCATE priority_retest_requests`);
+    const atL1 = await paidRequest("62", "e2");
+    await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done'`);
+    const second = await captureLogs(() => runPriorityRetest(cronDeps as never));
+    assert.deepEqual(second.out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL1], late: [] });
+    assert.equal(second.lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG) && l.includes(`${atL1} closed as refused`)).length, 1);
+    assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "refused");
+    assert.equal(batches.length, 0);
+  });
+
+  test("a paid attempt from before the request does not count, one from the daily batch after it does", async () => {
+    const { db, sql } = await setup();
+    await seedListing(db as never, sql);
+    const { runPriorityRetest } = await import("@/lib/observatory/priority-retest");
+    await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at) VALUES (${EP}::uuid, 'settled', now() - interval '2 hours')`);
+    await paidRequest("71", "f1");
+    await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done'`);
+    const batches: { onlyEndpointId?: string }[] = [];
+    const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => EP, runBatch: fakeBatch(db as never, sql, "request_error", batches) };
+    const first = await runPriorityRetest(cronDeps as never);
+    assert.equal(first.skipped === null && first.l1Bought, 0);
+    assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "l0_done");
+    // The daily batch buys it after the request: the next run marks done without buying again.
+    await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at) VALUES (${EP}::uuid, 'settle_failed', now())`);
+    const second = await runPriorityRetest(cronDeps as never);
+    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.equal(batches.length, 1);
+    assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "done");
   });
 }
