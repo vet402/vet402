@@ -50,6 +50,7 @@ if (!TEST_DB) {
       payers: number | null;
       payTo?: string | null;
       price?: string | null;
+      asset?: string | null;
       url?: string;
       status?: string;
     }) => {
@@ -57,9 +58,9 @@ if (!TEST_DB) {
       const accepts = [{ scheme: "exact", network: BASE, asset: BASE_USDC, payTo: payTo ?? "0x1", amount: o.price ?? "1000" }];
       const raw = await db.execute(sql`
         WITH ins AS (
-          INSERT INTO x402_endpoints (resource_key, resource_url, method, network, pay_to, price_amount, raw_accepts, status, source,
+          INSERT INTO x402_endpoints (resource_key, resource_url, method, network, pay_to, price_amount, price_asset, raw_accepts, status, source,
                                       quality_payers_30d, quality_calls_30d, first_seen_at)
-          VALUES (${o.key}, ${o.url ?? "https://" + o.key}, 'GET', ${BASE}, ${payTo}, ${o.price === undefined ? "1000" : o.price},
+          VALUES (${o.key}, ${o.url ?? "https://" + o.key}, 'GET', ${BASE}, ${payTo}, ${o.price === undefined ? "1000" : o.price}, ${o.asset === undefined ? BASE_USDC : o.asset},
                   ${JSON.stringify(accepts)}::jsonb, ${o.status ?? "active"}, 'cdp_bazaar', ${o.payers}, 3, '2026-09-01T00:00:00Z')
           RETURNING id
         ), probe AS (
@@ -96,6 +97,8 @@ if (!TEST_DB) {
       await buy(pricedProof, { status: "settled", http: 200, ageDays: 40, nonEmpty: true });
       const priced = await insertEp({ key: "pricey.example/a", payers: 9000, price: "50001" });
       await buy(priced, { status: "settle_failed", ageDays: 2 });
+      const eth = await insertEp({ key: "pricey.example/eth", payers: 9500, price: "1000", asset: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" });
+      await buy(eth, { status: "settle_failed", ageDays: 2 });
       const tavily = await insertEp({ key: "x402.tavily.com/search", payers: 0 });
       await buy(tavily, { status: "settled", http: 200, ageDays: 2, nonEmpty: true });
       await db.execute(sql`ANALYZE`);
@@ -113,6 +116,7 @@ if (!TEST_DB) {
       for (const id of dyn.slice(DYNAMIC_PRIORITY_TOP_N)) assert.ok(!ids.has(id), `上位 N 本の外は 6 日の窓: ${id}`);
       assert.ok(!ids.has(unproven), "実績のない売り手は payers 10057 でも優先にならない");
       assert.ok(!ids.has(priced), "1 回 50001 単位は優先にならない");
+      assert.ok(!ids.has(eth), "6 桁の USDC でない資産は優先にならない（2026-12-09 監査）");
       assert.ok(ids.has(tavily), "固定ホストは payers 0 でも 1 日の窓のまま");
       assert.equal(got.find((x) => String(x.id) === tavily)!.is_priority, true);
       assert.deepEqual(await sqlDynamicIds(), top, "SQL の動的な優先は payers の多い順の上位 N 本");
@@ -144,6 +148,7 @@ if (!TEST_DB) {
               payers: round < 2 ? pick([null, 0, 50, 99, 100, 100, 150, 300, 1000, 10057]) : pick([null, 0, 99, 100, 100, 101]),
               payTo: pick(payTos),
               price: pick([null, "1000", "49999", "50000", "50001", "0.05", "abc", "20000"]),
+              asset: pick([undefined, undefined, null, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913"]),
               status: rand() < 0.08 ? "inactive" : "active",
             }),
           );
@@ -158,7 +163,7 @@ if (!TEST_DB) {
           });
         }
         const epRows = rows(
-          await db.execute(sql`SELECT id::text AS id, resource_key, resource_url, status, pay_to, price_amount, quality_payers_30d,
+          await db.execute(sql`SELECT id::text AS id, resource_key, resource_url, status, pay_to, price_amount, price_asset, quality_payers_30d,
                                       ${isPrioritySql(sql`e.id`, sql`e.resource_key`)} AS is_priority
                                FROM x402_endpoints e`),
         );
@@ -171,6 +176,7 @@ if (!TEST_DB) {
             status: String(r.status),
             payTo: (r.pay_to as string | null) ?? null,
             priceAmount: (r.price_amount as string | null) ?? null,
+            priceAsset: (r.price_asset as string | null) ?? null,
             payers30d: r.quality_payers_30d === null ? null : Number(r.quality_payers_30d),
           })),
           buyRows.map((r) => ({

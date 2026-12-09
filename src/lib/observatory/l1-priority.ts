@@ -41,7 +41,7 @@ export const PRIORITY_SELLER_HOSTS = [
  * 「被害を上限で締める」形にする。次の全部を満たし、payers の多い順で上位 DYNAMIC_PRIORITY_TOP_N 本まで:
  *   - quality_payers_30d ≥ DYNAMIC_PRIORITY_MIN_PAYERS_30D
  *   - その売り手（payTo かホスト）に、vet402 の settled で届いた購入（deliveredHttpOnlyPredicate）が 1 件以上ある
- *   - 1 回の金額（price_amount＝カタログ accepts[0] の額）≤ DYNAMIC_PRIORITY_MAX_PRICE_UNITS
+ *   - 1 回の金額（price_amount＝カタログ accepts[0] の額）≤ DYNAMIC_PRIORITY_MAX_PRICE_UNITS、かつ資産が 6 桁の USDC
  *   - 候補 SQL が買わない形（active でない・https でない・pay_to が無い・未置換のパス）ではない。固定ホストの出品も数えない
  *     （固定ホストはもう優先なので、枠は「上に足す」分だけに使う）
  * 1 回のバッチで水増しに吸われる額は最大 DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS（10 本 × $0.05 = $0.5）。
@@ -56,6 +56,26 @@ export const DYNAMIC_PRIORITY_MIN_PAYERS_30D = 100;
 export const DYNAMIC_PRIORITY_TOP_N = 10;
 /** USDC 6 桁で $0.05。 */
 export const DYNAMIC_PRIORITY_MAX_PRICE_UNITS = 50_000n;
+/**
+ * 動的な優先に入れてよい資産: 6 桁の USDC だけ（2026-12-09 監査の指摘）。price_amount を USDC 6 桁と読む上限
+ * （DYNAMIC_PRIORITY_MAX_PRICE_UNITS）は、桁の違う資産や USDC 以外では額を守らない。EVM は小文字、Solana は原文で比べる。
+ * 値は src/lib/diagnose/assets.ts の PINS（decimals 6）から写した。
+ */
+export const DYNAMIC_PRIORITY_USDC6_ASSETS: readonly string[] = [
+  "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", // Base
+  "0xceba9300f2b948710d2653dd7b07f33a8b32118c", // Celo
+  "0xaf88d065e77c8cc2239327c5edb3a432268e5831", // Arbitrum
+  "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e", // Avalanche
+  "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359", // Polygon
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // Solana
+];
+const usdc6SqlArray = () => sql`ARRAY[${sql.join(DYNAMIC_PRIORITY_USDC6_ASSETS.map((a) => sql`${a}`), sql`, `)}]::text[]`;
+/** price_asset の比較の形（normalizedPayTo と同じ: EVM は小文字、それ以外は原文）。 */
+export function isUsdc6Asset(asset: string | null | undefined): boolean {
+  if (!asset) return false;
+  return DYNAMIC_PRIORITY_USDC6_ASSETS.includes(/^0x/i.test(asset) ? asset.toLowerCase() : asset);
+}
+
 /** 動的な優先が 1 日に使える額の上限（試験が固定する）。 */
 export const DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS = BigInt(DYNAMIC_PRIORITY_TOP_N) * DYNAMIC_PRIORITY_MAX_PRICE_UNITS;
 
@@ -122,6 +142,7 @@ export function dynamicPriorityIdsSql(opts: { publicOnly: boolean }): SQL {
           AND (CASE WHEN dpe.price_amount ~ '^[0-9]{1,30}$'
                     THEN dpe.price_amount::numeric <= ${String(DYNAMIC_PRIORITY_MAX_PRICE_UNITS)}::numeric
                     ELSE false END)
+          AND (CASE WHEN dpe.price_asset ILIKE '0x%' THEN lower(dpe.price_asset) ELSE dpe.price_asset END) = ANY(${usdc6SqlArray()})
           AND dpe.pay_to IS NOT NULL AND dpe.pay_to <> ''
           AND lower(dpe.resource_url) LIKE 'https://%'
           AND split_part(dpe.resource_url, '?', 1) !~* ${PATH_TEMPLATE_PG_REGEX}
@@ -161,6 +182,7 @@ export type DynamicPriorityEndpoint = {
   status: string;
   payTo: string | null;
   priceAmount: string | null;
+  priceAsset: string | null;
   payers30d: number | null;
 };
 
@@ -204,6 +226,7 @@ export function selectDynamicPriorityIds(
       if (e.payers30d === null || e.payers30d < DYNAMIC_PRIORITY_MIN_PAYERS_30D) return false;
       if (e.priceAmount === null || !/^[0-9]{1,30}$/.test(e.priceAmount)) return false;
       if (BigInt(e.priceAmount) > DYNAMIC_PRIORITY_MAX_PRICE_UNITS) return false;
+      if (!isUsdc6Asset(e.priceAsset)) return false;
       if (!e.payTo) return false;
       if (!e.resourceUrl.toLowerCase().startsWith("https://")) return false;
       if (isPathTemplate(e.resourceUrl)) return false;

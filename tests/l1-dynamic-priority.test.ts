@@ -31,6 +31,7 @@ const ep = (id: string, key: string, payers: number | null, over: Partial<Dynami
   status: "active",
   payTo: `0x${id.padStart(40, "0")}`,
   priceAmount: "1000",
+  priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   payers30d: payers,
   ...over,
 });
@@ -143,4 +144,16 @@ test("公開文: 方法論と FAQ が動的な優先の本数・閾値・上限�
   assert.doesNotMatch(m, /DYNAMIC_PRIORITY_DAILY_EXPOSURE_UNITS|\$0\.5\b|0\.50 per day/, "日中の入れ替わりで超えうる 1 日の合計は書かない");
   const faq = readFileSync("src/components/site/faq-data.ts", "utf8");
   assert.ok(faq.includes(`plus up to ${DYNAMIC_PRIORITY_TOP_N} high-demand listings`), "FAQ の本数は定数と同じ");
+});
+
+test("dynamic priority: only 6-decimal USDC assets count (2026-12-09 audit)", () => {
+  const payTo = "0x" + "ab".repeat(20);
+  const eps = [
+    ep("u1", "a.example/x", 500, { payTo }),
+    ep("u2", "b.example/x", 400, { payTo, priceAsset: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" }),
+    ep("u3", "c.example/x", 300, { payTo, priceAsset: null }),
+    ep("u4", "d.example/x", 200, { payTo, priceAsset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }),
+  ];
+  const got = selectDynamicPriorityIds(eps, [delivered("u1", payTo)]);
+  assert.deepEqual(got, ["u1", "u4"]);
 });
