@@ -277,14 +277,12 @@ test("決定 12/09: 印があっても vet402 に落ち度が無いと示せな�
   assert.equal(isAsyncFinalFailure({ status: "settled", httpStatusPaid: 202, meta: { asyncFinal: "failed", asyncFinalAt: "yesterday" } }), false);
 });
 
-test("決定 12/09: SQL の印は盲検でない・final・発効以後に買った行・failed か、pending の後に別の時刻で 2 回続いた gone だけ", () => {
+test("決定 12/09（証明の監査で gone を外した）: SQL の印は盲検でない・final・発効以後に買った行・failed だけ", () => {
   const q = asyncMetaFinalFailureSql("pu");
   assert.match(q, /pu\.blind_until IS NULL/);
   assert.match(q, /->>'final'\) = 'true'/);
-  assert.match(q, /->>'outcome'\) = 'failed' THEN true/);
-  assert.match(q, /->>'outcome'\) = 'gone' AND \(pu\.raw_response_meta->'asyncResult'->>'sawPending'\) = 'true'/);
-  assert.match(q, /->>'goneStreak'\)::int >= 2/);
-  assert.match(q, /->>'goneFirstAt'\)::timestamptz < \(pu\.raw_response_meta->'asyncResult'->>'fetchedAt'\)::timestamptz/);
+  assert.match(q, /->>'outcome'\) = 'failed'\), false\)$/);
+  assert.equal(q.includes("'gone'"), false, "gone（404・410）は数えない");
   assert.ok(q.includes(`pu.attempted_at >= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz`), "発効以後に買った行だけ");
   assert.ok(q.includes(`>= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz ELSE false END`));
   assert.match(q, /pu\.http_status_paid = 202/);

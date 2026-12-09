@@ -174,6 +174,16 @@ function dueBody(row: PriorityRetestRow) {
   };
 }
 
+/**
+ * 409 already_queued の答え（2026-12-09 証明の監査）。申し込みの id は入れない: id は状態を読む GET の鍵で、
+ * 払った人の 200 の答えにだけ入れる（他人の申し込みの状態を読ませない）。
+ */
+function queuedBody(row: PriorityRetestRow) {
+  const { id: _id, ...rest } = dueBody(row);
+  void _id;
+  return rest;
+}
+
 async function readBody(request: NextRequest): Promise<{ url: string; method?: string } | null> {
   const text = await request.text().catch(() => "");
   if (text.length === 0 || Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) return null;
@@ -227,7 +237,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   const row = built.row;
 
   const open = await openPriorityRetestFor(db, row.url, row.method);
-  if (open) return json({ error: "already_queued", charged: false, request: dueBody(open) }, 409, rate);
+  if (open) return json({ error: "already_queued", charged: false, request: queuedBody(open) }, 409, rate);
 
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const paymentSig = request.headers.get("PAYMENT-SIGNATURE");
@@ -247,6 +257,17 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   }
   if (!(await checkSignature(payment))) return payment402(resourceUrl, base.payTo, rate, "signature_does_not_match_from");
 
+  // 2026-12-09 証明の監査: 残高の無い使い捨ての鍵で重い判定を走らせないよう、CDP の verify（残高と署名）を判定より先にする。
+  if (!cdpConfigured()) return json({ error: "facilitator_unconfigured", charged: false }, 503, rate);
+
+  try {
+    const verified = await (deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, req, { bazaar: false });
+    if (!verified.isValid) return payment402(resourceUrl, base.payTo, rate, verified.invalidReason ?? "payment_invalid");
+  } catch (err) {
+    logServerErrorSafe("priority_retest_verify", err);
+    return json({ error: "facilitator_unavailable", charged: false }, 502, rate);
+  }
+
   // 署名つきの POST だけ、払わせる前に毎時の回が今この掲載を買えるかを確かめる（重い候補 SQL）。判定は l1-runner の部品そのもの。
   let purchase: PriorityRetestPurchaseGate;
   try {
@@ -263,16 +284,6 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
       rate,
       refusal.retryAfter ? { "Retry-After": refusal.retryAfter } : {},
     );
-  }
-
-  if (!cdpConfigured()) return json({ error: "facilitator_unconfigured", charged: false }, 503, rate);
-
-  try {
-    const verified = await (deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, req, { bazaar: false });
-    if (!verified.isValid) return payment402(resourceUrl, base.payTo, rate, verified.invalidReason ?? "payment_invalid");
-  } catch (err) {
-    logServerErrorSafe("priority_retest_verify", err);
-    return json({ error: "facilitator_unavailable", charged: false }, 502, rate);
   }
 
   if (nowMs() - started > PRIORITY_RETEST_SETTLE_START_BY_MS) {
@@ -295,7 +306,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   }
   if (reserved === "taken") {
     const queued = await openPriorityRetestFor(db, row.url, row.method).catch(() => null);
-    return json({ error: "already_queued", charged: false, ...(queued ? { request: dueBody(queued) } : {}) }, 409, rate);
+    return json({ error: "already_queued", charged: false, ...(queued ? { request: queuedBody(queued) } : {}) }, 409, rate);
   }
   const release = async () => {
     try {

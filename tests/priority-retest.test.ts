@@ -594,7 +594,9 @@ test("A8 a POST without a payment gets 402 without the purchase check, a signed 
   const body = (await signed.json()) as { error: string; charged: unknown };
   assert.deepEqual({ error: body.error, charged: body.charged }, { error: "seller_daily_cap_reached", charged: false });
   assert.equal(gateCalls, 1);
-  assert.equal(calls.verify + calls.settle, 0, "refused before the facilitator");
+  // 2026-12-09 証明の監査: verify（残高と署名）を重い判定の前にする。settle はしない。
+  assert.equal(calls.verify, 1, "verified before the heavy purchase check");
+  assert.equal(calls.settle, 0, "refused before settle");
 });
 
 test("A7 a purchase check part that cannot be read answers 503 temporarily_unavailable with charged false", async () => {
@@ -743,4 +745,35 @@ test("A5 the Japanese commercial-transactions notice carries the priority re-mea
   assert.match(sec, /within 7 days/);
   assert.doesNotMatch(sec.replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /\b(we|our|us)\b/i);
   assert.match(src, /This no-refund rule covers the subscriptions and prepaid packs only\. It does not\s+apply to the paid priority re-measure/);
+});
+
+test("A8b a signed POST the facilitator rejects (no balance) never reaches the heavy purchase check (2026-12-09 proof audit)", async () => {
+  const { db } = fakeDb();
+  let gateCalls = 0;
+  const { deps, calls } = intakeDeps(db, {
+    verifyPayment: async () => ({ isValid: false, invalidReason: "insufficient_funds" }),
+    purchaseGate: async () => {
+      gateCalls++;
+      return { ok: true };
+    },
+  });
+  const res = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
+  assert.equal(res.status, 402);
+  assert.equal(gateCalls, 0);
+  assert.equal(calls.settle, 0);
+});
+
+test("A12 a 409 already_queued never carries the request id (the id is the key to read status)", async () => {
+  const { db } = fakeDb();
+  const { deps } = intakeDeps(db);
+  const first = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
+  assert.equal(first.status, 200);
+  const firstBody = (await first.json()) as { id?: string };
+  assert.ok(firstBody.id, "the payer's 200 carries the id");
+  const second = await handlePriorityRetest(post({ url: LISTING }), deps);
+  assert.equal(second.status, 409);
+  const body = (await second.json()) as { request?: Record<string, unknown> };
+  assert.ok(body.request, "409 still says when the open request is due");
+  assert.equal("id" in (body.request ?? {}), false);
+  assert.equal(JSON.stringify(body).includes(firstBody.id!), false);
 });

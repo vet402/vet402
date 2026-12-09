@@ -73,7 +73,7 @@ import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
 import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel, l1LongWaitScheduleLabel, priorityRetestScheduleLabel } from "@/lib/observatory/l0-schedule";
-import { priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 import { SELLER_RETEST_MAX_PER_RUN } from "@/lib/observatory/seller-retest-requests";
 import { TEMPO_REQUIRED_CONFIRMATIONS } from "@/lib/observatory/settlement-verify-tempo";
 import { MERKLE_ROOT_LINE_FROM_DAY, MERKLE_ROOT_LINE_PREFIX } from "@/lib/receipts/inclusion-proof";
@@ -885,7 +885,8 @@ export default async function ObservatoryMethodologyPage() {
           ). An accepted request is checked in at{" "}
           <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. A seller can also pay{" "}
-          {priorityRetestPriceLabel()} on Base for a priority re-test of one listed endpoint. A separate run,{" "}
+          {priorityRetestPriceLabel()} on Base for a priority re-test of one listed endpoint
+          {PRIORITY_RETEST_PAUSED ? " (paused for now: the endpoint answers 503 and takes no payment)" : ""}. A separate run,{" "}
           {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 and records the result like any
           other L0 check, then buys it at L1 through the same single-endpoint path as any other purchase, so
           the L0 gate (it buys only after a passing L0), the exclusion of vet402&apos;s own endpoints, the

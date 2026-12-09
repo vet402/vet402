@@ -241,9 +241,9 @@ if (!TEST_DB) {
       assert.ok(row && row.startsWith(`${outcome}@`), `${outcome}: ${row}`);
     };
     expectMark(ids.failed, "failed");
-    expectMark(ids.goneConfirmed, "gone");
+    // 証明の監査（2026-12-09）: gone は数えない。pending の後に 404 が 2 回でも印なし。
     const notCounted = [
-      "gone1NoPending", "gone2NoPending", "gone1AfterPending", "goneSameInstant", "legacyGone", "lateFetch", "blindFailed", "blindGone",
+      "goneConfirmed", "gone1NoPending", "gone2NoPending", "gone1AfterPending", "goneSameInstant", "legacyGone", "lateFetch", "blindFailed", "blindGone",
       "notFollowed", "refused", "midway", "exhausted", "pendingFinal", "boughtBeforeFailed", "boughtBeforeGone",
     ] as const;
     for (const k of notCounted) {
@@ -273,7 +273,7 @@ if (!TEST_DB) {
     const days = await readSellerFailureDays(db, [endpointId]);
     assert.deepEqual(
       [...(days.get(endpointId) ?? [])].sort(),
-      [...new Set([fetchedOf(ids.failed).slice(0, 10), fetchedOf(ids.goneConfirmed).slice(0, 10)])].sort(),
+      [fetchedOf(ids.failed).slice(0, 10)],
     );
   });
 
@@ -312,7 +312,7 @@ if (!TEST_DB) {
       }
       if (round === 2) {
         assert.equal(st.get(watched)!.ar.final, true);
-        assert.equal(st.get(watched)!.m, true, "pending の後、別の時刻に 404 が 2 回で数える");
+        assert.equal(st.get(watched)!.m, false, "証明の監査（2026-12-09）: pending の後に 404 が 2 回でも数えない");
       }
     }
     const st = await state();

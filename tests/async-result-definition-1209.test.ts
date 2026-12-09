@@ -64,11 +64,10 @@ test("F9: /sellers の「結果を見ていない」群と llms.txt の届いた
   assert.match(line, /found complete with a result beyond status words, the result part since rules 2026-12-09\.1/);
 });
 
-test("監査 2 回目: 202 の gone を数える条件の文は、規則の文（MCP と llms-full に書き出す）と公開の頁に入る", () => {
-  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /had already seen that URL say the job was still processing/);
-  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /two or more later fetches at different times/);
-  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /A single 404 or 410/);
-  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /which vet402 never sends/);
+test("監査 2 回目・証明の監査: 202 の gone を数えない文は、規則の文（MCP と llms-full に書き出す）と公開の頁に入る", () => {
+  // 証明の監査（2026-12-09）で gone は数えない形にした。
+  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /A 404 or 410 from the result URL is not counted against the seller/);
+  assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /never sends authentication/);
   assert.match(ASYNC_FINAL_FAILURE_CONDITION_TEXT, /Only purchases made on or after 2026-12-09 00:00 UTC count/);
   assert.ok(decisionRulesTextAt(new Date("2026-12-10T00:00:00Z")).includes(ASYNC_FINAL_FAILURE_CONDITION_TEXT));
   assert.ok(!decisionRulesTextAt(new Date("2026-12-08T12:00:00Z")).includes(ASYNC_FINAL_FAILURE_CONDITION_TEXT), "12-09.1 より前の版の文には入れない");
@@ -78,6 +77,6 @@ test("監査 2 回目: 202 の gone を数える条件の文は、規則の文�
   const mcp = readFileSync(join(ROOT, "packages/mcp-server/src/rules-text.generated.ts"), "utf8");
   const prose = readFileSync(join(ROOT, "public/llms-full-prose.txt"), "utf8");
   for (const [name, text] of [["mcp", mcp], ["llms-full-prose", prose]] as const) {
-    assert.ok(text.includes("A single 404 or 410, or one that came before vet402 saw the job processing"), name);
+    assert.ok(text.includes("A 404 or 410 from the result URL is not counted against the seller"), name);
   }
 });

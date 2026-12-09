@@ -261,7 +261,7 @@ if (!TEST_DB) {
         assert.equal(res.status, 503, c.name);
         assert.deepEqual({ error: body.error, reason: body.reason, charged: body.charged }, { error: "temporarily_unavailable", reason: "gate_unreadable", charged: false });
         assert.equal(f.calls.settle, 0);
-        assert.equal(f.calls.verify, 0);
+        assert.equal(f.calls.verify, 1, "verify (balance and signature) runs before the heavy check since the 2026-12-09 proof audit");
         assert.equal(await countRequests(), 0);
       });
     }
