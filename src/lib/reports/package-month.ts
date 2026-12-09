@@ -315,7 +315,7 @@ const WITHHELD_NOTE =
  */
 export function withheldNoteOf(month: string): string {
   return month >= "2026-12"
-    ? `${WITHHELD_NOTE} Since rules 2026-12-08.2 a row that answered 202 Accepted is also delivered once vet402 fetched the result URL in its body and found the job complete.`
+    ? `${WITHHELD_NOTE} Since rules 2026-12-08.2 a row that answered 202 Accepted is also delivered once vet402 fetched the result URL in its body and found the job complete with a result beyond status words (the result part since rules 2026-12-09.1).`
     : WITHHELD_NOTE;
 }
 

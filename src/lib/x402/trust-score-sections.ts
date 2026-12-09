@@ -22,7 +22,7 @@ export const TRUST_SCORE_PAGE = {
     delivered: {
       title: "What delivered means",
       body:
-        "Delivered means a settled purchase whose paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). That is the same rule as the methodology page and State of x402.",
+        "Delivered means a settled purchase whose paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1). That is the same rule as the methodology page and State of x402.",
     },
     counts: {
       title: "Delivery counts and dates",

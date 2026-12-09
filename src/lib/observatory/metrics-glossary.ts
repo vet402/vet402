@@ -45,7 +45,7 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-delivered",
     name: "Delivered purchases",
     definition:
-      "Settled purchases whose paid request answered HTTP 2xx other than 202 Accepted with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2).",
+      "Settled purchases whose paid request answered HTTP 2xx other than 202 Accepted with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1).",
     howCounted: "Settled rows that pass the delivery rule in delivery.ts.",
     source: { api: "/api/v1/observatory/state", field: "l1.delivered" },
     unit: "purchases",

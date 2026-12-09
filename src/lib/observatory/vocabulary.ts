@@ -105,7 +105,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "delivered",
     group: "l1",
     definition:
-      "delivered means the attempt is settled and the paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). settled is a statement about the money and delivered is a statement about the answer, not its content: vet402 does not check that the content is right, so a 200 with an error in its body can count as delivered. A seller can take the payment and answer 400, and that row is settled and not delivered.",
+      "delivered means the attempt is settled and the paid request also answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found a result beyond status words. The 202 path counts since rules 2026-12-08.2, and the result part since 2026-12-09.1. settled is a statement about the money and delivered is a statement about the answer, not its content: vet402 does not check that the content is right, so a 200 with an error in its body can count as delivered. A seller can take the payment and answer 400, and that row is settled and not delivered.",
   },
   {
     term: "inconclusive",

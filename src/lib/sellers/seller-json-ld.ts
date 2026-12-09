@@ -15,7 +15,7 @@ import { sellerDescription, sellerHeading, sellerPath } from "@/components/site/
 const SELLER_RECORD_TECHNIQUE =
   "Each active Base listing for the host is shown with the latest purchase vet402 paid for. " +
   "Each row is sorted with the same function as /sellers and /api/v1/sellers/export.csv (classifySellerRow in fix-modes.ts). " +
-  "Delivered means the purchase settled and returned HTTP 2xx other than 202 Accepted with a non-empty body, or returned 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2).";
+  "Delivered means the purchase settled and returned HTTP 2xx other than 202 Accepted with a non-empty body, or returned 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1).";
 
 const SELLER_REPUTATION_TECHNIQUE =
   "Each Base listing vet402 bought where the latest purchase delivered a response. " +

@@ -116,7 +116,7 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
           <>
             <p className="doc-p">
               Delivered counts settled purchases whose paid request answered HTTP 2xx other than 202 Accepted, with a
-              non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). Each count is vet402&apos;s own L1 purchase on {chain.publicName}, not ecosystem-wide
+              non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1). Each count is vet402&apos;s own L1 purchase on {chain.publicName}, not ecosystem-wide
               settlement volume. The row is <code>l1.byChain</code> for {chain.publicName}. CAIP-2 {chain.caip2}.
             </p>
             <dl className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

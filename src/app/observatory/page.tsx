@@ -426,7 +426,7 @@ export default async function ObservatoryPage({
                     <span className="sr-only">
                       {" "}
                       (delivered: a settled purchase whose paid request answered HTTP 2xx other than 202 Accepted, with a
-                      non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2); settled: the transfer re-read
+                      non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1); settled: the transfer re-read
                       on-chain; attempts: paid attempts)
                     </span>
                   </th>

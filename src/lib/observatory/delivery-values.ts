@@ -101,7 +101,7 @@ export function countDeliveryValues(rows: readonly DeliveryValueInput[]): Record
  */
 export const DELIVERY_VALUE_DEFINITIONS: Readonly<Record<DeliveryValue, string>> = {
   delivered:
-    "delivered: the payment settled and the paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete (since rules 2026-12-08.2). A 2xx whose body was not recorded counts here, and only a body recorded as empty is left out. This is the same rule as l1.delivered.",
+    "delivered: the payment settled and the paid request answered HTTP 2xx other than 202 Accepted, with a non-empty body, or answered 202 Accepted and vet402 later fetched the result URL in its body and found the job complete with a result beyond status words (since rules 2026-12-08.2, the result part since 2026-12-09.1). A 2xx whose body was not recorded counts here, and only a body recorded as empty is left out. This is the same rule as l1.delivered.",
   no_body_observed:
     "no_body_observed: the payment settled and the paid request answered 5xx, or 2xx other than 202 with a body recorded as empty or not read to the end (delivery_reason http_5xx or empty_2xx). It is what vet402 saw on that attempt, not a finding that the seller never delivers.",
   not_established:
