@@ -54,8 +54,8 @@ export const ASYNC_RESULT_RULE_TEXT =
  * この 1 本を出す）。delivery.ts asyncMetaFinalFailureSql と async-result-follow.ts nextAsyncMeta の条件を書く。
  */
 export const ASYNC_FINAL_FAILURE_CONDITION_TEXT =
-  "A 404 or 410 from the result URL is not counted against the seller, and neither is an answer that says expired, error, timeout or not found: vet402 fetches it every few hours, so it cannot tell a seller that removed a finished result early from one that never delivered, and it never sends authentication. " +
-  "Only an answer whose top-level status says failed or cancelled, with nothing else beyond a reason, an id or a time, counts. A failed status inside a result object, or a failed answer that carries a result, is read as the service's own answer and is not counted. " +
+  "A 404 or 410 from the result URL is not counted against the seller, and neither is an answer whose top-level status (status, state or job_status) says expired, error, timeout or not found: vet402 fetches it every few hours, so it cannot tell a seller that removed a finished result early from one that never delivered, and it never sends authentication. " +
+  "Only an answer whose top-level status says failed, failure, cancelled or canceled, with nothing else beyond a reason, an id, a time, a progress or a type, counts, whatever words the reason holds. A failed status inside a result object, or a failed answer that carries a result, is read as the service's own answer and is not counted. " +
   `Only purchases made on or after ${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC count, and the UTC days are the days vet402 confirmed the final answer. `;
 
 export const ASYNC_RESULT_CONTENT_RULE_TEXT =

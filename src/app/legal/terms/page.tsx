@@ -9,7 +9,7 @@ import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
-import { PRIORITY_RETEST_FREE_PATH, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import { PRIORITY_RETEST_FREE_PATH, PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
 /**
  * Terms of Service.
@@ -719,6 +719,7 @@ export default async function TermsPage() {
             <span>Paid priority re-measure</span>
           </h2>
           <p>
+            {PRIORITY_RETEST_PAUSED ? <><strong>Paused at the moment.</strong>{" "}</> : null}
             Anyone can pay {priorityRetestPriceLabel()} on Base over x402 to ask vet402 to measure one listing in its
             catalog sooner. Paying moves when vet402 measures. Paying does not buy a better verdict. The new purchase can
             move it either way. The free re-measure request
@@ -727,7 +728,9 @@ export default async function TermsPage() {
           </p>
           <p>
             <strong>What you buy.</strong> vet402 runs L0 on that listing, a free check of its 402 answer, on the first hourly
-            run after the paid request, and records it like any other L0 check. A failed L0 is checked again on the next
+            run after the paid request. A passing L0 is recorded like any other L0 check. A failed L0 from this paid path is not
+            recorded and does not count toward a verdict (the scheduled L0 runs still check the listing at their own times),
+            and it is checked again on the next
             hourly run. After a passing L0, on the hourly runs for up to 24 hours after the paid request, vet402 tries to buy
             the listing once at L1 with its own wallet. vet402 does not promise that the purchase happens: the daily budget,
             the per-seller cap, the spending stop or a failed L0 can keep it from buying. Before it takes the payment, vet402
@@ -745,7 +748,7 @@ export default async function TermsPage() {
             <strong>Refund.</strong> A paid request closes as expired when no paid L1 attempt made for it is recorded within
             24 hours, and as refused when the listing leaves the catalog after payment or vet402 could not record the payment or confirm that it settled (the request is then not measured, and the operator checks the payment on chain). For an expired or refused request,
             the operator of vet402 returns the same amount of USDC by hand to the wallet that paid, on Base, within 7 days of
-            the close. A request that reaches done is not refunded, whatever that attempt showed.
+            the paid request (refund_by in the status). A request that reaches done is not refunded, whatever that attempt showed.
           </p>
         </section>
 

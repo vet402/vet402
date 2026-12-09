@@ -63,6 +63,8 @@ export const PRIORITY_RETEST_L1_WITHIN_MS = 24 * 60 * 60 * 1000;
 export const PRIORITY_RETEST_L1_MAX_PER_RUN = 2;
 /** 1 回の cron の全体の時間の上限。過ぎたら新しい L0・L1 を始めず、残りは次の毎時の回へ（cron の maxDuration 300 秒より短く）。 */
 export const PRIORITY_RETEST_RUN_BUDGET_MS = 240_000;
+/** 1 回の cron で測る優先の L0 の上限（2026-12-09 監査 6 回目・応答しない掲載で時間の枠を使い切らせない）。 */
+export const PRIORITY_RETEST_L0_MAX_PER_RUN = 8;
 /** 返金の締め切り（申し込み時刻から。閉じた時刻の列が無いので、閉じた時刻 + 7 日より早いか同じ）。 */
 export const PRIORITY_RETEST_REFUND_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -243,7 +245,9 @@ export async function openPriorityRetests(db: Exec): Promise<PriorityRetestRow[]
         SELECT id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, l0_done_at, l1_done_at, status, payment_ref
         FROM priority_retest_requests WHERE status IN ('pending', 'l0_done')
           AND coalesce(payment_ref, '') NOT LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"}
-        ORDER BY l1_due_at LIMIT 50
+        -- 2026-12-09 監査 6 回目: L0 待ちは l0_due_at（pass でなければ 1 時間先へ回す）の順、L1 待ちは l1_due_at の順。
+        -- 応答しない掲載を並べて先頭を占め、正直な申し込みを後回しにし続ける形を断つ（順番に回る）。
+        ORDER BY CASE WHEN status = 'pending' THEN l0_due_at ELSE l1_due_at END, requested_at, id LIMIT 50
       `),
     );
     return rows.map(rowOf);
@@ -269,6 +273,8 @@ export type PriorityRetestDeps = {
   nowMs?: () => number;
   /** 1 回の cron の全体の時間の上限（既定 PRIORITY_RETEST_RUN_BUDGET_MS）。 */
   runBudgetMs?: number;
+  /** 1 回の cron で測る優先の L0 の上限（既定 PRIORITY_RETEST_L0_MAX_PER_RUN）。 */
+  maxL0PerRun?: number;
 };
 
 export type PriorityRetestSummary =
@@ -871,7 +877,7 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
         await close(row, "refused", "not_in_catalog");
         continue;
       }
-      if (outOfTime()) {
+      if (outOfTime() || l0Ran >= (deps.maxL0PerRun ?? PRIORITY_RETEST_L0_MAX_PER_RUN)) {
         deferred++;
         continue;
       }
@@ -882,8 +888,14 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
         const target = await loadTarget(endpointId);
         if (target) {
           const result = await probe(target);
-          await writeProbe(endpointId, result, row.id);
-          passed = result.verdict === "pass";
+          const pass = result.verdict === "pass";
+          // 2026-12-09 監査 6 回目: 優先の L0 は pass だけを L0 の表に書く。だれでも払えて毎時の時刻も公開なので、
+          // 競合がその時刻だけ相手を落とせば、fail を 2 回続けて書かせて BLOCK（l0_fail）にできる。fail は判定に入れない
+          // （毎時の L0 の回が、ふだんどおり独立の時刻で測る）。
+          if (pass) {
+            await writeProbe(endpointId, result, row.id);
+            passed = true; // 書けたときだけ l0_done（書けなければ pending のまま次の回）
+          }
         }
       } catch (error) {
         logServerErrorSafe("priority-retest.l0", error);
@@ -891,6 +903,7 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
       l0Ran++;
       if (!passed) {
         l0NotPass++;
+        await db.execute(sql`UPDATE priority_retest_requests SET l0_due_at = now() + interval '1 hour' WHERE id = ${row.id} AND status = 'pending'`);
         continue;
       }
       await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done' WHERE id = ${row.id} AND status = 'pending'`);

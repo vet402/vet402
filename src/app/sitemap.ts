@@ -101,9 +101,9 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/ja`, lastModified: "2026-12-03", changeFrequency: "weekly", priority: 0.7 },
     // /memo is the long document the front page used to be, linked from /, indexable with a self canonical.
     { url: `${SITE_URL}/memo`, lastModified: REV_2026_11_08, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/docs/api`, lastModified: REV_2026_10_31, changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/docs/mcp`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/docs/receipts`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/docs/api`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/mcp`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/receipts`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/safe-pay`, lastModified: "2026-12-06", changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/connect`, lastModified: "2026-11-08", changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/for/agent-developers`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
@@ -133,7 +133,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     },
     {
       url: `${SITE_URL}/observatory/methodology`,
-      lastModified: REV_2026_10_26,
+      lastModified: "2026-12-09",
       changeFrequency: "monthly",
       priority: 0.6,
     },
@@ -180,12 +180,12 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
     { url: `${SITE_URL}/integrity`, lastModified: "2026-11-27", changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/reliability`, lastModified: "2026-11-30", changeFrequency: "daily", priority: 0.7 },
-    { url: `${SITE_URL}/how-verdicts-work`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/how-verdicts-work`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/security`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/sellers/plan`, lastModified: "2026-12-03", changeFrequency: "monthly", priority: 0.5 },
+    { url: `${SITE_URL}/sellers/plan`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/data/risk`, lastModified: "2026-12-03", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/commitments`, lastModified: "2026-12-01", changeFrequency: "monthly", priority: 0.55 },
     // 2026-11-30 A-L2: まとめ役ティアの約束文書（スケジューラーの変更より先に公開）。衝突を避けて /pricing の隣に置く。

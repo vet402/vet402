@@ -12,6 +12,10 @@ Why it is needed: the intake inserts the request row as a reservation before it 
 so the second of two simultaneous requests for one listing is refused with `409 already_queued` before settle.
 Until the index exists, the reservation insert fails and the intake answers `503 not_accepting_yet` without settling.
 
+Why not `CREATE INDEX CONCURRENTLY`: the table is small (0 rows in production on 2026-12-09), the step runs with
+`lock_timeout '3s'` inside one transaction, and a duplicate makes the whole transaction roll back with no index left.
+`CONCURRENTLY` cannot run inside a transaction and leaves an invalid index behind when it fails.
+
 Why the reservation goes in before settle (and not "settle, then insert, refuse on a unique violation"):
 inserting after settle turns the losing request of a race into "paid, no row". Inserting before settle can only leave
 "row, not paid" (settle refused and the release `DELETE` also failed). That row keeps `payment_ref = reserved:<from>:<nonce>`,
@@ -50,6 +54,9 @@ Drop the index only with the paid route paused (`PRIORITY_RETEST_PAUSED = true` 
 `src/lib/observatory/priority-retest-price.ts`, deployed). With the index gone, the reservation insert fails
 (`ON CONFLICT` has no matching index, PG error code `42P10` in the `priority_retest_reserve_failed` log line) and the
 intake answers `503 not_accepting_yet` without settling, so a paused route and a missing index both fail closed.
+
+Rolling the code back: only to a commit at or after `b6d169f3` (the paused route). Older code settles before it inserts,
+so with the index in place the loser of a race is charged with no row.
 
 ```sh
 psql "$DATABASE_URL" -X -A -t -c "SELECT current_database(), current_user, inet_server_addr();"   # confirm first
@@ -92,3 +99,11 @@ It prints one JSON line per request: `id`, `payer`, `amountAtomic` (USDC, 6 deci
 - `refundBy` is `requestedAt` + 7 days. The table has no closed-at column, so this is the earliest the 7 days can end.
 - `isOwnWallet: true` is a payment from a vet402 wallet. Nothing to return.
 - The table has no "refunded" mark. Keep the refund transaction next to the request id in the operator's records.
+
+## 3. Rotating CDP_API_KEY_SECRET
+
+The request id is an HMAC of the signer and nonce keyed by `CDP_API_KEY_SECRET` (`priorityRetestSignatureId`), and the
+primary key on that id is what refuses one signed payment for two requests. After a rotation, a signature already used
+gets a new id, so it can reserve again (it can never settle twice on chain, so it ends as refused with an unknown
+payment). Pause the paid route before rotating the key, and when you refund an unconfirmed row afterwards, do the
+transaction check in section 2 (it catches a payment that already bought another request).

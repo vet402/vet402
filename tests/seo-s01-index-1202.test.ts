@@ -17,7 +17,7 @@ const BLOG_SLUG = "do-x402-sellers-deliver-after-payment-2026-11";
 export const AI_CITATION_ANSWER_LASTMOD: Readonly<Record<string, string>> = {
   "/x402/check-a-seller": "2026-11-30",
   "/x402/seller-reputation-api": "2026-11-30",
-  "/docs/mcp": "2026-11-30",
+  "/docs/mcp": "2026-12-09", // 2026-12-09: the rules text it renders changed (202 failed counting)
   "/x402/trust-score": "2026-11-29",
   "/observatory": "2026-11-30",
   "/erc-8004": "2026-11-30",

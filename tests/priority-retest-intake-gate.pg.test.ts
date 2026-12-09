@@ -427,8 +427,16 @@ if (!TEST_DB) {
     assert.equal(res.status, 502);
     const body = (await res.json()) as { error: string; charged: unknown; accepted: unknown };
     assert.deepEqual({ error: body.error, charged: body.charged, accepted: body.accepted }, { error: "payment_unconfirmed", charged: "unknown", accepted: false });
-    const r = rows(await db.execute(sql`SELECT status FROM priority_retest_requests WHERE payment_ref LIKE 'unknown:%'`)) as { status: string }[];
+    const r = rows(await db.execute(sql`SELECT id::text AS id, status FROM priority_retest_requests WHERE payment_ref LIKE 'unknown:%'`)) as { id: string; status: string }[];
     assert.deepEqual(r.map((x) => x.status), ["refused"], "never measured with vet402's money");
+    assert.equal((body as unknown as { id: string }).id, r[0]!.id, "audit r6 N3: the 502 carries the id of the refused row");
+    // the same signature again: 409 says the earlier payment was unconfirmed, with the id to read (not a bare charged:false)
+    const replay = facilitator(`0x${"7".repeat(62)}a4`);
+    const rr = await handlePriorityRetest(post(await signedPayment("c2")), replay.deps);
+    assert.equal(rr.status, 409);
+    const rb = (await rr.json()) as Record<string, unknown>;
+    assert.deepEqual({ error: rb.error, earlier: rb.earlier_payment, id: rb.id }, { error: "payment_already_used", earlier: "unconfirmed", id: r[0]!.id });
+    assert.equal(replay.calls.settle, 0);
 
     // A reservation left 20 minutes ago (the intake died after reserving) is closed on the next POST, which goes through.
     await seed();

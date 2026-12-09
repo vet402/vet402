@@ -483,3 +483,11 @@ test("監査 5 回目: failed の印は今の分け方の版（failedRule 2）�
   const g = nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), { outcome: "gone", httpStatus: 404, bytes: 0, contentType: null });
   assert.equal("failedRule" in g, false);
 });
+
+test("監査 6 回目: 新しいコードは hasContent の鍵を必ず書く（鍵の無い行＝配備前の古い行として前の規則で読むため）", () => {
+  for (const outcome of ["delivered", "pending", "unknown", "failed", "gone", "error", "refused"] as const) {
+    const m = nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), { outcome, httpStatus: 200, bytes: 10, contentType: "application/json" });
+    assert.equal(typeof m.hasContent, "boolean", outcome);
+  }
+  assert.match(asyncMetaDeliveredSql("pu"), /pu\.raw_response_meta->'asyncResult'->'hasContent'\) IS NULL OR/);
+});

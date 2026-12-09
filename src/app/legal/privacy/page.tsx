@@ -321,7 +321,7 @@ export default async function PrivacyPage() {
               removed (for receipts received from 2026-12-09), the seller&apos;s payout address, the amount, whether the call was delivered,
               the HTTP status, a SHA-256 hash of the receipt, how the signature was checked, and the block number, and when vet402 received it. It
               does not store the paying wallet address or the receipt itself.{" "}
-              <strong>Priority re-test requests</strong> (<code>priority_retest_requests</code>): the listing URL as it
+              <strong>Priority re-measure requests</strong> (<code>priority_retest_requests</code>): the listing URL as it
               appears in the public catalog, the method, hostname, network and payout address of that listing, the
               payment reference, and when each step was due and done
             </li>
@@ -511,7 +511,7 @@ export default async function PrivacyPage() {
             row of each key it removes.
           </p>
           <p>
-            Payment records for paid API calls, purchase receipts and priority re-test requests have no scheduled
+            Payment records for paid API calls, purchase receipts and priority re-measure requests have no scheduled
             deletion and are kept without an expiry date. Key-less daily free limit rows are deleted once they are
             older than the previous UTC day.
           </p>
@@ -680,7 +680,7 @@ export default async function PrivacyPage() {
               vet402&apos;s payout address and the URL of the paid resource. For the paid seller check (
               <code>/api/v1/paid/check</code>) and for keyless decisions paid past the free daily limit, vet402
               replaces that URL with the route alone (scheme, host and path), so the query of the request, such as the
-              URL being checked, is not sent. For the paid RWA facts routes and paid priority re-test requests the URL
+              URL being checked, is not sent. For the paid RWA facts routes and paid priority re-measure requests the URL
               is passed as the paying client sent it.
             </li>
             <li>

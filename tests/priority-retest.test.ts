@@ -102,6 +102,7 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
       if (text.includes("FROM x402_l1_purchases")) return state.bought ? [{ id: "00000000-0000-4000-8000-0000000000a1", attempted_at: new Date(T0.getTime() + 60_000).toISOString() }] : [];
       if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
       if (text.includes("SET l1_done_at")) { state.l1 = T0.toISOString(); state.status = "done"; return []; }
+      if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -242,6 +243,7 @@ function fakeDb() {
           requested_at: T0.toISOString(), l0_due_at: T0.toISOString(), l1_due_at: T0.toISOString(), l0_done_at: null, l1_done_at: null,
         }));
       }
+      if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -501,7 +503,7 @@ function openRow(state: { l0: string | null; status: string }) {
   };
 }
 
-test("A1 L0 that does not pass is written but leaves the request pending, and the next pass moves it to l0_done", async () => {
+test("A1 L0 that does not pass is not written (audit r6) and leaves the request pending, and the next pass moves it to l0_done", async () => {
   const state = { l0: null as string | null, status: "pending" };
   const db = {
     execute: async (q: unknown) => {
@@ -509,6 +511,7 @@ test("A1 L0 that does not pass is written but leaves the request pending, and th
       if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
       if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
       if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
+      if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -530,7 +533,7 @@ test("A1 L0 that does not pass is written but leaves the request pending, and th
   const third = await runPriorityRetest(deps);
   assert.equal(third.skipped === null && third.l0NotPass, 0);
   assert.equal(state.status, "l0_done");
-  assert.deepEqual(written, ["fail", "unverified", "pass"], "every L0 result is written to x402_l0_probes");
+  assert.deepEqual(written, ["pass"], "only a passing priority L0 is written to x402_l0_probes (a competitor could time failures)");
 });
 
 test("A1b a write error on the L0 row leaves the request pending (the run goes on)", async () => {
@@ -541,6 +544,7 @@ test("A1b a write error on the L0 row leaves the request pending (the run goes o
       if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
       if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
       if (text.includes("SET l0_done_at")) { state.status = "l0_done"; return []; }
+      if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -572,6 +576,7 @@ test("A11 the run stops starting L0 and L1 after its time budget and leaves the 
       if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
       if (text.includes("FROM priority_retest_requests")) return rowsNow;
       if (text.includes("FROM x402_l1_purchases")) return [];
+      if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
       throw new Error(`unexpected: ${text}`);
     },
   };

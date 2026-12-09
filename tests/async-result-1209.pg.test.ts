@@ -101,7 +101,7 @@ if (!TEST_DB) {
     assert.deepEqual((f.l2 as Record<string, unknown>).missing, ["answer"]);
   });
 
-  test("数え方: 発効より後の fetchedAt で hasContent の無い delivered は数えない。発効より前の行は今までどおり数える", async () => {
+  test("数え方: 発効より後の fetchedAt で hasContent=false の delivered は数えない。印の鍵が無い行（配備前の古いコード）と発効より前の行は今までどおり数える（監査 6 回目）", async () => {
     const { db, sql, buy202 } = await setup();
     const { ASYNC_RESULT_CONTENT_RULES_ROW } = await import("@/lib/decision/rules-version");
     const eff = Date.parse(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc);
@@ -117,7 +117,7 @@ if (!TEST_DB) {
       rowsOf(await db.execute(sql`SELECT id::text AS id, (${sql.raw(asyncResultDeliveredPredicate())}) AS d FROM x402_l1_purchases`)).map((r) => [r.id, r.d]),
     );
     assert.equal(got.get(before), true);
-    assert.equal(got.get(afterNoFlag), false);
+    assert.equal(got.get(afterNoFlag), true, "鍵の無い行は古いコードの行。2026-12-08.2 で読む（売り手の落ち度なしに届いたから外さない）");
     assert.equal(got.get(afterFlag), true);
     assert.equal(got.get(afterFalse), false);
   });

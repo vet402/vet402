@@ -187,7 +187,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
     key: "async_result_failed",
     title: "Paid, queued, and the job then failed",
     what: "The payment settled on-chain and the paid request got 202 Accepted with a result URL. vet402 fetched that URL itself (https, same host as the listing, no payment) and the seller's final answer said the job failed or was cancelled. A 404 or 410 from the result URL is not counted.",
-    fix: "Finish the job the payment was taken for, or return the result with a 200 to the paid request. Keep the result URL in the 202 answering until the result has been fetched.",
+    fix: "Finish the job the payment was taken for, or return the result with a 200 to the paid request. Keep the result URL working until vet402 has fetched the result. Not counted: a failed status inside a result object, a failed answer that carries a result, and purchases before 2026-12-09 00:00 UTC.",
     side: "seller",
     effort: 2,
   },

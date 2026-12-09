@@ -186,7 +186,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning: "Attempts left out because vet402 cannot show the failure was not its own (shown as not sorted on /sellers).",
-    forPayer: "They do not count against the seller, except a final failed answer from the seller, counted since rules 2026-12-09.1. If money moved, l1_paid_not_delivered (or, for a 202 Accepted or a paid request with no HTTP answer, l1_paid_result_unseen) is also there and the answer is a WARN.",
+    forPayer: "They do not count against the seller, except a 202 whose result URL vet402 found finally failed, which stays in this count and counts against the seller since rules 2026-12-09.1. If money moved, l1_paid_not_delivered (or, for a 202 Accepted or a paid request with no HTTP answer, l1_paid_result_unseen) is also there and the answer is a WARN.",
     sellerCanFix: "no",
   },
   {

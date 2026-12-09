@@ -235,7 +235,7 @@ if (!TEST_DB) {
       }
     });
 
-    await t.test("the priority L0 is stored and the L1 run reads it: a newer failed L0 no longer blocks, a failed priority L0 does", async () => {
+    await t.test("the priority L0 is stored and the L1 run reads it: a newer failed L0 no longer blocks, a failed priority L0 is not stored (audit r6 A1)", async () => {
       const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
       const id = await seed();
       // The listing broke: its newest L0 is fail, so the L1 run would not pick it.
@@ -259,7 +259,8 @@ if (!TEST_DB) {
       assert.equal(s.paid.length, 1, "bought after the stored passing L0");
       assert.equal(await statusOf(reqId), "done");
 
-      // A priority L0 that fails: stored, the request stays pending, nothing is bought.
+      // A priority L0 that fails: not stored (anyone can pay and the hourly time is public, so a competitor could
+      // knock the seller over at that minute and write two fails), the request stays pending, nothing is bought.
       const id2 = await seed();
       const req2 = await paidRequest(false);
       const s2 = seller();
@@ -272,11 +273,44 @@ if (!TEST_DB) {
       const failed = await runPriorityRetest(failDeps as never);
       assert.equal(failed.skipped === null && failed.l0NotPass, 1);
       assert.equal(await statusOf(req2), "pending");
-      const newest2 = rows(await db.execute(sql`SELECT verdict FROM x402_l0_probes WHERE endpoint_id = ${id2}::uuid ORDER BY probed_at DESC LIMIT 1`))[0]!;
-      assert.notEqual(newest2.verdict, "pass");
+      const stored2 = rows(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l0_probes WHERE endpoint_id = ${id2}::uuid AND raw_response_meta->>'priorityRetestId' IS NOT NULL`))[0]!;
+      assert.equal(stored2.n, 0, "a failing priority L0 writes no L0 row");
+      const due2 = rows(await db.execute(sql`SELECT l0_due_at > now() + interval '50 minutes' AS later FROM priority_retest_requests WHERE id = ${req2}::uuid`))[0]!;
+      assert.equal(due2.later, true, "a failing priority L0 moves to the back of the queue for an hour");
       await runPriorityRetest(failDeps as never);
       assert.equal(s2.paid.length, 0, "no purchase without a passing L0");
       assert.equal(await statusOf(req2), "pending");
+    });
+
+    await t.test("audit r6 A2: priority L0 per run is capped, and listings that never pass rotate to the back", async () => {
+      const id = await seed();
+      const ids: string[] = [];
+      for (let i = 0; i < 12; i++) {
+        const rid = randomUUID();
+        ids.push(rid);
+        await db.execute(sql`
+          INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
+          VALUES (${rid}::uuid, ${`https://slow${i}.example/x`}, 'GET', ${`slow${i}.example`}, ${BASE}, ${PAYTO},
+                  now() - interval '30 minutes', now() - make_interval(mins => ${30 - i}), now() + interval '23 hours', ${`0x${i}`}, 'pending')`);
+      }
+      let probed = 0;
+      const deps = {
+        db,
+        probe: async () => { probed++; return { verdict: "fail", method: "GET" } as never; },
+        resolveEndpointId: async () => id,
+        runBatch: async () => ({}) as never,
+      };
+      const first = await runPriorityRetest(deps as never);
+      assert.equal(first.skipped === null && first.l0Ran, 8);
+      assert.equal(first.skipped === null && first.deferred, 4);
+      const untouched = rows(await db.execute(sql`SELECT id FROM priority_retest_requests WHERE status = 'pending' AND l0_due_at < now() ORDER BY l0_due_at`)).map((r) => String(r.id));
+      assert.deepEqual(untouched, ids.slice(8), "the 4 not measured keep their place; the 8 measured moved an hour back");
+      await runPriorityRetest(deps as never);
+      const stillOld = rows(await db.execute(sql`SELECT count(*)::int AS n FROM priority_retest_requests WHERE status = 'pending' AND l0_due_at < now()`))[0]!;
+      assert.equal(stillOld.n, 0, "the next run measures the ones left out first");
+      assert.equal(probed, 16);
+      const stored = rows(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l0_probes WHERE raw_response_meta->>'priorityRetestId' IS NOT NULL`))[0]!;
+      assert.equal(stored.n, 0, "failing priority L0s are not stored");
     });
 
     await t.test("the public count: expired and refused only, with the oldest request time, no id or payer", async () => {

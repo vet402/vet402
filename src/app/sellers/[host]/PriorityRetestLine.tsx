@@ -41,7 +41,7 @@ export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUS
       is done only when a paid L1 attempt made for this request is on record, and that purchase shows in the purchase
       record on this page. With no such attempt by the 24 hour mark, the request closes as expired. A listing that
       leaves the catalog after payment, or a payment vet402 could not record or confirm, closes the request as refused. For an expired or refused request, the operator
-      returns the same amount of USDC by hand to the wallet that paid, within 7 days. Read the status with{" "}
+      returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request. Read the status with{" "}
       <code>GET /api/v1/sellers/priority-retest?id=</code> and the id from the answer. {free} stays open.{" "}
       {VERDICT_LINE}{" "}
       <Link className="underline" href="/docs/api">

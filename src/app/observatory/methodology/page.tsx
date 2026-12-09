@@ -876,7 +876,7 @@ export default async function ObservatoryMethodologyPage() {
           unchanged, as for any other purchase.
         </p>
         <p className="doc-p">
-          <strong>Seller requests and paid re-tests.</strong> Two other paths change when a listing is
+          <strong>Seller requests and paid re-measures.</strong> Two other paths change when a listing is
           bought, and neither changes what is recorded. A seller can ask for a one-time re-purchase (free,
           from{" "}
           <Link href="/sellers/plan" className="underline">
@@ -885,7 +885,7 @@ export default async function ObservatoryMethodologyPage() {
           ). An accepted request is checked in at{" "}
           <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. Anyone can also pay{" "}
-          {priorityRetestPriceLabel()} on Base for a priority re-test of one listed endpoint
+          {priorityRetestPriceLabel()} on Base for a priority re-measure of one listed endpoint
           {PRIORITY_RETEST_PAUSED ? " (paused for now: the endpoint answers 503 and takes no payment)" : ""}. A separate run,{" "}
           {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 and records the result like any
           other L0 check, then buys it at L1 through the same single-endpoint path as any other purchase, so
@@ -895,7 +895,7 @@ export default async function ObservatoryMethodologyPage() {
           vet402 checks the same spending stop, daily budget, per-seller limit and candidate rules, and
           refuses without charging when one of them already blocks the purchase or cannot be read. A paid
           request is done only when a paid L1 attempt made for that request is recorded. With none within 24
-          hours it closes as expired (or as refused, when the listing leaves the catalog or vet402 could not record or confirm the payment), and the operator returns the payment by hand within 7 days (terms,
+          hours it closes as expired (or as refused, when the listing leaves the catalog or vet402 could not record or confirm the payment), and the operator returns the payment by hand within 7 days of the paid request (terms,
           section 17). Paying moves when vet402 measures. Paying does not buy a better verdict. The new
           purchase can move it either way.
         </p>
@@ -1471,7 +1471,7 @@ export default async function ObservatoryMethodologyPage() {
           pipeline, the gates and the publication rules are identical for them; only the cadence
           differs, and the list is named there rather than left implicit. Three more paths in section 6
           change when a listing is bought: a seller&apos;s free request for a one-time re-purchase, a paid
-          priority re-test ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
+          priority re-measure ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
           use the same pipeline, gates and publication rules. No operator gets a
           different measurement, a suppressed result, or a softer word for the same finding, and
           that is what partners are told they cannot buy. These observatory pages publish facts with reason

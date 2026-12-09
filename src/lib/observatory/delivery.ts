@@ -235,12 +235,15 @@ export function asyncMetaDeliveredSql(alias = ""): string {
   if (!iso.test(ASYNC_RESULT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_RULES_ROW must be ISO8601 UTC");
   if (!iso.test(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_CONTENT_RULES_ROW must be ISO8601 UTC");
   // 2026-12-09.1: 発効より後に取りに行った行は、結果の本文に状態の語以外の中身がある印（hasContent）も要る。
+  // 印の鍵そのものが無い行は、配備の前の古いコードが書いた行（新しいコードは hasContent を必ず書く）。発効を過去に置いたので、
+  // その行を新しい規則で読むと売り手の落ち度なしに「届いた」から外れ、final なので取り直しもされない。古い行は 2026-12-08.2 で読む
+  // （2026-12-09 監査 6 回目・failedRule と同じ版の印の考え方）。
   return (
     `(jsonb_typeof(${p}raw_response_meta) = 'object' AND (${m}->>'delivered') = 'true'` +
     ` AND (${m}->>'fetchedAt') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'` +
     ` AND (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_RULES_ROW.effectiveAtUtc}'::timestamptz` +
     ` AND ((${m}->>'fetchedAt')::timestamptz < '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz` +
-    ` OR (${m}->>'hasContent') = 'true'))`
+    ` OR (${m}->'hasContent') IS NULL OR (${m}->>'hasContent') = 'true'))`
   );
 }
 

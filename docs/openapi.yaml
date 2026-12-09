@@ -1320,14 +1320,14 @@ paths:
           row's `pay_to` exactly matches the owner or `agentWallet` of an agent
           in vet402's Base ERC-8004 Identity Registry index, the CAIP id
           `eip155:8453:{agentId}`; blank when there is no such match.
-        - `result_unseen` — only when `?include=async_result` is set: on settled
+        - `result_unseen`: only when `?include=async_result` is set: on settled
           rows, `true` when vet402 did not see the result (a `202` not yet
           fetched and found complete, or no HTTP answer), else `false`; blank on
           rows that are not settled. The state endpoint has no window and the
           export defaults to 90 days, so the sum equals
           `l1.settledResultUnseen` on `/api/v1/observatory/state` only when the
           export window covers every row (for example `?days=366`).
-        - `async_result` — only when `?include=async_result` is set: on settled
+        - `async_result`: only when `?include=async_result` is set: on settled
           `202` rows, what vet402 found when it fetched the result URL later
           (`delivered`, `pending`, `unknown`, `failed`, `gone`, `error`,
           `refused`, `unreachable`, `not_followed`), the same buckets as
@@ -3553,12 +3553,13 @@ paths:
       description: |
         Paused at the moment: every POST answers 503 priority_retest_paused with
         charged false and Retry-After 86400, and no payment is taken. The GET
-        above still reads past requests. The free re-test request
+        above still reads past requests. The free re-measure request
         (https://vet402.com/sellers/plan) stays open. When the route reopens:
         A paid request to measure one catalogued listing again. vet402 runs L0,
         a free check of the listing's 402 answer, on the first hourly run after
-        the paid request, and records it like any other L0 check. A failed L0
-        is checked again on the next hourly run. Then vet402 tries L1, a real
+        the paid request. A passing L0 is recorded like any other L0 check. A
+        failed L0 from this paid path is not recorded and does not count toward
+        a verdict, and it is checked again on the next hourly run. Then vet402 tries L1, a real
         paid purchase, on the hourly runs after L0, for up to 24 hours (until
         l1_due_at). One hourly run makes at most 2 such purchases across all
         requests. The daily budget, the per-seller cap, the spending stop or a
@@ -3572,7 +3573,7 @@ paths:
         run does not count). With none by l1_due_at it closes as expired, and
         a listing that leaves the catalog after payment, or a payment vet402 could not record or confirm, closes it as refused.
         For an expired or refused request, the operator returns the same
-        amount of USDC by hand to the wallet that paid, within 7 days. Read the
+        amount of USDC by hand to the wallet that paid, within 7 days of the paid request. Read the
         status with GET and the id from the 200 answer. The price is
         5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme
         exact, paid over x402 to the same receiver as /api/v1/paid/check.
@@ -3607,7 +3608,7 @@ paths:
           schema: { type: string }
       responses:
         "200":
-          description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at. If no paid L1 attempt is recorded by then, the request closes as expired and the operator returns the payment by hand within 7 days.
+          description: Paid and stored. vet402 runs L0 by l0_due_at and tries L1 until l1_due_at. If no paid L1 attempt is recorded by then, the request closes as expired and the operator returns the payment by hand within 7 days of the paid request.
           headers:
             PAYMENT-RESPONSE: { description: Base64 JSON settle result, schema: { type: string } }
             X-Payment-Status: { description: settled, schema: { type: string } }
@@ -3680,15 +3681,18 @@ paths:
                   charged: { type: boolean }
                   free_request: { type: string }
         "409":
-          description: already_queued (before any payment) or payment_already_used (the transaction already bought a request).
+          description: already_queued (before any payment, with the open request's due times in request) or payment_already_used (the signed payment already bought a request). When that earlier request closed because vet402 could not confirm its payment, the answer adds earlier_payment unconfirmed and the id to read it with GET ?id=. charged is "unknown" when vet402 could not tell whether the repeated payment settled.
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   error: { type: string, enum: [already_queued, payment_already_used] }
-                  charged: { type: boolean }
+                  charged: { oneOf: [{ type: boolean }, { type: string, enum: [unknown] }] }
                   transaction: { type: string }
+                  request: { type: object }
+                  earlier_payment: { type: string, enum: [unconfirmed] }
+                  id: { type: string }
         "422":
           description: |
             The catalogued listing has a network or payTo vet402 cannot measure
@@ -3706,8 +3710,8 @@ paths:
                   charged: { type: boolean }
                   free_request: { type: string }
         "429": { description: Rate limited }
-        "500": { description: record_failed. The payment settled and the row was not stored. The answer carries the transaction. }
-        "502": { description: "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days." }
+        "500": { description: "record_failed: vet402 could not store the request. charged is true with the transaction when the payment settled, or unknown when vet402 could not tell. The answer carries the id. The request closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
+        "502": { description: "facilitator_unavailable (no charge), or payment_unconfirmed: the facilitator did not say whether the payment settled (charged unknown, X-Payment-Status unknown). vet402 does not measure for a payment_unconfirmed request. The answer carries the id to read it with GET ?id=. If that payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request." }
         "503":
           description: |
             spending_halted (vet402 has stopped its own purchases),
@@ -6221,7 +6225,7 @@ paths:
                         description: settled − delivered − inconclusiveSettled − settledResultUnseen, published directly (never below 0). Money moved without a 4xx, vet402 saw the answer, and it did not count as delivered (a 3xx, a 5xx or an empty 2xx body). Before rules 2026-12-08.1 it also held 202 Accepted and rows with no recorded answer.
                       settledResultUnseen:
                         type: integer
-                        description: Settled rows where vet402 did not see the result (a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1), except a final failed answer from the seller, counted since rules 2026-12-09.1. A held row is not in it.
+                        description: Settled rows where vet402 did not see the result (a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting). Not counted against the seller (since rules 2026-12-08.1), except a 202 whose result URL vet402 found finally failed, which stays in this count and counts against the seller since rules 2026-12-09.1. A held row is not in it.
                       settledResultUnseenByAnswer:
                         type: object
                         description: Splits settledResultUnseen (since 2026-12-08). accepted202 + noAnswer = settledResultUnseen.
@@ -8746,12 +8750,14 @@ components:
             show from the row that the failure was not its own, and like any
             seller-side failure it is confirmed once seen on 2 different UTC
             days. A 404 or 410 from the result URL is not counted against
-            the seller, and neither is an answer that says expired, error,
-            timeout or not found: vet402 fetches it every few hours, so it
-            cannot tell a seller that removed a finished result early from
-            one that never delivered, and it never sends authentication.
-            Only an answer whose top-level status says failed or cancelled,
-            with nothing else beyond a reason, an id or a time, counts. A
+            the seller, and neither is an answer whose top-level status
+            (status, state or job_status) says expired, error, timeout or
+            not found: vet402 fetches it every few hours, so it cannot tell
+            a seller that removed a finished result early from one that
+            never delivered, and it never sends authentication. Only an
+            answer whose top-level status says failed, failure, cancelled or
+            canceled, with nothing else beyond a reason, an id, a time, a
+            progress or a type, counts, whatever words the reason holds. A
             failed status inside a result object, or a failed answer that
             carries a result, is read as the service's own answer and is not
             counted. Only purchases made on or after 2026-12-09 00:00 UTC

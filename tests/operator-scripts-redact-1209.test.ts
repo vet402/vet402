@@ -22,3 +22,11 @@ test("priority-retest-refunds は形の崩れた接続の文字列でも、そ�
   assert.equal(all.includes("FAKEPW_redact"), false, all);
   assert.notEqual(r.status, 0);
 });
+
+test("anchor-base は秘密の混じりうるエラーを出す所で必ず redactUrls を通す（呼び出し側・監査 6 回目 N4）", () => {
+  const { readFileSync } = require("node:fs") as typeof import("node:fs");
+  const src = readFileSync(join(process.cwd(), "scripts/anchor-base.mjs"), "utf8");
+  const raw = src.split("\n").filter((l) => /console\.(error|log)\(.*\$\{e(\.message)?\}|error = e(\.message)?;|console\.error\(e\)/.test(l));
+  assert.deepEqual(raw, [], raw.join("\n"));
+  assert.ok((src.match(/redactUrls\(e\)/g) ?? []).length >= 4);
+});

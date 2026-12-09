@@ -146,13 +146,13 @@ export function priorityRetestX402Body(resourceUrl: string, payTo: string, error
     ...(error ? { error } : {}),
     resource: {
       url: resourceUrl,
-      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment, then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, or the listing leaves the catalog, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.`,
+      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment (only a passing L0 is recorded), then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, the listing leaves the catalog, or vet402 could not record or confirm the payment, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request.`,
       mimeType: "application/json",
     },
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
     terms: {
       verdict: PRIORITY_RETEST_VERDICT_LINE,
-      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment or vet402 could not record the payment or confirm that it settled (the request is then not measured, and the operator checks the payment on chain). For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
+      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment or vet402 could not record the payment or confirm that it settled (the request is then not measured, and the operator checks the payment on chain). For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request.",
       status: `GET ${resourceUrl}?id=<id from the 200 answer>`,
       terms_url: "https://vet402.com/legal/terms#priority-re-measure",
       free_request: PRIORITY_RETEST_FREE_PATH,
@@ -358,7 +358,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
       if (put === "reservation_missing") throw new Error("reservation_missing");
     } catch (err) {
       logServerErrorSafe("priority_retest_record_failed", new Error(`${ref} request=${row.id} ${err instanceof Error ? err.message : "error"}`));
-      return json({ error: "record_failed", charged: "unknown" }, 500, rate);
+      return json({ error: "record_failed", id: row.id, charged: "unknown", refund: "vet402 could not record this request. It closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request.", free_request: PRIORITY_RETEST_FREE_PATH }, 500, rate);
     }
     // 2026-12-09 監査 5 回目: 結果の分からない支払いでは測らない（受けない）。払われていれば運営者が 7 日以内に同じ財布へ返す。
     return json(
@@ -368,7 +368,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
         // 状態（refused・refund_by）を GET ?id= で読める。
         id: row.id,
         charged: "unknown",
-        refund: "This request is not measured. If the payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days.",
+        refund: "This request is not measured. If the payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request.",
         free_request: PRIORITY_RETEST_FREE_PATH,
       },
       502,
@@ -387,7 +387,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   } catch (err) {
     // 支払いは済んでいて確定を書けなかった。予約の行（reserved:<from>:<nonce>）は残り、毎時の回が 15 分後に refused で閉じる。tx も残す。
     logServerErrorSafe("priority_retest_record_failed", new Error(`tx=${tx} request=${row.id} ${err instanceof Error ? err.message : "error"}`));
-    return json({ error: "record_failed", charged: true, transaction: tx }, 500, rate);
+    return json({ error: "record_failed", id: row.id, charged: true, transaction: tx, refund: "vet402 could not record this request. It closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request.", free_request: PRIORITY_RETEST_FREE_PATH }, 500, rate);
   }
   if (put === "reused") {
     await release();
@@ -395,7 +395,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   }
   if (put === "reservation_missing") {
     logServerErrorSafe("priority_retest_record_failed", new Error(`tx=${tx} request=${row.id} reservation_missing`));
-    return json({ error: "record_failed", charged: true, transaction: tx }, 500, rate);
+    return json({ error: "record_failed", id: row.id, charged: true, transaction: tx, refund: "vet402 could not record this request. It closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request.", free_request: PRIORITY_RETEST_FREE_PATH }, 500, rate);
   }
   return json(
     {
