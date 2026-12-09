@@ -2058,3 +2058,18 @@
 .stamp:nth-child(3) .stampMark {
   rotate: -2deg;
 }
+/* Footer rows: the same 8px between every link row, 24px before the closing note, and the first letter of every row on one left edge. */
+.foot .forTypeRow,
+.foot .footLinks {
+  margin-top: 8px;
+  margin-bottom: 0;
+}
+.foot > .forTypeRow:first-of-type {
+  margin-top: 0;
+}
+.foot .forTypeLink {
+  padding-left: 0;
+}
+.foot .footNote {
+  margin-top: 24px;
+}
