@@ -17,6 +17,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
 import { getDb } from "../src/lib/db/client";
+import { builderCodeDataSuffix } from "../src/lib/chain/builder-code";
 import { fetchAgentIdentity } from "../src/lib/chain/erc8004";
 import {
   ERC8004_ATTEST_MAX_AGENTS,
@@ -403,7 +404,7 @@ async function main() {
   if (plans.length === 0) return;
 
   const account = loadWriterAccount(writer);
-  const wallet = createWalletClient({ account, chain: base, transport: http(rpcUrl) });
+  const wallet = createWalletClient({ account, chain: base, transport: http(rpcUrl), dataSuffix: builderCodeDataSuffix() });
   const balance = await client.getBalance({ address: writer });
   console.log(JSON.stringify({ writerBalanceWei: balance.toString() }));
 

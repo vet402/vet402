@@ -215,6 +215,13 @@ export default async function SellerPage({ params, searchParams }: Props) {
           cardListingUrl ? (
             <div className="mx-auto mt-6 w-full max-w-[34rem]">
               <SellerVerdictCard host={detail.host} listingUrl={cardListingUrl} />
+              {/* 2026-12-09: ためらわなくてよい理由へ1手 */}
+              <p className="mt-3 text-[0.8125rem] text-brand-lift">
+                One bad call is not a BLOCK, and receipts can be checked without vet402.{" "}
+                <Link href="/how-verdicts-work#hvw-rely" className="underline">
+                  Why you can rely on it
+                </Link>
+              </p>
             </div>
           ) : null
         }

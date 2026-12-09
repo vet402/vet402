@@ -19,6 +19,7 @@
 //   → no_agent（RPC）→ balance_low（REGISTRY_MIN_BALANCE_WEI・既定 0.0005 ETH・fail-loud）
 //   → publishValidation（REGISTRY_MAX_FEE_GWEI と ON CONFLICT の最終防御）
 // ============================================================
+import { builderCodeDataSuffix } from "@/lib/chain/builder-code";
 import { createWalletClient, http, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
@@ -105,6 +106,7 @@ const realDeps: Required<RegistryHookDeps> = {
       account: privateKeyToAccount(privateKey),
       chain: base,
       transport: http(process.env.BASE_RPC_URL ?? "https://mainnet.base.org"),
+      dataSuffix: builderCodeDataSuffix(),
     }) as never,
   publish: publishValidation,
 };

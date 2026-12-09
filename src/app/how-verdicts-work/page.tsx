@@ -1,3 +1,4 @@
+import { RelyFacts } from "@/components/site/RelyFacts";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -103,6 +104,11 @@ export default async function HowVerdictsWorkPage() {
           </Link>
           . This page is a short map of the five questions behind those codes.
         </p>
+
+        {/* 2026-12-09: ためらわなくてよい理由を、番号付きの5問の前に置く */}
+        <section aria-labelledby="hvw-rely" className="mt-8">
+          <RelyFacts headingId="hvw-rely" headingClassName="sec-head" />
+        </section>
 
         <section className="space-y-2">
           <h2 className="sec-head">

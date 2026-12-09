@@ -122,6 +122,21 @@ allow_phrases:
     why: "x402 auth-capture scheme wording on /x402, paraphrasing the protocol spec rather than a vet402 measurement"
 
 claims:
+  - id: rely_every_check_answer_names_reason
+    surface: src/components/site/RelyFacts.tsx
+    quote: "Every check answer names its reason, how many paid calls it rests on, and the date of the last one."
+    means: "/api/v1/check の答えは reason_codes・delivery.paid_attempts・delivery.last_attempt_at を返す"
+    check:
+      url: https://vet402.com/api/v1/check?url=https://horizonpulse.dev/api/market/quote
+      assert: "delivery.paid_attempts >= 0"
+    verified_at: 2026-12-09
+  - id: rely_every_purchase_since_dec1_has_receipt
+    surface: src/components/site/RelyFacts.tsx
+    quote: "Every purchase since Dec 1, 2026 has a signed receipt. You can check it against a public daily root without trusting vet402. The records are CC BY 4.0."
+    means: "2026-12-01 以降の購入には Ed25519 の受領証が付き、日次の root と照合できる（/docs/receipts#proof・scripts/verify-receipt.ts）"
+    check: null
+    why_unverifiable: "全購入に受領証があるかは公開 GET の1つの数では返らない。受領証の仕組みと検算の手順は /docs/receipts に公開し、受領証の欠けは台帳の点検で見る"
+    verified_at: 2026-12-09
   - id: accuracy_benchmark_scans_are_excluded_from
     surface: src/app/accuracy/page.tsx
     quote: "benchmark scans are excluded from every number in this section and reported separately in"
