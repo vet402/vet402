@@ -87,6 +87,9 @@ export const ASYNC_FOLLOW_BLIND_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; 
  */
 export type AsyncOutcome = "delivered" | "pending" | "failed" | "gone" | "error" | "unknown" | "refused" | "unreachable";
 
+/** failed の分け方の版（2026-12-09 監査 5 回目の定義）。delivery.ts の SQL がこの値の行だけを売り手の失敗に数える。 */
+export const ASYNC_FAILED_RULE = 2;
+
 export type AsyncResultMeta = {
   /** 最後に GET した時刻（ISO8601 UTC）。 */
   fetchedAt: string;
@@ -110,6 +113,11 @@ export type AsyncResultMeta = {
    * これが true でなければ delivered でも届いたに数えない（delivery.ts asyncMetaDeliveredSql）。
    */
   hasContent: boolean;
+  /**
+   * 2026-12-09 監査 5 回目: failed を今の定義（最上位の status・中身なし）で分けた版。配備の前に古い分類で付いた failed を
+   * 数えないため、SQL（delivery.ts asyncMetaFinalFailureSql）はこの値が ASYNC_FAILED_RULE の行だけを数える。
+   */
+  failedRule?: number;
   /** 2026-12-09.1: 届いた行だけ、結果の本文に当てた L2 の判定（行の l2_schema に書いた値と同じ）。 */
   l2Status?: string;
   /**
@@ -358,6 +366,7 @@ export function nextAsyncMeta(
     final: terminal || attempts >= ASYNC_FOLLOW_MAX_ATTEMPTS,
     hasContent: r.hasContent === true,
     ...(delivered && r.l2 ? { l2Status: r.l2.status } : {}),
+    ...(r.outcome === "failed" ? { failedRule: ASYNC_FAILED_RULE } : {}),
     sawPending: prevSawPending || r.outcome === "pending",
     goneStreak,
     goneFirstAt,

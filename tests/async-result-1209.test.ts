@@ -290,7 +290,7 @@ test("決定 12/09（証明の監査で gone を外した）: SQL の印は盲�
   const q = asyncMetaFinalFailureSql("pu");
   assert.match(q, /pu\.blind_until IS NULL/);
   assert.match(q, /->>'final'\) = 'true'/);
-  assert.match(q, /->>'outcome'\) = 'failed'\), false\)$/);
+  assert.match(q, /->>'outcome'\) = 'failed' AND \(pu\.raw_response_meta->'asyncResult'->>'failedRule'\) = '2'\), false\)$/);
   assert.equal(q.includes("'gone'"), false, "gone（404・410）は数えない");
   assert.ok(q.includes(`pu.attempted_at >= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz`), "発効以後に買った行だけ");
   assert.ok(q.includes(`>= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz ELSE false END`));
@@ -463,4 +463,23 @@ test("監査 5 回目: 売り手の失敗に数える failed は、最上位の 
   assert.equal(ans('{"data":{"status":"rejected","score":0.1}}'), "unknown");
   assert.equal(ans('{"data":{"status":"failed"}}'), "unknown", "入れ物の中の failed は数えない");
   assert.equal(ans('{"status":"rejected"}'), "unknown", "rejected は失敗の語に入れない");
+});
+
+test("監査 5 回目: 包みを開いても合わなかった 202（async_result_shape_unverified）は L2 の材料にしない", async () => {
+  const { isL2ReadableDelivery } = await import("@/lib/decision/seller-facts");
+  const base = { status: "settled", httpStatusPaid: 202, asyncResultDelivered: true, payloadNonEmpty: true } as never as Parameters<typeof isL2ReadableDelivery>[0];
+  const ok = { ...(base as object), l2Detail: { missing: [], declarationHash: "h", responseHash: "r", reason: null } } as never;
+  const unv = { ...(base as object), l2Detail: { missing: ["answer"], declarationHash: "h", responseHash: "r", reason: "async_result_shape_unverified" } } as never;
+  assert.equal(isL2ReadableDelivery(unv), false);
+  assert.equal(isL2ReadableDelivery(ok), true, "理由の無い行は読む（除外は理由だけで決まる）");
+});
+
+test("監査 5 回目: failed の印は今の分け方の版（failedRule 2）が付いた行だけ。SQL と書き手の版が一致する", async () => {
+  const { ASYNC_FAILED_RULE } = await import("@/lib/observatory/async-result-follow");
+  assert.equal(ASYNC_FAILED_RULE, 2);
+  assert.ok(asyncMetaFinalFailureSql("pu").includes(`->>'failedRule') = '${ASYNC_FAILED_RULE}'`));
+  const m = nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), { outcome: "failed", httpStatus: 200, bytes: 20, contentType: "application/json" });
+  assert.equal(m.failedRule, ASYNC_FAILED_RULE);
+  const g = nextAsyncMeta(null, new Date("2026-12-10T00:00:00Z"), { outcome: "gone", httpStatus: 404, bytes: 0, contentType: null });
+  assert.equal("failedRule" in g, false);
 });

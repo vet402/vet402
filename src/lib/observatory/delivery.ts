@@ -252,7 +252,7 @@ export function asyncMetaDeliveredSql(alias = ""): string {
  *   - settled の 202・盲検でない（blind_until IS NULL。盲検の行は数えない）
  *   - 規則 2026-12-09.1 の発効以後に買った行（attempted_at ≥ 発効。デプロイ後に古い行をまとめて数えない）
  *   - asyncResult.final = true で、fetchedAt が ISO8601 で発効以後
-  *   - outcome が failed（売り手が failed・取消・期限切れと答えた）。gone（404・410）は数えない（2026-12-09 証明の監査:
+  *   - outcome が failed（最上位の status が failed・cancelled で中身の無い答え・failedRule 2）。gone（404・410）は数えない（2026-12-09 証明の監査:
  *     取り直しが 6 時間おきで、結果を早めに消す売り手と渡さない売り手を分けられない）。
  *   追いかけられなかった行＝印なし・refused、途中で止まった行＝final でない・回数切れで pending / unknown / unreachable / error
  *   のまま、は入らない。
@@ -275,10 +275,11 @@ export function asyncMetaFinalFailureSql(alias = ""): string {
     ` AND (${m}->>'final') = 'true'` +
     ` AND CASE WHEN (${m}->>'fetchedAt') ~ ${ISO_TS_RE}` +
     ` THEN (${m}->>'fetchedAt')::timestamptz >= '${eff}'::timestamptz ELSE false END` +
-    // 2026-12-09 証明の監査: gone（404・410）は数えない。取り直しは 6 時間おきなので、処理を終えた後に結果を早めに
-    // 消す売り手と、結果を渡さない売り手を分けられない（誤って公に非難しないことを優先）。数えるのは売り手が自分で
-    // failed・cancelled・expired と答えた final だけ。sawPending・goneStreak は記録に残す（後で取り直しを速めたら使う）。
-    ` AND (${m}->>'outcome') = 'failed'), false)`
+    // 2026-12-09 証明の監査・監査 4〜5 回目: gone（404・410・expired・error 等）は数えない。取り直しは数時間おきなので、
+    // 結果を早めに消す・期限を付ける売り手と、結果を渡さない売り手を分けられない（誤って公に非難しないことを優先）。
+    // 数えるのは、最上位の status が failed・cancelled で中身の無い答え（async-result-follow.ts classifyAsyncAnswer）だけ。
+    // failedRule = 2 は今の分け方で書いた印。配備の前に古い分類（expired・入れ物の中の failed も failed）で付いた行は数えない。
+    ` AND (${m}->>'outcome') = 'failed' AND (${m}->>'failedRule') = '2'), false)`
   );
 }
 

@@ -75,8 +75,9 @@ export function SellerPlanArticle({
         <p className="doc-p">
           Need a sooner purchase? Each seller page has a paid priority re-measure, which tries the purchase on the hourly
           runs after L0, for up to 24 hours: {sellerPage}. If vet402 makes no paid purchase for that request in that
-          time, the request closes as expired and the operator returns the same amount of USDC by hand to the wallet
-          that paid, within 7 days.
+          time, the request closes as expired. It closes as refused when the listing leaves the catalog or vet402 could
+          not record or confirm the payment. For either, the operator returns the same amount of USDC by hand to the
+          wallet that paid, within 7 days.
         </p>
       )}
       <h2 className="sec-head mt-10">What the plan covers</h2>

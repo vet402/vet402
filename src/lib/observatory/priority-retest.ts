@@ -428,6 +428,15 @@ export function priorityRetestSignatureId(from: string, nonce: string, secret: s
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${v}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
+/**
+ * 同じ署名の先の申し込みの payment_ref（2026-12-09 監査 5 回目）。409 payment_already_used で、先の settle が不明だったか
+ * （charged unknown・返金の対象）を払った人に伝えるのに使う。無ければ null。
+ */
+export async function priorityRetestPaymentRefOf(db: Exec, id: string): Promise<string | null> {
+  const rows = rowsOf<{ payment_ref: string | null }>(await db.execute(sql`SELECT payment_ref FROM priority_retest_requests WHERE id = ${id}::uuid`));
+  return rows[0]?.payment_ref ?? null;
+}
+
 function isUniqueViolation(err: unknown): boolean {
   for (let e: unknown = err, i = 0; e && i < 4; e = (e as { cause?: unknown }).cause, i++) {
     if ((e as { code?: unknown }).code === "23505") return true;
@@ -641,7 +650,7 @@ export function priorityRetestRefundRow(r: Record<string, unknown>, priceAtomic:
 }
 
 /**
- * 申し込みの状態（GET /api/v1/sellers/priority-retest?id=・2026-12-09 監査）。id（ランダムな UUID）を知っている人だけが読む前提で、
+ * 申し込みの状態（GET /api/v1/sellers/priority-retest?id=・2026-12-09 監査）。id（支払いの署名とサーバーの鍵から作る HMAC の UUID・鍵なしでは作れない）を知っている人だけが読む前提で、
  * 払い手・tx・payment_ref の中身は返さない。
  *   - closed_at: 閉じた時刻の列は表に無い（足すのは DDL）。done は根拠の購入の時刻（l1_done_at）、それ以外は null
  *   - refund_by: expired・refused のときだけ。申し込み時刻 + 7 日（閉じた時刻 + 7 日より早いか同じ。払った側に不利にならない）
@@ -888,7 +897,7 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
       continue; // L1 は次の回（L0 の結果を読んでから）。毎時なので 24 時間の内に十分回る。
     }
     if (!step.l1) continue;
-    // 毎日のバッチなど別の経路で、申し込みの後に既に買えていれば、それで済み（同じ掲載を二重に買わない）。
+    // この申し込みの id が付いた有料の試行が既にあれば、それで済み（毎日のバッチの購入では済みにしない）（同じ掲載を二重に買わない）。
     const already = await paidAttemptSince(db, row);
     if (already) {
       await markDone(db, row, already);

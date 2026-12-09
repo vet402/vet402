@@ -3570,7 +3570,7 @@ paths:
         cannot be read. The request reaches status done only when a paid L1
         attempt made for this request is recorded (a purchase from the daily
         run does not count). With none by l1_due_at it closes as expired, and
-        a listing that leaves the catalog after payment, or a payment vet402 could not record, closes it as refused.
+        a listing that leaves the catalog after payment, or a payment vet402 could not record or confirm, closes it as refused.
         For an expired or refused request, the operator returns the same
         amount of USDC by hand to the wallet that paid, within 7 days. Read the
         status with GET and the id from the 200 answer. The price is
@@ -6241,7 +6241,7 @@ paths:
                           settledAccepted202: { type: integer }
                           delivered: { type: integer, description: "Complete; counted in l1.delivered." }
                           pending: { type: integer, description: "The seller said the job is still processing." }
-                          unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing, or says complete with nothing but status words." }
+                          unknown: { type: integer, description: "A 2xx that reads as neither complete nor processing, says complete with nothing but status words, or says failed only inside a result object or next to a result." }
                           failed: { type: integer, description: "The seller said failed or cancelled." }
                           gone: { type: integer, description: "404 or 410, or an answer saying expired, error, timeout or not found. Not counted against the seller." }
                           error: { type: integer, description: "Another 4xx or a 5xx." }

@@ -221,6 +221,10 @@ function fakeDb() {
         return [{ reserved: true, updated: "1" }];
       }
       if (text.includes("UPDATE priority_retest_requests SET status = 'refused'") && text.includes("WHERE url =")) return [];
+      if (text.includes("SELECT payment_ref FROM priority_retest_requests WHERE id")) {
+        const [id] = paramsOf(q);
+        return requests.filter((r) => r.id === id).map((r) => ({ payment_ref: r.payment_ref }));
+      }
       if (text.includes("SELECT count(*) AS n FROM priority_retest_requests WHERE payment_ref IN")) {
         const [a, b] = paramsOf(q);
         return [{ n: String(requests.filter((r) => r.payment_ref === a || r.payment_ref === b).length) }];

@@ -270,7 +270,7 @@ export default async function LegalNoticePage() {
                     section 17 of the Terms
                   </a>
                   : when a request closes as expired (no paid L1 attempt made for it within 24 hours)
-                  or refused (the listing left the catalog after payment, or vet402 could not record the payment), the operator of vet402
+                  or refused (the listing left the catalog after payment, or vet402 could not record or confirm the payment), the operator of vet402
                   returns the same amount of USDC to the wallet that paid, within 7 days. A request
                   that reaches done is not refunded.
                 </p>

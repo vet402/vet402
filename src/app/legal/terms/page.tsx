@@ -743,7 +743,7 @@ export default async function TermsPage() {
           </p>
           <p>
             <strong>Refund.</strong> A paid request closes as expired when no paid L1 attempt made for it is recorded within
-            24 hours, and as refused when the listing leaves the catalog after payment or vet402 could not record the payment (the operator then checks it on chain). For an expired or refused request,
+            24 hours, and as refused when the listing leaves the catalog after payment or vet402 could not record the payment or confirm that it settled (the request is then not measured, and the operator checks the payment on chain). For an expired or refused request,
             the operator of vet402 returns the same amount of USDC by hand to the wallet that paid, on Base, within 7 days of
             the close. A request that reaches done is not refunded, whatever that attempt showed.
           </p>

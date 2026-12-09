@@ -85,7 +85,10 @@ It prints one JSON line per request: `id`, `payer`, `amountAtomic` (USDC, 6 deci
 `paymentConfirmed`, `paymentRef`, `requestedAt`, `l1DueAt`, `refundBy`, `isOwnWallet`. It never prints the database URL.
 
 - `paymentConfirmed: false` means `payment_ref` is `unknown:<from>:<nonce>` or `reserved:<from>:<nonce>`: the settle result
-  was not recorded. Check on Base that the authorization nonce was used before sending anything.
+  was not recorded. Check on Base that the authorization nonce was used before sending anything. Then take the transaction
+  that used the nonce and check that it is not the `payment_ref` of another request, and not a row in
+  `x402_overage_payments` (`SELECT 1 FROM x402_overage_payments WHERE tx = '<tx>'`). If it is, that payment already bought
+  another request: return nothing for this row.
 - `refundBy` is `requestedAt` + 7 days. The table has no closed-at column, so this is the earliest the 7 days can end.
 - `isOwnWallet: true` is a payment from a vet402 wallet. Nothing to return.
 - The table has no "refunded" mark. Keep the refund transaction next to the request id in the operator's records.

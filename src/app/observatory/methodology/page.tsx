@@ -895,7 +895,7 @@ export default async function ObservatoryMethodologyPage() {
           vet402 checks the same spending stop, daily budget, per-seller limit and candidate rules, and
           refuses without charging when one of them already blocks the purchase or cannot be read. A paid
           request is done only when a paid L1 attempt made for that request is recorded. With none within 24
-          hours it closes as expired, and the operator returns the payment by hand within 7 days (terms,
+          hours it closes as expired (or as refused, when the listing leaves the catalog or vet402 could not record or confirm the payment), and the operator returns the payment by hand within 7 days (terms,
           section 17). Paying moves when vet402 measures. Paying does not buy a better verdict. The new
           purchase can move it either way.
         </p>
@@ -1192,8 +1192,8 @@ export default async function ObservatoryMethodologyPage() {
           declaration and writes the reading to the row&apos;s <code>l2_schema</code>.{" "}
           <code>l1.asyncResultFollow</code> puts each settled <code>202</code> (<code>settledAccepted202</code>) in one of nine
           buckets: <code>delivered</code> (complete, counted in <code>l1.delivered</code>), <code>pending</code> (still
-          processing), <code>unknown</code> (a <code>2xx</code> that reads as neither, or says complete with nothing but status
-          words in it), <code>failed</code> (the seller said
+          processing), <code>unknown</code> (a <code>2xx</code> that reads as neither, says complete with nothing but status
+          words in it, or says failed only inside a result object or next to a result), <code>failed</code> (the seller said
           failed or cancelled), <code>gone</code> (<code>404</code> or <code>410</code>, or an answer saying expired, error, timeout or not found), <code>error</code> (another{" "}
           <code>4xx</code> or a <code>5xx</code>), <code>refused</code> (the URL broke those rules, so vet402 did not fetch
           it), <code>unreachable</code> (timed out or no connection) and <code>not_followed</code> (not fetched yet, including

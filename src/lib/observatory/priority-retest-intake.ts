@@ -51,6 +51,7 @@ import {
   reservePriorityRetest,
   closeStaleReservationFor,
   priorityRetestSignatureId,
+  priorityRetestPaymentRefOf,
   type CatalogListing,
   type PriorityRetestDb,
   type PriorityRetestRow,
@@ -151,7 +152,7 @@ export function priorityRetestX402Body(resourceUrl: string, payTo: string, error
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
     terms: {
       verdict: PRIORITY_RETEST_VERDICT_LINE,
-      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment or vet402 could not record the payment (the operator then checks it on chain). For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
+      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment or vet402 could not record the payment or confirm that it settled (the request is then not measured, and the operator checks the payment on chain). For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
       status: `GET ${resourceUrl}?id=<id from the 200 answer>`,
       terms_url: "https://vet402.com/legal/terms#priority-re-measure",
       free_request: PRIORITY_RETEST_FREE_PATH,
@@ -312,6 +313,12 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     return json({ error: "not_accepting_yet", charged: false }, 503, rate);
   }
   if (reserved === "payment_used") {
+    // この申し込みでは settle していない。先の申し込みの settle が不明だった（返金の対象）なら、それを伝え、状態を読む id を返す
+    // （署名を持つのは払った本人だけ）。
+    const prior = await priorityRetestPaymentRefOf(db, row.id).catch(() => null);
+    if (prior !== null && prior.startsWith("unknown:")) {
+      return json({ error: "payment_already_used", charged: false, earlier_payment: "unconfirmed", id: row.id }, 409, rate);
+    }
     return json({ error: "payment_already_used", charged: false }, 409, rate);
   }
   if (reserved === "taken") {
@@ -358,6 +365,8 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
       {
         accepted: false,
         error: "payment_unconfirmed",
+        // 状態（refused・refund_by）を GET ?id= で読める。
+        id: row.id,
         charged: "unknown",
         refund: "This request is not measured. If the payment moved on chain, the operator returns the same amount of USDC to the paying wallet within 7 days.",
         free_request: PRIORITY_RETEST_FREE_PATH,
@@ -402,7 +411,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
 }
 
 /**
- * GET /api/v1/sellers/priority-retest?id=<申し込みの id>（2026-12-09 監査）。申し込み 1 件の状態だけを返す。id はランダムな UUID で、
+ * GET /api/v1/sellers/priority-retest?id=<申し込みの id>（2026-12-09 監査）。申し込み 1 件の状態だけを返す。id は支払いの署名とサーバーの鍵から作る HMAC の UUID・鍵なしでは作れない で、
  * POST の 200 の答えにだけ入るので、知っている人（払った人）だけが読める。払い手・tx は返さない。止めている間も動く。
  */
 export async function handlePriorityRetestStatus(request: NextRequest, deps: { db?: PriorityRetestDb | null } = {}): Promise<NextResponse> {

@@ -191,7 +191,7 @@ if (!TEST_DB) {
     let seq = 100;
     const tx = () => `0x${(++seq).toString(16).padStart(64, "0")}`;
     const ar = (fetched: Date, o: Record<string, unknown>) => ({
-      asyncResult: { fetchedAt: fetched.toISOString(), firstFetchedAt: fetched.toISOString(), delivered: false, hasContent: false, attempts: 3, final: true, ...o },
+      asyncResult: { fetchedAt: fetched.toISOString(), firstFetchedAt: fetched.toISOString(), delivered: false, hasContent: false, attempts: 3, final: true, ...(o.outcome === "failed" ? { failedRule: 2 } : {}), ...o },
     });
     /** pending を見た後に、6 時間あけて 404 が 2 回（数える形）。 */
     const confirmedGone = (bought: Date) => {
@@ -228,6 +228,8 @@ if (!TEST_DB) {
       // 数えない: 追いかけられなかった・途中で止まった
       notFollowed: await buyAt(db, endpointId, { attemptedAt: b[10]!, meta: { bodyHead: '{"status":"queued"}' }, tx: tx() }),
       refused: await buyAt(db, endpointId, { attemptedAt: b[11]!, meta: ar(b[11]!, { outcome: "refused" }), tx: tx() }),
+      // 数えない: 配備の前に古い分類で付いた failed（failedRule が無い・監査 5 回目）
+      legacyFailed: await buyAt(db, endpointId, { attemptedAt: b[19]!, meta: ar(new Date(b[19]!.getTime() + 2 * 24 * H), { outcome: "failed", sawPending: true, failedRule: null }), tx: tx() }),
       midway: await buyAt(db, endpointId, { attemptedAt: b[12]!, meta: ar(b[12]!, { outcome: "failed", final: false }), tx: tx() }),
       exhausted: await buyAt(db, endpointId, { attemptedAt: b[13]!, meta: ar(b[13]!, { outcome: "unreachable", attempts: 6 }), tx: tx() }),
       pendingFinal: await buyAt(db, endpointId, { attemptedAt: b[14]!, meta: ar(b[14]!, { outcome: "pending", attempts: 6, sawPending: true }), tx: tx() }),
@@ -244,7 +246,7 @@ if (!TEST_DB) {
     // 証明の監査（2026-12-09）: gone は数えない。pending の後に 404 が 2 回でも印なし。
     const notCounted = [
       "goneConfirmed", "gone1NoPending", "gone2NoPending", "gone1AfterPending", "goneSameInstant", "legacyGone", "lateFetch", "blindFailed", "blindGone",
-      "notFollowed", "refused", "midway", "exhausted", "pendingFinal", "boughtBeforeFailed", "boughtBeforeGone",
+      "notFollowed", "refused", "legacyFailed", "midway", "exhausted", "pendingFinal", "boughtBeforeFailed", "boughtBeforeGone",
     ] as const;
     for (const k of notCounted) {
       assert.equal(got.pred.get(ids[k]), false, `${k}: 述語が数えない`);
