@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { BILLING_PLANS, webhookLimitFor, watchlistLimitFor } from "@/lib/billing/plans";
+import { BILLING_PLANS, sellerChangeAlertsLimitFor, webhookLimitFor, watchlistLimitFor } from "@/lib/billing/plans";
 import { getPlanLimit } from "@/lib/api/auth";
 
 const ROOT = join(__dirname, "..");
@@ -31,8 +31,8 @@ function assertHomePricingTable(html: string): void {
 
   const tbody = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
   const rows = [...tbody.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
-  if (rows.length !== 6) {
-    throw new Error(`expected 6 pricing rows, got ${rows.length}`);
+  if (rows.length !== 7) {
+    throw new Error(`expected 7 pricing rows, got ${rows.length}`);
   }
 
   const parsed = rows.map((row) => {
@@ -69,6 +69,13 @@ function assertHomePricingTable(html: string): void {
   const expectedWatch = PLAN_ORDER.map((id) => fmt(watchlistLimitFor(id))).join(",");
   if (watchRow.slice(1).join(",") !== expectedWatch) {
     throw new Error(`unexpected watchlist limits in Watchlist row`);
+  }
+
+  const sellerWatchRow = parsed.find((r) => r[0].startsWith("Seller host watches"));
+  assert.ok(sellerWatchRow, "Seller host watches row missing");
+  const expectedSellerWatch = PLAN_ORDER.map((id) => fmt(sellerChangeAlertsLimitFor(id))).join(",");
+  if (sellerWatchRow.slice(1).join(",") !== expectedSellerWatch) {
+    throw new Error(`unexpected seller host watch limits in Seller host watches row`);
   }
 
   for (const id of PLAN_ORDER) {
@@ -183,7 +190,7 @@ test("[guard] mutated pricing table html fails assertHomePricingTable", async ()
   assert.throws(() => assertHomePricingTable(html.replace("50,000", "60,000")), /Score lookups|lookup/);
   const tbody = html.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "";
   const oneRowRemoved = html.replace(tbody, tbody.replace(/<tr>[\s\S]*?<\/tr>/, ""));
-  assert.throws(() => assertHomePricingTable(oneRowRemoved), /expected 6 pricing rows/);
+  assert.throws(() => assertHomePricingTable(oneRowRemoved), /expected 7 pricing rows/);
 
   const webhookRowHtml = html.match(/<tr>[\s\S]*?Webhook endpoints[\s\S]*?<\/tr>/)?.[0] ?? "";
   const poisonedWebhook = html.replace(

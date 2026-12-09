@@ -17,7 +17,7 @@
 import Link from "next/link";
 import TrackedLink from "@/components/site/TrackedLink";
 import { TableScroll } from "@/components/site/TableScroll";
-import { BILLING_PLANS } from "@/lib/billing/plans";
+import { BILLING_PLANS, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { buttonClass } from "@/components/ui/Button";
 import { keylessDailySentence } from "@/lib/api/keyless-limits";
 
@@ -139,6 +139,14 @@ export function PricingSection({
               ))}
             </tr>
             <tr>
+              <th scope="row">Seller host watches / key</th>
+              {PLAN_ORDER.map((id) => (
+                <td key={id} className="num whitespace-nowrap text-brand-deep">
+                  {fmt(sellerChangeAlertsLimitFor(id))}
+                </td>
+              ))}
+            </tr>
+            <tr>
               <th scope="row">Score history API</th>
               {PLAN_ORDER.map((id) => (
                 <td key={id}>{scoreHistoryLabel(id)}</td>
@@ -164,7 +172,8 @@ export function PricingSection({
                 <li>{SELLER_CHECK}</li>
                 <li className="text-brand-deep">{fmt(plan.monthlyLimit)} score lookups / month</li>
                 <li className="text-brand-deep">
-                  {fmt(plan.webhookLimit)} webhooks / key, {fmt(plan.watchlistLimit)} watchlist targets / key
+                  {fmt(plan.webhookLimit)} webhooks / key, {fmt(plan.watchlistLimit)} watchlist targets / key,{" "}
+                  {fmt(sellerChangeAlertsLimitFor(id))} seller host watches / key
                 </li>
                 <li>Score history API: {scoreHistoryLabel(id)}</li>
               </ul>

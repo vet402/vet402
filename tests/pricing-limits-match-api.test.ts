@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import {
   BILLING_PLANS,
+  sellerChangeAlertsLimitFor,
   webhookLimitFor,
   watchlistLimitFor,
   type BillingPlanId,
@@ -27,13 +28,22 @@ test("pricing table renders webhook, watchlist, and lookup limits from BILLING_P
   for (const id of PLAN_ORDER) {
     const webhook = fmt(webhookLimitFor(id));
     const watchlist = fmt(watchlistLimitFor(id));
+    const sellerHosts = fmt(sellerChangeAlertsLimitFor(id));
     const lookups = fmt(BILLING_PLANS[id].monthlyLimit);
     assert.ok(sectionHtml.includes(webhook), `${id} webhook ${webhook} in PricingSection`);
     assert.ok(sectionHtml.includes(watchlist), `${id} watchlist ${watchlist} in PricingSection`);
+    assert.ok(sectionHtml.includes(sellerHosts), `${id} seller host watches ${sellerHosts} in PricingSection`);
     assert.ok(sectionHtml.includes(lookups), `${id} lookups ${lookups} in PricingSection`);
     assert.ok(detailsHtml.includes(webhook), `${id} webhook in PricingPageDetails`);
     assert.ok(detailsHtml.includes(watchlist), `${id} watchlist in PricingPageDetails`);
   }
+});
+
+test("pricing table shows free 3 and Pro 50 seller host watches from billing constants", async () => {
+  const { PricingSection } = await import("@/components/site/PricingSection");
+  const html = renderToStaticMarkup(PricingSection({ titleId: "u7-pricing-seller-watch" }));
+  assert.ok(html.includes(String(sellerChangeAlertsLimitFor("free"))), "free seller watch cap on pricing");
+  assert.ok(html.includes(String(sellerChangeAlertsLimitFor("pro"))), "pro seller watch cap on pricing");
 });
 
 test("webhook create limits match plan caps", () => {
