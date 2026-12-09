@@ -66,7 +66,6 @@ function daysBetween(fromIso: string, toIso: string): number | null {
 
 const ENTRY_CARDS = [
   {
-    level: "L0 · L1 · L2",
     title: "Before you pay",
     sentence: "Check what a seller delivered before an agent signs.",
     href: "/#lp-paste-url",
@@ -74,7 +73,6 @@ const ENTRY_CARDS = [
     linkLabel: "Check a seller",
   },
   {
-    level: "spend guard",
     title: "While you pay",
     sentence: "The spend guard in @vet402/sdk caps each payment and refuses when a rule fails.",
     // 2026-11-10: #quickstart は判定 API の curl の手順で、spend guard の説明は #packages にある。
@@ -83,7 +81,6 @@ const ENTRY_CARDS = [
     linkLabel: "Spend guard in the SDK",
   },
   {
-    level: "receipts",
     title: "After you pay",
     sentence: "Public records list each purchase with its transaction and what came back.",
     href: "/observatory",
@@ -116,7 +113,7 @@ function stampsOf(
     {
       level: "L0",
       label: "402 answer can be paid",
-      value: l0 ?? "not read",
+      value: l0 ? `${l0} · latest check` : "not read",
       kind: l0 === "pass" ? "pass" : l0 === "fail" ? "fail" : "unverified",
     },
     {
@@ -136,7 +133,7 @@ function stampsOf(
 
 function VerdictStamp({ kind }: { kind: StampKind }) {
   return (
-    <svg className={s.stampMark} viewBox="0 0 24 24" width="24" height="24" aria-label={kind} role="img">
+    <svg className={s.stampMark} viewBox="0 0 24 24" width="28" height="28" aria-label={kind} role="img">
       {kind === "pass" ? <rect x="2" y="2" width="20" height="20" fill="currentColor" /> : null}
       {kind === "unverified" ? (
         <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
@@ -364,7 +361,8 @@ export default async function Home() {
                 ))}
               </ol>
               <p className={s.receiptFoot}>
-                A real row from the <a href="/api/v1/observatory/export.csv?days=1">public export</a>, not a sample.
+                The latest delivered purchase from the{" "}
+                <a href="/api/v1/observatory/export.csv?days=1">public export</a>, not a sample.
                 {sellerLine ? (
                   <>
                     {" "}
@@ -397,10 +395,9 @@ export default async function Home() {
             {ENTRY_CARDS.map((card) => (
               <li key={card.href}>
                 <TrackedLink href={card.href} event={card.event} className={s.moment}>
-                  <span className={s.momentLevel}>{card.level}</span>
                   <span className={s.linkName}>{card.title}</span>
                   <span className={s.linkTag}>{card.sentence}</span>
-                  <span className={`${s.linkTag} ${s.linkCta}`}>{card.linkLabel} →</span>
+                  <span className={`${s.linkTag} ${s.linkCta}`}>{card.linkLabel}</span>
                 </TrackedLink>
               </li>
             ))}
