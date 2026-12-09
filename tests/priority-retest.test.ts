@@ -103,6 +103,7 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
       if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
       if (text.includes("SET l1_done_at")) { state.l1 = T0.toISOString(); state.status = "done"; return []; }
       if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
+      if (text.includes("FROM x402_l0_probes") && text.includes("verdict <> 'pass'")) return [{ n: 0 }];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -122,8 +123,8 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
   const second = await runPriorityRetest(deps);
   assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
   assert.deepEqual(probes, ["https://seller.example/v1/q"]);
-  // 2026-12-09 audit: the L0 result is written (x402_l0_probes) for the listing, tagged with the request id.
-  assert.deepEqual(written, [{ endpointId: "ep-1", verdict: "pass", requestId: "r1" }]);
+  // 2026-12-09 audit r6 proof: the priority L0 only gates the purchase and is never written to x402_l0_probes.
+  assert.deepEqual(written, []);
   assert.equal(batches.length, 1);
   assert.equal((batches[0] as { onlyEndpointId: string }).onlyEndpointId, "ep-1");
   // 2026-12-09: the request id rides along, so the runner skips the sweep window for this one request only.
@@ -244,6 +245,7 @@ function fakeDb() {
         }));
       }
       if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
+      if (text.includes("FROM x402_l0_probes") && text.includes("verdict <> 'pass'")) return [{ n: 0 }];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -503,7 +505,7 @@ function openRow(state: { l0: string | null; status: string }) {
   };
 }
 
-test("A1 L0 that does not pass is not written (audit r6) and leaves the request pending, and the next pass moves it to l0_done", async () => {
+test("A1 the priority L0 is not written either way (audit r6 proof) and leaves the request pending, and the next pass moves it to l0_done", async () => {
   const state = { l0: null as string | null, status: "pending" };
   const db = {
     execute: async (q: unknown) => {
@@ -512,6 +514,7 @@ test("A1 L0 that does not pass is not written (audit r6) and leaves the request 
       if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
       if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
       if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
+      if (text.includes("FROM x402_l0_probes") && text.includes("verdict <> 'pass'")) return [{ n: 0 }];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -533,10 +536,10 @@ test("A1 L0 that does not pass is not written (audit r6) and leaves the request 
   const third = await runPriorityRetest(deps);
   assert.equal(third.skipped === null && third.l0NotPass, 0);
   assert.equal(state.status, "l0_done");
-  assert.deepEqual(written, ["pass"], "only a passing priority L0 is written to x402_l0_probes (a competitor could time failures)");
+  assert.deepEqual(written, [], "the priority L0 is never written: fail would let a competitor time a BLOCK, pass would let a payer buy a better verdict");
 });
 
-test("A1b a write error on the L0 row leaves the request pending (the run goes on)", async () => {
+test("A1b a passing priority L0 never touches the L0 table (a broken writer cannot matter) and moves the request to l0_done", async () => {
   const state = { l0: null as string | null, status: "pending" };
   const db = {
     execute: async (q: unknown) => {
@@ -545,6 +548,7 @@ test("A1b a write error on the L0 row leaves the request pending (the run goes o
       if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
       if (text.includes("SET l0_done_at")) { state.status = "l0_done"; return []; }
       if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
+      if (text.includes("FROM x402_l0_probes") && text.includes("verdict <> 'pass'")) return [{ n: 0 }];
       throw new Error(`unexpected: ${text}`);
     },
   };
@@ -558,11 +562,11 @@ test("A1b a write error on the L0 row leaves the request pending (the run goes o
       writeProbe: async () => { throw new Error("db down"); },
       resolveEndpointId: async () => "ep-9",
     });
-    assert.equal(out.skipped === null && out.l0NotPass, 1);
+    assert.equal(out.skipped === null && out.l0NotPass, 0);
   } finally {
     console.error = orig;
   }
-  assert.equal(state.status, "pending");
+  assert.equal(state.status, "l0_done");
 });
 
 test("A11 the run stops starting L0 and L1 after its time budget and leaves the rest for the next run", async () => {
@@ -577,6 +581,7 @@ test("A11 the run stops starting L0 and L1 after its time budget and leaves the 
       if (text.includes("FROM priority_retest_requests")) return rowsNow;
       if (text.includes("FROM x402_l1_purchases")) return [];
       if (text.includes("SET l0_due_at = now() + interval '1 hour'")) return [];
+      if (text.includes("FROM x402_l0_probes") && text.includes("verdict <> 'pass'")) return [{ n: 0 }];
       throw new Error(`unexpected: ${text}`);
     },
   };

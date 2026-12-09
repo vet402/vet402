@@ -247,7 +247,8 @@ export async function openPriorityRetests(db: Exec): Promise<PriorityRetestRow[]
           AND coalesce(payment_ref, '') NOT LIKE ${PRIORITY_RETEST_RESERVED_PREFIX + "%"}
         -- 2026-12-09 監査 6 回目: L0 待ちは l0_due_at（pass でなければ 1 時間先へ回す）の順、L1 待ちは l1_due_at の順。
         -- 応答しない掲載を並べて先頭を占め、正直な申し込みを後回しにし続ける形を断つ（順番に回る）。
-        ORDER BY CASE WHEN status = 'pending' THEN l0_due_at ELSE l1_due_at END, requested_at, id LIMIT 50
+        -- L1 待ち（l0_done）を先に取る。L0 の通らない申し込みを並べても、先に L0 を通った申し込みが取り出されない形を作らない。
+        ORDER BY CASE WHEN status = 'l0_done' THEN 0 ELSE 1 END, CASE WHEN status = 'pending' THEN l0_due_at ELSE l1_due_at END, requested_at, id LIMIT 50
       `),
     );
     return rows.map(rowOf);
@@ -889,13 +890,15 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
         if (target) {
           const result = await probe(target);
           const pass = result.verdict === "pass";
+          // 2026-12-09 監査 6 回目の証明: 優先の L0 は pass も fail も x402_l0_probes に書かない。fail を書けば、競合が
+          // 公開の時刻だけ相手を落として BLOCK にできる。pass だけ書けば、払った人が毎時測り直して判定を良い側にだけ
+          // 動かせる（Paying does not buy a better verdict に反する）。この L0 は買うかどうかの関門だけに使う。
+          // writeProbe は使わない（依存は試験の互換のために残す）。
+          void writeProbe;
           // 2026-12-09 監査 6 回目: 優先の L0 は pass だけを L0 の表に書く。だれでも払えて毎時の時刻も公開なので、
           // 競合がその時刻だけ相手を落とせば、fail を 2 回続けて書かせて BLOCK（l0_fail）にできる。fail は判定に入れない
           // （毎時の L0 の回が、ふだんどおり独立の時刻で測る）。
-          if (pass) {
-            await writeProbe(endpointId, result, row.id);
-            passed = true; // 書けたときだけ l0_done（書けなければ pending のまま次の回）
-          }
+          passed = pass;
         }
       } catch (error) {
         logServerErrorSafe("priority-retest.l0", error);
@@ -929,6 +932,17 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
     const endpointId = await resolve(row);
     if (!endpointId) {
       await close(row, "refused", "not_in_catalog");
+      continue;
+    }
+    // 買う回は表の最新の L0 を見ない（l1-runner の ignoreLatestL0Verdict）。代わりに、この申し込みの L0 が pass した後に
+    // 定時の L0 が fail を記録していたら買わず、L0 からやり直す（pending へ戻す。l1_due_at までに pass が無ければ expired）。
+    const newerFail = rowsOf<{ n: number | string }>(
+      await db.execute(sql`
+        SELECT count(*) AS n FROM x402_l0_probes
+        WHERE endpoint_id = ${endpointId}::uuid AND probed_at > ${(row.l0DoneAt ?? row.requestedAt).toISOString()}::timestamptz AND verdict <> 'pass'`),
+    )[0];
+    if (Number(newerFail?.n ?? 0) > 0) {
+      await db.execute(sql`UPDATE priority_retest_requests SET status = 'pending', l0_done_at = NULL, l0_due_at = now() WHERE id = ${row.id} AND status = 'l0_done'`);
       continue;
     }
     // priorityRetestRequestId（2026-12-09）: 直近に買った掲載でもスイープ窓で外さず、この申し込み 1 件に 1 回だけ買う。

@@ -271,6 +271,7 @@ function hasSubstance(v: unknown, depth: number): boolean {
 const FAILURE_META_KEYS = new Set([
   "status", "state", "job_status", "jobStatus", "error", "errors", "message", "reason", "detail", "details", "code",
   "id", "job_id", "jobId", "task_id", "taskId", "request_id", "requestId", "created_at", "updated_at", "completed_at", "failed_at",
+  "createdAt", "updatedAt", "completedAt", "failedAt", "cancelled_at", "canceled_at", "cancelledAt", "canceledAt", "timestamp", "time",
 ]);
 
 /** 2026-12-09 監査 5 回目: 最上位に failed と書いた答えが、理由・識別子・時刻のほかに結果らしい中身を持つか。 */

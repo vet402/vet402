@@ -3557,9 +3557,9 @@ paths:
         (https://vet402.com/sellers/plan) stays open. When the route reopens:
         A paid request to measure one catalogued listing again. vet402 runs L0,
         a free check of the listing's 402 answer, on the first hourly run after
-        the paid request. A passing L0 is recorded like any other L0 check. A
-        failed L0 from this paid path is not recorded and does not count toward
-        a verdict, and it is checked again on the next hourly run. Then vet402 tries L1, a real
+        the paid request. That L0 only decides whether vet402 buys. It is not
+        recorded and does not change a verdict either way. A failed L0 is
+        checked again on the next hourly run. Then vet402 tries L1, a real
         paid purchase, on the hourly runs after L0, for up to 24 hours (until
         l1_due_at). One hourly run makes at most 2 such purchases across all
         requests. The daily budget, the per-seller cap, the spending stop or a
@@ -8744,28 +8744,30 @@ components:
             stays unseen. Since rules 2026-12-09.1, that answer must also
             carry something other than status words (an answer such as
             {"status":"done"} alone is not a delivery), and L2 checks the
-            body of that answer. A 202 whose result URL vet402 fetched
-            itself and whose final answer said the job failed or was
-            cancelled, is a failure on the seller's side when vet402 can
-            show from the row that the failure was not its own, and like any
-            seller-side failure it is confirmed once seen on 2 different UTC
-            days. A 404 or 410 from the result URL is not counted against
-            the seller, and neither is an answer whose top-level status
-            (status, state or job_status) says expired, error, timeout or
-            not found: vet402 fetches it every few hours, so it cannot tell
-            a seller that removed a finished result early from one that
-            never delivered, and it never sends authentication. Only an
-            answer whose top-level status says failed, failure, cancelled or
-            canceled, with nothing else beyond a reason, an id, a time, a
-            progress or a type, counts, whatever words the reason holds. A
-            failed status inside a result object, or a failed answer that
-            carries a result, is read as the service's own answer and is not
-            counted. Only purchases made on or after 2026-12-09 00:00 UTC
-            count, and the UTC days are the days vet402 confirmed the final
-            answer. A 202 vet402 could not fetch, one it stopped fetching
-            before a final answer, and one bought from an unlisted wallet
-            still add l1_paid_result_unseen and never count against the
-            seller. A failure where no money moved is at most a WARN
+            body of that answer. A result vet402 fetched before this version
+            reached production carries no content mark and is read under the
+            earlier rules. A 202 whose result URL vet402 fetched itself and
+            whose final answer said the job failed or was cancelled, is a
+            failure on the seller's side when vet402 can show from the row
+            that the failure was not its own, and like any seller-side
+            failure it is confirmed once seen on 2 different UTC days. A 404
+            or 410 from the result URL is not counted against the seller,
+            and neither is an answer whose top-level status (status, state
+            or job_status) says expired, error, timeout or not found: vet402
+            fetches it every few hours, so it cannot tell a seller that
+            removed a finished result early from one that never delivered,
+            and it never sends authentication. Only an answer whose
+            top-level status says failed, failure, cancelled or canceled,
+            with nothing else beyond a reason, an id, a time, a progress or
+            a type, counts, whatever words the reason holds. A failed status
+            inside a result object, or a failed answer that carries a
+            result, is read as the service's own answer and is not counted.
+            Only purchases made on or after 2026-12-09 00:00 UTC count, and
+            the UTC days are the days vet402 confirmed the final answer. A
+            202 vet402 could not fetch, one it stopped fetching before a
+            final answer, and one bought from an unlisted wallet still add
+            l1_paid_result_unseen and never count against the seller. A
+            failure where no money moved is at most a WARN
             (l1_never_delivered when nothing was ever delivered). When no
             result came back and it is not yet known whether money moved (an
             empty 2xx with no settlement linked, a receipt still awaiting

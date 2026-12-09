@@ -55,7 +55,7 @@ Drop the index only with the paid route paused (`PRIORITY_RETEST_PAUSED = true` 
 (`ON CONFLICT` has no matching index, PG error code `42P10` in the `priority_retest_reserve_failed` log line) and the
 intake answers `503 not_accepting_yet` without settling, so a paused route and a missing index both fail closed.
 
-Rolling the code back: only to a commit at or after `b6d169f3` (the paused route). Older code settles before it inserts,
+Rolling the code back: only to a commit whose `src/lib/observatory/priority-retest-price.ts` has `PRIORITY_RETEST_PAUSED = true` (check with `git grep "PRIORITY_RETEST_PAUSED = true" <commit>`), such as `b6d169f3` on origin/main. Older code settles before it inserts,
 so with the index in place the loser of a race is charged with no row.
 
 ```sh

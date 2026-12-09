@@ -191,10 +191,9 @@ if (!TEST_DB) {
     assert.equal(r.linked, true);
     assert.deepEqual(probes, [LISTING]);
     assert.equal(batches[0]?.onlyEndpointId, EP);
-    // 2026-12-09 audit: the L0 of the request is stored in x402_l0_probes like any other L0 check.
-    const l0 = rows(await db.execute(sql`SELECT verdict, raw_response_meta->>'priorityRetestId' AS req FROM x402_l0_probes WHERE endpoint_id = ${EP}::uuid`));
-    assert.equal(l0.length, 1);
-    assert.equal(l0[0].verdict, "pass");
+    // 2026-12-09 audit r6 proof: the L0 of the request only gates the purchase and is never stored.
+    const l0 = rows(await db.execute(sql`SELECT verdict FROM x402_l0_probes WHERE endpoint_id = ${EP}::uuid AND raw_response_meta->>'priorityRetestId' IS NOT NULL`));
+    assert.equal(l0.length, 0);
     const third = await runPriorityRetest(cronDeps as never);
     assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
 

@@ -512,7 +512,8 @@ export default async function TermsPage() {
             <code>202 Accepted</code> and vet402 later fetched the result without paying and confirmed it was
             delivered. Since rules version {ASYNC_RESULT_CONTENT_RULES_ROW.version} (
             {ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC) that result has to carry
-            something other than status words, and a result vet402 fetched itself whose final answer said the job failed
+            something other than status words (a result fetched before that version reached production is read under the
+            earlier rules), and a result vet402 fetched itself whose final answer said the job failed
             or was cancelled can count as a failure on the seller&apos;s side under the same
             two-day rule as any other failure. {ASYNC_FINAL_FAILURE_CONDITION_TEXT}A <code>202</code> vet402 could not fetch, stopped fetching, or bought from an
             unlisted wallet is never counted against the seller),{" "}
@@ -728,9 +729,9 @@ export default async function TermsPage() {
           </p>
           <p>
             <strong>What you buy.</strong> vet402 runs L0 on that listing, a free check of its 402 answer, on the first hourly
-            run after the paid request. A passing L0 is recorded like any other L0 check. A failed L0 from this paid path is not
-            recorded and does not count toward a verdict (the scheduled L0 runs still check the listing at their own times),
-            and it is checked again on the next
+            run after the paid request. That L0 only decides whether vet402 buys. It is not recorded and does not change a
+            verdict either way (the scheduled L0 runs still check the listing at their own times). A failed L0 is checked
+            again on the next
             hourly run. After a passing L0, on the hourly runs for up to 24 hours after the paid request, vet402 tries to buy
             the listing once at L1 with its own wallet. vet402 does not promise that the purchase happens: the daily budget,
             the per-seller cap, the spending stop or a failed L0 can keep it from buying. Before it takes the payment, vet402

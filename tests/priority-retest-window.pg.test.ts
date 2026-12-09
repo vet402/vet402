@@ -235,7 +235,7 @@ if (!TEST_DB) {
       }
     });
 
-    await t.test("the priority L0 is stored and the L1 run reads it: a newer failed L0 no longer blocks, a failed priority L0 is not stored (audit r6 A1)", async () => {
+    await t.test("the priority L0 gates the buy without being stored (audit r6 proof): an older failed L0 does not block, a newer scheduled fail does", async () => {
       const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
       const id = await seed();
       // The listing broke: its newest L0 is fail, so the L1 run would not pick it.
@@ -252,11 +252,11 @@ if (!TEST_DB) {
       assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
       const newest = rows(await db.execute(sql`
         SELECT verdict, raw_response_meta->>'priorityRetestId' AS req FROM x402_l0_probes WHERE endpoint_id = ${id}::uuid ORDER BY probed_at DESC LIMIT 1`))[0]!;
-      assert.deepEqual({ ...newest }, { verdict: "pass", req: reqId }, "the priority L0 is the newest L0 row");
+      assert.deepEqual({ ...newest }, { verdict: "fail", req: null }, "the priority L0 is not written: the newest L0 row is still the scheduled fail");
       assert.equal(await statusOf(reqId), "l0_done");
       const second = await runPriorityRetest(deps as never);
       assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
-      assert.equal(s.paid.length, 1, "bought after the stored passing L0");
+      assert.equal(s.paid.length, 1, "bought after the request's own passing L0");
       assert.equal(await statusOf(reqId), "done");
 
       // A priority L0 that fails: not stored (anyone can pay and the hourly time is public, so a competitor could
@@ -280,6 +280,25 @@ if (!TEST_DB) {
       await runPriorityRetest(failDeps as never);
       assert.equal(s2.paid.length, 0, "no purchase without a passing L0");
       assert.equal(await statusOf(req2), "pending");
+    });
+
+    await t.test("audit r6 proof: a scheduled L0 that fails after the priority L0 passed sends the request back to L0, nothing is bought", async () => {
+      const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+      const id = await seed();
+      const reqId = await paidRequest(false);
+      const s = seller();
+      const deps = {
+        db,
+        probe: (target: Parameters<typeof probeEndpoint>[0]) => probeEndpoint(target, { fetchImpl: async () => challenge() }),
+        resolveEndpointId: async () => id,
+        runBatch: (o: Parameters<typeof runL1Batch>[0]) => runL1Batch({ ...o, fetchImpl: s.fetchImpl, getPayerUsdcBalance: FUNDED }),
+      };
+      await runPriorityRetest(deps as never);
+      assert.equal(await statusOf(reqId), "l0_done");
+      await db.execute(sql`INSERT INTO x402_l0_probes (endpoint_id, method, verdict, probed_at) VALUES (${id}::uuid, 'GET', 'fail', now() + interval '1 second')`);
+      await runPriorityRetest(deps as never);
+      assert.equal(s.paid.length, 0, "no purchase over a newer scheduled fail");
+      assert.equal(await statusOf(reqId), "pending");
     });
 
     await t.test("audit r6 A2: priority L0 per run is capped, and listings that never pass rotate to the back", async () => {

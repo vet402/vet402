@@ -146,7 +146,7 @@ export function priorityRetestX402Body(resourceUrl: string, payTo: string, error
     ...(error ? { error } : {}),
     resource: {
       url: resourceUrl,
-      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment (only a passing L0 is recorded), then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, the listing leaves the catalog, or vet402 could not record or confirm the payment, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request.`,
+      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment (that L0 only decides whether to buy and is not recorded), then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, the listing leaves the catalog, or vet402 could not record or confirm the payment, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days of the paid request.`,
       mimeType: "application/json",
     },
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
@@ -395,7 +395,7 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   }
   if (put === "reservation_missing") {
     logServerErrorSafe("priority_retest_record_failed", new Error(`tx=${tx} request=${row.id} reservation_missing`));
-    return json({ error: "record_failed", id: row.id, charged: true, transaction: tx, refund: "vet402 could not record this request. It closes as refused within about an hour (read it with GET ?id=), and the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request.", free_request: PRIORITY_RETEST_FREE_PATH }, 500, rate);
+    return json({ error: "record_failed", charged: true, transaction: tx, refund: "vet402 has no record of this request. Keep the transaction: the operator returns the same amount of USDC to the paying wallet within 7 days of the paid request once it is reported (support@vet402.com) or found in the settle log.", free_request: PRIORITY_RETEST_FREE_PATH }, 500, rate);
   }
   return json(
     {

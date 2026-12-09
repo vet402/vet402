@@ -887,9 +887,9 @@ export default async function ObservatoryMethodologyPage() {
           run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. Anyone can also pay{" "}
           {priorityRetestPriceLabel()} on Base for a priority re-measure of one listed endpoint
           {PRIORITY_RETEST_PAUSED ? " (paused for now: the endpoint answers 503 and takes no payment)" : ""}. A separate run,{" "}
-          {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 and records the result like any
-          other L0 check, then buys it at L1 through the same single-endpoint path as any other purchase, so
-          the L0 gate (it buys only after a passing L0), the exclusion of vet402&apos;s own endpoints, the
+          {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 only to decide whether to buy (that L0 is not recorded and does not change
+          a verdict either way, and the scheduled L0 runs keep checking the listing at their own times), then buys it at L1 through the same single-endpoint path as any other purchase, so
+          the L0 gate (it buys only after a passing L0, and not when a scheduled L0 recorded since then did not pass), the exclusion of vet402&apos;s own endpoints, the
           daily budget and the per-seller limit apply unchanged. Only the sweep window is replaced by one
           purchase per paid request, and that purchase is never a blind one. Before it takes the payment,
           vet402 checks the same spending stop, daily budget, per-seller limit and candidate rules, and

@@ -30,7 +30,7 @@ export const ASYNC_RESULT_RULES_ROW = { version: "2026-12-08.2", effectiveAtUtc:
  *                 数え方: fetchedAt が発効より後の行は、async-result-follow.ts が書く印 asyncResult.hasContent = true も要る
  *                 （delivery.ts asyncMetaDeliveredSql）。発効より前に取りに行った行の数は変えない。
  *                 発効を過去の時刻に置くのは 2026-12-08.2 と同じ理由（静的な面に書き出す版が時限で古くならない）。発効から
- *                 この版の配備までに古い取りに行き方で delivered と書いた行は、印が無いので数えない（厳しい側に倒れる）。
+ *                 この版の配備までに古い取りに行き方で delivered と書いた行（hasContent の鍵が無い）は、2026-12-08.2 で読む（売り手の落ち度なしに外さない・監査 6 回目）。
  */
 export const ASYNC_RESULT_CONTENT_RULES_ROW = { version: "2026-12-09.1", effectiveAtUtc: "2026-12-09T00:00:00.000Z" } as const;
 

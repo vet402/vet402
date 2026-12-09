@@ -3146,6 +3146,10 @@ export async function runL1Batch(
     censusFirstSelectable,
     unprovenGate,
     priorityRetestRequestId,
+    // 2026-12-09 監査 6 回目の証明: 優先の L0 は表に書かない（pass も fail も判定を動かさない）。買う回の関門は
+    // その申し込みの L0（l0_done）で、表の最新の L0 ではない。runPriorityRetest は買う前に、l0_done より新しい
+    // 定時の L0 が fail でないことを確かめる。
+    ignoreLatestL0Verdict: priorityRetestRequestId !== undefined,
   });
   const primaryStartedAt = now();
   const rawTargets = await withDailyFallback(

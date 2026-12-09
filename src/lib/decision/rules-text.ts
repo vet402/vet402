@@ -59,7 +59,7 @@ export const ASYNC_FINAL_FAILURE_CONDITION_TEXT =
   `Only purchases made on or after ${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC count, and the UTC days are the days vet402 confirmed the final answer. `;
 
 export const ASYNC_RESULT_CONTENT_RULE_TEXT =
-  `Since rules ${ASYNC_RESULT_CONTENT_RULES_ROW.version}, that answer must also carry something other than status words (an answer such as {"status":"done"} alone is not a delivery), and L2 checks the body of that answer. ` +
+  `Since rules ${ASYNC_RESULT_CONTENT_RULES_ROW.version}, that answer must also carry something other than status words (an answer such as {"status":"done"} alone is not a delivery), and L2 checks the body of that answer. A result vet402 fetched before this version reached production carries no content mark and is read under the earlier rules. ` +
   "A 202 whose result URL vet402 fetched itself and whose final answer said the job failed or was cancelled, is a failure on the seller's side when vet402 can show from the row that the failure was not its own, " +
   `and like any seller-side failure it is confirmed once seen on ${SELLER_CONFIRM_DAYS} different UTC days. ` +
   ASYNC_FINAL_FAILURE_CONDITION_TEXT +
