@@ -1083,7 +1083,7 @@ allow:
   {
     method: "GET",
     path: "/api/badge/host/:host.svg",
-    note: "SVG receipt badge for one seller host. Counts settled paid calls in the last 30 days and how many returned HTTP 2xx other than 202, grouped across listings on that host. This is the HTTP answer to the paid request: a 202 whose result vet402 later fetched and found complete counts as delivered on /sellers since rules 2026-12-08.2, and is not in this count. Hosts on /sellers return HTTP 200; others return 404. Zero settled rows in the window still return 200 with a no-calls line. The .svg suffix is part of the path. Key-less. 60 requests per minute per IP.",
+    note: "SVG receipt badge for one seller host. Counts settled paid calls in the last 30 days and how many returned HTTP 2xx other than 202, grouped across listings on that host. This is the HTTP answer to the paid request: a 202 whose result vet402 later fetched and found complete with a result beyond status words counts as delivered on /sellers (since rules 2026-12-08.2, the result part since 2026-12-09.1), and is not in this count. Hosts on /sellers return HTTP 200; others return 404. Zero settled rows in the window still return 200 with a no-calls line. The .svg suffix is part of the path. Key-less. 60 requests per minute per IP.",
     response: `image/svg+xml`,
   },
   {

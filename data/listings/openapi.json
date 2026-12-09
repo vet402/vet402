@@ -11839,6 +11839,63 @@
                       "description": "Whether that exclusion list is configured at all. false means the rule is a no-op on this response, whatever operatorEndpointsExcluded says; true with operatorEndpointsExcluded 0 means the rule is on and nothing matched. The addresses themselves are not published.",
                       "type": "boolean"
                     },
+                    "priorityRetestClosedUnmet": {
+                      "description": "Paid priority re-measures that closed as expired or refused (vet402 made no paid L1 attempt for them), for an outside monitor. count is paymentConfirmed.count plus paymentUnconfirmed.count. paymentConfirmed counts requests whose payment was recorded with its transaction. paymentUnconfirmed counts requests whose payment was not recorded (the settle result was unknown, or the request closed while still reserved before the payment was recorded), which the operator checks on chain before any refund. The counts are totals of closed requests and do not go down after a refund. No id, payer, transaction, URL or host. status is unavailable when the table could not be read.",
+                      "properties": {
+                        "count": {
+                          "type": "integer"
+                        },
+                        "oldestRequestedAt": {
+                          "format": "date-time",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "paymentConfirmed": {
+                          "properties": {
+                            "count": {
+                              "type": "integer"
+                            },
+                            "oldestRequestedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "paymentUnconfirmed": {
+                          "properties": {
+                            "count": {
+                              "type": "integer"
+                            },
+                            "oldestRequestedAt": {
+                              "format": "date-time",
+                              "nullable": true,
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "readAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "unavailable"
+                          ],
+                          "type": "string"
+                        },
+                        "statuses": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "publicApiUsage": {
                       "description": "Call counts per UTC day from client_usage_daily, for calls made without an API key. Rows from vet402's own monitors and observatory clients are left out. decision counts GET /api/v1/resources/{id}/decision. check counts GET /api/v1/check, a separate entry point, so it is not part of decision. sdk counts every route called by a client that names itself vet402-sdk/<semver>, and those calls are not counted again under decision or check. mcp counts MCP tool calls (mcp:* routes other than mcp:initialize) from any client. mcpHandshakes counts MCP connections that called no tool (mcp:initialize). Current SDK and MCP releases may not send that User-Agent and then appear as other. These counts are not added to l1.attempts.",
                       "properties": {
@@ -15239,8 +15296,114 @@
       }
     },
     "/api/v1/sellers/priority-retest": {
+      "get": {
+        "description": "Returns the status of one paid priority re-measure, for whoever holds\nthe id from the 200 answer of the POST. It returns no payer and no\ntransaction. It also works while the paid route is paused, so a past\nrequest can still be read. closed_at is the time of the purchase for\ndone and null otherwise (the close time of expired and refused is not\nstored). refund_by is set for expired and refused only: 7 days after\nrequested_at, which is no later than 7 days after the close.\nevidence_purchase_id is the paid L1 attempt made for this request,\nthe one that made it done. payment is settled (the transaction was\nrecorded), unknown (the settle result was not known) or reserved (the\nrequest closed before the payment was recorded). No key. 30 requests\na minute per IP.\n",
+        "operationId": "getPriorityRetestStatus",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "closed_at": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "evidence_purchase_id": {
+                      "format": "uuid",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "l0_done_at": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "l0_due_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "l1_due_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string"
+                    },
+                    "payment": {
+                      "enum": [
+                        "settled",
+                        "unknown",
+                        "reserved"
+                      ],
+                      "type": "string"
+                    },
+                    "refund_by": {
+                      "format": "date-time",
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "requested_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "l0_done",
+                        "done",
+                        "expired",
+                        "refused"
+                      ],
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The request."
+          },
+          "400": {
+            "description": "invalid_id (not a UUID) or invalid_request (an unknown query parameter)."
+          },
+          "404": {
+            "description": "not_found."
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "temporarily_unavailable."
+          }
+        },
+        "security": [],
+        "summary": "Status of one paid priority re-measure (by its id)",
+        "tags": [
+          "Observatory"
+        ]
+      },
       "post": {
-        "description": "A paid request to measure one catalogued listing again. vet402 runs L0\nwithin 1 hour of the paid request, then tries the L1 purchase on each\nhourly run until l1_due_at (24 hours after the request). The daily\nbudget, the per-seller cap, the spending stop or a failed L0 can hold a\npurchase back. Before it takes the payment, vet402 checks the spending\nstop, the daily budget, the per-seller cap and whether its L1 run would\npick the listing now, and refuses with charged false when one of them\nalready blocks the purchase. The request reaches status done only when\na paid L1 attempt on that listing is recorded after the request. With\nnone by l1_due_at it closes as expired, and a listing that leaves the\ncatalog after payment closes it as refused. For an expired or refused\nrequest, the operator returns the same amount of USDC by hand to the\nwallet that paid, within 7 days. The price is\n5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme\nexact, paid over x402 to the same receiver as /api/v1/paid/check.\nSteps: POST the body without PAYMENT-SIGNATURE and read the 402 terms\n(body and PAYMENT-REQUIRED header). Sign the EIP-3009 authorization\nfor accepts[0], then POST the same body again with PAYMENT-SIGNATURE.\nvet402 checks the payment with the CDP x402 facilitator, settles it,\nand stores one request per transaction. A second request with the same\ntransaction answers 409 payment_already_used. A URL outside the\ncatalog answers 404 before any payment, and a listing that already has\nan open request answers 409 already_queued before any payment, also\nwhen two requests for one listing arrive at the same time.\nPaying does not change a verdict. The free re-measure request stays at\nhttps://vet402.com/sellers/plan. 10 requests a minute per IP.\n",
+        "description": "A paid request to measure one catalogued listing again. vet402 runs L0,\na free check of the listing's 402 answer, on the first hourly run after\nthe paid request, and records it like any other L0 check. A failed L0\nis checked again on the next hourly run. Then vet402 tries L1, a real\npaid purchase, on the hourly runs after L0, for up to 24 hours (until\nl1_due_at). One hourly run makes at most 2 such purchases across all\nrequests. The daily budget, the per-seller cap, the spending stop or a\nfailed L0 can hold a purchase back. A POST without PAYMENT-SIGNATURE\ngets the 402 terms. With a signed payment, before it takes the\npayment, vet402 checks the spending stop, the daily budget, the\nper-seller cap and whether its L1 run would pick the listing now, and\nrefuses with charged false when one of them blocks the purchase or\ncannot be read. The request reaches status done only when a paid L1\nattempt made for this request is recorded (a purchase from the daily\nrun does not count). With none by l1_due_at it closes as expired, and\na listing that leaves the catalog after payment closes it as refused.\nFor an expired or refused request, the operator returns the same\namount of USDC by hand to the wallet that paid, within 7 days. Read the\nstatus with GET and the id from the 200 answer. The price is\n5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme\nexact, paid over x402 to the same receiver as /api/v1/paid/check.\nSteps: POST the body without PAYMENT-SIGNATURE and read the 402 terms\n(body and PAYMENT-REQUIRED header). Sign the EIP-3009 authorization\nfor accepts[0], then POST the same body again with PAYMENT-SIGNATURE.\nvet402 checks the payment with the CDP x402 facilitator, settles it,\nand stores one request per transaction. A second request with the same\ntransaction answers 409 payment_already_used. A URL outside the\ncatalog answers 404 before any payment, and a listing that already has\nan open request answers 409 already_queued before any payment, also\nwhen two requests for one listing arrive at the same time.\nPaying does not buy a better verdict. The new purchase can move it\neither way. The free re-measure request stays at\nhttps://vet402.com/sellers/plan. 10 requests a minute per IP.\n",
         "operationId": "requestPriorityRetest",
         "parameters": [
           {
@@ -15407,6 +15570,28 @@
                     "resource": {
                       "type": "object"
                     },
+                    "terms": {
+                      "properties": {
+                        "free_request": {
+                          "format": "uri",
+                          "type": "string"
+                        },
+                        "refund": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "terms_url": {
+                          "format": "uri",
+                          "type": "string"
+                        },
+                        "verdict": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
                     "x402Version": {
                       "enum": [
                         2
@@ -15418,7 +15603,7 @@
                 }
               }
             },
-            "description": "Payment required. accepts[0] is scheme exact, network eip155:8453,\nasset USDC (0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913), amount\n5000000. A rejected payment comes back as 402 with error and\ncharged false.\n",
+            "description": "Payment required. accepts[0] is scheme exact, network eip155:8453,\nasset USDC (0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913), amount\n5000000. A rejected payment comes back as 402 with error and\ncharged false. resource.description says what the payment buys in\n3 sentences. terms carries the verdict line, the refund rule, how\nto read the status, the terms URL and the free request.\n",
             "headers": {
               "PAYMENT-REQUIRED": {
                 "description": "Base64 of the same body",
@@ -15518,7 +15703,7 @@
             "description": "facilitator_unavailable. No charge."
           },
           "503": {
-            "description": "spending_halted (vet402 has stopped its own purchases),\npurchase_budget_exhausted (the daily L1 budget is spent) or\nseller_daily_cap_reached (the per-seller daily cap is reached),\neach with Retry-After at the next UTC midnight where it applies.\nAlso not_accepting_yet, payment_not_configured,\nfacilitator_unconfigured, too_slow_retry, temporarily_unavailable\nor priority_retest_paused. No charge.\n"
+            "description": "spending_halted (vet402 has stopped its own purchases),\npurchase_budget_exhausted (the daily L1 budget is spent) or\nseller_daily_cap_reached (the per-seller daily cap is reached),\neach with Retry-After at the next UTC midnight where it applies.\nAlso not_accepting_yet, payment_not_configured,\nfacilitator_unconfigured, too_slow_retry, temporarily_unavailable\n(also when a part of the purchase check cannot be read, with\nreason gate_unreadable) or priority_retest_paused. No charge.\n"
           }
         },
         "security": [],
