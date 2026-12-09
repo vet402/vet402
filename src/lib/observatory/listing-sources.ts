@@ -33,6 +33,10 @@ export const PAYAI_DISCOVERY_PUBLIC_URL = "https://facilitator.payai.network/dis
 /** Rail402 discovery（Stellar・snapshot の件数写しだけ）。 */
 export const RAIL402_DISCOVERY_URL = "https://mainnet.rail402.dev/discovery/resources";
 
+/** Celo x402 facilitator discovery（2026-12-09）。x402_endpoints.source に入る値と URL。 */
+export const CELO_DISCOVERY_SOURCE = "celo_discovery";
+export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources";
+
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
 export const BLOCKY402_DISCOVERY_URL = "https://api.blocky402.com/discovery/resources";
@@ -102,6 +106,14 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Circle の後に取る（2026-11-27）。
     sync_times_utc: ["01:30"],
   },
+  {
+    source: CELO_DISCOVERY_SOURCE,
+    name: "Celo facilitator (api.x402.celo.org)",
+    url: CELO_DISCOVERY_URL,
+    protocol: "x402",
+    // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Blocky402 の後に取る（2026-12-09）。
+    sync_times_utc: ["01:30"],
+  },
 ];
 
 /** 取り込みの cron の経路。テストが vercel.json と突き合わせる。 */
@@ -110,6 +122,7 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   mpp_directory: "/api/cron/catalog-sync-aux",
   circle_discovery: "/api/cron/catalog-sync-aux",
   blocky402_discovery: "/api/cron/catalog-sync-aux",
+  celo_discovery: "/api/cron/catalog-sync-aux",
 };
 
 /** /faq の節の id。resolver の documentation はここを指す。 */

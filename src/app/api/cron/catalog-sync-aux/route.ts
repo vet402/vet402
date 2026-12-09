@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
 import { syncBlocky402Discovery, syncBlocky402TestnetDiscovery } from "@/lib/observatory/blocky402-discovery";
+import { syncCeloDiscovery } from "@/lib/observatory/celo-discovery";
 import { syncCircleDiscovery } from "@/lib/observatory/circle-discovery";
 import { syncMppDirectory } from "@/lib/observatory/mpp-directory";
 import { syncOperatorListings } from "@/lib/observatory/operator-sync";
@@ -19,6 +20,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // (2026-11-22): sellers vet402 adds itself. No fetch, the list is in the repo.
 // Blocky402's Hedera discovery (source = blocky402_discovery) runs after Circle (2026-11-27); its testnet
 // list is kept as a count snapshot only (source = blocky402_testnet_discovery), not as listings.
+// Celo facilitator discovery (source = celo_discovery) runs after Blocky402 (2026-12-09); mainnet only.
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
@@ -64,6 +66,14 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.blocky402-testnet-discovery", error);
     blocky402TestnetDiscovery = { error: "blocky402_testnet_discovery_failed" };
   }
+  let celoDiscovery: unknown = null;
+  try {
+    const celo = await syncCeloDiscovery();
+    celoDiscovery = { totalCount: celo.totalCount, fetchedCount: celo.fetchedCount, complete: celo.complete, upserted: celo.upserted, skipped: celo.skipped, delisted: celo.events.filter((e) => e.eventType === "delisted").length };
+  } catch (error) {
+    logServerErrorSafe("cron.catalog-sync-aux.celo-discovery", error);
+    celoDiscovery = { error: "celo_discovery_failed" };
+  }
   let operatorListings: unknown = null;
   try {
     const o = await syncOperatorListings();
@@ -87,7 +97,7 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.rail402-discovery", error);
     rail402Discovery = { error: "rail402_discovery_failed" };
   }
-  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, operatorListings, paySkillsListings, rail402Discovery });
+  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, operatorListings, paySkillsListings, rail402Discovery });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
