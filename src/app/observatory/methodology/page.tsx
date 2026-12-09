@@ -79,6 +79,7 @@ import { TEMPO_REQUIRED_CONFIRMATIONS } from "@/lib/observatory/settlement-verif
 import { MERKLE_ROOT_LINE_FROM_DAY, MERKLE_ROOT_LINE_PREFIX } from "@/lib/receipts/inclusion-proof";
 import { ANCHOR_COMMITMENTS_TAG } from "@/lib/observatory/anchor-base";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
+import { DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES } from "@/lib/observatory/declaration-current";
 import { PRICE_AT_OR_BELOW_SINCE } from "@/lib/observatory/price-at-or-below";
 import { TableScroll } from "@/components/site/TableScroll";
 import { MethodologyL1IdentityParagraph } from "@/components/observatory/MethodologyL1IdentityParagraph";
@@ -259,7 +260,14 @@ export default async function ObservatoryMethodologyPage() {
           amount the <code>402</code> asks. An amount above the listing, another asset, another network
           or 0 is still a <code>price_mismatch</code>, and the per-purchase ceiling applies as before.
           Before that date the rule covered Hedera HBAR, whose sellers recompute the HBAR amount from a
-          USD price per request. Other listings needed the exact declared amount.
+          USD price per request.           Other listings needed the exact declared amount.
+        </p>
+        <p className="doc-p" id="l0-stale-declaration">
+          <strong>Stale Bazaar declarations.</strong> When a CDP Bazaar listing has not appeared in{" "}
+          {DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES} consecutive strong catalog passes since vet402 last saw
+          it in the Bazaar, the probe does not compare the live <code>402</code> challenge to that catalog
+          declaration. The probe still records whether <code>402</code> came back and whether{" "}
+          <code>accepts</code> parses.
         </p>
 
         <h2 className="sec-head">

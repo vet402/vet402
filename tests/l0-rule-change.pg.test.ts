@@ -89,12 +89,23 @@ if (!TEST_DB) {
     ];
     for (const [i, c] of cases.entries()) await probe(id, 100 + i, c);
     const got = rows<{ verdict: string; fail_reason: string | null; method: string; http_status: number | null; raw_response_meta: Record<string, unknown>; kind: string | null }>(
-      await db.execute(sql`SELECT p.verdict, p.fail_reason, p.method, p.http_status, p.raw_response_meta, ${legacyRuleFailKindSql("p")} AS kind
-                            FROM x402_l0_probes p ORDER BY p.probed_at DESC`),
+      await db.execute(sql`SELECT p.verdict, p.fail_reason, p.method, p.http_status, p.raw_response_meta, ${legacyRuleFailKindSql("p", "e")} AS kind
+                            FROM x402_l0_probes p
+                            JOIN x402_endpoints e ON e.id = p.endpoint_id
+                            ORDER BY p.probed_at DESC`),
     );
     assert.equal(got.length, cases.length);
     for (const g of got) {
-      const js = legacyRuleFailKind({ verdict: g.verdict, failReason: g.fail_reason, method: g.method, httpStatus: g.http_status, rawResponseMeta: g.raw_response_meta });
+      const js = legacyRuleFailKind({
+        verdict: g.verdict,
+        failReason: g.fail_reason,
+        method: g.method,
+        httpStatus: g.http_status,
+        rawResponseMeta: g.raw_response_meta,
+        endpointSource: "cdp_bazaar",
+        endpointLastSeenAt: new Date().toISOString(),
+        strongPassesBeforeProbe: 0,
+      });
       assert.equal(g.kind, js, `${g.method} ${g.http_status} ${g.fail_reason}`);
     }
     assert.deepEqual(

@@ -38,7 +38,7 @@ import { createHmac } from "node:crypto";
 //   - 払っても良い判定は買えない（測る時期が早まるだけ。新しい購入で判定はどちらにも動きうる）。
 //   - 1 回の cron は全体で PRIORITY_RETEST_RUN_BUDGET_MS（240 秒・maxDuration 300 より短い）を過ぎたら新しい L0・L1 を始めず、残りは次の回へ。
 // ============================================================
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { x402Endpoints } from "@/lib/db/schema";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -782,22 +782,8 @@ async function closeForRefund(db: Exec, row: PriorityRetestRow, status: "expired
 
 /** L0 の測り先を目録の行から読む（毎時の L0 と同じ材料: 宣言の受け取り先・網・額・資産）。無ければ null。 */
 async function loadProbeTargetFrom(db: Exec, endpointId: string): Promise<Parameters<typeof probeEndpoint>[0] | null> {
-  const r = rowsOf<Record<string, unknown>>(
-    await db.execute(sql`
-      SELECT resource_url, method, pay_to, network, price_amount, price_asset
-      FROM x402_endpoints WHERE id = ${endpointId}::uuid
-    `),
-  )[0];
-  if (!r || typeof r.resource_url !== "string") return null;
-  const str = (v: unknown) => (typeof v === "string" ? v : null);
-  return {
-    resourceUrl: r.resource_url,
-    method: str(r.method),
-    payTo: str(r.pay_to),
-    network: str(r.network),
-    priceAmount: str(r.price_amount),
-    priceAsset: str(r.price_asset),
-  } as Parameters<typeof probeEndpoint>[0];
+  const { loadProbeTargetForEndpoint } = await import("./declaration-current");
+  return loadProbeTargetForEndpoint(db as { execute: (q: SQL) => Promise<unknown> }, endpointId);
 }
 
 /** L0 の結果を毎時の L0 と同じ書き方（insertProbeWithTransition）で x402_l0_probes に書く。申し込みの id を印に残す。 */

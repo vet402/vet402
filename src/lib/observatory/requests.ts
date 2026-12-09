@@ -16,6 +16,7 @@ import { insertProbeWithTransition } from "./probe-transition";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { createDeadline } from "@/lib/util/deadline";
 import { probeEndpoint, type ProbeOptions } from "./l0-probe";
+import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { logServerWarnSafe } from "@/lib/util/log-safe";
@@ -114,7 +115,8 @@ export async function drainVerificationRequests(
 
   const raw = await db.execute(sql`
     SELECT vr.id, vr.endpoint_id, e.resource_url, e.method, e.pay_to, e.network,
-           e.price_amount, e.price_asset, (e.id IS NULL) AS missing
+           e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
+           (e.id IS NULL) AS missing
     FROM verification_requests vr
     LEFT JOIN x402_endpoints e ON e.id = vr.endpoint_id
     WHERE vr.status = 'pending'
@@ -145,14 +147,18 @@ export async function drainVerificationRequests(
     }
     try {
       const probe = await probeEndpoint(
-        {
-          resourceUrl: String(r.resource_url),
-          method: (r.method as string | null) ?? null,
-          payTo: (r.pay_to as string | null) ?? null,
-          network: (r.network as string | null) ?? null,
-          priceAmount: (r.price_amount as string | null) ?? null,
-          priceAsset: (r.price_asset as string | null) ?? null,
-        },
+        attachDeclarationFreshness(
+          {
+            resourceUrl: String(r.resource_url),
+            method: (r.method as string | null) ?? null,
+            payTo: (r.pay_to as string | null) ?? null,
+            network: (r.network as string | null) ?? null,
+            priceAmount: (r.price_amount as string | null) ?? null,
+            priceAsset: (r.price_asset as string | null) ?? null,
+            source: (r.source as string | null) ?? null,
+          },
+          r,
+        ),
         probeOptions,
       );
       await insertProbeWithTransition(db, {

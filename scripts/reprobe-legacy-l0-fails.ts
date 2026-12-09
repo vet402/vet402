@@ -63,7 +63,7 @@ async function main() {
                   FROM (SELECT q.verdict FROM x402_l0_probes q WHERE q.endpoint_id = e.id
                         ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}) x) AS published_fail,
                ${needsRuleChangeReprobeSql("e")} AS target,
-               (SELECT array_agg(${legacyRuleFailKindSql("q")}) FROM (
+               (SELECT array_agg(${legacyRuleFailKindSql("q", "e")}) FROM (
                   SELECT * FROM x402_l0_probes q0 WHERE q0.endpoint_id = e.id
                   ORDER BY q0.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}) q) AS kinds
         FROM x402_endpoints e

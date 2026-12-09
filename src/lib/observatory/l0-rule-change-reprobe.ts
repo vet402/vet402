@@ -27,6 +27,7 @@ import {
   readNewestProbeRows,
   type LegacyRuleFailKind,
 } from "./l0-rule-change";
+import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
 
 export const REPROBE_MIN_INTERVAL_MS = 1_000;
 export const REPROBE_LIMIT_MAX = 5_000;
@@ -47,6 +48,7 @@ export async function selectRuleChangeTargets(limit: number): Promise<RuleChange
   const rows = rowsOf<Record<string, unknown>>(
     await db.execute(sql`
       SELECT e.id::text AS id, e.resource_url, e.method, e.pay_to, e.network, e.price_amount, e.price_asset, e.source,
+             ${declarationFreshnessSelectSql("e")},
              r.kinds, r.last_probed_at::text AS last_probed_at, r.median_latency_ms
       FROM x402_endpoints e
       JOIN LATERAL (
@@ -54,7 +56,7 @@ export async function selectRuleChangeTargets(limit: number): Promise<RuleChange
                max(k.probed_at) AS last_probed_at,
                percentile_cont(0.5) WITHIN GROUP (ORDER BY k.latency_ms) AS median_latency_ms
         FROM (
-          SELECT q.probed_at, q.latency_ms, ${legacyRuleFailKindSql("q")} AS kind
+          SELECT q.probed_at, q.latency_ms, ${legacyRuleFailKindSql("q", "e")} AS kind
           FROM x402_l0_probes q WHERE q.endpoint_id = e.id
           ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
         ) k
@@ -65,19 +67,27 @@ export async function selectRuleChangeTargets(limit: number): Promise<RuleChange
       LIMIT ${limit}
     `),
   );
-  return rows.map((r) => ({
-    id: String(r.id),
-    resourceUrl: String(r.resource_url),
-    method: (r.method as string | null) ?? null,
-    payTo: (r.pay_to as string | null) ?? null,
-    network: (r.network as string | null) ?? null,
-    priceAmount: (r.price_amount as string | null) ?? null,
-    priceAsset: (r.price_asset as string | null) ?? null,
-    source: (r.source as string | null) ?? null,
-    kinds: ((r.kinds as string[] | null) ?? []) as LegacyRuleFailKind[],
-    lastProbedAt: (r.last_probed_at as string | null) ?? null,
-    medianLatencyMs: r.median_latency_ms === null || r.median_latency_ms === undefined ? null : Number(r.median_latency_ms),
-  }));
+  return rows.map((r) => {
+    const target = attachDeclarationFreshness(
+      {
+        resourceUrl: String(r.resource_url),
+        method: (r.method as string | null) ?? null,
+        payTo: (r.pay_to as string | null) ?? null,
+        network: (r.network as string | null) ?? null,
+        priceAmount: (r.price_amount as string | null) ?? null,
+        priceAsset: (r.price_asset as string | null) ?? null,
+        source: (r.source as string | null) ?? null,
+      },
+      r,
+    );
+    return {
+      ...target,
+      id: String(r.id),
+      kinds: ((r.kinds as string[] | null) ?? []) as LegacyRuleFailKind[],
+      lastProbedAt: (r.last_probed_at as string | null) ?? null,
+      medianLatencyMs: r.median_latency_ms === null || r.median_latency_ms === undefined ? null : Number(r.median_latency_ms),
+    };
+  });
 }
 
 /**

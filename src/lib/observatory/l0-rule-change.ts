@@ -26,6 +26,8 @@ import { updateWithCorrection } from "./corrections";
 import { getDb } from "@/lib/db/client";
 import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { afterRuleChangeProbeInsert } from "./probe-transition";
+import { DELIST_MIN_STRONG_PASSES } from "./catalog-cursor";
+import { CATALOG_SOURCE } from "./catalog-source";
 
 /** 旧規則の fail 行の種類。 */
 export const LEGACY_RULE_FAIL_KINDS = [
@@ -41,6 +43,11 @@ export const LEGACY_RULE_FAIL_KINDS = [
    * 同額は数えない（同じ資産の同額は旧規則でも一致で、price_mismatch の行にはならない。変わったのは「安い」だけ）。
    */
   "price_at_or_below_listing",
+  /**
+   * 宣言が今のものでないときに取った price_mismatch / metadata_mismatch（declaration-current.ts）。
+   * 測り直しでは宣言照合を省略するので、公開 fail が外れることがある。
+   */
+  "stale_declaration_mismatch",
 ] as const;
 export type LegacyRuleFailKind = (typeof LEGACY_RULE_FAIL_KINDS)[number];
 
@@ -57,8 +64,12 @@ export type ProbeRowForRuleCheck = {
   method: string | null;
   httpStatus: number | null;
   rawResponseMeta: Record<string, unknown> | null;
-  /** 読んだ行の時刻（readNewestProbeRows が埋める。判定には使わない）。 */
+  /** 読んだ行の時刻（readNewestProbeRows が埋める。stale_declaration の SQL 版と同じ基準）。 */
   probedAt?: string | null;
+  /** readNewestProbeRows が endpoint と passes から埋める（stale_declaration_mismatch 用）。 */
+  endpointSource?: string | null;
+  endpointLastSeenAt?: string | null;
+  strongPassesBeforeProbe?: number;
 };
 
 const hasKey = (meta: Record<string, unknown> | null, key: string): boolean =>
@@ -80,6 +91,15 @@ export function legacyRuleFailKind(row: ProbeRowForRuleCheck): LegacyRuleFailKin
   }
   if ((row.failReason === "price_mismatch" || row.failReason === "metadata_mismatch") && !hasKey(meta, "declared")) {
     return "mismatch_values_unrecorded";
+  }
+  if (
+    (row.failReason === "price_mismatch" || row.failReason === "metadata_mismatch") &&
+    hasKey(meta, "declared") &&
+    row.endpointSource === CATALOG_SOURCE &&
+    row.endpointLastSeenAt &&
+    (row.strongPassesBeforeProbe ?? 0) >= DELIST_MIN_STRONG_PASSES
+  ) {
+    return "stale_declaration_mismatch";
   }
   // 2026-12-06: 記録した比べた値（declared / offered）だけで今の規則を当てられる（再分類ではなく、測り直しの優先にだけ使う）。
   // offered は l0-probe の offeredSummary（先頭 4 件・network は CAIP-2 に寄せ済み）。
@@ -116,14 +136,25 @@ export function legacyRuleFailKind(row: ProbeRowForRuleCheck): LegacyRuleFailKin
  * SQL 版（別名 `p` の x402_l0_probes 行）。旧規則の fail 行の種類（text）か NULL。
  * bodyHead の判定は記録頁（reader.ts の legacyLongEnvelope）と同じ式。
  */
-export function legacyRuleFailKindSql(p: string): SQL {
+export function legacyRuleFailKindSql(p: string, e: string): SQL {
   const a = sql.raw(p);
+  const ep = sql.raw(e);
   return sql`(CASE
     WHEN ${a}.verdict <> 'fail' THEN NULL
     WHEN ${a}.fail_reason = 'no_402' AND upper(${a}.method) = 'POST' AND ${a}.http_status IN (400, 422)
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'bodyBytes') THEN 'post_400_422_no_402'
     WHEN ${a}.fail_reason IN ('price_mismatch', 'metadata_mismatch')
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'declared') THEN 'mismatch_values_unrecorded'
+    WHEN ${a}.fail_reason IN ('price_mismatch', 'metadata_mismatch')
+         AND (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'declared')
+         AND ${ep}.source = ${CATALOG_SOURCE}
+         AND ${ep}.last_seen_at IS NOT NULL
+         AND (
+           SELECT count(*) FROM x402_catalog_passes cp
+           WHERE cp.source = ${CATALOG_SOURCE} AND cp.weak = false
+             AND cp.started_at > ${ep}.last_seen_at
+             AND cp.completed_at < ${a}.probed_at
+         ) >= ${DELIST_MIN_STRONG_PASSES} THEN 'stale_declaration_mismatch'
     WHEN ${a}.fail_reason = 'accepts_invalid'
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'bodyBytes')
          AND length(${a}.raw_response_meta->>'bodyHead') >= 500
@@ -166,9 +197,9 @@ export function needsRuleChangeReprobeSql(e: string): SQL {
   return sql`coalesce((
     SELECT count(*) = ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
            AND bool_and(r.verdict = 'fail')
-           AND bool_or(${legacyRuleFailKindSql("r")} IS NOT NULL)
+           AND bool_or(${legacyRuleFailKindSql("r", "e")} IS NOT NULL)
     FROM (
-      SELECT q.verdict, q.fail_reason, q.method, q.http_status, q.raw_response_meta
+      SELECT q.verdict, q.fail_reason, q.method, q.http_status, q.raw_response_meta, q.probed_at
       FROM x402_l0_probes q WHERE q.endpoint_id = ${a}.id
       ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
     ) r
@@ -316,9 +347,18 @@ export async function insertRuleChangeReprobe(
 /** endpoint の新しい順の MIN 行（測り直しの直前に読む）。 */
 export async function readNewestProbeRows(db: Executor, endpointId: string): Promise<ProbeRowForRuleCheck[]> {
   const raw = await db.execute(sql`
-    SELECT verdict, fail_reason, method, http_status, raw_response_meta, probed_at::text AS probed_at
-    FROM x402_l0_probes WHERE endpoint_id = ${endpointId}::uuid
-    ORDER BY probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
+    SELECT q.verdict, q.fail_reason, q.method, q.http_status, q.raw_response_meta, q.probed_at::text AS probed_at,
+           e.source AS endpoint_source, e.last_seen_at::text AS endpoint_last_seen_at,
+           (
+             SELECT count(*)::int FROM x402_catalog_passes cp
+             WHERE cp.source = ${CATALOG_SOURCE} AND cp.weak = false
+               AND cp.started_at > e.last_seen_at
+               AND cp.completed_at < q.probed_at
+           ) AS strong_passes_before_probe
+    FROM x402_l0_probes q
+    JOIN x402_endpoints e ON e.id = q.endpoint_id
+    WHERE q.endpoint_id = ${endpointId}::uuid
+    ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
   `);
   const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
   return rows.map((r) => ({
@@ -328,5 +368,11 @@ export async function readNewestProbeRows(db: Executor, endpointId: string): Pro
     httpStatus: r.http_status === null || r.http_status === undefined ? null : Number(r.http_status),
     rawResponseMeta: (r.raw_response_meta as Record<string, unknown> | null) ?? null,
     probedAt: (r.probed_at as string | null) ?? null,
+    endpointSource: (r.endpoint_source as string | null) ?? null,
+    endpointLastSeenAt: (r.endpoint_last_seen_at as string | null) ?? null,
+    strongPassesBeforeProbe:
+      r.strong_passes_before_probe === null || r.strong_passes_before_probe === undefined
+        ? 0
+        : Number(r.strong_passes_before_probe),
   }));
 }

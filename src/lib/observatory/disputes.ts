@@ -33,6 +33,7 @@ import { isValidIssuedAt, matchSignatureForm, SIGNING_DOMAIN } from "@/lib/verif
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { probeEndpoint, type ProbeOptions } from "./l0-probe";
+import { loadProbeTargetForEndpoint } from "./declaration-current";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { isDisputeRateLimited, recentDisputeTimes, recordCorrection } from "./corrections";
 import { publishedVerdict } from "./l0-probe";
@@ -217,13 +218,14 @@ export async function submitDispute(
   let remeasureVerdict: string | null = null;
   try {
     const probe = await probeEndpoint(
-      {
+      (await loadProbeTargetForEndpoint(db, input.endpointId)) ?? {
         resourceUrl: ep.resourceUrl,
         method: ep.method,
         payTo: ep.payTo,
         network: ep.network,
         priceAmount: ep.priceAmount,
         priceAsset: ep.priceAsset,
+        source: ep.source,
       },
       { ...probeOptions, recheck: true },
     );

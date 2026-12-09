@@ -18,6 +18,7 @@ import { withDailyFallback } from "@/lib/settlements/rollup";
 import { l0OrderBy, l0ProbeTierWhere } from "./coverage";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
+import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { notPathTemplateSql } from "./path-template";
@@ -84,6 +85,7 @@ type Candidate = {
   priceAmount: string | null;
   priceAsset: string | null;
   source: string | null;
+  declarationNotCurrent?: import("./declaration-current").DeclarationNotCurrentMeta;
   /** 見出しの fail が旧規則のプローブ行に乗っている（l0-rule-change.ts）。測り直しで公開判定が変われば訂正ログへ。 */
   ruleChangeReprobe: boolean;
 };
@@ -225,7 +227,8 @@ export async function runL0ProbeBatch(
     // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
     const candidatesSql = (daily: boolean, pageSize: number, offset: number) => sql`
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
-             e.price_amount, e.price_asset, e.source, lp.rule_change_reprobe
+             e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
+             lp.rule_change_reprobe
       FROM x402_endpoints e
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at,
@@ -242,17 +245,32 @@ export async function runL0ProbeBatch(
       ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined)}
       LIMIT ${pageSize} OFFSET ${offset}
     `;
-    const mapRow = (r: Record<string, unknown>): Candidate => ({
-      id: String(r.id),
-      resourceUrl: String(r.resource_url),
-      method: (r.method as string | null) ?? null,
-      payTo: (r.pay_to as string | null) ?? null,
-      network: (r.network as string | null) ?? null,
-      priceAmount: (r.price_amount as string | null) ?? null,
-      priceAsset: (r.price_asset as string | null) ?? null,
-      source: (r.source as string | null) ?? null,
-      ruleChangeReprobe: r.rule_change_reprobe === true,
-    });
+    const mapRow = (r: Record<string, unknown>): Candidate => {
+      const probeTarget = attachDeclarationFreshness(
+        {
+          resourceUrl: String(r.resource_url),
+          method: (r.method as string | null) ?? null,
+          payTo: (r.pay_to as string | null) ?? null,
+          network: (r.network as string | null) ?? null,
+          priceAmount: (r.price_amount as string | null) ?? null,
+          priceAsset: (r.price_asset as string | null) ?? null,
+          source: (r.source as string | null) ?? null,
+        },
+        r,
+      );
+      return {
+        id: String(r.id),
+        resourceUrl: probeTarget.resourceUrl,
+        method: probeTarget.method,
+        payTo: probeTarget.payTo,
+        network: probeTarget.network,
+        priceAmount: probeTarget.priceAmount,
+        priceAsset: probeTarget.priceAsset,
+        source: probeTarget.source ?? null,
+        declarationNotCurrent: probeTarget.declarationNotCurrent,
+        ruleChangeReprobe: r.rule_change_reprobe === true,
+      };
+    };
     // 候補 SELECT は L0_PROBE_CANDIDATE_SELECT_CAP_MS で打ち切る（頁の間でも見る）。超えたらそこまでの候補で走る。
     const selectDeadlineAt = now() + L0_PROBE_CANDIDATE_SELECT_CAP_MS;
     const fetchCandidatePage = async (offset: number, pageSize: number): Promise<Candidate[]> => {
@@ -369,6 +387,7 @@ export async function runL0ProbeBatch(
           priceAmount: c.priceAmount,
           priceAsset: c.priceAsset,
           source: c.source,
+          declarationNotCurrent: c.declarationNotCurrent,
         },
         { fetchImpl, timeoutMs },
       );

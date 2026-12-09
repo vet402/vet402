@@ -81,6 +81,11 @@ export type ProbeTarget = {
    * 省略時（旧呼び手・demo）は出どころを問わない。
    */
   source?: string | null;
+  /**
+   * cdp_bazaar で宣言が今のものでないとき（declaration-current.ts）。価格・payTo/network の
+   * 照合を省略する（skip ≠ fail）。402 の有無・封筒の検査は今までどおり。
+   */
+  declarationNotCurrent?: import("./declaration-current").DeclarationNotCurrentMeta;
 };
 
 /**
@@ -550,8 +555,12 @@ export async function probeEndpoint(
   // Cross-check the live challenge against the catalog declaration. The
   // challenge may carry several accepts; we look for ANY that matches. A
   // declaration the catalog never made is not checkable → null (skip ≠ fail).
-  const declaredPrice = target.priceAmount !== null || target.priceAsset !== null;
-  const declaredMeta = target.payTo !== null || target.network !== null;
+  if (target.declarationNotCurrent) {
+    meta.declarationNotCurrent = target.declarationNotCurrent;
+  }
+  const skipDeclarationCrossCheck = target.declarationNotCurrent != null;
+  const declaredPrice = !skipDeclarationCrossCheck && (target.priceAmount !== null || target.priceAsset !== null);
+  const declaredMeta = !skipDeclarationCrossCheck && (target.payTo !== null || target.network !== null);
   const declaredNetwork = toCaip2(target.network);
 
   // 宣言額「以下」は一致（2026-12-06・price-at-or-below.ts）。同じ資産・同じ網で 0 < 壁の額 ≤ 宣言額なら、買い手は
