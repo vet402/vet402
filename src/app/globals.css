@@ -1068,7 +1068,7 @@ a:hover {
    ============================================================================ */
 @keyframes rule-settle {
   from {
-    stroke-dashoffset: 132;
+    stroke-dashoffset: 178.5;
   }
   to {
     stroke-dashoffset: 0;

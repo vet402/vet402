@@ -35,20 +35,20 @@ export function Mark402({
       aria-label="vet402"
       className={className}
     >
-      <g stroke="#000000" strokeWidth={13}>
+      <g stroke="#000000" strokeWidth={18}>
         {/* corner plus glyphs */}
-        <path d="M34 64H94M64 34V94" />
-        <path d="M418 64H478M448 34V94" />
-        <path d="M34 448H94M64 418V478" />
-        <path d="M418 448H478M448 418V478" />
-        {/* dashed edges — hyphen / pipe grammar. The dash period is 44 units, and
+        <path d="M32 64H96M64 32V96" />
+        <path d="M416 64H480M448 32V96" />
+        <path d="M32 448H96M64 416V480" />
+        <path d="M416 448H480M448 416V480" />
+        {/* dashed edges — hyphen / pipe grammar. The dash period is 59.5 units, and
             the settle animation travels exactly 3 periods, so the resting frame
             is identical to the first frame: nothing appears, it only comes to
             rest. */}
-        <path className={edge} d="M112 64H400" strokeDasharray="27 17" />
-        <path className={edge} d="M112 448H400" strokeDasharray="27 17" />
-        <path className={edge} d="M64 112V400" strokeDasharray="27 17" />
-        <path className={edge} d="M448 112V400" strokeDasharray="27 17" />
+        <path className={edge} d="M118 64H394" strokeDasharray="38 21.5" />
+        <path className={edge} d="M118 448H394" strokeDasharray="38 21.5" />
+        <path className={edge} d="M64 118V394" strokeDasharray="38 21.5" />
+        <path className={edge} d="M448 118V394" strokeDasharray="38 21.5" />
       </g>
       <text
         x={256}

@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
 
-<g stroke="#ffffff" stroke-width="13" fill="none">
-  <path d="M34 64H94M64 34V94"/>
-  <path d="M418 64H478M448 34V94"/>
-  <path d="M34 448H94M64 418V478"/>
-  <path d="M418 448H478M448 418V478"/>
-  <path d="M112 64H400" stroke-dasharray="27 17"/>
-  <path d="M112 448H400" stroke-dasharray="27 17"/>
-  <path d="M64 112V400" stroke-dasharray="27 17"/>
-  <path d="M448 112V400" stroke-dasharray="27 17"/>
+<g stroke="#ffffff" stroke-width="18" fill="none">
+  <path d="M32 64H96M64 32V96"/>
+  <path d="M416 64H480M448 32V96"/>
+  <path d="M32 448H96M64 416V480"/>
+  <path d="M416 448H480M448 416V480"/>
+  <path d="M118 64H394" stroke-dasharray="38 21.5"/>
+  <path d="M118 448H394" stroke-dasharray="38 21.5"/>
+  <path d="M64 118V394" stroke-dasharray="38 21.5"/>
+  <path d="M448 118V394" stroke-dasharray="38 21.5"/>
 </g>
 <g fill="#ffffff">
   <path transform="translate(109.00 312.00) scale(0.140000 -0.140000)" d="M560 800V361H680V202H560V0H393V202H36V418L270 800ZM185 379V361H393V753H420Z"/>
