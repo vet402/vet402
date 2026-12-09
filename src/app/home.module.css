@@ -1939,9 +1939,10 @@
 .qHero {
   padding-bottom: clamp(32px, 4vw, 48px);
 }
-/* Numbers on top, labels under them, so a wrapped label never pushes a number down. */
+/* Numbers on top, labels under them, all numbers on one top line even when a label wraps to two lines. */
 .qText .facts > div {
   flex-direction: column;
+  justify-content: flex-start;
 }
 .liveRates summary {
   cursor: pointer;
