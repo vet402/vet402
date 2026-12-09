@@ -181,7 +181,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/watchlist",
-    note: `List your watched targets (per plan: ${watchlistCaps}). POST {targetType, target, chainId?} to add; DELETE /api/v1/watchlist/:id to remove. A daily cron re-scores entries and fires the watch.verdict_changed webhook only when the recommendation changes (score jitter without a verdict change is stored but not pushed).`,
+    note: `List your watched targets (per plan: ${watchlistCaps}). POST {targetType, target, chainId?} to add; DELETE /api/v1/watchlist/:id to remove. To watch a seller, POST {targetType: "seller", target: "<seller host>"}: a free key can watch 3 seller hosts (Pro and Scale more), and the key owner gets one email, plus the webhook if subscribed, when the seller's payTo or delivery verdict changes. A daily cron re-scores entries and fires the watch.verdict_changed webhook only when the recommendation changes (score jitter without a verdict change is stored but not pushed).`,
     response: `{
   "watchlist": [
     { "id": "…", "targetType": "wallet", "target": "0x…", "chainId": 8453,

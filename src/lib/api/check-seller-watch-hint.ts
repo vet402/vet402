@@ -8,7 +8,7 @@ export const CHECK_SELLER_WATCH_HINT_TEXT =
 /** Digit 3 must match FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT (tests/watch-free-seller.test.ts). */
 export const CHECK_SELLER_WATCH_HINT = {
   hint: CHECK_SELLER_WATCH_HINT_TEXT,
-  url: `${SITE_URL}/docs/api#watchlist`,
+  url: `${SITE_URL}/docs/api#get-api-v1-watchlist`,
 } as const;
 
 export type CheckSellerWatchHint = typeof CHECK_SELLER_WATCH_HINT;
