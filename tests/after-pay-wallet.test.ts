@@ -315,7 +315,7 @@ test("返金の根拠: 202 の後に結果を取りに行って届いた自社�
   assert.equal(res.this_payment.result_fetched_at, "2026-12-08T07:00:00.000Z");
   assert.match(
     res.statement,
-    /The paid request answered 202 Accepted at 2026-12-03T01:00:00Z, and vet402 later fetched the result URL and found the job complete at 2026-12-08T07:00:00.000Z\./,
+    /The paid request answered 202 Accepted at 2026-12-03T01:00:00Z, and vet402 later fetched the result URL and found the job complete with a result beyond status words at 2026-12-08T07:00:00.000Z\./,
   );
   assert.doesNotMatch(res.statement, /non-empty 2xx/);
   assert.ok(!res.grounds.includes("vet402_saw_no_body_for_this_payment"));

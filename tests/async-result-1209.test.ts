@@ -38,7 +38,7 @@ import {
 } from "@/lib/decision/seller-facts";
 import { decidePayer, type PayerOptions } from "@/lib/decision/rules";
 import { buildRecordSides, recordRowKey } from "@/lib/sellers/board";
-import { classifySellerRow, isAsyncFinalFailure, SIGNED_ROW_STATUSES, type SellerRowFacts } from "@/lib/sellers/fix-modes";
+import { classifySellerRow, isAsyncFinalFailure, sellerCandidateDay, sellerFailureDayOf, SIGNED_ROW_STATUSES, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 
 const RES = "https://shop.example-seller.com/v1/tool";
 const PUBLIC_DNS = async () => [{ address: "93.184.216.34", family: 4 }];
@@ -238,7 +238,7 @@ function settled202(p: Partial<SellerRowFacts>): SellerRowFacts {
 
 test("決定 12/09: 追いかけて final の failed・gone と確かめた 202 は売り手の側の候補。別の UTC 日に 2 回で確定、1 回は once", () => {
   for (const outcome of ["failed", "gone"]) {
-    const r = settled202({ meta: { requestBody: "none", requestQuery: "empty", asyncFinal: outcome } });
+    const r = settled202({ meta: { requestBody: "none", requestQuery: "empty", asyncFinal: outcome, asyncFinalAt: "2026-12-09T18:00:00.000Z" } });
     assert.equal(isAsyncFinalFailure(r), true);
     const once = classifySellerRow(r);
     assert.equal(once.mode?.key, "async_result_failed_once", outcome);
@@ -264,22 +264,73 @@ test("決定 12/09: 印の無い 202（追いかけられなかった・途中�
 });
 
 test("決定 12/09: 印があっても vet402 に落ち度が無いと示せない行（入力の記録なし・条件の記録なし）は売り手に数えない", () => {
-  const noInput = settled202({ meta: { requestBody: "none", asyncFinal: "failed" } });
+  const noInput = settled202({ meta: { requestBody: "none", asyncFinal: "failed", asyncFinalAt: "2026-12-09T18:00:00.000Z" } });
   assert.equal(classifySellerRow(noInput, { sellerFailureDays: ["2026-12-08"] }).mode?.key, "accepted_not_delivered");
-  const noTerms = settled202({ amountUnits: null, meta: { requestBody: "none", requestQuery: "empty", asyncFinal: "gone" } });
+  const noTerms = settled202({ amountUnits: null, meta: { requestBody: "none", requestQuery: "empty", asyncFinal: "gone", asyncFinalAt: "2026-12-09T18:00:00.000Z" } });
   assert.equal(classifySellerRow(noTerms, { sellerFailureDays: ["2026-12-08"] }).mode?.key, "accepted_not_delivered");
   // 202 でない行・settled でない行には印が効かない
-  assert.equal(isAsyncFinalFailure({ status: "settled", httpStatusPaid: 200, meta: { asyncFinal: "failed" } }), false);
-  assert.equal(isAsyncFinalFailure({ status: "settle_failed", httpStatusPaid: 202, meta: { asyncFinal: "failed" } }), false);
+  const at = "2026-12-09T18:00:00.000Z";
+  assert.equal(isAsyncFinalFailure({ status: "settled", httpStatusPaid: 200, meta: { asyncFinal: "failed", asyncFinalAt: at } }), false);
+  assert.equal(isAsyncFinalFailure({ status: "settle_failed", httpStatusPaid: 202, meta: { asyncFinal: "failed", asyncFinalAt: at } }), false);
+  // 時刻の無い・読めない印は日を決められないので数えない
+  assert.equal(isAsyncFinalFailure({ status: "settled", httpStatusPaid: 202, meta: { asyncFinal: "failed" } }), false);
+  assert.equal(isAsyncFinalFailure({ status: "settled", httpStatusPaid: 202, meta: { asyncFinal: "failed", asyncFinalAt: "yesterday" } }), false);
 });
 
-test("決定 12/09: SQL の印は盲検でない・final・failed か gone・発効より後の fetchedAt だけ", () => {
+test("決定 12/09: SQL の印は盲検でない・final・発効以後に買った行・failed か、pending の後に別の時刻で 2 回続いた gone だけ", () => {
   const q = asyncMetaFinalFailureSql("pu");
   assert.match(q, /pu\.blind_until IS NULL/);
   assert.match(q, /->>'final'\) = 'true'/);
-  assert.match(q, /->>'outcome'\) IN \('failed', 'gone'\)/);
-  assert.ok(q.includes(`>= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz`));
+  assert.match(q, /->>'outcome'\) = 'failed' THEN true/);
+  assert.match(q, /->>'outcome'\) = 'gone' AND \(pu\.raw_response_meta->'asyncResult'->>'sawPending'\) = 'true'/);
+  assert.match(q, /->>'goneStreak'\)::int >= 2/);
+  assert.match(q, /->>'goneFirstAt'\)::timestamptz < \(pu\.raw_response_meta->'asyncResult'->>'fetchedAt'\)::timestamptz/);
+  assert.ok(q.includes(`pu.attempted_at >= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz`), "発効以後に買った行だけ");
+  assert.ok(q.includes(`>= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz ELSE false END`));
   assert.match(q, /pu\.http_status_paid = 202/);
+});
+
+test("監査 2 回目: nextAsyncMeta は pending を見ていない 404 をすぐ final（印の材料なし）、見ていた行は別の時刻に 2 回続いて final", () => {
+  const t0 = Date.parse("2026-12-10T00:00:00.000Z");
+  const at = (h: number) => new Date(t0 + h * 3_600_000);
+  const g = { outcome: "gone" as const, httpStatus: 404, bytes: 0, contentType: null };
+  const p = { outcome: "pending" as const, httpStatus: 202, bytes: 10, contentType: null };
+  // pending を見ないままの 404: final・sawPending false（SQL が数えない）
+  const cold = nextAsyncMeta(null, at(0), g);
+  assert.equal(cold.final, true);
+  assert.equal(cold.sawPending, false);
+  assert.equal(cold.goneStreak, 1);
+  // pending → 404 → 404（別の時刻）
+  const m1 = nextAsyncMeta(null, at(0), p);
+  assert.equal(m1.sawPending, true);
+  assert.equal(m1.goneStreak, 0);
+  const m2 = nextAsyncMeta(m1, at(6), g);
+  assert.equal(m2.final, false, "pending の後の 1 回目の 404 では止めない");
+  assert.equal(m2.goneStreak, 1);
+  assert.equal(m2.goneFirstAt, at(6).toISOString());
+  const m3 = nextAsyncMeta(m2, at(12), g);
+  assert.equal(m3.final, true);
+  assert.equal(m3.goneStreak, 2);
+  assert.equal(m3.goneFirstAt, at(6).toISOString());
+  assert.equal(m3.fetchedAt, at(12).toISOString());
+  // 404 の間に pending が挟まれば数え直す
+  const r1 = nextAsyncMeta(nextAsyncMeta(m2, at(12), p), at(18), g);
+  assert.equal(r1.final, false);
+  assert.equal(r1.goneStreak, 1);
+  assert.equal(r1.goneFirstAt, at(18).toISOString());
+});
+
+test("監査 2 回目: async_result_failed の 2 回確定の日は final を確かめた日（asyncFinalAt）。買った日ではない", () => {
+  // 同じ日に買った 2 行でも、確かめた日が別なら 2 日。買った日が別でも確かめた日が同じなら 1 日。
+  const r = settled202({ attemptedAt: "2026-12-09T01:00:00Z", meta: { requestBody: "none", requestQuery: "empty", asyncFinal: "failed", asyncFinalAt: "2026-12-11T03:00:00.000Z" } });
+  assert.equal(sellerFailureDayOf(r, "async_result_failed"), "2026-12-11");
+  assert.equal(sellerCandidateDay(r), "2026-12-11", "readSellerFailureDays が集める候補の日も確かめた日");
+  const sameFetchDay = classifySellerRow(r, { sellerFailureDays: ["2026-12-11"] });
+  assert.equal(sameFetchDay.confirmedSeller, false, "確かめた日が同じなら 1 日");
+  const otherFetchDay = classifySellerRow(r, { sellerFailureDays: ["2026-12-09"] });
+  assert.equal(otherFetchDay.confirmedSeller, true, "確かめた日が別なら 2 日");
+  // 他の種類の失敗は今までどおり買った日
+  assert.equal(sellerFailureDayOf(r, "server_error_paid"), "2026-12-09");
 });
 
 // 判定（BLOCK）まで: tests/l1-async-result-follow.test.ts と同じ本番の写しと組み立て
@@ -307,7 +358,12 @@ function decisionWith(asyncFinal: string | null, days: number[]) {
       httpStatusPaid: 202,
       payloadNonEmpty: true,
       txHash: "0x" + String(i + 4).repeat(64),
-      meta: { requestBody: "none", requestQuery: "empty", paidTimeoutMs: 20000, ...(asyncFinal ? { asyncFinal } : {}) },
+      meta: {
+        requestBody: "none",
+        requestQuery: "empty",
+        paidTimeoutMs: 20000,
+        ...(asyncFinal ? { asyncFinal, asyncFinalAt: new Date(NOW - d * 86_400_000).toISOString() } : {}),
+      },
     },
   }));
   const rows = [...extra, ...m2m.rows];

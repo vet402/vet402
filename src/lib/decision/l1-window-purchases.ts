@@ -8,7 +8,7 @@ import { recordRowKey } from "@/lib/sellers/board";
 import type { RecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql } from "@/lib/sellers/reader";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { asyncMetaDeliveredSql, asyncMetaFinalFailureSql, asyncResultDeliveredPredicate, deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
+import { asyncFinalMetaPairsSql, asyncMetaDeliveredSql, asyncResultDeliveredPredicate, deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
 
@@ -74,7 +74,7 @@ const PURCHASE_INPUT_COLUMNS = sql`
              'requestQuery', raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END,
              'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql())} THEN 'true'::jsonb END,
-             'asyncFinal', CASE WHEN ${sql.raw(asyncMetaFinalFailureSql())} THEN to_jsonb(raw_response_meta->'asyncResult'->>'outcome') END)) END AS request_meta,
+             ${sql.raw(asyncFinalMetaPairsSql())})) END AS request_meta,
            amount_units, p.payer, left(p.auth_nonce, 80) AS auth_nonce,
            CASE WHEN status = 'settle_failed' AND tx_hash IS NOT NULL THEN
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
@@ -131,7 +131,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
              'requestQuery', w.raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN w.status = 'settled' AND w.http_status_paid IN (400, 422) THEN left(w.raw_response_meta->>'bodyHead', 500) END,
              'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql("w"))} THEN 'true'::jsonb END,
-             'asyncFinal', CASE WHEN ${sql.raw(asyncMetaFinalFailureSql("w"))} THEN to_jsonb(w.raw_response_meta->'asyncResult'->>'outcome') END)) END AS request_meta,
+             ${sql.raw(asyncFinalMetaPairsSql("w"))})) END AS request_meta,
            w.amount_units, w.payer, w.pay_to, w.asset,
            (w.auth_nonce IS NOT NULL AND w.auth_nonce <> '') AS has_nonce,
            CASE WHEN w.status = 'settle_failed' AND w.tx_hash IS NOT NULL THEN
@@ -146,7 +146,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
              pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,
              pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
-             pu.blind_until, -- asyncMetaFinalFailureSql("w") が盲検の行に印を付けないために読む
+             pu.blind_until, -- asyncFinalMetaPairsSql("w") が盲検の行に印を付けないために読む
              ${feedL1WindowClassifyColumnsSql},
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn
       FROM x402_l1_purchases pu

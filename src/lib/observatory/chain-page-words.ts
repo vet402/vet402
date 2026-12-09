@@ -15,7 +15,7 @@ export function chainHeldLines(input: {
   }
   if (unseen > 0) {
     lines.push(
-      `vet402 did not see the result of ${unseen} settled purchase${unseen === 1 ? "" : "s"}: a 202 Accepted whose result URL vet402 has not fetched and found complete, or no HTTP status before vet402 stopped waiting. They are not counted as not delivered and are left out of the Delivered denominator.`,
+      `vet402 did not see the result of ${unseen} settled purchase${unseen === 1 ? "" : "s"}: a 202 Accepted whose result URL vet402 has not fetched and found complete with a result beyond status words, or no HTTP status before vet402 stopped waiting. They are not counted as not delivered and are left out of the Delivered denominator.`,
     );
   }
   if (input.inconclusiveSettled > 0) {

@@ -105,7 +105,7 @@ export const DELIVERY_VALUE_DEFINITIONS: Readonly<Record<DeliveryValue, string>>
   no_body_observed:
     "no_body_observed: the payment settled and the paid request answered 5xx, or 2xx other than 202 with a body recorded as empty or not read to the end (delivery_reason http_5xx or empty_2xx). It is what vet402 saw on that attempt, not a finding that the seller never delivers.",
   not_established:
-    "not_established: the payment settled and the answer cannot show delivery either way. No HTTP status on record (no_http_status), 202 Accepted not yet fetched and found complete (http_202), a 3xx (http_3xx), a 4xx after settlement (settled_4xx, the same as held_reason), or any other status such as a 1xx (other_http). delivery_reason names which.",
+    "not_established: the payment settled and the answer cannot show delivery either way. No HTTP status on record (no_http_status), 202 Accepted not yet fetched and found complete with a result beyond status words (http_202), a 3xx (http_3xx), a 4xx after settlement (settled_4xx, the same as held_reason), or any other status such as a 1xx (other_http). delivery_reason names which.",
 };
 
 /** 定義の出所の書き方（約束・採用済みとは書かない）。 */

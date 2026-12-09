@@ -284,8 +284,11 @@ test("記録: 回数を数え、届いた・消えた・回数を使い切った
   assert.equal(d.delivered, true);
   assert.equal(d.final, true);
   assert.equal(nextAsyncMeta(null, t, { outcome: "gone", httpStatus: 404, bytes: 0, contentType: null }).final, true);
-  // 2026-12-09.1: hasContent（結果の本文に状態の語以外の中身があったか）を足した。本文と URL は残さない。
-  assert.deepEqual(Object.keys(d).sort(), ["attempts", "bytes", "contentType", "delivered", "fetchedAt", "final", "firstFetchedAt", "hasContent", "httpStatus", "outcome"]);
+  // 2026-12-09.1: hasContent（結果の本文に状態の語以外の中身があったか）と、gone を数える材料（sawPending・goneStreak・
+  // goneFirstAt）を足した。本文と URL は残さない。
+  assert.deepEqual(Object.keys(d).sort(), [
+    "attempts", "bytes", "contentType", "delivered", "fetchedAt", "final", "firstFetchedAt", "goneFirstAt", "goneStreak", "hasContent", "httpStatus", "outcome", "sawPending",
+  ]);
 });
 
 // ------------------------------------------------------------

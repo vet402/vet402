@@ -1,4 +1,4 @@
-import { decisionRulesTextAt } from "@/lib/decision/rules-text";
+import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, decisionRulesTextAt } from "@/lib/decision/rules-text";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -1203,7 +1203,7 @@ export default async function ObservatoryMethodologyPage() {
           that is final (vet402 fetched the URL itself and got that answer) is a failure on the seller&apos;s side on{" "}
           <code>/sellers</code> and in the decision when vet402 can show from the row that the failure was not its own
           (signed, terms recorded, funded, declared input sent), confirmed like any other seller-side failure on two
-          different UTC days. A row vet402 could not fetch (<code>refused</code>, <code>not_followed</code>), one it
+          different UTC days. {ASYNC_FINAL_FAILURE_CONDITION_TEXT}A row vet402 could not fetch (<code>refused</code>, <code>not_followed</code>), one it
           stopped fetching before a final answer (<code>pending</code>, <code>unknown</code>, <code>unreachable</code>,{" "}
           <code>error</code>), and a row bought from an unlisted wallet are never counted against the seller. A row with no HTTP answer names no
           result URL and is not fetched. The ledger export carries the same per row with{" "}

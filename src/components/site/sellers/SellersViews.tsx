@@ -31,8 +31,8 @@ import {
   LATE_LINK_PENDING_MINUTES,
   ONCE_SUFFIX,
   sideLabelOf,
+  sellerFailureDayOf,
   STATUS_GLOSS,
-  utcDayOf,
 } from "@/lib/sellers/fix-modes";
 import DecisionAnswer, { REASON_CODES_HREF } from "./DecisionAnswer";
 import { SELLERS_PAGE_DECISION_TEXT } from "@/lib/decision/rules-text";
@@ -611,7 +611,7 @@ function ReadingNotes() {
       <p className="doc-p">
         A seller is a host name from the catalog, with the port dropped, as in the census. A listing counts once,
         by its latest attempt on Base, paid or stopped before payment. <strong>Delivered</strong>{" "}
-        means vet402 re-read the transfer on-chain in that chain&apos;s pinned settlement asset and the paid request counted as delivered (HTTP 2xx other than 202 Accepted, with a non-empty body, or a 202 Accepted whose result URL vet402 later fetched and found complete, since rules 2026-12-08.2).{" "}
+        means vet402 re-read the transfer on-chain in that chain&apos;s pinned settlement asset and the paid request counted as delivered (HTTP 2xx other than 202 Accepted, with a non-empty body, or a 202 Accepted whose result URL vet402 later fetched and found complete with a result beyond status words, since rules 2026-12-08.2, the result part since 2026-12-09.1).{" "}
         <strong>Seller&apos;s side</strong> is used for a failed purchase when the row itself shows that vet402 was
         not at fault: vet402 signed the payment on the terms the listing declares, its wallet held the price, it
         sent the input the listing declares, and the seller gave an explicit answer (or had its full declared time to
@@ -1105,7 +1105,7 @@ export function cardLead(l: Pick<SellerListing, "latest" | "earlier" | "nextBuy"
     // （(a)〜(e) を満たす失敗・方法論と同じ語）で言い、日付は最新の行と同じ種類の日だけを挙げる。
     const kind = r.mode?.key ?? null;
     const sameKindDays = [
-      ...new Set([r, ...l.earlier].filter((x) => x.confirmedSeller && x.mode?.key === kind).map((x) => utcDayOf(x.facts.attemptedAt))),
+      ...new Set([r, ...l.earlier].filter((x) => x.confirmedSeller && x.mode?.key === kind).map((x) => sellerFailureDayOf(x.facts, x.mode?.key))),
     ].sort();
     const kindDays = sameKindDays.length > 0 ? `, and the kind of failure on this row was seen on ${joinAnd(sameKindDays)}` : "";
     side = `This row is on the seller's side (${ATTRIBUTION_UNDER_REVIEW}), because ${SUCH_A_FAILURE} happened at this listing on two or more different UTC days${kindDays}.`;

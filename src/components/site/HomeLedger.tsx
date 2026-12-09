@@ -36,7 +36,7 @@ export type HomeLedger = {
     settled: number;
     delivered: number;
     inconclusiveSettled: number;
-    /** 2026-12-08.1: l1.byChain[].settledResultUnseen (202 Accepted not fetched and found complete, or no HTTP answer). 0 on an old cache. */
+    /** 2026-12-08.1: l1.byChain[].settledResultUnseen (202 Accepted not fetched and found complete with a result beyond status words, or no HTTP answer). 0 on an old cache. */
     settledResultUnseen: number;
   }[];
 };

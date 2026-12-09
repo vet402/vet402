@@ -848,7 +848,29 @@ export function evidenceOf(r: SellerRowFacts): SellerSideEvidence {
 export function isAsyncFinalFailure(r: Pick<SellerRowFacts, "status" | "httpStatusPaid" | "meta">): boolean {
   if (r.status !== "settled" || r.httpStatusPaid !== ACCEPTED_NOT_DONE_HTTP) return false;
   const v = r.meta?.asyncFinal;
-  return v === "failed" || v === "gone";
+  if (v !== "failed" && v !== "gone") return false;
+  // 2 回確定の日は final を確かめた時刻（asyncFinalAt）で数える。時刻の無い・読めない印は数えない（日を決められない）。
+  return asyncFinalAtOf(r.meta) !== null;
+}
+
+/** 印の時刻（meta.asyncFinalAt・vet402 が final を確かめた fetchedAt）。ISO8601 UTC で読めなければ null。 */
+export function asyncFinalAtOf(meta: Record<string, unknown> | null | undefined): string | null {
+  const t = meta?.asyncFinalAt;
+  if (typeof t !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(t)) return null;
+  return Number.isFinite(Date.parse(t)) ? t : null;
+}
+
+/**
+ * 売り手の側の失敗を数える UTC の日（2 回確定の材料）。ふつうは買った日（attemptedAt）。2026-12-09.1 の async_result_failed
+ * （と once）は、vet402 が final を確かめた日（asyncFinalAt）で数える。買った日で数えると、遅れて取りに行った行が
+ * 買った日ごとにばらけ、1 回の取りに行きで 2 日ぶんになりうる。
+ */
+export function sellerFailureDayOf(r: SellerRowFacts, modeKey: string | null | undefined): string {
+  if (modeKey === "async_result_failed" || modeKey === `async_result_failed${ONCE_SUFFIX}`) {
+    const at = asyncFinalAtOf(r.meta);
+    if (at !== null) return utcDayOf(at);
+  }
+  return utcDayOf(r.attemptedAt);
 }
 
 /** 有料の要求（署名した後）の HTTP から。 */
@@ -1166,7 +1188,8 @@ export function sellerCandidateClass(r: SellerRowFacts, now: number = Date.now()
 
 /** 行が seller の側の候補なら、その UTC の日付。そうでなければ null。 */
 export function sellerCandidateDay(r: SellerRowFacts, now: number = Date.now()): string | null {
-  return sellerCandidateClass(r, now).bucket === "seller" ? utcDayOf(r.attemptedAt) : null;
+  const c = sellerCandidateClass(r, now);
+  return c.bucket === "seller" ? sellerFailureDayOf(r, c.mode?.key) : null;
 }
 
 /** 1 回の購入の分類（唯一の関数・決定的・DB 無し）。判定・/sellers・記録頁・export.csv が読む。 */
@@ -1177,7 +1200,7 @@ export function classifySellerRow(r: SellerRowFacts, ctx: SellerRowContext = {})
   const out = (x: RowClass, confirmedSeller: boolean): SellerRowClass => ({ ...x, confirmedSeller, delivered: x.bucket === "delivered", money });
   if (c.bucket !== "seller" || !c.mode) return out(c, false);
   const days = new Set<string>(ctx.sellerFailureDays ?? []);
-  days.add(utcDayOf(r.attemptedAt));
+  days.add(sellerFailureDayOf(r, c.mode.key));
   if (days.size >= SELLER_CONFIRM_DAYS) return out(c, true);
   const once = fixMode(`${c.mode.key}${ONCE_SUFFIX}`);
   return out({ bucket: once.side, mode: once, held: c.held }, false);

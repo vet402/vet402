@@ -152,7 +152,7 @@ const SIDE_ORDER = { seller: 0, vet402: 1, unsorted: 2, not_bought: 3 } as const
 export const RESULT_UNSEEN_GROUP: FixMode = {
   key: "result_unseen",
   title: "Paid, and vet402 has not seen the result yet",
-  what: "The payment settled on-chain, and the paid request answered 202 Accepted (vet402 has not fetched the result URL in its body and found the job complete) or gave no HTTP answer before vet402 stopped waiting. vet402 did not see whether the seller delivered.",
+  what: "The payment settled on-chain, and the paid request answered 202 Accepted (vet402 has not fetched the result URL in its body and found the job complete with a result beyond status words) or gave no HTTP answer before vet402 stopped waiting. vet402 did not see whether the seller delivered.",
   fix: "Not counted as a failed delivery and not counted against the seller. If the result can be ready at once, return it with a 200 to the paid request.",
   side: "unsorted",
   effort: 2,

@@ -485,7 +485,7 @@ export function refundStatement(ap: AfterPayResult, v: PaymentVerdictOf): string
     tail.push(`Checked by vet402 at ${ap.as_of}. vet402 read the chain only.`);
   } else if (v.verdict === "delivered" && v.reason === "vet402_paid_202_then_fetched_complete_result") {
     head.push(
-      `This payment: vet402 made this payment itself. The paid request answered 202 Accepted at ${v.observed_at ?? "an unrecorded time"}, and vet402 later fetched the result URL and found the job complete at ${v.result_fetched_at ?? "an unrecorded time"}.`,
+      `This payment: vet402 made this payment itself. The paid request answered 202 Accepted at ${v.observed_at ?? "an unrecorded time"}, and vet402 later fetched the result URL and found the job complete with a result beyond status words at ${v.result_fetched_at ?? "an unrecorded time"}.`,
     );
     tail.push(`Checked by vet402 at ${ap.as_of}. vet402 read the chain and its own record of this purchase.`);
   } else if (v.verdict === "delivered") {

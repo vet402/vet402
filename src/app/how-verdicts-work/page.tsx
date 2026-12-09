@@ -8,7 +8,7 @@ import {
   L1_WINDOW_DAYS,
 } from "@/lib/decision/rules";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
-import { VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { verdictTableRows } from "@/lib/decision/verdict-table";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -137,7 +137,8 @@ export default async function HowVerdictsWorkPage() {
             side once vet402 can show from the row that the failure was not its own, and it is confirmed only when such a
             failure is seen on two different UTC days. A 202 vet402 could not fetch, one it stopped fetching before a
             final answer, and one bought from an unlisted wallet stay result unseen, a WARN that never counts against
-            the seller.
+            the seller.{" "}
+            {ASYNC_FINAL_FAILURE_CONDITION_TEXT}
           </p>
         </section>
 

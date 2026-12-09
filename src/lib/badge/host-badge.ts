@@ -1,7 +1,7 @@
 // ============================================================
 // vet402 — per-host seller badge (2026-11-11).
 // Facts only: settled paid calls in 30 days and how many returned 2xx other than 202 (the HTTP answer to the paid request;
-// a 202 whose result vet402 later fetched and found complete counts as delivered since rules 2026-12-08.2 but not here).
+// a 202 whose result vet402 later fetched and found complete with a result beyond status words counts as delivered since rules 2026-12-08.2 but not here).
 // Neutral greys (#111111 / #555555). No trust language.
 // 2026-11-29 U8: the measurement date and "measurement, not a guarantee" ride in <title>,
 // aria-label and <desc>, the same as the trust and receipt badges. The visible text and the

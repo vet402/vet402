@@ -419,7 +419,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               <Link href="/observatory/glossary#l1-delivered">{metricNameById("l1-delivered")}</Link> of those also
               returned a deliverable <code>2xx</code> response (other than{" "}
               <code>202 Accepted</code> with a non-empty body), or a <code>202 Accepted</code> whose result vet402
-              fetched and found complete. Each settled row
+              fetched and found complete with a result beyond status words. Each settled row
               carries its on-chain transaction hash, and that transaction is the evidence. On this page a{" "}
               <em>receipt</em> means the seller&apos;s own settlement receipt (<code>PAYMENT-RESPONSE</code>); a
               settled row can have none (see &ldquo;tx from vet402&apos;s index&rdquo;).{" "}A settled
@@ -434,7 +434,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               </Link>
               ).{" "}
               <strong>settled</strong> is the transfer vet402 confirmed on-chain. <strong>delivered</strong>{" "}
-              is a 2xx other than 202 with a non-empty body, or a 202 whose result vet402 fetched and found complete. A
+              is a 2xx other than 202 with a non-empty body, or a 202 whose result vet402 fetched and found complete with a result beyond status words. A
               settled row whose paid request answered 5xx counts as
               settled and not as delivered.{" "}
               <Link href="/observatory/methodology" className="underline">

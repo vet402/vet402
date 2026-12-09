@@ -246,26 +246,58 @@ export function asyncMetaDeliveredSql(alias = ""): string {
 
 /**
  * 2026-12-09.1（オーナー決定 12/09）: 202 で待たせた売り手を、vet402 が自分で追いかけて final の failed・gone と確かめた行。
- * 売り手の側の失敗の候補にする（fix-modes.ts async_result_failed。確定は他の失敗と同じく別の UTC 日に 2 回）。
+ * 売り手の側の失敗の候補にする（fix-modes.ts async_result_failed。確定は他の失敗と同じく別の UTC 日に 2 回。日は vet402 が
+ * final を確かめた時刻 fetchedAt の UTC 日で数える・fix-modes.ts sellerFailureDayOf）。
  * 誤って非難しないため、数えるのは次を全部満たす行だけ:
  *   - settled の 202・盲検でない（blind_until IS NULL。盲検の行は数えない）
- *   - asyncResult.final = true かつ outcome が failed か gone（追いかけられなかった行＝印なし・refused、途中で止まった行＝
- *     final でない・回数切れで pending / unknown / unreachable / error のまま、は入らない）
- *   - fetchedAt が 2026-12-09.1 の発効より後（遡って数えない）
+ *   - 規則 2026-12-09.1 の発効以後に買った行（attempted_at ≥ 発効。デプロイ後に古い行をまとめて数えない）
+ *   - asyncResult.final = true で、fetchedAt が ISO8601 で発効以後
+ *   - outcome が failed（売り手が failed・取消・期限切れと答えた）、または gone で、同じ行で vet402 が前に pending を見ていて
+ *     （sawPending）、その後 404 / 410 が別の時刻に ASYNC_GONE_CONFIRM_STREAK 回以上続いた（goneStreak・goneFirstAt < fetchedAt）。
+ *     pending を見ないままの 404 / 410（認証の要る poll URL・遅れて取りに行って消えていた結果）は数えない。
+ *   追いかけられなかった行＝印なし・refused、途中で止まった行＝final でない・回数切れで pending / unknown / unreachable / error
+ *   のまま、は入らない。
  */
 export const ASYNC_FINAL_FAILURE_OUTCOMES = ["failed", "gone"] as const;
+/** gone を数えるのに要る、pending の後に続いた 404 / 410 の回数（別の時刻）。async-result-follow.ts と同じ値。 */
+export const ASYNC_GONE_CONFIRM_STREAK = 2;
+
+const ISO_TS_RE = `'^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'`;
 
 export function asyncMetaFinalFailureSql(alias = ""): string {
   const p = assertAlias("asyncMetaFinalFailureSql", alias);
   const m = `${p}raw_response_meta->'asyncResult'`;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc)) throw new Error("delivery: ASYNC_RESULT_CONTENT_RULES_ROW must be ISO8601 UTC");
-  const outs = ASYNC_FINAL_FAILURE_OUTCOMES.map((o) => `'${o}'`).join(", ");
+  const eff = ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(eff)) throw new Error("delivery: ASYNC_RESULT_CONTENT_RULES_ROW must be ISO8601 UTC");
   return (
     `coalesce((${p}status = 'settled' AND ${p}http_status_paid = ${ACCEPTED_NOT_DONE_HTTP} AND ${p}blind_until IS NULL` +
+    ` AND ${p}attempted_at >= '${eff}'::timestamptz` +
     ` AND jsonb_typeof(${p}raw_response_meta) = 'object' AND jsonb_typeof(${m}) = 'object'` +
-    ` AND (${m}->>'final') = 'true' AND (${m}->>'outcome') IN (${outs})` +
-    ` AND CASE WHEN (${m}->>'fetchedAt') ~ '^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$'` +
-    ` THEN (${m}->>'fetchedAt')::timestamptz >= '${ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc}'::timestamptz ELSE false END), false)`
+    ` AND (${m}->>'final') = 'true'` +
+    ` AND CASE WHEN (${m}->>'fetchedAt') ~ ${ISO_TS_RE}` +
+    ` THEN (${m}->>'fetchedAt')::timestamptz >= '${eff}'::timestamptz ELSE false END` +
+    ` AND CASE WHEN (${m}->>'outcome') = 'failed' THEN true` +
+    ` WHEN (${m}->>'outcome') = 'gone' AND (${m}->>'sawPending') = 'true' AND (${m}->>'goneStreak') ~ '^[0-9]{1,3}$'` +
+    ` AND (${m}->>'goneFirstAt') ~ ${ISO_TS_RE} AND (${m}->>'fetchedAt') ~ ${ISO_TS_RE}` +
+    ` THEN (${m}->>'goneStreak')::int >= ${ASYNC_GONE_CONFIRM_STREAK}` +
+    ` AND (${m}->>'goneFirstAt')::timestamptz < (${m}->>'fetchedAt')::timestamptz` +
+    ` ELSE false END), false)`
+  );
+}
+
+/**
+ * 読み手の射影に入れる印の 2 つの鍵（jsonb_build_object の引数・3 つの読み手が同じこの 1 本を使う）:
+ *   asyncFinal    final の outcome（failed・gone）
+ *   asyncFinalAt  vet402 が final を確かめた時刻（fetchedAt・2 回確定の日はこの UTC 日）
+ * 印の無い行は両方 NULL（jsonb_strip_nulls で消える）。
+ */
+export function asyncFinalMetaPairsSql(alias = ""): string {
+  const p = assertAlias("asyncFinalMetaPairsSql", alias);
+  const m = `${p}raw_response_meta->'asyncResult'`;
+  const pred = asyncMetaFinalFailureSql(alias);
+  return (
+    `'asyncFinal', CASE WHEN ${pred} THEN to_jsonb(${m}->>'outcome') END,` +
+    ` 'asyncFinalAt', CASE WHEN ${pred} THEN to_jsonb(${m}->>'fetchedAt') END`
   );
 }
 

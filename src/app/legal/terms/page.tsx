@@ -3,6 +3,7 @@ import { PREPAID_PACKS, prepaidConfigured, prepaidPackPriceLabel } from "@/lib/b
 import { headers } from "next/headers";
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
+import { ASYNC_FINAL_FAILURE_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
@@ -513,7 +514,7 @@ export default async function TermsPage() {
             {ASYNC_RESULT_CONTENT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC) that result has to carry
             something other than status words, and a result vet402 fetched itself whose final answer said the job failed,
             or was a <code>404</code> or <code>410</code>, can count as a failure on the seller&apos;s side under the same
-            two-day rule as any other failure. A <code>202</code> vet402 could not fetch, stopped fetching, or bought from an
+            two-day rule as any other failure. {ASYNC_FINAL_FAILURE_CONDITION_TEXT}A <code>202</code> vet402 could not fetch, stopped fetching, or bought from an
             unlisted wallet is never counted against the seller),{" "}
             <strong>settle_failed</strong>, and the settlement-claim states. An L1 result is never
             reported as a pass or a fail, and an L0 pass is never a statement that the endpoint

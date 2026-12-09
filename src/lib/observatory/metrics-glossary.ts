@@ -63,7 +63,7 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-settledResultUnseen",
     name: "Settled, result not seen",
     definition:
-      "Settled rows where vet402 did not see the result: a 202 Accepted not yet fetched and found complete, or no HTTP answer before vet402 stopped waiting. Not counted against the seller and left out of delivered-rate denominators (since rules 2026-12-08.1).",
+      "Settled rows where vet402 did not see the result: a 202 Accepted not yet fetched and found complete with a result beyond status words, or no HTTP answer before vet402 stopped waiting. Not counted against the seller and left out of delivered-rate denominators (since rules 2026-12-08.1).",
     howCounted: "settled rows matching settledResultUnseenPredicate in delivery.ts, published as l1.settledResultUnseen.",
     source: { api: "/api/v1/observatory/state", field: "l1.settledResultUnseen" },
     unit: "purchases",
@@ -72,7 +72,7 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     id: "l1-settledWithoutDeliveryHeld",
     name: "Settled, not delivered (incl. 4xx held)",
     definition:
-      "Settled purchases that did not count as delivered and whose result vet402 saw, including rows held as inconclusive after a 4xx on the paid request. A 202 Accepted not fetched and found complete, and a paid request with no HTTP answer, are in Settled, result not seen instead (since rules 2026-12-08.1).",
+      "Settled purchases that did not count as delivered and whose result vet402 saw, including rows held as inconclusive after a 4xx on the paid request. A 202 Accepted not fetched and found complete with a result beyond status words, and a paid request with no HTTP answer, are in Settled, result not seen instead (since rules 2026-12-08.1).",
     howCounted:
       "settled minus delivered minus settledResultUnseen on each chain row in l1.byChain, and the same difference at top level when shown as one figure.",
     source: { api: "/api/v1/observatory/state", field: "l1 (derived)" },

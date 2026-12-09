@@ -12,7 +12,8 @@
 //   - ポートは 443 だけ。リダイレクトは同じホストの https だけを追う（3 回まで）。他のホスト・http へは行かない。
 //   - 送るヘッダーは accept と user-agent だけ。支払いヘッダー（X-PAYMENT・PAYMENT-SIGNATURE）・署名・認証・cookie は
 //     付けない。このファイルは署名・支払いのモジュールを import しない（tests/l1-async-result-follow.test.ts が固定する）。
-//   - 盲検の購入（blind_until がある行）は、購入と同じ一般的なブラウザの UA で取りに行く（vet402 を名乗らない）。
+//   - 盲検の購入（blind_until がある行）は、盲検の期間（blind_until が未来）は取りに行かない。期間が過ぎたら、購入と同じ
+//     一般的なブラウザの UA で取りに行く（vet402 を名乗らない）。
 //     それ以外は購入と同じ vet402 の UA。名乗りを購入から変えない。
 //   - 結果は raw_response_meta.asyncResult に書く。本文と URL は残さない（URL に売り手が渡したトークンが載ることがある）。
 //   - 届いた（JSON の本文の status が完了の語で、かつ status などの状態の語以外の中身がある）行だけを delivered: true にする
@@ -35,7 +36,7 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { ACCEPTED_NOT_DONE_HTTP, asyncResultUrlOf } from "@/lib/observatory/delivery";
+import { ACCEPTED_NOT_DONE_HTTP, ASYNC_GONE_CONFIRM_STREAK, asyncResultUrlOf } from "@/lib/observatory/delivery";
 import { ASYNC_RESULT_COUNTED_SINCE_MS } from "@/lib/decision/rules-version";
 import { checkL2Detailed, topLevelKeysOfJsonHead, L1_BODY_OVER_CAP_REASON, type L2Detail } from "@/lib/observatory/l2-check";
 import { createSafeFetchImpl, UnsafeTargetError } from "@/lib/net/safe-fetch";
@@ -76,7 +77,7 @@ export const ASYNC_FOLLOW_BLIND_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; 
  *   delivered  届いた（JSON の本文の status が完了の語で、状態の語以外の中身があるときだけ・2026-12-09.1）
  *   pending    まだ処理中（202・本文の status が処理中の語・JSON でない本文に処理中の語）
  *   failed     売り手が失敗・取消・期限切れと答えた
- *   gone       404 / 410（結果が無い・消えた）
+ *   gone       404 / 410（結果が無い・消えた）。前に pending を見ていない行はすぐ final、見ていた行は別の時刻に 2 回続いて final
  *   error      それ以外の 4xx / 5xx
  *   unknown    2xx だが届いたと言える形でない（status の無い JSON・JSON でない本文・空・完了の語だけで中身が無い JSON）。final にしない
  *   refused    行き先が規則に合わない（他のホスト・443 以外・http・認証情報付き・内部の IP・解決先が内部・他のホストへの
@@ -111,6 +112,15 @@ export type AsyncResultMeta = {
   hasContent: boolean;
   /** 2026-12-09.1: 届いた行だけ、結果の本文に当てた L2 の判定（行の l2_schema に書いた値と同じ）。 */
   l2Status?: string;
+  /**
+   * 2026-12-09.1（監査 2 回目）: この行で vet402 が前に pending（処理中）を見たか。見ていない 404 / 410 は売り手の失敗に数えない
+   * （認証の要る poll URL・遅れて取りに行って消えていた結果と区別できない）。一度 true になれば戻らない。
+   */
+  sawPending?: boolean;
+  /** 2026-12-09.1: 直近から続いている 404 / 410 の回数（他の outcome で 0 に戻る）。 */
+  goneStreak?: number;
+  /** 2026-12-09.1: 続いている 404 / 410 の最初の時刻（goneStreak が 0 なら null）。 */
+  goneFirstAt?: string | null;
 };
 
 // ------------------------------------------------------------
@@ -258,7 +268,7 @@ export function asyncAnswerHasContent(a: { text: string; truncated?: boolean }):
 /**
  * 1 回の GET の答えを分類する（純関数）。
  * 届いた（delivered）は、本文が JSON で、status（state・job_status、または job / data / result / task / order の 1 段下）の
- * 語が完了の語で、状態の語以外の中身がある（asyncAnswerHasContent）ときだけ。公開の規則の文「the answer says the job is complete」と同じ。JSON でない本文は、中身が
+ * 語が完了の語で、状態の語以外の中身がある（asyncAnswerHasContent）ときだけ。公開の規則の文「the answer says the job is complete」と、2026-12-09.1 の「something other than status words」と同じ。JSON でない本文は、中身が
  * 何であっても delivered にしない（処理中の語があれば pending、なければ unknown。どちらも final にしない）。
  */
 export function classifyAsyncAnswer(a: { httpStatus: number | null; contentType: string | null; bytes: number; text: string; truncated?: boolean }): AsyncOutcome {
@@ -296,7 +306,16 @@ export function nextAsyncMeta(
   const attempts = (typeof prev?.attempts === "number" && Number.isFinite(prev.attempts) ? prev.attempts : 0) + 1;
   const at = now.toISOString();
   const delivered = r.outcome === "delivered";
-  const terminal = delivered || r.outcome === "gone" || r.outcome === "failed" || r.outcome === "refused";
+  // 2026-12-09.1（監査 2 回目）: 404 / 410 は、前に pending を見ていない行ならすぐ final（印は付かない・delivery.ts
+  // asyncMetaFinalFailureSql）。見ていた行は 1 回では止めず、間隔をあけて取り直し、別の時刻に ASYNC_GONE_CONFIRM_STREAK 回
+  // 続いたら final。続いた回数と最初の時刻を残し、SQL がそれを確かめてから売り手の失敗に数える。
+  const prevSawPending = prev?.sawPending === true;
+  const prevStreak = typeof prev?.goneStreak === "number" && Number.isFinite(prev.goneStreak) && prev.goneStreak > 0 ? Math.floor(prev.goneStreak) : 0;
+  const goneStreak = r.outcome === "gone" ? prevStreak + 1 : 0;
+  const goneFirstAt =
+    r.outcome !== "gone" ? null : prevStreak > 0 && typeof prev?.goneFirstAt === "string" ? prev.goneFirstAt : at;
+  const goneFinal = r.outcome === "gone" && (!prevSawPending || goneStreak >= ASYNC_GONE_CONFIRM_STREAK);
+  const terminal = delivered || goneFinal || r.outcome === "failed" || r.outcome === "refused";
   return {
     fetchedAt: at,
     firstFetchedAt: typeof prev?.firstFetchedAt === "string" ? prev.firstFetchedAt : at,
@@ -309,6 +328,9 @@ export function nextAsyncMeta(
     final: terminal || attempts >= ASYNC_FOLLOW_MAX_ATTEMPTS,
     hasContent: r.hasContent === true,
     ...(delivered && r.l2 ? { l2Status: r.l2.status } : {}),
+    sawPending: prevSawPending || r.outcome === "pending",
+    goneStreak,
+    goneFirstAt,
   };
 }
 
@@ -522,7 +544,9 @@ async function loadCandidates(db: Executor, now: Date): Promise<AsyncCandidate[]
     FROM x402_l1_purchases p
     JOIN x402_endpoints e ON e.id = p.endpoint_id
     -- blind-allow: 内部の cron だけが読む。盲検の行は購入と同じブラウザの UA で取りに行き、公開の面には何も出さない。
+    -- 2026-12-09（監査 2 回目 R8）: 盲検の期間（blind_until が未来）の行は取りに行かない。期間が過ぎたら取りに行く。
     WHERE p.status = 'settled' AND p.http_status_paid = ${ACCEPTED_NOT_DONE_HTTP}
+      AND (p.blind_until IS NULL OR p.blind_until <= ${now.toISOString()}::timestamptz)
       AND jsonb_typeof(p.raw_response_meta) = 'object'
       AND p.attempted_at >= ${now.toISOString()}::timestamptz - make_interval(days => ${ASYNC_FOLLOW_MAX_ROW_AGE_DAYS})
       AND p.attempted_at <= ${now.toISOString()}::timestamptz - make_interval(mins => ${ASYNC_FOLLOW_MIN_ROW_AGE_MINUTES})
