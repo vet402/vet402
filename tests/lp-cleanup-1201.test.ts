@@ -23,8 +23,9 @@ test("home lower sections: headings, body copy, and clear CTAs", () => {
   assert.match(page, /href="\/erc-8004" className=\{s\.inlineLink\}/);
   assert.match(page, /ERC-8004 reputation feedback from x402 payments/);
   assert.doesNotMatch(page, /See the ERC-8004 overview/);
-  assert.match(page, /USE_VET402_CARDS/);
-  assert.match(page, /linksTwo/);
+  // 2026-12-09 redesign: the two "Use vet402" cards became the hero button and the pricing badge link.
+  assert.match(page, /target: "connect_agent"/);
+  assert.match(page, /target: "record_badge"/);
   const pricing = page.slice(page.indexOf('id="home-pricing"'), page.indexOf("</section>", page.indexOf('id="home-pricing"')));
   assert.doesNotMatch(pricing, /href="\/pricing" className=\{s\.inlineLink\}/);
   assert.match(pricing, /href="\/pricing" className=\{s\.btn\}/);

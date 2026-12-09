@@ -46,20 +46,7 @@ export const viewport: Viewport = {
   ],
 };
 
-/* vet402 front page, DIRECTION CONTRACT (2026-11-08, owner 11/07 23:41 and 23:49)
-
-   THESIS   The safety layer between agents that pay and APIs that get paid, said in one
-            line, then proved with one real purchase. Refuses the old memo-as-front-page
-            and the SaaS card grid.
-   WORLD    Neutral greys only (R = G = B). Light: white, #000 and #333 ink, #f7f7f7 and
-            #dedede hairlines. Dark: #090909, four greys, white rules at low alpha. Inter for
-            words, Fragment Mono only for hosts, transactions and table numbers.
-   STORY    What it is, that it is real (a purchase card and counts with a read time), what
-            goes wrong, where it sits, what is live and what is coming, then the open data.
-   FIRST    Headline, one sentence, two ways in (buyer, seller). Right: the latest real
-   VIEWPORT purchase as a record. Under both: four counts from the state read and its time.
-   SOURCE   .company/WORK_ORDERS.md "LP の見た目を一新する" in the operator repo. The full
-            previous front page lives at /memo, unchanged. */
+/* vet402 front page (2026-12-09 redesign): one question answered by one real receipt. World: DESIGN.md "Front page". */
 
 const inter = Inter({
   subsets: ["latin"],
@@ -79,6 +66,7 @@ function daysBetween(fromIso: string, toIso: string): number | null {
 
 const ENTRY_CARDS = [
   {
+    level: "L0 · L1 · L2",
     title: "Before you pay",
     sentence: "Check what a seller delivered before an agent signs.",
     href: "/#lp-paste-url",
@@ -86,6 +74,7 @@ const ENTRY_CARDS = [
     linkLabel: "Check a seller",
   },
   {
+    level: "spend guard",
     title: "While you pay",
     sentence: "The spend guard in @vet402/sdk caps each payment and refuses when a rule fails.",
     // 2026-11-10: #quickstart は判定 API の curl の手順で、spend guard の説明は #packages にある。
@@ -94,6 +83,7 @@ const ENTRY_CARDS = [
     linkLabel: "Spend guard in the SDK",
   },
   {
+    level: "receipts",
     title: "After you pay",
     sentence: "Public records list each purchase with its transaction and what came back.",
     href: "/observatory",
@@ -102,24 +92,6 @@ const ENTRY_CARDS = [
   },
 ] as const;
 
-const USE_VET402_CARDS = [
-  {
-    title: "Paying agents",
-    sentence: "Add the seller check before an agent signs an x402 payment.",
-    href: "/connect",
-    event: "home_cta" as const,
-    props: { target: "connect_agent" as const },
-    linkLabel: "Add this check to a paying agent",
-  },
-  {
-    title: "API sellers",
-    sentence: "Show buyers a public record badge on the API you sell.",
-    href: "/docs/api#packages",
-    event: "home_cta" as const,
-    props: { target: "record_badge" as const },
-    linkLabel: "Add a record badge to an API you sell",
-  },
-] as const;
 
 const FOOT_MAIN = [
   { label: "Methodology", href: "/observatory/methodology" },
@@ -130,6 +102,54 @@ const FOOT_MAIN = [
   // 2026-12-04: Privacy sits in the same row as GitHub.
   { label: "Privacy", href: "/legal/privacy" },
 ] as const;
+
+type StampKind = "pass" | "unverified" | "fail";
+
+/** The three checks on the receipt, from the real row (L1, L2) and the listing's latest decision (L0). */
+function stampsOf(
+  receipt: NonNullable<Awaited<ReturnType<typeof getHomeExampleCached>>>["receipt"],
+  decision: NonNullable<Awaited<ReturnType<typeof getHomeExampleCached>>>["decision"] | null,
+): { level: string; label: string; value: string; kind: StampKind }[] {
+  const l0 = decision?.l0.status ?? null;
+  const l2 = receipt.l2;
+  return [
+    {
+      level: "L0",
+      label: "402 answer can be paid",
+      value: l0 ?? "not read",
+      kind: l0 === "pass" ? "pass" : l0 === "fail" ? "fail" : "unverified",
+    },
+    {
+      level: "L1",
+      label: "paid, settled, delivered",
+      value: `${cardDeliveredLabel(receipt)}${receipt.httpStatus !== null ? ` · HTTP ${receipt.httpStatus}` : ""}`,
+      kind: receipt.delivered ? "pass" : receipt.held ? "unverified" : "fail",
+    },
+    {
+      level: "L2",
+      label: "answer matches its declaration",
+      value: l2 ? l2.replace(/_/g, " ") : "not checked",
+      kind: l2 === "match" ? "pass" : l2 === "mismatch" ? "fail" : "unverified",
+    },
+  ];
+}
+
+function VerdictStamp({ kind }: { kind: StampKind }) {
+  return (
+    <svg className={s.stampMark} viewBox="0 0 24 24" width="24" height="24" aria-label={kind} role="img">
+      {kind === "pass" ? <rect x="2" y="2" width="20" height="20" fill="currentColor" /> : null}
+      {kind === "unverified" ? (
+        <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
+      ) : null}
+      {kind === "fail" ? (
+        <>
+          <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" />
+          <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2" />
+        </>
+      ) : null}
+    </svg>
+  );
+}
 
 export default async function Home() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -248,76 +268,75 @@ export default async function Home() {
       />
 
       <main className={s.wrap}>
-        <section aria-labelledby="lp-title" className={s.hero}>
-          <div className={s.heroText}>
-            <h1 id="lp-title" className={s.h1}>
-              Know if an x402 seller delivers before your agent pays.
+        <section aria-labelledby="lp-title" className={s.qHero}>
+          <div className={s.qText}>
+            <h1 id="lp-title" className={s.qTitle}>
+              <span>You paid.</span> <span>Did it arrive?</span>
             </h1>
-            {/* 2026-12-08 監査 r2 A−8: 代替（自分で払って試す）より何が速いかを h1 の直下に1行。数は公開 state の
-                l1.endpointsSettled（描画時に読む）。読めないときは数の無い主張を出さず、行ごと出さない。
-                語数は tests/home-density.test.ts の上限（main 157 語）に収める。 */}
-            {endpointsPaid !== null && (
-              <p className={s.quick}>
-                Faster than a test payment: vet402 paid{" "}
-                <span className={s.nowrap}>{fmt(endpointsPaid)}</span> endpoints. One GET returns the record.
-              </p>
-            )}
-            <p className={s.lede}>
-              vet402 pays x402 sellers with its own money and publishes what came back. Paste a URL to see the record.
-              These are measurements, not a guarantee.
+            <p className={`${s.qLede} ${s.lede}`}>
+              Know if an x402 seller delivers before your agent pays. vet402 pays with its own money and publishes what
+              came back. Measurements, not a guarantee.
             </p>
-            <PasteCheck cls={s} />
-            <p className={s.forTypeRow}>
-              <Link href="/for/agent-developers" className={s.forTypeLink}>
-                For agent developers
-              </Link>
-              <span className={s.forTypeSep} aria-hidden="true">
-                ·
-              </span>
-              <Link href="/for/wallets" className={s.forTypeLink}>
-                For wallets
-              </Link>
-              <span className={s.forTypeSep} aria-hidden="true">
-                ·
-              </span>
-              <Link href="/for/operators" className={s.forTypeLink}>
-                For operators
-              </Link>
-            </p>
-            <p className={s.body}>
-              Read more:{" "}
-              <Link href="/x402/seller-reputation-api" className={s.inlineLink}>
-                x402 seller reputation API
-              </Link>
-              ,{" "}
-              <Link href="/x402/trust-score" className={s.inlineLink}>
-                x402 trust score
-              </Link>
-              , and{" "}
-              <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.inlineLink}>
-                do x402 sellers deliver after payment
-              </Link>
-              .
-            </p>
+            <div className={s.qActions}>
+              <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
+                Add to your agent
+              </TrackedLink>
+              <a href="#lp-check" className={s.btnQuiet}>
+                Check a seller
+              </a>
+            </div>
+            {ledger && readAt ? (
+              <dl className={s.facts} aria-label="The public ledger in four counts">
+                <div>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settled" className={s.inlineLink} />
+                  </dt>
+                  <dd>{fmt(ledger.settled)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <MetricGlossaryLink id="l1-delivered" className={s.inlineLink} />
+                  </dt>
+                  <dd>{fmt(ledger.delivered)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settledNotDelivered" className={s.inlineLink}>
+                      Settled, not delivered
+                    </MetricGlossaryLink>
+                  </dt>
+                  <dd>{fmt(notDelivered)}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <MetricGlossaryLink id="l1-settledResultUnseen" className={s.inlineLink}>
+                      Settled, result not seen
+                    </MetricGlossaryLink>
+                  </dt>
+                  <dd>{fmt(stats?.l1.settledResultUnseen ?? 0)}</dd>
+                </div>
+              </dl>
+            ) : null}
           </div>
 
           {receipt ? (
-            <figure className={`${s.record} ${s.rise2}`} aria-labelledby="lp-record">
-              <figcaption id="lp-record" className={s.recordHead}>
-                <span>
-                  <b>Latest purchase</b> by vet402
-                </span>
+            <div className={s.receiptStage}>
+            <span className={s.receiptSheet} aria-hidden="true" />
+            <span className={`${s.receiptSheet} ${s.receiptSheet2}`} aria-hidden="true" />
+            <figure className={s.receipt} aria-labelledby="lp-record">
+              <figcaption id="lp-record" className={s.receiptHead}>
+                <span>vet402 receipt</span>
                 <time dateTime={receipt.attemptedAt}>{utc(receipt.attemptedAt, false)} UTC</time>
               </figcaption>
-              <dl className={s.recordRows}>
+              <dl className={s.receiptRows}>
                 <div>
                   <dt>Seller</dt>
                   <dd className={s.mono}>{receipt.url}</dd>
                 </div>
                 <div>
                   <dt>Paid</dt>
-                  <dd>
-                    {receipt.amount} {receipt.asset} on {receipt.chain}
+                  <dd className={s.mono}>
+                    {receipt.amount} {receipt.asset} · {receipt.chain}
                   </dd>
                 </div>
                 <div>
@@ -332,88 +351,84 @@ export default async function Home() {
                     )}
                   </dd>
                 </div>
-                <div>
-                  <dt>Delivered</dt>
-                  <dd>
-                    <b>{cardDeliveredLabel(receipt)}</b>
-                    {receipt.httpStatus !== null ? <span className={s.mono}> · HTTP {receipt.httpStatus}</span> : null}
-                  </dd>
-                </div>
-                {sellerLine ? (
-                  <div>
-                    <dt>This seller</dt>
-                    <dd>
-                      {sellerLine.lead}
-                      <span className={s.nowrap}>{sellerLine.days}</span>
-                      {sellerLine.tail}
-                    </dd>
-                  </div>
-                ) : null}
               </dl>
-              <p className={s.recordFoot}>
-                A real row from the {}
-                <a href="/api/v1/observatory/export.csv?days=1">public export</a>, not a sample. A seller check needs no
-                key.
-                {days !== null ? (
+              <ol className={s.stamps} aria-label="What vet402 checked">
+                {stampsOf(receipt, decision).map((st) => (
+                  <li key={st.level} className={s.stamp}>
+                    <VerdictStamp kind={st.kind} />
+                    <span className={s.stampName}>
+                      <b>{st.level}</b> {st.label}
+                    </span>
+                    <span className={s.stampValue}>{st.value}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className={s.receiptFoot}>
+                A real row from the <a href="/api/v1/observatory/export.csv?days=1">public export</a>, not a sample.
+                {sellerLine ? (
                   <>
                     {" "}
-                    <MetricGlossaryLink id="days-running" className={s.inlineLink} />: {fmt(days)} since{" "}
-                    {FIRST_SETTLED_AT.slice(0, 10)}.
+                    {sellerLine.lead}
+                    <span className={s.nowrap}>{sellerLine.days}</span>
+                    {sellerLine.tail}
                   </>
                 ) : null}
               </p>
             </figure>
+            </div>
           ) : null}
+        </section>
 
+        <section id="lp-check" aria-labelledby="lp-check-title" className={s.section}>
+          <h2 id="lp-check-title" className={s.h2}>
+            Check a seller
+          </h2>
+          <p className={s.body}>Paste a URL to see the record. No key needed.</p>
+          <PasteCheck cls={s} />
+        </section>
+
+        {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
+
+        <section aria-labelledby="lp-entries" className={s.section}>
+          <h2 id="lp-entries" className={s.h2}>
+            Before, while, after paying
+          </h2>
+          <ul className={s.moments}>
+            {ENTRY_CARDS.map((card) => (
+              <li key={card.href}>
+                <TrackedLink href={card.href} event={card.event} className={s.moment}>
+                  <span className={s.momentLevel}>{card.level}</span>
+                  <span className={s.linkName}>{card.title}</span>
+                  <span className={s.linkTag}>{card.sentence}</span>
+                  <span className={`${s.linkTag} ${s.linkCta}`}>{card.linkLabel} →</span>
+                </TrackedLink>
+              </li>
+            ))}
+          </ul>
           {ledger && readAt ? (
-            <div className={s.heroFacts}>
-              <dl className={s.facts} aria-label="The public ledger in four counts">
-                <div className={s.fact}>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settled" className={s.inlineLink} />
-                  </dt>
-                  <dd>{fmt(ledger.settled)}</dd>
-                </div>
-                <div className={s.fact}>
-                  <dt>
-                    <MetricGlossaryLink id="l1-delivered" className={s.inlineLink} />
-                  </dt>
-                  <dd>{fmt(ledger.delivered)}</dd>
-                </div>
-                <div className={s.fact}>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settledNotDelivered" className={s.inlineLink}>
-                      Settled, not delivered
-                    </MetricGlossaryLink>
-                  </dt>
-                  <dd>{fmt(notDelivered)}</dd>
-                </div>
-                <div className={s.fact}>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settledResultUnseen" className={s.inlineLink}>
-                      Settled, result not seen
-                    </MetricGlossaryLink>
-                  </dt>
-                  <dd>{fmt(stats?.l1.settledResultUnseen ?? 0)}</dd>
-                </div>
-                <div className={s.fact}>
-                  <dt>
-                    <MetricGlossaryLink id="l1-inconclusiveSettled" className={s.inlineLink}>
-                      Settled, inconclusive (4xx)
-                    </MetricGlossaryLink>
-                  </dt>
-                  <dd>{fmt(inconclusiveSettled)}</dd>
-                </div>
-              </dl>
+            <div className={`${s.heroFacts} ${s.liveData}`}>
+              <p className={s.readAt}>
+                <Link href="/observatory/methodology" className={s.inlineLink}>
+                  Methodology
+                </Link>
+                {" · "}
+                <Link href="/x402/seller-reputation-api" className={s.inlineLink}>
+                  x402 seller reputation API
+                </Link>
+                {" · "}
+                <Link href="/x402/trust-score" className={s.inlineLink}>
+                  x402 trust score
+                </Link>
+                {" · "}
+                <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.inlineLink}>
+                  do x402 sellers deliver after payment
+                </Link>
+              </p>
               {l1Rates ? (
-                <L1DeliveredRatesTable
-                  delivered={stats!.l1.delivered}
-                  rates={l1Rates}
-                  className="mt-4"
-                />
+                <L1DeliveredRatesTable delivered={stats!.l1.delivered} rates={l1Rates} className="mt-4" />
               ) : null}
               <p className={s.readAt}>
-                Read from the {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+                Read from the{" "}
                 <Link href="/observatory/state" className={s.inlineLink}>
                   public state page
                 </Link>{" "}
@@ -421,14 +436,21 @@ export default async function Home() {
                 <time dateTime={readAt}>
                   {ledger.readDate} {ledger.readTime} UTC
                 </time>
-                . Delivered means a non-empty 2xx. A 4xx is inconclusive, because it can come from the shape of
-                vet402&apos;s own request.
+. Delivered means a non-empty 2xx. A 4xx is inconclusive, because it can come from the shape of
+                vet402&apos;s own request.{" "}
+                <MetricGlossaryLink id="l1-inconclusiveSettled" className={s.inlineLink}>
+                  Settled, inconclusive (4xx)
+                </MetricGlossaryLink>
+                : {fmt(inconclusiveSettled)}.
+                {days !== null ? (
+                  <>
+                    {" "}
+                    <MetricGlossaryLink id="days-running" className={s.inlineLink} />: {fmt(days)} since{" "}
+                    {FIRST_SETTLED_AT.slice(0, 10)}.
+                  </>
+                ) : null}
                 <HomeLivenessNote linkClassName={s.statusLink} />{" "}
-                <a
-                  href="https://creativecommons.org/licenses/by/4.0/"
-                  className={s.inlineLink}
-                  rel="noopener"
-                >
+                <a href="https://creativecommons.org/licenses/by/4.0/" className={s.inlineLink} rel="noopener">
                   CC BY 4.0
                 </a>
                 .
@@ -444,72 +466,26 @@ export default async function Home() {
           )}
         </section>
 
-        {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
-
-        <section aria-labelledby="lp-entries" className={s.section}>
-          <h2 id="lp-entries" className="sr-only">
-            What vet402 helps you do
-          </h2>
-          <ul className={s.links}>
-            {ENTRY_CARDS.map((card) => (
-              <li key={card.href}>
-                <TrackedLink href={card.href} event={card.event}>
-                  <span className={s.linkName}>{card.title}</span>
-                  <span className={s.linkTag}>{card.sentence}</span>
-                  <span className={`${s.linkTag} ${s.linkCta}`}>
-                    {card.linkLabel} →
-                  </span>
-                </TrackedLink>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className={s.section} aria-labelledby="lp-erc8004">
-          <h2 id="lp-erc8004" className={s.h2}>
-            ERC-8004 agents
-          </h2>
-          <p className={s.body}>
-            ERC-8004 registers AI agents on chain. vet402 matches them to payTo addresses from its purchase ledger.{" "}
-            <Link href="/erc-8004" className={s.inlineLink}>
-              ERC-8004 reputation feedback from x402 payments
-            </Link>
-            .
-          </p>
-        </section>
-
-        <section className={s.section} aria-labelledby="lp-use-vet402">
-          <h2 id="lp-use-vet402" className={s.h2}>
-            Use vet402
-          </h2>
-          <ul className={`${s.links} ${s.linksTwo}`}>
-            {USE_VET402_CARDS.map((card) => (
-              <li key={card.href}>
-                <TrackedLink href={card.href} event={card.event} props={card.props}>
-                  <span className={s.linkName}>{card.title}</span>
-                  <span className={s.linkTag}>{card.sentence}</span>
-                  <span className={`${s.linkTag} ${s.linkCta}`}>
-                    {card.linkLabel} →
-                  </span>
-                </TrackedLink>
-              </li>
-            ))}
-          </ul>
-        </section>
-
         <section className={`${s.section} ${s.sectionLast}`} aria-labelledby="home-pricing">
           <h2 id="home-pricing" className={s.h2}>
             Pricing
           </h2>
           <p className={s.body}>
-            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month. Seller
-            checks need no key.
+            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.
           </p>
           <div className={s.sectionAction}>
             <Link href="/pricing" className={s.btn}>
               See pricing
             </Link>
+            <TrackedLink href="/docs/api#packages" event="home_cta" props={{ target: "record_badge" }} className={s.btnQuiet}>
+              Add a record badge
+            </TrackedLink>
           </div>
+          <p id="lp-erc8004" className={s.body}>
+            <Link href="/erc-8004" className={s.inlineLink}>
+              ERC-8004 reputation feedback from x402 payments
+            </Link>
+          </p>
           <HomeIndexedSellers
             headingClassName={s.subh}
             bodyClassName={s.body}
@@ -521,6 +497,24 @@ export default async function Home() {
 
       <footer className={s.wrap}>
         <div className={s.foot}>
+          <p className={s.forTypeRow}>
+            <Link href="/for/agent-developers" className={s.forTypeLink}>
+              For agent developers
+            </Link>
+            <span className={s.forTypeSep} aria-hidden="true">
+              ·
+            </span>
+            <Link href="/for/wallets" className={s.forTypeLink}>
+              For wallets
+            </Link>
+            <span className={s.forTypeSep} aria-hidden="true">
+              ·
+            </span>
+            <Link href="/for/operators" className={s.forTypeLink}>
+              For operators
+            </Link>
+          </p>
+
           {[FOOT_MAIN].map((links, row) => (
             <ul key={row} className={s.footLinks}>
               {links.map((f) =>

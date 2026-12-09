@@ -23,13 +23,15 @@ test("every colour in the front page stylesheet is a neutral grey (R = G = B)", 
 });
 
 test("buyer and seller links sit below the fold, not in the hero", () => {
-  const hero = page.slice(page.indexOf('className={s.hero}'), page.indexOf("</section>", page.indexOf("<PasteCheck")));
+  // 2026-12-09 redesign (owner chose "the question and the receipt"): the buyer action is the hero's first
+  // button, the seller action sits in the pricing section below the fold.
+  const hero = page.slice(page.indexOf("className={s.qHero}"), page.indexOf('id="lp-check"'));
   assert.doesNotMatch(hero, /position: "hero_buyer"/);
-  const useBlock = page.slice(page.indexOf("USE_VET402_CARDS"), page.indexOf("const FOOT_MAIN"));
-  const ctas = [...useBlock.matchAll(/target: "([^"]+)" as const/g)].map((m) => m[1]);
+  const ctas = [...page.matchAll(/target: "([^"]+)" \}\}/g)].map((m) => m[1]);
   assert.deepEqual(ctas, ["connect_agent", "record_badge"]);
-  assert.match(useBlock, /href: "\/connect"/);
-  assert.match(useBlock, /href: "\/docs\/api#packages"/);
+  assert.match(hero, /href="\/connect" event="home_cta" props=\{\{ target: "connect_agent" \}\}/);
+  const pricing = page.slice(page.indexOf('aria-labelledby="home-pricing"'));
+  assert.match(pricing, /href="\/docs\/api#packages" event="home_cta" props=\{\{ target: "record_badge" \}\}/);
   assert.equal((page.match(/<h1\b/g) ?? []).length, 1);
 });
 

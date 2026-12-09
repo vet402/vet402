@@ -67,28 +67,20 @@ test("the home route does not paint the strip, and other routes keep a linked qu
 });
 
 test("the first screen stacks text, counts, then the card, and the card meets the caps", () => {
-  const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".h1 {"));
+  // 2026-12-09 redesign (owner chose "the question and the receipt"): question, lede, two actions and the
+  // four counts on the left, the receipt of a real purchase on the right; one column under 960px.
+  const hero = css.slice(css.indexOf(".qHero {"), css.indexOf(".qHero::before"));
+  assert.match(hero, /grid-template-columns:\s*minmax\(0, 7fr\) minmax\(0, 5fr\)/);
   assert.match(hero, /align-items:\s*start/);
-  assert.match(hero, /column-gap:\s*72px/);
-  assert.match(hero, /padding:\s*72px 0 0/);
-  assert.match(css, /grid-area:\s*text/);
-  assert.match(css, /grid-area:\s*card/);
-  assert.match(css, /grid-area:\s*facts/);
-  assert.match(css, /grid-area:\s*note/);
-  const mobile = css.slice(css.indexOf("@media (max-width: 960px)"));
-  assert.match(mobile, /"text"\s*"card"\s*"facts"/);
-  assert.match(mobile, /padding:\s*24px 0 0/);
-  assert.match(mobile, /\.actions\s*\{[^}]*margin-top:\s*20px/);
-  assert.match(css, /\.record\s*\{[^}]*margin:\s*7px 0 0/s);
-  assert.match(css, /\.fact dd\s*\{[^}]*line-height:\s*1\.1/s);
-  assert.match(css, /\.fact dd\.factSince\s*\{[^}]*margin:\s*4px 0 0/s);
-  assert.match(css, /\.fact dd\.factSince\s*\{[^}]*line-height:\s*1\.3/s);
-  assert.match(page, /className=\{s\.heroText\}/);
-  assert.match(page, /className=\{s\.heroFacts\}/);
-  const textAt = page.indexOf("s.heroText");
-  const factsAt = page.indexOf("s.heroFacts");
-  const cardAt = page.indexOf("s.record");
-  assert.ok(textAt < cardAt && cardAt < factsAt, "source order is text, card, counts");
+  assert.match(css, /@media \(max-width: 960px\)\s*\{\s*\.qHero\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(css, /\.qTitle\s*\{[^}]*font-size:\s*clamp\([^)]*6rem\)/s);
+  assert.match(css, /\.qTitle\s*\{[^}]*letter-spacing:\s*-0\.04em/s);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.stampMark\s*\{\s*animation:\s*none/);
+  const textAt = page.indexOf("className={s.qText}");
+  const factsAt = page.indexOf("className={s.facts}");
+  const cardAt = page.indexOf("className={s.receipt}");
+  assert.ok(textAt >= 0 && textAt < factsAt && factsAt < cardAt, "source order is text, counts, receipt");
+  assert.match(page, /className=\{`\$\{s\.heroFacts\} \$\{s\.liveData\}`\}/);
 });
 
 test("a one-call seller row names the sample, and the day phrase does not wrap", () => {
@@ -119,8 +111,10 @@ test("the first screen defines the record and does not say 2xx or lookups", () =
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
   assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
   assert.equal(cardDeliveredLabel({ held: true, delivered: false, httpStatus: 400 }), "held, inconclusive");
-  const card = page.slice(page.indexOf("lp-record"), page.indexOf("lp-entries"));
-  assert.match(card, /cardDeliveredLabel\(receipt\)/);
+  const card = page.slice(page.indexOf("lp-record"), page.indexOf('id="lp-check"'));
+  assert.match(card, /stampsOf\(receipt, decision\)/);
+  const stamps = page.slice(page.indexOf("function stampsOf"), page.indexOf("function VerdictStamp"));
+  assert.match(stamps, /cardDeliveredLabel\(receipt\)/);
   assert.doesNotMatch(card, /yes, 2xx|lookups a month/);
   const lede = page.slice(page.indexOf("s.lede"), page.indexOf("<PasteCheck"));
   assert.doesNotMatch(lede, /—|–|;|\b(we|our)\b/);
