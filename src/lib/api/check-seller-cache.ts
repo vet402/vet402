@@ -14,7 +14,7 @@ import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { classifyQuery } from "@/lib/resolve/classify";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
-import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
+import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
 import { checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
@@ -76,7 +76,7 @@ function checkSellerForStore(out: CheckSellerOutput): CheckSellerOutput {
 }
 
 function ensureWatchHint(out: CheckSellerOutput): CheckSellerOutput {
-  return out.watch ? out : { ...out, watch: CHECK_SELLER_WATCH_HINT };
+  return withWatchHint(out);
 }
 
 /** 返す形。呼び手ごとの値をこの要求の URL から作る。 */

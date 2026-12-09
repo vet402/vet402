@@ -49,7 +49,21 @@ function fakeDeps(found: boolean): McpDeps {
   } as unknown as McpDeps;
 }
 
+test("flag off: keyless /check and MCP carry no watch entry (answer unchanged)", async () => {
+  const prev = process.env.PAID_CHANGE_NOTIFY;
+  delete process.env.PAID_CHANGE_NOTIFY;
+  try {
+    const mcp = await checkSeller(fakeDeps(false), { url: "https://api.example.org/x" });
+    assert.equal("watch" in mcp, false);
+    const res = await handleCheck(new Request("https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.org%2Fx"), fakeDeps(false));
+    assert.equal("watch" in (await res.json()), false);
+  } finally {
+    if (prev === undefined) delete process.env.PAID_CHANGE_NOTIFY; else process.env.PAID_CHANGE_NOTIFY = prev;
+  }
+});
+
 test("keyless /check adds watch entry; other fields match MCP check_x402_seller", async () => {
+  process.env.PAID_CHANGE_NOTIFY = "1";
   const deps = fakeDeps(false);
   const mcp = await checkSeller(deps, { url: "https://api.example.org/x" });
   assert.deepEqual(mcp.watch, CHECK_SELLER_WATCH_HINT);

@@ -25,7 +25,7 @@ import { isDelivered } from "@/lib/observatory/delivery";
 import { resolveSellerPage, type SellerPageData, type ShownRow } from "@/lib/sellers/board";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
-import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
+import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
 import { settledVerdictAlternativesOf, verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
@@ -408,7 +408,7 @@ export async function checkSeller(
     const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
-    return {
+    return withWatchHint({
       ...fitBudget<CheckSellerOutput>(
         {
           evidence_age: null,
@@ -447,8 +447,7 @@ export async function checkSeller(
         },
         ["same_host_listings"],
       ),
-      watch: CHECK_SELLER_WATCH_HINT,
-    };
+    });
   }
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
@@ -539,7 +538,7 @@ export async function checkSeller(
     fitBudget(out, ["l1_purchases", "reason_codes"]);
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
-  return { ...out, watch: CHECK_SELLER_WATCH_HINT };
+  return withWatchHint(out);
 }
 
 // ------------------------------------------------------------
