@@ -7,11 +7,11 @@ import {
   ERC8004_PAGE_NOT_COUNTED,
   erc8004BaseTotals,
   erc8004HeadlineChainLabel,
-  erc8004KeylessCheckHref,
   erc8004MatchedFraction,
   shortErc8004Address,
 } from "@/lib/observatory/erc8004-page";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { agentPagePath } from "@/lib/erc8004-pages/agents";
 
 export function Erc8004ObservatoryView({ data }: { data: Erc8004MatchRead }) {
   const baseTotals = erc8004BaseTotals(data);
@@ -167,10 +167,9 @@ export function Erc8004ObservatoryView({ data }: { data: Erc8004MatchRead }) {
                         ) === i,
                     )
                     .map((row) => {
-                      const checkHref = erc8004KeylessCheckHref(
-                        row.chainId,
-                        row.agentId,
-                      );
+                      // 2026-12-09: link the agent's own page. The keyless feedback API answered 404
+                      // (feedback_not_found) for 107 of these rows, so the link read as broken.
+                      const checkHref = agentPagePath(row);
                       return (
                         <tr key={`${row.chainId}:${row.agentId}:${row.payTo}`}>
                           <td className="text-brand font-mono text-sm">
@@ -223,13 +222,12 @@ export function Erc8004ObservatoryView({ data }: { data: Erc8004MatchRead }) {
       </p>
       <p className="doc-p text-[0.8125rem] text-brand-lift">
         This page reuses the shared ERC-8004 read for up to{" "}
-        {PUBLIC_READ_REVALIDATE} seconds. The check links on Base agent ids call
-        the keyless{" "}
+        {PUBLIC_READ_REVALIDATE} seconds. Each agent id opens that agent&apos;s
+        page with its vet402 purchases. On-chain feedback is in the keyless{" "}
         <a href="/docs/api" className="doc-link">
           ERC-8004 check API
-        </a>{" "}
-        with vet402&apos;s attest writer client when on-chain feedback exists
-        from that writer.
+        </a>
+        .
       </p>
     </>
   );

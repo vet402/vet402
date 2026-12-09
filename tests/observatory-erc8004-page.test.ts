@@ -84,7 +84,9 @@ test("Erc8004ObservatoryView renders headline fraction from reader fields", () =
   assert.match(html, /185 of 1,180,301/);
   assert.match(html, /2 of 50,000/);
   assert.match(html, /0 of 12,000/);
-  assert.match(html, /href="\/api\/v1\/erc8004\/check\?/);
+  assert.match(html, /href="\/erc-8004\/agents\/base\/185"/);
+  // 2026-12-09: the row no longer links the feedback API, which answered 404 for agents without feedback.
+  assert.doesNotMatch(html, /href="\/api\/v1\/erc8004\/check\?/);
 });
 
 test("observatory erc8004 page module uses getErc8004MatchCached", () => {
