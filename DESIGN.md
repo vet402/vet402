@@ -2,35 +2,68 @@
 
 Do not mix them. A methodology page that looks like a dashboard card grid, or Operate chrome on the home page, is a product error.
 
-## Front page (monochrome)
+## Front page (monochrome, question and receipt, 2026-12-09)
 
-Neutral greys only (R = G = B). Light and dark follow `prefers-color-scheme`. Inter (`next/font/google`, `--font-inter`) carries words. Fragment Mono (`--font-fragment`, self-hosted) is only for hosts, transaction strings, and numeric cells in tables. Martian appears on the wordmark in the local top bar only.
+Neutral greys only (R = G = B), on white; dark follows `prefers-color-scheme`. The page owns one question, **"You paid. Did it arrive?"**, and answers it with a real receipt: the latest delivered purchase vet402 made with its own money, read from the public export, not a sample. No paste-field-first hero, no card grid.
 
-Applies to: `/` only. `SiteChrome` hides the shared header and footer on `/` only. Implementation: `src/app/page.tsx`, `src/app/home.module.css`. The home first screen is paste-and-check only (2026-11-21): one `h1`, one lede, the URL field and Check as the primary action, purchase card and four counts with `readAt`, then entry links below the fold.
+Applies to: `/` only. `SiteChrome` hides the shared header and footer on `/` only. Implementation: `src/app/page.tsx`, `src/app/home.module.css` (sections from `2026-12-09` on; the receipt and its stack live there). Direction contract: `.impeccable/surfaces/src-app-page-tsx.md`.
+
+This replaces the 2026-11-21 first screen that was paste-and-check only (URL field as the hero). The paste check now sits directly below the hero as "Check a seller".
+
+### First screen (`.qHero`)
+
+Two columns, 7fr / 5fr, gap `clamp(40px, 6vw, 88px)`; one column under `960px` (receipt capped at `560px`).
+
+- Left: `h1` in two lines ("You paid." / "Did it arrive?"), Inter 800, `clamp(3.25rem, 8.2vw, 6rem)`, line-height `0.96`, tracking `-0.04em`. One lede (`clamp(1.0625rem, 1.5vw, 1.25rem)`, max `32em`). Two square buttons (radius `0`, min-height `52px`): **Add to your agent** filled black, **Check a seller** outlined in ink. Then four ledger counts under a 1px ink rule: Fragment Mono numbers (`clamp(1.375rem, 2.2vw, 1.75rem)`, tabular) over Inter labels; 2 x 2 under `760px`.
+- Right: the receipt stack.
+- Ground: a 22px dot grid (`rgba(0,0,0,.09)`, dark `rgba(255,255,255,.08)`) behind the first screen only, fading out at the bottom. The paste field lives in the next section (`#lp-check`), not in the hero.
+
+### The receipt (signature component)
+
+- **Sheet:** 1px ink border, page background, padding `26px 28px 22px`. Head: "vet402 receipt" and the purchase time in UTC (Fragment Mono) over a **2px ink rule**. The small uppercase, tracked head is the receipt's own printed header; it is not a label style for headings elsewhere.
+- **Rows:** Seller, Paid (amount, asset, chain), Transaction (explorer link when public). Labels Inter in `--lp-ink-3`; values Fragment Mono. Foot: source line (public export link) above a dashed rule.
+- **Stamps L0 / L1 / L2:** one row each with a 28px SVG mark, `L0`–`L2` in bold plus a plain label, and the value in Fragment Mono on the right. Shapes carry the verdict, never hue:
+  - filled square = pass
+  - dashed square (`stroke-dasharray 4 3`) = unverified / not checked
+  - square with a cross = fail
+  The L0–L2 story is told by these stamps; no separate L0–L2 section on `/`.
+- **Paper stack and tilt:** two blank sheets behind the receipt, offset and rotated (`translate(14px,14px) rotate(1.6deg)` and `translate(26px,26px) rotate(3.2deg)` at 0.7 opacity). The receipt rests at `rotateX(2deg) rotateY(-4deg)` under `perspective: 1400px` with a three-layer soft shadow; on hover it straightens and lifts `6px`. Soft, neutral shadows only; no hard offset shadow.
+- **Dark paper:** page `#090909`, receipt face `#161616` with a `rgba(255,255,255,.55)` border and a 1px inner top highlight, back sheets `#111111`.
+
+### Motion (once, on load)
+
+Print, then stamp. Back sheets fan out (`900ms`); the receipt prints top to bottom (clip-path reveal with a settling tilt, `1100ms`); then the stamps press in order L0, L1, L2 at `900 / 1040 / 1180ms` (scale `1.7` to `1`, blur `3px` to `0`, `520ms`). Ease `cubic-bezier(0.16, 1, 0.3, 1)` throughout. It plays once and never loops. Below the fold, the three moments row wipes in on scroll only where `animation-timeline: view()` exists. Primary hero button lifts `2px` on hover.
+
+**`prefers-reduced-motion: reduce`:** stamps, sheets, receipt print and the moments wipe do not animate (shown set); receipt, button and moment transitions are off.
+
+### Type
+
+Inter (`next/font/google`, `--font-inter`) carries every word: question, lede, buttons, labels, stamp names. Fragment Mono (`--font-fragment`, self-hosted) only for hosts, transaction strings, amounts, times and numbers (receipt values, stamp values, ledger counts). Martian appears on the wordmark in the local top bar only.
 
 ### Tokens (`home.module.css`, on `.lp`)
 
-Light default:
-
-| Token | Value |
-| --- | --- |
-| `--lp-bg` | `#ffffff` |
-| `--lp-surface` | `#f7f7f7` |
-| `--lp-ink` | `#000000` |
-| `--lp-ink-2` | `#333333` |
-| `--lp-ink-3` | `#5c5c5c` |
-| `--lp-ink-4` | `#6e6e6e` |
-| `--lp-rule` | `#dedede` |
-| `--lp-rule-soft` | `#ededed` |
-| `--lp-btn-bg` | `#000000` |
-| `--lp-btn-ink` | `#ffffff` |
-| `--lp-focus` | `#000000` |
-
-Dark (`prefers-color-scheme: dark`): same greys as the table in `home.module.css` (`--lp-bg` `#090909`, inks through `#8f8f8f`, rules at low white alpha).
+| Token | Light | Dark |
+| --- | --- | --- |
+| `--lp-bg` | `#ffffff` | `#090909` |
+| `--lp-surface` | `#f7f7f7` | `rgba(255,255,255,.03)` |
+| `--lp-ink` | `#000000` | `#f7f7f7` |
+| `--lp-ink-2` | `#333333` | `#d1d1d1` |
+| `--lp-ink-3` | `#5c5c5c` | `#a3a3a3` |
+| `--lp-ink-4` | `#6e6e6e` | `#8f8f8f` |
+| `--lp-rule` | `#dedede` | `rgba(255,255,255,.1)` |
+| `--lp-rule-soft` | `#ededed` | `rgba(255,255,255,.06)` |
+| `--lp-btn-bg` / `--lp-btn-ink` | `#000000` / `#ffffff` | `#f7f7f7` / `#090909` |
+| `--lp-focus` | `#000000` | `#f7f7f7` |
+| receipt face / back sheet (dark only, literal) | — | `#161616` / `#111111` |
 
 ### Front page rules
 
-Colours stay R = G = B greyscale with no accent hue. Mono only on hosts, transactions, and table numbers. Capability rows label shipped work **Live** and planned work **Coming**.
+- Colours stay R = G = B greyscale with no accent hue, in light and dark.
+- Verdict meaning comes from the stamp shape; grey ink may repeat, the mark must differ.
+- Mono only on hosts, transactions, amounts, times and numbers.
+- The receipt shows a real purchase from the public data, never a mock row. The four counts render only when the ledger has a read time (`readAt`), which is printed in the open-data block below.
+- Motion happens once on load, in the order print then stamp; reduced motion shows the finished state.
+- Capability rows label shipped work **Live** and planned work **Coming**.
 
 ## Public default (monochrome, 2026-11-29 D1)
 

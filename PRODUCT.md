@@ -33,4 +33,4 @@ Shown once at signup. Spare keys while a dashboard session is open. Otherwise `s
 
 ## Design worlds
 
-See `DESIGN.md`. Public pages are IETF RFC paper. The dashboard is a zinc operator app. Do not mix them.
+See `DESIGN.md`. The front page (`/`) is monochrome: one question answered by a real purchase receipt. Other public pages are the monochrome public default; only the methodology and legal documents are IETF RFC paper. The dashboard is a zinc operator app. Do not mix them.
