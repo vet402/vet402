@@ -36,6 +36,9 @@ export const RAIL402_DISCOVERY_URL = "https://mainnet.rail402.dev/discovery/reso
 /** Celo x402 facilitator discovery（2026-12-09）。x402_endpoints.source に入る値と URL。 */
 export const CELO_DISCOVERY_SOURCE = "celo_discovery";
 export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources";
+export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
+/** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
+export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
 
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
@@ -114,6 +117,14 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Blocky402 の後に取る（2026-12-09）。
     sync_times_utc: ["01:30"],
   },
+  {
+    source: SELLER_WELL_KNOWN_SOURCE,
+    name: "Sellers' own /.well-known/x402",
+    url: "https://agents.aigora.org/.well-known/x402",
+    protocol: "x402",
+    // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Celo の後に取る（2026-12-10）。
+    sync_times_utc: ["01:30"],
+  },
 ];
 
 /** 取り込みの cron の経路。テストが vercel.json と突き合わせる。 */
@@ -123,6 +134,7 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   circle_discovery: "/api/cron/catalog-sync-aux",
   blocky402_discovery: "/api/cron/catalog-sync-aux",
   celo_discovery: "/api/cron/catalog-sync-aux",
+  seller_well_known: "/api/cron/catalog-sync-aux",
 };
 
 /** /faq の節の id。resolver の documentation はここを指す。 */

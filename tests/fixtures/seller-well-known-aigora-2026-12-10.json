@@ -1,0 +1,220 @@
+{
+ "wellKnown": {
+  "version": 1,
+  "resources": [
+   "https://agents.aigora.org/extract",
+   "https://agents.aigora.org/x/search",
+   "https://evil.example/steal",
+   "http://agents.aigora.org/plain"
+  ]
+ },
+ "paymentRequired": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://agents.aigora.org/extract",
+   "description": "Public web page to clean markdown",
+   "mimeType": "application/json"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "10000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    "maxTimeoutSeconds": 120,
+    "extra": {
+     "name": "USDC",
+     "version": "2",
+     "aigoraContentVersion": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "info": {
+     "input": {
+      "type": "http",
+      "bodyType": "json",
+      "body": {
+       "url": "https://docs.celo.org/"
+      },
+      "method": "POST"
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "url": "https://docs.celo.org/",
+       "final_url": "https://docs.celo.org/",
+       "title": "Celo Documentation",
+       "markdown": "# Celo Documentation\n\n...",
+       "truncated": false,
+       "status_code": 200,
+       "engine": "firecrawl",
+       "source_authority": "provider_reported",
+       "fetched_at": "2026-09-29T12:00:00.000Z"
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "properties": {
+      "input": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "POST"
+         ]
+        },
+        "bodyType": {
+         "type": "string",
+         "enum": [
+          "json",
+          "form-data",
+          "text"
+         ]
+        },
+        "body": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string",
+           "format": "uri",
+           "maxLength": 2048,
+           "description": "Absolute public http(s) URL"
+          },
+          "request_id": {
+           "type": "string",
+           "description": "Optional idempotency key; also accepted as X-IDEMPOTENCY-KEY"
+          }
+         },
+         "required": [
+          "url"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "type",
+        "method",
+        "bodyType",
+        "body"
+       ],
+       "additionalProperties": false
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "properties": {
+          "url": {
+           "type": "string"
+          },
+          "final_url": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "description": "Provider-reported observed URL when supplied; null otherwise"
+          },
+          "title": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "maxLength": 4096
+          },
+          "markdown": {
+           "type": "string",
+           "maxLength": 200000
+          },
+          "truncated": {
+           "type": "boolean"
+          },
+          "status_code": {
+           "type": "integer"
+          },
+          "engine": {
+           "type": "string",
+           "enum": [
+            "firecrawl"
+           ]
+          },
+          "source_authority": {
+           "type": "string",
+           "enum": [
+            "provider_reported"
+           ]
+          },
+          "fetched_at": {
+           "type": "string",
+           "format": "date-time"
+          }
+         },
+         "required": [
+          "url",
+          "final_url",
+          "title",
+          "markdown",
+          "truncated",
+          "status_code",
+          "engine",
+          "source_authority",
+          "fetched_at"
+         ]
+        }
+       },
+       "required": [
+        "type"
+       ]
+      }
+     },
+     "required": [
+      "input"
+     ]
+    }
+   },
+   "payment-identifier": {
+    "info": {
+     "required": false
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "properties": {
+      "required": {
+       "type": "boolean"
+      },
+      "id": {
+       "type": "string",
+       "minLength": 16,
+       "maxLength": 128,
+       "pattern": "^[a-zA-Z0-9_-]+$"
+      }
+     },
+     "required": [
+      "required"
+     ]
+    }
+   },
+   "aigora-delivery": {
+    "info": {
+     "confirmation": "canonical_receipt",
+     "finality": "pending",
+     "resultRetentionSeconds": 86400
+    }
+   }
+  }
+ }
+}

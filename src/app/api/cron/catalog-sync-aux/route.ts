@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorizeCron } from "@/lib/cron/auth";
 import { syncBlocky402Discovery, syncBlocky402TestnetDiscovery } from "@/lib/observatory/blocky402-discovery";
 import { syncCeloDiscovery } from "@/lib/observatory/celo-discovery";
+import { syncSellerWellKnown } from "@/lib/observatory/seller-well-known";
 import { syncCircleDiscovery } from "@/lib/observatory/circle-discovery";
 import { syncMppDirectory } from "@/lib/observatory/mpp-directory";
 import { syncOperatorListings } from "@/lib/observatory/operator-sync";
@@ -74,6 +75,15 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.celo-discovery", error);
     celoDiscovery = { error: "celo_discovery_failed" };
   }
+  // Sellers' own /.well-known/x402 (source = seller_well_known) runs after Celo (2026-12-10).
+  let sellerWellKnown: unknown = null;
+  try {
+    const wk = await syncSellerWellKnown();
+    sellerWellKnown = { totalCount: wk.totalCount, fetchedCount: wk.fetchedCount, complete: wk.complete, upserted: wk.upserted, skipped: wk.skipped, delisted: wk.events.filter((e) => e.eventType === "delisted").length };
+  } catch (error) {
+    logServerErrorSafe("cron.catalog-sync-aux.seller-well-known", error);
+    sellerWellKnown = { error: "seller_well_known_failed" };
+  }
   let operatorListings: unknown = null;
   try {
     const o = await syncOperatorListings();
@@ -97,7 +107,7 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.rail402-discovery", error);
     rail402Discovery = { error: "rail402_discovery_failed" };
   }
-  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, operatorListings, paySkillsListings, rail402Discovery });
+  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, operatorListings, paySkillsListings, rail402Discovery });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
