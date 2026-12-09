@@ -174,7 +174,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             Copy this key now. <strong>It will not be shown again.</strong> You are signed in to the
             dashboard.
           </p>
-          <code className="mt-4 block break-all border border-dashed border-brand-lift bg-paper px-4 py-3 text-[0.84375rem] text-brand-deep">
+          <code className="mt-4 block break-all border border-dashed border-brand-lift bg-paper px-4 py-3 text-[0.8125rem] text-brand-deep">
             {apiKey}
           </code>
 
@@ -274,7 +274,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
           string), so a no-JS user gets their key on the next render instead of a
           silently wiped form. */}
       <noscript>
-        <p className="mt-8 border border-dashed border-brand-lift px-4 py-3 text-[0.84375rem] text-brand-deep">
+        <p className="mt-8 border border-dashed border-brand-lift px-4 py-3 text-[0.8125rem] text-brand-deep">
           JavaScript is off: that is fine. Submitting will reload this page with your new API key
           shown once. Copy it before navigating away.
         </p>
@@ -305,7 +305,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             tests/contrast-tokens.test.ts が入力欄の弱い枠線を静的に禁じている。 */}
         {/* 2026-09-28 監査: iOS Safari は 16px 未満の欄にフォーカスすると頁を拡大する。
             字の階段に 16px は無いので、16px 以上で一番近い 17px（--type-17）。 */}
-        <label className="block space-y-2 text-[0.84375rem]">
+        <label className="block space-y-2 text-[0.8125rem]">
           <span className="doc-caption block">Email</span>
           {/* autoComplete (WCAG 1.3.5 Identify Input Purpose) — lets the browser
               and assistive tech fill known values instead of retyping them. */}
@@ -320,7 +320,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
           />
         </label>
 
-        <label className="block space-y-2 text-[0.84375rem]">
+        <label className="block space-y-2 text-[0.8125rem]">
           <span className="doc-caption block">Name (optional)</span>
           <input
 
@@ -331,7 +331,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
         </label>
 
         {inviteRequired && (
-          <label className="block space-y-2 text-[0.84375rem]">
+          <label className="block space-y-2 text-[0.8125rem]">
             <span className="doc-caption block">Invite code</span>
             <input
 
@@ -352,7 +352,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             to the page the user actually asked for. */}
         <label
           htmlFor="accept-terms"
-          className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.84375rem] text-brand"
+          className="flex min-h-11 cursor-pointer items-center gap-3 text-[0.8125rem] text-brand"
         >
           <input
 
@@ -381,7 +381,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             .
           </span>
         </label>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Anyone can create a free account. Paid plans are for business use; where consumer law applies, it prevails.{" "}
           <Link href="/legal/terms" className="doc-link">
             Terms of Service
@@ -440,13 +440,13 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
       {keylessDailyNote}
 
       {/* 2026-09-29 ペルソナ監査: キーは一度しか出ない。失くしたときの次の一手を発行の画面にも置く。 */}
-      <p className="mt-6 text-center text-[0.84375rem] text-brand">
+      <p className="mt-6 text-center text-[0.8125rem] text-brand">
         The key is shown once. Lost it?{" "}
         <Link href="/faq" className="doc-link">
           FAQ: I lost my API key
         </Link>
       </p>
-      <p className="mt-3 text-center text-[0.84375rem] text-brand">
+      <p className="mt-3 text-center text-[0.8125rem] text-brand">
           Already have a key?{" "}
           <Link href="/dashboard/login" className="doc-link">
             Sign in

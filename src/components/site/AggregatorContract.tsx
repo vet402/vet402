@@ -15,7 +15,7 @@ import {
  */
 export function AggregatorContract() {
   return (
-    <section className="mt-10 space-y-3 border border-ink p-4 text-[0.84375rem] text-brand sm:p-6" aria-labelledby="pricing-aggregator">
+    <section className="mt-10 space-y-3 border border-ink p-4 text-[0.8125rem] text-brand sm:p-6" aria-labelledby="pricing-aggregator">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="pricing-aggregator" className="sec-head" style={{ marginTop: 0 }}>
           {AGGREGATOR_CONTRACT_TITLE}

@@ -52,7 +52,7 @@ const BASE =
   "inline-flex min-h-11 items-center justify-center rounded-[2px] font-[family-name:var(--font-display)] font-semibold tracking-[-0.01em] underline decoration-transparent decoration-1 underline-offset-[0.22em] transition-[text-decoration-thickness] hover:decoration-current hover:decoration-2 disabled:bg-ground disabled:text-brand disabled:no-underline disabled:ring-1 disabled:ring-hair";
 
 const SIZES: Record<ButtonSize, string> = {
-  sm: "px-4 py-2 text-[0.84375rem]",
+  sm: "px-4 py-2 text-[0.8125rem]",
   md: "px-6 py-3 text-[0.9375rem]",
 };
 

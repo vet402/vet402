@@ -9,7 +9,7 @@ const fmt = (n: number) => n.toLocaleString("en-US");
 export function PricingPageDetails() {
   const freeLimit = fmt(BILLING_PLANS.free.monthlyLimit);
   return (
-    <div className="mt-10 space-y-8 text-[0.84375rem] text-brand">
+    <div className="mt-10 space-y-8 text-[0.8125rem] text-brand">
       <section className="space-y-2" aria-labelledby="pricing-quota">
         <h2 id="pricing-quota" className="sec-head">
           How the monthly score quota works

@@ -16,7 +16,7 @@ export default function QuickStart() {
   return (
     <div className="mx-auto mt-6 w-full max-w-[62ch] space-y-3 text-left">
       <h2 className="sec-head">Quickstart</h2>
-      <p className="text-[0.84375rem] text-brand">{QUICKSTART_BLURB}</p>
+      <p className="text-[0.8125rem] text-brand">{QUICKSTART_BLURB}</p>
       <CodeBlock wrap label="curl check an example x402 URL" code={QUICKSTART_CURL} />
       <CodeBlock
         wrap

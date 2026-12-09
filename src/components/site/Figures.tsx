@@ -63,7 +63,7 @@ function Figure({ n, caption, children }: { n: number; caption: ReactNode; child
   return (
     <figure className="mt-5 w-full">
       {children}
-      <figcaption className="mt-2 max-w-[72ch] text-[0.75rem] leading-relaxed text-brand-lift">
+      <figcaption className="mt-2 max-w-[72ch] text-[0.8125rem] leading-relaxed text-brand-lift">
         <span className="font-[family-name:var(--font-display)] font-semibold text-brand-deep">Figure {n}.</span> {caption}
       </figcaption>
     </figure>
@@ -149,7 +149,7 @@ export function VerdictShareBar({
         )}
         <rect x="0" y="0.5" width="100%" height="9" fill="none" stroke={INK} strokeWidth="1" />
       </svg>
-      <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.84375rem]">
+      <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[0.8125rem]">
         {segs.map((s) => {
           const isActive = active === s.key;
           return (
@@ -196,7 +196,7 @@ export function SettleGauge({ n, settled, attempts, caption }: { n: number; sett
         <span className="font-[family-name:var(--font-display)] text-[0.9375rem] font-semibold tabular-nums text-brand-deep">
           {settled}/{attempts}
         </span>
-        {g.scaled && <span className="text-[0.75rem] text-brand-lift">(20 cells, proportional)</span>}
+        {g.scaled && <span className="text-[0.8125rem] text-brand-lift">(20 cells, proportional)</span>}
       </div>
     </Figure>
   );
@@ -270,7 +270,7 @@ export function ProbeTimeline({ n, probes, caption }: { n: number; probes: reado
           </span>
         ))}
       </div>
-      <div className="mt-1 flex justify-between text-[0.75rem] tabular-nums text-brand-lift">
+      <div className="mt-1 flex justify-between text-[0.8125rem] tabular-nums text-brand-lift">
         <span>{first}</span>
         {first !== last && <span>{last}</span>}
       </div>
@@ -285,7 +285,7 @@ export function FunnelFigure({ n, stages, caption }: { n: number; stages: readon
     <Figure n={n} caption={caption}>
       <div className="flex flex-col gap-2">
         {stages.map((s, i) => (
-          <div key={s.label} className="flex items-center gap-3 text-[0.84375rem]">
+          <div key={s.label} className="flex items-center gap-3 text-[0.8125rem]">
             <span className="w-[15ch] shrink-0 text-brand sm:w-[28ch]">
               {s.href ? <a href={s.href} className="underline">{s.label}</a> : s.label}
             </span>

@@ -221,7 +221,7 @@ export default async function DecisionsPage() {
         )}
         {feed.rows.length > 0 && decisionRowsFolded.length > 0 ? (
           <details className="mt-3 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               Show all {feed.rows.length.toLocaleString()} decisions in this table ({decisionRowsFolded.length}{" "}
               more rows)
             </summary>

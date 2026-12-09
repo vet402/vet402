@@ -160,7 +160,7 @@ export function PricingSection({
                 <span>{plan.name}</span>
                 <span className="whitespace-nowrap tabular-nums">{plan.priceLabel}</span>
               </h3>
-              <ul className="mt-3 space-y-1 text-[0.84375rem] text-brand">
+              <ul className="mt-3 space-y-1 text-[0.8125rem] text-brand">
                 <li>{SELLER_CHECK}</li>
                 <li className="text-brand-deep">{fmt(plan.monthlyLimit)} score lookups / month</li>
                 <li className="text-brand-deep">
@@ -186,7 +186,7 @@ export function PricingSection({
         <h3 className="font-[family-name:var(--font-display)] text-[0.9375rem] font-semibold text-brand-deep">
           Which plan fits
         </h3>
-        <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
           <li>Trying x402 in a side project or a hackathon → Free</li>
           <li>An agent in production that should hear about changes through webhooks → Pro</li>
           <li>A wallet, marketplace, or facilitator checking many sellers for its users → Scale</li>

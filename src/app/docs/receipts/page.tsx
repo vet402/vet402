@@ -95,28 +95,28 @@ export default function ReceiptsDocsPage() {
             </div>
           </div>
           <h1 className="page-title mt-8">{DOCS_RECEIPTS_TITLE}</h1>
-          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{DOCS_RECEIPTS_DESCRIPTION}</p>
+          <p className="mt-3 max-w-[62ch] text-brand">{DOCS_RECEIPTS_DESCRIPTION}</p>
         </div>
 
         <section id="what" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">What a receipt is</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             vet402 buys from x402 sellers with its own wallets and records each attempt (the L1 ledger). From {from} on,
             each recorded purchase gets a purchase_receipt.v1. The receipt states the terms the seller offered, what vet402
             paid, a hash of what came back, and the outcome. vet402 signs it with the same Ed25519 key that signs its API
             responses.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             The signed bytes are the UTF-8 bytes of <code className="text-brand-deep">{PURCHASE_RECEIPT_PREFIX}</code>{" "}
             followed by JCS (RFC 8785) of the receipt object. receipt_sha256 is sha256 of the same bytes. The prefix keeps a
             receipt signature apart from a response signature, which signs JCS of an object and starts with an opening brace.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             In-flight attempts and settlements still waiting for the on-chain re-read get no receipt yet. When a row changes
             later (for example a settlement found on chain after the attempt), vet402 issues a new receipt for the new values.
             Its supersedes field names the receipt_sha256 of the earlier one. The receipt store refuses edits and deletes.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             A receipt issued on a UTC day is a line <code className="text-brand-deep">purchase-receipt:v1:&lt;receipt_sha256&gt;</code>{" "}
             at the end of that day&apos;s ledger payload, so the root of that day covers the receipts as well as the ledger rows.
             A receipt is a record of one purchase. The{" "}
@@ -157,7 +157,7 @@ export default function ReceiptsDocsPage() {
 
         <section id="get" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Get receipts</h2>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
               <code className="text-brand-deep">GET /api/v1/receipts?url=&lt;https URL&gt;&amp;limit=20</code> returns the
               receipts for one listing, newest first (limit 1 to 100).
@@ -176,12 +176,12 @@ export default function ReceiptsDocsPage() {
               signature, receipt_sha256 and terms_hash on the server.
             </li>
           </ul>
-          <p className="text-[0.84375rem] text-brand">No API key is needed. Each route has a per-IP limit, listed in the API reference.</p>
+          <p className="text-[0.8125rem] text-brand">No API key is needed. Each route has a per-IP limit, listed in the API reference.</p>
         </section>
 
         <section id="verify" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Check a receipt</h2>
-          <ol className="list-decimal space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
               Signature. Build the bytes {PURCHASE_RECEIPT_PREFIX} followed by JCS of receipt, and check signature.value
               (base64url Ed25519) with the key in vet402-keys.json whose kid is signature.kid. The sha256 of the same bytes is
@@ -197,7 +197,7 @@ export default function ReceiptsDocsPage() {
               the rootHash of that day on /api/v1/observatory/anchors, and the next sealed day names it as prevRoot.
             </li>
           </ol>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             The repository has an offline checker that needs node:crypto and node:fs and no npm package:{" "}
             <a href="https://github.com/vet402/vet402/blob/main/scripts/verify-receipt.ts" className="underline">
               scripts/verify-receipt.ts
@@ -205,7 +205,7 @@ export default function ReceiptsDocsPage() {
             . It prints one PASS or FAIL line per check and exits 1 when a check fails.
           </p>
           <CodeBlock label="Offline check" code={NODE_CHECK} />
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             These three checks read the key and the day root from vet402 itself. The next section checks the same receipt
             against values vet402 cannot change after the fact.
           </p>
@@ -213,7 +213,7 @@ export default function ReceiptsDocsPage() {
 
         <section id="proof" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Check without trusting vet402</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Receipts are vet402&apos;s own purchase records. Anyone who saved a receipt, such as the seller or a third
             party, can confirm that vet402 did not rewrite it later. From 2026-12-10 the day payload ends with one line merkle-root:v1:&lt;root&gt;, the Merkle root of that
             day&apos;s receipt_sha256 values. GET /api/v1/receipts/&#123;purchase_id&#125;/proof returns the path from one
@@ -223,7 +223,7 @@ export default function ReceiptsDocsPage() {
             </a>{" "}
             (node:crypto as its one dependency) reads these values from vet402 and checks each one as follows.
           </p>
-          <ol className="list-decimal space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
               The receipt. vet402 serves it, and can issue a newer receipt for the same purchase (supersedes). Pass the copy
               you saved with --receipt-file or its receipt_sha256 with --receipt-sha256, and the CLI asks for the proof of
@@ -273,7 +273,7 @@ export default function ReceiptsDocsPage() {
               hours have passed since the day ended and there is still no anchor, the CLI fails.
             </li>
           </ol>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
             the day&apos;s end), retry (exit 4), not_covered (exit 5), mismatch, or error (a value could not be read).
             not_covered means vet402 answered that the receipt&apos;s day is before 2026-12-10, the first day whose payload
@@ -290,13 +290,13 @@ export default function ReceiptsDocsPage() {
             leaves time to rebuild a day before it is anchored. Days up to 2026-11-23 were anchored on 2026-11-24, when
             anchoring began.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Where a copy comes from: save the receipt when you first read it, from GET /api/v1/receipts/&#123;purchase_id&#125;
             (current), GET /api/v1/receipts?url=, or the day file /data/receipts/YYYY-MM-DD.jsonl. vet402 is the buyer in
             these purchases, so no one receives a receipt with the purchase itself. The SDK does not save purchase receipts.
             Its receiptStore keeps the buyer&apos;s own safePay receipt, a different record.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             What the CLI does not check: the honesty of the RPC it is pointed at, and, for days before 2026-12-07, the
             transactions next to the anchor (on 2026-11-24 vet402 sent a second anchor of 2026-08-14 with the same root,
             between the anchors of 2026-11-22 and 2026-11-23). Each run prints these on a NOTE line.
@@ -305,24 +305,24 @@ export default function ReceiptsDocsPage() {
 
         <section id="proves" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">What it shows, and what it does not</h2>
-          <p className="text-[0.84375rem] text-brand">A receipt that passes the three checks shows:</p>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">A receipt that passes the three checks shows:</p>
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {RECEIPT_PROVES.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>
-          <p className="text-[0.84375rem] text-brand">It does not show:</p>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">It does not show:</p>
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {RECEIPT_DOES_NOT_PROVE.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>
-          <p className="text-[0.84375rem] text-brand">vet402 measures. It does not insure purchases.</p>
+          <p className="text-[0.8125rem] text-brand">vet402 measures. It does not insure purchases.</p>
         </section>
 
         <section id="keys" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Keys</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Public keys are at{" "}
             <a href="https://vet402.com/.well-known/vet402-keys.json" className="underline">
               /.well-known/vet402-keys.json

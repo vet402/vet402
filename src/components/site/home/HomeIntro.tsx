@@ -30,7 +30,7 @@ export function HomeIntro({
   const paidNotDelivered = ledger ? Math.max(0, ledger.settled - ledger.delivered) : 0;
   return (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-brand-deep pb-3 text-[0.84375rem] text-brand-lift">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-brand-deep pb-3 text-[0.8125rem] text-brand-lift">
         <span className="text-brand-deep">Request for Verification: 402</span>
         <span>
           Status: <span className="text-signal">{statusLabel}</span>

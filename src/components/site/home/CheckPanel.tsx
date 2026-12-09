@@ -37,16 +37,16 @@ export function CheckPanel({ example }: { example: HomeExample | null }) {
   return (
     <section
       aria-labelledby="check-title"
-      className="min-w-0 bg-brand-deep text-[0.84375rem] leading-[1.65] text-white selection:bg-paper selection:text-brand-deep"
+      className="min-w-0 bg-brand-deep text-[0.8125rem] leading-[1.65] text-white selection:bg-paper selection:text-brand-deep"
     >
       <div className="flex items-baseline justify-between gap-4 border-b border-white/15 px-4 py-3 sm:px-6">
         <h2 id="check-title" className={`${DISPLAY} text-[0.9375rem] font-semibold`}>
           vet402 check
         </h2>
-        <p className="text-[0.75rem] text-white/70">Public, no account</p>
+        <p className="text-[0.8125rem] text-white/70">Public, no account</p>
       </div>
       <form method="get" action="/sellers" role="search" className="px-4 pt-6 sm:px-6">
-        <label htmlFor="home-seller-q" className="text-[0.75rem] uppercase tracking-[0.18em] text-white/70">
+        <label htmlFor="home-seller-q" className="text-[0.8125rem] uppercase tracking-[0.18em] text-white/70">
           Seller domain
         </label>
         <div className="mt-2 flex flex-col gap-2 sm:flex-row">
@@ -70,7 +70,7 @@ export function CheckPanel({ example }: { example: HomeExample | null }) {
             Check a seller
           </button>
         </div>
-        <p id="home-seller-q-help" className="mt-2 text-[0.75rem] text-white/70">
+        <p id="home-seller-q-help" className="mt-2 text-[0.8125rem] text-white/70">
           Results are Base purchases. A host with purchases on another chain, or one missing here, can still be listed in the observatory.
         </p>
         <p className="mt-4 flex flex-col gap-2 sm:flex-row">
@@ -95,8 +95,8 @@ export function CheckPanel({ example }: { example: HomeExample | null }) {
 
       {r ? (
         <div className="mt-6 border-t border-dashed border-white/40 px-4 pb-6 pt-6 sm:px-6">
-          <p className="text-[0.75rem] uppercase tracking-[0.18em] text-white/70">Example result</p>
-          <p className="mt-1 text-[0.75rem] text-white/70">The latest settled purchase in the public export of the last day.</p>
+          <p className="text-[0.8125rem] uppercase tracking-[0.18em] text-white/70">Example result</p>
+          <p className="mt-1 text-[0.8125rem] text-white/70">The latest settled purchase in the public export of the last day.</p>
           <dl className="mt-4">
             <ResultLine k="Endpoint">
               <span className="break-all">

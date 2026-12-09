@@ -85,25 +85,25 @@ export default function SafePayDocsPage() {
             </div>
           </div>
           <h1 className="page-title mt-8">{DOCS_SAFE_PAY_TITLE}</h1>
-          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{DOCS_SAFE_PAY_DESCRIPTION}</p>
+          <p className="mt-3 max-w-[62ch] text-brand">{DOCS_SAFE_PAY_DESCRIPTION}</p>
         </div>
 
         <section id="why" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Why one place</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             A runtime that pays x402 sellers for its users has one function where a 402 turns into a signed payment.
             Put safePay there and each payment the runtime makes is checked against vet402&apos;s purchase record first.
             When vet402 stops a payment, the job can still finish with another seller vet402 saw deliver the same use in
             the last 30 days, instead of failing.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             safePay is in{" "}
             <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
               @vet402/sdk
             </a>{" "}
             from 0.10.9. The query and no-402 fallbacks are in 0.10.10 (npm install @vet402/sdk). The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK, and signing and paying stay with your payer.
           </p>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
               <li key={t}>{t}</li>
             ))}
@@ -112,7 +112,7 @@ export default function SafePayDocsPage() {
 
         <section id="function" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">In your pay function</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Replace the call that pays with safePay. Pass the payer&apos;s signer and the most the job may spend.
           </p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
@@ -120,7 +120,7 @@ export default function SafePayDocsPage() {
 
         <section id="fetch" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">As a fetch wrapper</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             When the runtime already wraps fetch to pay 402s, wrapFetchWithSafePay(fetch, account) has the same shape. It
             resolves with the answer when one arrived and throws SafePayError with the full result otherwise.
           </p>
@@ -129,7 +129,7 @@ export default function SafePayDocsPage() {
 
         <section id="rules" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">What it does</h2>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {SAFE_PAY_RULES.map((t) => (
               <li key={t}>{t}</li>
             ))}
@@ -138,7 +138,7 @@ export default function SafePayDocsPage() {
 
         <section id="result" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Read the result</h2>
-          <ul className="list-disc space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
               <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed or degraded.
             </li>
@@ -163,7 +163,7 @@ export default function SafePayDocsPage() {
 
         <section id="plan" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Plan without the SDK</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             A runtime in another language can read the same plan and sign with its own code. The hosted MCP tool
             safe_pay_plan returns the payee, the price of the last delivered purchase as suggested_max_usd, and each
             alternative with same_input_shape and pay_automatically. GET /api/v1/check returns the same alternatives
@@ -182,7 +182,7 @@ export default function SafePayDocsPage() {
 
         <section id="report" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Report a result</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             A runtime may send a receipt to POST /api/v1/safepay/reports. vet402 counts a report when the receipt
             signature checks and the transaction is found on chain, once per transaction. The seller page shows the
             counts of delivered and not delivered reports, with no body and no buyer. Until the report store is open, the

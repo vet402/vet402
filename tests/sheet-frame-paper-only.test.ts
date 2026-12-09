@@ -31,10 +31,10 @@ test(".sheet itself draws no border and no shadow", () => {
   }
 });
 
-test(".rfc-doc .sheet draws the paper border and shadow", () => {
+// 2026-12-09: the paper frame is retired with the navy paper; document pages are plain white columns like every other page.
+test(".rfc-doc .sheet draws no paper border or shadow", () => {
   const bodies = ruleBodies(".rfc-doc .sheet").join("\n");
-  assert.match(bodies, /\bborder\s*:/);
-  assert.match(bodies, /\bbox-shadow\s*:/);
+  assert.doesNotMatch(bodies, /\bbox-shadow\s*:/);
 });
 
 test("every methodology page wraps its sheet in .rfc-doc", () => {

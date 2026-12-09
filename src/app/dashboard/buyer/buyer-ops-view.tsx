@@ -21,13 +21,13 @@ function RateTriplet({
 }) {
   if (delivered === null) {
     return (
-      <p className="text-[0.84375rem] text-zinc-600">
+      <p className="text-[0.8125rem] text-zinc-600">
         {label}: {opsDeliveredRateUnavailableMessage(attempts, denominator)}
       </p>
     );
   }
   return (
-    <p className="text-[0.84375rem] text-zinc-700">
+    <p className="text-[0.8125rem] text-zinc-700">
       {label}: delivered {delivered.toFixed(1)}%, not delivered {notDelivered?.toFixed(1) ?? "n/a"}%
     </p>
   );
@@ -46,12 +46,12 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
 
       {emptyKey && emptyPay && (
         <div className="dash-card bg-zinc-900 p-6 text-zinc-100">
-          <p className="font-[family-name:var(--font-display)] text-[0.84375rem] font-semibold">Next steps</p>
-          <p className="mt-1 text-[0.84375rem] text-zinc-300">
+          <p className="font-[family-name:var(--font-display)] text-[0.8125rem] font-semibold">Next steps</p>
+          <p className="mt-1 text-[0.8125rem] text-zinc-300">
             This key has no decision calls and no reported payments yet. Run a lookup or report a settlement to populate
             these sections.
           </p>
-          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.84375rem]">
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.8125rem]">
             <Link href="/dashboard/lookup" className="text-white underline">
               Lookup
             </Link>
@@ -69,17 +69,17 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
         <h3 id="buyer-key-heading" className="text-[1.0625rem] font-semibold text-zinc-900">
           Your key
         </h3>
-        <p className="text-[0.84375rem] text-zinc-600">
+        <p className="text-[0.8125rem] text-zinc-600">
           Decision API calls attributed to this dashboard key in the last {card.yourKey.days} days.
         </p>
         {card.yourKey.state === "empty" ? (
-          <p className="text-[0.84375rem] text-zinc-600">No decision calls on record yet for this key.</p>
+          <p className="text-[0.8125rem] text-zinc-600">No decision calls on record yet for this key.</p>
         ) : (
           <>
             <p className="text-[1.0625rem] font-semibold tabular-nums text-zinc-900">
               {card.yourKey.total.toLocaleString()} calls
             </p>
-            <ul className="divide-y divide-zinc-100 text-[0.84375rem]">
+            <ul className="divide-y divide-zinc-100 text-[0.8125rem]">
               {card.yourKey.byChain.map((row) => (
                 <li key={row.chain} className="flex justify-between py-2">
                   <span className="text-zinc-700">{row.chain}</span>
@@ -95,9 +95,9 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
         <h3 id="buyer-payments-heading" className="text-[1.0625rem] font-semibold text-zinc-900">
           Payments you reported
         </h3>
-        <p className="text-[0.84375rem] text-zinc-600">x402 payment rows posted with this API key.</p>
+        <p className="text-[0.8125rem] text-zinc-600">x402 payment rows posted with this API key.</p>
         {card.paymentsReported.state === "empty" ? (
-          <p className="text-[0.84375rem] text-zinc-600">No reported payments yet.</p>
+          <p className="text-[0.8125rem] text-zinc-600">No reported payments yet.</p>
         ) : (
           <dl className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -113,7 +113,7 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
             {card.paymentsReported.unverifiedOnChainCount > 0 && (
               <div className="sm:col-span-2">
                 <dt className="dash-caption">Could not verify on chain</dt>
-                <dd className="mt-1 text-[0.84375rem] text-zinc-700">
+                <dd className="mt-1 text-[0.8125rem] text-zinc-700">
                   {card.paymentsReported.unverifiedOnChainCount} rows (not included in the verified total)
                 </dd>
               </div>
@@ -126,9 +126,9 @@ export function BuyerOpsView({ card }: { card: BuyerCard }) {
         <h3 id="buyer-measurement-heading" className="text-[1.0625rem] font-semibold text-zinc-900">
           vet402&apos;s own purchases
         </h3>
-        <p className="text-[0.84375rem] text-zinc-600">{OPS_VET402_L1_MEASUREMENT_LEDE}</p>
+        <p className="text-[0.8125rem] text-zinc-600">{OPS_VET402_L1_MEASUREMENT_LEDE}</p>
         {card.vet402Measurement.state === "empty" ? (
-          <p className="text-[0.84375rem] text-zinc-600">No purchases on record yet.</p>
+          <p className="text-[0.8125rem] text-zinc-600">No purchases on record yet.</p>
         ) : (
           <>
             <dl className="grid gap-4 sm:grid-cols-3">

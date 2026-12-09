@@ -110,7 +110,7 @@ export default async function ImpactPage() {
         </div>
 
         <h1 className="page-title mt-8">Impact</h1>
-        <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">
+        <p className="mt-3 max-w-[62ch] text-brand">
           x402 agent payment measurements, each figure linked to its API. Chain counts are on{" "}
           <Link href="/x402/chains" className="doc-link">
             x402 and MPP payments by chain

@@ -200,6 +200,6 @@ test("the search names what it searches (audit A-05)", () => {
   assert.ok(panel.includes('aria-describedby="home-seller-q-help"'));
   assert.match(
     panel,
-    /<p id="home-seller-q-help" className="mt-2 text-\[0\.75rem\] text-white\/70">\s*Results are Base purchases\. A host with purchases on another chain, or one missing here, can still be listed in the observatory\.\s*<\/p>/,
+    /<p id="home-seller-q-help" className="mt-2 text-\[0\.8125rem\] text-white\/70">\s*Results are Base purchases\. A host with purchases on another chain, or one missing here, can still be listed in the observatory\.\s*<\/p>/,
   );
 });

@@ -47,7 +47,7 @@ export default async function SellerCalledVsDeliveredSection({ host }: { host: s
             </p>
           ) : null}
           {lines.bazaar.map((line) => (
-            <p key={line} className="doc-note mt-2 text-[0.84375rem] text-brand-lift">
+            <p key={line} className="doc-note mt-2 text-[0.8125rem] text-brand-lift">
               {line}
             </p>
           ))}

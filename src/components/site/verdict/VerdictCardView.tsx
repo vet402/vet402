@@ -66,10 +66,10 @@ export function VerdictCardView({
             ) : (
               <span className="text-[0.8125rem] font-normal text-brand-lift">No recommendation on record</span>
             )}
-            {host ? <span className="font-mono text-[0.75rem] font-normal text-brand-lift break-all">{host}</span> : null}
+            {host ? <span className="font-mono text-[0.8125rem] font-normal text-brand-lift break-all">{host}</span> : null}
           </dd>
           {rec ? (
-            <dd className="basis-full font-mono text-[0.75rem] text-brand-lift" data-testid="verdict-evidence">
+            <dd className="basis-full font-mono text-[0.8125rem] text-brand-lift" data-testid="verdict-evidence">
               {evidenceLine(data)}
             </dd>
           ) : null}
@@ -78,20 +78,20 @@ export function VerdictCardView({
         {showListing ? (
           <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
             <dt className="text-brand-lift">Listing</dt>
-            <dd className="min-w-0 font-mono text-[0.75rem] text-brand-deep break-all">{listingPath(data.checkedUrl)}</dd>
+            <dd className="min-w-0 font-mono text-[0.8125rem] text-brand-deep break-all">{listingPath(data.checkedUrl)}</dd>
           </div>
         ) : null}
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
           <dt className="text-brand-lift">Delivered</dt>
-          <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep">{deliveredLine}</dd>
+          <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">{deliveredLine}</dd>
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
           <dt className="text-brand-lift">Last delivered paid test</dt>
-          <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep">{lastDeliveredLabel(data)}</dd>
+          <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">{lastDeliveredLabel(data)}</dd>
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
           <dt className="text-brand-lift">Transaction</dt>
-          <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep">
+          <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">
             {data.txHref && data.txLabel ? (
               <a
                 href={data.txHref}
@@ -124,17 +124,17 @@ export function VerdictCardView({
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0" data-testid="verdict-terms">
               <dt className="text-brand-lift">Recipient</dt>
-              <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep" title={data.terms.payTo}>
+              <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep" title={data.terms.payTo}>
                 {data.terms.payToShort}
               </dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
               <dt className="text-brand-lift">Network</dt>
-              <dd className="min-w-0 text-right text-[0.75rem] text-brand-deep">{data.terms.network}</dd>
+              <dd className="min-w-0 text-right text-[0.8125rem] text-brand-deep">{data.terms.network}</dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
               <dt className="text-brand-lift">Amount</dt>
-              <dd className="min-w-0 text-right font-mono text-[0.75rem] text-brand-deep">{data.terms.amount}</dd>
+              <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">{data.terms.amount}</dd>
               <dd className="basis-full text-[0.7rem] text-brand-lift">
                 Recipient, network, and amount of the last delivered purchase.
               </dd>
@@ -167,10 +167,10 @@ export function VerdictCardView({
 
       {data.reasonCodes.length > 0 ? (
         <details className="mt-3" open={rec !== null && rec !== "ALLOW"}>
-          <summary className="cursor-pointer text-[0.75rem] text-brand-lift">
+          <summary className="cursor-pointer text-[0.8125rem] text-brand-lift">
             Reasons ({data.reasonCodes.length})
           </summary>
-          <ul className="mt-2 space-y-2 text-[0.75rem] leading-relaxed text-brand">
+          <ul className="mt-2 space-y-2 text-[0.8125rem] leading-relaxed text-brand">
             {data.reasonCodes.map((r) => (
               <li key={r.code} className={r.decisive ? "text-brand-deep" : "text-brand-lift"}>
                 {r.text} <code className="font-mono text-[0.7rem]">{r.code}</code>
@@ -182,7 +182,7 @@ export function VerdictCardView({
       ) : null}
 
       {host ? (
-        <p className="mt-3 text-[0.75rem]">
+        <p className="mt-3 text-[0.8125rem]">
           <a href="#badge" className="underline decoration-1 hover:decoration-2">
             Badge for your docs
           </a>

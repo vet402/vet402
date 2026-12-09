@@ -61,7 +61,7 @@ export default async function TermsPage() {
 
   return (
     <main className="rfc-doc px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-      <article className="sheet space-y-6 text-[0.84375rem] text-brand">
+      <article className="sheet space-y-6 text-[0.8125rem] text-brand">
         <script
           type="application/ld+json"
           nonce={nonce}

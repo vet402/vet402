@@ -27,7 +27,7 @@ export function VerdictCardCopyPanel({
 
   return (
     <div className="space-y-2" data-testid="verdict-card-copy">
-      <p className="text-[0.75rem] text-brand-lift">Same check with the API or MCP</p>
+      <p className="text-[0.8125rem] text-brand-lift">Same check with the API or MCP</p>
       <div className="flex flex-wrap gap-1" role="group" aria-label="Code for">
         {snippets.map((t) => (
           <button
@@ -38,7 +38,7 @@ export function VerdictCardCopyPanel({
               setTab(t.id);
               onTab?.(t.id);
             }}
-            className={`min-h-9 border border-hair px-2 text-[0.75rem] transition-colors ${
+            className={`min-h-9 border border-hair px-2 text-[0.8125rem] transition-colors ${
               tab === t.id ? "bg-brand-deep text-ground" : "bg-ground text-brand-deep hover:bg-paper"
             }`}
           >

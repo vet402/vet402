@@ -213,7 +213,7 @@ export default async function X402StatisticsPage() {
         )}
 
         {live && readAt ? (
-          <p className="doc-p mt-4 text-[0.84375rem] text-brand-lift">
+          <p className="doc-p mt-4 text-[0.8125rem] text-brand-lift">
             This page read the ledger at <time dateTime={readAt}>{readAt}</time>. The JSON at{" "}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a href="/api/v1/observatory/state" className="doc-link">

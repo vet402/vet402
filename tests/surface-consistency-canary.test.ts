@@ -105,8 +105,8 @@ function recordHtml(state: string, rows: { minute: string; result: string; http:
           `<tr><td><span class="sm:hidden">x</span><span class="hidden sm:inline">${r.minute} UTC</span></td><td>${r.result}</td><td class="num">${r.http}</td>` +
           `<td>${r.tx ? `<a href="https://basescan.org/tx/${r.tx}" class="underline">short</a>` : "—"}</td><td>100 ms</td></tr>` +
           `<tr class="fact-subrow"><td colSpan="6">5000 units<!-- --> · <!-- -->L2 <!-- -->${r.l2}` +
-          `<span class="block font-[family-name:var(--font-sans)] text-[0.84375rem] text-brand-ink">Whose side: <!-- -->${r.side}</span>` +
-          (r.stage ? `<span class="block font-[family-name:var(--font-sans)] text-[0.84375rem] text-brand-ink">Stage: ${r.stage}</span>` : "") +
+          `<span class="block font-[family-name:var(--font-sans)] text-[0.8125rem] text-brand-ink">Whose side: <!-- -->${r.side}</span>` +
+          (r.stage ? `<span class="block font-[family-name:var(--font-sans)] text-[0.8125rem] text-brand-ink">Stage: ${r.stage}</span>` : "") +
           `</td></tr>`,
       )
       .join("") +

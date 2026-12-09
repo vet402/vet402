@@ -309,7 +309,7 @@ export default async function StatusPage() {
           </Link>{" "}
           page.
         </p>
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           <li>
             <strong>ok</strong>. Scoring and payee lookups both answered.
           </li>

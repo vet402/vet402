@@ -18,7 +18,7 @@ export function DocErrorPanel({
       <div className="sheet">
         <div className="doc-error-panel" role="alert">
           <p className="page-title !text-[1.0625rem]">Could not load {title}</p>
-          <p className="mt-3 text-[0.84375rem]">
+          <p className="mt-3 text-[0.8125rem]">
             This is a fault on vet402&apos;s side, not with your input or connection.
           </p>
           {error.digest ? (
@@ -27,7 +27,7 @@ export function DocErrorPanel({
           <button
             type="button"
             onClick={reset}
-            className="mt-5 border border-current px-4 py-2 text-[0.84375rem] font-semibold uppercase tracking-wide hover:bg-white"
+            className="mt-5 border border-current px-4 py-2 text-[0.8125rem] font-semibold uppercase tracking-wide hover:bg-white"
           >
             Try again
           </button>

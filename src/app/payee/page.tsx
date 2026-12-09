@@ -143,7 +143,7 @@ export default async function PayeeIndexPage({
         </div>
 
         <h1 className="page-title mt-8">Verify a payee</h1>
-        <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
+        <p className="mt-3 max-w-[56ch] text-brand-lift">
           Who controls this wallet, and what did the record say the last time vet402 looked?
         </p>
         <form method="get" action="/payee" className="mt-10">
@@ -213,7 +213,7 @@ export default async function PayeeIndexPage({
           {/* .doc-caption は line-height:1 なので、375px で2行に折れると行が
               重なって見える。1行に収まる長さにしてある。 */}
           <p className="doc-caption">Try one of these</p>
-          <ul className="mt-3 space-y-2 text-[0.84375rem]">
+          <ul className="mt-3 space-y-2 text-[0.8125rem]">
             {SAMPLE_PAYEES.map((sample) => (
               <li key={sample.address} className="flex flex-col gap-0.5">
                 <Link href={`/payee/${sample.address}`} className="doc-link break-all">

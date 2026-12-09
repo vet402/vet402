@@ -64,7 +64,7 @@ function SeedGap() {
  * 実測値をそのまま写したもので、見た目は 1px も変わらない。
  */
 const SUBJECT_CELL =
-  "font-[family-name:var(--font-sans)] font-normal normal-case tracking-[normal] whitespace-normal align-top border-b border-hair py-3 pr-5 text-[0.84375rem] text-brand";
+  "font-[family-name:var(--font-sans)] font-normal normal-case tracking-[normal] whitespace-normal align-top border-b border-hair py-3 pr-5 text-[0.8125rem] text-brand";
 
 /**
  * 既定で紙面に載せる行数。
@@ -347,7 +347,7 @@ export default async function LeaderboardPage({
         {/* 2026-08-06 a11y (WCAG 2.4.4): the link text was the bare path
             "/accuracy", which a screen reader's link list renders as "slash
             accuracy" with no indication of where it goes. */}
-        <p className="mt-8 text-[0.84375rem]">
+        <p className="mt-8 text-[0.8125rem]">
           <Link href="/accuracy" className="doc-link">
             Methodology and measured accuracy
           </Link>

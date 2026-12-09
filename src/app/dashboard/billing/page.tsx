@@ -109,12 +109,12 @@ export default function DashboardBillingPage() {
   if (!info) {
     if (error) {
       return (
-        <p role="alert" aria-live="assertive" className="text-[0.84375rem] text-red-700">
+        <p role="alert" aria-live="assertive" className="text-[0.8125rem] text-red-700">
           {dashboardErrorMessage(error)}
         </p>
       );
     }
-    return <p className="text-[0.84375rem] text-zinc-700">Loading billing...</p>;
+    return <p className="text-[0.8125rem] text-zinc-700">Loading billing...</p>;
   }
 
   return (
@@ -173,7 +173,7 @@ export default function DashboardBillingPage() {
         <p className="mt-2 font-[family-name:var(--font-display)] text-[1.75rem] font-semibold capitalize tracking-tight">
           {info.plan}
         </p>
-        {info.email && <p className="mt-1 text-[0.84375rem] text-zinc-600">{info.email}</p>}
+        {info.email && <p className="mt-1 text-[0.8125rem] text-zinc-600">{info.email}</p>}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -189,7 +189,7 @@ export default function DashboardBillingPage() {
               <p className="mt-2 font-[family-name:var(--font-display)] text-[1.75rem] font-semibold tracking-tight">
                 {plan.priceLabel}
               </p>
-              <p className="mt-2 text-[0.84375rem] text-zinc-600">
+              <p className="mt-2 text-[0.8125rem] text-zinc-600">
                 {plan.monthlyLimit.toLocaleString()} lookups / month
               </p>
               {planId !== "free" && info.stripeConfigured && !isCurrent && info.canChangePlan && (
@@ -239,7 +239,7 @@ export default function DashboardBillingPage() {
           >
             {loading === "portal" ? "Opening..." : "Manage subscription"}
           </button>
-          <p className="text-[0.84375rem] text-zinc-600">
+          <p className="text-[0.8125rem] text-zinc-600">
             Change card, download invoices, or cancel from the Stripe portal. Cancel returns the
             account to Free at period end.
           </p>
@@ -247,7 +247,7 @@ export default function DashboardBillingPage() {
       )}
 
       {!info.stripeConfigured && (
-        <p className="text-[0.84375rem] text-zinc-600">
+        <p className="text-[0.8125rem] text-zinc-600">
           Paid upgrades are not enabled on this deploy. The Free quota still applies.
         </p>
       )}
@@ -258,7 +258,7 @@ export default function DashboardBillingPage() {
             <h3 id="prepaid-lookups-title" className="font-semibold text-zinc-900">
               Add lookups
             </h3>
-            <p className="mt-1 text-[0.84375rem] text-zinc-600">
+            <p className="mt-1 text-[0.8125rem] text-zinc-600">
               After the monthly quota is used, prepaid packs keep keyed API calls running. Credits
               expire {PREPAID_PACKS.pack5.validityDays} days after purchase and do not convert back
               to cash.{" "}
@@ -289,7 +289,7 @@ export default function DashboardBillingPage() {
               );
             })}
           </div>
-          <p className="text-[0.84375rem] text-zinc-600">
+          <p className="text-[0.8125rem] text-zinc-600">
             One-time card payment via Stripe Checkout. Unused prepaid lookups expire and are not
             refunded except where the law requires.
           </p>
@@ -333,7 +333,7 @@ function OrderConfirmation({
       <h3 id="order-confirmation-title" className="font-semibold text-zinc-900">
         Confirm your order: {plan.name}
       </h3>
-      <dl className="grid gap-x-6 gap-y-3 text-[0.84375rem] sm:grid-cols-[max-content_1fr]">
+      <dl className="grid gap-x-6 gap-y-3 text-[0.8125rem] sm:grid-cols-[max-content_1fr]">
         <dt className="text-zinc-600">Plan</dt>
         <dd className="text-zinc-900">
           {plan.name} — {plan.monthlyLimit.toLocaleString("en-US")} lookups a month, shared across
@@ -364,7 +364,7 @@ function OrderConfirmation({
           Free. No refunds for unused lookups or unused time.
         </dd>
       </dl>
-      <p className="text-[0.84375rem] text-zinc-600">
+      <p className="text-[0.8125rem] text-zinc-600">
         By continuing you agree to the{" "}
         <a className="underline" href="/legal/terms#paid-subscriptions">
           Terms of Service

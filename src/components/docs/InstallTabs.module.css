@@ -21,7 +21,7 @@
   background: var(--ground);
   color: var(--ink);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.2;
   cursor: pointer;
@@ -53,5 +53,5 @@
 
 .intro {
   margin: 0;
-  font-size: 0.84375rem;
+  font-size: 0.8125rem;
 }

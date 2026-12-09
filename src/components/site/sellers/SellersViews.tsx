@@ -208,7 +208,7 @@ function SearchForm({ q }: { q: string }) {
   return (
     <form method="get" action="/sellers" className="mt-6">
       <div className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="block min-w-0 basis-full text-[0.84375rem] sm:basis-auto sm:flex-1">
+        <label className="block min-w-0 basis-full text-[0.8125rem] sm:basis-auto sm:flex-1">
           <span className="doc-caption block">Your domain</span>
           {/* 17px: iOS Safari は 16px 未満の入力欄にフォーカスすると頁を拡大する。階段に 16px は無い（2026-09-28 監査、2026-10-22 に 17px）。 */}
           <input name="q" type="search" defaultValue={q} placeholder="llm.gedx402.com" className="doc-input mt-1 text-[1.0625rem]" />
@@ -263,7 +263,7 @@ function SellersCards({ sellers, label, linkHosts }: { sellers: readonly SellerS
       {sellers.map((s) => (
         <li key={s.host} className="border-b border-hair py-3">
           <SellerHostName host={s.host} linkHosts={linkHosts} />
-          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[0.84375rem]">
+          <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-[0.8125rem]">
             {facts.map((f) => (
               <div key={f.label} className="contents">
                 <dt className="text-brand-lift">{f.label}</dt>
@@ -431,7 +431,7 @@ function SideFilter({ board, side }: { board: SellerBoard; side: SellerSideFilte
     })),
   ];
   return (
-    <nav aria-label="Show sellers by result" className="doc-p mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.84375rem]">
+    <nav aria-label="Show sellers by result" className="doc-p mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem]">
       <span className="text-brand-lift">Show sellers with at least one listing whose latest attempt is:</span>
       {items.map((it) => (
         <Link
@@ -500,7 +500,7 @@ export function SellersIndexView({
               ? " Search by domain above for any other host on Base."
               : ""}
           </p>
-          <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[0.84375rem]">
+          <ul className="mt-2 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[0.8125rem]">
             {indexableSellerHostsForSellersIntro(indexableHosts).map((h) => (
               <li key={h} className="max-w-full break-all">
                 <Link href={sellerPath(h)} className="underline">
@@ -511,7 +511,7 @@ export function SellersIndexView({
           </ul>
         </div>
       ) : null}
-      <nav aria-label="Purchase results by chain" className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.84375rem]">
+      <nav aria-label="Purchase results by chain" className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[0.8125rem]">
         <span className="font-semibold text-brand-deep" aria-current="page">
           Base
         </span>
@@ -569,7 +569,7 @@ export function SellersIndexView({
       <AttributionReviewNote />
       <SideFilter board={board} side={side} />
       {side && (
-        <p className="doc-p text-[0.84375rem]">
+        <p className="doc-p text-[0.8125rem]">
           Showing {n(listed.length)} of {n(board.sellers.length)} sellers: those with at least one Base listing whose
           latest attempt is <strong>{SIDE_FILTER_PHRASE[side]}</strong>.{" "}
           <Link href={sellersIndexHref(null)} className={TAP}>
@@ -1141,15 +1141,15 @@ export function cardLead(l: Pick<SellerListing, "latest" | "earlier" | "nextBuy"
 function CardLead({ l }: { l: SellerListing }) {
   const lead = cardLead(l);
   if (!lead) return null;
-  return <p className="mt-2 mb-0 max-w-[70ch] text-[0.84375rem]">{lead.join(" ")}</p>;
+  return <p className="mt-2 mb-0 max-w-[70ch] text-[0.8125rem]">{lead.join(" ")}</p>;
 }
 
 function SellerFixCode({ listing, grouped }: { listing: SellerFixListing; grouped: boolean }) {
   const snippets = sellerFixSnippets(listing);
   return (
     <details className="mt-3">
-      <summary className="cursor-pointer text-[0.84375rem] font-semibold">Fix code for Express, Next.js, Hono and FastAPI</summary>
-      <p className="m-0 mt-2 max-w-[70ch] text-[0.84375rem]">
+      <summary className="cursor-pointer text-[0.8125rem] font-semibold">Fix code for Express, Next.js, Hono and FastAPI</summary>
+      <p className="m-0 mt-2 max-w-[70ch] text-[0.8125rem]">
         {grouped
           ? "Paste one snippet for the stack you run. This page groups listings, so vet402 leaves payTo, the atomic amount, the CAIP-2 network, and the path as "
           : "Paste one snippet for the stack you run. vet402 fills payTo, the atomic amount, the CAIP-2 network, and the path from this listing. A value the listing does not have stays "}
@@ -1195,7 +1195,7 @@ function ListingCard({
       </Link>
       <span className="block text-xs font-normal text-brand-lift">{l.method ?? "method undeclared"}</span>
       <CardLead l={l} />
-      <dl className="mt-2 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-0.5 text-[0.84375rem]">
+      <dl className="mt-2 grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-0.5 text-[0.8125rem]">
         <dt className="text-brand-lift">{baseAttemptLabel}</dt>
         <dd className="m-0">{r ? fmtUtc(r.facts.attemptedAt) : "not tried on Base yet"}</dd>
         <dt className="text-brand-lift">Result</dt>
@@ -1214,7 +1214,7 @@ function ListingCard({
       {/* 2026-09-29 第6巡: 判定 API の答えはカードの先頭近く（以前は 375px で 2 画面以上下）。 */}
       {/* 2026-09-29 監査 7 周目: 購入していない出品にも判定 API の答えを出す（未プローブ・unverified の BLOCK が見えなかった）。 */}
       {l.resourceId && (
-        <div className="mt-2 text-[0.84375rem]">
+        <div className="mt-2 text-[0.8125rem]">
           <DecisionAnswer
             resourceId={l.resourceId}
             auto={autoDecision}
@@ -1223,8 +1223,8 @@ function ListingCard({
           />
         </div>
       )}
-      {l0Line && <span className="mt-1 block text-[0.84375rem]">{l0Line}</span>}
-      <div className="mt-2 space-y-1 text-[0.84375rem]">
+      {l0Line && <span className="mt-1 block text-[0.8125rem]">{l0Line}</span>}
+      <div className="mt-2 space-y-1 text-[0.8125rem]">
         {r ? (
           <BaseAttemptBody l={l} r={r} now={now} rebuyEligible={rebuyEligible} />
         ) : (
@@ -1304,10 +1304,10 @@ function SellerSummaryLines({ d, revalidateSec }: { d: SellerDetail; revalidateS
         not sorted, or awaiting on-chain verification are skipped.
       </p>
       {otherLine ? <p className="doc-p">{otherLine}</p> : null}
-      <p className="doc-p text-[0.84375rem] text-brand-lift">
+      <p className="doc-p text-[0.8125rem] text-brand-lift">
         By the latest attempt at each listing, whatever it was: <CountsLine c={s} notTriedWord="with no Base purchase" />.
       </p>
-      <p className="doc-p text-[0.84375rem] text-brand-lift">
+      <p className="doc-p text-[0.8125rem] text-brand-lift">
         {head.at ? (
           <>
             Latest attempt{head.chain ? ` on ${head.chain}` : ""}: {fmtUtc(head.at)}.{" "}
@@ -1663,9 +1663,9 @@ function GroupCard({ g, i }: { g: FixGroup; i: number }) {
             </span>
           ))}
       </p>
-      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.84375rem]">{first.map(hostLink)}</ul>
+      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[0.8125rem]">{first.map(hostLink)}</ul>
       {rest.length > 0 && (
-        <details className="mt-1 text-[0.84375rem]">
+        <details className="mt-1 text-[0.8125rem]">
           <summary className="cursor-pointer text-brand-lift">{n(rest.length)} more sellers</summary>
           <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">{rest.map(hostLink)}</ul>
         </details>

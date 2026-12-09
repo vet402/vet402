@@ -164,7 +164,7 @@ export default async function Memo() {
         />
 
         {/* 2026-09-29 ペルソナ監査: 初見が掴む 3 点。文言は据え置き。2 列の直下。 */}
-        <dl className="mx-auto mt-8 grid max-w-[62ch] gap-1 text-[0.84375rem] text-brand sm:grid-cols-[max-content_1fr] sm:gap-x-4">
+        <dl className="mx-auto mt-8 grid max-w-[62ch] gap-1 text-[0.8125rem] text-brand sm:grid-cols-[max-content_1fr] sm:gap-x-4">
           <dt className="font-semibold">What this is</dt>
           <dd>x402 is how an agent pays an API. vet402 buys from those APIs itself and publishes whether each paid request came back with a successful answer. A 4xx or 5xx, an empty body or a 202 does not count. That shows who answers once paid. It does not check that the content is right.</dd>
           <dt className="font-semibold">What you give vet402</dt>
@@ -199,7 +199,7 @@ export default async function Memo() {
             占めていた。行間と2列間の空きだけを詰める（文字サイズも行数も同じ）。 */}
         <MemoPageMeta latestPurchaseAt={latestPurchaseAt} readAt={readAt} />
 
-        <p className="mx-auto mt-4 max-w-[52ch] text-center text-brand-lift sm:mt-6">
+        <p className="mt-4 max-w-[52ch] text-brand-lift sm:mt-6">
           vet402 buys. vet402 settles. vet402 publishes the measurements.
         </p>
         {/* マークは 132 → 104px（モバイルと同寸）。[M8] の 123px のうち 28px を
@@ -466,7 +466,7 @@ export default async function Memo() {
               <dt className="font-[family-name:var(--font-display)] font-semibold text-brand-deep">
                 {row.level} {row.name}
               </dt>
-              <dd className="mt-2 space-y-1 text-[0.84375rem] text-brand">
+              <dd className="mt-2 space-y-1 text-[0.8125rem] text-brand">
                 <p>{row.question}</p>
                 <p className="text-brand-lift">How: {row.how}</p>
                 <p className="text-brand-deep">Output: {row.output}</p>
@@ -694,7 +694,7 @@ export default async function Memo() {
               <>
                 An x402 middleware package, a REST API, and an MCP tool that answers the question a
                 spending agent should ask before it pays.
-                <span className="mt-3 block text-[0.84375rem] text-brand-lift">
+                <span className="mt-3 block text-[0.8125rem] text-brand-lift">
                   On npm:{" "}
                   <code className="break-all text-brand-deep">npm i @vet402/sdk</code>,{" "}
                   <code className="break-all text-brand-deep">@vet402/middleware</code>,{" "}
@@ -762,7 +762,7 @@ export default async function Memo() {
               <>
                 Verification records will be written to the ERC-8004 Validation Registry, which is
                 nearly unused so far and holds nothing from vet402.
-                <span className="mt-3 block text-[0.84375rem] text-brand-lift">
+                <span className="mt-3 block text-[0.8125rem] text-brand-lift">
                   {/* 2026-09-03: 8/21 以来 14 件が失敗し続けた理由を、事実として出す。
                       小さく弱みとして書くのではなく、仕様がそうなっているという測定結果として。 */}
                   Why it has not happened yet, stated plainly: the registry is written in one
@@ -815,7 +815,7 @@ export default async function Memo() {
           <span className="sec-no">B.</span>
           <span>References</span>
         </h2>
-        <dl className="mt-6 space-y-5 text-[0.84375rem]">
+        <dl className="mt-6 space-y-5 text-[0.8125rem]">
           <div id="ref-arxiv" className="flex flex-col gap-1 sm:flex-row sm:gap-4">
             <dt className="shrink-0 text-brand-deep sm:w-[16ch]">[ARXIV-2606]</dt>
             <dd className="min-w-0 max-w-[58ch] text-brand">

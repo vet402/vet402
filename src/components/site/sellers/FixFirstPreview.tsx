@@ -44,7 +44,7 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
       {sellerLines.length === 0 ? (
         <p className="doc-p text-brand-lift">None.</p>
       ) : (
-        <ol className="list-decimal pl-6 text-[0.84375rem] text-brand">
+        <ol className="list-decimal pl-6 text-[0.8125rem] text-brand">
           {sellerLines.map((row) => (
             <li key={`seller-${row.host}-${row.group}`} className="mt-1">
               <Link href={sellerPath(row.host)} className="underline">
@@ -65,7 +65,7 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
       {vet402Lines.length === 0 ? (
         <p className="doc-p text-brand-lift">None.</p>
       ) : (
-        <ol className="list-decimal pl-6 text-[0.84375rem] text-brand">
+        <ol className="list-decimal pl-6 text-[0.8125rem] text-brand">
           {vet402Lines.map((row) => (
             <li key={`vet402-${row.host}-${row.group}`} className="mt-1">
               <Link href={sellerPath(row.host)} className="underline">
@@ -85,7 +85,7 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
             <span className="sec-no">3.</span>
             <span>Result not seen yet: not counted as did not deliver</span>
           </h2>
-          <ol className="list-decimal pl-6 text-[0.84375rem] text-brand">
+          <ol className="list-decimal pl-6 text-[0.8125rem] text-brand">
             {unseenLines.map((row) => (
               <li key={`unseen-${row.host}`} className="mt-1">
                 <Link href={sellerPath(row.host)} className="underline">

@@ -114,7 +114,7 @@ function multiplier(raw: string): string {
 function TryThese() {
   return (
     <>
-      <h2 className="mt-8 text-lg font-semibold">Try a wallet with a record</h2>
+      <h2 className="mt-8 text-[1.25rem] font-semibold">Try a wallet with a record</h2>
       <ul className="mt-2 space-y-1 text-sm">
         {EXAMPLE_WALLETS.map((w) => (
           <li key={w.address}>
@@ -259,7 +259,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
         Tokens; a token with the same ticker at another address is not counted.
       </p>
 
-      <h2 className="mt-8 text-lg font-semibold">Canonical balances</h2>
+      <h2 className="mt-8 text-[1.25rem] font-semibold">Canonical balances</h2>
       <div className="mt-2 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -308,7 +308,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
 
       {actionsRead && (
         <>
-          <h2 className="mt-8 text-lg font-semibold">Corporate actions while this wallet held the token</h2>
+          <h2 className="mt-8 text-[1.25rem] font-semibold">Corporate actions while this wallet held the token</h2>
           <p className="mt-2 text-sm">
             A Stock Token records a split or a reinvested dividend by changing its share multiplier (UIMultiplierUpdated),
             not the raw balance. Every such update of the tokens above is read from the token&apos;s own logs since genesis.
@@ -376,7 +376,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
 
       {facts.realized_usd !== null && (
         <>
-          <h2 className="mt-8 text-lg font-semibold">Realized PnL</h2>
+          <h2 className="mt-8 text-[1.25rem] font-semibold">Realized PnL</h2>
           <p className="mt-2 font-mono text-sm">{signedMoney(facts.realized_usd)}</p>
           <p className="mt-1 text-sm">
             First in, first out, per token: each sale is matched against the oldest purchase still held ({facts.realized_status}).
@@ -386,7 +386,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
         </>
       )}
 
-      <h2 className="mt-8 text-lg font-semibold">Reconstruction status</h2>
+      <h2 className="mt-8 text-[1.25rem] font-semibold">Reconstruction status</h2>
       <p className="mt-2 text-sm">r1_status: {facts.r1_status}</p>
       <p className="mt-1 text-sm">
         events_summary: transfer {facts.events_summary.transfer} / univ3 {facts.events_summary.univ3} / univ4{" "}
@@ -399,7 +399,7 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
       <AnchorNote address={shown} liveBlock={facts.as_of_block} />
       {facts.gaps.length > 0 && <p className="mt-1 text-sm">gaps: {facts.gaps.join(", ")}</p>}
 
-      <h2 className="mt-8 text-lg font-semibold">Evidence (transactions)</h2>
+      <h2 className="mt-8 text-[1.25rem] font-semibold">Evidence (transactions)</h2>
       <ul className="mt-2 max-h-64 overflow-y-auto text-sm">
         {facts.evidence.txs.map((tx) => (
           <li key={tx} className="font-mono">

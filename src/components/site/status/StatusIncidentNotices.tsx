@@ -46,7 +46,7 @@ export function StatusIncidentNotices({ now }: { now: Date }) {
     );
   }
   return (
-    <ul className="list-none space-y-4 pl-0 text-[0.84375rem]">
+    <ul className="list-none space-y-4 pl-0 text-[0.8125rem]">
       {notices.map((n) => (
         <Notice key={n.id} notice={n} />
       ))}

@@ -126,29 +126,29 @@ export default async function McpDocsPage() {
             </div>
           </div>
           <h1 className="page-title mt-6">{DOCS_MCP_OG_TITLE}</h1>
-          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{faq[0].answer}</p>
+          <p className="mt-3 max-w-[62ch] text-brand">{faq[0].answer}</p>
           <QuickStart />
-          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">{MCP_DOCS_INTRO}</p>
+          <p className="mt-3 max-w-[62ch] text-brand">{MCP_DOCS_INTRO}</p>
         </div>
 
         <section id="connect" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Connect</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Endpoint: <code className="text-brand-deep">https://vet402.com/mcp</code>. Primary tool:{" "}
             <code className="text-brand-deep">check_x402_seller</code> (same JSON as GET /api/v1/check).
           </p>
           <InstallTabs tabs={MCP_INSTALL_TABS} />
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             Any MCP client that speaks Streamable HTTP can use the same URL.
           </p>
-          <p className="text-[0.84375rem] text-brand">{MCP_READ_ONLY_LINE}</p>
-          <ol className="list-decimal space-y-1 pl-5 text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">{MCP_READ_ONLY_LINE}</p>
+          <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
             {MCP_CONNECT_STEPS.map((step) => (
               <li key={step}>{step}</li>
             ))}
           </ol>
-          <p className="text-[0.84375rem] text-brand">{MCP_DOCS_TOOL_APPROVAL}</p>
-          <p className="text-[0.84375rem] text-brand">{MCP_REFUSED_SECTION}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_DOCS_TOOL_APPROVAL}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_REFUSED_SECTION}</p>
         </section>
 
         <TryInChat />
@@ -156,11 +156,11 @@ export default async function McpDocsPage() {
         <section id="tools" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Tools</h2>
           <details className="border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               Tool reference and example call
             </summary>
             <div className="space-y-3 border-t border-hair px-3 py-3">
-          <p className="m-0 text-[0.84375rem] text-brand">
+          <p className="m-0 text-[0.8125rem] text-brand">
             Hosted MCP exposes read-only checks: seller delivery history before you pay, optional seller search,
             payment-proof and agent attestation reads, and a self-check for your own listing. Configure the endpoint in{" "}
             <a href="#connect" className="doc-link">
@@ -168,7 +168,7 @@ export default async function McpDocsPage() {
             </a>{" "}
             above, then call <code className="text-brand-deep">check_x402_seller</code> from your client.
           </p>
-          <p className="m-0 text-[0.84375rem] text-brand">
+          <p className="m-0 text-[0.8125rem] text-brand">
             Production <code className="text-brand-deep">tools/list</code> returns{" "}
             {Object.keys(TOOL_NAMES).length.toString()} read-only tools. The same{" "}
             <code className="text-brand-deep">check_x402_seller</code> answer is available over key-less REST at{" "}
@@ -197,14 +197,14 @@ export default async function McpDocsPage() {
               <summary className="cursor-pointer list-none px-3 py-2 [&::-webkit-details-marker]:hidden">
                 <span className="sub-head">
                   <code className="text-brand-deep">{name}</code>
-                  <span className="ml-2 text-[0.84375rem] font-normal text-brand-lift">: {meta.title}</span>
+                  <span className="ml-2 text-[0.8125rem] font-normal text-brand-lift">: {meta.title}</span>
                 </span>
               </summary>
-              <p className="border-t border-hair px-3 py-2 text-[0.84375rem] text-brand">{meta.description}</p>
+              <p className="border-t border-hair px-3 py-2 text-[0.8125rem] text-brand">{meta.description}</p>
             </details>
           ))}
           <details className="border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               Example <code className="text-brand-deep">check_x402_seller</code> request and response
             </summary>
             <div className="space-y-3 border-t border-hair px-3 py-3">
@@ -239,10 +239,10 @@ export default async function McpDocsPage() {
 
         <section id="feed" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Delivery feed</h2>
-          <p className="text-[0.84375rem] text-brand">{MCP_DOCS_FEED_INTRO}</p>
-          <p className="text-[0.84375rem] text-brand">{MCP_DOCS_FEED_STALENESS}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_DOCS_FEED_INTRO}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_DOCS_FEED_STALENESS}</p>
           <details className="border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               Delivery feed row fields and example curl
             </summary>
             <div className="space-y-3 border-t border-hair px-3 py-3">
@@ -265,7 +265,7 @@ export default async function McpDocsPage() {
               </tbody>
             </table>
           </TableScroll>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             License: {DELIVERY_FEED_LICENSE} (
             <Link href={DELIVERY_FEED_LICENSE_URL} className="doc-link">
               {DELIVERY_FEED_LICENSE_URL}
@@ -282,7 +282,7 @@ export default async function McpDocsPage() {
 
         <section id="limits" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Limits</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             MCP: {MCP_DEFAULT_PER_MIN} requests per minute per IP for most tools, {MCP_FIND_PER_MIN} per minute for{" "}
             <code className="text-brand-deep">find_x402_sellers</code>, and {MCP_SELLER_PER_MIN} per minute for{" "}
             <code className="text-brand-deep">check_my_x402_endpoint</code>.{" "}
@@ -290,7 +290,7 @@ export default async function McpDocsPage() {
             <code className="text-brand-deep">check_8004_agent</code> shares 30 requests a minute per IP with GET /api/v1/erc8004/check. The delivery feed allows{" "}
             {DELIVERY_FEED_RATE_PER_MIN} requests per minute per IP.
           </p>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             When MCP returns HTTP 429, the JSON-RPC error code is {MCP_RATE_LIMIT_CODE} with message{" "}
             <code className="text-brand-deep">rate_limited</code>.
           </p>
@@ -298,7 +298,7 @@ export default async function McpDocsPage() {
 
         <section id="method" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Methodology</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             <Link href={DELIVERY_FEED_METHOD_URL} className="doc-link">
               {DELIVERY_FEED_METHOD_URL}
             </Link>{" "}
@@ -308,7 +308,7 @@ export default async function McpDocsPage() {
 
         <section id="privacy" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Privacy</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             {MCP_DOCS_PRIVACY}{" "}
             <Link href="/legal/privacy" className="doc-link">
               /legal/privacy
@@ -319,7 +319,7 @@ export default async function McpDocsPage() {
 
         <section id="contact" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Contact</h2>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             <a href={`mailto:${MCP_DOCS_CONTACT}`} className="doc-link">
               {MCP_DOCS_CONTACT}
             </a>
@@ -329,17 +329,17 @@ export default async function McpDocsPage() {
         <section id="questions" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Questions</h2>
           <details className="border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               FAQ ({faq.length})
             </summary>
             <div className="space-y-3 border-t border-hair px-3 py-3">
               {faq.map((f) => (
                 <div key={f.question}>
-                  <h3 className="text-[0.84375rem] font-semibold text-brand">{f.question}</h3>
-                  <p className="text-[0.84375rem] text-brand">{f.answer}</p>
+                  <h3 className="text-[0.8125rem] font-semibold text-brand">{f.question}</h3>
+                  <p className="text-[0.8125rem] text-brand">{f.answer}</p>
                 </div>
               ))}
-              <p className="m-0 text-[0.84375rem] text-brand">
+              <p className="m-0 text-[0.8125rem] text-brand">
                 Before paying, the same record is on{" "}
                 <Link href="/x402/check-a-seller" className="doc-link">
                   how to check an x402 seller
@@ -354,7 +354,7 @@ export default async function McpDocsPage() {
           </details>
         </section>
 
-        <p className="text-[0.84375rem]">
+        <p className="text-[0.8125rem]">
           <Link href="/docs/api" className="doc-link">
             API reference
           </Link>

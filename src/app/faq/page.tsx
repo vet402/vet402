@@ -73,7 +73,7 @@ export default async function FaqPage() {
         </div>
 
         <h1 className="page-title mt-8">Questions about x402 payments</h1>
-        <p className="mx-auto mt-4 max-w-[62ch] text-center text-brand">
+        <p className="mt-4 max-w-[62ch] text-brand">
           {WHAT_IS_X402_LEAD[0]} {WHAT_IS_X402_LEAD[1]} The same answers are expanded in{" "}
           <Link href="/blog/what-is-x402" className="doc-link">
             what is x402
@@ -139,7 +139,7 @@ export default async function FaqPage() {
           </p>
         </div>
 
-        <p className="mt-8 text-[0.84375rem]">
+        <p className="mt-8 text-[0.8125rem]">
           <Link href="/" className="doc-link">
             The memo
           </Link>

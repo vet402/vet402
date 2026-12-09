@@ -26,7 +26,7 @@ export default function NotFound() {
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
           To check a seller, paste a URL on the home page.
         </p>
-        <p className="mt-8 text-center text-[0.84375rem]">
+        <p className="mt-8 text-center text-[0.8125rem]">
           <Link href="/#lp-paste-url" className="doc-link">
             Check
           </Link>

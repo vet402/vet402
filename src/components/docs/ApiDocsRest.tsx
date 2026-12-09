@@ -48,10 +48,10 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
     <>
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            2. Connect hosted MCP in your agent (no key)
+            3. Connect hosted MCP in your agent (no key)
           </p>
           <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
             chat prompts live on{" "}
             <Link href="/docs/mcp" className="doc-link">
@@ -66,7 +66,7 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
         </div>
 
       <DocBodySection id="more-keyless-reads" title="More keyless reads" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           After the two quickstart paths above, these curls read the same public records without a key.
         </p>
 
@@ -88,7 +88,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             path="/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"
             label="GET /api/v1/resources/{resource_id}/decision"
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Copy <code className="text-brand-deep">resource.resource_id</code> from the first
             answer into the second. The decision carries <code>recommendation</code>,{" "}
             <code>reason_codes</code> (each one is in{" "}
@@ -106,7 +106,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             <code>suggestion</code>; and an unknown id gets 404 <code>not_found</code> from{" "}
             <code>/decision</code>.
           </p>
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             The ledger column l2_schema stores match, mismatch, no_declaration, or not_checked.
             The decision document and the facts document store conform, mismatch, undeclared, or
             not_checked. conform is written when the re-read L2 value (l2_reading) of the latest delivery is match.
@@ -120,7 +120,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            3. What happened when vet402 actually paid an endpoint (no key)
+            4. What happened when vet402 actually paid an endpoint (no key)
           </p>
           <CodeBlock
             label="curl: read an endpoint's real purchase receipts"
@@ -130,7 +130,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             path="/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"
             label="GET /api/v1/observatory/endpoints/{id}/purchases"
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             n paid attempts, m settled, each settled row carrying its on-chain{" "}
             <code className="text-brand-deep">txHash</code>. A Circle Gateway row on Arc carries{" "}
             <code className="text-brand-deep">gatewayBatchTx</code> instead, because one batch
@@ -145,14 +145,14 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            4. The public accuracy ledger (no key)
+            5. The public accuracy ledger (no key)
           </p>
           <CodeBlock
             label="curl: read the public accuracy ledger"
             code={`curl "${SITE_URL}/api/v1/accuracy"`}
           />
           <TryItPanel path="/api/v1/accuracy" label="GET /api/v1/accuracy" />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Aggregate counts only. The same numbers{" "}
             <Link href="/accuracy" className="doc-link">
               /accuracy
@@ -163,7 +163,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            5. The exact message a payee has to sign (no key)
+            6. The exact message a payee has to sign (no key)
           </p>
           <CodeBlock
             label="curl: preview the canonical payee-verify message"
@@ -173,7 +173,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             path="/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"
             label="GET /api/v1/payees/verify"
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Returns{" "}
             <code className="text-brand-deep">{`{ "message": "…" }`}</code>, sign it with
             that wallet and POST it back to the same path to publish a verified-payee page and a
@@ -183,14 +183,14 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            6. Score a payee before paying it (key required)
+            7. Score a payee before paying it (key required)
           </p>
           <CodeBlock
             label="curl: score a payee wallet"
             code={`curl -H "Authorization: Bearer vouch_live_…" \\
   "${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score"`}
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             The buyer-side question.{" "}
             <Link href="/signup" className="doc-link">
               Get API key
@@ -203,7 +203,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
               例を直すだけでなく、正しい形をここに1行置いて典拠にする。
               2026-09-28 監査: 頁の冒頭（最初の画面）に旧名が出ていたので、鍵を初めて使う
               この例の直後へ移した。事実は変えていない。 */}
-          <p className="mt-1 text-[0.84375rem] text-brand">
+          <p className="mt-1 text-[0.8125rem] text-brand">
             Keys look like{" "}
             <code className="text-brand-deep">vouch_live_…</code>: send them
             as{" "}
@@ -218,7 +218,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
               発行済みのキー接頭辞と webhook のヘッダ名は動いている連携を壊すので
               据え置いた。docs で名前が2つ出てくる理由をここで1行明示する。
               これが無いと「ドキュメントが古い」ようにしか読めない。 */}
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             API keys and webhook headers retain the{" "}
             <code className="text-brand-deep">vouch_</code> /{" "}
             <code className="text-brand-deep">Vouch-</code> prefixes for backward
@@ -237,7 +237,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             Note: the key-less demo scorer
           </p>
           <TryItPanel path="/api/demo/score" label="GET /api/demo/score" />
-          <p className="mt-2 text-[0.84375rem] text-brand-lift">
+          <p className="mt-2 text-[0.8125rem] text-brand-lift">
             <code className="text-brand-deep">GET /api/demo/score</code> scores one fixed demo
             agent chosen server-side, so anyone can watch a real verdict get computed without a
             key. Nothing in the request selects what it scores: it is a demo, not a free
@@ -258,7 +258,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           `vouch-sdk` / `@getvouch/sdk` が実在するため、スコープ付きの正確な
           名前を名指しする必要がある（打ち間違いの行き先が他人のコードになる）。 */}
       <DocBodySection id="packages" title="Packages" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           The unscoped <code className="text-brand-deep">vet402</code> package on npm bundles{" "}
           <code className="text-brand-deep">@vet402/sdk</code> and{" "}
           <code className="text-brand-deep">@vet402/middleware</code> so one install covers buyer and seller entry
@@ -283,7 +283,7 @@ npm i @vet402/sdk          # spend guard for an agent about to pay
 npm i @vet402/middleware   # x402 request gate for an API provider
 npm i @vet402/mcp-server   # local MCP tool (hosted entry: https://vet402.com/mcp)`}
         />
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           <code className="text-brand-deep">@vet402/*</code> is the canonical scope.{" "}
           <code className="text-brand-deep">@vouchscore/*</code> is the old name (the product
           was called Vouch until August 2026) and is published from the same npm account and left
@@ -301,7 +301,7 @@ npm i @vet402/mcp-server   # local MCP tool (hosted entry: https://vet402.com/mc
             計測したペルソナは、インストール行の次に何を書けばいいかをサイトから
             得られず npm ページへ出ていった。npm README の完動例をここへ引く。 */}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: read a deprecated score (migration only)</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           The 0 to 100 wallet, agent, and payee score calls were deprecated in September 2026. New
           integrations should use <code>resolve</code> and <code>getDecision</code> below. The score calls remain for
           callers migrating off them. <code>apiUrl</code> defaults to the hosted API; a key is required for these score
@@ -326,7 +326,7 @@ console.log(payee.score, payee.recommendation, payee.dataDepth);`}
             createVouchClient の apiKey が任意で、未設定なら Authorization を付けない
             （packages/sdk/src/index.ts・09-07、npm の 0.6.0 に含まれる）。正しい挙動をここに書く。 */}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: ask before paying, with or without a key</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <code>getDecision</code> and <code>resolve</code> work with no key. Leave{" "}
           <code>apiKey</code> unset and the client sends no <code>Authorization</code> header:{" "}
           <code>getDecision</code> is then key-less at {keylessDecisionPerMinute()} requests per minute per IP (429{" "}
@@ -348,7 +348,7 @@ console.log(d.recommendation, d.reason_codes);`}
         />
 
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: gate a payment</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Gate the payment on the resource decision for the URL, not on the payee wallet score.
           Pay when <code>recommendation</code> is <code>ALLOW</code> and <code>degraded</code> is
           false. A missing resource, a WARN, a BLOCK, or a degraded read stays unpaid.
@@ -372,7 +372,7 @@ if (d.recommendation === "ALLOW" && d.degraded === false) {
         />
 
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: payee wallet score</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           This sample checks the payee wallet score. It does not call the resource decision. A
           wallet score can read ALLOW when the decision for one URL paid to that wallet reads WARN
           or BLOCK. Call getDecision for that URL. Pay only when recommendation is ALLOW and
@@ -403,12 +403,12 @@ app.use("/api/paid", createExpressGate({
   getAddress: (req) => req.payer,   // the counterparty to vet
 }));`}
         />
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           Anything but <code>ALLOW</code> returns{" "}
           <code>403 {"{ error: \"trust_blocked\" }"}</code> before your handler runs. An{" "}
           <code>ALLOW</code> continues with the full decision on <code>req.vouchTrust</code>.
         </p>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <strong>Both the SDK and the middleware default to allow-only.</strong> Only an{" "}
           <code>ALLOW</code> passes; a <code>WARN</code>, a <code>BLOCK</code>, a degraded verdict
           and a partially measured one are all denied unless the caller explicitly opts out. That
@@ -424,7 +424,7 @@ app.use("/api/paid", createExpressGate({
             無かった（SDK/middleware は完備）。MCP 経由の実装者はここで手が
             止まる。設定は packages/mcp-server/README.md の実物をそのまま写す。 */}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">Hosted MCP (reads records)</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           For read-only checks before paying, point the MCP client at the hosted server at{" "}
           <a href="/docs/mcp" className="doc-link">
             https://vet402.com/mcp
@@ -436,7 +436,7 @@ app.use("/api/paid", createExpressGate({
           and <Link href="/connect" className="doc-link">/connect</Link>.
         </p>
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">Local @vet402/mcp-server (can sign and pay)</h3>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <code>@vet402/mcp-server</code> runs on your machine. With a payer key configured,{" "}
           <code>pay_if_trusted</code> can sign and pay when checks pass. The client launches it with <code>npx</code>.
           Add this to the client config (
@@ -461,7 +461,7 @@ app.use("/api/paid", createExpressGate({
             7 本（check_resource_decision と pay_if_trusted が 09-02 / 09-05 に増えた）で、
             鍵は 09-07 から任意（/decision は鍵なしで答える）。packages/mcp-server/src/index.ts の
             server.tool 呼び出しと README の表に合わせる。 */}
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <code>VOUCH_API_KEY</code> is optional. Without it the two <code>/decision</code> tools
           work key-less ({keylessDecisionPerMinute()}/min per IP) and the five score and attest tools answer{" "}
           <code>missing_api_key</code>; with one, created at <code>/dashboard/keys</code>, those
@@ -482,7 +482,7 @@ app.use("/api/paid", createExpressGate({
           説明と理由コードの表に置き換え、スコア帯は #score-bands へ移した。表は src/lib/decision/reason-codes.ts が
           正典で、docs/openapi.yaml の DecisionReasonCode と tests/decision-reason-codes.test.ts が一致を固定する。 */}
       <DocBodySection id="verdicts" title="Decision verdicts & reason codes" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <code className="text-brand-deep">GET /api/v1/resources/&#123;id&#125;/decision</code> answers{" "}
           <code>ALLOW</code>, <code>WARN</code> or <code>BLOCK</code> from vet402&rsquo;s own L0-L2
           records, and lists the reasons in <code>reason_codes</code>. There is no score behind it: the
@@ -491,7 +491,7 @@ app.use("/api/paid", createExpressGate({
           <code>superseded_by: &quot;recommendation&quot;</code> and is not used for the decision.
         </p>
         {/* 2026-09-29 監査 7 周目: 3 語の説明は rules-text.ts の VERDICT_DOCS（手で書かない）。 */}
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           {(["BLOCK", "WARN", "ALLOW"] as const).map((v) => (
             <li key={v}>
               <strong>{v}</strong>: {VERDICT_DOCS[v]}
@@ -501,11 +501,11 @@ app.use("/api/paid", createExpressGate({
         <h3 id="reason-codes" className="scroll-mt-32 text-[1.0625rem] font-semibold text-brand-deep">
           Reason codes (rules {rulesVersion})
         </h3>
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           &ldquo;Verdict&rdquo; is what the code causes on its own; a dash means it explains without
           changing the verdict. Codes in angle brackets stand for a family.
         </p>
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           With <code>role=payee</code>, <code>facts.short_interval_payment_rate</code> is the share of gaps of 60 s or
           shorter between a payer&rsquo;s settled payments to the same resource. It describes payment timing and does not
           change the verdict. Settled payments do not show whether a payment was a retry.
@@ -549,7 +549,7 @@ app.use("/api/paid", createExpressGate({
           そのまま写す（記憶で書かない）。SDK 既定の fail-closed も、閾値と
           同じ場所で言わないと「WARN は通るのだろう」と読まれる。 */}
       <DocBodySection id="score-bands" title="Score bands (agent, wallet and payee scores)" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           These bands apply only to the deprecated September 2026 0 to 100 score endpoints (
           <code className="text-brand-deep">GET /api/v1/wallets/&#123;address&#125;/score</code>,{" "}
           <code className="text-brand-deep">GET /api/v1/agents/&#123;agentId&#125;/score</code>,{" "}
@@ -562,7 +562,7 @@ app.use("/api/paid", createExpressGate({
           </a>
           ).
         </p>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Every scored response carries a numeric score and a{" "}
           <code className="text-brand-deep">recommendation</code>. The bands are fixed and the same
           for the agent, wallet and payee engines:
@@ -620,7 +620,7 @@ app.use("/api/paid", createExpressGate({
             </tbody>
           </table>
         </TableScroll>
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           <li>
             <strong>Band the recommendation, not the number.</strong> Read{" "}
             <code>recommendation</code>, not <code>trustScore &gt;= 70</code>. A blacklisted address
@@ -653,7 +653,7 @@ app.use("/api/paid", createExpressGate({
           deployment. Values are read from the code (auth.ts PLAN_LIMITS,
           ip-rate-limit call sites), not asserted. */}
       <DocBodySection id="judgments" title="Daily judgments (CDN JSON)" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           <code>GET /api/v1/judgments/&#123;file&#125;</code> publishes one JSON judgment per active
           listing in the catalog, built once per UTC day from the same payer record as key-less{" "}
           <code>/decision</code> (no score, no caller_policy). There is no IP rate limit on this path.
@@ -666,7 +666,7 @@ app.use("/api/paid", createExpressGate({
       </DocBodySection>
 
       <DocBodySection id="rate-limits" title="Rate limits" className="space-y-3">
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Scoring is synchronous, so plan for both the monthly quota and the
           burst behaviour below.
         </p>
@@ -686,7 +686,7 @@ app.use("/api/paid", createExpressGate({
             </tbody>
           </table>
         </TableScroll>
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           <li>
             <strong>Quota is per calendar month (UTC)</strong> and shared across
             all keys on an account. Each <code>/score</code> call is 1 unit; a{" "}
@@ -782,7 +782,7 @@ app.use("/api/paid", createExpressGate({
             </tbody>
           </table>
         </TableScroll>
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           The header families are deliberately different names:{" "}
           <code className="text-brand-deep">X-RateLimit-*</code> reports the monthly plan quota,{" "}
           <code className="text-brand-deep">RateLimit-*</code> (IETF draft names) reports the
@@ -801,18 +801,18 @@ app.use("/api/paid", createExpressGate({
         {/* 2026-08-06 N-21: explainability. Integrators kept asking "why this
             number" — the breakdown answers it in the response itself, so a
             compliance log can record the arithmetic, not just the verdict. */}
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           The breakdown documents the deprecated 0 to 100 score endpoints only. It does not describe{" "}
           <code className="text-brand-deep">GET /api/v1/resources/&#123;id&#125;/decision</code>.
         </p>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Every scored verdict (agent and wallet endpoints, and each element of a
           batch) carries a <code className="text-brand-deep">breakdown</code>{" "}
           object that decomposes the chain score into its four weighted
           components. It is derived from the same numbers the verdict used, so it
           can never disagree with <code className="text-brand-deep">trustScore</code>.
         </p>
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           <li>
             <strong>components</strong>: each of <code>identity</code>,{" "}
             <code>reputation</code>, <code>wallet</code>, <code>x402</code> reports
@@ -844,7 +844,7 @@ app.use("/api/paid", createExpressGate({
             explanation stays separable from policy.
           </li>
         </ul>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Hard-blocked verdicts (wallet mismatch, unregistered agent) omit{" "}
           <code className="text-brand-deep">breakdown</code> (no weighting
           ran) and carry a <code className="text-brand-deep">blockReason</code>{" "}
@@ -858,7 +858,7 @@ app.use("/api/paid", createExpressGate({
             l1DeliveryDepth / WEIGHTS_BY_DEPTH を写している。 */}
         <div id="payee-score" className="scroll-mt-32 space-y-3">
           <h3 className="sub-head">Payee score</h3>
-          <p className="text-[0.84375rem] text-brand">
+          <p className="text-[0.8125rem] text-brand">
             <code className="break-all text-brand-deep">
               GET /api/v1/payees/:address/score
             </code>{" "}
@@ -925,7 +925,7 @@ app.use("/api/paid", createExpressGate({
               </tbody>
             </table>
           </TableScroll>
-          <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+          <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
             <li>
               <strong>What lifts a payee out of &ldquo;thin&rdquo; is an observed fact, never a
               claim.</strong>{" "}
@@ -980,7 +980,7 @@ app.use("/api/paid", createExpressGate({
             the payload envelope, or signature verification — the receiver could
             not prove a "ALLOW→BLOCK" notice was really from vet402. This section is
             written from src/lib/webhooks.ts, not from memory. */}
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           vet402 is otherwise a pull API. Webhooks turn it into a monitoring
           service: register an endpoint once and vet402 POSTs you a signed event when
           something you care about changes: most importantly a watched target
@@ -1008,27 +1008,27 @@ app.use("/api/paid", createExpressGate({
                 <tr>
                   <td className="text-brand-deep">watch.verdict_changed</td>
                   <td className="text-brand">A watchlist target&apos;s recommendation changes on a re-scan (daily cron). Verdict changes only: not score jitter.</td>
-                  <td className="break-all text-[0.75rem] text-brand">watchId, targetType, target, chainId, previous&#123;score,recommendation&#125;, current&#123;score,recommendation&#125;</td>
+                  <td className="break-all text-[0.8125rem] text-brand">watchId, targetType, target, chainId, previous&#123;score,recommendation&#125;, current&#123;score,recommendation&#125;</td>
                 </tr>
                 <tr>
                   <td className="text-brand-deep">outcome.recorded</td>
                   <td className="text-brand">An outcome (auto-detected or partner-reported) lands on a verdict you requested.</td>
-                  <td className="break-all text-[0.75rem] text-brand">trustEventId, outcomeType, source, wallet, agentId</td>
+                  <td className="break-all text-[0.8125rem] text-brand">trustEventId, outcomeType, source, wallet, agentId</td>
                 </tr>
                 <tr>
                   <td className="text-brand-deep">list.changed</td>
                   <td className="text-brand">Your own manual whitelist/blacklist changes (also on import): a team audit trail.</td>
-                  <td className="break-all text-[0.75rem] text-brand">action, wallet, listType</td>
+                  <td className="break-all text-[0.8125rem] text-brand">action, wallet, listType</td>
                 </tr>
                 <tr>
                   <td className="text-brand-deep">endpoint.delisted</td>
                   <td className="text-brand">An x402 endpoint paying a wallet you claim-proved via POST /api/v1/observatory/watch vanished from the public discovery catalog on a complete fetch (catalog sync, at 2-hour intervals). Factual listing-state notice, not an operator assessment.</td>
-                  <td className="break-all text-[0.75rem] text-brand">resourceKey, resourceUrl, payTo, detectedOn, lastSeenAt, historyUrl</td>
+                  <td className="break-all text-[0.8125rem] text-brand">resourceKey, resourceUrl, payTo, detectedOn, lastSeenAt, historyUrl</td>
                 </tr>
               </tbody>
             </table>
           </TableScroll>
-          <p className="mt-2 text-[0.84375rem] text-brand">
+          <p className="mt-2 text-[0.8125rem] text-brand">
             A score is never pushed: scores are computed on demand and pushing a
             cached one would invite treating a stale number as fresh.
           </p>
@@ -1036,7 +1036,7 @@ app.use("/api/paid", createExpressGate({
 
         <div>
           <h3 className="sub-head">Delivery payload</h3>
-          <p className="mt-1 text-[0.84375rem] text-brand">
+          <p className="mt-1 text-[0.8125rem] text-brand">
             Every delivery is a JSON POST with this envelope. <code>id</code> is
             unique per event: dedupe on it (see idempotency below).
           </p>
@@ -1066,7 +1066,7 @@ User-Agent: vouch-webhooks/1
 
         <div>
           <h3 className="sub-head">Verifying the signature</h3>
-          <p className="mt-1 text-[0.84375rem] text-brand">
+          <p className="mt-1 text-[0.8125rem] text-brand">
             The <code>Vouch-Signature</code> header is{" "}
             <code>t=&lt;unix seconds&gt;,v1=&lt;hex&gt;</code>, where{" "}
             <code>v1</code> is <code>HMAC-SHA256(secret, `${"{"}t{"}"}.${"{"}rawBody{"}"}`)</code>{" "}
@@ -1098,7 +1098,7 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
 
         <div>
           <h3 className="sub-head">Delivery, retries &amp; idempotency</h3>
-          <ul className="mt-2 list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+          <ul className="mt-2 list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
             <li>
               <strong>At-most-once, no retry.</strong> Each event is delivered
               once with a 5-second timeout. A non-2xx response or timeout is not
@@ -1137,7 +1137,7 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
         {/* 2026-09-29 敵対的監査: 「closed beta」と書いていたが、本番は招待コードを求めず
             （GET /api/signup が inviteRequired:false）、無料キーは誰でも発行できる。
             招待制に戻したときに文言が嘘にならないよう、同じ関数（BETA_INVITE_CODE）で分ける。 */}
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           vet402 is an early-stage service run by a single operator.{" "}
           {inviteRequired ? (
             <>Keys are issued by invite code for now.</>
@@ -1153,7 +1153,7 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
           vet402 publishes its real operating posture rather than a contractual uptime figure it
           can&apos;t yet stand behind:
         </p>
-        <ul className="list-disc space-y-2 pl-5 text-[0.84375rem] text-brand">
+        <ul className="list-disc space-y-2 pl-5 text-[0.8125rem] text-brand">
           <li>
             <strong>No SLA credits during beta.</strong> Service is best-effort,
             with no financial uptime guarantee. When vet402 commits to a numeric target
@@ -1224,12 +1224,12 @@ function verify(secret, rawBody, header, toleranceSec = 300) {
             </tbody>
           </table>
         </TableScroll>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           Error bodies are shaped as <code className="text-brand-deep">{`{ "error": string, "details"?: object }`}</code>.
         </p>
       </DocBodySection>
 
-        <p className="text-[0.84375rem]">
+        <p className="text-[0.8125rem]">
           <Link href="/" className="doc-link">
             The memo
           </Link>

@@ -98,7 +98,7 @@ export function LookalikesSection({
   const lookalikes = facts.lookalikes;
   return (
     <>
-      <h2 className="mt-8 text-lg font-semibold">
+      <h2 className="mt-8 text-[1.25rem] font-semibold">
         Look-alikes in this wallet&apos;s transfers (not counted)
       </h2>
       <p className="mt-2 text-sm">

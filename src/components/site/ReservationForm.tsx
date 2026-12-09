@@ -72,7 +72,7 @@ export default function ReservationForm({
 
   return (
     <div className="mt-6 flex max-w-[62ch] flex-col gap-3">
-      <label className="block text-[0.84375rem]">
+      <label className="block text-[0.8125rem]">
         <span className="doc-caption block">Email</span>
         <input
           type="email"
@@ -82,7 +82,7 @@ export default function ReservationForm({
           autoComplete="email"
         />
       </label>
-      <label className="block text-[0.84375rem]">
+      <label className="block text-[0.8125rem]">
         <span className="doc-caption block">{needsHost ? "Seller host" : "Listing host (optional)"}</span>
         <input
           type="text"
@@ -93,7 +93,7 @@ export default function ReservationForm({
           spellCheck={false}
         />
       </label>
-      <label className="block text-[0.84375rem]">
+      <label className="block text-[0.8125rem]">
         <span className="doc-caption block">Note (optional)</span>
         <input
           type="text"
@@ -112,7 +112,7 @@ export default function ReservationForm({
         {state === "sending" ? "Recording…" : retest ? "Ask for a re-measure" : watch ? "Tell me when alerts exist" : "Record interest"}
       </button>
       {state === "error" && (
-        <p className="text-[0.84375rem] font-semibold text-brand-deep" aria-live="polite">
+        <p className="text-[0.8125rem] font-semibold text-brand-deep" aria-live="polite">
           Could not record that. Check the email and the host, then retry.
         </p>
       )}

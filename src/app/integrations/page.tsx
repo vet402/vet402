@@ -47,7 +47,7 @@ function Row({ user }: { user: NamedUser }) {
       <blockquote className="mt-2 max-w-[62ch] border-l-2 border-hair pl-3 text-brand-deep">
         &ldquo;{user.quote}&rdquo;
       </blockquote>
-      <p className="mt-2 text-[0.84375rem] text-brand-lift">
+      <p className="mt-2 text-[0.8125rem] text-brand-lift">
         <OutboundAnchor href={user.url} className="break-all underline hover:text-brand-deep">
           {user.url}
         </OutboundAnchor>

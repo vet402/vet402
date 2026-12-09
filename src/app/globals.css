@@ -47,6 +47,9 @@
    ============================================================================ */
 
 @theme {
+  /* 2026-12-09: Tailwind's 12px and 14px sit off the seven-step scale. xs is 13px and sm is 15px. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
   /* 390px 級の画面と 480px 級の画面を分ける段。Tailwind 既定の最小段は sm(640px)
      しか無く、iPhone 幅（390px）と小型タブレット幅の間で列を落とし分けられない。
      /leaderboard の SCORED 列がこの段で消える（2026-08-13 監査是正 #6）。 */
@@ -86,7 +89,7 @@
 
   /* RFC の紙面は72桁。craft-floor の本文 measure 65–75ch とも一致する。
      段幅を px で決めずに桁で決めているので、字級を変えても行長は崩れない。 */
-  --measure: 72ch;
+  --measure: 62ch; /* 2026-12-09: Inter 15px で 1行 75字以内 */
   --sheet-pad: 3rem;
   --rule: 1px;
 
@@ -103,8 +106,8 @@
 
   /* 字の階段（2026-10-22）。この8段だけ。表示用の大数字は --type-44 と --type-64。
      本文はどの幅でも 15px。列幅の --column-font も本文と同じにして、段組がずれない。 */
-  --type-12: 0.75rem;
-  --type-13: 0.84375rem;
+  --type-12: 0.8125rem; /* 2026-12-09: 12px は 13px に寄せた（LP の7段） */
+  --type-13: 0.8125rem;
   --type-15: 0.9375rem;
   --type-17: 1.0625rem;
   --type-20: 1.25rem;
@@ -119,28 +122,12 @@
 
 /* 方法論の文書頁だけ: 旧 IETF 紙面（紺・見出しは Martian。本文は D1 に従い Inter、等幅はデータとコードだけ） */
 .rfc-doc {
-  --color-brand-deep: #233456;
-  --color-brand: #3e537c;
-  --color-brand-lift: #55688c;
-  --color-brand-mist: #8f9cb2;
-  --color-focus: #0891b2;
-  --color-signal: #0e7490;
-  --color-warn-ink: #973c00;
-  --color-block-ink: #9f0712;
-  --color-paper: #ffffff;
-  --color-ground: #eef0f3;
-  --color-hair: #dfe3e9;
-  --background: #eef0f3;
-  --foreground: #233456;
-  --font-sans: var(--font-fragment), ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-display: var(--font-martian), ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* 2026-12-09: the old navy IETF paper is retired. Document pages use the same
+     black-and-white tokens and Inter as the front page (owner: simple and easy to use). */
+  --background: #ffffff;
 }
 
 /* 紙の枠（枠線と影）は方法論の文書頁だけ（D1・2026-11-30）。他の頁の .sheet は枠の無い白の列。 */
-.rfc-doc .sheet {
-  border: var(--rule) solid var(--color-hair);
-  box-shadow: 0 2px 14px rgba(35, 52, 86, 0.1);
-}
 
 @media (max-width: 640px) {
   :root {
@@ -415,9 +402,8 @@ a:hover {
      ダブルルールは border-top と border-bottom を 4px の隙間で重ねた1本の帯。
      見出しの下の単線とは役割が違い、ダブルは「表題の締め」にだけ使う。 */
   .rule-double {
-    height: 5px;
-    border-top: 1px solid var(--color-brand-deep);
-    border-bottom: 1px solid var(--color-brand-deep);
+    height: 0;
+    border-top: 1px solid var(--color-hair);
   }
   .rule-single {
     border-top: 1px solid var(--color-hair);
@@ -437,10 +423,10 @@ a:hover {
     /* 768px 未満は 20px、以上は 28px。どちらも字の階段。
        28px は最長の表題が紙面の2行に収まる上限（advance 0.70em）。
        clamp は途中の幅で階段に無い大きさになるので使わない。 */
-    font-size: var(--type-20);
+    font-size: var(--type-28);
     max-width: 100%;
-    margin-inline: auto;
-    text-align: center;
+    margin-inline: 0;
+    text-align: left;
     text-wrap: balance;
   }
   @media (min-width: 768px) {
@@ -471,7 +457,7 @@ a:hover {
     margin-bottom: 1.5rem;
     padding-bottom: 1rem;
     border-bottom: 1px solid var(--color-hair);
-    font-size: 0.84375rem;
+    font-size: 0.8125rem;
     color: var(--color-brand-lift);
   }
   @media (min-width: 640px) {
@@ -541,10 +527,8 @@ a:hover {
 
   /* ---- キャプション（大文字 + 字間 0.22em。ブランドシート準拠）-------- */
   .doc-caption {
-    font-size: var(--type-12);
+    font-size: var(--type-13);
     line-height: var(--leading-head);
-    letter-spacing: 0.22em;
-    text-transform: uppercase;
     color: var(--color-brand-lift);
   }
 
@@ -561,9 +545,7 @@ a:hover {
   .fact-table th {
     font-weight: 400;
     color: var(--color-brand-lift);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    font-size: var(--type-12);
+    font-size: var(--type-13);
     padding: 0 1rem 0.5rem 0;
     border-bottom: 1px solid var(--color-brand-deep);
     vertical-align: bottom;

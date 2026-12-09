@@ -45,11 +45,11 @@ export function DeleteAccountSection() {
         <h3 id="delete-account-heading" className="font-medium text-zinc-900">
           Account deleted
         </h3>
-        <p className="text-[0.84375rem] text-zinc-700" role="status">
+        <p className="text-[0.8125rem] text-zinc-700" role="status">
           Your API keys and account email were deleted, and you are signed out. You can sign up again
           with the same email at any time.
         </p>
-        <Link className="doc-link text-[0.84375rem]" href="/">
+        <Link className="doc-link text-[0.8125rem]" href="/">
           Back to vet402
         </Link>
       </section>
@@ -61,7 +61,7 @@ export function DeleteAccountSection() {
       <h3 id="delete-account-heading" className="font-medium text-zinc-900">
         Delete account
       </h3>
-      <div className="space-y-2 text-[0.84375rem] text-zinc-700">
+      <div className="space-y-2 text-[0.8125rem] text-zinc-700">
         <p>
           This deletes every API key on this account and your account email right away. It cannot be
           undone.
@@ -103,7 +103,7 @@ export function DeleteAccountSection() {
       )}
 
       <form onSubmit={submit} className="space-y-3">
-        <label className="block text-[0.84375rem] text-zinc-800">
+        <label className="block text-[0.8125rem] text-zinc-800">
           Paste one of your API keys to prove it is your account
           <input
             type="password"
@@ -113,20 +113,20 @@ export function DeleteAccountSection() {
             className="mt-1 block min-h-11 w-full rounded border border-zinc-500 px-3 font-mono text-xs"
           />
         </label>
-        <label className="block text-[0.84375rem] text-zinc-800">
+        <label className="block text-[0.8125rem] text-zinc-800">
           Type <code>{ACCOUNT_DELETE_CONFIRM_PHRASE}</code> to confirm
           <input
             type="text"
             autoComplete="off"
             value={confirmText}
             onChange={(event) => setConfirmText(event.target.value)}
-            className="mt-1 block min-h-11 w-full rounded border border-zinc-500 px-3 text-[0.84375rem]"
+            className="mt-1 block min-h-11 w-full rounded border border-zinc-500 px-3 text-[0.8125rem]"
           />
         </label>
         <button
           type="submit"
           disabled={!ready || busy}
-          className="min-h-11 rounded border border-red-300 px-4 text-[0.84375rem] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+          className="min-h-11 rounded border border-red-300 px-4 text-[0.8125rem] font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? "Deleting..." : "Delete account"}
         </button>

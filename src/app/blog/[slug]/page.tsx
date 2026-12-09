@@ -205,7 +205,7 @@ export default async function BlogPostPage({
           </p>
         )}
 
-        <p className="mt-10 text-[0.84375rem]">
+        <p className="mt-10 text-[0.8125rem]">
           <Link href="/blog" className="doc-link">
             All posts
           </Link>

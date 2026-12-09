@@ -116,7 +116,7 @@ export default async function CheckPage({ searchParams }: Props) {
             <SellerVerdictCard key={`${method ?? ""} ${url}`} host={host} listingUrl={url} initial={initial} />
           </div>
         )}
-        <p className="doc-p mt-6 text-[0.84375rem]">
+        <p className="doc-p mt-6 text-[0.8125rem]">
           The same document as JSON:{" "}
           <a href={apiUrl} className="underline break-all" rel="nofollow">
             GET /api/v1/check

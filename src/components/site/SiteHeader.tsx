@@ -65,7 +65,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: re
       <button
         ref={menuButtonRef}
         type="button"
-        className="site-header-menu-trigger md:hidden -mr-2 flex h-11 w-16 items-center justify-end text-[0.84375rem] text-brand-deep"
+        className="site-header-menu-trigger md:hidden -mr-2 flex h-11 w-16 items-center justify-end text-[0.8125rem] text-brand-deep"
         aria-expanded={mobileOpen}
         aria-controls={menuId}
         aria-label="Site menu"
@@ -112,7 +112,7 @@ function SiteHeaderMobileMenu({ pathname, items }: { pathname: string; items: re
                     : { label: item.label }
                 }
                 ariaCurrent={currentNav(pathname, item.href)}
-                className="site-header-mobile-link min-h-11 border-b border-hair py-3 text-[0.84375rem] text-brand hover:text-brand-deep"
+                className="site-header-mobile-link min-h-11 border-b border-hair py-3 text-[0.8125rem] text-brand hover:text-brand-deep"
               >
                 {item.label}
               </TrackedLink>
@@ -144,7 +144,7 @@ export function SiteHeader() {
 
           <nav
             aria-label="Main navigation"
-            className="hidden items-center gap-4 text-[0.84375rem] text-brand-lift md:flex lg:gap-6"
+            className="hidden items-center gap-4 text-[0.8125rem] text-brand-lift md:flex lg:gap-6"
           >
             {mainNav.map((item) => (
               <TrackedLink
@@ -170,7 +170,7 @@ export function SiteHeader() {
               event="nav_click"
               props={{ label: dashboard.label }}
               ariaCurrent={currentNav(pathname, dashboard.href)}
-              className="inline-flex h-11 items-center text-[0.84375rem] text-brand-lift hover:text-brand-deep"
+              className="inline-flex h-11 items-center text-[0.8125rem] text-brand-lift hover:text-brand-deep"
             >
               {dashboard.label}
             </TrackedLink>

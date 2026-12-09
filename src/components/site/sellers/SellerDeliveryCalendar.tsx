@@ -34,7 +34,7 @@ export default function SellerDeliveryCalendar({ detail }: { detail: SellerDetai
         inconclusive or not sorted. Empty: no purchase that day. Shape only; no colour scale.
       </p>
       <TableScroll label="Purchases by listing and day" className="mt-4">
-        <table className="fact-table text-[0.75rem]">
+        <table className="fact-table text-[0.8125rem]">
           <caption className="sr-only">Purchases by listing and day</caption>
           <thead>
             <tr>

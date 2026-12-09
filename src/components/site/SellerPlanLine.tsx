@@ -6,7 +6,7 @@ export function SellerPlanLine({ host }: { host: string }) {
   const safe = parseSellerHostParam(host);
   if (!safe) return null;
   return (
-    <p className="doc-p text-[0.84375rem]">
+    <p className="doc-p text-[0.8125rem]">
       {/* 2026-12-08: counted as seller_plan_click (page group and "internal" only, not the host). */}
       <TrackedLink
         href={`/sellers/plan?host=${encodeURIComponent(safe)}`}

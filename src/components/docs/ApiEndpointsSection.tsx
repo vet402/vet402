@@ -10,7 +10,7 @@ export default function ApiEndpointsSection() {
           <DocBodySection
             key={apiEndpointId(ep)}
             id={apiEndpointId(ep)}
-            className="space-y-3 border-t border-hair pt-6 text-[0.84375rem] first:border-t-brand-deep"
+            className="space-y-3 border-t border-hair pt-6 text-[0.8125rem] first:border-t-brand-deep"
             title={
               <span className="break-all font-[family-name:var(--font-display)] font-semibold text-brand-deep">
                 <span className="marker marker-plan mr-2 align-middle">{ep.method}</span>

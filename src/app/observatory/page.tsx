@@ -217,7 +217,7 @@ export default async function ObservatoryPage({
           {/* 390px: 4 段積み（266px）だと Figure 1 が最初の画面に入らない。Contains を 1 行、
               L0 / Network / Apply を 2 行目に並べる。 */}
           <div className="mt-3 flex flex-wrap items-end gap-3">
-            <label className="block min-w-0 basis-full text-[0.84375rem] sm:basis-auto sm:flex-1">
+            <label className="block min-w-0 basis-full text-[0.8125rem] sm:basis-auto sm:flex-1">
               <span className="doc-caption block">Contains</span>
               <input
 
@@ -227,7 +227,7 @@ export default async function ObservatoryPage({
                 className="doc-input mt-1 max-sm:text-[1.0625rem]"
               />
             </label>
-            <label className="block text-[0.84375rem]">
+            <label className="block text-[0.8125rem]">
               <span className="doc-caption block">L0</span>
               <select
 
@@ -242,7 +242,7 @@ export default async function ObservatoryPage({
                 <option value="withdrawn">withdrawn</option>
               </select>
             </label>
-            <label className="block basis-full text-[0.84375rem] sm:basis-auto sm:min-w-[16ch] sm:flex-none">
+            <label className="block basis-full text-[0.8125rem] sm:basis-auto sm:min-w-[16ch] sm:flex-none">
               <span className="doc-caption block">Network</span>
               <select
 
@@ -306,7 +306,7 @@ export default async function ObservatoryPage({
                       </a>
                       <Link
                         href={glossaryHref("l1-endpointsSettled")}
-                        className="text-[0.75rem] text-brand-lift underline hover:text-brand"
+                        className="text-[0.8125rem] text-brand-lift underline hover:text-brand"
                       >
                         def
                       </Link>
@@ -352,7 +352,7 @@ export default async function ObservatoryPage({
                   </a>
                   <Link
                     href={glossaryHref("l1-endpointsSettled")}
-                    className="text-[0.75rem] text-brand-lift underline hover:text-brand"
+                    className="text-[0.8125rem] text-brand-lift underline hover:text-brand"
                   >
                     def
                   </Link>

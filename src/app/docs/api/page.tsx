@@ -138,7 +138,7 @@ export default async function ApiDocsPage() {
 
           <h1 className="page-title mt-8">API reference</h1>
           <QuickStart />
-          <p className="mx-auto mt-3 max-w-[62ch] text-center text-brand">
+          <p className="mt-3 max-w-[62ch] text-brand">
             Decision API for x402 agent payments.{" "}
             <Link href="/x402/check-a-seller" className="doc-link">
               Check an x402 seller before paying
@@ -177,7 +177,7 @@ export default async function ApiDocsPage() {
           <code className="text-brand-deep">Authorization: Bearer</code>. Base URL:{" "}
           <code className="whitespace-nowrap text-brand-deep">{`${SITE_URL}/api/v1`}</code>
         </p>
-        <p className="text-[0.84375rem] text-brand-lift">
+        <p className="text-[0.8125rem] text-brand-lift">
           Full machine-readable schema:{" "}
           {/* 2026-08-06 growth: openapi_click — pulling the machine-readable
               schema signals codegen/tooling-level integration intent, deeper
@@ -214,7 +214,7 @@ export default async function ApiDocsPage() {
           下の2本は 2026-08-13 に本番 (vet402.com) で実行して応答を確認済み。 */}
       <section id="quickstart" className="scroll-mt-32 space-y-3">
         <h2 className="sec-head">Quickstart</h2>
-        <p className="text-[0.84375rem] text-brand">
+        <p className="text-[0.8125rem] text-brand">
           For a buyer agent, start below. Step 1 reads vet402 records with no account, no key, and no signature. Paste
           it as it is. Step 2 needs a free API key from signup.
         </p>
@@ -231,7 +231,7 @@ export default async function ApiDocsPage() {
             path={`/api/v1/check?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST`}
             label="GET /api/v1/check?url=…"
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Same document as MCP <code className="text-brand-deep">check_x402_seller</code>:{" "}
             <code>recommendation</code>, <code>evidence_age</code>, <code>delivery</code>, the five latest purchases, and{" "}
             <code>verified_terms</code>. Optional <code>method=</code> narrows GET or POST like{" "}
@@ -240,7 +240,7 @@ export default async function ApiDocsPage() {
             <code className="text-brand-deep">https://api.exa.ai/search</code>.
           </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             A key is not needed here and does not change the answer. If you send{" "}
             <code>Authorization</code>, the response has <code>x-vet402-key</code>: <code>valid</code>,{" "}
             <code>invalid</code>, <code>ignored</code> (not a Bearer key) or <code>unchecked</code>. For an invalid key
@@ -257,7 +257,7 @@ export default async function ApiDocsPage() {
             label="curl: one score lookup with Bearer auth"
             code={docsKeyedScoreLookupCurl(SITE_URL)}
           />
-          <p className="mt-1 text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Get a free key on{" "}
             <Link href="/signup" className="doc-link">
               /signup

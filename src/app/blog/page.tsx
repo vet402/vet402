@@ -65,7 +65,7 @@ export default async function BlogIndexPage() {
         </div>
 
         <h1 className="page-title mt-8">Notes on x402 agent payments</h1>
-        <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift">
+        <p className="mt-3 max-w-[56ch] text-brand-lift">
           {BLOG_DESCRIPTION}{" "}
           <Link href="/x402/stablecoin-payments" className="doc-link">
             How AI agents pay with stablecoins
@@ -84,7 +84,7 @@ export default async function BlogIndexPage() {
           ))}
         </ul>
 
-        <p className="mt-8 text-[0.84375rem]">
+        <p className="mt-8 text-[0.8125rem]">
           <Link href="/" className="doc-link">
             Home
           </Link>

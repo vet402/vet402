@@ -116,7 +116,7 @@ function LoginForm({ redirectError }: { redirectError: string | null }) {
             zinc-500 になった時点で focus 時の枠色変化は差分ゼロの死んだ指定になり、
             フォーカス表示は globals.css の :focus-visible（navy 2px・offset 2px。
             紺地の上だけ白）が実際に描画している側なので、他の入力欄と同じ挙動へ揃う。 */}
-        <label className="block space-y-2 text-[0.84375rem]">
+        <label className="block space-y-2 text-[0.8125rem]">
           <span className="font-medium text-zinc-700">API key</span>
           <input
 
@@ -148,7 +148,7 @@ function LoginForm({ redirectError }: { redirectError: string | null }) {
           {loading ? "Signing in..." : "Continue"}
         </button>
 
-        <p className="text-center text-[0.84375rem] text-zinc-600">
+        <p className="text-center text-[0.8125rem] text-zinc-600">
           No account?{" "}
           <a href="/signup" className="font-medium text-zinc-900 underline">
             Sign up free

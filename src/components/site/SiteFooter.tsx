@@ -110,24 +110,24 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
             <div className="rule-double" />
 
             {/* RFC page foot — three parts, left / centre / right. */}
-            <div className="flex items-baseline justify-between gap-3 pt-3 text-[0.84375rem] text-brand-lift">
-              <Wordmark className="text-[0.84375rem]" />
+            <div className="flex items-baseline justify-between gap-3 pt-3 text-[0.8125rem] text-brand-lift">
+              <Wordmark className="text-[0.8125rem]" />
               <span className="hidden sm:inline">Independent Measurement</span>
               <span>[Page 1]</span>
             </div>
           </>
         ) : (
           <div className="border-t border-hair pt-6">
-            <Wordmark className="text-[0.84375rem] text-brand-lift" />
+            <Wordmark className="text-[0.8125rem] text-brand-lift" />
           </div>
         )}
 
-        {/* 4 列。640px 未満は 1 列に積む（2 列だと末尾が孤立して段が崩れる）。 */}
-        <div className="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 4 列×4 本（2026-12-09）。スマホでも 2 列（4 本ずつなので末尾は孤立しない）。 */}
+        <div className="mt-10 grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
           {COLUMNS.map((col) => (
             <nav key={col.caption} aria-label={col.label}>
               <p className="doc-caption">{col.caption}</p>
-              <ul className="mt-3 space-y-0 text-[0.84375rem] sm:mt-4">
+              <ul className="mt-3 space-y-0 text-[0.8125rem] sm:mt-4">
                 {col.links.map((item) => (
                   <li key={item.href}>
                     {item.href.startsWith("http") ? (
@@ -150,10 +150,10 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
         </div>
 
         <nav aria-label="Legal and machine-readable" className="mt-10 border-t border-hair pt-5">
-          <ul className="flex flex-wrap gap-x-2 gap-y-1 text-[0.84375rem] text-brand-lift">
-            {smallPrint.map((item, i) => (
-              <li key={item.href} className="flex items-center gap-x-2">
-                {i > 0 && <span aria-hidden="true">·</span>}
+          {/* 2026-12-09: no "·" separators, so a wrapped row never starts with one. */}
+          <ul className="flex flex-wrap gap-x-5 gap-y-0 text-[0.8125rem] text-brand-lift">
+            {smallPrint.map((item) => (
+              <li key={item.href} className="flex items-center">
                 <Link href={item.href} className="inline-flex min-h-11 items-center hover:text-brand-deep">
                   {item.label}
                 </Link>
@@ -164,7 +164,7 @@ export function SiteFooter({ pathname = "" }: { pathname?: string }) {
 
         {/* 免責は 1 文。2026-10-01 オーナー指示で運営者名をフッタから外した（将来戻す可能性あり）。
             運営者の情報は /legal/notice に残る。 */}
-        <p className="mt-5 max-w-[72ch] text-[0.84375rem] leading-relaxed text-brand-lift">
+        <p className="mt-5 max-w-[72ch] text-[0.8125rem] leading-relaxed text-brand-lift">
           © {year} vet402. Results are measurements for agent and service operators, not a guarantee,
           credit assessment, or legal certification.
         </p>

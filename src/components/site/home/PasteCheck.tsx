@@ -627,7 +627,7 @@ export function PasteCheck({
                   track("home_snippet_copy", { r: "internal" });
                   track("home_cta", { target: tab === "mcp" ? "copy_mcp_prompt" : "copy_curl" });
                 }}
-                afterRows={recordHref ? <p className="mt-1 text-[0.75rem] text-brand-lift">{RECORD_UPDATE_NOTE}</p> : null}
+                afterRows={recordHref ? <p className="mt-1 text-[0.8125rem] text-brand-lift">{RECORD_UPDATE_NOTE}</p> : null}
               />
             ) : null}
 

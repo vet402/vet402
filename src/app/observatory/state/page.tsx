@@ -289,10 +289,10 @@ export default async function ObservatoryStatePage() {
         </div>
 
         <details className="mt-6 border border-hair bg-paper">
-          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] font-medium text-brand-deep [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] font-medium text-brand-deep [&::-webkit-details-marker]:hidden">
             Sources and read times
           </summary>
-          <div className="space-y-1 border-t border-hair px-3 py-2 text-[0.84375rem] text-brand-lift">
+          <div className="space-y-1 border-t border-hair px-3 py-2 text-[0.8125rem] text-brand-lift">
             {catalogSnapshots.length === 0 ? (
               <p className="m-0">No catalog snapshot yet</p>
             ) : (
@@ -377,7 +377,7 @@ export default async function ObservatoryStatePage() {
           </Link>
           .
         </p>
-        <p className="doc-p mt-2 text-[0.84375rem] text-brand-lift">
+        <p className="doc-p mt-2 text-[0.8125rem] text-brand-lift">
           L1 purchases: last attempt at{" "}
           <span className="text-brand">{stats.l1.lastAttemptAt ?? "not recorded yet"}</span>. vet402 spending on new
           purchases:{" "}
@@ -405,7 +405,7 @@ export default async function ObservatoryStatePage() {
           .
         </p>
         <details className="mt-4 border border-hair bg-paper">
-          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
             Dataset citation and cache behavior
           </summary>
           <div className="space-y-3 border-t border-hair px-3 py-3">
@@ -553,7 +553,7 @@ export default async function ObservatoryStatePage() {
           L1 purchasing has reached, which are the rows of the by-chain table in §3.
         </p>
         <details className="mt-2 border border-hair bg-paper">
-          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
             Which chains and listings this table counts
           </summary>
         <p className="doc-p px-3">
@@ -598,7 +598,7 @@ export default async function ObservatoryStatePage() {
           <p className="doc-p text-brand-lift">No chain data yet.</p>
         ) : (
           <details className="mt-2 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               By chain table ({chainStats.length} mainnets)
             </summary>
             <TableScroll label="State of x402 by chain">
@@ -666,7 +666,7 @@ export default async function ObservatoryStatePage() {
         ) : (
           <>
           <details className="mt-2 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               Primary L1 measurements ({OBSERVATORY_STATE_L1_TABLE_INITIAL_ROWS} headline rows)
             </summary>
           <TableScroll label="L1 real-purchase measurements">
@@ -772,7 +772,7 @@ export default async function ObservatoryStatePage() {
           </TableScroll>
           </details>
           <details className="mt-2 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               More L1 measurements (held, inconclusive, and per-endpoint breakdown)
             </summary>
             <TableScroll label="L1 real-purchase measurements, continued">
@@ -913,7 +913,7 @@ export default async function ObservatoryStatePage() {
         )}
         {stats.l1.byChain.length > 0 && (
           <details className="mt-4 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               L1 purchases by chain ({stats.l1.byChain.length} chains)
             </summary>
           <TableScroll label="L1 purchases by chain">
@@ -1001,7 +1001,7 @@ export default async function ObservatoryStatePage() {
           <span>Listing-change events observed</span>
         </h2>
         <details className="mt-2 border border-hair bg-paper">
-          <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+          <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
             Listing-change event counts
           </summary>
           <TableScroll label="Catalog listing-change events observed to date">
@@ -1082,7 +1082,7 @@ export default async function ObservatoryStatePage() {
         </p>
         {latestAnchor ? (
           <details className="mt-2 border border-hair bg-paper">
-            <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+            <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
               What a root shows and how to check the chain
             </summary>
             <p className="doc-p px-3">
@@ -1127,7 +1127,7 @@ export default async function ObservatoryStatePage() {
               .
             </p>
             <details className="mt-2 border border-hair bg-paper">
-              <summary className="cursor-pointer list-none px-3 py-2 text-[0.84375rem] text-brand-deep [&::-webkit-details-marker]:hidden">
+              <summary className="cursor-pointer list-none px-3 py-2 text-[0.8125rem] text-brand-deep [&::-webkit-details-marker]:hidden">
                 L0 probe time series ({historyDays.length} {historyDays.length === 1 ? "UTC day" : "UTC days"})
               </summary>
               <HistoryChart rows={history} lastRollupAt={historyCoverage.lastRollupAt} />

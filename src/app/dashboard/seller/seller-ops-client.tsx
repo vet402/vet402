@@ -27,13 +27,13 @@ function RateTriplet({
 }) {
   if (delivered === null) {
     return (
-      <p className="text-[0.84375rem] text-zinc-600">
+      <p className="text-[0.8125rem] text-zinc-600">
         {label}: {opsDeliveredRateUnavailableMessage(attempts, denominator)}
       </p>
     );
   }
   return (
-    <p className="text-[0.84375rem] text-zinc-700">
+    <p className="text-[0.8125rem] text-zinc-700">
       {label}: delivered {delivered.toFixed(1)}%, not delivered {notDelivered?.toFixed(1) ?? "n/a"}%
     </p>
   );
@@ -44,16 +44,16 @@ function SellerCardView({ card }: { card: SellerCard }) {
     <div className="space-y-8">
       <section className="dash-card space-y-4">
         <h3 className="text-[1.0625rem] font-semibold text-zinc-900">Revenue</h3>
-        <p className="text-[0.84375rem] text-zinc-600">payTo {card.wallet}</p>
+        <p className="text-[0.8125rem] text-zinc-600">payTo {card.wallet}</p>
         <div className="grid gap-6 sm:grid-cols-2">
           <div>
             <p className="dash-caption">vet402 measurement purchases (settled)</p>
             {card.revenue.measurementSettledCount === 0 ? (
-              <p className="mt-2 text-[0.84375rem] text-zinc-600">No settled measurement purchases yet.</p>
+              <p className="mt-2 text-[0.8125rem] text-zinc-600">No settled measurement purchases yet.</p>
             ) : (
               <p className="mt-2 text-[1.0625rem] font-semibold tabular-nums">
                 {card.revenue.measurementSettledUsdc}{" "}
-                <span className="text-[0.84375rem] font-normal text-zinc-600">
+                <span className="text-[0.8125rem] font-normal text-zinc-600">
                   ({card.revenue.measurementSettledCount} purchases)
                 </span>
               </p>
@@ -62,11 +62,11 @@ function SellerCardView({ card }: { card: SellerCard }) {
           <div>
             <p className="dash-caption">Reported by API key holders (verified on chain)</p>
             {card.revenue.reportedVerifiedCount === 0 ? (
-              <p className="mt-2 text-[0.84375rem] text-zinc-600">No verified reported payments yet.</p>
+              <p className="mt-2 text-[0.8125rem] text-zinc-600">No verified reported payments yet.</p>
             ) : (
               <p className="mt-2 text-[1.0625rem] font-semibold tabular-nums">
                 {card.revenue.reportedVerifiedUsdc}{" "}
-                <span className="text-[0.84375rem] font-normal text-zinc-600">
+                <span className="text-[0.8125rem] font-normal text-zinc-600">
                   ({card.revenue.reportedVerifiedCount} rows)
                 </span>
               </p>
@@ -78,7 +78,7 @@ function SellerCardView({ card }: { card: SellerCard }) {
       <section className="dash-card space-y-4">
         <h3 className="text-[1.0625rem] font-semibold text-zinc-900">Delivered rate</h3>
         {card.delivered.state === "empty" ? (
-          <p className="text-[0.84375rem] text-zinc-600">No purchases on record yet.</p>
+          <p className="text-[0.8125rem] text-zinc-600">No purchases on record yet.</p>
         ) : (
           <>
             <dl className="grid gap-4 sm:grid-cols-4">
@@ -133,10 +133,10 @@ function SellerCardView({ card }: { card: SellerCard }) {
 
       <section className="dash-card space-y-4">
         <h3 className="text-[1.0625rem] font-semibold text-zinc-900">Trade records signed by both sides</h3>
-        <p className="text-[0.84375rem] text-zinc-600">{card.disputes.checkedLine}</p>
+        <p className="text-[0.8125rem] text-zinc-600">{card.disputes.checkedLine}</p>
         {card.disputes.state === "empty" ? (
           card.disputes.noRecordsMessage && (
-            <p className="text-[0.84375rem] text-zinc-600">{card.disputes.noRecordsMessage}</p>
+            <p className="text-[0.8125rem] text-zinc-600">{card.disputes.noRecordsMessage}</p>
           )
         ) : (
           <dl className="grid gap-4 sm:grid-cols-2">
@@ -161,7 +161,7 @@ function SellerCardView({ card }: { card: SellerCard }) {
       <section className="dash-card space-y-4">
         <h3 className="text-[1.0625rem] font-semibold text-zinc-900">Reputation</h3>
         {card.reputation.state === "empty" ? (
-          <p className="text-[0.84375rem] text-zinc-600">No L0 probes on record for this payTo yet.</p>
+          <p className="text-[0.8125rem] text-zinc-600">No L0 probes on record for this payTo yet.</p>
         ) : (
           <dl className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -231,10 +231,10 @@ export function SellerOpsClient() {
     <div className="space-y-8">
         <form onSubmit={onSubmit} className="dash-card space-y-4">
           <h3 className="text-[1.0625rem] font-semibold text-zinc-900">PayTo proof</h3>
-          <p className="text-[0.84375rem] text-zinc-600">
+          <p className="text-[0.8125rem] text-zinc-600">
             Sign with the wallet that receives payments. Numbers appear only after verification succeeds.
           </p>
-          <label className="block text-[0.84375rem]">
+          <label className="block text-[0.8125rem]">
             <span className="dash-caption">Wallet</span>
             <input
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm"
@@ -247,7 +247,7 @@ export function SellerOpsClient() {
               autoComplete="off"
             />
           </label>
-          <label className="block text-[0.84375rem]">
+          <label className="block text-[0.8125rem]">
             <span className="dash-caption">Issued (ISO timestamp signed)</span>
             <input
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm font-mono"
@@ -262,7 +262,7 @@ export function SellerOpsClient() {
               <code>{messagePreview}</code>
             </pre>
           )}
-          <label className="block text-[0.84375rem]">
+          <label className="block text-[0.8125rem]">
             <span className="dash-caption">Signature</span>
             <textarea
               className="mt-1 w-full rounded border border-zinc-500 px-3 py-2 text-sm font-mono"

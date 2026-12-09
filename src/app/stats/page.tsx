@@ -36,7 +36,7 @@ export default async function StatsPage() {
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
       <TrackView event="stats_view" />
-      <article className="sheet space-y-6 text-[0.84375rem] text-brand">
+      <article className="sheet space-y-6 text-[0.8125rem] text-brand">
         <header className="space-y-3 border-b border-hair pb-6">
           <h1 className="page-title">{STATS_TITLE}</h1>
           <p className="max-w-[62ch]">

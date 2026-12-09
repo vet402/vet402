@@ -31,7 +31,7 @@ export default async function JaPage() {
     <main className="px-4 py-12 sm:px-6 md:px-8">
       <article className="mx-auto max-w-xl space-y-8 text-[0.9375rem] leading-relaxed text-brand" lang="ja">
         <header className="space-y-3">
-          <p className="text-[0.84375rem] text-brand-lift">
+          <p className="text-[0.8125rem] text-brand-lift">
             <Link href="/" hrefLang="en" className="doc-link">
               English
             </Link>
@@ -46,7 +46,7 @@ export default async function JaPage() {
 
         {ledger && readAt ? (
           <section aria-labelledby="ja-counts">
-            <h2 id="ja-counts" className="font-[family-name:var(--font-display)] text-lg font-semibold text-brand-deep">
+            <h2 id="ja-counts" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
               公開台帳（4 項目）
             </h2>
             <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-hair pt-4">
@@ -71,7 +71,7 @@ export default async function JaPage() {
                 <dd className="tabular-nums text-brand-deep">{fmt(inconclusiveSettled)}</dd>
               </div>
             </dl>
-            <p className="mt-3 text-[0.84375rem] text-brand-lift">
+            <p className="mt-3 text-[0.8125rem] text-brand-lift">
               取得時刻（UTC）: <time dateTime={readAt}>{readAt.replace(/\.\d{3}Z$/, "Z")}</time>。{" "}
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- JSON API, not a page (link-api-prefetch test) */}
               <a href="/api/v1/observatory/state" className="doc-link">
@@ -85,7 +85,7 @@ export default async function JaPage() {
         )}
 
         <section aria-labelledby="ja-operator">
-          <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-lg font-semibold text-brand-deep">
+          <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
             運営
           </h2>
           <p className="mt-2">運営者: 株式会社vet402</p>

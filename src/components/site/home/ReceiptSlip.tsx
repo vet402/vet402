@@ -62,7 +62,7 @@ export function ReceiptSlip({ receipt }: { receipt: HomeReceipt }) {
           <p id="receipt-title" className={`${DISPLAY} whitespace-nowrap text-[1.0625rem] font-semibold text-brand-deep`}>
             One purchase
           </p>
-          <p className="mt-1 whitespace-nowrap text-[0.84375rem] text-brand-lift">
+          <p className="mt-1 whitespace-nowrap text-[0.8125rem] text-brand-lift">
             <time dateTime={r.attemptedAt}>
               {r.date} {r.time} UTC
             </time>
@@ -87,7 +87,7 @@ export function ReceiptSlip({ receipt }: { receipt: HomeReceipt }) {
           <Mark402 className="h-auto w-11 shrink-0" />
         </div>
       </div>
-      <dl className="mt-6 border-t border-dashed border-brand-mist text-[0.84375rem] leading-[1.45]">
+      <dl className="mt-6 border-t border-dashed border-brand-mist text-[0.8125rem] leading-[1.45]">
         {rows.map((row) => (
           <div key={row.k} className="grid grid-cols-[9.5rem_minmax(0,1fr)] gap-3 border-b border-hair py-2 max-sm:grid-cols-[7.5rem_minmax(0,1fr)]">
             <dt className="text-brand-lift">{row.k}</dt>
@@ -95,11 +95,11 @@ export function ReceiptSlip({ receipt }: { receipt: HomeReceipt }) {
           </div>
         ))}
       </dl>
-      <p className="mt-6 text-[0.75rem] uppercase tracking-[0.18em] text-brand-lift">Reproduce this line</p>
+      <p className="mt-6 text-[0.8125rem] uppercase tracking-[0.18em] text-brand-lift">Reproduce this line</p>
       <pre
         tabIndex={0}
         aria-label="Command that prints this purchase from the public export"
-        className="mt-2 overflow-x-auto whitespace-pre-wrap break-all border-l border-brand-deep pl-3 text-[0.75rem] leading-[1.6] text-brand-deep"
+        className="mt-2 overflow-x-auto whitespace-pre-wrap break-all border-l border-brand-deep pl-3 text-[0.8125rem] leading-[1.6] text-brand-deep"
       >
         <code>{reproduce}</code>
       </pre>

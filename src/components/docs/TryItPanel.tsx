@@ -52,13 +52,13 @@ export function TryItPanel({ path, label }: { path: string; label: string }) {
   return (
     <div className="mt-2 border border-hair">
       <div className="flex items-center justify-between gap-3 bg-ground px-3 py-2">
-        <span className="text-[0.75rem] uppercase tracking-wide text-brand-lift">Try it</span>
+        <span className="text-[0.8125rem] uppercase tracking-wide text-brand-lift">Try it</span>
         <button
           type="button"
           onClick={run}
           aria-busy={loading}
           aria-controls={resultId}
-          className="min-h-11 border border-brand-deep px-3 py-1 text-[0.75rem] font-semibold uppercase tracking-wide text-brand-deep hover:bg-white aria-busy:opacity-50"
+          className="min-h-11 border border-brand-deep px-3 py-1 text-[0.8125rem] font-semibold uppercase tracking-wide text-brand-deep hover:bg-white aria-busy:opacity-50"
         >
           {loading ? "Running…" : "Run this request"}
         </button>

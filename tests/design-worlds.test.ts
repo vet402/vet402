@@ -76,12 +76,13 @@ test("--font-sans default is Inter", () => {
   assert.match(theme, /--font-sans:\s*var\(--font-inter\)/);
 });
 
-test(".rfc-doc block restores navy paper tokens", () => {
+// 2026-12-09 owner "simple and easy to use": the navy IETF paper is retired, document pages share the monochrome world.
+test(".rfc-doc block no longer restores the navy paper or the mono body face", () => {
   const css = readFileSync("src/app/globals.css", "utf8");
   const m = /\.rfc-doc\s*\{([^}]+)\}/.exec(css);
   assert.ok(m, ".rfc-doc block");
-  assert.match(m[1]!, /--color-brand-deep:\s*#233456/);
-  assert.match(m[1]!, /--font-sans:\s*var\(--font-fragment\)/);
+  assert.doesNotMatch(m[1]!, /#233456/);
+  assert.doesNotMatch(m[1]!, /--font-sans:/);
 });
 
 const TAILWIND_CHROMA =
