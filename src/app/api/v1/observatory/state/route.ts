@@ -16,6 +16,8 @@ import { readPublicClientUsage } from "@/lib/api/client-usage-public";
 import { sellerEdgePublicOverhead } from "@/lib/seller-edge/public-overhead";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
+import { readPriorityRetestClosedUnmet, type PriorityRetestClosedUnmet } from "@/lib/observatory/priority-retest";
+import { getDb } from "@/lib/db/client";
 import { ERC8004_ABOUT, getErc8004MatchCached } from "@/lib/observatory/erc8004-match";
 import { citeAs } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
@@ -45,6 +47,7 @@ const RL_LIMIT = 30;
 const RL_WINDOW_MS = 60_000;
 const ADOPTION_BUDGET_MS = 1_500;
 const SETTLEMENT_INDEX_BUDGET_MS = 2_000;
+const PRIORITY_RETEST_READ_BUDGET_MS = 1_500;
 
 const COVERAGE7D_DEFINITION =
   "Endpoints whose catalog record is active and that have an L0 check in the last 7 days, divided by endpoints whose catalog record is active. Operator endpoints and endpoints with source seller_retest_request, vet402_evm_lane, vet402_keeta_lane, or vet402_delivery_ledger are left out of both counts. This is the same definition as the 22.4% read on 2026-11-08.";
@@ -71,7 +74,7 @@ export async function GET(request: NextRequest) {
 
   try {
     // 2026-11-08: the same shared data cache the HTML pages read (state-reads.ts).
-    const [{ stats, byChain, chainScope, coverage, measurementAge, retrievedAt }, halt, erc8004, adoption, publicApiUsage, settlementIndex] =
+    const [{ stats, byChain, chainScope, coverage, measurementAge, retrievedAt }, halt, erc8004, adoption, publicApiUsage, settlementIndex, priorityRetestClosedUnmet] =
       await Promise.all([
       readStateAggregates(),
       // 集計とは別に、毎回読み直す。ObservatoryStats に入れると公開頁側の
@@ -98,6 +101,14 @@ export async function GET(request: NextRequest) {
         reason: "timeout",
         readAt: new Date().toISOString(),
       })),
+      // 払われたのに有料の L1 を買えずに閉じた優先測り直しの件数と最古の申し込み時刻（2026-12-09）。id・払い手・tx は出さない。
+      // 公開頁のキャッシュには載せず毎回読む（spendingHalted と同じ）。読めなければ unavailable で、他の数を道連れにしない。
+      Promise.race([
+        readPriorityRetestClosedUnmet(getDb()),
+        new Promise<PriorityRetestClosedUnmet>((resolve) =>
+          setTimeout(() => resolve({ status: "unavailable", readAt: new Date().toISOString() }), PRIORITY_RETEST_READ_BUDGET_MS),
+        ),
+      ]).catch((): PriorityRetestClosedUnmet => ({ status: "unavailable", readAt: new Date().toISOString() })),
     ]);
     const tierInvariant = validateL1SettledTwoTier(stats.l1);
     if (!tierInvariant.ok) {
@@ -120,6 +131,12 @@ export async function GET(request: NextRequest) {
          * 運用の内部事情であって、引用される事実ではない。
          */
         spendingHalted: halt.halted,
+        /**
+         * 有料の優先測り直し（2026-12-09）: 払われたのに有料の L1 を買えずに閉じた申し込み（expired・refused）の件数と、
+         * その中で最も古い申し込みの時刻。外の見張りが本番 DB を読まずに気づくための運用の数で、測られる側の事実ではない。
+         * 申し込みの id・払い手・tx・URL・ホストは出さない。件数は閉じた累計（返金を済ませた印の列はまだ無い）。
+         */
+        priorityRetestClosedUnmet,
         /** Share of active catalog endpoints with an L0 measurement in the last 7 days. */
         coverage7d: coverage,
         coverage7dDefinition: COVERAGE7D_DEFINITION,

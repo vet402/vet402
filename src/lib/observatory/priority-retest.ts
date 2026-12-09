@@ -12,6 +12,8 @@
 //   - 回す側: /api/cron/priority-retest（毎時）。
 //   - L0 は probeEndpoint を 1 回。L1 は長い待ちの経路と同じく runL1Batch の 1 件指定（onlyEndpointId）で買う。
 //     1 件指定の経路なので、L0 の pass・自分の除外・日次の予算・売り手ごとの上限は毎日のバッチと同じものが掛かる。
+//     スイープ窓（通常 6 日・成熟 30 日）だけは掛けず、申し込み id ごとに 1 回で締める（priorityRetestRequestId・2026-12-09）。
+//     盲検の標本には入れない。盲検の判定は毎日のバッチで測る。
 //   - 対象は目録に載った active の掲載だけ（目録に無い URL は払う前に 404）。
 //   - 「済み」（done）は、申し込みの後にその掲載（URL と method が同じ x402_endpoints）で、売り手の結果に数える有料の試行
 //     （PAID_ATTEMPT_STATUSES の x402_l1_purchases の行）が記帳されたときだけ（2026-12-09）。runL1Batch を呼んだだけでは済みにしない。
@@ -69,6 +71,38 @@ export function priorityRetestNeedsRefund(status: PriorityRetestRow["status"]): 
 }
 /** 運営者向けの知らせの見出し（logServerErrorSafe の context）。テストはこの文字列で拾う。 */
 export const PRIORITY_RETEST_REFUND_LOG_TAG = "priority-retest.refund_needed";
+
+/**
+ * 公開の状態 JSON（/api/v1/observatory/state の priorityRetestClosedUnmet・2026-12-09）。払われたのに有料の L1 を買えずに閉じた
+ * 申し込み（expired・refused＝返金を人が決める対象）の件数と、その中で最も古い申し込みの時刻だけ。申し込みの id・払い手・tx・URL・
+ * ホストは出さない。本番 DB を読めない外の見張りが、件数の増加と最古の時刻で気づけるようにする。
+ * 返金を済ませた印の列は無い（足すのは DDL）ので、件数は閉じた累計（返金の後も減らない）。表が無ければ count 0。
+ */
+export type PriorityRetestClosedUnmet =
+  | { status: "ok"; count: number; oldestRequestedAt: string | null; statuses: readonly string[]; readAt: string }
+  | { status: "unavailable"; readAt: string };
+
+export async function readPriorityRetestClosedUnmet(db: PriorityRetestDb | null, now: Date = new Date()): Promise<PriorityRetestClosedUnmet> {
+  const readAt = now.toISOString();
+  if (!db) return { status: "unavailable", readAt };
+  const statuses = PRIORITY_RETEST_REFUND_NEEDED_STATUSES;
+  try {
+    const rows = rowsOf<{ n: string | number; oldest: string | Date | null }>(
+      await db.execute(sql`
+        SELECT count(*) AS n, min(requested_at) AS oldest
+        FROM priority_retest_requests
+        WHERE status IN (${sql.join(statuses.map((st) => sql`${st}`), sql`, `)})
+      `),
+    );
+    const r = rows[0];
+    const oldest = r?.oldest === null || r?.oldest === undefined ? null : new Date(r.oldest).toISOString();
+    return { status: "ok", count: Number(r?.n ?? 0), oldestRequestedAt: oldest, statuses, readAt };
+  } catch (error) {
+    if (isMissingSchemaError(error)) return { status: "ok", count: 0, oldestRequestedAt: null, statuses, readAt };
+    logServerErrorSafe("priority-retest.closed_unmet_read", error);
+    return { status: "unavailable", readAt };
+  }
+}
 
 export type PriorityRetestInput = { url: string; method?: string; network?: string; payTo?: string };
 
@@ -403,7 +437,9 @@ export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<
       await close(row, "refused", "not_in_catalog");
       continue;
     }
-    await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS });
+    // priorityRetestRequestId（2026-12-09）: 直近に買った掲載でもスイープ窓で外さず、この申し込み 1 件に 1 回だけ買う。
+    // 予算・1 件の上限・売り手の上限・停止スイッチは毎日のバッチと同じ。盲検の標本には入れない（公開の User-Agent で買う）。
+    await runBatch({ onlyEndpointId: endpointId, limit: 1, timeoutMs: L1_REQUEST_TIMEOUT_MS, priorityRetestRequestId: row.id });
     l1Ran++;
     // 予算・停止スイッチ・売り手の上限で署名しなかった回は有料の試行の行が無い。l0_done のまま次の回で買い直す。
     const bought = await paidAttemptSince(db, row);

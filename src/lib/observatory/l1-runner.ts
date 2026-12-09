@@ -531,6 +531,12 @@ type Candidate = {
   sellerRequestUnpaid?: SellerRequestUnpaid;
   /** 版管理された予約購入（pinned-purchases.ts）: 台帳の raw_response_meta に残す。 */
   pinnedPurchaseMeta?: PinnedPurchaseMeta | null;
+  /**
+   * 有料の優先測り直し（priority-retest.ts・2026-12-09）の申し込み id。runL1Batch の priorityRetestRequestId が
+   * onlyEndpointId の候補にだけ付ける。行の raw_response_meta.priorityRetestId に残し、予約の重複判定をこの id の
+   * 資格行（auth_nonce のある行）だけに絞る（申し込み 1 件に 1 回）。盲検の標本には入れない（来る時刻で財布を見分けさせない）。
+   */
+  priorityRetestId?: string;
   /** network を書いた予約（pinned-purchases.ts・2026-11-27）: その network の accept でだけ買う。それ以外は null / undefined。 */
   pinnedNetwork?: string | null;
   /**
@@ -1553,12 +1559,18 @@ async function reserveSpend(input: {
   dupCredentialOnly?: boolean;
   /** 売り手依頼の 1 回きり買い直し: この依頼 id と同じ資格行だけを窓の重複に数える（dupCredentialOnly と併用）。 */
   dupSellerRequestId?: string;
+  /** 有料の優先測り直し（2026-12-09）: この申し込み id と同じ資格行だけを窓の重複に数える（dupCredentialOnly と併用）。 */
+  dupPriorityRetestId?: string;
 }): Promise<Reservation> {
   const { db, endpointId, payer, network, asset, payTo, amountUnits, windowDays } = input;
   const dupCredentialWhere = input.dupCredentialOnly === true ? sql`AND pu.auth_nonce IS NOT NULL` : sql``;
   const dupSellerRequestWhere =
     typeof input.dupSellerRequestId === "string" && input.dupSellerRequestId.length > 0
       ? sql`AND pu.raw_response_meta->>'sellerRequestId' = ${input.dupSellerRequestId}`
+      : sql``;
+  const dupPriorityRetestWhere =
+    typeof input.dupPriorityRetestId === "string" && input.dupPriorityRetestId.length > 0
+      ? sql`AND pu.raw_response_meta->>'priorityRetestId' = ${input.dupPriorityRetestId}`
       : sql``;
   const metaJson = input.meta ? JSON.stringify(input.meta) : null;
   // 予約と同じ 1 文で書く。この INSERT が落ちれば予約も無い＝署名しない（auth_nonce の UPDATE が落ちたら
@@ -1618,6 +1630,7 @@ async function reserveSpend(input: {
           AND pu.attempted_at > now() - make_interval(days => ${windowDays})
           ${dupCredentialWhere}
           ${dupSellerRequestWhere}
+          ${dupPriorityRetestWhere}
       ) AS taken
     ), first_day AS (
       -- 初回購入の日次枠（FIRST_PURCHASE_DAILY_QUOTA）。候補 SQL がバッチ開始時に
@@ -2080,6 +2093,11 @@ export type L1TargetsSqlContext = {
   /** 実績のない売り手の上限（2026-11-02）。省略または null なら候補 SQL は変わらない（締めるのは予約）。 */
   unprovenGate?: UnprovenGate | null;
   /**
+   * 有料の優先測り直し（2026-12-09）: onlyEndpointId と一緒のときだけ、スイープ窓の代わりに
+   * 「この申し込み id の資格行（auth_nonce のある行）がまだ無い」で締める。冷却・初回購入の枠・上限は変えない。
+   */
+  priorityRetestRequestId?: string;
+  /**
    * Test seam（2026-10-27）: false でレーン枠の前置きの絞り込み（laneNetworkPrefilterSql）を外す。DB 試験が
    * 「足しても選ぶ行と並びが同じ」を、足す前の文と並べて確かめるためだけに使う。本番の呼び手は渡さない（既定 true）。
    */
@@ -2093,6 +2111,7 @@ export type L1TargetsSqlContext = {
 
 export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   const { limit, onlyEndpointId, laneExclusions, firstPurchasesSelectable, censusFirstSelectable } = ctx;
+  const priorityRetestRequestId = onlyEndpointId && ctx.priorityRetestRequestId ? ctx.priorityRetestRequestId : undefined;
   const lanePrefilter = ctx.lanePrefilter !== false;
   const primaryLazyWalk = ctx.primaryLazyWalk !== false;
   const selfExclusion = sql`AND ${operatorExclusionPredicate("e")}`;
@@ -2270,11 +2289,22 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
           ? sql``
           : sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases fp WHERE fp.endpoint_id = e.id)`
       }
-      AND NOT EXISTS (
+      ${
+        // 有料の優先測り直し（2026-12-09）: 払われた申し込みは、直近に買った掲載（通常 6 日・成熟 30 日）でも買う。
+        // 二重に買わないのは、この申し込み id で資格を出した行が無いことで締める（予約の dupPriorityRetestId と同じ条件）。
+        priorityRetestRequestId
+          ? sql`AND NOT EXISTS (
+        SELECT 1 FROM x402_l1_purchases pu
+        WHERE pu.endpoint_id = e.id
+          AND pu.auth_nonce IS NOT NULL
+          AND pu.raw_response_meta->>'priorityRetestId' = ${priorityRetestRequestId}
+      )`
+          : sql`AND NOT EXISTS (
         SELECT 1 FROM x402_l1_purchases pu
         WHERE pu.endpoint_id = e.id
           AND pu.attempted_at > now() - make_interval(days => ${sweepWindowDaysSql(sql`e.id`, sql`e.resource_key`)})
-      )
+      )`
+      }
       -- 2026-08-24 監査: 署名後失敗による予算 Griefing への耐性。
       -- reserveSpend は署名の前に計上する（正しい。署名済み EIP-3009 は
       -- validBefore まで生きた金）。だが売り手が決済しなければ、我々は金を
@@ -2598,6 +2628,12 @@ export async function runL1Batch(
      * onlyEndpointId と一緒でなければ投げる（毎日のバッチの待ちと予算は変えない）。無払いの要求は timeoutMs のまま。
      */
     longWaitPaidTimeoutMs?: number;
+    /**
+     * 2026-12-09: 有料の優先測り直し（priority-retest.ts）だけが渡す申し込み id。onlyEndpointId と一緒でなければ投げる。
+     * その 1 件はスイープ窓の代わりに申し込み id ごとに 1 回で締める。日次の予算・1 件の上限・売り手の上限・停止スイッチは変えない。
+     * 盲検の標本には入れず、公開の User-Agent と主の財布で買う。
+     */
+    priorityRetestRequestId?: string;
   } = {},
 ): Promise<L1BatchSummary> {
   const now = options.now ?? Date.now;
@@ -2616,9 +2652,13 @@ export async function runL1Batch(
     onlyEndpointId,
     batchBudgetMs = L1_BATCH_BUDGET_MS,
     longWaitPaidTimeoutMs,
+    priorityRetestRequestId,
   } = options;
   if (longWaitPaidTimeoutMs !== undefined && !onlyEndpointId) {
     throw new Error("longWaitPaidTimeoutMs needs onlyEndpointId (the daily batch keeps its own waits)");
+  }
+  if (priorityRetestRequestId !== undefined && (!onlyEndpointId || priorityRetestRequestId.length === 0)) {
+    throw new Error("priorityRetestRequestId needs onlyEndpointId (the daily batch keeps its sweep window)");
   }
   const deadline = createDeadline(batchBudgetMs);
   const getSolanaBlockhash = options.getSolanaBlockhash ?? defaultSolanaBlockhash;
@@ -2967,6 +3007,7 @@ export async function runL1Batch(
     firstPurchasesSelectable,
     censusFirstSelectable,
     unprovenGate,
+    priorityRetestRequestId,
   });
   const primaryStartedAt = now();
   const rawTargets = await withDailyFallback(
@@ -2992,6 +3033,9 @@ export async function runL1Batch(
       const pinned = { ...rowToCandidate(pinnedOne), laneChain: "arc_gateway" as const };
       candidates = [pinned, ...candidates.filter((c) => c.id !== pinned.id)];
     }
+  }
+  if (priorityRetestRequestId && onlyEndpointId) {
+    candidates = candidates.map((c) => (c.id === onlyEndpointId ? { ...c, priorityRetestId: priorityRetestRequestId } : c));
   }
 
   // 3.5 チェーンごとの候補の最低枠（2026-09-17・budget.ts laneFloorPerRun）。需要順の主候補は
@@ -4423,7 +4467,7 @@ async function purchaseOne(input: {
   const blindSampleEntropy = randomBytes(4);
 
   // census / retest / seller_request / pinned_purchase の候補なら、この候補について書く行の raw_response_meta に selection を残す。
-  const selectionMeta = candidate.pinnedPurchaseMeta
+  const baseSelectionMeta = candidate.pinnedPurchaseMeta
     ? { ...candidate.pinnedPurchaseMeta }
     : candidate.selection
       ? {
@@ -4431,6 +4475,10 @@ async function purchaseOne(input: {
           ...(candidate.sellerRequest ? { sellerRequestId: candidate.sellerRequest.id } : {}),
         }
       : null;
+  // 有料の優先測り直し（2026-12-09）: 申し込み id を行に残す（予約の重複判定と候補 SQL がこの印で 1 回に締める）。
+  const selectionMeta = candidate.priorityRetestId
+    ? { ...(baseSelectionMeta ?? {}), priorityRetestId: candidate.priorityRetestId }
+    : baseSelectionMeta;
   const tagMeta = <T,>(meta: T): T | Record<string, unknown> =>
     selectionMeta
       ? { ...(typeof meta === "object" && meta !== null && !Array.isArray(meta) ? (meta as Record<string, unknown>) : {}), ...selectionMeta }
@@ -4488,7 +4536,10 @@ async function purchaseOne(input: {
     return { kind: "skipped", settled: false, spent: 0n, skipReason: "not_purchasable_listing" };
   }
 
+  // 有料の優先測り直しの購入は盲検の標本に入れない（毎時 :17 に来る購入で、盲検の財布と UA を見分けさせない）。
+  const blindSampleAllowed = !candidate.priorityRetestId;
   if (
+    blindSampleAllowed &&
     blindPurchasesBaseEligible() &&
     !(await isAutomatedAccessProhibited(db, candidate.id)) &&
     blindSampleHit(hiddenSampleShare(), blindSampleEntropy)
@@ -4911,13 +4962,15 @@ async function purchaseOne(input: {
   // 行に書く network は定数（2026-09-17 レビュー #1）。selectXrplAccept は完全一致しか通さないので accept.network と
   // 同じ値だが、別枠の `LIKE 'xrpl:%'` と照合の `=== "xrpl:0"` が壁の表記に依存しないことをここで固定する。
   const ledgerNetwork = purchaseLedgerNetwork({ isXrpl, isStellar, acceptNetwork: accept.network });
-  const blindPlan = await resolveBlindPurchasePlan({
-    db,
-    endpointId: candidate.id,
-    defaultAccount: account,
-    acceptNetwork: ledgerNetwork,
-    sampleEntropy: blindSampleEntropy,
-  });
+  const blindPlan = blindSampleAllowed
+    ? await resolveBlindPurchasePlan({
+        db,
+        endpointId: candidate.id,
+        defaultAccount: account,
+        acceptNetwork: ledgerNetwork,
+        sampleEntropy: blindSampleEntropy,
+      })
+    : { blind: false as const };
   if (blindPlan.blind) {
     signAccount = blindPlan.signAccount;
     payerLabel = blindPlan.payerLabel;
@@ -5219,6 +5272,8 @@ async function purchaseOne(input: {
     ...(candidate.sellerRequest
       ? { dupCredentialOnly: true, dupSellerRequestId: candidate.sellerRequest.id }
       : {}),
+    // 有料の優先測り直し（2026-12-09）: スイープ窓の重複ではなく、この申し込み id で資格を出した行だけを重複に数える。
+    ...(candidate.priorityRetestId ? { dupCredentialOnly: true, dupPriorityRetestId: candidate.priorityRetestId } : {}),
   });
   if (reservation.ok && blindRowExtras.blindUntil) {
     await db

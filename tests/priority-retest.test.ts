@@ -117,6 +117,8 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
   assert.deepEqual(probes, ["https://seller.example/v1/q"]);
   assert.equal(batches.length, 1);
   assert.equal((batches[0] as { onlyEndpointId: string }).onlyEndpointId, "ep-1");
+  // 2026-12-09: the request id rides along, so the runner skips the sweep window for this one request only.
+  assert.equal((batches[0] as { priorityRetestRequestId?: string }).priorityRetestRequestId, "r1");
   const third = await runPriorityRetest(deps);
   assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
 });
@@ -370,4 +372,62 @@ test("C3-12 the price is written once in code, and the public docs say the same 
   for (const text of [op, lineText, note]) {
     assert.doesNotMatch(text, /\b(we|our|us)\b|—|;|, not the|\bcall\b/i);
   }
+});
+
+// ---------------------------------------------------------------- 2026-12-09: sweep window and the public count
+
+test("C3-W1 runL1Batch refuses a priority request id without onlyEndpointId (the daily batch keeps its sweep window)", async () => {
+  const { runL1Batch } = await import("@/lib/observatory/l1-runner");
+  await assert.rejects(() => runL1Batch({ priorityRetestRequestId: "r1" }), /priorityRetestRequestId needs onlyEndpointId/);
+  await assert.rejects(() => runL1Batch({ onlyEndpointId: "00000000-0000-4000-8000-0000000000e1", priorityRetestRequestId: "" }), /priorityRetestRequestId needs onlyEndpointId/);
+});
+
+test("C3-W2 the candidate SQL swaps the sweep window for a once-per-request check only when a request id is given", async () => {
+  const { l1TargetsSqlBuilders } = await import("@/lib/observatory/l1-runner");
+  const { PgDialect } = await import("drizzle-orm/pg-core");
+  const dialect = new PgDialect();
+  const ctx = { limit: 1, laneExclusions: [], firstPurchasesSelectable: true, censusFirstSelectable: true, primaryLazyWalk: false };
+  const render = (extra: Record<string, unknown>) => {
+    const b = l1TargetsSqlBuilders({ ...ctx, ...extra } as never);
+    return dialect.sqlToQuery(b.targetsSql(true)).sql;
+  };
+  const plain = render({ onlyEndpointId: "00000000-0000-4000-8000-0000000000e1" });
+  const priority = render({ onlyEndpointId: "00000000-0000-4000-8000-0000000000e1", priorityRetestRequestId: "r1" });
+  const daily = render({ priorityRetestRequestId: "r1" });
+  assert.match(plain, /pu\.attempted_at > now\(\) - make_interval/);
+  assert.doesNotMatch(plain, /priorityRetestId/);
+  assert.doesNotMatch(priority, /pu\.attempted_at > now\(\) - make_interval/);
+  assert.match(priority, /pu\.auth_nonce IS NOT NULL\s+AND pu\.raw_response_meta->>'priorityRetestId' = \$\d+/);
+  // Without onlyEndpointId the id is ignored: the daily batch keeps the window.
+  assert.match(daily, /pu\.attempted_at > now\(\) - make_interval/);
+  assert.doesNotMatch(daily, /priorityRetestId/);
+  // The cooldown, the seller cap and the rest stay in both.
+  for (const text of [plain, priority]) assert.match(text, /settle_claim_refuted/);
+});
+
+test("C3-W3 the public count reads expired and refused only, and never fails the caller", async () => {
+  const { readPriorityRetestClosedUnmet } = await import("@/lib/observatory/priority-retest");
+  const now = new Date("2026-12-09T01:00:00Z");
+  assert.deepEqual(await readPriorityRetestClosedUnmet(null, now), { status: "unavailable", readAt: now.toISOString() });
+  const missing = { execute: async () => { throw Object.assign(new Error("x"), { code: "42P01" }); } };
+  assert.deepEqual(await readPriorityRetestClosedUnmet(missing, now), { status: "ok", count: 0, oldestRequestedAt: null, statuses: ["expired", "refused"], readAt: now.toISOString() });
+  const broken = { execute: async () => { throw new Error("connection reset"); } };
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    assert.deepEqual(await readPriorityRetestClosedUnmet(broken, now), { status: "unavailable", readAt: now.toISOString() });
+  } finally {
+    console.error = origError;
+  }
+  let seen = "";
+  const db = { execute: async (q: unknown) => { seen = sqlText(q); return [{ n: "3", oldest: "2026-12-01T00:00:00Z" }]; } };
+  assert.deepEqual(await readPriorityRetestClosedUnmet(db, now), { status: "ok", count: 3, oldestRequestedAt: "2026-12-01T00:00:00.000Z", statuses: ["expired", "refused"], readAt: now.toISOString() });
+  assert.match(seen, /SELECT count\(\*\) AS n, min\(requested_at\) AS oldest/);
+  assert.doesNotMatch(seen, /payment_ref|pay_to|host|url/);
+});
+
+test("C3-W4 the public state route carries priorityRetestClosedUnmet", () => {
+  const src = readFileSync("src/app/api/v1/observatory/state/route.ts", "utf8");
+  assert.match(src, /priorityRetestClosedUnmet,/);
+  assert.match(src, /readPriorityRetestClosedUnmet\(getDb\(\)\)/);
 });
