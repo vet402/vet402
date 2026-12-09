@@ -161,3 +161,79 @@ test("409: 登録済みの tx が自分の tx なら registered、違えば anot
   assert.equal(c.ret, true);
   assert.match(c.out.join("\n"), /^already registered 2026-12-10 → unknown tx/m);
 });
+
+// ------------------------------------------------------------
+// 監査 2 回目（F3・F4・F8・SRE#3・2026-12-09）
+// ------------------------------------------------------------
+
+test("F4: receipt が reverted の刻印は、その日・その root でも登録に回さない（後に成功した刻印があればそれを返す）", async () => {
+  const { findUnregisteredAnchors } = await import("../scripts/anchor-base.mjs");
+  const rows = [
+    { day: "2026-12-07", rootHash: ROOT("a"), anchoredTx: H(1) },
+    { day: "2026-12-08", rootHash: ROOT("b"), anchoredTx: null },
+  ];
+  // 一覧と同じ root の刻印が reverted だけ → 何も返さない
+  const onlyReverted = [anchorTx(0, "2026-12-07", ROOT("a"), 100n), anchorTx(1, "2026-12-08", ROOT("b"), 200n, { ok: false })];
+  assert.deepEqual(await findUnregisteredAnchors({ client: fakeChain(onlyReverted).client, signer: SIGNER, rows }), []);
+  // reverted の後に同じ日・同じ root の成功した刻印 → 成功した方
+  const thenOk = [...onlyReverted, anchorTx(2, "2026-12-08", ROOT("b"), 300n)];
+  assert.deepEqual(await findUnregisteredAnchors({ client: fakeChain(thenOk).client, signer: SIGNER, rows }), [{ day: "2026-12-08", txHash: H(3), nonce: 2 }]);
+});
+
+test("F8: 最後の登録から 17 本以上 tx が空いても、その間の未登録の刻印を見落とさない", async () => {
+  const { findUnregisteredAnchors, recoverScanStart } = await import("../scripts/anchor-base.mjs");
+  const txs: Tx[] = [anchorTx(0, "2026-11-01", ROOT("a"), 100n)];
+  // nonce 1: 未登録の刻印（11-02）。その後に他の自分宛てでない tx が 20 本
+  txs.push(anchorTx(1, "2026-11-02", ROOT("b"), 110n));
+  for (let k = 2; k < 22; k++) txs.push(anchorTx(k, "2026-11-01", ROOT("a"), BigInt(110 + k * 10), { to: OTHER }));
+  const rows = [
+    { day: "2026-11-01", rootHash: ROOT("a"), anchoredTx: H(1) },
+    { day: "2026-11-02", rootHash: ROOT("b"), anchoredTx: null },
+  ];
+  const { client } = fakeChain(txs);
+  assert.deepEqual(await recoverScanStart({ client, signer: SIGNER, rows, nonceNow: 22 }), { fromNonce: 1, lo: 100n });
+  assert.deepEqual(await findUnregisteredAnchors({ client, signer: SIGNER, rows }), [{ day: "2026-11-02", txHash: H(2), nonce: 1 }]);
+});
+
+test("F8: 古い日の刻印が未登録のまま新しい日が登録されても、起点は一番古い未登録の日より前の登録済みの日", async () => {
+  const { findUnregisteredAnchors } = await import("../scripts/anchor-base.mjs");
+  const txs = [
+    anchorTx(0, "2026-11-01", ROOT("a"), 100n),
+    anchorTx(1, "2026-11-02", ROOT("b"), 200n), // 未登録
+    anchorTx(2, "2026-11-03", ROOT("c"), 300n), // 登録済み
+  ];
+  const rows = [
+    { day: "2026-11-01", rootHash: ROOT("a"), anchoredTx: H(1) },
+    { day: "2026-11-02", rootHash: ROOT("b"), anchoredTx: null },
+    { day: "2026-11-03", rootHash: ROOT("c"), anchoredTx: H(3) },
+  ];
+  assert.deepEqual(await findUnregisteredAnchors({ client: fakeChain(txs).client, signer: SIGNER, rows }), [{ day: "2026-11-02", txHash: H(2), nonce: 1 }]);
+});
+
+test("F8: 起点から今までが上限を超えたら読まずに止める（呼び手は刻まずに exit 2）。起点が無ければ最新の 16 本", async () => {
+  const { recoverScanStart } = await import("../scripts/anchor-base.mjs");
+  const txs = [anchorTx(0, "2026-11-01", ROOT("a"), 100n)];
+  const rows = [
+    { day: "2026-11-01", rootHash: ROOT("a"), anchoredTx: H(1) },
+    { day: "2026-11-02", rootHash: ROOT("b"), anchoredTx: null },
+  ];
+  await assert.rejects(recoverScanStart({ client: fakeChain(txs).client, signer: SIGNER, rows, nonceNow: 600, maxSinceRegistered: 512 }), /more than 512/);
+  const noRef = [{ day: "2026-11-02", rootHash: ROOT("b"), anchoredTx: null }];
+  assert.deepEqual(await recoverScanStart({ client: fakeChain(txs).client, signer: SIGNER, rows: noRef, nonceNow: 40 }), { fromNonce: 24, lo: 0n });
+});
+
+test("F3: 刻む計画は拾い直した日を外し、登録に失敗したら新しく刻まずに exit 4", async () => {
+  const { planAnchorRun } = await import("../scripts/anchor-base.mjs");
+  const rows = [
+    { day: "2026-11-01", rootHash: ROOT("a"), anchoredTx: H(1) },
+    { day: "2026-11-02", rootHash: ROOT("b"), anchoredTx: null },
+    { day: "2026-11-03", rootHash: ROOT("c"), anchoredTx: null },
+    { day: "2026-11-04", rootHash: ROOT("d"), anchoredTx: null },
+  ];
+  const days = (p: { kind: string; rows?: { day: string }[] }) => (p.kind === "anchor" ? p.rows!.map((r) => r.day) : p.kind);
+  assert.deepEqual(days(planAnchorRun({ rows, recoveredDays: new Set(["2026-11-02"]), recoverFailed: false, maxN: 1 })), ["2026-11-03"]);
+  assert.deepEqual(days(planAnchorRun({ rows, recoveredDays: new Set(["2026-11-02"]), recoverFailed: false, maxN: 5 })), ["2026-11-03", "2026-11-04"]);
+  assert.deepEqual(days(planAnchorRun({ rows, recoveredDays: new Set(), recoverFailed: false, maxN: 0 })), ["2026-11-02"], "maxN は 1 日以上");
+  assert.deepEqual(planAnchorRun({ rows, recoveredDays: new Set(["2026-11-02"]), recoverFailed: true, maxN: 5 }), { kind: "exit", code: 4 });
+  assert.deepEqual(planAnchorRun({ rows, recoveredDays: new Set(["2026-11-02", "2026-11-03", "2026-11-04"]), recoverFailed: false, maxN: 1 }), { kind: "none" });
+});

@@ -7,7 +7,7 @@
 //      TEST_DATABASE_URL=postgres://localhost/vt_proof \
 //        npx tsx --test --test-concurrency=1 --test-force-exit tests/inclusion-proof.pg.test.ts
 // ============================================================
-import { after, test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { NextRequest } from "next/server";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { awayFromUtcMidnight } from "./helpers/utc-midnight";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const run = promisify(execFile);
@@ -30,7 +31,14 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
-  const today = new Date().toISOString().slice(0, 10);
+  // 2026-12-09（監査 2 回目 R16）: 今日は試験ごとに取り直す。ファイルの頭で 1 回だけ取ると、走っている間に UTC 0 時を
+  // またいだ後の試験が前日の日付で種を入れ、封印・証明の日とずれて落ちる。境の直前（1 試験の長さ＝CLI を含めて 90 秒）
+  // なら境の後まで待ってから取る。
+  let today = new Date().toISOString().slice(0, 10);
+  beforeEach(async () => {
+    await awayFromUtcMidnight(90_000);
+    today = new Date().toISOString().slice(0, 10);
+  });
 
   // 今日の日付の受領証を残すと、後に走る pg 試験（今日の日次のバイト列を比べるもの）が受領証の行を拾う。
   after(async () => {

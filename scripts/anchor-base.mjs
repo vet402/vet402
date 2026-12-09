@@ -9,6 +9,7 @@
  * Since 2026-12-09 each run first looks on Base for anchors this wallet already sent for a sealed day that
  * /anchors still lists without anchoredTx (a run that exited 4, or stopped between sending and registering),
  * and registers them instead of sending a second anchor. That step only reads the chain; it signs nothing.
+ * If such a found anchor cannot be registered, the run anchors no new day and exits 4 (planAnchorRun).
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -32,6 +33,11 @@ const ANCHOR_MESSAGE_RE = /^vet402-anchor:v1:(\d{4}-\d{2}-\d{2}):([0-9a-f]{64})(
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 /** How many of the wallet's newest nonces to look back at when /anchors names no anchoredTx at all. */
 const RECOVER_MAX_SCAN = 16;
+/**
+ * 2026-12-09 (audit 2, F8): with a registered anchor to start from, every nonce after it is read, however many.
+ * Above this many the scan stops with an error (no new anchor this run) instead of reading the chain for minutes.
+ */
+export const RECOVER_MAX_SINCE_REGISTERED = 512;
 
 const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
@@ -118,35 +124,55 @@ export function pendingOf(rows) {
 }
 
 /**
+ * 2026-12-09（監査 2 回目 F8）: 登録の抜けを探し始める nonce と、二分探索の下限のブロック。
+ *   起点: 一番古い未登録の封印日より前の日で、/anchors が tx を載せている最新の日の tx（この財布が送ったもの）。
+ *         刻印は古い日から刻むので、未登録の日の刻印はその tx より後の nonce にある。最新の登録済みの日を起点にすると、
+ *         古い日の刻印が未登録のまま新しい日が登録されたとき、その間を飛ばす。
+ *   起点があれば、その nonce の次から今の nonce − 1 まで全部を辿る（間が RECOVER_MAX_SCAN 本を超えても削らない。
+ *   前は「最新の maxScan 本」と比べて大きい方を取り、17 本以上空くと古い側を見落とした）。間が maxSinceRegistered を
+ *   超えるときは読まずに止める（例外。呼び手は刻まずに exit 2）。
+ *   起点が無ければ（登録済みの日が無い・この財布の tx でない）最新の maxScan 本。
+ */
+export async function recoverScanStart({ client, signer, rows, nonceNow, maxScan = RECOVER_MAX_SCAN, maxSinceRegistered = RECOVER_MAX_SINCE_REGISTERED }) {
+  const sig = signer.toLowerCase();
+  const pendingDays = pendingOf(rows).map((r) => r.day);
+  const firstPending = pendingDays[0] ?? null;
+  const ref = rows
+    .filter((r) => r && typeof r.anchoredTx === "string" && r.anchoredTx !== "" && (firstPending === null || r.day < firstPending))
+    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))[0];
+  if (ref) {
+    const t = await client.getTransaction({ hash: ref.anchoredTx });
+    if (t && String(t.from).toLowerCase() === sig && t.blockNumber != null) {
+      const fromNonce = Number(t.nonce) + 1;
+      if (nonceNow - fromNonce > maxSinceRegistered) {
+        throw new Error(`${nonceNow - fromNonce} transactions since the last registered anchor (${ref.day}); more than ${maxSinceRegistered}, not scanning`);
+      }
+      return { fromNonce, lo: BigInt(t.blockNumber) };
+    }
+  }
+  return { fromNonce: Math.max(0, nonceNow - maxScan), lo: 0n };
+}
+
+/**
  * 2026-12-09: 刻んだのに登録されていない日を Base から探す（読むだけ・署名しない）。
  * /anchors で anchoredTx が空の封印日について、刻む財布が送った tx を nonce で辿り、その日・その root の成功した刻印
- * （自分宛て・value 0・calldata が vet402-anchor:v1:<day>:<root>）を返す。辿るのは、/anchors が載せる最新の登録済み tx の
- * nonce の次から今の nonce − 1 まで（登録済みが無ければ最新の RECOVER_MAX_SCAN 本）。nonce の tx は、財布の nonce が
+ * （自分宛て・value 0・calldata が vet402-anchor:v1:<day>:<root>・receipt が success）を返す。nonce の tx は、財布の nonce が
  * k を超える最初のブロックを二分探索して見つける（cli/verify-proof.ts と同じ読み方）。同じ日の刻印が 2 本あれば先の 1 本。
+ * 辿る範囲は recoverScanStart が決める。
  * client: viem の public client と同じ形（getTransactionCount・getBlockNumber・getBlock・getTransaction・getTransactionReceipt）。
  */
-export async function findUnregisteredAnchors({ client, signer, rows, maxScan = RECOVER_MAX_SCAN }) {
+export async function findUnregisteredAnchors({ client, signer, rows, maxScan = RECOVER_MAX_SCAN, maxSinceRegistered = RECOVER_MAX_SINCE_REGISTERED }) {
   const pending = new Map(pendingOf(rows).map((r) => [r.day, String(r.rootHash).toLowerCase()]));
   if (pending.size === 0) return [];
   const sig = signer.toLowerCase();
   const nonceNow = Number(await client.getTransactionCount({ address: signer, blockTag: "latest" }));
-  let fromNonce = Math.max(0, nonceNow - maxScan);
-  let lo = 0n;
-  const listed = rows
-    .filter((r) => r && typeof r.anchoredTx === "string" && r.anchoredTx !== "")
-    .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
-  for (const row of listed.slice(0, 1)) {
-    const t = await client.getTransaction({ hash: row.anchoredTx });
-    if (t && String(t.from).toLowerCase() === sig && t.blockNumber != null) {
-      fromNonce = Math.max(fromNonce, Number(t.nonce) + 1);
-      lo = BigInt(t.blockNumber);
-    }
-  }
+  const { fromNonce, lo } = await recoverScanStart({ client, signer, rows, nonceNow, maxScan, maxSinceRegistered });
   if (fromNonce >= nonceNow) return [];
   const head = BigInt(await client.getBlockNumber());
   const found = [];
+  let floor = lo;
   for (let k = fromNonce; k < nonceNow && pending.size > 0; k += 1) {
-    let a = lo;
+    let a = floor;
     let b = head;
     while (a < b) {
       const mid = (a + b) / 2n;
@@ -159,7 +185,7 @@ export async function findUnregisteredAnchors({ client, signer, rows, maxScan = 
       (t) => typeof t === "object" && t !== null && String(t.from).toLowerCase() === sig && Number(t.nonce) === k,
     );
     if (!tx) continue;
-    lo = a;
+    floor = a;
     if (String(tx.to ?? "").toLowerCase() !== sig || BigInt(tx.value ?? 0n) !== 0n) continue;
     let message = "";
     try {
@@ -267,6 +293,21 @@ async function registerTx(day, txHash) {
   }
 }
 
+/**
+ * 2026-12-09（監査 2 回目 F3・F4）: 登録の抜けを拾った後に、この実行で刻む日を決める（純関数）。
+ *   - 拾い直した日（recoveredDays）は刻む対象から外す（同じ日を 2 本刻まない）。
+ *   - 拾い直した刻印の登録に失敗した（recoverFailed）ときは、新しく刻まずに exit 4（登録の抜けを先に直す。
+ *     刻み続けると未登録の刻印が増え、受領証の検証 CLI が説明できない tx が増える）。
+ *   - 刻む日は古い順に maxN 日まで（1 日以上）。
+ * 返り値: { kind: "exit", code: 4 } | { kind: "none" } | { kind: "anchor", rows }
+ */
+export function planAnchorRun({ rows, recoveredDays, recoverFailed, maxN }) {
+  if (recoverFailed) return { kind: "exit", code: 4 };
+  const left = pendingOf(rows).filter((r) => !recoveredDays.has(r.day));
+  if (left.length === 0) return { kind: "none" };
+  return { kind: "anchor", rows: left.slice(0, Math.max(1, Number.isFinite(maxN) ? maxN : 1)) };
+}
+
 async function main() {
   const rows = await anchorRows();
   if (pendingOf(rows).length === 0) {
@@ -303,14 +344,16 @@ async function main() {
   } else {
     console.log("unregistered anchor scan skipped: set ANCHOR_BASE_SIGNER for a dry run");
   }
-  const pending = pendingOf(rows)
-    .filter((r) => !recoveredDays.has(r.day))
-    .slice(0, Math.max(1, maxN));
-  if (pending.length === 0) {
-    if (recoverFailed) process.exit(4);
+  const plan = planAnchorRun({ rows, recoveredDays, recoverFailed, maxN });
+  if (plan.kind === "exit") {
+    console.error("a found anchor could not be registered: not anchoring new days this run");
+    process.exit(plan.code);
+  }
+  if (plan.kind === "none") {
     console.log("no sealed days left to anchor after registering found anchors");
     return;
   }
+  const pending = plan.rows;
   const commitmentsHash = await readCommitmentsHash();
   if (commitmentsHash) console.log(`commitments ${commitmentsHash}`);
   else console.error("commitments fingerprint unavailable: anchoring the root without it");
@@ -368,7 +411,6 @@ async function main() {
     spentWei += est.maxWei;
     await registerTx(day, hash);
   }
-  if (recoverFailed) process.exit(4);
   if (!commitmentsHash) {
     console.error("commitments fingerprint was not anchored in this run");
     process.exit(3);
