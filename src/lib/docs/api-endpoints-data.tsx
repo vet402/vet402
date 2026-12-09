@@ -21,12 +21,28 @@ import {
   PUBLIC_SCORE_DEPRECATED_ENDPOINT_LEAD,
 } from "@/lib/scoring/public-score-ui-copy";
 import { BILLING_PLANS } from "@/lib/billing/plans";
-import { PRIORITY_RETEST_FREE_PATH, priorityRetestPriceAtomic, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import {
+  PRIORITY_RETEST_FREE_PATH,
+  PRIORITY_RETEST_PAUSED,
+  priorityRetestPriceAtomic,
+  priorityRetestPriceLabel,
+} from "@/lib/observatory/priority-retest-price";
 
 const fmtPlan = (n: number) => new Intl.NumberFormat("en", { useGrouping: true }).format(n);
 const webhookCaps = `Free ${fmtPlan(BILLING_PLANS.free.webhookLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.webhookLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.webhookLimit)} per key`;
 const watchlistCaps = `Free ${fmtPlan(BILLING_PLANS.free.watchlistLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.watchlistLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.watchlistLimit)} per key`;
 // Extracted from src/app/docs/api/page.tsx for client-side endpoint reference (UX3 performance).
+
+/**
+ * 有料の優先測り直しのカードの文（2026-12-09）。PRIORITY_RETEST_PAUSED（priority-retest-price.ts の 1 か所）で、止めている間は
+ * 止まっている文、再開したら再開後の文。試験は両方を引数で描く。
+ */
+export function priorityRetestApiNote(paused: boolean = PRIORITY_RETEST_PAUSED): string {
+  if (paused) {
+    return `Paused. While vet402 fixes how it schedules the purchase, every POST answers 503 priority_retest_paused with charged false, and no payment is taken. GET /api/v1/sellers/priority-retest?id= still reads the status of a past request. Paying does not buy a better verdict. The new purchase can move it either way. The free re-measure request stays at ${PRIORITY_RETEST_FREE_PATH}. 10 requests per minute per IP.`;
+  }
+  return `Paid priority re-measure of one catalogued listing. vet402 runs L0, a free check of the 402 answer, on the first hourly run after the paid request, then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours (until l1_due_at). The daily budget, the per-seller cap, the spending stop or a failed L0 can hold a purchase back. A POST without PAYMENT-SIGNATURE gets the 402 terms. With a signed payment, vet402 first checks the spending stop, the daily budget, the per-seller cap and whether its L1 run would pick the listing now, and refuses with charged false (503 spending_halted, purchase_budget_exhausted, seller_daily_cap_reached or temporarily_unavailable, or 422 listing_not_purchasable) when one of them blocks the purchase or cannot be read. The request reaches status done only when a paid L1 attempt made for this request is recorded. With none by l1_due_at it closes as expired, and a listing that leaves the catalog after payment closes it as refused. For an expired or refused request, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days. Read the status with GET /api/v1/sellers/priority-retest?id= and the id from the 200 answer. Price ${priorityRetestPriceLabel()} (amount ${priorityRetestPriceAtomic()}) on Base (eip155:8453), scheme exact, paid over x402 to the same receiver as /api/v1/paid/check. Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms, sign accepts[0], then POST the same body again with PAYMENT-SIGNATURE. One transaction buys one request (a repeat answers 409 payment_already_used). A URL outside the catalog answers 404 and a listing with an open request answers 409 already_queued, both before any payment, also when two requests for one listing arrive at the same time. Paying does not buy a better verdict. The new purchase can move it either way. The free re-measure request stays at ${PRIORITY_RETEST_FREE_PATH}. 10 requests per minute per IP.`;
+}
 
 export type ApiDocEndpoint = {
   method: "GET" | "POST" | "DELETE";
@@ -354,9 +370,15 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/v1/sellers/priority-retest",
-    note: `Paid priority re-measure of one catalogued listing: vet402 runs L0 within 1 hour of the paid request, then tries the L1 purchase on each hourly run until l1_due_at (24 hours after the request). The daily budget, the per-seller cap, the spending stop or a failed L0 can hold a purchase back. Before it takes the payment, vet402 checks the spending stop, the daily budget, the per-seller cap and whether its L1 run would pick the listing now, and refuses with charged false (503 spending_halted, purchase_budget_exhausted or seller_daily_cap_reached, or 422 listing_not_purchasable) when one of them already blocks the purchase. The request reaches status done only when a paid L1 attempt on that listing is recorded after the request. With none by l1_due_at it closes as expired, and a listing that leaves the catalog after payment closes it as refused. For an expired or refused request, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days. Price ${priorityRetestPriceLabel()} (amount ${priorityRetestPriceAtomic()}) on Base (eip155:8453), scheme exact, paid over x402 to the same receiver as /api/v1/paid/check. Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms, sign accepts[0], then POST the same body again with PAYMENT-SIGNATURE. One transaction buys one request (a repeat answers 409 payment_already_used). A URL outside the catalog answers 404 and a listing with an open request answers 409 already_queued, both before any payment, also when two requests for one listing arrive at the same time. Paying does not change a verdict. The free re-measure request stays at ${PRIORITY_RETEST_FREE_PATH}. 10 requests per minute per IP.`,
+    note: priorityRetestApiNote(),
     request: `{ "url": "https://seller.example/v1/q", "method": "GET" }`,
     response: `{ "accepted": true, "id": "…", "status": "pending", "l0_due_at": "…", "l1_due_at": "…", "payment": { "status": "settled", "network": "eip155:8453", "amount": "${priorityRetestPriceAtomic()}", "transaction": "0x…" }, "free_request": "${PRIORITY_RETEST_FREE_PATH}" }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/sellers/priority-retest?id=<id>",
+    note: "The status of one paid priority re-measure, for whoever holds the id from the 200 answer of the POST. No API key. Fields: status (pending, l0_done, done, expired or refused), requested_at, l0_due_at, l1_due_at, l0_done_at, closed_at (the time of the purchase for done, otherwise null), refund_by (expired or refused only, 7 days after requested_at), evidence_purchase_id (the paid L1 attempt made for this request, or null) and payment (settled, unknown or reserved). It returns no payer and no transaction. It also works while the paid route is paused. An id that is not a UUID answers 400 invalid_id and an unknown id answers 404 not_found. 30 requests per minute per IP.",
+    response: `{ "id": "…", "status": "done", "requested_at": "…", "closed_at": "…", "refund_by": null, "evidence_purchase_id": "…", "payment": "settled" }`,
   },
   {
     method: "GET",

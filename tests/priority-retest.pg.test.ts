@@ -2,7 +2,8 @@
 //   1. A good payment stores one priority_retest_requests row and one x402_overage_payments row (route paid:priority-retest).
 //   2. The same transaction cannot buy a second request, also when 10 claims race.
 //   3. The hourly cron moves a pending request to L0 and then to L1 (status pending → l0_done → done).
-//   4. done only when a paid attempt row (PAID_ATTEMPT_STATUSES) for that listing lands after the request (2026-12-09):
+//   4. done only when a paid attempt row (PAID_ATTEMPT_STATUSES) made for that request (raw_response_meta.priorityRetestId,
+//      not blind) lands after the request (2026-12-09, narrowed by the second audit): the daily batch does not count.
 //      budget denied, kill switch, seller cap and a listing that left the catalog do not count. Past l1_due_at with no
 //      paid attempt closes as expired, a delisted listing closes as refused, and both write one refund-needed log line.
 // The facilitator, the catalog lookup, the probe and the L1 batch are fakes. The payer is a test key. No network, no money.
@@ -127,12 +128,14 @@ if (!TEST_DB) {
 
   /** A fake runL1Batch: writes the row the real runner writes for that outcome (or none), with the endpoint id it was given. */
   function fakeBatch(db: { execute: (q: never) => Promise<unknown> }, sql: typeof import("drizzle-orm").sql, status: string | null, calls: { onlyEndpointId?: string }[]) {
-    return async (o: { onlyEndpointId?: string }) => {
+    return async (o: { onlyEndpointId?: string; priorityRetestRequestId?: string }) => {
       calls.push(o);
       if (status) {
+        // The real runner tags the row of a priority run with the request id (raw_response_meta.priorityRetestId).
         await db.execute(sql`
-          INSERT INTO x402_l1_purchases (endpoint_id, status, network, spent_units, attempted_at)
-          VALUES (${o.onlyEndpointId!}::uuid, ${status}, 'eip155:8453', ${status === "settle_claimed" ? "10000" : "0"}, now())` as never);
+          INSERT INTO x402_l1_purchases (endpoint_id, status, network, spent_units, attempted_at, raw_response_meta)
+          VALUES (${o.onlyEndpointId!}::uuid, ${status}, 'eip155:8453', ${status === "settle_claimed" ? "10000" : "0"}, now(),
+                  ${JSON.stringify(o.priorityRetestRequestId ? { priorityRetestId: o.priorityRetestRequestId } : {})}::jsonb)` as never);
       }
       return {} as never;
     };
@@ -165,18 +168,21 @@ if (!TEST_DB) {
     const batches: { onlyEndpointId?: string }[] = [];
     const cronDeps = {
       db,
-      probe: async (t: { resourceUrl: string }) => { probes.push(t.resourceUrl); return {} as never; },
+      probe: async (t: { resourceUrl: string }) => {
+        probes.push(t.resourceUrl);
+        return { method: "GET", verdict: "pass", dialect: null, httpStatus: 402, has402Challenge: true, acceptsValid: true, priceConsistent: null, metadataConsistent: null, latencyMs: 5, failReason: null, rawResponseMeta: null } as never;
+      },
       resolveEndpointId: async () => EP,
       runBatch: fakeBatch(db as never, sql, "settle_claimed", batches),
     };
     const first = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
     let r = rows(await db.execute(sql`SELECT status, l0_done_at <= l0_due_at AS on_time, l1_done_at FROM priority_retest_requests`))[0];
     assert.equal(r.status, "l0_done");
     assert.equal(r.on_time, true);
     assert.equal(r.l1_done_at, null);
     const second = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
     r = rows(await db.execute(sql`
       SELECT q.status, q.l1_done_at <= q.l1_due_at AS on_time, q.l1_purchase_id = p.id AS linked
       FROM priority_retest_requests q LEFT JOIN x402_l1_purchases p ON p.id = q.l1_purchase_id`))[0];
@@ -185,8 +191,29 @@ if (!TEST_DB) {
     assert.equal(r.linked, true);
     assert.deepEqual(probes, [LISTING]);
     assert.equal(batches[0]?.onlyEndpointId, EP);
+    // 2026-12-09 audit: the L0 of the request is stored in x402_l0_probes like any other L0 check.
+    const l0 = rows(await db.execute(sql`SELECT verdict, raw_response_meta->>'priorityRetestId' AS req FROM x402_l0_probes WHERE endpoint_id = ${EP}::uuid`));
+    assert.equal(l0.length, 1);
+    assert.equal(l0[0].verdict, "pass");
     const third = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+
+    // 2026-12-09 audit: GET ?id= on the route (paused or not) reads the status and the evidence purchase.
+    const { GET } = await import("@/app/api/v1/sellers/priority-retest/route");
+    const { PRIORITY_RETEST_PAUSED } = await import("@/lib/observatory/priority-retest-price");
+    assert.equal(PRIORITY_RETEST_PAUSED, true, "the status read works while the paid route is paused");
+    const reqRow = rows(await db.execute(sql`SELECT id, l1_purchase_id, l1_done_at FROM priority_retest_requests`))[0];
+    const got = await GET(new NextRequest(`https://vet402.com/api/v1/sellers/priority-retest?id=${String(reqRow.id)}`, { headers: { "x-forwarded-for": `192.0.2.${++ip}` } }));
+    assert.equal(got.status, 200);
+    const status = await got.json();
+    assert.equal(status.status, "done");
+    assert.equal(status.evidence_purchase_id, String(reqRow.l1_purchase_id));
+    assert.equal(status.closed_at, new Date(reqRow.l1_done_at as string).toISOString());
+    assert.equal(status.refund_by, null);
+    assert.equal(status.payment, "settled");
+    assert.ok(!JSON.stringify(status).includes("0xc3c3"), "no transaction");
+    const missing = await GET(new NextRequest("https://vet402.com/api/v1/sellers/priority-retest?id=00000000-0000-4000-8000-00000000ffff", { headers: { "x-forwarded-for": `192.0.2.${++ip}` } }));
+    assert.equal(missing.status, 404);
   });
 
   // The runner writes budget_denied / halted rows (spent 0, never signed) and no row at all for the seller cap.
@@ -205,7 +232,7 @@ if (!TEST_DB) {
       const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => EP, runBatch: fakeBatch(db as never, sql, c.status, batches) };
       for (let hour = 0; hour < 2; hour++) {
         const out = await runPriorityRetest(cronDeps as never);
-        assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+        assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
         const r = rows(await db.execute(sql`SELECT status, l1_done_at, l1_purchase_id FROM priority_retest_requests`))[0];
         assert.deepEqual({ ...r }, { status: "l0_done", l1_done_at: null, l1_purchase_id: null });
       }
@@ -213,7 +240,7 @@ if (!TEST_DB) {
       // 24 hours later and still nothing bought: expired, refund needed, one log line, no more buying.
       const late = new Date(Date.now() + 24 * 3_600_000 + 60_000);
       const { out, lines } = await captureLogs(() => runPriorityRetest({ ...cronDeps, now: () => late } as never));
-      assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 1, refundNeeded: [id], late: [id] });
+      assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 1, refundNeeded: [id], late: [id] });
       assert.equal(batches.length, 2, "no purchase after the due time");
       assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "expired");
       const alerts = lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG));
@@ -234,7 +261,7 @@ if (!TEST_DB) {
     const batches: { onlyEndpointId?: string }[] = [];
     const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => null, runBatch: fakeBatch(db as never, sql, "settle_claimed", batches) };
     const first = await captureLogs(() => runPriorityRetest(cronDeps as never));
-    assert.deepEqual(first.out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL0], late: [] });
+    assert.deepEqual(first.out, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL0], late: [] });
     assert.equal(first.lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG) && l.includes(`${atL0} closed as refused (not_in_catalog)`)).length, 1);
 
     // Delisted between L0 and L1.
@@ -242,29 +269,46 @@ if (!TEST_DB) {
     const atL1 = await paidRequest("62", "e2");
     await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done'`);
     const second = await captureLogs(() => runPriorityRetest(cronDeps as never));
-    assert.deepEqual(second.out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL1], late: [] });
+    assert.deepEqual(second.out, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [atL1], late: [] });
     assert.equal(second.lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG) && l.includes(`${atL1} closed as refused`)).length, 1);
     assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "refused");
     assert.equal(batches.length, 0);
   });
 
-  test("a paid attempt from before the request does not count, one from the daily batch after it does", async () => {
+  test("done only from the purchase made for this request: before the request, the daily batch, a blind row and another request's row do not count", async () => {
     const { db, sql } = await setup();
     await seedListing(db as never, sql);
     const { runPriorityRetest } = await import("@/lib/observatory/priority-retest");
     await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at) VALUES (${EP}::uuid, 'settled', now() - interval '2 hours')`);
-    await paidRequest("71", "f1");
+    const reqId = await paidRequest("71", "f1");
     await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done'`);
     const batches: { onlyEndpointId?: string }[] = [];
     const cronDeps = { db, probe: async () => ({}) as never, resolveEndpointId: async () => EP, runBatch: fakeBatch(db as never, sql, "request_error", batches) };
+    const statusOf = async () => String(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status);
     const first = await runPriorityRetest(cronDeps as never);
     assert.equal(first.skipped === null && first.l1Bought, 0);
-    assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "l0_done");
-    // The daily batch buys it after the request: the next run marks done without buying again.
-    await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at) VALUES (${EP}::uuid, 'settle_failed', now())`);
+    assert.equal(await statusOf(), "l0_done");
+    // The daily batch buys the listing after the request (no request id): not done, the next run tries its own purchase.
+    await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at) VALUES (${EP}::uuid, 'settled', now())`);
+    // A blind row carrying the id, and a row made for another request: neither counts.
+    await db.execute(sql`
+      INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at, blind_until, raw_response_meta)
+      VALUES (${EP}::uuid, 'settled', now(), now() + interval '30 days', ${JSON.stringify({ priorityRetestId: reqId })}::jsonb)`);
+    await db.execute(sql`
+      INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at, raw_response_meta)
+      VALUES (${EP}::uuid, 'settled', now(), ${JSON.stringify({ priorityRetestId: "00000000-0000-4000-8000-0000000000aa" })}::jsonb)`);
     const second = await runPriorityRetest(cronDeps as never);
-    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 0, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
-    assert.equal(batches.length, 1);
-    assert.equal(rows(await db.execute(sql`SELECT status FROM priority_retest_requests`))[0].status, "done");
+    assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.equal(await statusOf(), "l0_done", "other purchases do not make it done");
+    assert.equal(batches.length, 2, "it tries its own purchase again");
+    // The purchase made for this request (not blind): done, and l1_purchase_id names that row.
+    const own = rows(await db.execute(sql`
+      INSERT INTO x402_l1_purchases (endpoint_id, status, attempted_at, raw_response_meta)
+      VALUES (${EP}::uuid, 'settle_failed', now(), ${JSON.stringify({ priorityRetestId: reqId })}::jsonb) RETURNING id`))[0];
+    const third = await runPriorityRetest(cronDeps as never);
+    assert.deepEqual(third, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+    assert.equal(batches.length, 2);
+    const done = rows(await db.execute(sql`SELECT status, l1_purchase_id FROM priority_retest_requests`))[0];
+    assert.deepEqual({ ...done }, { status: "done", l1_purchase_id: own.id });
   });
 }

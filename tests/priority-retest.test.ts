@@ -24,6 +24,7 @@ import {
 } from "@/lib/observatory/priority-retest";
 import { handlePriorityRetest, type PriorityRetestIntakeDeps } from "@/lib/observatory/priority-retest-intake";
 import { USDC, paymentRequirements, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { priorityRetestApiNote } from "@/lib/docs/api-endpoints-data";
 
 const PAY_TO = "0x00000000000000000000000000000000000000aa";
 const T0 = new Date("2026-12-06T00:00:00Z");
@@ -105,24 +106,29 @@ test("C3-5 opened run: no table is skipped, and one request gets L0 then L1 on t
     },
   };
   const probes: string[] = [];
+  const written: { endpointId: string; verdict: string; requestId: string }[] = [];
   const batches: unknown[] = [];
   const deps = {
     priced: true, db, now: () => new Date(T0.getTime() + 60_000),
-    probe: async (t: { resourceUrl: string }) => { probes.push(t.resourceUrl); return {} as never; },
+    probe: async (t: { resourceUrl: string }) => { probes.push(t.resourceUrl); return { verdict: "pass" } as never; },
+    loadProbeTarget: async () => ({ resourceUrl: "https://seller.example/v1/q", method: "GET", payTo: PAY_TO, network: "eip155:8453", priceAmount: "1000", priceAsset: null }),
+    writeProbe: async (endpointId: string, result: { verdict: string }, requestId: string) => { written.push({ endpointId, verdict: result.verdict, requestId }); },
     resolveEndpointId: async () => "ep-1",
     runBatch: async (o: unknown) => { batches.push(o); state.bought = true; return {} as never; },
   };
   const first = await runPriorityRetest(deps);
-  assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+  assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
   const second = await runPriorityRetest(deps);
-  assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+  assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
   assert.deepEqual(probes, ["https://seller.example/v1/q"]);
+  // 2026-12-09 audit: the L0 result is written (x402_l0_probes) for the listing, tagged with the request id.
+  assert.deepEqual(written, [{ endpointId: "ep-1", verdict: "pass", requestId: "r1" }]);
   assert.equal(batches.length, 1);
   assert.equal((batches[0] as { onlyEndpointId: string }).onlyEndpointId, "ep-1");
   // 2026-12-09: the request id rides along, so the runner skips the sweep window for this one request only.
   assert.equal((batches[0] as { priorityRetestRequestId?: string }).priorityRetestRequestId, "r1");
   const third = await runPriorityRetest(deps);
-  assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+  assert.deepEqual(third, { skipped: null, open: 0, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
 });
 
 // ---------------------------------------------------------------- the paid intake
@@ -388,10 +394,10 @@ test("C3-12 the price is written once in code, and the public docs say the same 
   const line = readFileSync("src/app/sellers/[host]/PriorityRetestLine.tsx", "utf8");
   assert.match(line, /free re-measure request/);
   const lineText = line.slice(line.indexOf("<p "), line.indexOf("</p>"));
-  const card = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8").split('path: "/api/v1/sellers/priority-retest"')[1] ?? "";
-  const note = card.slice(card.indexOf("note: `"), card.indexOf("`,", card.indexOf("note: `")));
-  assert.match(note, /free re-measure request stays at/);
-  for (const text of [op, lineText, note]) {
+  // 2026-12-09: the card's text is built by priorityRetestApiNote from PRIORITY_RETEST_PAUSED (paused and reopened forms).
+  const notes = [priorityRetestApiNote(true), priorityRetestApiNote(false)];
+  for (const note of notes) assert.match(note, /free re-measure request stays at/);
+  for (const text of [op, lineText, ...notes]) {
     assert.doesNotMatch(text, /\b(we|our|us)\b|—|;|, not the|\bcall\b/i);
   }
 });
@@ -432,7 +438,8 @@ test("C3-W3 the public count reads expired and refused only, and never fails the
   const now = new Date("2026-12-09T01:00:00Z");
   assert.deepEqual(await readPriorityRetestClosedUnmet(null, now), { status: "unavailable", readAt: now.toISOString() });
   const missing = { execute: async () => { throw Object.assign(new Error("x"), { code: "42P01" }); } };
-  assert.deepEqual(await readPriorityRetestClosedUnmet(missing, now), { status: "ok", count: 0, oldestRequestedAt: null, statuses: ["expired", "refused"], readAt: now.toISOString() });
+  const none = { count: 0, oldestRequestedAt: null };
+  assert.deepEqual(await readPriorityRetestClosedUnmet(missing, now), { status: "ok", count: 0, oldestRequestedAt: null, paymentConfirmed: none, paymentUnconfirmed: none, statuses: ["expired", "refused"], readAt: now.toISOString() });
   const broken = { execute: async () => { throw new Error("connection reset"); } };
   const origError = console.error;
   console.error = () => {};
@@ -442,14 +449,298 @@ test("C3-W3 the public count reads expired and refused only, and never fails the
     console.error = origError;
   }
   let seen = "";
-  const db = { execute: async (q: unknown) => { seen = sqlText(q); return [{ n: "3", oldest: "2026-12-01T00:00:00Z" }]; } };
-  assert.deepEqual(await readPriorityRetestClosedUnmet(db, now), { status: "ok", count: 3, oldestRequestedAt: "2026-12-01T00:00:00.000Z", statuses: ["expired", "refused"], readAt: now.toISOString() });
-  assert.match(seen, /SELECT count\(\*\) AS n, min\(requested_at\) AS oldest/);
-  assert.doesNotMatch(seen, /payment_ref|pay_to|host|url/);
+  // 2026-12-09 audit (SRE#2): confirmed payments (payment_ref is a tx) and unconfirmed ones (unknown:, reserved:) apart.
+  const db = { execute: async (q: unknown) => { seen = sqlText(q); return [{ n_confirmed: "2", oldest_confirmed: "2026-12-03T00:00:00Z", n_unconfirmed: "1", oldest_unconfirmed: "2026-12-01T00:00:00Z" }]; } };
+  assert.deepEqual(await readPriorityRetestClosedUnmet(db, now), {
+    status: "ok",
+    count: 3,
+    oldestRequestedAt: "2026-12-01T00:00:00.000Z",
+    paymentConfirmed: { count: 2, oldestRequestedAt: "2026-12-03T00:00:00.000Z" },
+    paymentUnconfirmed: { count: 1, oldestRequestedAt: "2026-12-01T00:00:00.000Z" },
+    statuses: ["expired", "refused"],
+    readAt: now.toISOString(),
+  });
+  assert.match(seen, /AS n_confirmed/);
+  assert.match(seen, /AS n_unconfirmed/);
+  // payment_ref is read only to sort rows into the two groups. The answer carries counts and times, no id, payer, tx or URL.
+  assert.doesNotMatch(seen, /pay_to|host|\burl\b/);
 });
 
 test("C3-W4 the public state route carries priorityRetestClosedUnmet", () => {
   const src = readFileSync("src/app/api/v1/observatory/state/route.ts", "utf8");
   assert.match(src, /priorityRetestClosedUnmet,/);
   assert.match(src, /readPriorityRetestClosedUnmet\(getDb\(\)\)/);
+});
+
+// ---------------------------------------------------------------- 2026-12-09 second audit (4 views)
+
+/** One open request row for the fake cron db. */
+function openRow(state: { l0: string | null; status: string }) {
+  return {
+    id: "r9", url: "https://seller.example/v1/q", method: "GET", host: "seller.example", network: "eip155:8453", pay_to: PAY_TO,
+    requested_at: T0.toISOString(), l0_due_at: new Date(T0.getTime() + 3_600_000).toISOString(), l1_due_at: new Date(T0.getTime() + 86_400_000).toISOString(),
+    l0_done_at: state.l0, l1_done_at: null, status: state.status,
+  };
+}
+
+test("A1 L0 that does not pass is written but leaves the request pending, and the next pass moves it to l0_done", async () => {
+  const state = { l0: null as string | null, status: "pending" };
+  const db = {
+    execute: async (q: unknown) => {
+      const text = sqlText(q);
+      if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
+      if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
+      if (text.includes("SET l0_done_at")) { state.l0 = T0.toISOString(); state.status = "l0_done"; return []; }
+      throw new Error(`unexpected: ${text}`);
+    },
+  };
+  const verdicts = ["fail", "unverified", "pass"];
+  const written: string[] = [];
+  const deps = {
+    priced: true, db, now: () => new Date(T0.getTime() + 60_000),
+    probe: async () => ({ verdict: verdicts.shift() }) as never,
+    loadProbeTarget: async () => ({ resourceUrl: "https://seller.example/v1/q" }) as never,
+    writeProbe: async (_id: string, r: { verdict: string }) => { written.push(r.verdict); },
+    resolveEndpointId: async () => "ep-9",
+    runBatch: async () => { throw new Error("must not buy before a passing L0"); },
+  };
+  const first = await runPriorityRetest(deps);
+  assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l0NotPass: 1, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+  assert.equal(state.status, "pending", "a failed L0 does not count as done");
+  await runPriorityRetest(deps);
+  assert.equal(state.status, "pending", "unverified is not a pass either");
+  const third = await runPriorityRetest(deps);
+  assert.equal(third.skipped === null && third.l0NotPass, 0);
+  assert.equal(state.status, "l0_done");
+  assert.deepEqual(written, ["fail", "unverified", "pass"], "every L0 result is written to x402_l0_probes");
+});
+
+test("A1b a write error on the L0 row leaves the request pending (the run goes on)", async () => {
+  const state = { l0: null as string | null, status: "pending" };
+  const db = {
+    execute: async (q: unknown) => {
+      const text = sqlText(q);
+      if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
+      if (text.includes("FROM priority_retest_requests")) return [openRow(state)];
+      if (text.includes("SET l0_done_at")) { state.status = "l0_done"; return []; }
+      throw new Error(`unexpected: ${text}`);
+    },
+  };
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    const out = await runPriorityRetest({
+      priced: true, db, now: () => new Date(T0.getTime() + 60_000),
+      probe: async () => ({ verdict: "pass" }) as never,
+      loadProbeTarget: async () => ({ resourceUrl: "https://seller.example/v1/q" }) as never,
+      writeProbe: async () => { throw new Error("db down"); },
+      resolveEndpointId: async () => "ep-9",
+    });
+    assert.equal(out.skipped === null && out.l0NotPass, 1);
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(state.status, "pending");
+});
+
+test("A11 the run stops starting L0 and L1 after its time budget and leaves the rest for the next run", async () => {
+  const rowsNow = [
+    { ...openRow({ l0: null, status: "pending" }), id: "a" },
+    { ...openRow({ l0: T0.toISOString(), status: "l0_done" }), id: "b" },
+  ];
+  const db = {
+    execute: async (q: unknown) => {
+      const text = sqlText(q);
+      if (text.includes("SET status = 'refused'") && text.includes("payment_ref LIKE")) return [];
+      if (text.includes("FROM priority_retest_requests")) return rowsNow;
+      if (text.includes("FROM x402_l1_purchases")) return [];
+      throw new Error(`unexpected: ${text}`);
+    },
+  };
+  let clock = 0;
+  const calls = { probe: 0, batch: 0 };
+  const out = await runPriorityRetest({
+    priced: true, db, now: () => new Date(T0.getTime() + 60_000),
+    nowMs: () => clock,
+    runBudgetMs: 240_000,
+    probe: async () => { calls.probe++; return { verdict: "fail" } as never; },
+    loadProbeTarget: async () => { clock = 250_000; return { resourceUrl: "x" } as never; },
+    writeProbe: async () => {},
+    resolveEndpointId: async () => "ep",
+    runBatch: async () => { calls.batch++; return {} as never; },
+  });
+  assert.equal(calls.probe, 1, "the first L0 ran inside the budget");
+  assert.equal(calls.batch, 0, "no L1 after the budget");
+  assert.equal(out.skipped === null && out.deferred, 1);
+  const src = readFileSync("src/lib/observatory/priority-retest.ts", "utf8");
+  assert.match(src, /export const PRIORITY_RETEST_RUN_BUDGET_MS = 240_000;/);
+  assert.match(readFileSync("src/app/api/cron/priority-retest/route.ts", "utf8"), /export const maxDuration = 300;/);
+});
+
+test("A8 a POST without a payment gets 402 without the purchase check, a signed one is checked and refused with charged false", async () => {
+  const { db } = fakeDb();
+  let gateCalls = 0;
+  const { deps, calls } = intakeDeps(db, {
+    purchaseGate: async () => {
+      gateCalls++;
+      return { ok: false, reason: "seller_daily_cap" };
+    },
+  });
+  const unpaid = await handlePriorityRetest(post({ url: LISTING }), deps);
+  assert.equal(unpaid.status, 402);
+  assert.equal(gateCalls, 0, "no heavy candidate SQL for a POST without PAYMENT-SIGNATURE");
+  const signed = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
+  assert.equal(signed.status, 503);
+  const body = (await signed.json()) as { error: string; charged: unknown };
+  assert.deepEqual({ error: body.error, charged: body.charged }, { error: "seller_daily_cap_reached", charged: false });
+  assert.equal(gateCalls, 1);
+  assert.equal(calls.verify + calls.settle, 0, "refused before the facilitator");
+});
+
+test("A7 a purchase check part that cannot be read answers 503 temporarily_unavailable with charged false", async () => {
+  const { db } = fakeDb();
+  const { deps, calls } = intakeDeps(db, { purchaseGate: async () => ({ ok: false, reason: "gate_unreadable" }) });
+  const res = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
+  assert.equal(res.status, 503);
+  const body = (await res.json()) as { error: string; reason: string; charged: unknown };
+  assert.deepEqual({ error: body.error, reason: body.reason, charged: body.charged }, { error: "temporarily_unavailable", reason: "gate_unreadable", charged: false });
+  assert.equal(calls.settle, 0);
+});
+
+test("A10 the 402 description is 3 sentences for a first-time reader, and the verdict and refund lines ride in terms", async () => {
+  const { priorityRetestX402Body } = await import("@/lib/observatory/priority-retest-intake");
+  const body = priorityRetestX402Body("https://vet402.com/api/v1/sellers/priority-retest", RECEIVER);
+  const d = body.resource.description;
+  const sentences = d.split(/(?<=\.)\s+(?=[A-Z])/);
+  assert.ok(sentences.length <= 3, `3 sentences at most, got ${sentences.length}: ${JSON.stringify(sentences)}`);
+  assert.match(d, /a free check of the listing's 402 answer/);
+  assert.match(d, /a real paid purchase/);
+  assert.match(d, /on the hourly runs after L0, for up to 24 hours/);
+  assert.doesNotMatch(d, /each hour for 24 hours|L1 within 24 hours|Paying does not change a verdict/);
+  assert.equal(body.terms.verdict, "Paying does not buy a better verdict. The new purchase can move it either way.");
+  assert.match(body.terms.refund, /within 7 days/);
+  assert.match(body.terms.status, /\?id=/);
+  assert.equal(body.terms.free_request, "https://vet402.com/sellers/plan");
+  for (const text of [d, body.terms.verdict, body.terms.refund]) assert.doesNotMatch(text, /\b(we|our|us)\b/i);
+});
+
+test("A11b the reservation failure log carries the PG error code from err.cause", async () => {
+  const { pgErrorCode } = await import("@/lib/observatory/priority-retest-intake");
+  assert.equal(pgErrorCode(Object.assign(new Error("x"), { code: "42P10" })), "42P10");
+  assert.equal(pgErrorCode(new Error("Failed query", { cause: Object.assign(new Error("no index"), { code: "42P10" }) })), "42P10");
+  assert.equal(pgErrorCode(new Error("plain")), null);
+  const { db } = fakeDb();
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.map(String).join(" ")); };
+  try {
+    const broken = {
+      execute: async (q: unknown) => {
+        if (sqlText(q).includes("ON CONFLICT (url, method)")) {
+          throw new Error("Failed query", { cause: Object.assign(new Error("there is no unique or exclusion constraint matching the ON CONFLICT specification"), { code: "42P10" }) });
+        }
+        return db.execute(q);
+      },
+    };
+    const { deps, calls } = intakeDeps(broken as never);
+    const res = await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps);
+    assert.equal(res.status, 503);
+    assert.equal(calls.settle, 0);
+  } finally {
+    console.error = orig;
+  }
+  assert.ok(lines.some((l) => l.includes("priority_retest_reserve_failed") && l.includes("pg_code=42P10")), lines.join("\n"));
+});
+
+test("A3 GET ?id= reads one request: status, closed_at, refund_by, the evidence purchase, and no payer or tx", async () => {
+  const { handlePriorityRetestStatus } = await import("@/lib/observatory/priority-retest-intake");
+  const ID = "00000000-0000-4000-8000-0000000000d1";
+  const rowsById: Record<string, Record<string, unknown>> = {
+    [ID]: {
+      id: ID, url: LISTING, method: "GET", status: "done", requested_at: T0.toISOString(),
+      l0_due_at: new Date(T0.getTime() + 3_600_000).toISOString(), l1_due_at: new Date(T0.getTime() + 86_400_000).toISOString(),
+      l0_done_at: new Date(T0.getTime() + 600_000).toISOString(), l1_done_at: new Date(T0.getTime() + 4_000_000).toISOString(),
+      l1_purchase_id: "00000000-0000-4000-8000-0000000000f1", payment_ref: TX,
+    },
+  };
+  const db = {
+    execute: async (q: unknown) => {
+      const text = sqlText(q);
+      assert.match(text, /FROM priority_retest_requests WHERE id = /);
+      const id = (q as { queryChunks: unknown[] }).queryChunks.find((c) => typeof c === "string") as string;
+      return rowsById[id] ? [rowsById[id]] : [];
+    },
+  };
+  const get = (qs: string) => new NextRequest(`https://vet402.com/api/v1/sellers/priority-retest${qs}`, { headers: { "x-forwarded-for": `198.51.100.${++ipSeq % 250}` } });
+  const ok = await handlePriorityRetestStatus(get(`?id=${ID}`), { db });
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.deepEqual(body, {
+    id: ID, url: LISTING, method: "GET", status: "done", requested_at: T0.toISOString(),
+    l0_due_at: new Date(T0.getTime() + 3_600_000).toISOString(), l1_due_at: new Date(T0.getTime() + 86_400_000).toISOString(),
+    l0_done_at: new Date(T0.getTime() + 600_000).toISOString(), closed_at: new Date(T0.getTime() + 4_000_000).toISOString(),
+    refund_by: null, evidence_purchase_id: "00000000-0000-4000-8000-0000000000f1", payment: "settled",
+  });
+  assert.ok(!JSON.stringify(body).includes(TX), "no transaction");
+  rowsById[ID] = { ...rowsById[ID], status: "expired", l1_done_at: null, l1_purchase_id: null, payment_ref: `unknown:${payer.address.toLowerCase()}:0x01` };
+  const expired = await (await handlePriorityRetestStatus(get(`?id=${ID}`), { db })).json();
+  assert.equal(expired.closed_at, null);
+  assert.equal(expired.refund_by, new Date(T0.getTime() + 7 * 86_400_000).toISOString());
+  assert.equal(expired.payment, "unknown");
+  assert.ok(!JSON.stringify(expired).toLowerCase().includes(payer.address.toLowerCase()), "no payer");
+  assert.equal((await handlePriorityRetestStatus(get("?id=nope"), { db })).status, 400);
+  assert.equal((await handlePriorityRetestStatus(get(`?id=${ID}&x=1`), { db })).status, 400);
+  assert.equal((await handlePriorityRetestStatus(get("?id=00000000-0000-4000-8000-0000000000d2"), { db })).status, 404);
+  // The route serves GET (and HEAD), and the POST answer carries the id.
+  const route = readFileSync("src/app/api/v1/sellers/priority-retest/route.ts", "utf8");
+  assert.match(route, /export async function GET\(request: NextRequest\) \{\n  return handlePriorityRetestStatus\(request\);/);
+  const { db: fdb } = fakeDb();
+  const { deps } = intakeDeps(fdb);
+  const paid = await (await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps)).json();
+  assert.match(paid.id, /^[0-9a-f-]{36}$/);
+});
+
+test("A4 one paused flag: the seller page, /sellers/plan and the docs/api card all say paused, and all reopen together", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { PRIORITY_RETEST_PAUSED } = await import("@/lib/observatory/priority-retest-price");
+  const { default: PriorityRetestLine } = await import("@/app/sellers/[host]/PriorityRetestLine");
+  const { SellerPlanArticle } = await import("@/app/sellers/plan/page");
+  assert.equal(PRIORITY_RETEST_PAUSED, true, "paused until the executive reopens it");
+  const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+  // Paused (the constant as it is now).
+  const line = text(renderToStaticMarkup(createElement(PriorityRetestLine, { host: "shop.example" })));
+  const plan = text(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example" })));
+  const card = priorityRetestApiNote();
+  for (const [name, t] of [["seller page", line], ["/sellers/plan", plan], ["docs/api", card]] as const) {
+    assert.match(t, /paused/i, `${name} says paused`);
+    assert.doesNotMatch(t, /POST the listing URL|tries the purchase on the hourly runs|Steps: POST the body/, `${name} has no paying instructions while paused`);
+  }
+  // Reopened (the same components with the flag off).
+  const lineOpen = text(renderToStaticMarkup(createElement(PriorityRetestLine, { host: "shop.example", paused: false })));
+  const planOpen = text(renderToStaticMarkup(createElement(SellerPlanArticle, { initialHost: "shop.example", priorityRetestPaused: false })));
+  const cardOpen = priorityRetestApiNote(false);
+  for (const [name, t] of [["seller page", lineOpen], ["/sellers/plan", planOpen], ["docs/api", cardOpen]] as const) {
+    assert.doesNotMatch(t, /paused/i, `${name} reopened`);
+    assert.match(t, /within 7 days/, `${name} keeps the refund promise`);
+  }
+  assert.match(lineOpen, /5 USDC on Base over x402/);
+  assert.match(lineOpen, /a paid L1 attempt made for this request/);
+  // One constant: the route reads it from the lib, not its own copy.
+  const route = readFileSync("src/app/api/v1/sellers/priority-retest/route.ts", "utf8");
+  assert.doesNotMatch(route, /export const PRIORITY_RETEST_PAUSED/);
+  assert.match(route, /import \{ PRIORITY_RETEST_PAUSED,[^}]*\} from "@\/lib\/observatory\/priority-retest"/);
+});
+
+test("A5 the Japanese commercial-transactions notice carries the priority re-measure with its own refund rule", () => {
+  const src = readFileSync("src/app/legal/notice/page.tsx", "utf8");
+  const sec = src.slice(src.indexOf('id="priority-re-measure"'), src.indexOf("Operating environment"));
+  assert.match(sec, /priorityRetestPriceLabel\(\)/);
+  assert.match(sec, /USDC on Base \(eip155:8453\), paid over x402/);
+  assert.match(sec, /first hourly run after the paid request/);
+  assert.match(sec, /for up to 24\s+hours/);
+  assert.match(sec, /section 17 of the Terms/);
+  assert.match(sec, /within 7 days/);
+  assert.doesNotMatch(sec.replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /\b(we|our|us)\b/i);
+  assert.match(src, /This no-refund rule covers the subscriptions and prepaid packs only\. It does not\s+apply to the paid priority re-measure/);
 });

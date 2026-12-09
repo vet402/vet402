@@ -4,6 +4,8 @@
 //   1. 停止スイッチ・日次の予算切れ・売り手ごとの上限・候補にならない掲載（冷却）では、署名つきの POST でも settle を呼ばず charged: false。
 //   2. 条件が全部そろえば今までどおり settle して行ができる（最新の L0 が fail でも払う前には断らない: 申し込みの後に測り直す）。
 //   3. 同じ URL の 2 つの同時の申し込みで settle は 1 回だけ（予約の行 + 部分一意索引 priority_retest_requests_open_uq）。
+//   5. 売り手の上限の境（2026-12-09 監査 F1）: 当日の支出 = 上限 − 宣言額 + 1 で断り、= 上限 − 宣言額 で通る。
+//   6. 判定の部品（実績のない売り手の関門・初回購入の枠）が読めなければ settle せずに 503・charged: false（2026-12-09 監査 N2）。
 //   4. settle が断られたら予約は消える。予約のまま 15 分を過ぎた行は毎時の回が refused で閉じ、返金の一覧に「支払い未確認」で出る。
 //
 // Run: TEST_DATABASE_URL=postgres://localhost/<local test db> \
@@ -206,6 +208,69 @@ if (!TEST_DB) {
     }
   });
 
+  test("seller cap boundary: spent = cap - price + 1 is refused before settle, spent = cap - price goes through", async (t) => {
+    const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
+    const { sellerDailyCapUnits } = await import("@/lib/observatory/budget");
+    const { db, sql } = await ctx();
+    const PRICE = 1000n; // the listing's declared amount (seed)
+    const cap = sellerDailyCapUnits();
+    let n = 0;
+    for (const c of [
+      { name: "cap - price + 1: one unit over", spent: cap - PRICE + 1n, status: 503, error: "seller_daily_cap_reached", settles: 0 },
+      { name: "cap - price: exactly at the cap after this purchase", spent: cap - PRICE, status: 200, error: undefined, settles: 1 },
+    ]) {
+      await t.test(c.name, async () => {
+        const endpointId = await seed();
+        await db.execute(sql`
+          INSERT INTO x402_l1_purchases (endpoint_id, status, network, pay_to, payer, spent_units, attempted_at)
+          VALUES (${endpointId}::uuid, 'settled', ${BASE}, ${LISTING_PAY_TO}, ${OPERATOR}, ${c.spent.toString()}, now())`);
+        const f = facilitator(`0x${"9".repeat(62)}${String(++n).padStart(2, "0")}`);
+        const res = await handlePriorityRetest(post(await signedPayment(`a${n}`)), f.deps);
+        const body = (await res.json()) as { error?: string; charged?: unknown };
+        assert.equal(res.status, c.status, c.name);
+        assert.equal(body.error, c.error, c.name);
+        if (c.status !== 200) assert.equal(body.charged, false);
+        assert.equal(f.calls.settle, c.settles, c.name);
+      });
+    }
+  });
+
+  test("a purchase check part that cannot be read: 503 temporarily_unavailable, charged false, settle never called", async (t) => {
+    const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
+    const { priorityRetestPurchaseGate } = await import("@/lib/observatory/l1-runner");
+    let n = 0;
+    for (const c of [
+      { name: "the unproven-seller gate", parts: { loadUnprovenGate: async () => { throw new Error("pool table unreadable"); } } },
+      { name: "the first-purchase quota", parts: { readFirstPurchaseQuota: async () => ({ firstPurchasesSelectable: false, censusFirstSelectable: false, readable: false }) } },
+    ]) {
+      await t.test(c.name, async () => {
+        await seed();
+        const f = facilitator(`0x${"8".repeat(62)}${String(++n).padStart(2, "0")}`);
+        const orig = console.error;
+        console.error = () => {};
+        let res: Response;
+        try {
+          res = await handlePriorityRetest(post(await signedPayment(`b${n}`)), {
+            ...f.deps,
+            purchaseGate: (db, input) => priorityRetestPurchaseGate(db as never, input, c.parts as never),
+          });
+        } finally {
+          console.error = orig;
+        }
+        const body = (await res.json()) as { error?: string; reason?: string; charged?: unknown };
+        assert.equal(res.status, 503, c.name);
+        assert.deepEqual({ error: body.error, reason: body.reason, charged: body.charged }, { error: "temporarily_unavailable", reason: "gate_unreadable", charged: false });
+        assert.equal(f.calls.settle, 0);
+        assert.equal(f.calls.verify, 0);
+        assert.equal(await countRequests(), 0);
+      });
+    }
+    // The same listing with every part readable goes through (the refusal above is the unreadable part, not the listing).
+    await seed();
+    const ok = facilitator(`0x${"8".repeat(62)}99`);
+    assert.equal((await handlePriorityRetest(post(await signedPayment("bf")), ok.deps)).status, 200);
+  });
+
   test("everything in place: settles once and stores the request, also when the newest L0 failed (L0 is measured again after payment)", async () => {
     const { handlePriorityRetest } = await import("@/lib/observatory/priority-retest-intake");
     const { db, sql } = await ctx();
@@ -319,7 +384,7 @@ if (!TEST_DB) {
     } finally {
       console.error = orig;
     }
-    assert.deepEqual(out, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [r.row.id], late: [] });
+    assert.deepEqual(out, { skipped: null, open: 0, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 1, expired: 0, refundNeeded: [r.row.id], late: [] });
     assert.deepEqual(probes, [], "a reservation is never measured");
     assert.equal(lines.filter((l) => l.includes(PRIORITY_RETEST_REFUND_LOG_TAG) && l.includes(`${r.row.id} closed as refused (payment_unconfirmed)`)).length, 1);
 

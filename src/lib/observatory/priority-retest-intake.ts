@@ -2,15 +2,20 @@
 // POST /api/v1/sellers/priority-retest の中身（SAFE_PAY C3・2026-12-07 オーナー承認で開いた）。
 //
 // 順序（お金が動くのは settle だけ）:
-//   1. 本文（url・method）を読む。目録に無い・測れない掲載・同じ掲載の申し込みが回っている → 払わせずに返す
-//   2. 毎時の回が今この掲載を買えるか（l1-runner.ts の priorityRetestPurchaseGate: 停止スイッチ・日次の予算・売り手ごとの上限・
-//      Celo の別枠・冷却・初回購入の枠・申し込みごとに 1 回）。買えなければ 402 も出さずに断る（charged: false・2026-12-09）
-//   3. PAYMENT-SIGNATURE が無ければ 402（Base の USDC・exact・5000000 units・受け取り先は paid/check と同じ）
-//   4. paid/check と同じ部品で確かめる: parsePaymentHeader（網・資産・受け取り先・額）→ checkSignature → CDP の verify
-//   5. 申し込みの行を予約で入れる（payment_ref = reserved:<from>:<nonce>）。同じ掲載の開いた行があれば部分一意索引で入らず、
+//   1. 本文（url・method）を読む。目録に無い・測れない掲載・同じ掲載の申し込みが回っている → 払わせずに返す（どれも軽い 1 行の読み）
+//   2. PAYMENT-SIGNATURE が無ければ 402（Base の USDC・exact・値段・受け取り先は paid/check と同じ）。重い候補 SQL は走らせない
+//      （支払いの無い POST で重い判定を回させない・2026-12-09 監査 N4）
+//   3. parsePaymentHeader（網・資産・受け取り先・額）→ checkSignature（手元の署名の確かめ）
+//   4. 毎時の回が今この掲載を買えるか（l1-runner.ts の priorityRetestPurchaseGate: 停止スイッチ・日次の予算・売り手ごとの上限・
+//      Celo の別枠・冷却・初回購入の枠・実績のない売り手の上限・申し込みごとに 1 回）。買えない・部品が読めないなら settle せずに断る
+//      （charged: false・2026-12-09）
+//   5. CDP の verify
+//   6. 申し込みの行を予約で入れる（payment_ref = reserved:<from>:<nonce>）。同じ掲載の開いた行があれば部分一意索引で入らず、
 //      settle せずに 409 already_queued（同時の 2 つの申し込みで二重に払わせない・2026-12-09）
-//   6. settle。済んだら x402_overage_payments への 1 行と予約の確定を 1 つの SQL 文で（同じ tx は 2 回目を拒む）。
+//   7. settle。済んだら x402_overage_payments への 1 行と予約の確定を 1 つの SQL 文で（同じ tx は 2 回目を拒む）。
 //      断られたら予約を消す。結果が分からなければ予約を unknown:<from>:<nonce> に替えて残す
+//
+// 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -40,6 +45,8 @@ import {
   priorityRetestPriceLabel,
   priorityRetestReservationRef,
   priorityRetestTableReady,
+  readPriorityRetestStatus,
+  isPriorityRetestId,
   releasePriorityRetestReservation,
   reservePriorityRetest,
   type CatalogListing,
@@ -76,6 +83,14 @@ async function defaultPurchaseGate(db: PriorityRetestDb, input: { endpointId: st
   return priorityRetestPurchaseGate(db as Parameters<typeof priorityRetestPurchaseGate>[0], input);
 }
 
+/** PG のエラーコード（SQLSTATE）。drizzle は原因を err.cause に包むので、そちらも見る。無ければ null。 */
+export function pgErrorCode(err: unknown): string | null {
+  const own = (err as { code?: unknown } | null)?.code;
+  if (typeof own === "string" && own.length > 0) return own;
+  const cause = (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+  return typeof cause === "string" && cause.length > 0 ? cause : null;
+}
+
 /** 次の UTC 0 時までの秒（日次の予算と売り手ごとの上限が戻る時刻・Retry-After）。 */
 function secondsToNextUtcDay(now: Date): string {
   const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
@@ -88,6 +103,7 @@ function secondsToNextUtcDay(now: Date): string {
  *   日次の予算・Celo の別枠 → 503 purchase_budget_exhausted（Retry-After は次の UTC 0 時）
  *   売り手ごとの上限 → 503 seller_daily_cap_reached（同上）
  *   1 件の上限を超える値段・候補にならない（冷却・初回購入の枠・実績のない売り手の上限・自分の掲載など）→ 422 listing_not_purchasable
+ *   判定の部品が読めない（gate_unreadable）→ 503 temporarily_unavailable（読めないまま通さない・2026-12-09 監査 N2）
  */
 function gateRefusal(gate: Exclude<PriorityRetestPurchaseGate, { ok: true }>, now: Date): { status: number; error: string; retryAfter?: string } {
   switch (gate.reason) {
@@ -102,6 +118,8 @@ function gateRefusal(gate: Exclude<PriorityRetestPurchaseGate, { ok: true }>, no
     case "over_purchase_cap":
     case "not_selectable":
       return { status: 422, error: "listing_not_purchasable" };
+    case "gate_unreadable":
+      return { status: 503, error: "temporarily_unavailable", retryAfter: "60" };
   }
 }
 
@@ -113,17 +131,29 @@ function json(body: unknown, status: number, rate: Record<string, string>, extra
   return NextResponse.json(body, { status, headers: { ...rate, ...headers(extra) } });
 }
 
-/** 402 の本文。accepts は paid/check と同じ paymentRequirements（額だけこの口の値段）。 */
+/**
+ * 402 の本文。accepts は paid/check と同じ paymentRequirements（額だけこの口の値段）。
+ * resource.description は 3 文まで（2026-12-09 監査）。L0・L1 を初めて読む開発者向けに言い換える。返金・判定・状態の読み方・無料の口は
+ * terms に分けて置く（x402 の決まった欄ではないので、知らない払い手は読み飛ばす）。
+ */
+export const PRIORITY_RETEST_VERDICT_LINE = "Paying does not buy a better verdict. The new purchase can move it either way.";
 export function priorityRetestX402Body(resourceUrl: string, payTo: string, error?: string) {
   return {
     x402Version: 2 as const,
     ...(error ? { error } : {}),
     resource: {
       url: resourceUrl,
-      description: `Paid priority re-measure of one catalogued listing. vet402 runs L0 on it within 1 hour of the paid request, then tries to buy it at L1 on each hourly run for 24 hours. If the daily budget, the per-seller cap, the spending stop or a failed L0 keeps vet402 from buying it in that time, the request closes as expired. A listing that leaves the catalog after payment closes it as refused. For an expired or refused request, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days. ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. Paying does not change a verdict. The free re-measure request stays at ${PRIORITY_RETEST_FREE_PATH}.`,
+      description: `Paid priority re-measure of one catalogued listing, ${priorityRetestPriceLabel()} on Base (eip155:8453) via the CDP x402 facilitator. vet402 runs L0, a free check of the listing's 402 answer, on the first hourly run after payment, then tries L1, a real paid purchase, on the hourly runs after L0, for up to 24 hours. If no paid L1 attempt is made for this request in that time, or the listing leaves the catalog, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.`,
       mimeType: "application/json",
     },
     accepts: [paymentRequirements({ amount: priorityRetestPriceAtomic(), payTo })],
+    terms: {
+      verdict: PRIORITY_RETEST_VERDICT_LINE,
+      refund: "A request closes as expired when no paid L1 attempt is made for it within 24 hours (the daily budget, the per-seller cap, the spending stop or a failed L0 can hold the purchase back), and as refused when the listing leaves the catalog after payment. For either, the operator returns the same amount of USDC by hand to the wallet that paid, within 7 days.",
+      status: `GET ${resourceUrl}?id=<id from the 200 answer>`,
+      terms_url: "https://vet402.com/legal/terms#priority-re-measure",
+      free_request: PRIORITY_RETEST_FREE_PATH,
+    },
   };
 }
 
@@ -199,24 +229,6 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   const open = await openPriorityRetestFor(db, row.url, row.method);
   if (open) return json({ error: "already_queued", charged: false, request: dueBody(open) }, 409, rate);
 
-  // 払わせる前に、毎時の回が今この掲載を買えるかを確かめる（402 も出さない）。判定は l1-runner の部品そのもの。
-  let purchase: PriorityRetestPurchaseGate;
-  try {
-    purchase = await (deps.purchaseGate ?? defaultPurchaseGate)(db, { endpointId: listing.id, requestId: row.id });
-  } catch (err) {
-    logServerErrorSafe("priority_retest_gate", err);
-    return json({ error: "temporarily_unavailable", charged: false }, 503, rate);
-  }
-  if (!purchase.ok) {
-    const refusal = gateRefusal(purchase, now);
-    return json(
-      { error: refusal.error, reason: purchase.reason, charged: false, free_request: PRIORITY_RETEST_FREE_PATH },
-      refusal.status,
-      rate,
-      refusal.retryAfter ? { "Retry-After": refusal.retryAfter } : {},
-    );
-  }
-
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const paymentSig = request.headers.get("PAYMENT-SIGNATURE");
   if (!paymentSig) return payment402(resourceUrl, base.payTo, rate);
@@ -234,6 +246,25 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     throw err;
   }
   if (!(await checkSignature(payment))) return payment402(resourceUrl, base.payTo, rate, "signature_does_not_match_from");
+
+  // 署名つきの POST だけ、払わせる前に毎時の回が今この掲載を買えるかを確かめる（重い候補 SQL）。判定は l1-runner の部品そのもの。
+  let purchase: PriorityRetestPurchaseGate;
+  try {
+    purchase = await (deps.purchaseGate ?? defaultPurchaseGate)(db, { endpointId: listing.id, requestId: row.id });
+  } catch (err) {
+    logServerErrorSafe("priority_retest_gate", err);
+    return json({ error: "temporarily_unavailable", charged: false }, 503, rate);
+  }
+  if (!purchase.ok) {
+    const refusal = gateRefusal(purchase, now);
+    return json(
+      { error: refusal.error, reason: purchase.reason, charged: false, free_request: PRIORITY_RETEST_FREE_PATH },
+      refusal.status,
+      rate,
+      refusal.retryAfter ? { "Retry-After": refusal.retryAfter } : {},
+    );
+  }
+
   if (!cdpConfigured()) return json({ error: "facilitator_unconfigured", charged: false }, 503, rate);
 
   try {
@@ -257,8 +288,9 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
   try {
     reserved = await reservePriorityRetest(db, row, reservationRef);
   } catch (err) {
-    // 部分一意索引がまだ無い DB でもここに来る（ON CONFLICT の指定が通らない）。払わせずに断る。
-    logServerErrorSafe("priority_retest_reserve_failed", err);
+    // 部分一意索引がまだ無い DB でもここに来る（ON CONFLICT の指定が通らない・42P10）。払わせずに断る。
+    // ログに PG のエラーコード（drizzle は原因を err.cause に包む）を出す（2026-12-09 監査 SRE#5）。
+    logServerErrorSafe("priority_retest_reserve_failed", new Error(`pg_code=${pgErrorCode(err) ?? "none"} request=${row.id} ${err instanceof Error ? err.message : "error"}`));
     return json({ error: "not_accepting_yet", charged: false }, 503, rate);
   }
   if (reserved === "taken") {
@@ -339,4 +371,29 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     rate,
     { "X-Payment-Status": "settled", "PAYMENT-RESPONSE": b64json(outcome.result) },
   );
+}
+
+/**
+ * GET /api/v1/sellers/priority-retest?id=<申し込みの id>（2026-12-09 監査）。申し込み 1 件の状態だけを返す。id はランダムな UUID で、
+ * POST の 200 の答えにだけ入るので、知っている人（払った人）だけが読める。払い手・tx は返さない。止めている間も動く。
+ */
+export async function handlePriorityRetestStatus(request: NextRequest, deps: { db?: PriorityRetestDb | null } = {}): Promise<NextResponse> {
+  const gate = await publicRateLimit(request, "priority-retest-status", 30, RL_WINDOW_MS);
+  if (!gate.ok) return gate.response as NextResponse;
+  const rate = gate.headers;
+  const params = request.nextUrl.searchParams;
+  const unknown = [...params.keys()].filter((k) => k !== "id");
+  if (unknown.length > 0) return json({ error: "invalid_request", unknown_params: unknown }, 400, rate);
+  const id = params.get("id") ?? "";
+  if (!isPriorityRetestId(id)) return json({ error: "invalid_id", expected: "?id=<the id from the 200 answer of the POST>" }, 400, rate);
+  const db = deps.db === undefined ? getDb() : deps.db;
+  if (!db) return json({ error: "temporarily_unavailable" }, 503, rate);
+  try {
+    const body = await readPriorityRetestStatus(db, id);
+    if (!body) return json({ error: "not_found" }, 404, rate);
+    return json(body, 200, rate);
+  } catch (err) {
+    logServerErrorSafe("priority_retest_status_read", err);
+    return json({ error: "temporarily_unavailable" }, 503, rate);
+  }
 }

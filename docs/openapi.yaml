@@ -3499,24 +3499,77 @@ paths:
           description: not_accepting_yet (the report store is not open), chain_unavailable or temporarily_unavailable.
 
   /api/v1/sellers/priority-retest:
+    get:
+      operationId: getPriorityRetestStatus
+      tags: [Observatory]
+      summary: Status of one paid priority re-measure (by its id)
+      description: |
+        Returns the status of one paid priority re-measure, for whoever holds
+        the id from the 200 answer of the POST. It returns no payer and no
+        transaction. It also works while the paid route is paused, so a past
+        request can still be read. closed_at is the time of the purchase for
+        done and null otherwise (the close time of expired and refused is not
+        stored). refund_by is set for expired and refused only: 7 days after
+        requested_at, which is no later than 7 days after the close.
+        evidence_purchase_id is the paid L1 attempt made for this request,
+        the one that made it done. payment is settled (the transaction was
+        recorded), unknown (the settle result was not known) or reserved (the
+        request closed before the payment was recorded). No key. 30 requests
+        a minute per IP.
+      security: []
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  url: { type: string }
+                  method: { type: string }
+                  status: { type: string, enum: [pending, l0_done, done, expired, refused] }
+                  requested_at: { type: string, format: date-time }
+                  l0_due_at: { type: string, format: date-time }
+                  l1_due_at: { type: string, format: date-time }
+                  l0_done_at: { type: string, format: date-time, nullable: true }
+                  closed_at: { type: string, format: date-time, nullable: true }
+                  refund_by: { type: string, format: date-time, nullable: true }
+                  evidence_purchase_id: { type: string, format: uuid, nullable: true }
+                  payment: { type: string, enum: [settled, unknown, reserved] }
+        "400": { description: invalid_id (not a UUID) or invalid_request (an unknown query parameter). }
+        "404": { description: not_found. }
+        "429": { description: Rate limited }
+        "503": { description: temporarily_unavailable. }
     post:
       operationId: requestPriorityRetest
       tags: [Observatory]
       summary: Paid priority re-measure of one listing (5 USDC on Base via x402)
       description: |
-        A paid request to measure one catalogued listing again. vet402 runs L0
-        within 1 hour of the paid request, then tries the L1 purchase on each
-        hourly run until l1_due_at (24 hours after the request). The daily
-        budget, the per-seller cap, the spending stop or a failed L0 can hold a
-        purchase back. Before it takes the payment, vet402 checks the spending
-        stop, the daily budget, the per-seller cap and whether its L1 run would
-        pick the listing now, and refuses with charged false when one of them
-        already blocks the purchase. The request reaches status done only when
-        a paid L1 attempt on that listing is recorded after the request. With
-        none by l1_due_at it closes as expired, and a listing that leaves the
-        catalog after payment closes it as refused. For an expired or refused
-        request, the operator returns the same amount of USDC by hand to the
-        wallet that paid, within 7 days. The price is
+        A paid request to measure one catalogued listing again. vet402 runs L0,
+        a free check of the listing's 402 answer, on the first hourly run after
+        the paid request, and records it like any other L0 check. A failed L0
+        is checked again on the next hourly run. Then vet402 tries L1, a real
+        paid purchase, on the hourly runs after L0, for up to 24 hours (until
+        l1_due_at). One hourly run makes at most 2 such purchases across all
+        requests. The daily budget, the per-seller cap, the spending stop or a
+        failed L0 can hold a purchase back. A POST without PAYMENT-SIGNATURE
+        gets the 402 terms. With a signed payment, before it takes the
+        payment, vet402 checks the spending stop, the daily budget, the
+        per-seller cap and whether its L1 run would pick the listing now, and
+        refuses with charged false when one of them blocks the purchase or
+        cannot be read. The request reaches status done only when a paid L1
+        attempt made for this request is recorded (a purchase from the daily
+        run does not count). With none by l1_due_at it closes as expired, and
+        a listing that leaves the catalog after payment closes it as refused.
+        For an expired or refused request, the operator returns the same
+        amount of USDC by hand to the wallet that paid, within 7 days. Read the
+        status with GET and the id from the 200 answer. The price is
         5 USDC (amount 5000000, 6 decimals) on Base (eip155:8453), scheme
         exact, paid over x402 to the same receiver as /api/v1/paid/check.
         Steps: POST the body without PAYMENT-SIGNATURE and read the 402 terms
@@ -3528,7 +3581,8 @@ paths:
         catalog answers 404 before any payment, and a listing that already has
         an open request answers 409 already_queued before any payment, also
         when two requests for one listing arrive at the same time.
-        Paying does not change a verdict. The free re-measure request stays at
+        Paying does not buy a better verdict. The new purchase can move it
+        either way. The free re-measure request stays at
         https://vet402.com/sellers/plan. 10 requests a minute per IP.
       security: []
       requestBody:
@@ -3579,7 +3633,9 @@ paths:
             Payment required. accepts[0] is scheme exact, network eip155:8453,
             asset USDC (0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913), amount
             5000000. A rejected payment comes back as 402 with error and
-            charged false.
+            charged false. resource.description says what the payment buys in
+            3 sentences. terms carries the verdict line, the refund rule, how
+            to read the status, the terms URL and the free request.
           headers:
             PAYMENT-REQUIRED: { description: Base64 of the same body, schema: { type: string } }
           content:
@@ -3592,6 +3648,14 @@ paths:
                   charged: { type: boolean }
                   resource: { type: object }
                   accepts: { type: array, items: { type: object } }
+                  terms:
+                    type: object
+                    properties:
+                      verdict: { type: string }
+                      refund: { type: string }
+                      status: { type: string }
+                      terms_url: { type: string, format: uri }
+                      free_request: { type: string, format: uri }
         "400":
           description: invalid_body, invalid_method, invalid_url, unsupported_network or invalid_pay_to. No charge.
           content:
@@ -3648,7 +3712,8 @@ paths:
             each with Retry-After at the next UTC midnight where it applies.
             Also not_accepting_yet, payment_not_configured,
             facilitator_unconfigured, too_slow_retry, temporarily_unavailable
-            or priority_retest_paused. No charge.
+            (also when a part of the purchase check cannot be read, with
+            reason gate_unreadable) or priority_retest_paused. No charge.
 
   /api/v1/receipts:
     get:
@@ -6644,6 +6709,38 @@ paths:
                       before quoting the figures as current. It is read on every request
                       rather than from the aggregate cache, and it reads true when the
                       flag itself could not be read (a money gate fails closed).
+                  priorityRetestClosedUnmet:
+                    type: object
+                    description: >-
+                      Paid priority re-measures that closed as expired or refused
+                      (vet402 made no paid L1 attempt for them), for an outside
+                      monitor. count is paymentConfirmed.count plus
+                      paymentUnconfirmed.count. paymentConfirmed counts requests
+                      whose payment was recorded with its transaction.
+                      paymentUnconfirmed counts requests whose payment was not
+                      recorded (the settle result was unknown, or the request
+                      closed while still reserved before the payment was
+                      recorded), which the operator checks on chain before any
+                      refund. The counts are totals of closed requests and do not
+                      go down after a refund. No id, payer, transaction, URL or
+                      host. status is unavailable when the table could not be
+                      read.
+                    properties:
+                      status: { type: string, enum: [ok, unavailable] }
+                      count: { type: integer }
+                      oldestRequestedAt: { type: string, format: date-time, nullable: true }
+                      paymentConfirmed:
+                        type: object
+                        properties:
+                          count: { type: integer }
+                          oldestRequestedAt: { type: string, format: date-time, nullable: true }
+                      paymentUnconfirmed:
+                        type: object
+                        properties:
+                          count: { type: integer }
+                          oldestRequestedAt: { type: string, format: date-time, nullable: true }
+                      statuses: { type: array, items: { type: string } }
+                      readAt: { type: string, format: date-time }
                   disclaimer: { type: string }
         "429":
           $ref: "#/components/responses/RateLimited"

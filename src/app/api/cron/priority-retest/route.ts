@@ -8,6 +8,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // 2026-12-06（SAFE_PAY C3・12-07 に開いた）: 有料の優先測り直しの申し込みを、L0 は 1 時間以内、L1 は 24 時間以内に回す。
 // PRIORITY_RETEST_PRICED を false に戻すと、DB もリースも触らずに返す。
 // L1 は毎日のバッチと同じリース "l1-purchase" を取る（同じ出品を二重に買わない）。
+// 1 回の全体の時間は runPriorityRetest の PRIORITY_RETEST_RUN_BUDGET_MS（240 秒）まで。過ぎたら新しい L0・L1 を始めず次の回へ。
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {

@@ -2245,10 +2245,31 @@ claims:
   # --- 2026-12-09 有料の優先測り直し（terms §17・オーナー承認）: 払う前に断る条件と、毎時の回で買いを試す約束 ---
   - id: terms_priority_re_measure_hourly_and_gate
     surface: src/app/legal/terms/page.tsx
-    quote: "vet402 runs L0 on that listing within 1 hour of the paid request"
-    means: "払われた申し込みは毎時の cron（/api/cron/priority-retest）が L0 を 1 時間以内に 1 回、その後 24 時間のうち毎時の回で runL1Batch の 1 件指定（申し込み id ごとに 1 回）で買いを試す。払う前に l1-runner.ts の priorityRetestPurchaseGate（停止スイッチ・日次の予算・売り手ごとの上限・候補 SQL）で断る。買えずに閉じた expired・refused は運営者が 7 日以内に手で返金する"
+    quote: "vet402 runs L0 on that listing, a free check of its 402 answer, on the first hourly run after the paid request"
+    means: "払われた申し込みは毎時の cron（/api/cron/priority-retest）が最初の回で L0 を測り、x402_l0_probes に毎時の L0 と同じく書く（insertProbeWithTransition）。pass でなければ次の回で測り直す。pass の後、24 時間のうち毎時の回で runL1Batch の 1 件指定（申し込み id ごとに 1 回）で買いを試す。払う前（署名つきの POST だけ）に l1-runner.ts の priorityRetestPurchaseGate（停止スイッチ・日次の予算・売り手ごとの上限・候補 SQL）で断り、部品が読めなければ gate_unreadable で断る。買えずに閉じた expired・refused は運営者が 7 日以内に手で返金する（2026-12-09 2 回目の監査）"
     check: null
-    why_unverifiable: "公開 GET は申し込みの行を返さない（件数だけ /api/v1/observatory/state の priorityRetestClosedUnmet）。tests/priority-retest-intake-gate.pg.test.ts が払う前に断る条件と settle の回数を、tests/priority-retest.pg.test.ts と tests/priority-retest-window.pg.test.ts が毎時の回を固定する"
+    why_unverifiable: "公開 GET は申し込みの一覧を返さない（1 件の状態は id を知る人だけが GET ?id= で読む・件数は /api/v1/observatory/state の priorityRetestClosedUnmet）。tests/priority-retest-intake-gate.pg.test.ts が払う前に断る条件・読めない部品・売り手の上限の境と settle の回数を、tests/priority-retest.pg.test.ts と tests/priority-retest-window.pg.test.ts が毎時の回・L0 の記帳・done の根拠を固定する"
+    verified_at: 2026-12-09
+  - id: notice_priority_re_measure_refund_scope
+    surface: src/app/legal/notice/page.tsx
+    quote: "This no-refund rule covers the subscriptions and prepaid packs only"
+    means: "特商法の表示の「返金しない」は Stripe のサブスクと前払いパックだけに当たる。有料の優先測り直しは terms §17 の返金（expired・refused は 7 日以内に払った財布へ同じ額）に従う"
+    check: null
+    why_unverifiable: "法務の文の範囲の宣言で、公開 GET が返す値ではない。tests/priority-retest.test.ts A5 が表示の節を固定する"
+    verified_at: 2026-12-09
+  - id: api_priority_re_measure_paused_every_post
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "every POST answers 503 priority_retest_paused with charged false"
+    means: "PRIORITY_RETEST_PAUSED（src/lib/observatory/priority-retest-price.ts）が true の間、route.ts の POST は handlePriorityRetest を呼ばずに 503 priority_retest_paused・charged false を返す（settle しない）"
+    check: null
+    why_unverifiable: "POST を本番に送ると署名つきの支払いが要る。tests/priority-retest-paused.test.ts が支払いの署名つきでも 503・charged false を、tests/priority-retest.test.ts A4 が文の切り替えを固定する"
+    verified_at: 2026-12-09
+  - id: api_priority_re_measure_status_read
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "The status of one paid priority re-measure, for whoever holds the id from the 200 answer of the POST"
+    means: "GET /api/v1/sellers/priority-retest?id= は priority_retest_requests の 1 行を id（ランダムな UUID）で読み、払い手・tx を返さない。止めている間も動く（handlePriorityRetestStatus）"
+    check: null
+    why_unverifiable: "id は払った人の 200 の答えにだけ入るので、公開の検査は id を持たない。tests/priority-retest.test.ts A3 と tests/priority-retest.pg.test.ts（止めている間の route の GET）が固定する"
     verified_at: 2026-12-09
   # --- 2026-11-15 C4: /sellers の返金率（届かなかった Base 購入のあと payTo から vet402 支払元へ戻った USDC） ---
   - id: sellers_refund_usdc_window

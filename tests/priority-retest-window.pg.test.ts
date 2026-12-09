@@ -5,6 +5,9 @@
 //   2. 優先測り直しの購入は盲検の標本に入らない（標本 100% でも主の財布・公開の User-Agent）。
 //   3. 日次の予算が尽きた日と、停止スイッチが立っている間は買わない（申し込みは l0_done のまま）。
 //   4. 公開の状態 JSON の数（readPriorityRetestClosedUnmet）は expired・refused の件数と最古の申し込み時刻だけを返す。
+//      払いが確かめられた行（tx）と不明な行（unknown:・reserved:）を分けて数える（2026-12-09 監査 SRE#2）。
+//   5. 優先の L0 は x402_l0_probes に書かれ、L1 の回はそれを最新の L0 として読む（2026-12-09 監査）。最新の L0 が fail の掲載でも、
+//      申し込みの L0 が pass なら次の回で買う。申し込みの L0 が fail なら pending のまま・買わない。
 //
 // Run: TEST_DATABASE_URL=postgres://localhost/<local test db> \
 //   npx tsx --test --test-force-exit --test-concurrency=1 tests/priority-retest-window.pg.test.ts
@@ -142,8 +145,8 @@ if (!TEST_DB) {
       return id;
     }
 
-    /** 払われた申し込み 1 件（L0 は済み）。 */
-    async function paidRequest(): Promise<string> {
+    /** 払われた申し込み 1 件（既定は L0 は済み。l0Done=false で pending のまま）。 */
+    async function paidRequest(l0Done = true): Promise<string> {
       const reqId = randomUUID();
       const r = newPriorityRetestRequest({ url: URL, payTo: PAYTO }, new Date(), reqId);
       if (!r.ok) throw new Error(r.error);
@@ -155,7 +158,7 @@ if (!TEST_DB) {
         isOwnWallet: false,
       });
       assert.equal(inserted, "inserted");
-      await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done' WHERE id = ${reqId}::uuid`);
+      if (l0Done) await db.execute(sql`UPDATE priority_retest_requests SET l0_done_at = now(), status = 'l0_done' WHERE id = ${reqId}::uuid`);
       return reqId;
     }
 
@@ -173,7 +176,7 @@ if (!TEST_DB) {
       const reqId = await paidRequest();
       const s = seller();
       const first = await runPriorityRetest(cronDeps(id, s.fetchImpl) as never);
-      assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+      assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
       assert.equal(s.paid.length, 1, "one paid request");
       assert.equal(await statusOf(reqId), "done");
       const signed = rows(
@@ -190,7 +193,7 @@ if (!TEST_DB) {
 
       // 毎時の 2 回目: 申し込みは閉じている。runL1Batch を同じ申し込み id で直に呼んでも買わない（申し込み 1 件に 1 回）。
       const second = await runPriorityRetest(cronDeps(id, s.fetchImpl) as never);
-      assert.deepEqual(second, { skipped: null, open: 0, l0Ran: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+      assert.deepEqual(second, { skipped: null, open: 0, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
       await runL1Batch({ onlyEndpointId: id, limit: 1, priorityRetestRequestId: reqId, fetchImpl: s.fetchImpl, getPayerUsdcBalance: FUNDED });
       assert.equal(s.paid.length, 1, "the same request id is not bought twice");
       // 申し込み id の無い 1 件指定（デモ・長い待ち）は従来どおりスイープ窓で外れる。
@@ -212,7 +215,7 @@ if (!TEST_DB) {
       const reqId = await paidRequest();
       const s = seller();
       const out = await runPriorityRetest(cronDeps(id, s.fetchImpl) as never);
-      assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+      assert.deepEqual(out, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
       assert.equal(s.paid.length, 0, "no paid request past the daily budget");
       assert.equal(await statusOf(reqId), "l0_done");
     });
@@ -232,6 +235,50 @@ if (!TEST_DB) {
       }
     });
 
+    await t.test("the priority L0 is stored and the L1 run reads it: a newer failed L0 no longer blocks, a failed priority L0 does", async () => {
+      const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+      const id = await seed();
+      // The listing broke: its newest L0 is fail, so the L1 run would not pick it.
+      await db.execute(sql`INSERT INTO x402_l0_probes (endpoint_id, method, verdict, probed_at) VALUES (${id}::uuid, 'GET', 'fail', now())`);
+      const reqId = await paidRequest(false);
+      const s = seller();
+      const deps = {
+        db,
+        probe: (target: Parameters<typeof probeEndpoint>[0]) => probeEndpoint(target, { fetchImpl: async () => challenge() }),
+        resolveEndpointId: async () => id,
+        runBatch: (o: Parameters<typeof runL1Batch>[0]) => runL1Batch({ ...o, fetchImpl: s.fetchImpl, getPayerUsdcBalance: FUNDED }),
+      };
+      const first = await runPriorityRetest(deps as never);
+      assert.deepEqual(first, { skipped: null, open: 1, l0Ran: 1, l0NotPass: 0, deferred: 0, l1Ran: 0, l1Bought: 0, refused: 0, expired: 0, refundNeeded: [], late: [] });
+      const newest = rows(await db.execute(sql`
+        SELECT verdict, raw_response_meta->>'priorityRetestId' AS req FROM x402_l0_probes WHERE endpoint_id = ${id}::uuid ORDER BY probed_at DESC LIMIT 1`))[0]!;
+      assert.deepEqual({ ...newest }, { verdict: "pass", req: reqId }, "the priority L0 is the newest L0 row");
+      assert.equal(await statusOf(reqId), "l0_done");
+      const second = await runPriorityRetest(deps as never);
+      assert.deepEqual(second, { skipped: null, open: 1, l0Ran: 0, l0NotPass: 0, deferred: 0, l1Ran: 1, l1Bought: 1, refused: 0, expired: 0, refundNeeded: [], late: [] });
+      assert.equal(s.paid.length, 1, "bought after the stored passing L0");
+      assert.equal(await statusOf(reqId), "done");
+
+      // A priority L0 that fails: stored, the request stays pending, nothing is bought.
+      const id2 = await seed();
+      const req2 = await paidRequest(false);
+      const s2 = seller();
+      const failDeps = {
+        ...deps,
+        resolveEndpointId: async () => id2,
+        probe: (target: Parameters<typeof probeEndpoint>[0]) => probeEndpoint(target, { fetchImpl: async () => new Response("gone", { status: 404 }) }),
+        runBatch: (o: Parameters<typeof runL1Batch>[0]) => runL1Batch({ ...o, fetchImpl: s2.fetchImpl, getPayerUsdcBalance: FUNDED }),
+      };
+      const failed = await runPriorityRetest(failDeps as never);
+      assert.equal(failed.skipped === null && failed.l0NotPass, 1);
+      assert.equal(await statusOf(req2), "pending");
+      const newest2 = rows(await db.execute(sql`SELECT verdict FROM x402_l0_probes WHERE endpoint_id = ${id2}::uuid ORDER BY probed_at DESC LIMIT 1`))[0]!;
+      assert.notEqual(newest2.verdict, "pass");
+      await runPriorityRetest(failDeps as never);
+      assert.equal(s2.paid.length, 0, "no purchase without a passing L0");
+      assert.equal(await statusOf(req2), "pending");
+    });
+
     await t.test("the public count: expired and refused only, with the oldest request time, no id or payer", async () => {
       await seed();
       const empty = await readPriorityRetestClosedUnmet(db);
@@ -245,16 +292,23 @@ if (!TEST_DB) {
       await db.execute(sql`UPDATE priority_retest_requests SET status = 'refused', requested_at = '2026-12-03T00:00:00Z' WHERE id = ${b}::uuid`);
       const c = await paidRequest();
       await db.execute(sql`UPDATE priority_retest_requests SET status = 'done', requested_at = '2026-11-01T00:00:00Z' WHERE id = ${c}::uuid`);
+      // 払いが不明なまま閉じた行: unknown:（settle の結果が分からない）と reserved:（予約のまま 15 分で refused）。
+      const d = await paidRequest();
+      await db.execute(sql`UPDATE priority_retest_requests SET status = 'expired', requested_at = '2026-11-20T00:00:00Z', payment_ref = 'unknown:0x5555555555555555555555555555555555555555:0x01' WHERE id = ${d}::uuid`);
+      const e = await paidRequest();
+      await db.execute(sql`UPDATE priority_retest_requests SET status = 'refused', requested_at = '2026-12-05T00:00:00Z', payment_ref = 'reserved:0x5555555555555555555555555555555555555555:0x02' WHERE id = ${e}::uuid`);
       const out = await readPriorityRetestClosedUnmet(db, new Date("2026-12-09T00:00:00Z"));
       assert.deepEqual(out, {
         status: "ok",
-        count: 2,
-        oldestRequestedAt: "2026-12-01T00:00:00.000Z",
+        count: 4,
+        oldestRequestedAt: "2026-11-20T00:00:00.000Z",
+        paymentConfirmed: { count: 2, oldestRequestedAt: "2026-12-01T00:00:00.000Z" },
+        paymentUnconfirmed: { count: 2, oldestRequestedAt: "2026-11-20T00:00:00.000Z" },
         statuses: ["expired", "refused"],
         readAt: "2026-12-09T00:00:00.000Z",
       });
       const text = JSON.stringify(out);
-      for (const id of [a, b, c]) assert.ok(!text.includes(id), "no request id");
+      for (const id of [a, b, c, d, e]) assert.ok(!text.includes(id), "no request id");
       assert.ok(!/0x[0-9a-f]{40}/i.test(text), "no payer or tx");
     });
   });

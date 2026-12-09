@@ -5,10 +5,11 @@ import ReservationForm from "@/components/site/ReservationForm";
 import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
+import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =
-  "A planned seller plan at $99/month per seller. vet402 records a reservation on this page and does not take payment here. Paying does not change a verdict.";
+  "A planned seller plan at $99/month per seller. vet402 records a reservation on this page and does not take payment here. Paying does not buy a better verdict.";
 
 export const metadata: Metadata = pageMetadata({
   title: "Seller plan",
@@ -18,7 +19,22 @@ export const metadata: Metadata = pageMetadata({
 
 type Props = { searchParams: Promise<{ host?: string | string[] }> };
 
-export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }) {
+/**
+ * 2026-12-09: 有料の優先測り直しの案内は PRIORITY_RETEST_PAUSED（priority-retest-price.ts の 1 か所）で切り替える。止めている間は
+ * 止まっている文、再開したら再開後の文。priorityRetestPaused は試験が両方の文を描くためだけの口。
+ */
+export function SellerPlanArticle({
+  initialHost = "",
+  priorityRetestPaused = PRIORITY_RETEST_PAUSED,
+}: {
+  initialHost?: string;
+  priorityRetestPaused?: boolean;
+}) {
+  const sellerPage = (
+    <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
+      {initialHost ? `the page for ${initialHost}` : "find your seller page"}
+    </Link>
+  );
   return (
     <article className="sheet">
       <h1 className="page-title mt-8">Seller plan</h1>
@@ -27,7 +43,7 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         email. vet402 does not take payment here.
       </p>
       <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
-        Paying does not change a verdict.{" "}
+        Paying does not buy a better verdict.{" "}
         <Link href="/integrity#no-paid-results" className="doc-link">
           Integrity Terms
         </Link>
@@ -49,15 +65,20 @@ export function SellerPlanArticle({ initialHost = "" }: { initialHost?: string }
         no such record.
       </p>
       <ReservationForm interest="seller_retest" initialHost={initialHost} />
-      <p className="doc-p">
-        Need a sooner purchase? Each seller page has a priority re-measure, which tries the purchase each hour for 24
-        hours:{" "}
-        <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
-          {initialHost ? `the page for ${initialHost}` : "find your seller page"}
-        </Link>
-        . If vet402 cannot buy it in that time, the request closes as expired and the operator returns the same amount
-        of USDC by hand to the wallet that paid, within 7 days.
-      </p>
+      {priorityRetestPaused ? (
+        <p className="doc-p">
+          Need a sooner purchase? The paid priority re-measure on each seller page is paused while vet402 fixes how it
+          schedules the purchase, and no payment is taken. The free request above stays open. More on{" "}
+          {sellerPage}.
+        </p>
+      ) : (
+        <p className="doc-p">
+          Need a sooner purchase? Each seller page has a paid priority re-measure, which tries the purchase on the hourly
+          runs after L0, for up to 24 hours: {sellerPage}. If vet402 makes no paid purchase for that request in that
+          time, the request closes as expired and the operator returns the same amount of USDC by hand to the wallet
+          that paid, within 7 days.
+        </p>
+      )}
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
         <li>On request, vet402 measures that listing again.</li>

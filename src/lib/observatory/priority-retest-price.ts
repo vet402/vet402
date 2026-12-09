@@ -19,3 +19,11 @@ export function priorityRetestPriceLabel(): string {
 
 /** 無料の申し込みの入口（売り手頁の案内と同じ）。有料の口を開いた後も残す。 */
 export const PRIORITY_RETEST_FREE_PATH = "https://vet402.com/sellers/plan";
+
+/**
+ * 2026-12-09 オーナー決定「直るまで止める」: true の間、受け口（POST /api/v1/sellers/priority-retest）は支払いを受けずに 503
+ * （priority_retest_paused・charged: false）を返し、売り手頁・/sellers/plan・docs/api のカードは止まっている文を出す。
+ * 公開の文はこの 1 か所から組む（2026-12-09 監査 N3）。状態を読む GET は止めている間も動く（過去の申し込みを読むため）。
+ * 再開は執行部が決める。ここを false にすると、受け口と全部の文が再開後の形になる。
+ */
+export const PRIORITY_RETEST_PAUSED = true;

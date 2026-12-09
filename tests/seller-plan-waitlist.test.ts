@@ -166,14 +166,15 @@ test("seller plan and risk data pages render the reservation and no payment mout
     createElement(SellerPlanArticle, { initialHost: "shop.example" }),
   );
   assert.match(seller, /\$99\/month per seller \(planned\)/);
-  assert.match(seller, /Paying does not change a verdict/);
+  assert.match(seller, /Paying does not buy a better verdict/);
   assert.match(seller, /href="\/integrity#no-paid-results"/);
   assert.match(seller, /href="\/dashboard\/seller"/);
   assert.match(seller, /value="shop\.example"/);
   assert.match(seller, /Record interest/);
   assert.doesNotMatch(seller, PAYMENT_MOUTH);
   // 2026-12-07 オーナー「推奨で」: 有料の口は置かず、売り手頁の優先測り直しへの案内だけを置く。
-  assert.match(seller, /Need a sooner purchase\? Each seller page has a priority re-measure, which tries the purchase each hour for 24\s+hours/);
+  // 2026-12-09: 止めている間（PRIORITY_RETEST_PAUSED）は止まっている文。再開後の文は tests/priority-retest.test.ts A4。
+  assert.match(seller, /Need a sooner purchase\? The paid priority re-measure on each seller page is paused/);
   assert.match(seller, /href="\/sellers\/shop\.example"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);

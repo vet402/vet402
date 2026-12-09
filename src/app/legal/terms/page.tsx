@@ -719,24 +719,32 @@ export default async function TermsPage() {
           </h2>
           <p>
             Anyone can pay {priorityRetestPriceLabel()} on Base over x402 to ask vet402 to measure one listing in its
-            catalog sooner. Paying moves when vet402 measures. It does not change a verdict. The free re-measure request
+            catalog sooner. Paying moves when vet402 measures. Paying does not buy a better verdict. The new purchase can
+            move it either way. The free re-measure request
             at <a className="doc-link" href={PRIORITY_RETEST_FREE_PATH}>{PRIORITY_RETEST_FREE_PATH}</a> stays open. While
             the route answers <code>priority_retest_paused</code>, it takes no payment.
           </p>
           <p>
-            <strong>What you buy.</strong> vet402 runs L0 on that listing within 1 hour of the paid request. Then, on each
-            hourly run for 24 hours, it tries to buy the listing once at L1 with its own wallet. vet402 does not promise that
-            the purchase happens: the daily budget, the per-seller cap, the spending stop or a failed L0 can keep it from
-            buying. Before it takes the payment, vet402 checks the spending stop, the daily budget, the per-seller cap and
-            whether its L1 run would pick the listing now, and refuses the request without charging when one of them already
-            blocks the purchase.
+            <strong>What you buy.</strong> vet402 runs L0 on that listing, a free check of its 402 answer, on the first hourly
+            run after the paid request, and records it like any other L0 check. A failed L0 is checked again on the next
+            hourly run. After a passing L0, on the hourly runs for up to 24 hours after the paid request, vet402 tries to buy
+            the listing once at L1 with its own wallet. vet402 does not promise that the purchase happens: the daily budget,
+            the per-seller cap, the spending stop or a failed L0 can keep it from buying. Before it takes the payment, vet402
+            checks the spending stop, the daily budget, the per-seller cap and whether its L1 run would pick the listing now,
+            and refuses the request without charging when one of them already blocks the purchase or cannot be read.
           </p>
           <p>
-            <strong>Refund.</strong> A paid request closes as expired when no paid L1 attempt on the listing is recorded
-            within 24 hours, and as refused when the listing leaves the catalog after payment. For an expired or refused
-            request, the operator of vet402 returns the same amount of USDC by hand to the wallet that paid, on Base, within
-            7 days of the close. A request that reaches done, because a paid L1 attempt was recorded, is not refunded,
-            whatever that attempt showed.
+            <strong>Done, and where to see it.</strong> A request is done only when vet402 records a paid L1 attempt made for
+            that request. A purchase from the daily run, or any other purchase of the same listing, does not count. That
+            purchase is part of the purchase record on the seller page for the listing&apos;s host, and{" "}
+            <code>GET /api/v1/sellers/priority-retest?id=</code> with the id from the paid answer returns its purchase id
+            (evidence_purchase_id) and the request&apos;s status.
+          </p>
+          <p>
+            <strong>Refund.</strong> A paid request closes as expired when no paid L1 attempt made for it is recorded within
+            24 hours, and as refused when the listing leaves the catalog after payment. For an expired or refused request,
+            the operator of vet402 returns the same amount of USDC by hand to the wallet that paid, on Base, within 7 days of
+            the close. A request that reaches done is not refunded, whatever that attempt showed.
           </p>
         </section>
 

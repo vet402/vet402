@@ -2050,7 +2050,7 @@ function laneExclusionClause(chain: CappedChain): SQL {
  */
 async function readFirstPurchaseQuota(
   db: NonNullable<ReturnType<typeof getDb>>,
-): Promise<{ firstPurchasesSelectable: boolean; censusFirstSelectable: boolean }> {
+): Promise<{ firstPurchasesSelectable: boolean; censusFirstSelectable: boolean; readable: boolean }> {
   const censusFirstQuota = censusFirstPurchaseQuota(FIRST_PURCHASE_DAILY_QUOTA);
   let firstPurchasesSelectable = true;
   let censusFirstSelectable = true;
@@ -2068,10 +2068,9 @@ async function readFirstPurchaseQuota(
     }
   } catch (error) {
     logServerErrorSafe("observatory.l1.first_purchase_quota_read", redactedError(error));
-    firstPurchasesSelectable = false;
-    censusFirstSelectable = false;
+    return { firstPurchasesSelectable: false, censusFirstSelectable: false, readable: false };
   }
-  return { firstPurchasesSelectable, censusFirstSelectable };
+  return { firstPurchasesSelectable, censusFirstSelectable, readable: true };
 }
 
 /** 有料の優先測り直しを settle の前に断る理由（priorityRetestPurchaseGate）。 */
@@ -2082,7 +2081,9 @@ export type PriorityRetestPurchaseRefusal =
   | "over_purchase_cap"
   | "seller_daily_cap"
   | "chain_daily_cap"
-  | "not_selectable";
+  | "not_selectable"
+  /** 判定の部品（実績のない売り手の関門・初回購入の枠）が読めない。読めないまま通すと上限を見ずに払わせるので断る（2026-12-09 監査 N2）。 */
+  | "gate_unreadable";
 
 export type PriorityRetestPurchaseGate = { ok: true } | { ok: false; reason: PriorityRetestPurchaseRefusal };
 
@@ -2098,10 +2099,14 @@ export type PriorityRetestPurchaseGate = { ok: true } | { ok: false; reason: Pri
  *     （申し込みの後に新しい L0 を測ってから買う。払う前の古い L0 の fail で断ると、直した売り手が申し込めない）。
  * 通っても買えるとは限らない（予算は毎日のバッチと分け合い、L0 が fail なら買わない、402 の額が宣言と違う、など）。
  * 買えずに閉じた申し込み（expired・refused）は運営者が 7 日以内に手で返金する（公開の約束・terms §17）。
+ * 部品が読めないとき（2026-12-09 監査 N2）: 実績のない売り手の関門・初回購入の枠のどれかが読めなければ gate_unreadable で断る
+ * （呼び手は settle せずに 503・charged: false）。毎日のバッチは読めない日も予約（reserveSpend）で上限が効くが、受け口は
+ * 払わせてから買えないと返金になるので、読めないまま通さない。parts は試験が部品を差し替えるためだけの口。
  */
 export async function priorityRetestPurchaseGate(
   db: NonNullable<ReturnType<typeof getDb>>,
   input: { endpointId: string; requestId: string },
+  parts: { loadUnprovenGate?: typeof loadUnprovenGate; readFirstPurchaseQuota?: typeof readFirstPurchaseQuota } = {},
 ): Promise<PriorityRetestPurchaseGate> {
   if (!isL1Enabled()) return { ok: false, reason: "l1_disabled" };
   const halt = await haltGate(db);
@@ -2130,12 +2135,15 @@ export async function priorityRetestPurchaseGate(
     const celo = await readLaneSelectable(db, "celo", isCeloL1Enabled());
     if (!celo.selectable) return { ok: false, reason: "chain_daily_cap" };
   }
-  const { firstPurchasesSelectable, censusFirstSelectable } = await readFirstPurchaseQuota(db);
-  let unprovenGate: UnprovenGate | null = null;
+  const quota = await (parts.readFirstPurchaseQuota ?? readFirstPurchaseQuota)(db);
+  if (!quota.readable) return { ok: false, reason: "gate_unreadable" };
+  const { firstPurchasesSelectable, censusFirstSelectable } = quota;
+  let unprovenGate: UnprovenGate;
   try {
-    unprovenGate = await loadUnprovenGate(db);
+    unprovenGate = await (parts.loadUnprovenGate ?? loadUnprovenGate)(db);
   } catch (error) {
     logServerErrorSafe("observatory.l1.unproven_gate_read", redactedError(error));
+    return { ok: false, reason: "gate_unreadable" };
   }
   const { targetsSql, primaryExtra } = l1TargetsSqlBuilders({
     limit: 1,

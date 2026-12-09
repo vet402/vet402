@@ -134,7 +134,7 @@ export async function GET(request: NextRequest) {
         /**
          * 有料の優先測り直し（2026-12-09）: 払われたのに有料の L1 を買えずに閉じた申し込み（expired・refused）の件数と、
          * その中で最も古い申し込みの時刻。外の見張りが本番 DB を読まずに気づくための運用の数で、測られる側の事実ではない。
-         * 申し込みの id・払い手・tx・URL・ホストは出さない。件数は閉じた累計（返金を済ませた印の列はまだ無い）。
+         * 申し込みの id・払い手・tx・URL・ホストは出さない。払いが確かめられた行と不明な行（unknown:・reserved:）を分けて出す（2026-12-09 監査 SRE#2）。件数は閉じた累計（返金を済ませた印の列はまだ無い）。
          */
         priorityRetestClosedUnmet,
         /** Share of active catalog endpoints with an L0 measurement in the last 7 days. */

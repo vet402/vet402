@@ -18,9 +18,15 @@ inserting after settle turns the losing request of a race into "paid, no row". I
 the hourly run never measures it (no money spent on it), and it is closed as `refused` after 15 minutes so the operator can
 check on chain whether that authorization nonce was used.
 
-Steps (the database URL stays in the environment, never on screen or in a file in the repo):
+Steps (the database URL stays in the environment, never on screen or in a file in the repo).
+Run them from a clean checkout of the latest `origin/main`, so step 3 applies the SQL file that matches the deployed code
+(an older checkout can carry an older copy of the file):
 
 ```sh
+# 0) A clean checkout of the latest origin/main (not a working tree with local edits).
+git fetch origin && git worktree add --detach /tmp/vet402-open-uq origin/main && cd /tmp/vet402-open-uq
+git log -1 --format='%H %cs' -- scripts/sql/2026-12-09-priority-retest-open-uq.sql   # the file's last commit
+
 # 1) Confirm which database the URL points at. Stop unless it prints the production database name you expect.
 psql "$DATABASE_URL" -X -A -t -c "SELECT current_database(), current_user, inet_server_addr();"
 
@@ -35,6 +41,33 @@ psql "$DATABASE_URL" -X -A -t -c "SELECT indexdef FROM pg_indexes WHERE indexnam
 ```
 
 If step 2 returns rows, do not apply. Report the rows (url, method, count) and decide which open request to close first.
+
+When done, remove the checkout: `cd - && git worktree remove /tmp/vet402-open-uq`.
+
+### Undo (roll back the index)
+
+Drop the index only with the paid route paused (`PRIORITY_RETEST_PAUSED = true` in
+`src/lib/observatory/priority-retest-price.ts`, deployed). With the index gone, the reservation insert fails
+(`ON CONFLICT` has no matching index, PG error code `42P10` in the `priority_retest_reserve_failed` log line) and the
+intake answers `503 not_accepting_yet` without settling, so a paused route and a missing index both fail closed.
+
+```sh
+psql "$DATABASE_URL" -X -A -t -c "SELECT current_database(), current_user, inet_server_addr();"   # confirm first
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "SET lock_timeout = '3s'; DROP INDEX IF EXISTS priority_retest_requests_open_uq;"
+psql "$DATABASE_URL" -X -A -t -c "SELECT count(*) FROM pg_indexes WHERE indexname = 'priority_retest_requests_open_uq';"   # expect 0
+```
+
+Going back to code from before 2026-12-09 (the version that inserted the row after settle, without a reservation):
+that code does not read the index, so it runs with or without it. Before deploying it, close or finish every row whose
+`payment_ref` starts with `reserved:` (the old hourly run does not know the prefix and would measure them as paid requests):
+
+```sh
+psql "$DATABASE_URL" -X -c "SELECT id, status, requested_at FROM priority_retest_requests WHERE payment_ref LIKE 'reserved:%' AND status IN ('pending', 'l0_done');"
+```
+
+Expect 0 rows. Otherwise let the hourly run close them as `refused` (it closes a reservation once it is 15 minutes old)
+and check again. They then show in the refund list as `paymentConfirmed: false`. The old code also counts done from any paid attempt on the listing, not only the one made
+for the request, so keep the route paused while the old code is live.
 
 ## 2. List the requests to refund (read only)
 

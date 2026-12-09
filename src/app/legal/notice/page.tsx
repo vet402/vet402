@@ -25,6 +25,7 @@ import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { CREDENTIALS } from "@/lib/about/credentials";
 import { LEGAL_NOTICE_DISPLAY } from "@/lib/legal/document-dates";
+import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 
 export const metadata: Metadata = pageMetadata({
   // 2026-08-13 [m2]: 二重サフィックス解消（template が " | vet402" を付ける）。
@@ -204,7 +205,8 @@ export default async function LegalNoticePage() {
                 <a className="doc-link" href="/legal/terms#paid-subscriptions">
                   section 16 of the Terms
                 </a>
-                .
+                . This no-refund rule covers the subscriptions and prepaid packs only. It does not
+                apply to the paid priority re-measure, which has its own refund rule below.
               </dd>
             </div>
             {prepaidEnabled && (
@@ -236,6 +238,44 @@ export default async function LegalNoticePage() {
                 </dd>
               </div>
             )}
+            {/* 2026-12-09: 有料の優先測り直し（x402・USDC）の表示。値段は priority-retest-price.ts の定数、返金は terms §17。 */}
+            <div id="priority-re-measure">
+              <dt className="text-brand-deep">Paid priority re-measure</dt>
+              <dd className="mt-1 space-y-2">
+                {PRIORITY_RETEST_PAUSED && (
+                  <p>
+                    Paused at the moment: the route answers <code>priority_retest_paused</code> and
+                    takes no payment. The terms below apply once it reopens.
+                  </p>
+                )}
+                <p>
+                  <strong>Price.</strong> {priorityRetestPriceLabel()} per request, the full amount.
+                  vet402 adds no other charge.
+                </p>
+                <p>
+                  <strong>Payment method.</strong> USDC on Base (eip155:8453), paid over x402 (an
+                  EIP-3009 authorization that the payer signs, settled through the CDP x402
+                  facilitator). No card. The payment is taken when vet402 settles the signed
+                  authorization, after the checks described in section 17 of the Terms.
+                </p>
+                <p>
+                  <strong>When the service is provided.</strong> L0, a free check of the
+                  listing&apos;s 402 answer, runs on the first hourly run after the paid request. L1,
+                  a real paid purchase by vet402, is tried on the hourly runs after L0, for up to 24
+                  hours after the paid request.
+                </p>
+                <p>
+                  <strong>Refunds.</strong> As in{" "}
+                  <a className="doc-link" href="/legal/terms#priority-re-measure">
+                    section 17 of the Terms
+                  </a>
+                  : when a request closes as expired (no paid L1 attempt made for it within 24 hours)
+                  or refused (the listing left the catalog after payment), the operator of vet402
+                  returns the same amount of USDC to the wallet that paid, within 7 days. A request
+                  that reaches done is not refunded.
+                </p>
+              </dd>
+            </div>
             <div>
               <dt className="text-brand-deep">Operating environment</dt>
               <dd className="mt-1">
