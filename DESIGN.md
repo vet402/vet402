@@ -32,9 +32,9 @@ Two columns, 7fr / 5fr, gap `clamp(40px, 6vw, 88px)`; one column under `960px` (
 
 ### Motion (once, on load)
 
-Print, then stamp. Back sheets fan out (`900ms`); the receipt prints top to bottom (clip-path reveal with a settling tilt, `1100ms`); then the stamps press in order L0, L1, L2 at `900 / 1040 / 1180ms` (scale `1.7` to `1`, blur `3px` to `0`, `520ms`). Ease `cubic-bezier(0.16, 1, 0.3, 1)` throughout. It plays once and never loops. Below the fold, the three moments row wipes in on scroll only where `animation-timeline: view()` exists. Primary hero button lifts `2px` on hover.
+Print, then stamp. Type uses seven sizes only: 13, 15, 17, 20, 28, 36 and 96px (section headings 36px/700). Stamps sit a few degrees off square. Back sheets fan out (`900ms`); the receipt prints top to bottom (clip-path reveal with a settling tilt, `1100ms`); then the stamps press in order L0, L1, L2 at `900 / 1040 / 1180ms` (scale `1.7` to `1`, blur `3px` to `0`, `520ms`). Ease `cubic-bezier(0.16, 1, 0.3, 1)` throughout. It plays once and never loops. Primary hero button lifts `2px` on hover.
 
-**`prefers-reduced-motion: reduce`:** stamps, sheets, receipt print and the moments wipe do not animate (shown set); receipt, button and moment transitions are off.
+**`prefers-reduced-motion: reduce`:** stamps, sheets and receipt print do not animate (shown set); receipt, button and moment transitions are off.
 
 ### Type
 

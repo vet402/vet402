@@ -1832,21 +1832,6 @@
 }
 
 /* Sections settle into place as they scroll in (browsers with scroll-driven animations only). */
-@supports (animation-timeline: view()) {
-  .moments {
-    animation: momentsIn linear both;
-    animation-timeline: view();
-    animation-range: entry 10% cover 30%;
-  }
-  @keyframes momentsIn {
-    from {
-      clip-path: inset(0 100% 0 0);
-    }
-    to {
-      clip-path: inset(0 -2% 0 0);
-    }
-  }
-}
 
 @media (prefers-color-scheme: dark) {
   .receiptStage .receipt {
@@ -1863,8 +1848,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .receiptSheet,
-  .receiptStage .receipt,
-  .moments {
+  .receiptStage .receipt {
     animation: none;
   }
   .receiptStage .receipt,
@@ -1894,4 +1878,182 @@
   .stamp {
     grid-template-columns: 26px minmax(0, 1fr);
   }
+}
+
+/* ---- 2026-12-09 type scale (finish review 2): seven steps only, 13 15 17 20 28 36 96 ---- */
+.lp {
+  font-size: 1.0625rem;
+}
+.receiptHead,
+.state {
+  font-size: 0.8125rem;
+}
+.mono {
+  font-size: 1em;
+}
+.receiptRows > div,
+.footLegal,
+.footNote,
+.eventWhen,
+.fact dd.factSince {
+  font-size: 0.8125rem;
+}
+.btn,
+.btnQuiet,
+.pasteInput,
+.linkTag {
+  font-size: 1.0625rem;
+}
+.readAt,
+.foot,
+.moment .linkCta {
+  font-size: 0.9375rem;
+}
+.h2 {
+  max-width: 20em;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+@media (max-width: 640px) {
+  .h2 {
+    font-size: 1.75rem;
+  }
+}
+.section {
+  padding-top: 104px;
+}
+@media (max-width: 640px) {
+  .section {
+    padding-top: 72px;
+  }
+}
+.body {
+  margin-top: 20px;
+}
+.body,
+.pricingLead {
+  max-width: 36em;
+}
+.qHero {
+  padding-bottom: clamp(32px, 4vw, 48px);
+}
+/* Numbers on top, labels under them, so a wrapped label never pushes a number down. */
+.qText .facts > div {
+  flex-direction: column;
+}
+.liveRates summary {
+  cursor: pointer;
+  margin-top: 16px;
+  font-size: 0.9375rem;
+  color: var(--lp-ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 960px) {
+  .qText {
+    display: contents;
+  }
+  .qHero .receiptStage {
+    order: 1;
+  }
+  .qHero .facts {
+    order: 2;
+  }
+}
+@media (max-width: 480px) {
+  .qActions .btn,
+  .qActions .btnQuiet {
+    width: 100%;
+  }
+}
+@media (max-width: 420px) {
+  .receiptHead {
+    gap: 8px;
+    letter-spacing: 0.04em;
+  }
+  .receiptHead > * {
+    white-space: nowrap;
+  }
+}
+.sellerHost {
+  display: none;
+}
+@media (max-width: 960px) {
+  .qHero {
+    row-gap: 0;
+  }
+  .qHero .receiptStage {
+    margin-top: 32px;
+  }
+  .qHero .facts {
+    margin-top: 40px;
+  }
+}
+@media (max-width: 480px) {
+  .qHero {
+    padding-top: 32px;
+  }
+  .qTitle {
+    font-size: 3rem;
+  }
+  .qLede {
+    margin-top: 18px;
+    font-size: 1.0625rem;
+  }
+  .qActions {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-top: 22px;
+  }
+  .qActions .btn,
+  .qActions .btnQuiet {
+    flex: 1 1 0;
+    width: auto;
+    padding: 0 12px;
+    min-height: 48px;
+    font-size: 0.9375rem;
+  }
+  .receipt {
+    padding: 18px 18px 16px;
+  }
+  .receiptRows {
+    padding: 12px 0;
+  }
+  .stamps {
+    gap: 10px;
+    padding-top: 14px;
+  }
+}
+@media (max-width: 420px) {
+  .sellerHost {
+    display: inline;
+  }
+  .sellerUrl {
+    display: none;
+  }
+  .receiptHead {
+    padding-bottom: 10px;
+  }
+}
+@media (max-width: 380px) {
+  .receiptBrand {
+    display: none;
+  }
+}
+@media (min-width: 421px) {
+  .stampName {
+    white-space: nowrap;
+  }
+}
+/* A stamp is pressed by hand, so each one sits a little off square. */
+.stamp .stampMark {
+  rotate: -4deg;
+}
+.stamp:nth-child(2) .stampMark {
+  rotate: 3deg;
+}
+.stamp:nth-child(3) .stampMark {
+  rotate: -2deg;
 }

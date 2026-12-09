@@ -112,7 +112,7 @@ function stampsOf(
   return [
     {
       level: "L0",
-      label: "402 answer can be paid",
+      label: "402 answer is payable",
       value: l0 ? `${l0} · latest check` : "not read",
       kind: l0 === "pass" ? "pass" : l0 === "fail" ? "fail" : "unverified",
     },
@@ -322,13 +322,23 @@ export default async function Home() {
             <span className={`${s.receiptSheet} ${s.receiptSheet2}`} aria-hidden="true" />
             <figure className={s.receipt} aria-labelledby="lp-record">
               <figcaption id="lp-record" className={s.receiptHead}>
-                <span>vet402 receipt</span>
+                <span><span className={s.receiptBrand}>vet402 </span>receipt</span>
                 <time dateTime={receipt.attemptedAt}>{utc(receipt.attemptedAt, false)} UTC</time>
               </figcaption>
               <dl className={s.receiptRows}>
                 <div>
                   <dt>Seller</dt>
-                  <dd className={s.mono}>{receipt.url}</dd>
+                  <dd className={s.mono}>
+                    <span className={s.sellerHost}>{receipt.host}</span>
+                    <span className={s.sellerUrl}>
+                    {receipt.url.split(/(?<=[./])/).map((part, i) => (
+                      <span key={i}>
+                        {part}
+                        <wbr />
+                      </span>
+                    ))}
+                    </span>
+                  </dd>
                 </div>
                 <div>
                   <dt>Paid</dt>
@@ -408,21 +418,12 @@ export default async function Home() {
                 <Link href="/observatory/methodology" className={s.inlineLink}>
                   Methodology
                 </Link>
-                {" · "}
-                <Link href="/x402/seller-reputation-api" className={s.inlineLink}>
-                  x402 seller reputation API
-                </Link>
-                {" · "}
-                <Link href="/x402/trust-score" className={s.inlineLink}>
-                  x402 trust score
-                </Link>
-                {" · "}
-                <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.inlineLink}>
-                  do x402 sellers deliver after payment
-                </Link>
               </p>
               {l1Rates ? (
-                <L1DeliveredRatesTable delivered={stats!.l1.delivered} rates={l1Rates} className="mt-4" />
+                <details className={s.liveRates}>
+                  <summary>Delivery rates by denominator</summary>
+                  <L1DeliveredRatesTable delivered={stats!.l1.delivered} rates={l1Rates} className="mt-4" />
+                </details>
               ) : null}
               <p className={s.readAt}>
                 Read from the{" "}
@@ -463,12 +464,25 @@ export default async function Home() {
           )}
         </section>
 
+        <section className={s.section} aria-label="Seller records">
+          <HomeIndexedSellers
+            headingClassName={s.h2}
+            bodyClassName={s.body}
+            actionWrapClassName={s.sectionAction}
+            btnClassName={s.btnQuiet}
+          />
+        </section>
+
         <section className={`${s.section} ${s.sectionLast}`} aria-labelledby="home-pricing">
           <h2 id="home-pricing" className={s.h2}>
             Pricing
           </h2>
           <p className={s.body}>
-            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.
+            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.{" "}
+            <Link id="lp-erc8004" href="/erc-8004" className={s.inlineLink}>
+              ERC-8004 reputation feedback from x402 payments
+            </Link>
+            .
           </p>
           <div className={s.sectionAction}>
             <Link href="/pricing" className={s.btn}>
@@ -478,17 +492,7 @@ export default async function Home() {
               Add a record badge
             </TrackedLink>
           </div>
-          <p id="lp-erc8004" className={s.body}>
-            <Link href="/erc-8004" className={s.inlineLink}>
-              ERC-8004 reputation feedback from x402 payments
-            </Link>
-          </p>
-          <HomeIndexedSellers
-            headingClassName={s.subh}
-            bodyClassName={s.body}
-            actionWrapClassName={s.sectionAction}
-            btnClassName={s.btnQuiet}
-          />
+
         </section>
       </main>
 
@@ -512,6 +516,23 @@ export default async function Home() {
             </Link>
           </p>
 
+          <p className={s.forTypeRow}>
+            <Link href="/x402/seller-reputation-api" className={s.forTypeLink}>
+              x402 seller reputation API
+            </Link>
+            <span className={s.forTypeSep} aria-hidden="true">
+              ·
+            </span>
+            <Link href="/x402/trust-score" className={s.forTypeLink}>
+              x402 trust score
+            </Link>
+            <span className={s.forTypeSep} aria-hidden="true">
+              ·
+            </span>
+            <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.forTypeLink}>
+              do x402 sellers deliver after payment
+            </Link>
+          </p>
           {[FOOT_MAIN].map((links, row) => (
             <ul key={row} className={s.footLinks}>
               {links.map((f) =>
