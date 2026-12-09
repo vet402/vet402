@@ -2685,6 +2685,13 @@ claims:
     check: null
     why_unverifiable: "将来製品の有無の宣言。未実装を隠さない文言。tests/site-interest-stats.test.ts が固定する"
     verified_at: 2026-11-16
+  - id: check_seller_watch_free_hint
+    surface: src/lib/api/check-seller-watch-hint.ts
+    quote: "A free API key can watch up to 3 seller hosts and get one email when payTo or the delivery verdict changes (plus your webhook if you subscribed)."
+    means: "鍵なし check / MCP check_x402_seller の watch 欄。無料鍵で売り手ホストを最大3件見張り、payTo または判定の変化で1通メール（webhook 登録時は追加）"
+    check: null
+    why_unverifiable: "製品仕様の宣言。tests/watch-free-seller.test.ts が hint 文言と欄の存在を固定する"
+    verified_at: 2026-12-09
   - id: ux6_home_sparkline_daily_purchases
     surface: src/components/site/home/HomePurchaseSparkline.tsx
     quote: "Daily paid attempts and settled purchases"

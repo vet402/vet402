@@ -1,14 +1,16 @@
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { PRO_PLANS } from "@/lib/billing/plans";
 import {
+  accounts,
   apiKeys,
   indexerCheckpoints,
   watchlistEntries,
   x402DelistingEvents,
   x402Endpoints,
 } from "@/lib/db/schema";
+import { buildSellerChangeAlertMail } from "@/lib/observatory/seller-change-alert-mail";
+import { sendMail, type SendResult } from "@/lib/mail/send";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import {
   dispatchWebhookEvent,
@@ -56,6 +58,8 @@ type DispatchFn = (
   payload: unknown,
   options?: { eventId?: string; countFailure?: boolean },
 ) => Promise<WebhookDeliveryResult[] | void>;
+
+type SendMailFn = (input: Parameters<typeof sendMail>[0]) => Promise<SendResult>;
 
 /** 1 回の実行の中で、届かなかった宛先へ送り直す回数と待ち（指数で伸ばす）。他の行の配信を長く止めない上限。 */
 export const NOTIFY_RETRY_ATTEMPTS = 2;
@@ -115,10 +119,11 @@ async function writeCheckpoint(cursor: string): Promise<void> {
 }
 
 export async function notifyAllowlistChanges(
-  options: { dispatch?: DispatchFn } = {},
+  options: { dispatch?: DispatchFn; sendMail?: SendMailFn } = {},
 ): Promise<AllowlistNotifySummary> {
   if (!paidChangeNotifyEnabled()) return { processed: 0, dispatched: 0, cursor: null };
   const dispatch = options.dispatch ?? dispatchWebhookEvent;
+  const mailFn = options.sendMail ?? sendMail;
   const db = getDb();
   if (!db) return { processed: 0, dispatched: 0, cursor: null };
 
@@ -190,10 +195,11 @@ export async function notifyAllowlistChanges(
           apiKeyId: watchlistEntries.apiKeyId,
           userId: apiKeys.userId,
           keyId: apiKeys.id,
-          plan: apiKeys.plan,
+          ownerEmail: accounts.email,
         })
         .from(watchlistEntries)
         .innerJoin(apiKeys, eq(watchlistEntries.apiKeyId, apiKeys.id))
+        .leftJoin(accounts, eq(apiKeys.userId, accounts.id))
         .where(
           and(
             eq(watchlistEntries.targetType, "seller"),
@@ -204,9 +210,12 @@ export async function notifyAllowlistChanges(
 
       for (const w of watches) {
         const ownerId = w.userId ?? w.keyId;
-        if (!PRO_PLANS.has(w.plan as "pro" | "scale")) continue;
         if (await paidNotifyBlockedForOwner(ownerId)) continue;
         if (await sellerSelfExclusionForOwner(ownerId, sellerHost)) continue;
+        if (w.ownerEmail) {
+          const mail = buildSellerChangeAlertMail(payload);
+          await mailFn({ to: w.ownerEmail, subject: mail.subject, text: mail.text });
+        }
         const ok = await dispatchWithRetry(
           dispatch,
           w.apiKeyId,

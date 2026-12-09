@@ -3,6 +3,7 @@ import { z } from "zod";
 import { applyRateLimit, authenticateApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress, parseAgentId } from "@/lib/chain/client";
 import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor, watchlistLimitFor } from "@/lib/billing/plans";
+import { freeSellerWatchUpgradeBody } from "@/lib/billing/seller-watch-upgrade";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { addWatch, listWatchlist } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -76,7 +77,10 @@ export async function POST(request: NextRequest) {
         );
       }
       if (result.error === "plan_upgrade_required") {
-        return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
+        return NextResponse.json(
+          targetType === "seller" && plan === "free" ? freeSellerWatchUpgradeBody() : { error: "plan_upgrade_required" },
+          { status: 403 },
+        );
       }
       if (result.error === "seller_self_watch") {
         return NextResponse.json({ error: "seller_self_watch" }, { status: 409 });

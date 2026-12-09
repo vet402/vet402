@@ -2,7 +2,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
 import { watchlistEntries, x402Endpoints } from "./db/schema";
-import { PRO_PLANS } from "./billing/plans";
 import { paidChangeNotifyEnabled } from "./observatory/paid-change-notify";
 import { parseSellerHostParam, sellerHostSql } from "./sellers/host";
 import {
@@ -96,7 +95,7 @@ export async function addWatch(params: {
 > {
   if (params.targetType === "seller") {
     if (!paidChangeNotifyEnabled()) return { error: "unsupported_target_type" };
-    if (!PRO_PLANS.has(params.plan as "pro" | "scale") || sellerChangeAlertsLimitFor(params.plan) <= 0) {
+    if (sellerChangeAlertsLimitFor(params.plan) <= 0) {
       return { error: "plan_upgrade_required" };
     }
     if (!params.ownerId) return { error: "store_unavailable" };
@@ -137,11 +136,10 @@ export async function addWatch(params: {
         ),
       );
     const existingCount = Number(count[0]?.n ?? 0);
-    if (
-      isSeller
-        ? sellerChangeAlertCreateLimitReached(existingCount, params.plan)
-        : watchlistCreateLimitReached(existingCount, params.plan)
-    ) {
+    if (isSeller ? sellerChangeAlertCreateLimitReached(existingCount, params.plan) : watchlistCreateLimitReached(existingCount, params.plan)) {
+      if (isSeller && params.plan === "free") {
+        return { error: "plan_upgrade_required" };
+      }
       return { error: "limit_reached" };
     }
     const inserted = await db

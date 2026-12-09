@@ -1,3 +1,5 @@
+import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
+
 export const BILLING_PLANS = {
   free: {
     name: "Free",
@@ -8,7 +10,7 @@ export const BILLING_PLANS = {
     stripePriceId: null,
     webhookLimit: 1,
     watchlistLimit: 10,
-    sellerChangeAlertsLimit: 0,
+    sellerChangeAlertsLimit: FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT,
     historyApi: false,
   },
   pro: {

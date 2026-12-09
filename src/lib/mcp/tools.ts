@@ -25,6 +25,7 @@ import { isDelivered } from "@/lib/observatory/delivery";
 import { resolveSellerPage, type SellerPageData, type ShownRow } from "@/lib/sellers/board";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { diagnoseUrlFor } from "@/lib/api/diagnose-url";
+import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
 import type { DecideRequest } from "@/lib/decision/decide";
 import { settledVerdictAlternativesOf, verdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
@@ -407,48 +408,51 @@ export async function checkSeller(
     const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
-    return fitBudget<CheckSellerOutput>(
-      {
-        evidence_age: null,
-        canonical_url: null,
-        method: method ?? null,
-        not_in_catalog: true,
-        recommendation: null,
-        reason_codes: [],
-        reasons: [],
-        delivery: null,
-        l0_status: null,
-        verified_terms: null,
-        verified_pay_to_by_network: [],
-        pay_to_flags: [],
-        spending_halted: null,
-        refunds: null,
-        freshness: null,
-        l1_purchases: [],
-        same_host_listings: same.map((e) => ({
-          url: e.canonical_url,
-          method: e.method,
-          catalog_status: e.catalog_status,
-          record_url: recordUrlOf(e.observatory_id),
-        })),
-        listing_sources: listingSources(),
-        note: OUTPUT_TEXT.notInCatalog,
-        record_url: null,
-        method_url: METHOD_URL,
-        diagnose_url: diagnoseUrlFor(input.url),
-        as_of: now.toISOString(),
-        truncated: false,
-        next_action: null,
-        rules_version: publicRulesVersion(now),
-        alternatives: [],
-        inputShapeHash: null,
-      },
-      ["same_host_listings"],
-    );
+    return {
+      ...fitBudget<CheckSellerOutput>(
+        {
+          evidence_age: null,
+          canonical_url: null,
+          method: method ?? null,
+          not_in_catalog: true,
+          recommendation: null,
+          reason_codes: [],
+          reasons: [],
+          delivery: null,
+          l0_status: null,
+          verified_terms: null,
+          verified_pay_to_by_network: [],
+          pay_to_flags: [],
+          spending_halted: null,
+          refunds: null,
+          freshness: null,
+          l1_purchases: [],
+          same_host_listings: same.map((e) => ({
+            url: e.canonical_url,
+            method: e.method,
+            catalog_status: e.catalog_status,
+            record_url: recordUrlOf(e.observatory_id),
+          })),
+          listing_sources: listingSources(),
+          note: OUTPUT_TEXT.notInCatalog,
+          record_url: null,
+          method_url: METHOD_URL,
+          diagnose_url: diagnoseUrlFor(input.url),
+          as_of: now.toISOString(),
+          truncated: false,
+          next_action: null,
+          rules_version: publicRulesVersion(now),
+          alternatives: [],
+          inputShapeHash: null,
+        },
+        ["same_host_listings"],
+      ),
+      watch: CHECK_SELLER_WATCH_HINT,
+    };
   }
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
-  const out: CheckSellerOutput = {
+  const out: Omit<CheckSellerOutput, "watch"> = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
     method: resource.method,
@@ -535,7 +539,7 @@ export async function checkSeller(
     fitBudget(out, ["l1_purchases", "reason_codes"]);
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
-  return out;
+  return { ...out, watch: CHECK_SELLER_WATCH_HINT };
 }
 
 // ------------------------------------------------------------

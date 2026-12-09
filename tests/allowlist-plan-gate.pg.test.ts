@@ -31,7 +31,7 @@ if (!TEST_DB) {
     return ep!;
   }
 
-  test("flag on: free key cannot register seller; pro and scale can", async () => {
+  test("flag on: free key can register seller watches (up to cap); pro and scale can", async () => {
     const prevFlag = process.env.PAID_CHANGE_NOTIFY;
     process.env.PAID_CHANGE_NOTIFY = "1";
     try {
@@ -49,7 +49,7 @@ if (!TEST_DB) {
         targetType: "seller",
         target: "shop-a.example",
       });
-      assert.deepEqual(freeAttempt, { error: "plan_upgrade_required" });
+      assert.ok("id" in freeAttempt);
 
       const proKey = await createApiKey({ plan: "pro", name: "pro-buyer" });
       const proOk = await addWatch({
@@ -205,7 +205,7 @@ if (!TEST_DB) {
           delivered.push(apiKeyId);
         },
       });
-      assert.equal(delivered.length, 0);
+      assert.equal(delivered.length, 1, "downgraded free keys still receive seller change webhooks for active watches");
       const watches = await db
         .select()
         .from(schema.watchlistEntries)

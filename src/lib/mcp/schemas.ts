@@ -388,6 +388,16 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or no query/body field or is not in the catalog.",
       ),
+    watch: z
+      .object({
+        hint: z.string(),
+        url: z.string(),
+      })
+      .strict()
+      .optional()
+      .describe(
+        "Since 2026-12-09. How to watch seller hosts for payTo or verdict changes with a free API key (does not change recommendation).",
+      ),
   })
   .strict();
 

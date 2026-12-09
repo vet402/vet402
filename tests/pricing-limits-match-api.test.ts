@@ -81,7 +81,7 @@ test("approved per-plan values (owner, 2026-11-29): prices unchanged, caps as de
     return [id, p.monthlyUsd, p.monthlyLimit, p.webhookLimit, p.watchlistLimit, p.historyApi, p.sellerChangeAlertsLimit];
   });
   assert.deepEqual(got, [
-    ["free", 0, 3_000, 1, 10, false, 0],
+    ["free", 0, 3_000, 1, 10, false, 3],
     ["pro", 49, 50_000, 5, 50, true, 50],
     ["scale", 199, 500_000, 25, 500, true, 50],
   ]);

@@ -499,6 +499,8 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/decision/reason-codes.ts")));
   // 2026-11-21: /docs/api の endpoint カード本文（初回 HTML を軽くするため page から分離）。
   out.push(relative(ROOT, join(ROOT, "src/lib/docs/api-endpoints-data.tsx")));
+  // 2026-12-09: 鍵なし check / MCP check_x402_seller の watch 欄（公開 JSON のコピー）。
+  out.push(relative(ROOT, join(ROOT, "src/lib/api/check-seller-watch-hint.ts")));
   // 2026-11-21 UX4: /docs/api の Quickstart 以降（初回 HTML を軽くするため page から分離）。
   out.push(relative(ROOT, join(ROOT, "src/components/docs/ApiDocsRest.tsx")));
   // 2026-10-21: public/llms.txt は静的ファイルで、page.tsx の走査に入らない。

@@ -5,7 +5,7 @@ import {
   authenticateApiRequest,
   withRateLimitHeaders,
 } from "@/lib/api/guard";
-import { billingPlanIdFromAuth, webhookLimitFor } from "@/lib/billing/plans";
+import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor, webhookLimitFor } from "@/lib/billing/plans";
 import {
   createWebhook,
   isSafeWebhookUrl,
@@ -14,7 +14,6 @@ import {
   listWebhookEvents,
   listWebhooks,
 } from "@/lib/webhooks";
-import { PRO_PLANS } from "@/lib/billing/plans";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { paidNotifyBlockedForOwner } from "@/lib/observatory/seller-self-exclusion";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -98,7 +97,7 @@ export async function POST(request: NextRequest) {
     if (!paidChangeNotifyEnabled()) {
       return NextResponse.json({ error: "unknown_event", detail: "seller change events are not enabled" }, { status: 400 });
     }
-    if (!PRO_PLANS.has(auth.ctx.plan as "pro" | "scale")) {
+    if (sellerChangeAlertsLimitFor(billingPlanIdFromAuth(auth.ctx.plan)) <= 0) {
       return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
     }
     if (auth.ctx.ownerId && (await paidNotifyBlockedForOwner(auth.ctx.ownerId))) {
