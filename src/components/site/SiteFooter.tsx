@@ -40,13 +40,8 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
     links: [
       { label: "What is x402", href: "/x402" },
       { label: "Check a seller", href: "/#lp-paste-url" },
-      { label: "Seller reputation API", href: "/x402/seller-reputation-api" },
-      { label: "x402 trust score", href: "/x402/trust-score" },
       { label: "Agent payment safety", href: "/x402/agent-payment-safety" },
       { label: "x402 by chain", href: "/x402/chains" },
-      { label: "Stablecoin payments", href: "/x402/stablecoin-payments" },
-      { label: "What is ERC-8004", href: "/erc-8004" },
-      { label: "Glossary", href: "/x402/glossary" },
     ],
   },
   {
@@ -55,12 +50,9 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
     links: [
       { label: "Observatory", href: "/observatory" },
       { label: "State of x402", href: "/observatory/state" },
-      { label: "Impact ledger", href: "/impact" },
       { label: "Decisions", href: "/decisions" },
       // 2026-08-13 UX監査R1 [C8]: 「Corrections are logged publicly」の約束の帳簿。
       { label: "Corrections", href: "/corrections" },
-      // 2026-11-27 F9: vet402 が自分に課す決まりと失敗の帰属。
-      { label: "Integrity Terms", href: "/integrity" },
     ],
   },
   {
@@ -70,11 +62,7 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
       { label: "Connect", href: "/connect" },
       { label: "API reference", href: "/docs/api" },
       { label: "Get API key", href: "/signup" },
-      { label: "Dashboard", href: "/dashboard" },
-      { label: "Verify a payee", href: "/payee" },
       { label: "Sellers", href: "/sellers" },
-      // 2026-12-07: vet402 を使った名前のある人・組織（本人の公開の発言つき）。
-      { label: "Who uses vet402", href: "/integrations" },
     ],
   },
   {
@@ -82,21 +70,19 @@ const COLUMNS: { caption: string; label: string; links: { label: string; href: s
     label: "About vet402",
     links: [
       { label: "About vet402", href: "/about" },
-      { label: "FAQ", href: "/faq" },
+      { label: "Who uses vet402", href: "/integrations" },
       { label: "Blog", href: "/blog" },
-      { label: "Status", href: "/status" },
       // 2026-08-14: 公開の運営者介入ログ（credible-neutrality の担保）。
-      { label: "Operator log", href: "/operator-log" },
       // 2026-09-02: LP §5 末尾の「Follow the build」箱を段落へ畳んだぶん、外部の 2 本は
       // サイト全頁から辿れる奥付にも置く。
       { label: "X @vet402_com", href: "https://x.com/vet402_com" },
-      { label: "GitHub", href: "https://github.com/vet402/vet402" },
     ],
   },
 ];
 
 // 法務と機械向け。約束として要るが、初見の読者の次の一手ではないので 1 行に落とす。
 const SMALL_PRINT_LINKS = [
+  { label: "Integrity Terms", href: "/integrity" },
   { label: "Terms", href: "/legal/terms" },
   { label: "Privacy", href: "/legal/privacy" },
   { label: "Legal notice", href: "/legal/notice" },
@@ -106,6 +92,7 @@ const SMALL_PRINT_LINKS = [
   { label: "Contact", href: "/legal/notice#contact" },
   { label: "RSS", href: "/blog/rss.xml" },
   { label: "llms.txt", href: "/llms.txt" },
+  { label: "GitHub", href: "https://github.com/vet402/vet402" },
 ];
 
 export function SiteFooter({ pathname = "" }: { pathname?: string }) {

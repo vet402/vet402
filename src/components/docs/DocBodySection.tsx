@@ -9,7 +9,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 export default function DocBodySection({
   id,
   title,
-  className = "space-y-3",
+  className = "space-y-3 pt-4",
   defaultOpen = false,
   children,
 }: {
@@ -32,10 +32,24 @@ export default function DocBodySection({
   }, [id]);
 
   return (
-    <details id={id} ref={ref} className="group scroll-mt-32 border-0" {...(defaultOpen ? { open: true } : {})}>
+    <details
+      id={id}
+      ref={ref}
+      className="group mt-10 scroll-mt-32 border-0 first:mt-0"
+      {...(defaultOpen ? { open: true } : {})}
+    >
+      {/* 2026-12-09: closed sections read as one even list (40px apart, a + on the right)
+          instead of a section-gap and an "Expand this section" line under every heading. */}
       <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-        <h2 className="sec-head">{title}</h2>
-        <span className="mt-1 block text-xs text-brand-lift group-open:hidden">Expand this section</span>
+        <h2 className="sec-head !mt-0 items-baseline">
+          <span className="min-w-0 flex-1">{title}</span>
+          <span aria-hidden="true" className="flex-none font-mono font-normal group-open:hidden">
+            +
+          </span>
+          <span aria-hidden="true" className="hidden flex-none font-mono font-normal group-open:inline">
+            −
+          </span>
+        </h2>
       </summary>
       <div className={className}>{children}</div>
     </details>
