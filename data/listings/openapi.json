@@ -12453,7 +12453,7 @@
     },
     "/api/v1/paid/check": {
       "get": {
-        "description": "Same JSON as `GET /api/v1/check` for one seller URL, without the per-IP\nminute cap: ALLOW, WARN or BLOCK from purchases vet402 made with its own\nmoney, with the transaction linked where one exists. 0.002 USDC per\nanswered call, no account.\nWithout a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`\n(base64 JSON, also the body), scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\nEIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402\ncarries `extensions.bazaar`. When the Solana rail is on, the same 402\nalso carries an MPP `WWW-Authenticate: Payment` challenge.\nA URL with no record (`not_in_catalog: true`) and any non-200 answer are\nreturned with `charged: false` and nothing is settled.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or\n`Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing\nwhen the facilitator reports it. `unknown` means the facilitator gave no\nclear answer and the payment may or may not have moved.\n",
+        "description": "The same fields as `GET /api/v1/check` for one seller URL, plus `history`\n(published verdict transitions and correction rows for that seller host,\nnewest first), without the per-IP minute cap: ALLOW, WARN or BLOCK from\npurchases vet402 made with its own money, with the transaction linked\nwhere one exists. 0.002 USDC per answered call, no account.\nWithout a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`\n(base64 JSON, also the body), scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\nEIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402\ncarries `extensions.bazaar`. When the Solana rail is on, the same 402\nalso carries an MPP `WWW-Authenticate: Payment` challenge.\nA URL with no record (`not_in_catalog: true`) and any non-200 answer are\nreturned with `charged: false` and nothing is settled.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or\n`Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing\nwhen the facilitator reports it. `unknown` means the facilitator gave no\nclear answer and the payment may or may not have moved.\n",
         "operationId": "checkX402SellerPaid",
         "parameters": [
           {
@@ -12488,7 +12488,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The same document as GET /api/v1/check. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+            "description": "The check document plus `history`. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
           },
           "400": {
             "description": "invalid_query, invalid_url or invalid_method (charged false)"

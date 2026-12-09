@@ -2524,10 +2524,11 @@ paths:
       tags: [Observatory]
       summary: Paid per call over x402 — before your agent pays an x402 URL, what vet402 recorded when it paid that seller
       description: |
-        Same JSON as `GET /api/v1/check` for one seller URL, without the per-IP
-        minute cap: ALLOW, WARN or BLOCK from purchases vet402 made with its own
-        money, with the transaction linked where one exists. 0.002 USDC per
-        answered call, no account.
+        The same fields as `GET /api/v1/check` for one seller URL, plus `history`
+        (published verdict transitions and correction rows for that seller host,
+        newest first), without the per-IP minute cap: ALLOW, WARN or BLOCK from
+        purchases vet402 made with its own money, with the transaction linked
+        where one exists. 0.002 USDC per answered call, no account.
         Without a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`
         (base64 JSON, also the body), scheme `exact`, network `eip155:8453`,
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
@@ -2560,7 +2561,7 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The same document as GET /api/v1/check. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+          description: "The check document plus `history`. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "402":

@@ -11,7 +11,7 @@ openapi:
 
 vet402 buys from listed x402 and MPP sellers with its own wallets, re-reads each payment on chain, and records whether the paid call returned content. `GET /api/v1/paid/check?url=<seller URL>` returns that record for one URL.
 
-The answer is the same JSON as the free `GET https://vet402.com/api/v1/check`, which allows 60 calls per minute per IP. The paid route has no per-minute cap after payment. Each call costs $0.002 in USDC, on Solana through MPP or on Base through x402.
+The answer carries the same fields as the free `GET https://vet402.com/api/v1/check`, plus published seller verdict history, which allows 60 calls per minute per IP on the free route. The paid route has no per-minute cap after payment. Each call costs $0.002 in USDC, on Solana through MPP or on Base through x402.
 
 ## Spend-aware usage
 

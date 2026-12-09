@@ -1,0 +1,179 @@
+import { desc, eq, sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { rowsOf } from "@/lib/settlements/upsert";
+import { SITE_URL } from "@/lib/site-url";
+import { parseSellerHostParam, sellerHostResourceKeyWhere, sellerHostSql } from "@/lib/sellers/host";
+import { publicDeliveryEventVisible } from "@/lib/observatory/delivery-feed";
+import { toPublicChange } from "@/lib/observatory/public-change";
+import { x402DelistingEvents, x402Endpoints } from "@/lib/db/schema";
+
+/** How far back paid /check history reads published verdict transitions and corrections. */
+export const PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS = 366;
+
+/** Cap on history rows returned on a settled paid /check answer (newest first). */
+export const PAID_CHECK_SELLER_HISTORY_MAX_CHANGES = 20;
+
+export type PaidCheckSellerHistoryChange = {
+  at: string;
+  from: string;
+  to: string;
+  reason: string;
+  evidenceUrl?: string;
+};
+
+export type PaidCheckSellerHistory = {
+  changes: PaidCheckSellerHistoryChange[];
+  window: { days: number };
+  asOf: string;
+};
+
+function verdictWordFromJson(v: unknown): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.word === "string") return o.word;
+  if (typeof o.publishedVerdict === "string") return o.publishedVerdict;
+  if (typeof o.recommendation === "string") return o.recommendation;
+  return null;
+}
+
+function rowToHistoryChange(input: {
+  at: string;
+  from: unknown;
+  to: unknown;
+  reason: string;
+  evidenceUrl?: string;
+}): PaidCheckSellerHistoryChange | null {
+  const from = verdictWordFromJson(input.from);
+  const to = verdictWordFromJson(input.to);
+  if (!from || !to || from === to) return null;
+  const out: PaidCheckSellerHistoryChange = { at: input.at, from, to, reason: input.reason };
+  if (input.evidenceUrl) out.evidenceUrl = input.evidenceUrl;
+  return out;
+}
+
+async function listVerdictTransitionsForHost(host: string, limit: number): Promise<PaidCheckSellerHistoryChange[]> {
+  const db = getDb();
+  if (!db) return [];
+  const rk = sql`${x402Endpoints.resourceKey}`;
+  try {
+    const rows = await db
+      .select({
+        id: x402DelistingEvents.id,
+        endpointId: x402DelistingEvents.endpointId,
+        eventType: x402DelistingEvents.eventType,
+        detectedOn: x402DelistingEvents.detectedOn,
+        prevValue: x402DelistingEvents.prevValue,
+        newValue: x402DelistingEvents.newValue,
+        createdAt: x402DelistingEvents.createdAt,
+        resourceKey: x402Endpoints.resourceKey,
+      })
+      .from(x402DelistingEvents)
+      .innerJoin(x402Endpoints, eq(x402DelistingEvents.endpointId, x402Endpoints.id))
+      .where(
+        sql`${sellerHostSql(rk)} = ${host}::text
+            AND ${x402DelistingEvents.eventType} = 'verdict_changed'
+            AND ${x402DelistingEvents.createdAt} >= now() - make_interval(days => ${PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS})
+            AND ${sql.raw(publicDeliveryEventVisible("x402_delisting_events"))}`,
+      )
+      .orderBy(desc(x402DelistingEvents.createdAt), desc(x402DelistingEvents.id))
+      .limit(limit);
+
+    const out: PaidCheckSellerHistoryChange[] = [];
+    for (const row of rows) {
+      const change = toPublicChange({
+        id: row.id,
+        endpointId: row.endpointId,
+        eventType: row.eventType,
+        detectedOn: row.detectedOn,
+        prevValue: row.prevValue,
+        newValue: row.newValue,
+        createdAt: row.createdAt,
+        resourceKey: row.resourceKey,
+      });
+      if (!change || change.type !== "seller.verdict_changed") continue;
+      const mapped = rowToHistoryChange({
+        at: change.publishedAt,
+        from: change.before,
+        to: change.after,
+        reason: "verdict_changed",
+        evidenceUrl: change.recordUrl,
+      });
+      if (mapped) out.push(mapped);
+    }
+    return out;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return [];
+    throw error;
+  }
+}
+
+async function listVerdictCorrectionsForHost(host: string, limit: number): Promise<PaidCheckSellerHistoryChange[]> {
+  const db = getDb();
+  if (!db) return [];
+  try {
+    const rows = rowsOf<{
+      id: string;
+      subject_id: string;
+      before: unknown;
+      after: unknown;
+      reason: string;
+      created_at: string;
+    }>(
+      await db.execute(sql`
+        SELECT cl.id::text AS id, cl.subject_id, cl.before, cl.after, cl.reason, cl.created_at::text AS created_at
+        FROM correction_log cl
+        INNER JOIN x402_endpoints ep ON cl.subject_type = 'endpoint' AND cl.subject_id = ep.id::text
+        WHERE cl.reason <> 'settlement_backfill'
+          AND cl.created_at >= now() - make_interval(days => ${PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS})
+          AND ${sellerHostResourceKeyWhere(sql`ep.resource_key`, host)}
+        ORDER BY cl.created_at DESC, cl.id DESC
+        LIMIT ${limit}
+      `),
+    );
+    const out: PaidCheckSellerHistoryChange[] = [];
+    for (const row of rows) {
+      const mapped = rowToHistoryChange({
+        at: new Date(row.created_at).toISOString(),
+        from: row.before,
+        to: row.after,
+        reason: row.reason,
+        evidenceUrl: `${SITE_URL}/observatory/e/${row.subject_id}`,
+      });
+      if (mapped) out.push(mapped);
+    }
+    return out;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return [];
+    throw error;
+  }
+}
+
+export async function readPaidCheckSellerVerdictHistory(
+  sellerHost: string,
+  asOf: Date = new Date(),
+): Promise<PaidCheckSellerHistory> {
+  const host = parseSellerHostParam(sellerHost);
+  const empty: PaidCheckSellerHistory = {
+    changes: [],
+    window: { days: PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS },
+    asOf: asOf.toISOString(),
+  };
+  if (!host) return empty;
+
+  const fetchLimit = PAID_CHECK_SELLER_HISTORY_MAX_CHANGES + 5;
+  const [transitions, corrections] = await Promise.all([
+    listVerdictTransitionsForHost(host, fetchLimit),
+    listVerdictCorrectionsForHost(host, fetchLimit),
+  ]);
+
+  const merged = [...transitions, ...corrections]
+    .sort((a, b) => {
+      const t = b.at.localeCompare(a.at);
+      if (t !== 0) return t;
+      return b.reason.localeCompare(a.reason);
+    })
+    .slice(0, PAID_CHECK_SELLER_HISTORY_MAX_CHANGES);
+
+  return { changes: merged, window: { days: PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS }, asOf: asOf.toISOString() };
+}

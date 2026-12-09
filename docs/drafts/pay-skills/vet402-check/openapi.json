@@ -26,7 +26,7 @@
       "get": {
         "operationId": "paidCheckX402Seller",
         "summary": "Check one x402 or MPP seller URL against vet402's purchase record",
-        "description": "Return vet402's purchase record for one x402 or MPP seller URL: recommendation, reason codes, delivery, the payTo, amount and network it paid, and the public record URL. Same JSON as the free GET /api/v1/check.",
+        "description": "Return vet402's purchase record for one x402 or MPP seller URL: recommendation, reason codes, delivery, the payTo, amount and network it paid, and the public record URL. The same fields as the free GET /api/v1/check, plus seller verdict history.",
         "parameters": [
           {
             "in": "query",

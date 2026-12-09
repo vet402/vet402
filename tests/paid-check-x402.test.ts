@@ -10,6 +10,7 @@ import { createHmac } from "node:crypto";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
 import { handlePaidCheck } from "@/lib/paid-check/handler";
+import { enrichPaidCheckResponse } from "@/lib/paid-check/enrich-response";
 import { paidCheckDiscovery } from "@/lib/paid-check/bazaar";
 import { verifyMppPushPayment } from "@/lib/paid-check/mpp-verify";
 import { b64json, USDC, paymentRequirements, type BasePaymentPayload } from "@/lib/x402/base-usdc";
@@ -130,6 +131,26 @@ test("x402: settled payment returns the answer and records one ledger row", asyn
     assert.deepEqual(await res.json(), VERDICT);
     assert.equal(res.headers.get("X-Payment-Status"), "settled");
     assert.equal(rows.length, 1);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("x402: settled paid route answer includes seller history when enriched", async () => {
+  const fx = facilitator(settled);
+  const history = {
+    changes: [{ at: "2026-12-09T00:00:00.000Z", from: "fail", to: "pass", reason: "verdict_changed" }],
+    window: { days: 366 },
+    asOf: "2026-12-10T00:00:00.000Z",
+  };
+  try {
+    const req = await paidRequest(await signedPayment());
+    const inner = await handlePaidCheck(req, { handleCheck: answer(VERDICT), recordOverage: async () => {} });
+    const res = await enrichPaidCheckResponse(inner, req, { readHistory: async () => history });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.history, history);
+    assert.deepEqual({ ...body, history: undefined }, { ...VERDICT, history: undefined });
   } finally {
     fx.restore();
   }

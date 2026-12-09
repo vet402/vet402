@@ -23,7 +23,7 @@ export const PAID_CHECK_TAGS = [
  * settled purchases (Circle Gateway) have no per-purchase tx.
  */
 export const PAID_CHECK_DESCRIPTION =
-  "Before your agent pays an x402 URL, ask whether that seller actually delivered: ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. Same JSON as the free GET /api/v1/check, without the per-IP minute cap. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
+  "Before your agent pays an x402 URL, ask whether that seller actually delivered: ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. The same fields as the free GET /api/v1/check, plus published seller verdict history, without the per-IP minute cap. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
 
 export const PAID_CHECK_ICON_URL = "https://vet402.com/icon.png";
 
@@ -32,7 +32,7 @@ export const PAID_CHECK_EXAMPLE_SELLER = "https://api.exa.ai/search";
 
 /**
  * Trimmed from a real free-route answer for PAID_CHECK_EXAMPLE_SELLER
- * (GET https://vet402.com/api/v1/check, 2026-12-08). The paid answer is the same JSON.
+ * (GET https://vet402.com/api/v1/check, 2026-12-08). The paid answer adds history on top.
  */
 export const PAID_CHECK_OUTPUT_EXAMPLE = {
   canonical_url: "https://api.exa.ai/search",

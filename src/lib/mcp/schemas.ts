@@ -392,6 +392,9 @@ export const checkSellerOutput = z
       .object({
         hint: z.string(),
         url: z.string(),
+        signupUrl: z.string().optional(),
+        watchlistPostExample: z.string().optional(),
+        freeSellerHosts: z.number().int().optional(),
       })
       .strict()
       .optional()
