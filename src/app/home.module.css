@@ -902,6 +902,42 @@
     color: var(--lp-ink-2);
   }
 }
+.relyList {
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 24px 40px;
+  max-width: 56em;
+}
+@media (min-width: 768px) {
+  .relyList {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.relyTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--lp-ink);
+}
+.relyBody {
+  margin: 6px 0 8px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--lp-ink-2);
+  text-wrap: pretty;
+}
+.relyLink {
+  font-size: 0.9375rem;
+  color: var(--lp-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.relyLink:hover {
+  color: var(--lp-ink-2);
+}
 .linkName {
   display: block;
   font-weight: 600;
@@ -1347,6 +1383,7 @@
   text-decoration-line: none;
 }
 .lp .body a,
+.lp .relyLink,
 .lp .readAt a,
 .lp .recordFoot a,
 .lp .heroNote a {

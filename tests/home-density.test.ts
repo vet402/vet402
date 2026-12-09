@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 /** オーナー承認なしに main 直下の section を増やしてはいけない上限 */
-/** FIX UX2: hero, entry cards, ERC-8004, use vet402, pricing (below the fold). 2026-12-01 LP cleanup. */
-const HOME_MAIN_SECTION_MAX = 5;
+/** FIX UX2: hero, entry cards, ERC-8004, use vet402, pricing (below the fold). 2026-12-01 LP cleanup.
+ *  2026-12-09: 6 に。「Why you can rely on it」の節を実画面で見せ、オーナーが承認（「1〜3 は全部承認」）。 */
+const HOME_MAIN_SECTION_MAX = 6;
 
 /** オーナー承認なしにエントリカードを増やしてはいけない上限 */
 const HOME_ENTRY_CARD_MAX = 3;

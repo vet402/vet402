@@ -1,3 +1,4 @@
+import { RelyFacts } from "@/components/site/RelyFacts";
 import type { Viewport } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -396,6 +397,18 @@ export default async function Home() {
         </section>
 
         {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
+
+        {/* 2026-12-09 オーナー「躊躇う必要がない理由もサイト上でユーザーが把握できるようにしておいて」 */}
+        <section aria-labelledby="lp-rely" className={s.section}>
+          <RelyFacts
+            headingId="lp-rely"
+            headingClassName={s.h2}
+            listClassName={s.relyList}
+            titleClassName={s.relyTitle}
+            bodyClassName={s.relyBody}
+            linkClassName={s.relyLink}
+          />
+        </section>
 
         <section aria-labelledby="lp-entries" className={s.section}>
           <h2 id="lp-entries" className={s.h2}>
