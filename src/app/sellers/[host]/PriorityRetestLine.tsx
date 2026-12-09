@@ -9,11 +9,12 @@ import { priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-pric
 export default function PriorityRetestLine({ host }: { host: string }) {
   const safe = parseSellerHostParam(host);
   if (!safe) return null;
+  // 2026-12-09 オーナー決定で有料の優先測り直しを止めている間は、払う案内を出さない。
+  void priorityRetestPriceLabel;
   return (
     <p className="doc-p mt-4 scroll-mt-24" id="priority-re-measure">
-      Need a sooner re-measure? A paid priority re-measure costs {priorityRetestPriceLabel()} on Base over x402. POST
-      the listing URL to <code>/api/v1/sellers/priority-retest</code>, and vet402 runs L0 within 1 hour and L1 within
-      24 hours.{" "}
+      Need a sooner re-measure? The paid priority re-measure is paused while vet402 fixes how it schedules the
+      purchase, and no payment is taken.{" "}
       <Link className="underline" href={`/sellers/plan?host=${encodeURIComponent(safe)}`}>
         The free re-measure request
       </Link>{" "}

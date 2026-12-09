@@ -10037,6 +10037,7 @@ components:
             - too_many_items
             - invalid_host
             - not_in_catalog
+            - priority_retest_paused
             - invalid_after
             - invalid_delivery
             - invalid_body
