@@ -40,7 +40,7 @@ import {
   getObservatoryStatsCached,
   getUnverifiedBreakdownCached,
 } from "@/lib/observatory/cached-reads";
-import { methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
+import { METHODOLOGY_LAST_CHANGED, methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
 import { OBSERVATORY_VOCABULARY, vocabularyJsonLd } from "@/lib/observatory/vocabulary";
 import MethodologyVocabularyFold from "@/components/observatory/MethodologyVocabularyFold";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
@@ -63,6 +63,8 @@ import { LATE_SETTLEMENT_BACKDATE_MINUTES, LATE_SETTLEMENT_WINDOW_MINUTES } from
 import {
   L1_CELO_PAID_TIMEOUT_MS,
   L1_CELO_PAID_TIMEOUT_SINCE,
+  L1_LONG_WAIT_MAX_PER_RUN,
+  L1_LONG_WAIT_PAID_TIMEOUT_MS,
   L1_REQUEST_TIMEOUT_MS,
   L1_XRPL_PAID_TIMEOUT_MS,
   L1_XRPL_PAID_TIMEOUT_SINCE,
@@ -70,7 +72,12 @@ import {
 import { L0_REASON_CODES } from "@/lib/observatory/l0-reasons";
 import { L0_BODY_CAP_BYTES, L0_BODY_CAP_RAISED_ON } from "@/lib/observatory/l0-probe";
 import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
-import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
+import { l0ProbeScheduleLabel, l1LongWaitScheduleLabel, priorityRetestScheduleLabel } from "@/lib/observatory/l0-schedule";
+import { priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import { SELLER_RETEST_MAX_PER_RUN } from "@/lib/observatory/seller-retest-requests";
+import { TEMPO_REQUIRED_CONFIRMATIONS } from "@/lib/observatory/settlement-verify-tempo";
+import { MERKLE_ROOT_LINE_FROM_DAY, MERKLE_ROOT_LINE_PREFIX } from "@/lib/receipts/inclusion-proof";
+import { ANCHOR_COMMITMENTS_TAG } from "@/lib/observatory/anchor-base";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
 import { PRICE_AT_OR_BELOW_SINCE } from "@/lib/observatory/price-at-or-below";
 import { TableScroll } from "@/components/site/TableScroll";
@@ -139,7 +146,7 @@ export default async function ObservatoryMethodologyPage() {
     headline: METHODOLOGY_SEO_TITLE,
     description: METHODOLOGY_BLURB,
     url: `${SITE_URL}/observatory/methodology`,
-    dateModified: "2026-10-26",
+    dateModified: METHODOLOGY_LAST_CHANGED,
     author: publisherOrg(),
     publisher: publisherOrg(),
     inLanguage: "en",
@@ -535,7 +542,8 @@ export default async function ObservatoryMethodologyPage() {
           listing&apos;s <code>maxTimeoutSeconds</code> to be no longer than that and the row to name
           no transfer. A paid request on Celo waits{" "}
           {(L1_CELO_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_CELO_PAID_TIMEOUT_SINCE}, because some Celo facilitators answer only after the on-chain receipt. A paid request on XRPL waits{" "}
-          {(L1_XRPL_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_XRPL_PAID_TIMEOUT_SINCE}, because some sellers answer only after the ledger settlement is confirmed. A signed payment refused with <code>402</code> on a paid request that
+          {(L1_XRPL_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_XRPL_PAID_TIMEOUT_SINCE}, because some sellers answer only after the ledger settlement is confirmed. A purchase made on the long-wait run (see below) waits{" "}
+          {(L1_LONG_WAIT_PAID_TIMEOUT_MS / 1000).toString()} seconds for the paid answer. The rule uses the wait recorded on the row. A signed payment refused with <code>402</code> on a paid request that
           carried the declared body or query (which the unpaid request did not) is not sorted either,
           because the terms for that request may differ from the ones vet402 paid. The seller page shows,
           for each row, the terms vet402 signed or the options the <code>402</code> offered, the input it
@@ -627,7 +635,14 @@ export default async function ObservatoryMethodologyPage() {
           answer to the paid request, and records the purchase from that answer; it does not wait
           on-chain at that point. A paid request on Celo waits{" "}
           {(L1_CELO_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_CELO_PAID_TIMEOUT_SINCE}, because some Celo facilitators answer only after the on-chain receipt. A paid request on XRPL waits{" "}
-          {(L1_XRPL_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_XRPL_PAID_TIMEOUT_SINCE}, because some sellers answer only after the ledger settlement is confirmed. A transfer that lands later is found by vet402&apos;s index of on-chain
+          {(L1_XRPL_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_XRPL_PAID_TIMEOUT_SINCE}, because some sellers answer only after the ledger settlement is confirmed. Since 2026-12-06 a separate run at{" "}
+          {l1LongWaitScheduleLabel()} buys the listings on vet402&apos;s long-wait list, at most{" "}
+          {L1_LONG_WAIT_MAX_PER_RUN.toString()} per run, and waits{" "}
+          {(L1_LONG_WAIT_PAID_TIMEOUT_MS / 1000).toString()} seconds for the paid answer. A listing goes on that list
+          only after its seller said, in a dispute or a re-test request, that its answer takes longer than{" "}
+          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. The list is checked in at{" "}
+          <code>src/lib/observatory/l1-long-wait-sellers.ts</code>. The unpaid request on that run still waits{" "}
+          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. A transfer that lands later is found by vet402&apos;s index of on-chain
           settlements if it falls between {LATE_SETTLEMENT_BACKDATE_MINUTES.toString()} minutes
           before and {LATE_SETTLEMENT_WINDOW_MINUTES.toString()} minutes after the attempt. On Stellar the
           on-chain read for late settlement looks from fifteen seconds before the attempt, using the ledger
@@ -638,7 +653,7 @@ export default async function ObservatoryMethodologyPage() {
           in their windows, and no nonce was recorded (before 2026-09-04), each is linked to one of them in time
           order: every one of them was charged, and the re-read can check amount and payee, not which is which. The index
           and the re-read of each transaction ({REQUIRED_CONFIRMATIONS.toString()} confirmations on
-          an EVM chain) run later, on their own schedule. Until then a <code>2xx</code> or <code>4xx</code> with no receipt reads as no charge,
+          an EVM chain, {TEMPO_REQUIRED_CONFIRMATIONS.toString()} on Tempo) run later, on their own schedule. Until then a <code>2xx</code> or <code>4xx</code> with no receipt reads as no charge,
           not as a seller failure; once a transfer is linked, the row awaits verification, and after the
           re-read it reads as settled.
         </p>
@@ -861,6 +876,22 @@ export default async function ObservatoryMethodologyPage() {
           unchanged, as for any other purchase.
         </p>
         <p className="doc-p">
+          <strong>Seller requests and paid re-tests.</strong> Two other paths change when a listing is
+          bought, and neither changes what is recorded. A seller can ask for a one-time re-purchase (free,
+          from{" "}
+          <Link href="/sellers/plan" className="underline">
+            /sellers/plan
+          </Link>
+          ). An accepted request is checked in at{" "}
+          <code>src/lib/observatory/seller-retest-requests.ts</code> and bought once, in its own lane of the L1
+          run, at most {SELLER_RETEST_MAX_PER_RUN.toString()} requests per run. A seller can also pay{" "}
+          {priorityRetestPriceLabel()} on Base for a priority re-test of one listed endpoint. A separate run,{" "}
+          {priorityRetestScheduleLabel()} (UTC), probes that endpoint at L0 and buys it at L1 through the same
+          single-endpoint path as any other purchase, so the L0 gate, the exclusion of vet402&apos;s own
+          endpoints, the daily budget and the per-seller limit apply unchanged. Paying moves when vet402
+          measures. It does not change the verdict.
+        </p>
+        <p className="doc-p">
           <strong>Endpoints already proved, and the daily intake limit.</strong> Once an endpoint
           has {MATURE_SETTLED_MIN} purchases vet402 re-reads on-chain and confirmed (<code>settled</code>
           {" "}- a seller claim vet402 has not verified does not count), its window widens from{" "}
@@ -1051,8 +1082,8 @@ export default async function ObservatoryMethodologyPage() {
           <code>seller_claim</code>, <code>vet402_index</code> or{" "}
           <code>circle_gateway</code>, the endpoint page marks the row,
           and the count is live as <code>l1.settledLateLinked</code>{" "}
-          (Keeta lane copies use <code>vet402_lane_record</code> and are not in that
-          count).{" "}
+          (copies from the Keeta lane record and from the public delivery ledger of vet402-solana use{" "}
+          <code>vet402_lane_record</code> and are not in that count).{" "}
           {l1Tiers && l1Tiers.settled > 0 ? (
             <>
               At the current reading, {l1Tiers.settledLateLinked.toLocaleString()} of{" "}
@@ -1419,7 +1450,10 @@ export default async function ObservatoryMethodologyPage() {
           own numbers. What is <em>not</em> uniform is purchase frequency: the hosts in the
           priority list in section 6 are bought from more often than the rest of the catalog. The
           pipeline, the gates and the publication rules are identical for them; only the cadence
-          differs, and the list is named there rather than left implicit. No operator gets a
+          differs, and the list is named there rather than left implicit. Three more paths in section 6
+          change when a listing is bought: a seller&apos;s free request for a one-time re-purchase, a paid
+          priority re-test ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
+          use the same pipeline, gates and publication rules. No operator gets a
           different measurement, a suppressed result, or a softer word for the same finding, and
           that is what partners are told they cannot buy. These observatory pages publish facts with reason
           codes and timestamps; they do not publish composite scores, rankings, or evaluative
@@ -1565,7 +1599,12 @@ export default async function ObservatoryMethodologyPage() {
         </h3>
         <p className="doc-p">
           Each sealed day&apos;s root is written to Base as a 0 ETH self-send from one signer, with
-          calldata <code>vet402-anchor:v1:&lt;day&gt;:&lt;root&gt;</code>. On 2026-11-24 the roots of all
+          calldata <code>vet402-anchor:v1:&lt;day&gt;:&lt;root&gt;</code>. Since 2026-12-07 the calldata also ends
+          with <code>:{ANCHOR_COMMITMENTS_TAG}:&lt;sha256&gt;</code>, the fingerprint of the{" "}
+          <Link href="/commitments" className="underline">
+            commitments
+          </Link>{" "}
+          document. A transaction without it reads as the same v1 format. On 2026-11-24 the roots of all
           101 days sealed from 2026-08-14 to 2026-11-22 were written this way, and each new day is
           written within an hour of being sealed. A root that changes after its anchor no longer
           matches Base. <code>/api/v1/observatory/anchors</code> lists each day&apos;s transaction with a
@@ -1574,12 +1613,14 @@ export default async function ObservatoryMethodologyPage() {
           the stored root.{" "}
           <code>/api/v1/observatory/anchors/day?day=YYYY-MM-DD&amp;view=current</code> recomputes a day
           from the current rows and reports a mismatch if there is one. When vet402 issues signed
-          purchase receipts on a day, that day&apos;s bytes end with one line{" "}
+          purchase receipts on a day, that day&apos;s bytes carry one line{" "}
           <code>purchase-receipt:v1:&lt;receipt_sha256&gt;</code> per receipt (
           <Link href="/docs/receipts" className="underline">
             /docs/receipts
           </Link>
-          ).
+          ). For a day before {MERKLE_ROOT_LINE_FROM_DAY}, those lines end the bytes. From{" "}
+          {MERKLE_ROOT_LINE_FROM_DAY}, a day with receipts ends with one more line,{" "}
+          <code>{MERKLE_ROOT_LINE_PREFIX}&lt;root&gt;</code>, the Merkle root of that day&apos;s receipts.
         </p>
         <p className="doc-p">
           Every number here moves, so a measurement without its retrieval date is not a

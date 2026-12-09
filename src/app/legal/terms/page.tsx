@@ -7,6 +7,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { formDisputeQueueSentence } from "@/lib/observatory/dispute-ack";
 import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
+import { ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
 
 /**
  * Terms of Service.
@@ -504,7 +505,10 @@ export default async function TermsPage() {
             purchased. What happened when vet402 did pay is L1, and L1 has its own words —{" "}
             <strong>settled</strong> (vet402 re-reads the transfer on-chain), <strong>delivered</strong>{" "}
             (settled and the paid request answered <code>2xx</code> other than <code>202 Accepted</code>{" "}
-            with a non-empty body),{" "}
+            with a non-empty body, or, since rules version {ASYNC_RESULT_RULES_ROW.version} (
+            {ASYNC_RESULT_RULES_ROW.effectiveAtUtc.slice(0, 16).replace("T", " ")} UTC), settled and answered{" "}
+            <code>202 Accepted</code> and vet402 later fetched the result without paying and confirmed it was
+            delivered),{" "}
             <strong>settle_failed</strong>, and the settlement-claim states. An L1 result is never
             reported as a pass or a fail, and an L0 pass is never a statement that the endpoint
             delivered. A temporary outage can produce the same record as a permanent one, which is
@@ -691,8 +695,9 @@ export default async function TermsPage() {
             subscription ends and the account returns to Free. Card, invoices, and tax details are
             managed in the portal by Stripe, not by vet402. Billing itself sends you nothing from
             vet402. The service does send email in other places — record-change notifications you
-            asked for, replies about a dispute, and notices to a seller before vet402 publishes results
-            that name it — which is why Resend is named as a subprocessor in{" "}
+            asked for, replies about a dispute, the forwarding of a record dispute sent from the form on a
+            record page to vet402&apos;s support inbox, one reminder about an unused API key, and notices to a
+            seller before vet402 publishes results that name it — which is why Resend is named as a subprocessor in{" "}
             <a className="doc-link" href="/legal/privacy">
               the privacy policy
             </a>

@@ -103,7 +103,7 @@ test("privacy: seller notices, controller identity, storage countries, security 
   assert.doesNotMatch(privacy, /plausible/i);
   assert.match(privacy, new RegExp(`Revision: <span className="text-signal">\\{LEGAL_PRIVACY_DISPLAY\\}`));
   assert.match(privacy, /Last updated: \{LEGAL_PRIVACY_DISPLAY\}/);
-  assert.equal(LEGAL_PRIVACY_DISPLAY, "December 8, 2026");
+  assert.equal(LEGAL_PRIVACY_DISPLAY, "December 9, 2026");
   assert.match(privacy, /<strong>Avalanche public C-Chain RPC<\/strong> \(<code>api\.avax\.network<\/code>\)/);
   assert.match(privacy, /bsc-rpc\.publicnode\.com/);
   // 2026-10-20: BNB の照合のレシート読みは BNB Chain の公開 dataseed（BNB_VERIFY_RPC_URL）。

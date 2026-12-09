@@ -33,6 +33,7 @@ import {
   MCP_SELLER_PER_MIN,
 } from "@/lib/mcp/public-limits";
 import { TOOL_TEXT } from "@/lib/mcp/text";
+import { TOOL_NAMES } from "@/lib/mcp/tools";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
@@ -168,8 +169,8 @@ export default async function McpDocsPage() {
             above, then call <code className="text-brand-deep">check_x402_seller</code> from your client.
           </p>
           <p className="m-0 text-[0.84375rem] text-brand">
-            Production <code className="text-brand-deep">tools/list</code> returns five read-only tools (and{" "}
-            <code className="text-brand-deep">find_x402_sellers</code> when on). The same{" "}
+            Production <code className="text-brand-deep">tools/list</code> returns{" "}
+            {Object.keys(TOOL_NAMES).length.toString()} read-only tools. The same{" "}
             <code className="text-brand-deep">check_x402_seller</code> answer is available over key-less REST at{" "}
             <code className="text-brand-deep">GET /api/v1/check?url=</code> (see{" "}
             <a href="/docs/api" className="doc-link">

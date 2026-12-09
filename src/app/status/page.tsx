@@ -208,7 +208,9 @@ export default async function StatusPage() {
             silent day carries none. Counts are published as observed, with no assumed 100% on quiet days. Some of those requests are vet402&apos;s: a production check calls
             the endpoint on the hour and the half hour. It is the sample most likely to be red,
             because it is the only one certain to outlive the probe&apos;s one-minute memo rather
-            than replay it. <em>A missing observation is never reported as &quot;ok.&quot;</em>
+            than replay it. A GitHub Actions workflow in vet402&apos;s public repository
+            (<code>.github/workflows/uptime.yml</code>) also calls it on a ten-minute schedule, when GitHub
+            runs it (GitHub runs scheduled workflows on a best-effort basis, so a run can be late or missed). <em>A missing observation is never reported as &quot;ok.&quot;</em>
           </p>
         </div>
 

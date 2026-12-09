@@ -435,7 +435,7 @@ claims:
     verified_at: 2026-09-04
   - id: api_catalog_on_a_complete_fetch
     surface: src/components/docs/ApiDocsRest.tsx
-    quote: "catalog on a complete fetch (daily observatory sync). Factual listing-state notice,"
+    quote: "catalog on a complete fetch (catalog sync, at 2-hour intervals). Factual listing-state notice,"
     means: "API リファレンスが述べる契約仕様（レスポンスの形・レート・既定ポリシー）"
     check: null
     why_unverifiable: "キー必須または POST の面で、読み取り専用・キー無しのカナリアからは判定できない。契約は tests/openapi-route-parity.test.ts と tests/openapi-schema-parity.test.ts が守る"
@@ -485,7 +485,7 @@ claims:
     verified_at: 2026-11-29
   - id: api_authenticated_monthly_quota_only
     surface: src/components/docs/ApiDocsRest.tsx
-    quote: "Authenticated requests are governed by the monthly quota only."
+    quote: "Authenticated requests are governed by the monthly quota only, with one exception named below."
     means: "キー付き呼び出しに秒単位のバースト制限は置かず、月次クォータだけが効く"
     check: null
     why_unverifiable: "レート実装は src/lib/api/rate-limit と本番設定に依存。契約は openapi と API テストが守る"

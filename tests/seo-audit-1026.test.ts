@@ -311,8 +311,12 @@ test("FAQ の導入は短い x402 の定義を使い、Q1 は承認済みの答�
   assert.equal(faq.includes("x402 payments for AI agents"), false);
 });
 
-test("方法論の TechArticle dateModified は 2026-10-26", () => {
-  assert.match(read("src/app/observatory/methodology/page.tsx"), /dateModified: "2026-10-26"/);
+// 2026-12-09: dateModified は版の行と同じ定数（METHODOLOGY_LAST_CHANGED）から出す。日付の直書きに戻さない。
+test("方法論の TechArticle dateModified は METHODOLOGY_LAST_CHANGED", () => {
+  const src = read("src/app/observatory/methodology/page.tsx");
+  assert.match(src, /dateModified: METHODOLOGY_LAST_CHANGED,/);
+  assert.equal(/dateModified: "\d{4}-\d{2}-\d{2}"/.test(src), false);
+  assert.match(read("src/lib/observatory/methodology-document-version.ts"), /METHODOLOGY_LAST_CHANGED = "2026-12-09"/);
 });
 
 test("noindex の /sellers は WebPage の JSON-LD を出さない", () => {

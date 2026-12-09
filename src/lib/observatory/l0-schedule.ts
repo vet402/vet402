@@ -56,3 +56,41 @@ export function l0ProbeScheduleLabel(crons?: readonly CronRow[]): string {
   if (times.length === 0) return "the time set for the L0 cron";
   return times.join(", ");
 }
+
+// 2026-12-09: 長い待ちの L1 と有料の優先測り直しの時刻も、公開文に直書きせず vercel.json から出す。
+export const L1_LONG_WAIT_CRON_PATH = "/api/cron/l1-long-wait";
+export const PRIORITY_RETEST_CRON_PATH = "/api/cron/priority-retest";
+
+function cronSchedulesFor(path: string, crons: readonly CronRow[]): string[] {
+  return crons
+    .filter((row) => row.path === path && typeof row.schedule === "string" && row.schedule !== "")
+    .map((row) => row.schedule as string);
+}
+
+/** 長い待ちの L1 の回（"13:30 UTC" の形）。 */
+export function l1LongWaitScheduleLabel(
+  crons: readonly CronRow[] = (vercelConfig as { crons?: CronRow[] }).crons ?? [],
+): string {
+  const times = cronSchedulesFor(L1_LONG_WAIT_CRON_PATH, crons).map(formatDailyUtcCron);
+  if (times.length === 0) return "the time set for the long-wait cron";
+  return times.join(", ");
+}
+
+/** 毎時の cron（分 * * * *）の分（"minute 17" の形）。毎時でない式はそのまま返す。 */
+export function formatHourlyCronMinute(schedule: string): string {
+  const parts = schedule.trim().split(/\s+/);
+  if (parts.length < 5) return schedule;
+  const [minute, hour, dom, month, dow] = parts;
+  if (hour !== "*" || dom !== "*" || month !== "*" || dow !== "*") return schedule;
+  if (!/^\d{1,2}$/.test(minute) || Number(minute) > 59) return schedule;
+  return `minute ${Number(minute)}`;
+}
+
+/** 有料の優先測り直しの回（"every hour at minute 17" の形）。 */
+export function priorityRetestScheduleLabel(
+  crons: readonly CronRow[] = (vercelConfig as { crons?: CronRow[] }).crons ?? [],
+): string {
+  const rows = cronSchedulesFor(PRIORITY_RETEST_CRON_PATH, crons).map(formatHourlyCronMinute);
+  if (rows.length === 0) return "on the schedule set for the priority re-test cron";
+  return `every hour at ${rows.join(", ")}`;
+}

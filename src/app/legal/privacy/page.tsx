@@ -5,6 +5,7 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { researchIntakeEnabled } from "@/lib/research/intake";
+import { LOOKUP_CALLER_RETENTION_DAYS } from "@/lib/cron/log-retention";
 // 2026-08-13 [m2] の続き: /legal/notice にだけ固有 title を付け、同じ legal/
 // 配下の terms と privacy を取り残していた。template が " | vet402" を付けるので、
 // ここではサフィックスを書かない。
@@ -164,8 +165,11 @@ export default async function PrivacyPage() {
                 mcpClientUsageLabel が選ぶ cursor・grok-bot・claude・chatgpt・paybox を足した）。 */}
             <li>
               <strong>Key-less API call counts</strong> (<code>client_usage_daily</code>): for
-              requests to the public resolve and decision APIs made without an API key, a count per
-              UTC day, client name and API route. Since 2026-10-28 the same table also counts calls to
+              requests to the public resolve and decision APIs, to the seller check (<code>GET /api/v1/check</code>,
+              route <code>rest:check</code>) and to its presign form (<code>GET /api/v1/check/presign</code>, route{" "}
+              <code>rest:presign</code>) made without an API key, a count per UTC day, client name and API route. Since 2026-12-06 a key-less call made by the{" "}
+              <code>safePay</code> function of <code>@vet402/sdk</code> is counted under the route{" "}
+              <code>rest:safepay</code> instead. Since 2026-10-28 the same table also counts calls to
               the MCP server at https://vet402.com/mcp that are answered with HTTP 200, under the
               routes <code>mcp:initialize</code>, <code>mcp:check_x402_seller</code>,{" "}
               <code>mcp:check_my_x402_endpoint</code> and <code>mcp:find_x402_sellers</code>. The
@@ -232,7 +236,12 @@ export default async function PrivacyPage() {
               <code>/watch</code> is sent (since 2026-12-08), the source group is instead the form kind and,
               if it was not recorded, a failure class (for example <code>seller_retest</code> or{" "}
               <code>seller_retest.invalid</code>); the email, host and note typed into the form are not part
-              of this count. The browser reports this to vet402.com itself. vet402 reads
+              of this count. For some events on the home page, the navigation and <code>/docs/mcp</code>, the
+              source group is instead a fixed label set by the page: the verdict shown (<code>ALLOW</code>,{" "}
+              <code>WARN</code> or <code>BLOCK</code>) for <code>home_verdict</code>, the kind of button used
+              (for example <code>full_record</code> or <code>copy_curl</code>) for <code>home_cta</code>, the
+              kind of link for <code>nav_check_click</code>, the kind of error or result state for the home
+              check, or the id of the copied prompt. The URL typed into the check is not part of this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
               counts, so a count cannot be tied to a person
@@ -321,6 +330,37 @@ export default async function PrivacyPage() {
               the subject and reason you wrote, and the wallet address plus the signed message and
               signature that prove control of it. This table holds no email address; if you write to
               support instead, that correspondence lives in the support inbox
+            </li>
+            {/* 2026-12-09: 未開示だった 5 表（src/lib/db/schema.ts）。decision_lookup_callers は src/lib/decision/lookup-caller.ts と
+                src/lib/cron/log-retention.ts、badge_fetch_daily は src/lib/badge/fetch-stats.ts、trade_dispute_legs は
+                POST /api/v1/observatory/disputes/trade（src/lib/observatory/trade-dispute-store.ts）。 */}
+            <li>
+              <strong>Distinct decision callers</strong> (<code>decision_lookup_callers</code>): to count how many
+              different callers asked for the decision on an endpoint in a UTC day, one row per endpoint, UTC day and
+              caller hash. The hash is a keyed HMAC of the API key id or, for a call without a key, of the IP address
+              (an IPv6 address cut to its /64), and the same caller gets a different hash each day. The IP address and
+              the key are not stored. Rows older than {LOOKUP_CALLER_RETENTION_DAYS.toString()} days are deleted
+            </li>
+            <li>
+              <strong>Verified payees and agent passports</strong> (<code>verified_payees</code>,{" "}
+              <code>agent_passports</code>): when you prove control of a payout wallet, or of the wallet of an
+              ERC-8004 agent, by signing vet402&apos;s message, vet402 stores the wallet address (and the agent id),
+              the name and URL you entered, the signature, the issue time in the signed message, and when it was
+              verified. These fields make up the public profile and badge
+            </li>
+            <li>
+              <strong>Badge loads</strong> (<code>badge_fetch_daily</code>): when a vet402 badge image is loaded, a
+              count per UTC day, badge kind (address, agent, endpoint or host) and the hostname of the page that
+              showed it, taken from the Referer header. vet402 keeps the hostname and not the path, query or full URL.
+              A missing value or an IP address is stored as <code>(none)</code>
+            </li>
+            <li>
+              <strong>Signed trade claims</strong> (<code>trade_dispute_legs</code>): when a buyer or seller sends
+              a signed claim about a trade (<code>POST /api/v1/observatory/disputes/trade</code>), vet402 stores the
+              trade id, which side sent it, the network, the payer, receiver, payment operator and signer addresses,
+              the payment transaction, the delivery claim, the body hashes and seller receipt fields if sent, the
+              commitment, the issue time and when vet402 accepted it. The claims for a trade are public at{" "}
+              <code>GET /api/v1/observatory/disputes?tradeId=</code>
             </li>
           </ul>
         </section>
@@ -597,6 +637,38 @@ export default async function PrivacyPage() {
               and the payout addresses of listed sellers. Their responses include the addresses of other payers to
               those sellers. These are already public on Avalanche C-Chain. No visitor data is sent to it.
             </li>
+            {/* 2026-12-09: 支払いの証明（src/lib/payment-proof/chain.ts）は呼び手が送った取引ハッシュをその網の RPC へ送る。
+                払い手は送らず、サーバーの中で受領証の送り手と比べるだけ。 */}
+            <li>
+              <strong>Chain RPC services for payment proofs.</strong> When someone asks vet402 to check a payment
+              (<code>/api/v1/payment-proof</code>, the after-payment check, the <code>check_payment_proof</code> MCP
+              tool or a purchase receipt sent to vet402), vet402&apos;s servers send the transaction hash in that
+              request to the RPC service vet402 uses for that network: the providers listed above for Base, BNB
+              Chain, Arbitrum One, Avalanche C-Chain, Solana and Stellar, and the RPC set in vet402&apos;s
+              configuration for Celo, Arc, Tempo and XRPL. The payer address in the request is compared on
+              vet402&apos;s servers and is not sent. The transaction is already public on that chain, but the hash
+              comes from the person asking
+            </li>
+            {/* 2026-12-09: vet402 自身の Hedera の購入の照合・残高（src/lib/observatory/hedera402-payer.ts）。 */}
+            <li>
+              <strong>Hedera public mirror node</strong> (<code>mainnet-public.mirrornode.hedera.com</code>). Read
+              by vet402&apos;s servers for vet402&apos;s own purchases on Hedera: its payer balance and the
+              transactions it checks. Those reads carry vet402&apos;s payer account and transaction ids. No visitor
+              data is sent to it.
+            </li>
+            {/* 2026-12-09: ERC-8004 の feedback の ipfs:// を読む口（src/lib/erc8004-check/feedback-uri.ts）。 */}
+            <li>
+              <strong>Cloudflare IPFS gateway</strong> (<code>cloudflare-ipfs.com</code>). When vet402 checks an
+              ERC-8004 feedback whose file is on IPFS, its servers fetch that file through this gateway. The request
+              carries the IPFS path written on-chain in that feedback.
+            </li>
+            {/* 2026-12-09: MCP の check_concordium_agent（src/lib/mcp/concordium.ts）。 */}
+            <li>
+              <strong>Fly.io</strong> (<code>vet402-concordium.fly.dev</code>). Hosts vet402&apos;s Concordium
+              check. When the <code>check_concordium_agent</code> MCP tool is called, vet402&apos;s servers send it
+              the agent id or account that was asked about and the fixed caller name <code>vet402.com-mcp</code>,
+              and nothing about the person asking.
+            </li>
             {/* 2026-12-08 privacy D7: src/lib/x402/cdp-facilitator.ts（verify / settle）。paid/check は
                 paidCheckDiscovery で resource.url を route だけに替える（441a3ac8）。鍵なしの超過分（keyless-daily/overage-payment.ts）
                 も overageResource で route だけ（origin + path）を 402 に出し、CDP へは払い手の resource をその値に替えて渡す
@@ -613,7 +685,9 @@ export default async function PrivacyPage() {
             </li>
             <li>
               <strong>Resend</strong> (United States) — email delivery for the record-change
-              notifications you asked for, for replies about a dispute, for the one reminder about an
+              notifications you asked for, for replies about a dispute, for forwarding a record dispute sent
+              from the form on a record page to vet402&apos;s support inbox (with the email address and reason you
+              entered), for the one reminder about an
               unused API key, and for the pre-publication notices vet402 sends to sellers (see{" "}
               <a className="doc-link" href="#seller-notices">
                 above

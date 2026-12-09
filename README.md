@@ -390,7 +390,7 @@ Indexes ERC-8004 `Registered` / `Transfer` events into `owner_agents` for `multi
 
 ```bash
 npm run indexer:owners
-# or Vercel cron: GET /api/cron/index-owners (daily 05:00 UTC)
+# or Vercel cron: GET /api/cron/index-owners (every 3 hours at :20 UTC, 02:20 to 23:20)
 ```
 
 **Partial sync is supported** — scores ship while the indexer catches up. Responses include `dataCoverage.ownerIndexer` (`synced` only at tip; otherwise `partial` + `staleRisk`). Sybil `multi_agent_owner` uses ERC-721 `balanceOf` (authoritative) cross-checked with `max(index, balanceOf)`. Full catch-up can take weeks; do not gate product launch on it.

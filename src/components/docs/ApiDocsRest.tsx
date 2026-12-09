@@ -5,7 +5,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { TryItPanel } from "@/components/docs/TryItPanel";
 import { TableScroll } from "@/components/site/TableScroll";
 import { SITE_URL } from "@/lib/site-url";
-import { BILLING_PLANS } from "@/lib/billing/plans";
+import { BILLING_PLANS, webhookLimitFor } from "@/lib/billing/plans";
 import {
   DECISION_KEYLESS_LIMIT_SINCE,
   KEYLESS_READ_STOP,
@@ -709,7 +709,7 @@ app.use("/api/paid", createExpressGate({
           </li>
           <li>
             <strong>No per-second burst throttle on authenticated calls today.</strong>{" "}
-            Authenticated requests are governed by the monthly quota only. You
+            Authenticated requests are governed by the monthly quota only, with one exception named below. You
             may spend it as fast as you like, so pace client-side if you must
             not exhaust the month in one run.
           </li>
@@ -726,7 +726,8 @@ app.use("/api/paid", createExpressGate({
             <code>GET</code> (message preview) 30/IP, while <code>POST</code> is
             8/IP <em>and</em> 4 per wallet or agent, so one identity cannot rewrite
             its public profile in a loop from many IPs. Valid authenticated traffic
-            does not hit any of these.
+            does not hit any of these. The per-IP window named under the header families below is separate
+            and applies with or without a key.
           </li>
         </ul>
         {/* 2026-08-13 [m1]: 429 は2系統あり、区別できないと誤ったリトライを
@@ -785,7 +786,10 @@ app.use("/api/paid", createExpressGate({
           The header families are deliberately different names:{" "}
           <code className="text-brand-deep">X-RateLimit-*</code> reports the monthly plan quota,{" "}
           <code className="text-brand-deep">RateLimit-*</code> (IETF draft names) reports the
-          short IP window. No route sets both families on the same response.
+          short IP window. A keyed <code className="text-brand-deep">GET /api/v1/decision?url=</code>{" "}
+          answered <code className="text-brand-deep">200</code> carries both families. Other routes set one.
+          That route also passes the same per-IP window as <code className="text-brand-deep">/resolve</code>{" "}
+          ({keylessResolvePerMinute()}/min) before vet402 reads the key, so a call with a key counts there too.
         </p>
       </DocBodySection>
 
@@ -983,7 +987,9 @@ app.use("/api/paid", createExpressGate({
           whose verdict moved (e.g. an <code>ALLOW</code> you gated a payment on
           becoming a <code>BLOCK</code>). Register with{" "}
           <code className="text-brand-deep">POST /api/v1/webhooks</code>{" "}
-          (above); up to 5 endpoints per key.
+          (above). The number of endpoints per key depends on the plan: Free{" "}
+          {webhookLimitFor("free").toString()}, Pro {webhookLimitFor("pro").toString()}, Scale{" "}
+          {webhookLimitFor("scale").toString()}.
         </p>
 
         <div>
@@ -1016,7 +1022,7 @@ app.use("/api/paid", createExpressGate({
                 </tr>
                 <tr>
                   <td className="text-brand-deep">endpoint.delisted</td>
-                  <td className="text-brand">An x402 endpoint paying a wallet you claim-proved via POST /api/v1/observatory/watch vanished from the public discovery catalog on a complete fetch (daily observatory sync). Factual listing-state notice, not an operator assessment.</td>
+                  <td className="text-brand">An x402 endpoint paying a wallet you claim-proved via POST /api/v1/observatory/watch vanished from the public discovery catalog on a complete fetch (catalog sync, at 2-hour intervals). Factual listing-state notice, not an operator assessment.</td>
                   <td className="break-all text-[0.75rem] text-brand">resourceKey, resourceUrl, payTo, detectedOn, lastSeenAt, historyUrl</td>
                 </tr>
               </tbody>
