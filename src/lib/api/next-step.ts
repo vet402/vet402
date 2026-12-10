@@ -7,6 +7,7 @@
 // /api/v1/check の IP 枠は鍵があっても上がらない。案内は paid/check（次の関数）。
 // ============================================================
 import { keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { mcpBucketCapPhrase } from "@/lib/mcp/public-limits";
 import { prepaidConfigured } from "@/lib/billing/plans";
 import { PAID_CHECK_API_PATH, paidCheckApiBaseUrl, paidCheckPriceAtomic } from "@/lib/paid-check/config";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
@@ -58,10 +59,8 @@ function paidCheckNetworkLabel(): string {
 }
 
 /**
- * 売り手チェックが IP の毎分枠に当たった 429 に足す欄。鍵は枠を上げない。
- * GET /api/v1/check は本文へこのオブジェクトを広げる。
- * MCP の check_x402_seller が桶 mcp で 429 のときは、同じオブジェクトを JSON-RPC の error.data に足す。
- * error.message は rate_limited のまま。MCP の 429 は REST の本文ではない。文面の回数は GET /api/v1/check の枠を指す。
+ * GET /api/v1/check が IP の毎分枠に当たった 429 に足す欄。鍵は枠を上げない。
+ * 本文へこのオブジェクトを広げる。文面の回数は GET /api/v1/check の枠。
  */
 export function checkIpRateLimitedNextStep(
   perMinute: number = keylessResolvePerMinute(),
@@ -74,5 +73,21 @@ export function checkIpRateLimitedNextStep(
     paid_check_url: paidUrl,
     paid_check_price_usdc: price,
     paid_check_network: network,
+  };
+}
+
+/**
+ * MCP の check_x402_seller が桶 mcp で 429 のとき、JSON-RPC の error.data に足す欄。
+ * 回数と窓は mcpBucketLimit / mcpBucketWindowMs（MCP_RATE_PER_MIN があればその整数、無ければ既定。窓は定数）。
+ * 価格・URL・network は checkIpRateLimitedNextStep と同じ。error.message は rate_limited のまま。
+ * API キーはこの桶を上げない。publicRateLimit は IP だけで数え、鍵の照合はその後の日次枠だけに使う。check_x402_seller は日次枠の対象外。
+ */
+export function mcpCheckRateLimitedNextStep(): ReturnType<typeof checkIpRateLimitedNextStep> {
+  const shared = checkIpRateLimitedNextStep();
+  return {
+    paid_check_url: shared.paid_check_url,
+    paid_check_price_usdc: shared.paid_check_price_usdc,
+    paid_check_network: shared.paid_check_network,
+    message: `Seller checks on MCP check_x402_seller are limited to ${mcpBucketCapPhrase()} per IP, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${shared.paid_check_price_usdc} USDC on ${shared.paid_check_network}).`,
   };
 }

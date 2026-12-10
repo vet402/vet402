@@ -13,7 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
+import { checkIpRateLimitedNextStep, mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
@@ -346,6 +346,7 @@ test("check_x402_seller が桶 mcp で 429 のとき、rate_limited と retry_af
     assert.equal(over.res.status, 429);
     const err = over.json.error as { code: number; message: string; data: Record<string, unknown> };
     const step = checkIpRateLimitedNextStep();
+    const message = String(err.data.message);
     assert.equal(err.code, -32029);
     assert.equal(err.message, "rate_limited");
     assert.equal(typeof err.data.retry_after_s, "number");
@@ -355,7 +356,13 @@ test("check_x402_seller が桶 mcp で 429 のとき、rate_limited と retry_af
     assert.equal(err.data.paid_check_price_usdc, step.paid_check_price_usdc);
     assert.equal(err.data.paid_check_network, "Base");
     assert.equal(err.data.paid_check_network, step.paid_check_network);
-    assert.equal(err.data.message, step.message);
+    assert.equal(process.env.MCP_RATE_PER_MIN, "1");
+    assert.doesNotMatch(message, /GET \/api\/v1\/check/);
+    assert.doesNotMatch(message, /(?<!\d)60(?!\d)/);
+    assert.match(message, /limited to 1 a minute per IP/);
+    assert.match(message, /an API key does not raise this cap/);
+    assert.equal(message, mcpCheckRateLimitedNextStep().message);
+    assert.notEqual(message, step.message);
     assert.deepEqual(Object.keys(err.data).sort(), [
       "message",
       "paid_check_network",
@@ -408,7 +415,9 @@ test("check 以外の MCP ツールの 429 には paid/check を付けない", a
 
 test("429 の価格は route に直書きせず、コメントは MCP を REST 相当と呼ばない", () => {
   const routeSrc = readFileSync(ROUTE_FILE, "utf8");
-  assert.match(routeSrc, /checkIpRateLimitedNextStep\(/);
+  assert.match(routeSrc, /mcpCheckRateLimitedNextStep\(/);
+  assert.match(routeSrc, /publicRateLimit\(request, "mcp", mcpBucketLimit\(\), mcpBucketWindowMs\(\)\)/);
+  assert.doesNotMatch(routeSrc, /checkIpRateLimitedNextStep\(/);
   assert.doesNotMatch(routeSrc, /0\.0020/);
   const next = readFileSync(join(process.cwd(), "src/lib/api/next-step.ts"), "utf8");
   assert.doesNotMatch(next, /REST 相当/);
@@ -416,7 +425,8 @@ test("429 の価格は route に直書きせず、コメントは MCP を REST �
   const api = readFileSync(join(process.cwd(), "src/lib/docs/api-endpoints-data.tsx"), "utf8");
   for (const src of [page, api]) {
     assert.match(src, /paid_check_url/);
-    assert.match(src, /checkIpRateLimitedNextStep/);
+    assert.match(src, /mcpCheckRateLimitedNextStep/);
+    assert.match(src, /\.message/);
   }
 });
 

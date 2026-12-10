@@ -26,12 +26,12 @@ import {
   MCP_DOCS_PRIVACY,
 } from "@/lib/docs/mcp-page-text";
 import { keylessPaymentProofPerMinute } from "@/lib/api/keyless-limits";
-import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
+import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
 import {
-  MCP_DEFAULT_PER_MIN,
   MCP_FIND_PER_MIN,
   MCP_RATE_LIMIT_CODE,
   MCP_SELLER_PER_MIN,
+  mcpBucketCapPhrase,
 } from "@/lib/mcp/public-limits";
 import { TOOL_TEXT } from "@/lib/mcp/text";
 import { TOOL_NAMES } from "@/lib/mcp/tools";
@@ -73,7 +73,7 @@ export default async function McpDocsPage() {
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
   const stats = await getObservatoryStatsCached().catch(() => null);
   const faq = mcpDocsFaq(stats?.l1 ?? null, stats?.readAt ?? null);
-  const paidCheck = checkIpRateLimitedNextStep();
+  const paidCheck = mcpCheckRateLimitedNextStep();
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "API reference", path: "/docs/api" },
@@ -285,7 +285,7 @@ export default async function McpDocsPage() {
         <section id="limits" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Limits</h2>
           <p className="text-[0.8125rem] text-brand">
-            MCP: {MCP_DEFAULT_PER_MIN} requests per minute per IP for most tools, {MCP_FIND_PER_MIN} per minute for{" "}
+            MCP: {mcpBucketCapPhrase()} per IP for most tools, {MCP_FIND_PER_MIN} per minute for{" "}
             <code className="text-brand-deep">find_x402_sellers</code>, and {MCP_SELLER_PER_MIN} per minute for{" "}
             <code className="text-brand-deep">check_my_x402_endpoint</code>.{" "}
             <code className="text-brand-deep">check_payment_proof</code> shares {keylessPaymentProofPerMinute()} requests a minute per IP with POST /api/v1/payment-proof.{" "}
@@ -295,8 +295,8 @@ export default async function McpDocsPage() {
           <p className="text-[0.8125rem] text-brand">
             When MCP returns HTTP 429, the JSON-RPC error code is {MCP_RATE_LIMIT_CODE} with message{" "}
             <code className="text-brand-deep">rate_limited</code>, and data includes retry_after_s. When the tool is{" "}
-            <code className="text-brand-deep">check_x402_seller</code> and the shared per-IP bucket answers 429, data
-            also includes paid_check_url, paid_check_price_usdc ({paidCheck.paid_check_price_usdc}) and
+            <code className="text-brand-deep">check_x402_seller</code> and bucket mcp answers 429, data.message says:{" "}
+            {paidCheck.message} data also includes paid_check_url, paid_check_price_usdc ({paidCheck.paid_check_price_usdc}) and
             paid_check_network ({paidCheck.paid_check_network}) for {paidCheck.paid_check_url}. Other tools leave those
             fields off.
           </p>

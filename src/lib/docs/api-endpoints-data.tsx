@@ -14,7 +14,8 @@ import {
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { decisionRulesTextAt, methodLimitText } from "@/lib/decision/rules-text";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
-import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
+import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
+import { mcpBucketCapPhrase } from "@/lib/mcp/public-limits";
 import { SITE_URL } from "@/lib/site-url";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
 import {
@@ -29,7 +30,6 @@ import {
   priorityRetestPriceLabel,
 } from "@/lib/observatory/priority-retest-price";
 
-const mcpCheckRateNext = checkIpRateLimitedNextStep();
 const fmtPlan = (n: number) => new Intl.NumberFormat("en", { useGrouping: true }).format(n);
 const webhookCaps = `Free ${fmtPlan(BILLING_PLANS.free.webhookLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.webhookLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.webhookLimit)} per key`;
 const watchlistCaps = `Free ${fmtPlan(BILLING_PLANS.free.watchlistLimit)}, Pro ${fmtPlan(BILLING_PLANS.pro.watchlistLimit)}, Scale ${fmtPlan(BILLING_PLANS.scale.watchlistLimit)} per key`;
@@ -66,6 +66,7 @@ export type ApiDocEndpoint = {
 export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   const decisionRulesText = decisionRulesTextAt(at);
   const methodLimitCopy = methodLimitText(at);
+  const mcpCheckRateNext = mcpCheckRateLimitedNextStep();
   return [
   {
     method: "GET",
@@ -424,7 +425,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/mcp",
-    note: `The hosted MCP server, also at https://vet402.com/mcp. Streamable HTTP, stateless, free, no key. It reads records and makes no payment. It serves protocol revisions 2025-06-18 (with initialize) and 2026-07-28 (server/discover). Tools: check_x402_seller (what happened when vet402 paid an x402 URL, with the transaction of each attempt, verified_terms and verified_pay_to_by_network), check_my_x402_endpoint (for sellers: the catalogs a host is listed in, the latest result of each listing, failure modes with links to /sellers/fix-first and when vet402 can buy again), find_x402_sellers (same Wilson ranking as GET /api/v1/find for a query), check_payment_proof (reads a PAYMENT-RESPONSE header or a network and a transaction on the chains vet402 reads again after a purchase, at ${keylessPaymentProofPerMinute()} requests a minute per IP shared with POST /api/v1/payment-proof), check_after_payment (same answer as POST /api/v1/after-pay, at ${keylessAfterPayPerMinute()} requests a minute per IP shared with that route), and check_8004_agent (same JSON as GET /api/v1/erc8004/check, 30/min per IP shared with that route). 120/min per IP, plus 30/min per IP for find_x402_sellers and 30/min per IP for check_my_x402_endpoint (429 with JSON-RPC code -32029, message rate_limited, and data.retry_after_s. When the tool is check_x402_seller and the shared per-IP bucket answers 429, data also includes paid_check_url, paid_check_price_usdc ${mcpCheckRateNext.paid_check_price_usdc} and paid_check_network ${mcpCheckRateNext.paid_check_network}. Other tools leave those fields off.). GET and DELETE are 405. A request with an Origin header from another site is 403. The body is capped at 64 KB. The installable package @vet402/mcp-server also offers diagnose_x402_url. vet402 reads one unpaid 402 for a URL and does not pay and does not sign.`,
+    note: `The hosted MCP server, also at https://vet402.com/mcp. Streamable HTTP, stateless, free, no key. It reads records and makes no payment. It serves protocol revisions 2025-06-18 (with initialize) and 2026-07-28 (server/discover). Tools: check_x402_seller (what happened when vet402 paid an x402 URL, with the transaction of each attempt, verified_terms and verified_pay_to_by_network), check_my_x402_endpoint (for sellers: the catalogs a host is listed in, the latest result of each listing, failure modes with links to /sellers/fix-first and when vet402 can buy again), find_x402_sellers (same Wilson ranking as GET /api/v1/find for a query), check_payment_proof (reads a PAYMENT-RESPONSE header or a network and a transaction on the chains vet402 reads again after a purchase, at ${keylessPaymentProofPerMinute()} requests a minute per IP shared with POST /api/v1/payment-proof), check_after_payment (same answer as POST /api/v1/after-pay, at ${keylessAfterPayPerMinute()} requests a minute per IP shared with that route), and check_8004_agent (same JSON as GET /api/v1/erc8004/check, 30/min per IP shared with that route). ${mcpBucketCapPhrase()} per IP, plus 30/min per IP for find_x402_sellers and 30/min per IP for check_my_x402_endpoint (429 with JSON-RPC code -32029, message rate_limited, and data.retry_after_s. When the tool is check_x402_seller and bucket mcp answers 429, data.message says: ${mcpCheckRateNext.message} data also includes paid_check_url ${mcpCheckRateNext.paid_check_url}, paid_check_price_usdc ${mcpCheckRateNext.paid_check_price_usdc} and paid_check_network ${mcpCheckRateNext.paid_check_network}. Other tools leave those fields off.). GET and DELETE are 405. A request with an Origin header from another site is 403. The body is capped at 64 KB. The installable package @vet402/mcp-server also offers diagnose_x402_url. vet402 reads one unpaid 402 for a URL and does not pay and does not sign.`,
     response: `{
   "jsonrpc": "2.0", "id": 1,
   "result": {

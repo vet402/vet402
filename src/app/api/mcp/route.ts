@@ -18,7 +18,7 @@
 //     check_payment_proof は POST /api/v1/payment-proof と同じ bucket payment-proof（20/分/IP）、
 //     check_after_payment は POST /api/v1/after-pay と同じ bucket after-pay（20/分/IP）。
 //     超えたら HTTP 429 と JSON-RPC の -32029（message は rate_limited、data.retry_after_s）。
-//     check_x402_seller が桶 mcp で当たったときだけ、data に paid/check の次の一手を足す。他の tool には付けない。
+//     check_x402_seller が桶 mcp で当たったときだけ、data に paid/check の次の一手を足す。文の回数は桶 mcp。他の tool には付けない。
 //   - DB を読めなかったら 503 temporarily_unavailable・Retry-After 30
 //   - 要求ごとに server と transport を作る（共有しない）。応答は全部読み切ってから返す（SSE を開けっぱなしにしない）
 // 自分の HTTP API を経由しない（ライブラリの関数を直接呼ぶ）。
@@ -28,7 +28,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { AFTER_PAY_KEYLESS_LIMIT, PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
-import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
+import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
+import { configuredPositiveInt, mcpBucketLimit, mcpBucketWindowMs } from "@/lib/mcp/public-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpClientUsageLabel, mcpInitializeUsageLabel, isKeylessRequest, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
@@ -46,7 +47,6 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export const MCP_MAX_BODY_BYTES = 64 * 1024;
 export const MCP_RATE_LIMIT_CODE = -32029;
-const DEFAULT_RATE_PER_MIN = 120;
 const DEFAULT_FIND_RATE_PER_MIN = 30;
 const DEFAULT_SELLER_RATE_PER_MIN = 30;
 const UNAVAILABLE_RETRY_AFTER_S = 30;
@@ -70,8 +70,7 @@ function mcpEnabled(): boolean {
 }
 
 function perMin(raw: string | undefined, fallback: number): number {
-  const n = Number((raw ?? "").trim());
-  return Number.isInteger(n) && n > 0 ? n : fallback;
+  return configuredPositiveInt(raw, fallback);
 }
 
 function disabled(): NextResponse {
@@ -205,7 +204,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const id = rpc?.id ?? null;
   const tool = rpc?.method === "tools/call" ? rpc.params?.name : undefined;
 
-  const gate = await publicRateLimit(request, "mcp", perMin(process.env.MCP_RATE_PER_MIN, DEFAULT_RATE_PER_MIN), 60_000);
+  const gate = await publicRateLimit(request, "mcp", mcpBucketLimit(), mcpBucketWindowMs());
   if (!gate.ok) return rateLimitedOrUnavailable(gate.response, id, tool, "mcp");
   // 重い 2 本は、全体の枠に加えて別の低い枠を持つ（② は LIKE の全件走査、③ はホストごとの出品の走査）。
   const extra =
@@ -298,7 +297,7 @@ async function rateLimitedOrUnavailable(response: NextResponse, id: unknown, too
   }
   const retry = Number(headers["retry-after"] ?? headers["Retry-After"] ?? "60");
   const data: Record<string, unknown> = { retry_after_s: Number.isFinite(retry) ? retry : 60 };
-  if (bucket === "mcp" && tool === TOOL_NAMES.checkSeller) Object.assign(data, checkIpRateLimitedNextStep());
+  if (bucket === "mcp" && tool === TOOL_NAMES.checkSeller) Object.assign(data, mcpCheckRateLimitedNextStep());
   return jsonRpcError(429, id, MCP_RATE_LIMIT_CODE, "rate_limited", headers, data);
 }
 
