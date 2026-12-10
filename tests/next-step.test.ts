@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { keylessDecisionNextStep, quotaExceededNextStep } from "@/lib/api/next-step";
+import { checkIpRateLimitedNextStep, keylessDecisionNextStep, quotaExceededNextStep } from "@/lib/api/next-step";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { DECISION_KEYLESS_LIMIT, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
@@ -29,8 +29,19 @@ test("keyless decision 429 says a key moves the call off the per-IP limit", () =
   assert.ok(step.message.includes("monthly quota"));
 });
 
+test("check IP cap 429 names paid/check and has no dashes or semicolons", () => {
+  const step = checkIpRateLimitedNextStep(keylessDecisionPerMinute());
+  assert.equal(step.paid_check_url, `${SITE_URL}/api/v1/paid/check`);
+  assert.doesNotMatch(step.message, /[—–;]/);
+});
+
 test("public wording has no dashes or semicolons", () => {
-  for (const m of [quotaExceededNextStep(50_000, "pro").message, quotaExceededNextStep(500_000, "scale").message, keylessDecisionNextStep(60).message]) {
+  for (const m of [
+    quotaExceededNextStep(50_000, "pro").message,
+    quotaExceededNextStep(500_000, "scale").message,
+    keylessDecisionNextStep(60).message,
+    checkIpRateLimitedNextStep(60).message,
+  ]) {
     assert.doesNotMatch(m, /[—–;]/);
   }
 });

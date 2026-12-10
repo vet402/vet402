@@ -9,6 +9,7 @@ import {
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
+import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
@@ -88,7 +89,11 @@ export async function handleKeylessCheckRoute(
     const h = new Headers(gate.response.headers);
     h.set("RateLimit-Policy", KEYLESS_POLICY);
     h.set("Cache-Control", "private, no-store");
-    const blocked = new Response(gate.response.body, { status: gate.response.status, headers: h });
+    const checkRateBody =
+      gate.response.status === 429 && usageRoute === "rest:check"
+        ? JSON.stringify({ error: "rate_limited", ...checkIpRateLimitedNextStep() })
+        : gate.response.body;
+    const blocked = new Response(checkRateBody, { status: gate.response.status, headers: h });
     return usageRoute === "rest:check" ? applyPublicReadCors(blocked) : blocked;
   }
 

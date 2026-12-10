@@ -1,7 +1,13 @@
 import { getAddress, isAddress } from "viem";
 import { Keypair } from "@solana/web3.js";
+import { SITE_URL } from "@/lib/site-url";
 
 export const PAID_CHECK_DEFAULT_PRICE_ATOMIC = "2000";
+export const PAID_CHECK_API_PATH = "/api/v1/paid/check";
+
+export function paidCheckApiBaseUrl(site: string = SITE_URL): string {
+  return `${site}${PAID_CHECK_API_PATH}`;
+}
 export const PAID_CHECK_ROUTE = "paid:check";
 export const PAID_CHECK_REALM = "vet402.com";
 export const PAID_CHECK_CHALLENGE_TTL_MS = 5 * 60_000;

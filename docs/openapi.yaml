@@ -2653,7 +2653,25 @@ paths:
                       expected: { type: string, enum: [method] }
                       message: { type: string }
                       documentation: { type: string, format: uri }
-        "429": { description: Rate limited }
+        "429":
+          description: >-
+            Per-IP minute cap (`rate_limited`, same bucket as GET /api/v1/resolve).
+            The body keeps `error: rate_limited` and adds `message`, `paid_check_url`,
+            `paid_check_price_usdc` and `paid_check_network` pointing at GET /api/v1/paid/check
+            (x402 USDC on Base, no per-minute cap). An API key does not raise this cap.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                    enum: [rate_limited]
+                  message: { type: string }
+                  paid_check_url: { type: string, format: uri }
+                  paid_check_price_usdc: { type: string, example: "0.0020" }
+                  paid_check_network: { type: string, example: Base }
         "503": { description: Store unavailable }
 
   /api/v1/decision:

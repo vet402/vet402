@@ -4,10 +4,14 @@
 // 本番 DB の実測（11/29）: 上限の 429 は `rate_limited` / `rate_limit_exceeded` の語だけで、
 // 鍵の取り方も料金の上げ方も言わない行き止まりだった。`error` の語は変えない（SDK が読む）。
 // 足すのは `message` と URL だけ。言ってよいのは、鍵で本当に変わる経路だけ。
-// /api/v1/check の IP 枠は鍵があっても同じなので、ここは使わない。
+// /api/v1/check の IP 枠は鍵があっても上がらない。案内は paid/check（次の関数）。
 // ============================================================
+import { keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { prepaidConfigured } from "@/lib/billing/plans";
+import { PAID_CHECK_API_PATH, paidCheckApiBaseUrl, paidCheckPriceAtomic } from "@/lib/paid-check/config";
+import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import { SITE_URL } from "@/lib/site-url";
+import { formatUsdcUnits } from "@/lib/util/usd";
 
 export const SIGNUP_URL = `${SITE_URL}/signup`;
 export const BILLING_URL = `${SITE_URL}/dashboard/billing`;
@@ -41,5 +45,29 @@ export function keylessDecisionNextStep(perMinute: number): { message: string; g
   return {
     message: `Keyless decisions are limited to ${perMinute} a minute per IP. Retry after Retry-After, or send a free API key: keyed calls draw on a monthly quota instead of this limit.`,
     get_key_url: SIGNUP_URL,
+  };
+}
+
+function paidCheckUsdcAmountLabel(): string {
+  const label = formatUsdcUnits(paidCheckPriceAtomic());
+  return label.startsWith("$") ? label.slice(1) : label;
+}
+
+function paidCheckNetworkLabel(): string {
+  return BASE_CHAIN_ID === 8453 ? "Base" : `eip155:${BASE_CHAIN_ID}`;
+}
+
+/** GET /api/v1/check（と MCP check_x402_seller の REST 相当）が IP の毎分枠に当たった 429 に足す欄。鍵は枠を上げない。 */
+export function checkIpRateLimitedNextStep(
+  perMinute: number = keylessResolvePerMinute(),
+): { message: string; paid_check_url: string; paid_check_price_usdc: string; paid_check_network: string } {
+  const price = paidCheckUsdcAmountLabel();
+  const network = paidCheckNetworkLabel();
+  const paidUrl = paidCheckApiBaseUrl();
+  return {
+    message: `Seller checks are limited to ${perMinute} a minute per IP on GET /api/v1/check, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${price} USDC on ${network}).`,
+    paid_check_url: paidUrl,
+    paid_check_price_usdc: price,
+    paid_check_network: network,
   };
 }
