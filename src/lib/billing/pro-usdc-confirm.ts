@@ -17,8 +17,9 @@ import { PRO_USDC_CONFIRM_SEC } from "./pro-usdc-plan";
  * Base makes a block every 0.2 s since 2026-11-05 18:00 UTC, so the range is about 18,300 blocks.
  *
  * The state. authorizationState(payer, nonce) turns true once, when the nonce is used or
- * canceled, and never back. Every read is pinned to a block number, so a node that does not
- * have the block answers with an error, never with an old value.
+ * canceled, and never back. Every read is pinned to a block number. A node that does not
+ * have the block should answer with an error. Some nodes instead answer with the latest
+ * state for every past block. That true is not proof the nonce was already used.
  *
  * The answers.
  *  settled: a receipt with AuthorizationUsed(payer, nonce) and the 49 USDC Transfer payer → payTo.
@@ -31,7 +32,7 @@ import { PRO_USDC_CONFIRM_SEC } from "./pro-usdc-plan";
  *           - consumed_without_payment: the receipt that used the nonce moved no 49 USDC to payTo
  *             (another authorization with the same nonce was run).
  *  pending: anything else, including every RPC failure and the deadline. Nothing is granted or
- *           failed on a guess. A failed row becomes settled if its payment is found later.
+ *           failed on a guess. A failed row stays failed: the machine has no path back to settled.
  *
  * Finding the transaction. The log scan (eth_getLogs on the log-scan RPC) comes first. When it
  * cannot be read or finds nothing although the state says the nonce was consumed, the block that
@@ -327,6 +328,33 @@ export async function findBlockByTime(
 }
 
 /**
+ * True when some block before the window reads false, so the true at the window
+ * start is a historical consumption and not the latest state echoed for every block.
+ * An unreadable probe is not proof.
+ */
+async function earlierBlockWasUnused(
+  attempt: <T>(name: string, run: () => Promise<T>, capMs?: number) => Promise<T | null>,
+  chain: ProChainReader,
+  payer: Hex,
+  nonce: Hex,
+  fromBlock: bigint,
+): Promise<boolean> {
+  if (fromBlock <= 0n) return false;
+  let step = 1n;
+  for (let reads = 0; reads < 8 && step < fromBlock; reads++) {
+    const probe = fromBlock - step;
+    const earlier = await attempt("authorization_state_before_window", () =>
+      chain.authorizationStateAt(payer, nonce, probe),
+    );
+    if (earlier === null) return false;
+    if (earlier === false) return true;
+    const next = step * 10n;
+    step = next > step ? next : fromBlock;
+  }
+  return false;
+}
+
+/**
  * Decides one stored authorization from the chain alone, inside budgetMs. The range is the signed
  * window located by block timestamps: from a block at or before validAfter to a block at or after
  * validBefore + PRO_USDC_CONFIRM_SEC (or the head while the window is still open). Every read is
@@ -417,7 +445,17 @@ export async function resolveProUsdcAuthorization(
     const stateAtStart = await step("authorization_state_at_start", () =>
       chain.authorizationStateAt(input.payer, input.nonce, fromBlock),
     );
-    if (stateAtStart) return { kind: "failed", reason: "consumed_before_window" };
+    if (stateAtStart) {
+      // K5: failed only with proof. Logs that threw are not proof, and a true at
+      // every earlier block is what a non-archive node returns for the latest state.
+      if (logs !== null && (await earlierBlockWasUnused(attempt, chain, input.payer, input.nonce, fromBlock))) {
+        return { kind: "failed", reason: "consumed_before_window" };
+      }
+      return {
+        kind: "pending",
+        reason: logs === null ? "authorization_logs_unreadable" : "authorization_state_not_historical",
+      };
+    }
     let lo = fromBlock; // state false
     let hi = toBlock; // state true
     while (hi - lo > 1n) {

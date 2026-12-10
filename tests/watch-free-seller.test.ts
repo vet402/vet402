@@ -8,6 +8,7 @@ import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import { checkSeller, type McpDeps } from "@/lib/mcp/tools";
 import { handleCheck } from "@/lib/api/check-handler";
 import { freeSellerWatchUpgradeBody } from "@/lib/billing/seller-watch-upgrade";
+import { PRO_USDC_NETWORK, PRO_USDC_PATH, PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -82,6 +83,15 @@ test("4th free seller watch returns plan_upgrade_required shape with Pro guidanc
   assert.match(body.detail, /\$49\/mo/);
   assert.equal(body.upgrade_plan, "pro");
   assert.match(body.upgrade_url, /\/pricing$/);
+  assert.equal(body.x402_url, PRO_USDC_PATH);
+  assert.equal(body.x402_url, "/api/v1/billing/pro/usdc");
+  assert.equal(body.x402_network, PRO_USDC_NETWORK);
+  assert.equal(body.x402_network, "eip155:8453");
+  assert.equal(body.x402_asset, "USDC");
+  assert.equal(body.x402_amount, PRO_USDC_PRICE_ATOMIC);
+  assert.equal(body.x402_amount, "49000000");
+  assert.equal(body.x402_pay_to, PRO_USDC_PAY_TO);
+  assert.equal(body.x402_pay_to, "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986");
 });
 
 if (!TEST_DB) {

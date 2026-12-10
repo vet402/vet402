@@ -259,7 +259,20 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
         202,
       );
     }
-    if (latest?.state === "settling" && !latest.leaseActive) return claimAndSettle(c, intake);
+    if (latest?.state === "settling" && !latest.leaseActive) {
+      // settle_calls > 0 means a settle was already sent. claim() will not take
+      // the row, and calling claimAndSettle would read it and call continueRow again.
+      if (latest.settleCalls > 0) {
+        await c.deps.store.abandonExpired(intake.key, intake.hash).catch((error) => logServerErrorSafe("pro_abandon", error));
+        const abandoned = await c.deps.store.get(intake.key);
+        if (abandoned && abandoned.state !== "settling") return continueRow(c, intake, abandoned);
+        return json(
+          { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+          202,
+        );
+      }
+      return claimAndSettle(c, intake);
+    }
   }
   return json(
     { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },

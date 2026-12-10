@@ -438,6 +438,7 @@ export async function loadWeeklyClientUsage(
                count(DISTINCT lower(payer)) FILTER (WHERE NOT is_own_wallet AND payer IS NOT NULL)::bigint AS wallets
         FROM x402_overage_payments
         WHERE settled_at >= (${start}::date::timestamp AT TIME ZONE 'UTC') AND settled_at < (${end}::date::timestamp AT TIME ZONE 'UTC')
+          AND route IS DISTINCT FROM ${PRO_USDC_ROUTE}
       `),
     )[0];
     ledgerRow = {

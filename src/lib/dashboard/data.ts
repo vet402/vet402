@@ -1,5 +1,6 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { getPlanLimit } from "@/lib/api/auth";
+import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { currentUsagePeriod } from "@/lib/api/rate-limit";
 import { ensureOwnerUserId } from "@/lib/db/api-keys";
 import { getDb } from "@/lib/db/client";
@@ -37,14 +38,14 @@ export async function getDashboardOverview(apiKeyId: string) {
     countX402PaymentsForApiKey(apiKeyId),
   ]);
 
-  const plan = key[0]?.plan ?? "free";
+  const plan = await planEnforcedForKey(key[0]?.plan ?? "free", userId);
   const usage = ownerUsageRows[0]?.count ?? 0;
   const limit = getPlanLimit(plan);
 
   const usageHistory = await getUsageHistory(userId, 12);
 
   return {
-    apiKey: key[0] ?? null,
+    apiKey: key[0] ? { ...key[0], plan } : null,
     plan,
     usage: { period, count: usage, limit, remaining: Math.max(0, limit - usage) },
     usageHistory,

@@ -20,11 +20,12 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
+  // Pro grants SQL alters accounts. This file tests the payment core only, so a
+  // database without accounts can still run it. Pro SQL is applied by the Pro pg tests.
   const SQL_FILES = [
     "2026-11-30-paid-check.sql",
     "2026-12-11-ledger-payment-key.sql",
     "2026-12-11-payment-core.sql",
-    "2026-12-11-pro-usdc-grants.sql",
   ];
 
   /** 本番と同じ入口（psql -v ON_ERROR_STOP=1 -f）で流す。BEGIN/COMMIT を含むので postgres-js のプールでは流せない。 */

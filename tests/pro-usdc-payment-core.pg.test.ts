@@ -210,12 +210,35 @@ if (!TEST_DB) {
   test("L1 own-wallet Pro ledger rows are left out of pro_usdc_30d weekly count", async () => {
     const { db, sql } = await setup();
     await db.execute(sql`DELETE FROM x402_overage_payments`);
+    await db.execute(sql`DELETE FROM client_usage_paid_daily`);
     const payers = [
       "0x1111111111111111111111111111111111111111",
       "0x2222222222222222222222222222222222222222",
       "0x3333333333333333333333333333333333333333",
       "0x4444444444444444444444444444444444444444",
     ];
+    const paidPayers = [
+      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "0xcccccccccccccccccccccccccccccccccccccccc",
+    ];
+    for (let i = 0; i < paidPayers.length; i++) {
+      const tx = `0x${(i + 10).toString(16).padStart(64, "0")}`;
+      await db.execute(sql`
+        INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, settled_at)
+        VALUES (${NETWORK}, 'x402', ${paidPayers[i]}, '2000', ${tx}, 'paid:check', false,
+                '2026-12-10T00:00:00Z'::timestamptz)
+      `);
+    }
+    await db.execute(sql`
+      INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, settled_at)
+      VALUES (${NETWORK}, 'x402', '0xdddddddddddddddddddddddddddddddddddddddd', '2000', ${"0x" + "ee".repeat(32)}, 'paid:check', true,
+              '2026-12-10T00:00:00Z'::timestamptz)
+    `);
+    const { loadWeeklyClientUsage } = await import("@/lib/api/client-usage-weekly");
+    const at = new Date("2026-12-10T12:00:00.000Z");
+    const before = await loadWeeklyClientUsage({ ok: true, weekStart: "2026-12-07", weekEnd: "2026-12-14" }, at);
+    const paidLedgerBefore = before.paid_ledger;
     for (let i = 0; i < payers.length; i++) {
       const tx = `0x${(i + 1).toString(16).padStart(64, "0")}`;
       await db.execute(sql`
@@ -224,10 +247,39 @@ if (!TEST_DB) {
                 '2026-12-10T00:00:00Z'::timestamptz)
       `);
     }
-    const { loadWeeklyClientUsage } = await import("@/lib/api/client-usage-weekly");
-    const week = await loadWeeklyClientUsage({ ok: true, weekStart: "2026-12-07", weekEnd: "2026-12-14" }, new Date("2026-12-10T12:00:00.000Z"));
+    const week = await loadWeeklyClientUsage({ ok: true, weekStart: "2026-12-07", weekEnd: "2026-12-14" }, at);
+    assert.deepEqual(week.paid_ledger, paidLedgerBefore);
+    assert.deepEqual(week.paid_ledger, { calls: 4, own_wallet_calls: 1, amount_atomic: "8000", withheld: false });
     assert.equal(week.pro_usdc_30d?.withheld, false);
     assert.equal(week.pro_usdc_30d?.purchases, 3);
     assert.equal(week.pro_usdc_30d?.amount_atomic, "147000000");
+  });
+
+  test("auth read treats pro_until equal to now as free and keeps stripe, scale, and comped", async () => {
+    const { db, sql } = await setup();
+    const id = await ensureAccount(db, sql);
+    const now = new Date("2026-06-01T00:00:00.000Z");
+    const { planEnforcedForKey } = await import("@/lib/billing/enforced-plan");
+    await db.execute(sql`
+      UPDATE accounts
+      SET plan = 'pro', stripe_subscription_id = NULL, pro_until = ${now.toISOString()}::timestamptz
+      WHERE id = ${id}::uuid
+    `);
+    assert.equal(await planEnforcedForKey("pro", id, now), "free");
+    await db.execute(sql`
+      UPDATE accounts SET pro_until = ${new Date(now.getTime() + 1).toISOString()}::timestamptz WHERE id = ${id}::uuid
+    `);
+    assert.equal(await planEnforcedForKey("pro", id, now), "pro");
+    await db.execute(sql`
+      UPDATE accounts
+      SET stripe_subscription_id = 'sub_123', pro_until = ${now.toISOString()}::timestamptz
+      WHERE id = ${id}::uuid
+    `);
+    assert.equal(await planEnforcedForKey("pro", id, now), "pro");
+    assert.equal(await planEnforcedForKey("scale", id, now), "scale");
+    await db.execute(sql`
+      UPDATE accounts SET stripe_subscription_id = NULL, pro_until = NULL WHERE id = ${id}::uuid
+    `);
+    assert.equal(await planEnforcedForKey("pro", id, now), "pro");
   });
 }

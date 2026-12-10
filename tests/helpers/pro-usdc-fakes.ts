@@ -224,6 +224,8 @@ export class FakeBaseChain implements ProChainReader {
   readonly hangs = new Set<ChainMethod>();
   /** The log index is behind: authorizationLogs answers with nothing. State and receipts still answer. */
   logsMissing = false;
+  /** Non-archive node: every past block is answered with the latest authorization state. */
+  echoLatestState = false;
   private readonly executions = new Map<string, Execution>();
   private readonly timestampOf: (n: bigint) => bigint;
   private readonly headAt: (sec: bigint) => bigint;
@@ -385,7 +387,9 @@ export class FakeBaseChain implements ProChainReader {
     return this.call("authorizationStateAt", () => {
       this.requireKnown(n);
       const e = this.executions.get(idKey(payerAddress, nonce));
-      return !!e && e.block <= n;
+      if (!e) return false;
+      if (this.echoLatestState) return e.block <= this.head();
+      return e.block <= n;
     });
   }
 

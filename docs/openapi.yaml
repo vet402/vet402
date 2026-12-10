@@ -7909,10 +7909,12 @@ paths:
         transfer to payTo, found from the logs or, when they cannot be read,
         from the block where the state turned true. A header with the same payer
         and nonce signed again with another window has that window read too. A
-        row becomes `failed` (402 `payment_not_settled`, `charged: false`)
-        only when the authorization was canceled, its nonce was used without
-        paying payTo, or it was still unused 60 seconds after `validBefore`; it
-        becomes settled if its payment is found later. Refusals before settle
+        row becomes `failed` (402, `charged: false`) only when the chain proves
+        the authorization was canceled (`error: canceled`), its nonce was used
+        without paying payTo (`error: used_elsewhere`), or it was still unused
+        60 seconds after `validBefore` (`error: expired_unused`). `failed` has
+        no later state: finding the payment afterwards does not move the row
+        to `settled`. Refusals before settle
         return 402 with `error` set to the `failure_reason` (for example
         `valid_before_too_late` or `authorization_window_too_long`). What the
         chain cannot decide yet stays 202 (an open row), or 503
@@ -7940,18 +7942,18 @@ paths:
             unknown row is open: settle may still be running, the facilitator
             answered that it did not settle, or the chain has not decided yet.
             Do not pay again. It ends when the chain shows the payment (200)
-            or proves it unpaid (402 payment_not_settled), at the latest 60
+            or proves it unpaid (402, `error` `canceled`, `expired_unused`, or
+            `used_elsewhere`), at the latest 60
             seconds after validBefore while the chain can be read.
         "402":
           description: >
             Payment required when no reserved or unknown row is open, or this
             request refused the signature before settle (`charged: false`, for
             example valid_before_too_late or authorization_window_too_long).
-            `error` is the refusal reason. `error: payment_not_settled` with
-            `charged: false` means the row is `failed`: the authorization was
-            canceled, its nonce was used without paying payTo, or it was still
-            unused 60 seconds after validBefore. A new payment is allowed after
-            that.
+            `error` is the refusal reason. When the row is `failed`, `error` is
+            `canceled`, `expired_unused`, or `used_elsewhere`, with
+            `charged: false`. That row does not become `settled` later. A new
+            payment is allowed after that.
         "409":
           description: already_on_plan (Scale, or comped Pro) or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)
         "502":

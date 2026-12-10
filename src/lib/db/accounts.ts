@@ -18,6 +18,61 @@ function rowsOf<T>(raw: unknown): T[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: T[] }).rows ?? [])) as T[];
 }
 
+function asDate(v: Date | string | null | undefined): Date | null {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  if (typeof v === "string" && v) {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+/**
+ * Account clock the key's stored plan is judged against.
+ * pro_until may be absent on a database that has not applied the Pro grant SQL;
+ * then the clock is null and the stored plan stands (Stripe and comped Pro stay).
+ */
+export async function readAccountPlanClock(accountId: string): Promise<{
+  proUntil: Date | null;
+  stripeSubscriptionId: string | null;
+} | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const rows = rowsOf<{ pro_until: Date | string | null; stripe_subscription_id: string | null }>(
+      await db.execute(sql`
+        SELECT pro_until, stripe_subscription_id
+        FROM accounts
+        WHERE id = ${accountId}::uuid
+      `),
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      proUntil: asDate(row.pro_until),
+      stripeSubscriptionId: row.stripe_subscription_id ? String(row.stripe_subscription_id) : null,
+    };
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+    try {
+      const rows = rowsOf<{ stripe_subscription_id: string | null }>(
+        await db.execute(sql`
+          SELECT stripe_subscription_id FROM accounts WHERE id = ${accountId}::uuid
+        `),
+      );
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        proUntil: null,
+        stripeSubscriptionId: row.stripe_subscription_id ? String(row.stripe_subscription_id) : null,
+      };
+    } catch (again) {
+      if (isMissingSchemaError(again)) return null;
+      throw again;
+    }
+  }
+}
+
 async function readProUntil(id: string): Promise<Date | null> {
   const db = getDb();
   if (!db) return null;
@@ -25,13 +80,7 @@ async function readProUntil(id: string): Promise<Date | null> {
     const rows = rowsOf<{ pro_until: Date | string | null }>(
       await db.execute(sql`SELECT pro_until FROM accounts WHERE id = ${id}::uuid`),
     );
-    const v = rows[0]?.pro_until;
-    if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
-    if (typeof v === "string" && v) {
-      const d = new Date(v);
-      return Number.isNaN(d.getTime()) ? null : d;
-    }
-    return null;
+    return asDate(rows[0]?.pro_until);
   } catch (error) {
     if (isMissingSchemaError(error)) return null;
     throw error;

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { consumeRateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
+import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { getApiKeyById } from "@/lib/db/api-keys";
 import { validateDashboardOrigin } from "@/lib/dashboard/csrf";
 import {
@@ -31,7 +32,8 @@ async function resolveDashboardKey(): Promise<DashboardAuthContext | null> {
   const key = await getApiKeyById(session.apiKeyId);
   if (!key || key.revokedAt) return null;
 
-  return { apiKeyId: key.id, plan: key.plan };
+  const plan = await planEnforcedForKey(key.plan, key.userId ?? key.id);
+  return { apiKeyId: key.id, plan };
 }
 
 export async function authenticateDashboardRequest(): Promise<

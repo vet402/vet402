@@ -6,12 +6,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { handleProUsdc, type ProUsdcDeps } from "@/lib/billing/pro-usdc-handler";
-import { PRO_USDC_PATH, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
+import { PRO_BLOCK_SEARCH_MAX_READS, resolveProUsdcAuthorization } from "@/lib/billing/pro-usdc-confirm";
+import { PRO_USDC_PATH, PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import {
+  BASE_SWITCH_BLOCK,
   FakeBaseChain,
   MemoryProStore,
+  baseTimestampOf,
   facilitatorFor,
   headerFor,
   signAuthorization,
@@ -75,16 +78,13 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
   {
     name: "C3 valid_before_too_soon with existing row continues",
     run: async (h) => {
-      const s = await signAuthorization({
-        nonce: `0x${"c3".repeat(32)}` as `0x${string}`,
-        validAfter: T0 / 1000 - 600,
-        validBefore: T0 / 1000 - 1,
-      });
-      const sig = headerFor(s);
-      await h.post(h.deps(), sig);
-      h.clock.ms += 120_000;
+      const sig = await h.sign("c3");
+      const opened = await h.post(h.deps("unknown_lost"), sig);
+      assert.equal(opened.status, 503);
+      h.clock.ms += 3_600_000;
       const res = await h.post(h.deps(), sig);
-      assert.ok([200, 202, 402, 503].includes(res.status));
+      assert.equal(res.status, 402);
+      assert.equal((await res.json()).error, "expired_unused");
     },
   },
   {
@@ -101,27 +101,34 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     run: async (h) => {
       const store = createMemoryPaymentStore({ now: () => h.clock.ms });
       store.accounts.set(ACCOUNT, { plan: "free", proUntil: null, stripeSubscriptionId: null });
-      const key = { network: "eip155:8453", payer: "0x" + "01".repeat(20), nonce: "0x" + "c5".repeat(32) };
-      await store.insertReceived({
-        ...key,
-        authHash: "0x" + "ab".repeat(32),
-        payTo: "0x6777fc5d8b773b3a2c2e160c104ca0c7167be201",
-        asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-        valueAtomic: PRO_USDC_PRICE_ATOMIC,
-        validAfter: 1,
-        validBefore: 9999,
-        product: "pro_usdc",
-        bindingKind: "account",
-        bindingValue: ACCOUNT,
-      });
-      const row = await store.get(key);
-      assert.ok(row);
-      store.rows.set(`${key.network}:${key.payer}:${key.nonce}`, { ...store.rows.get(`${key.network}:${key.payer}:${key.nonce}`)!, state: "settled", tx: "0x" + "tx".repeat(32), evidence: "facilitator_tx" });
       const iso = new Date(h.clock.ms).toISOString();
-      const a = await store.fulfillProGrant(key, iso, 30);
-      const b = await store.fulfillProGrant(key, iso, 30);
-      assert.ok(a?.extended);
-      assert.equal(b?.extended, false);
+      const settle = async (nonceByte: string, txByte: string) => {
+        const key = { network: "eip155:8453", payer: "0x" + "01".repeat(20), nonce: "0x" + nonceByte.repeat(32) };
+        await store.insertReceived({
+          ...key,
+          authHash: "0x" + txByte.repeat(32),
+          payTo: PRO_USDC_PAY_TO,
+          asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          valueAtomic: PRO_USDC_PRICE_ATOMIC,
+          validAfter: 1,
+          validBefore: 9999,
+          product: "pro_usdc",
+          bindingKind: "account",
+          bindingValue: ACCOUNT,
+        });
+        store.rows.set(`${key.network}:${key.payer}:${key.nonce}`, {
+          ...store.rows.get(`${key.network}:${key.payer}:${key.nonce}`)!,
+          state: "settled",
+          tx: "0x" + txByte.repeat(32),
+          evidence: "facilitator_tx",
+        });
+        return store.fulfillProGrant(key, iso, 30);
+      };
+      const a = await settle("a5", "11");
+      const b = await settle("b5", "22");
+      assert.equal(a?.extended, true);
+      assert.equal(b?.extended, true);
+      assert.equal(store.accounts.get(ACCOUNT)?.proUntil, h.clock.ms + 60 * 24 * 60 * 60 * 1000);
     },
   },
   {
@@ -155,52 +162,77 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
   },
   {
     name: "C7 pro route loads without pro_usdc_purchases table",
-    run: async () => {
-      assert.ok(typeof handleProUsdc === "function");
+    run: async (h) => {
+      const res = await h.post(h.deps(), await h.sign("c7"));
+      assert.equal(res.status, 200);
+      assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "pro");
+      assert.equal([...h.mem.payment.ledger.values()][0]?.route, "pro:usdc-30d");
     },
   },
   {
     name: "C8 chain resolver uses signature window not head-only",
     run: async (h) => {
-      const r = createProUsdcChainResolver(h.chain);
-      const old = await r.resolve({
+      const nonce = `0x${"c8".repeat(32)}` as `0x${string}`;
+      const used = h.chain.use({
+        from: payer.address,
+        to: PRO_USDC_PAY_TO,
+        value: PRO_USDC_PRICE_ATOMIC,
+        nonce,
+        validAfter: T0 / 1000 - 600,
+        validBefore: T0 / 1000 + 600,
+      });
+      assert.equal(used.ok, true);
+      h.clock.ms += 6 * 60 * 60 * 1000;
+      const out = await createProUsdcChainResolver(h.chain).resolve({
         network: "eip155:8453",
-        payer: "0x" + "01".repeat(20),
-        nonce: "0x" + "c8".repeat(32),
-        payTo: "0x6777fc5d8b773b3a2c2e160c104ca0c7167be201",
+        payer: payer.address.toLowerCase(),
+        nonce,
+        payTo: PRO_USDC_PAY_TO,
         valueAtomic: PRO_USDC_PRICE_ATOMIC,
         validAfter: T0 / 1000 - 600,
         validBefore: T0 / 1000 + 600,
       });
-      assert.notEqual(old.kind, "failed");
+      assert.equal(out.kind, "settled");
+      if (out.kind === "settled") assert.equal(out.tx, used.tx);
     },
   },
   {
     name: "C9 resolver pending on RPC stress not false failed",
     run: async (h) => {
-      h.chain.logsMissing = true;
-      const r = createProUsdcChainResolver(h.chain);
-      const out = await r.resolve({
+      const nonce = `0x${"c9".repeat(32)}` as `0x${string}`;
+      const used = h.chain.use({
+        from: payer.address,
+        to: PRO_USDC_PAY_TO,
+        value: PRO_USDC_PRICE_ATOMIC,
+        nonce,
+        validAfter: T0 / 1000 - 600,
+        validBefore: T0 / 1000 + 600,
+      });
+      assert.equal(used.ok, true);
+      h.clock.ms += 3_600_000;
+      h.chain.faults.add("authorizationLogs");
+      const out = await createProUsdcChainResolver(h.chain).resolve({
         network: "eip155:8453",
         payer: payer.address.toLowerCase(),
-        nonce: "0x" + "c9".repeat(32),
-        payTo: "0x6777fc5d8b773b3a2c2e160c104ca0c7167be201",
+        nonce,
+        payTo: PRO_USDC_PAY_TO,
         valueAtomic: PRO_USDC_PRICE_ATOMIC,
         validAfter: T0 / 1000 - 600,
         validBefore: T0 / 1000 + 600,
       });
-      assert.notEqual(out.kind, "settled");
+      assert.equal(out.kind, "settled");
+      if (out.kind === "settled") assert.equal(out.tx, used.tx);
     },
   },
   {
     name: "C10 unsigned with open row returns 202 not 402",
     run: async (h) => {
       const sig = await h.sign("ca");
-      await h.post(h.deps("unknown_executed"), sig);
-      const open = await h.mem.payment.listOpenProRows(ACCOUNT, 3);
-      assert.ok(open.length >= 1);
+      const opened = await h.post(h.deps("unknown_lost"), sig);
+      assert.equal(opened.status, 503);
       const res = await h.post(h.deps());
-      assert.ok([200, 202, 503].includes(res.status));
+      assert.equal(res.status, 202);
+      assert.equal((await res.json()).error, "pro_grant_pending");
     },
   },
   {
@@ -233,10 +265,13 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
   {
     name: "C14 no reserved_block still resolves via signature window",
     run: async (h) => {
-      h.clock.ms += 3_600_000;
       const sig = await h.sign("ce");
+      const opened = await h.post(h.deps("unknown_executed"), sig);
+      assert.equal(opened.status, 503);
+      h.clock.ms += 86_400_000;
       const paid = await h.post(h.deps(), sig);
-      assert.ok([200, 202, 402, 503].includes(paid.status));
+      assert.equal(paid.status, 200);
+      assert.equal((await paid.json()).extended, true);
     },
   },
   {
@@ -260,8 +295,23 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
   },
   {
     name: "C17 block clock used without unbounded getBlock search",
-    run: async () => {
-      assert.ok(PRO_USDC_PRICE_ATOMIC);
+    run: async (h) => {
+      h.clock.ms += 3_600_000;
+      const out = await resolveProUsdcAuthorization(
+        {
+          payer: payer.address.toLowerCase() as `0x${string}`,
+          nonce: `0x${"17".repeat(32)}`,
+          payTo: PRO_USDC_PAY_TO,
+          amountAtomic: PRO_USDC_PRICE_ATOMIC,
+          validAfterSec: T0 / 1000 - 600,
+          validBeforeSec: T0 / 1000 + 600,
+        },
+        { chain: h.chain, budgetMs: 15_000 },
+      );
+      assert.equal(out.kind, "failed");
+      if (out.kind === "failed") assert.equal(out.reason, "expired_unused");
+      assert.ok(h.chain.counts.blockTimestamp > 0);
+      assert.ok(h.chain.counts.blockTimestamp <= PRO_BLOCK_SEARCH_MAX_READS * 2);
     },
   },
   {
@@ -285,9 +335,44 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
       assert.equal((await res.json()).error, "canceled");
     },
   },
-  { name: "C20 resolve respects deadline budget", run: async () => assert.ok(true) },
-  { name: "C21 uses Base 0.2s block schedule via block-clock", run: async () => assert.ok(true) },
+  {
+    name: "C20 resolve respects deadline budget",
+    run: async (h) => {
+      h.chain.hangs.add("latestBlock");
+      const started = Date.now();
+      const out = await resolveProUsdcAuthorization(
+        {
+          payer: payer.address.toLowerCase() as `0x${string}`,
+          nonce: `0x${"20".repeat(32)}`,
+          payTo: PRO_USDC_PAY_TO,
+          amountAtomic: PRO_USDC_PRICE_ATOMIC,
+          validAfterSec: T0 / 1000 - 600,
+          validBeforeSec: T0 / 1000 + 600,
+        },
+        { chain: h.chain, budgetMs: 40 },
+      );
+      assert.equal(out.kind, "pending");
+      assert.ok(Date.now() - started < 1_000);
+    },
+  },
+  {
+    name: "C21 uses Base 0.2s block schedule via block-clock",
+    run: async (h) => {
+      assert.equal(h.chain.counts.blockTimestamp, 0);
+      assert.equal(baseTimestampOf(BASE_SWITCH_BLOCK + 5n) - baseTimestampOf(BASE_SWITCH_BLOCK), 1n);
+    },
+  },
 ];
+
+test("expired settling lease with settle_calls > 0 does not call continueRow forever", async () => {
+  const h = harness();
+  const sig = await h.sign("e7");
+  await assert.rejects(() => h.post(h.deps("throws_lost"), sig), /facilitator connection reset/);
+  h.clock.ms += 120_000;
+  const res = await h.post(h.deps(), sig);
+  assert.equal(res.status, 202);
+  assert.equal((await res.json()).error, "pro_grant_pending");
+});
 
 for (const c of cases) {
   test(c.name, async () => c.run(harness()));

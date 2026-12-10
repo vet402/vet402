@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
 import { ensureProductionConfig, isDevApiKeyEnabled } from "@/lib/config/env";
+import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { verifyApiKey } from "@/lib/db/api-keys";
 import { secureCompare } from "@/lib/util/secure-compare";
@@ -86,7 +87,8 @@ export async function authenticateRequest(request: Request): Promise<{
       };
     }
 
-    return { ok: true, apiKeyId: record.id, ownerId: record.ownerId, plan: record.plan };
+    const plan = await planEnforcedForKey(record.plan, record.ownerId);
+    return { ok: true, apiKeyId: record.id, ownerId: record.ownerId, plan };
   } catch {
     const limited = await enforceAuthIpLimit(ip);
     if (limited) return { ok: false, error: limited };
