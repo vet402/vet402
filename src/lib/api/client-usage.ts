@@ -19,7 +19,8 @@
 //   browser            … それ以外のブラウザの UA
 //   other              … 上のどれでもない（UA 無し・curl・node・python など）。@vet402/sdk と @vet402/mcp-server の
 //                         今の版は vet402 の API への要求だけ vet402-sdk/ か vet402-mcp/ を名乗る。名乗らない版や
-//                         ブラウザ、curl、node の既定はここ。自社の skill-live もここに混ざる
+//                         ブラウザ、curl、node の既定はここ。SKILL.md をそのまま curl した人もここ。
+//                         skill-live の計器だけは `vet402-skill-live` を名乗り、self-monitor に入る
 // 保存するのは client_usage_daily の (UTC 日, client, ルート名, 件数) だけで、IP・URL・クエリ・鍵・resource_id・
 // UA の生の文字列・Referer は保存しない（2026-12-07 から browser だけ、呼んだ頁のホスト名を client_referer_daily に数える）。ヘッダは名前を選ぶためだけに読む。
 // 2026-11-26: network が分かる呼び出しだけ client_usage_daily_network に (UTC 日, client, ルート, network, 件数) を足す。
@@ -107,6 +108,8 @@ export const SELF_MONITOR_NAMES: readonly string[] = [
   "vet402-diagnose",
   "vet402-presign-latency-probe",
   "vet402-wallets-reconcile",
+  // scripts/skill-live-check.mjs が本番の curl に付ける。配布物の vet402-sdk/ とは別の名前。
+  "vet402-skill-live",
 ];
 /** Takeshi_Automation の監視が名乗る先頭（`kizuna-grant-figures/1` など）。社内の接頭辞で、配布物には使わない。 */
 const SELF_MONITOR_PREFIX = "kizuna-";

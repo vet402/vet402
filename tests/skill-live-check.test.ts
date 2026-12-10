@@ -15,8 +15,8 @@
 //   抽出が正しいブロックだけを拾う／期待不一致で非 0／鍵が無いと skip／--dry-run は実行しない／
 //   壊れた印・**印の無い bash ブロック**・印ゼロは赤／折られた JSON-RPC は赤、を見る。
 // ============================================================
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -197,6 +197,44 @@ test("the same JSON-RPC message on one line passes the lint", () => {
   const r = run(root);
   assert.equal(r.code, 0, r.out);
   assert.doesNotMatch(r.out, /folded across lines/);
+});
+
+test("the checker's curl names itself vet402-skill-live", async () => {
+  // spawnSync は自分のイベントループを止めるので、サーバは別プロセスにする。
+  const root = fixture(["## curl", fence("bash", "# live: expect .[0] == true\ntrue")].join("\n"));
+  const uaFile = join(root, "ua.txt");
+  const portFile = join(root, "port");
+  writeFileSync(
+    join(root, "ua-server.mjs"),
+    [
+      'import { createServer } from "node:http";',
+      'import { writeFileSync } from "node:fs";',
+      "const s = createServer((req, res) => {",
+      '  writeFileSync(process.argv[2], String(req.headers["user-agent"] ?? ""));',
+      '  res.end("true\\n");',
+      "});",
+      's.listen(0, "127.0.0.1", () => writeFileSync(process.argv[3], String(s.address().port)));',
+      "",
+    ].join("\n"),
+  );
+  const child = spawn(process.execPath, [join(root, "ua-server.mjs"), uaFile, portFile], { stdio: "ignore" });
+  try {
+    let port = "";
+    for (let i = 0; i < 50 && !port; i++) {
+      if (existsSync(portFile)) port = readFileSync(portFile, "utf8").trim();
+      else await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(port, "ua server did not listen");
+    writeFileSync(
+      join(root, "SKILL.md"),
+      ["## curl", fence("bash", `# live: expect .[0] == true\ncurl -s --noproxy '*' http://127.0.0.1:${port}/`)].join("\n"),
+    );
+    const r = run(root);
+    assert.equal(r.code, 0, r.out);
+    assert.equal(readFileSync(uaFile, "utf8"), "vet402-skill-live");
+  } finally {
+    child.kill();
+  }
 });
 
 test("the shipped SKILL.md accounts for every one of its bash blocks and passes the JSON-RPC lint", () => {

@@ -104,9 +104,14 @@ test("clientUsageLabel: 自社の監視は self-monitor（リポにある自社�
     "kizuna-surface-scan/1 (+https://vet402.com)",
     "kizuna-l1-canary/1",
     "kizuna-ethonline-status/1",
+    "vet402-skill-live",
   ]) {
     assert.equal(clientUsageLabel(ua), SELF_MONITOR_CLIENT, ua);
   }
+  // skill-live を self-monitor にしても、外の SDK の UA は配布物のまま（other にも self-monitor にも寄せない）
+  assert.equal(clientUsageLabel("vet402-sdk/0.10.11"), "vet402-sdk/0.10.11");
+  assert.notEqual(clientUsageLabel("vet402-sdk/0.10.11"), SELF_MONITOR_CLIENT);
+  assert.notEqual(clientUsageLabel("vet402-sdk/0.10.11"), OTHER_CLIENT);
   // 先頭の名前の完全一致だけ（版や括弧が続いてもよい。名前が長い・短いものは自社にしない）
   assert.equal(clientUsageLabel("vet402-claims-canary/2.0 (ci)"), SELF_MONITOR_CLIENT);
   assert.equal(clientUsageLabel("vet402-claims-canary;x"), SELF_MONITOR_CLIENT);

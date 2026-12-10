@@ -46,8 +46,9 @@
 // 収める（どのブロックに印を付けるかは SKILL.md 側の責任。この計器は数えない）。
 // ============================================================
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const MARKER = /^# live:(.*)$/;
@@ -56,6 +57,20 @@ const NEED = String.raw`(?:[A-Za-z_][A-Za-z0-9_]*|module:[^\s,]+@[^\s,]+)`;
 const MARKER_RUN = new RegExp(String.raw`^\s*(?:needs\s+(${NEED}(?:\s*,\s*${NEED})*)\s+)?expect\s+(\S.*)$`);
 const MARKER_SKIP = /^\s*skip\s+(\S.*)$/;
 const TIMEOUT_MS = 90_000;
+// 本番の curl だけ自社の監視として名乗る（2026-12-11）。
+// SDK（packages/sdk/src/user-agent.ts の clientIdentityHeaders）も MCP（MCP_USER_AGENT）も、
+// 呼び出し側が User-Agent を渡す引数も環境変数も持たない。SKILL.md の本番 curl は SDK を通らない。
+// 文書に -A を書くと、真似した人の呼び出しまで self-monitor に入り、外の利用者の数え方が変わる。
+// この計器がブロックを走らせるときだけ CURL_HOME の .curlrc で付ける。~/.curlrc は読まない。
+// node の fetch（誤った鍵の pay_if_trusted）は vet402-mcp/<版> のまま。あれは Authorization 付きで、
+// 鍵なしの client_usage には入らず、決済の経路も変えない。
+const SKILL_LIVE_USER_AGENT = "vet402-skill-live";
+
+function skillLiveCurlHome() {
+  const dir = mkdtempSync(join(tmpdir(), "skill-live-curl-"));
+  writeFileSync(join(dir, ".curlrc"), `user-agent = "${SKILL_LIVE_USER_AGENT}"\n`);
+  return dir;
+}
 
 function parseArgs(argv) {
   const o = { root: process.cwd(), doc: "SKILL.md", list: false, dryRun: false };
@@ -179,10 +194,10 @@ export function unmetNeed(need, root) {
   }
 }
 
-function runBlock(block, root) {
+function runBlock(block, root, curlHome) {
   const start = Date.now();
   const r = spawnSync("bash", ["-o", "pipefail", "-c", block.body], {
-    cwd: root, encoding: "utf8", timeout: TIMEOUT_MS, env: process.env,
+    cwd: root, encoding: "utf8", timeout: TIMEOUT_MS, env: { ...process.env, CURL_HOME: curlHome },
   });
   const secs = ((Date.now() - start) / 1000).toFixed(1);
   const stdout = r.stdout ?? "";
@@ -245,23 +260,29 @@ function main() {
   if (runnable.length === 0) { console.log("skill-live-check: no marked blocks — nothing was checked, so this is not green"); process.exit(1); }
 
   const rows = [];
-  for (const b of blocks) {
-    if (b.kind === "skip") { rows.push({ ...b, status: "skip", note: b.reason, secs: "-" }); continue; }
-    const missing = b.needs.map((n) => unmetNeed(n, opt.root)).filter(Boolean);
-    if (missing.length) { rows.push({ ...b, status: "skip", note: `needs ${missing.join("; ")}`, secs: "-" }); continue; }
-    const r = runBlock(b, opt.root);
-    rows.push({ ...b, ...r });
-    if (r.status === "FAIL") {
-      const head = (r.stdout ?? "").trim().split("\n").slice(0, 12).map((l) => `  | ${l.slice(0, 200)}`).join("\n");
-      if (head) console.log(`--- stdout of "${b.heading}" (first lines) ---\n${head}\n---`);
+  const curlHome = skillLiveCurlHome();
+  let fail = 0;
+  try {
+    for (const b of blocks) {
+      if (b.kind === "skip") { rows.push({ ...b, status: "skip", note: b.reason, secs: "-" }); continue; }
+      const missing = b.needs.map((n) => unmetNeed(n, opt.root)).filter(Boolean);
+      if (missing.length) { rows.push({ ...b, status: "skip", note: `needs ${missing.join("; ")}`, secs: "-" }); continue; }
+      const r = runBlock(b, opt.root, curlHome);
+      rows.push({ ...b, ...r });
+      if (r.status === "FAIL") {
+        const head = (r.stdout ?? "").trim().split("\n").slice(0, 12).map((l) => `  | ${l.slice(0, 200)}`).join("\n");
+        if (head) console.log(`--- stdout of "${b.heading}" (first lines) ---\n${head}\n---`);
+      }
     }
+    console.log();
+    table(rows);
+    const ok = rows.filter((r) => r.status === "ok").length;
+    fail = rows.filter((r) => r.status === "FAIL").length;
+    const skip = rows.filter((r) => r.status === "skip").length;
+    console.log(`\nskill-live-check: ${ok} ok, ${fail} fail, ${skip} skip of ${rows.length}`);
+  } finally {
+    rmSync(curlHome, { recursive: true, force: true });
   }
-  console.log();
-  table(rows);
-  const ok = rows.filter((r) => r.status === "ok").length;
-  const fail = rows.filter((r) => r.status === "FAIL").length;
-  const skip = rows.filter((r) => r.status === "skip").length;
-  console.log(`\nskill-live-check: ${ok} ok, ${fail} fail, ${skip} skip of ${rows.length}`);
   process.exit(fail ? 1 : 0);
 }
 
