@@ -18,13 +18,28 @@ export type RecordPageCheckReader = (url: string, method?: string) => Promise<Ch
 const defaultReader: RecordPageCheckReader = (url, method) =>
   getCheckSellerCached({ ...mcpDeps(), captureUsageNetwork: () => {} }, method ? { url, method } : { url });
 
+async function readByObservatoryId(
+  observatoryId: string,
+  listingUrl: string,
+  method?: string,
+): Promise<CheckJson> {
+  return getCheckSellerCached(
+    { ...mcpDeps(), captureUsageNetwork: () => {} },
+    { url: listingUrl, method, observatoryId },
+  );
+}
+
 export async function readRecordPageCheck(
   listingUrl: string,
   // 2026-12-08 監査 r2 B: /check?url=&method= のページも同じ読みを使う（method は /api/v1/check と同じく任意）。
-  opts: { reader?: RecordPageCheckReader; timeoutMs?: number; method?: string } = {},
+  opts: { reader?: RecordPageCheckReader; timeoutMs?: number; method?: string; observatoryId?: string } = {},
 ): Promise<CheckJson | null> {
   if (isPathTemplate(listingUrl)) return null;
-  const reader = opts.reader ?? defaultReader;
+  const reader =
+    opts.reader ??
+    (opts.observatoryId
+      ? () => readByObservatoryId(opts.observatoryId!, listingUrl, opts.method)
+      : defaultReader);
   const timeoutMs = opts.timeoutMs ?? RECORD_PAGE_CHECK_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

@@ -185,7 +185,10 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     return n >= 0.01 ? `$${n.toFixed(2)}` : `$${n.toFixed(4).replace(/0+$/, "")}`;
   };
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const initialCheck = await readRecordPageCheck(endpoint.resourceUrl);
+  const initialCheck = await readRecordPageCheck(endpoint.resourceUrl, {
+    observatoryId: endpoint.id,
+    method: endpoint.method ?? undefined,
+  });
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "Observatory", path: "/observatory" },
@@ -241,7 +244,14 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             パステンプレートの出品は GET /api/v1/check が1つの URL に引けないので出さない。 */}
         {!isPathTemplate(endpoint.resourceUrl) ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="record-verdict-card">
-            <SellerVerdictCard key={endpoint.resourceUrl} host={endpointHost} listingUrl={endpoint.resourceUrl} initial={initialCheck} />
+            <SellerVerdictCard
+              key={endpoint.id}
+              host={endpointHost}
+              listingUrl={endpoint.resourceUrl}
+              method={endpoint.method ?? null}
+              endpointId={endpoint.id}
+              initial={initialCheck}
+            />
           </div>
         ) : null}
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}

@@ -13,10 +13,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { decide as decideFn } from "@/lib/decision/decide";
 import type { resolve as resolveFn, resolveForRoute as resolveForRouteFn, ResolveOpts } from "@/lib/resolve/lookup";
-import { takeResolveModuleCold } from "@/lib/resolve/lookup";
+import type { EndpointRef } from "@/lib/resolve/lookup";
+import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolveModuleCold } from "@/lib/resolve/lookup";
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { canonicalUrl } from "@/lib/ids/canonical";
+import { pinnedListingMatches } from "@/lib/answer/identify";
 import type { SellerFacts } from "@/lib/decision/types";
 import { L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
 import { LISTING_SOURCES } from "@/lib/observatory/listing-sources";
@@ -177,16 +179,41 @@ export type McpDeps = {
   afterPay?: () => AfterPayDeps | null;
   /** check_concordium_agent が vet402-concordium を読む fetch（試験で差し替える）。 */
   concordiumFetch?: typeof fetch;
+  /** 出品の id（uuid）で 1 行（記録ページの判定・GET /api/v1/check?endpoint=）。省略時は lookup の getEndpointWithNetwork。 */
+  endpointById?: (observatoryId: string) => Promise<{ ref: EndpointRef; network: string | null } | null>;
+  /** 同じ resource_id の他の出品（same_resource_listings）。省略時は lookup の alternateEndpointRowsForResourceId。 */
+  sameResourceListings?: (resourceIdHex: string, primaryObservatoryId: string) => Promise<{ ref: EndpointRef; network: string | null }[]>;
   now?: () => Date;
 };
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
 export type CheckSellerDeps = Pick<
   McpDeps,
-  "resolve" | "resolveForRoute" | "captureUsageNetwork" | "decide" | "l1Purchases" | "verdictAlternativesIndex" | "verdictAlternativesGate"
+  | "resolve"
+  | "resolveForRoute"
+  | "captureUsageNetwork"
+  | "decide"
+  | "l1Purchases"
+  | "verdictAlternativesIndex"
+  | "verdictAlternativesGate"
+  | "endpointById"
+  | "sameResourceListings"
 > & {
   now?: () => Date;
 };
+
+/**
+ * 出品の id で引いた判定（記録ページ・GET /api/v1/check?endpoint=）で、その id が無いか、問いの URL・method の出品でないとき。
+ * route は 400 endpoint_mismatch にする。URL からの逆引きに戻して別の出品の判定を返すことはしない（2026-12-10 再監査 N4）。
+ */
+export class CheckEndpointMismatchError extends Error {
+  constructor() {
+    super("endpoint_mismatch");
+    this.name = "CheckEndpointMismatchError";
+  }
+}
+
+export { pinnedListingMatches } from "@/lib/answer/identify";
 
 /** 1 回の要求の状態。DB を読めなかった tool があれば route が 503 にする。 */
 export type McpRequestState = { unavailable: boolean; usageNetwork?: string };
@@ -325,9 +352,53 @@ export function usageNetworkFromMatchingListings(
   return null;
 }
 
+/** same_resource_listings に載せる他の出品の上限。 */
+export const SAME_RESOURCE_LISTINGS_MAX = 5;
+
+/**
+ * 同じ resource_id（同じ URL と method）の他の出品と、その判定（2026-12-10 監査 r2 高1）。主の判定と並列に読み、
+ * 他の出品の読み・判定が落ちても主の答えは落とさない（読めなければ空、判定だけ落ちれば recommendation: null）。
+ * 判定の計時（missTiming）は主の判定だけに付ける。
+ */
+async function sameResourceListingsForCheck(
+  deps: CheckSellerDeps,
+  resource: { resource_id: string | null; observatory_id: string },
+): Promise<CheckSellerOutput["same_resource_listings"]> {
+  if (!resource.resource_id) return [];
+  let rows: { ref: EndpointRef; network: string | null }[];
+  try {
+    rows = await (deps.sameResourceListings ?? alternateEndpointRowsForResourceId)(resource.resource_id, resource.observatory_id);
+  } catch (error) {
+    logServerErrorSafe("check_same_resource_listings", error);
+    return [];
+  }
+  const picked = rows.filter((r) => r.ref.observatory_id !== resource.observatory_id).slice(0, SAME_RESOURCE_LISTINGS_MAX);
+  const settled = await Promise.allSettled(
+    picked.map((row) =>
+      deps.decide({
+        role: "payer" as const,
+        observatoryId: row.ref.observatory_id,
+        operatorBlacklist: false,
+        callerMaterial: null,
+        skipScore: true,
+      } satisfies DecideRequest & { observatoryId: string }),
+    ),
+  );
+  return picked.map((row, i) => {
+    const s = settled[i];
+    if (s?.status === "rejected") logServerErrorSafe("check_same_resource_decide", s.reason);
+    return {
+      network: row.network,
+      method: row.ref.method,
+      recommendation: s?.status === "fulfilled" ? (s.value?.recommendation ?? null) : null,
+      record_url: recordUrlOf(row.ref.observatory_id),
+    };
+  });
+}
+
 export async function checkSeller(
   deps: CheckSellerDeps,
-  input: { url: string; method?: string },
+  input: { url: string; method?: string; observatoryId?: string },
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerOutput> {
   const now = (deps.now ?? (() => new Date()))();
@@ -336,7 +407,17 @@ export async function checkSeller(
   const miss = timing?.miss ?? (timing ? (timing.miss = {}) : undefined);
   let resolved: Awaited<ReturnType<typeof resolveFn>>;
   let listingNetwork: string | undefined;
-  if (miss) {
+  // 出品の id が付いた読み（記録ページのカード・?endpoint=）は、その出品だけを答える。URL からの逆引きはしない。
+  // id が無い・別の URL や method の出品なら CheckEndpointMismatchError（別の出品の判定へ戻さない・2026-12-10 再監査 N4）。
+  let pinned: { ref: EndpointRef; network: string | null } | null = null;
+  if (input.observatoryId !== undefined) {
+    pinned = await (deps.endpointById ?? getEndpointWithNetwork)(input.observatoryId);
+    if (!pinned || !pinnedListingMatches(pinned.ref, input.url, method)) throw new CheckEndpointMismatchError();
+  }
+  if (pinned) {
+    resolved = { query: { kind: "url", value: input.url }, resource: pinned.ref, disclaimer: "" };
+    listingNetwork = usageChainOf(pinned.network) || undefined;
+  } else if (miss) {
     const tResolve = performance.now();
     miss.db_resolve_cold = takeResolveModuleCold();
     const read = async () => {
@@ -374,6 +455,7 @@ export async function checkSeller(
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseOut[] = [];
+  let sameResource: Promise<CheckSellerOutput["same_resource_listings"]> = Promise.resolve([]);
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
     // decide と l1Purchases は互いに依存しないので並列に読む。l1Purchases の失敗は、直列の時と同じく
@@ -386,6 +468,8 @@ export async function checkSeller(
       },
       (error: unknown) => ({ ok: false as const, error }),
     );
+    // 同じ resource_id の他の出品は主の判定と並列に読む（直列に足さない。失敗は sameResourceListingsForCheck の中で握る）。
+    sameResource = sameResourceListingsForCheck(deps, resource);
     decision = await deps.decide(decideReq);
     const l1 = await l1Settled;
     if (decision) {
@@ -433,6 +517,7 @@ export async function checkSeller(
             catalog_status: e.catalog_status,
             record_url: recordUrlOf(e.observatory_id),
           })),
+          same_resource_listings: [],
           listing_sources: listingSources(),
           note: OUTPUT_TEXT.notInCatalog,
           record_url: null,
@@ -515,6 +600,7 @@ export async function checkSeller(
     freshness: { l0: decision.freshness.l0, l1: decision.freshness.l1, l2: decision.freshness.l2 },
     l1_purchases: purchases.slice(0, 5).map(copyPurchase),
     same_host_listings: [],
+    same_resource_listings: await sameResource,
     listing_sources: [],
     note: null,
     record_url: recordUrlOf(resource.observatory_id),

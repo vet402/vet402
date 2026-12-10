@@ -3,10 +3,11 @@
 // ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
-import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
+import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ERROR_TEXT } from "@/lib/mcp/text";
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
-import type { CheckSellerDeps } from "@/lib/mcp/tools";
+import { CheckEndpointMismatchError, type CheckSellerDeps } from "@/lib/mcp/tools";
+import { UUID_RE } from "@/lib/validation/uuid";
 import { attachVerdictReceipt, checkCanonicalInput, receiptVerdictOf } from "@/lib/receipts/verdict-receipt";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -39,9 +40,17 @@ export type CheckHandlerOptions = {
   keyHint?: boolean;
   /** Resolves true when the request carried a Bearer key the server checked and refused. Awaited before signing. */
   invalidKey?: Promise<boolean>;
+  /**
+   * 2026-12-10 再監査 N4: 鍵なしの読みの道 GET /api/v1/check（keyless-check-route.ts の rest:check）だけが `endpoint`（出品の id・uuid）
+   * を受ける。記録ページのカードがブラウザから読み直すとき、同じ URL の別の出品の判定を描かないため。/check は鍵の有無で答えも枠も
+   * 変わらない読みなので、Authorization 付きの /check も同じく受ける。decision?url=・presign・有料の check は受けない
+   * （今までどおり未知のクエリとして 400）。
+   */
+  allowEndpointPin?: boolean;
 };
 
 const ALLOWED_QUERY = ["url", "method"] as const;
+const ENDPOINT_QUERY = "endpoint";
 const CHECK_DOCS = "https://vet402.com/docs/api#endpoints";
 const CHECK_LICENSE = "CC-BY-4.0";
 const CHECK_LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/";
@@ -77,20 +86,22 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], baseHeaders);
+  const allowedQuery: string[] = options.allowEndpointPin ? [...ALLOWED_QUERY, ENDPOINT_QUERY] : [...ALLOWED_QUERY];
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: CHECK_DOCS }, baseHeaders);
   }
 
   const urlRaw = url.searchParams.get("url");
-  if (!urlRaw || !isHttpsAbsoluteUrl(urlRaw)) {
+  const urlErr = urlRaw ? httpsUrlValidationError(urlRaw) : ERROR_TEXT.invalid_url;
+  if (!urlRaw || urlErr) {
     return json(
       request,
       400,
       {
         error: "invalid_url",
-        message: ERROR_TEXT.invalid_url,
+        message: urlErr ?? ERROR_TEXT.invalid_url,
         documentation: CHECK_DOCS,
       },
       baseHeaders,
@@ -112,16 +123,33 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     );
   }
 
+  const endpointRaw = options.allowEndpointPin ? url.searchParams.get(ENDPOINT_QUERY) : null;
+  if (endpointRaw !== null && !UUID_RE.test(endpointRaw)) {
+    return json(
+      request,
+      400,
+      {
+        error: "invalid_endpoint",
+        expected: ENDPOINT_QUERY,
+        message: "endpoint must be the id of one vet402 listing, the uuid in its record_url (https://vet402.com/observatory/e/<id>).",
+        documentation: CHECK_DOCS,
+      },
+      baseHeaders,
+    );
+  }
+  const endpoint = endpointRaw === null ? null : endpointRaw.toLowerCase();
+
   try {
     const method = methodRaw ? methodRaw.toUpperCase() : null;
     const out = await getCheckSellerCached(deps, {
       url: urlRaw,
       method: method ?? undefined,
+      ...(endpoint ? { observatoryId: endpoint } : {}),
     });
     const verdict = receiptVerdictOf(out.recommendation);
     const withReceipt = await attachVerdictReceipt(
       out,
-      verdict ? { canonicalInput: checkCanonicalInput(urlRaw, method), verdict, asOf: out.as_of } : null,
+      verdict ? { canonicalInput: checkCanonicalInput(urlRaw, method, endpoint), verdict, asOf: out.as_of } : null,
     );
     const invalidKey = options.invalidKey ? await options.invalidKey.catch(() => false) : false;
     const body = invalidKey
@@ -136,6 +164,20 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     res.headers.set("Server-Timing", `check;dur=${(performance.now() - t0).toFixed(1)}`);
     return res;
   } catch (error) {
+    if (error instanceof CheckEndpointMismatchError) {
+      return json(
+        request,
+        400,
+        {
+          error: "endpoint_mismatch",
+          expected: ENDPOINT_QUERY,
+          message:
+            "endpoint is not the id of a vet402 listing for this url and method. vet402 does not fall back to another listing of the url. Drop endpoint to check the url.",
+          documentation: CHECK_DOCS,
+        },
+        baseHeaders,
+      );
+    }
     logServerErrorSafe("check", error);
     const res = json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
     res.headers.set("Server-Timing", `check;dur=${(performance.now() - t0).toFixed(1)}`);

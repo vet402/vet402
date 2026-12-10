@@ -17,6 +17,8 @@ import { classifyQuery, type QueryKind } from "./classify";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { canonicalIdForAlias } from "./aliases";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
+import { ENDPOINT_PICK_ORDER, FIRST_SEEN_KEY_SQL, compareEndpointRowsForResourcePick, type EndpointPickKey } from "@/lib/answer/pick";
+import { identifyUrlRow } from "@/lib/answer/identify";
 import { LISTING_SOURCES, NOT_LISTED_DOC_URL, type ListingSource } from "@/lib/observatory/listing-sources";
 
 /** この Node プロセスで resolve の計測が初めて走った要求か（1 なら cold）。 */
@@ -160,7 +162,7 @@ const DISCLAIMER =
 const ENDPOINT_SELECT = sql`
   SELECT id::text AS observatory_id, endpoint_hash, resource_id, coalesce(canonical_url, resource_url) AS canonical_url,
          coalesce(method, 'GET') AS method, payee_id, status, first_seen_at::text AS first_seen, last_seen_at::text AS last_seen,
-         network
+         network, ${FIRST_SEEN_KEY_SQL} AS first_seen_key
   FROM x402_endpoints`;
 
 type EndpointRow = {
@@ -175,6 +177,11 @@ type EndpointRow = {
   last_seen: string | null;
   /** 集計用。toRef は公開の EndpointRef に載せない。 */
   network: string | null;
+  /**
+   * 同じ resource_id の出品を選ぶ鍵（compareEndpointRowsForResourcePick）。first_seen_at を UTC の固定幅の文字列にしたもの
+   * （文字列の順＝時刻の順。接続の TimeZone に左右されない）。公開の EndpointRef には載せない。
+   */
+  first_seen_key?: string | null;
 };
 
 function toRef(r: EndpointRow): EndpointRef {
@@ -203,13 +210,26 @@ export async function getEndpoint(ref: string): Promise<EndpointRef | null> {
   return row ? toRef(row) : null;
 }
 
+/**
+ * 出品の id（uuid）で 1 行と主ネットワーク（記録ページの判定・GET /api/v1/check?endpoint=）。uuid でなければ null
+ * （endpoint_hash は同じ origin とパスの出品をまとめた id なので、1 つの出品を名指しする鍵には使わない）。
+ */
+export async function getEndpointWithNetwork(observatoryId: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  if (!UUID_RE.test(observatoryId)) return null;
+  const row = await endpointRow(observatoryId);
+  return row ? rowToResourceHit(row) : null;
+}
+
 async function endpointRow(ref: string): Promise<EndpointRow | null> {
   const db = getDb();
   if (!db) return null;
   const where = endpointWhere(ref);
   if (!where) return null;
+  // 2026-12-10 再監査 ②: endpoint_hash は同じ origin とパスの出品をまとめた id で、行が複数ありうる。代表の 1 行は check と
+  // 同じ決め手（pick-order.ts）で決める。同期のたびに書き換わる last_seen_at で決めると、GET /api/v1/endpoints/{hash} と
+  // /api/v1/observatory/endpoints/{hash}/facts の答えの出品が同期のたびに入れ替わる。uuid は 1 行なので並びは効かない。
   const rows = rowsOf<EndpointRow>(
-    await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE ${where} ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST LIMIT 1`)),
+    await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE ${where} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 1`)),
   );
   return rows[0] ?? null;
 }
@@ -223,18 +243,37 @@ function rowToResourceHit(row: EndpointRow): { ref: EndpointRef; network: string
   return { ref: toRef(row), network: row.network };
 }
 
-function bestRowForResourceId(rows: readonly EndpointRow[], resourceIdHex: string): EndpointRow | null {
-  const matching = rows.filter((r) => r.resource_id === resourceIdHex);
-  if (matching.length === 0) return null;
-  matching.sort((a, b) => {
-    const aActive = a.status === "active" ? 1 : 0;
-    const bActive = b.status === "active" ? 1 : 0;
-    if (bActive !== aActive) return bActive - aActive;
-    const aSeen = a.last_seen ?? "";
-    const bSeen = b.last_seen ?? "";
-    return bSeen.localeCompare(aSeen);
-  });
-  return matching[0] ?? null;
+// 同じ resource_id の出品の決め手は pick-order.ts（find も同じものを読む）。
+export { ENDPOINT_PICK_ORDER, compareEndpointRowsForResourcePick, type EndpointPickKey } from "@/lib/answer/pick";
+
+export function pickBestEndpointRow<R extends EndpointPickKey>(rows: readonly R[]): R | null {
+  if (rows.length === 0) return null;
+  return [...rows].sort(compareEndpointRowsForResourcePick)[0] ?? null;
+}
+
+export function bestRowForResourceId<R extends EndpointPickKey & { resource_id: string | null }>(
+  rows: readonly R[],
+  resourceIdHex: string,
+): R | null {
+  return pickBestEndpointRow(rows.filter((r) => r.resource_id === resourceIdHex));
+}
+
+/**
+ * URL を 1 行に決める純関数（試験と同じ規則の写し）。method があればその method の resource_id だけ。
+ * 無ければ GET を先に引き、GET の行が 1 つも無いときだけ POST（§6.1・MCP の公開文「GET is looked up first and then POST」）。
+ * 同じ method の中は compareEndpointRowsForResourcePick。別名の表とクエリ付きの規則 2 は DB の読み（resourceHit*）が足す。
+ */
+export function pickEndpointRowForUrlMethods<R extends EndpointPickKey & { resource_id: string | null }>(
+  rows: readonly R[],
+  url: string,
+  method: string | null,
+): R | null {
+  const methods = method ? [method.toUpperCase()] : ["GET", "POST"];
+  for (const m of methods) {
+    const row = bestRowForResourceId(rows, toResourceId(m, url));
+    if (row) return row;
+  }
+  return null;
 }
 
 // ---- クエリ付きの URL を出品に結び付ける（2026-12-07）----
@@ -274,9 +313,13 @@ function queryPairsContained(listing: QueryPairs, request: QueryPairs): boolean 
 
 /**
  * 規則 2 の選び方（純関数・試験あり）。`rows` は問いと同じ resource_key の出品。`method` が null なら GET と POST だけを見て、
- * 同じ狭さなら GET を先に使う（§6.1 の既定）。そのあと掲載中・最後に見た日の新しい順。当たりが無ければ null。
+ * 同じ狭さなら GET を先に使う（§6.1 の既定）。そのあとは完全一致と同じ決め手（compareEndpointRowsForResourcePick:
+ * 掲載中 → 最初に載った時刻 → id。2026-12-10 再監査: 以前は最後に見た日で、同点は配列の順＝ORDER BY の無い読みの順だった）。
+ * 当たりが無ければ null。
  */
-export function pickListingForQueryUrl<R extends { canonical_url: string; method: string; resource_id: string | null; status: string; last_seen: string | null }>(
+export function pickListingForQueryUrl<
+  R extends EndpointPickKey & { canonical_url: string; method: string; resource_id: string | null },
+>(
   requestUrl: string,
   method: string | null,
   rows: readonly R[],
@@ -297,10 +340,7 @@ export function pickListingForQueryUrl<R extends { canonical_url: string; method
       best === null ||
       size > best.size ||
       (size === best.size && methodRank < best.methodRank) ||
-      (size === best.size &&
-        methodRank === best.methodRank &&
-        ((row.status === "active" ? 1 : 0) > (best.row.status === "active" ? 1 : 0) ||
-          ((row.status === "active") === (best.row.status === "active") && (row.last_seen ?? "") > (best.row.last_seen ?? ""))));
+      (size === best.size && methodRank === best.methodRank && compareEndpointRowsForResourcePick(row, best.row) < 0);
     if (better) best = { row, size, methodRank };
   }
   return best?.row ?? null;
@@ -313,14 +353,50 @@ async function listingRowForQueryUrl(url: string, method: string | null): Promis
   const db = getDb();
   if (!db) return null;
   const key = normalizeResourceKey(req.base);
+  // ORDER BY は 50 行の切り方を毎回同じにするため（2026-12-10 再監査: 以前は並びの無い LIMIT で、読むたびに候補が変わりえた）。
   const rows = rowsOf<EndpointRow>(
-    await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_key = ${key} LIMIT 50`)),
+    await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_key = ${key} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 50`)),
   );
   return pickListingForQueryUrl(url, method, rows);
 }
 
+function endpointRowFromIdentify(c: Awaited<ReturnType<typeof identifyUrlRow>> & object): EndpointRow {
+  const x = c as {
+    observatory_id: string;
+    resource_id: string | null;
+    canonical_url: string;
+    method: string;
+    status: string;
+    first_seen_key?: string | null;
+    network: string | null;
+  };
+  return {
+    observatory_id: x.observatory_id,
+    endpoint_hash: null,
+    resource_id: x.resource_id,
+    canonical_url: x.canonical_url,
+    method: x.method,
+    payee_id: null,
+    status: x.status,
+    first_seen: null,
+    last_seen: null,
+    network: x.network,
+    first_seen_key: x.first_seen_key ?? null,
+  };
+}
+
+async function endpointRowForIdentify(c: NonNullable<Awaited<ReturnType<typeof identifyUrlRow>>>): Promise<EndpointRow> {
+  if (UUID_RE.test(c.observatory_id)) {
+    const row = await endpointRow(c.observatory_id);
+    if (row) return row;
+  }
+  return endpointRowFromIdentify(c);
+}
+
 async function resourceHit(method: string, url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const row = (await resourceRow(toResourceId(method, url))) ?? (await listingRowForQueryUrl(url, method));
+  const cand = await identifyUrlRow(url, method);
+  if (cand) return rowToResourceHit(await endpointRowForIdentify(cand));
+  const row = await listingRowForQueryUrl(url, method);
   return row ? rowToResourceHit(row) : null;
 }
 
@@ -340,50 +416,55 @@ export async function resourceHitDefaultMethods(url: string): Promise<{ ref: End
   return row ? rowToResourceHit(row) : null;
 }
 
-/** 1 つの URL での method 無しの逆引き。GET と POST を 1 本で読み、見つかった行だけ分ける（2026-11-28 依頼 Z）。 */
+/**
+ * 1 つの URL での method 無しの逆引き。GET と POST を 1 本で読み、見つかった行だけ分ける（2026-11-28 依頼 Z）。
+ * GET が完全一致で当たれば問い合わせは 1 本（2026-12-10 再監査 N9 で元に戻した）。GET の行は別名で当たったものも
+ * POST の完全一致より先（直列の GET → POST と同じ）。同じ method の中は compareEndpointRowsForResourcePick。
+ */
 async function resourceHitDefaultMethodsExact(url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const getId = toResourceId("GET", url);
-  const postId = toResourceId("POST", url);
-  const db = getDb();
-  if (!db) return null;
-  let getRow: EndpointRow | null = null;
-  let postRow: EndpointRow | null = null;
-  if (SHA256_HEX_RE.test(getId) && SHA256_HEX_RE.test(postId)) {
-    const rows = rowsOf<EndpointRow>(
-      await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_id IN (${getId}, ${postId})`)),
-    );
-    getRow = bestRowForResourceId(rows, getId);
-    postRow = bestRowForResourceId(rows, postId);
-  }
-  if (!getRow) {
-    const row = await resourceRow(getId);
-    if (row) getRow = row;
-  }
-  // 直列の GET → POST と同じ: GET が当たれば POST は読まない（POST だけ失敗して全体が落ちない）。
-  if (!postRow && !getRow) {
-    const row = await resourceRow(postId);
-    if (row) postRow = row;
-  }
-  return preferGetResourceHit(getRow ? rowToResourceHit(getRow) : null, postRow ? rowToResourceHit(postRow) : null);
+  const cand = await identifyUrlRow(url, null);
+  if (!cand) return null;
+  return rowToResourceHit(await endpointRowForIdentify(cand));
 }
 
 /**
  * resource_id で 1 件引く。完全一致が無ければ別名の表（x402_resource_aliases）で正規の id に直して引き直す
  * （2026-09-29 監査 7 周目・高: 生の URL から id を作る SDK の表記の揺れを、正しい出品へ届ける）。
- * 返る resource_id は常に正規のもの。
+ * 返る resource_id は常に正規のもの。同じ resource_id に出品が複数あれば ENDPOINT_PICK_ORDER の先頭
+ * （2026-12-10 再監査 N5: 以前は掲載中かどうかだけで、掲載中どうしの順は決まっていなかった）。
  */
 async function resourceRow(resourceIdHex: string): Promise<EndpointRow | null> {
   const db = getDb();
   if (!db || !SHA256_HEX_RE.test(resourceIdHex)) return null;
   const byId = async (id: string) =>
     rowsOf<EndpointRow>(
-      await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_id = ${id} ORDER BY status = 'active' DESC LIMIT 1`)),
+      await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_id = ${id} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 1`)),
     )[0] ?? null;
   const exact = await byId(resourceIdHex);
   if (exact) return exact;
   const canonicalId = await canonicalIdForAlias(db, resourceIdHex);
   if (!canonicalId || canonicalId === resourceIdHex) return null;
   return (await byId(canonicalId)) ?? null;
+}
+
+/**
+ * 同じ resource_id の他の出品（主行を除く）。ENDPOINT_PICK_ORDER の順。主行と同じ正規の resource_id で読む
+ * （別名は主行を引くときに正規の id に直してある）。
+ */
+export async function alternateEndpointRowsForResourceId(
+  resourceIdHex: string,
+  primaryObservatoryId: string,
+): Promise<{ ref: EndpointRef; network: string | null }[]> {
+  const db = getDb();
+  if (!db || !SHA256_HEX_RE.test(resourceIdHex)) return [];
+  const rows = rowsOf<EndpointRow>(
+    await timedDbExecute(() =>
+      db.execute(
+        sql`${ENDPOINT_SELECT} WHERE resource_id = ${resourceIdHex} AND id::text <> ${primaryObservatoryId} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 20`,
+      ),
+    ),
+  );
+  return rows.map(rowToResourceHit);
 }
 
 export async function getResource(resourceIdHex: string): Promise<EndpointRef | null> {

@@ -64,6 +64,7 @@ function baseOutput(verified: boolean): CheckSellerOutput {
     freshness: { l0: null, l1: null, l2: null },
     l1_purchases: [],
     same_host_listings: [],
+    same_resource_listings: [],
     listing_sources: [],
     note: null,
     record_url: null,

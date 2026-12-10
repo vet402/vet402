@@ -9,7 +9,7 @@
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
 import { decide } from "@/lib/decision/decide";
-import { resolve, resolveForRoute } from "@/lib/resolve/lookup";
+import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, resolve, resolveForRoute } from "@/lib/resolve/lookup";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import {
   getPurchasedHostsCached,
@@ -66,6 +66,15 @@ export function productionMcpDeps(): McpDeps {
       return resolveForRoute(q, opts);
     },
     decide,
+    // DB が無いときに「その id の出品は無い」（endpoint_mismatch）や「他の出品は無い」と答えない。読めないなら 503 にする。
+    endpointById: (id) => {
+      db();
+      return getEndpointWithNetwork(id);
+    },
+    sameResourceListings: (resourceIdHex, primaryObservatoryId) => {
+      db();
+      return alternateEndpointRowsForResourceId(resourceIdHex, primaryObservatoryId);
+    },
     l1Purchases: (id) => readL1Purchases(db(), id),
     sellerPage: {
       board: getSellerBoardCached,

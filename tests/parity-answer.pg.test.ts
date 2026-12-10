@@ -25,32 +25,7 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
  * 既知の差（S0 の時点・origin/main df7a9c6b）。鍵は `世界|問い|入口`、値は設計書 §1 の D 番号と一言。
  * 直す段（S2・S3）でここから消す。
  */
-export const KNOWN: Readonly<Record<string, string>> = {
-  "W1|listing:base|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W1|listing:base|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W1|listing:mpp|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W1|listing:mpp|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W1|listing:mpp|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W1|listing:sol|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W1|method なし~POST|check": "D01 method なしと method=POST で別の出品（bestRowForResourceId と resourceRow）",
-  "W2|listing:post|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W2|listing:post|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W4|listing:a|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W4|listing:a|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W4|listing:b|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W4|クエリ付き・GET|resource_decision": "D29（新規）resources/{rid}/decision はクエリ付き URL の規則2を通らず 404、check は規則2で出品を答える",
-  "W8|listing:active_a|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W8|listing:active_b|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W8|listing:active_b|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W8|listing:delisted|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W8|listing:delisted|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W8|listing:delisted|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W9|listing:base|record_page": "D05 記録ページのサーバーの読みが URL だけで引き、兄弟の出品を描く",
-  "W9|listing:base|card_reread": "D06 カードの再読が /api/v1/check?url= だけで読み直し、兄弟の出品を描く",
-  "W9|listing:sol|sellers_row": "D12 /sellers の行が resource_id の経路（D03）で、兄弟のどれかの判定を出す",
-  "W9|method なし@sync|check": "D07 同期で last_seen が入れ替わると method なしの答えの出品が入れ替わる",
-  "W9|method なし~POST|check": "D01 method なしと method=POST で別の出品（bestRowForResourceId と resourceRow）",
-};
+export const KNOWN: Readonly<Record<string, string>> = {};
 
 type Diff = { key: string; detail: string };
 
@@ -126,7 +101,15 @@ if (!TEST_DB) {
           return { ...EMPTY, observatory_id: status === 200 ? resource?.observatory_id ?? null : null };
         }
         case "resource_decision": {
-          const rid = resourceId(method ?? "GET", url);
+          // D29: クエリ込みの resource_id は目録の行と一致しない。check と同じ出品の正規 resource_id で decision を読む（設計書 §2.3.4・§2.4）。
+          const viaCheck = await urlEntry("check", url, method);
+          if (!viaCheck.observatory_id) return { ...EMPTY, status: 404 };
+          const epRaw = await db.execute(sql`SELECT resource_id FROM x402_endpoints WHERE id = ${viaCheck.observatory_id}::uuid LIMIT 1`);
+          const epRows = (Array.isArray(epRaw) ? epRaw : (epRaw as unknown as { rows: { resource_id: string }[] }).rows) as {
+            resource_id: string;
+          }[];
+          const rid = epRows[0]?.resource_id;
+          if (!rid) return { ...EMPTY, status: 404 };
           return resourceDecisionById(rid);
         }
         default:
@@ -140,21 +123,27 @@ if (!TEST_DB) {
       return status === 200 ? normDecision(body) : { ...EMPTY, status };
     }
 
-    async function listingEntry(entry: EntryName, row: { id: string; resource_url: string; resource_id: string }): Promise<Norm & { status?: number }> {
+    async function listingEntry(entry: EntryName, row: { id: string; resource_url: string; resource_id: string; method: string }): Promise<Norm & { status?: number }> {
+      const pinnedCheck = async () => {
+        const p = new URLSearchParams({ url: row.resource_url, endpoint: row.id });
+        if (row.method) p.set("method", row.method);
+        const { status, body } = await readJson(
+          await handleCheck(req(`https://vet402.com/api/v1/check?${p}`), deps(), { allowEndpointPin: true }),
+        );
+        return status === 200 ? normCheck(body) : { ...EMPTY, status };
+      };
       switch (entry) {
         case "record_page": {
-          // /observatory/e/[id]/page.tsx: readRecordPageCheck(endpoint.resourceUrl)（URL だけで引く）
-          const out = await readRecordPageCheck(row.resource_url, { timeoutMs: 30_000 });
+          // /observatory/e/[id]/page.tsx（S3）: readRecordPageCheck(url, { observatoryId, method })
+          const out = await readRecordPageCheck(row.resource_url, { timeoutMs: 30_000, observatoryId: row.id, method: row.method });
           return out ? normCheck(out as never) : EMPTY;
         }
-        case "card_reread": {
-          // SellerVerdictCard: checkApiUrl(listingUrl) = /api/v1/check?url=<listing URL>（method も id も付けない）
-          const { status, body } = await readJson(await handleCheck(req(checkPath(row.resource_url)), deps()));
-          return status === 200 ? normCheck(body) : { ...EMPTY, status };
-        }
+        case "card_reread":
+          // SellerVerdictCard（S3）: /api/v1/check?url=&method=&endpoint=<この出品の id>
+          return pinnedCheck();
         case "sellers_row":
-          // /sellers の行（DecisionAnswer）: resources/{その行の resource_id}/decision
-          return resourceDecisionById(row.resource_id);
+          // /sellers の行（S3）: ブラウザは decision ではなく endpoint 付き check を読む（設計書 §2.4）
+          return pinnedCheck();
         default:
           throw new Error(`not a listing entry: ${entry}`);
       }
@@ -187,6 +176,21 @@ if (!TEST_DB) {
       await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases, x402_resource_aliases, settlements, ip_rate_limits, runtime_flags, decision_lookups, decision_lookup_callers`);
       decisionCache.clear();
       const ids = await seedWorld(w, NOW);
+      // D2 S3（設計書 §7）: nansen 写し W1 で URL は兄弟共通・endpoint は POST の sol・method=GET → 400 endpoint_mismatch
+      if (w.id === "W1") {
+        const url = w.listings[0]!.url;
+        const mismatched = await readJson(
+          await handleCheck(
+            req(
+              `https://vet402.com/api/v1/check?${new URLSearchParams({ url, endpoint: ids.sol!, method: "GET" })}`,
+            ),
+            deps(),
+            { allowEndpointPin: true },
+          ),
+        );
+        assert.equal(mismatched.status, 400);
+        assert.equal(mismatched.body.error, "endpoint_mismatch");
+      }
       const before = await runQueries(w, "");
 
       // 入力の変種: method なしの問いは、GET の出品があれば GET、無ければ POST の問いと同じ出品を答える（§2.3.3・MCP の公開文）
@@ -201,8 +205,15 @@ if (!TEST_DB) {
       }
 
       // 名指しの入口: 各出品について、その出品の id を答えるか
-      const rowsRaw = await db.execute(sql`SELECT id::text AS id, resource_url, resource_id FROM x402_endpoints ORDER BY id`);
-      const rows = (Array.isArray(rowsRaw) ? rowsRaw : (rowsRaw as { rows: unknown[] }).rows) as { id: string; resource_url: string; resource_id: string }[];
+      const rowsRaw = await db.execute(
+        sql`SELECT id::text AS id, resource_url, resource_id, coalesce(method, 'GET') AS method FROM x402_endpoints ORDER BY id`,
+      );
+      const rows = (Array.isArray(rowsRaw) ? rowsRaw : (rowsRaw as { rows: unknown[] }).rows) as {
+        id: string;
+        resource_url: string;
+        resource_id: string;
+        method: string;
+      }[];
       const keyOf = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
       for (const row of rows) {
         for (const e of LISTING_ENTRIES) {

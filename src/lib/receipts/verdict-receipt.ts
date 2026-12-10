@@ -47,9 +47,14 @@ export function receiptVerdictOf(recommendation: string | null): ReceiptVerdict 
   return null;
 }
 
-/** GET /api/v1/check の入力。method を省略したときは method 行を空にする。 */
-export function checkCanonicalInput(url: string, method: string | null): string {
-  return ["check", `url:${url}`, `method:${method ?? ""}`].join("\n");
+/**
+ * GET /api/v1/check の入力。method を省略したときは method 行を空にする。出品の id（endpoint）を付けた読みだけ
+ * 4 行目に endpoint を足す（2026-12-10: 付けない読みの入力は 3 行のまま変わらない）。
+ */
+export function checkCanonicalInput(url: string, method: string | null, endpoint?: string | null): string {
+  const lines = ["check", `url:${url}`, `method:${method ?? ""}`];
+  if (endpoint) lines.push(`endpoint:${endpoint}`);
+  return lines.join("\n");
 }
 
 /** GET /decision の入力。caller_policy と include_score は判定を変えないので含めない。 */

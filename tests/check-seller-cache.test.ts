@@ -133,6 +133,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         freshness: null,
         l1_purchases: [],
         same_host_listings: [],
+    same_resource_listings: [],
         listing_sources: [],
         note: null,
         record_url: null,
@@ -261,6 +262,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       freshness: null,
       l1_purchases: [],
       same_host_listings: [],
+    same_resource_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -317,6 +319,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           freshness: null,
           l1_purchases: [],
           same_host_listings: [],
+    same_resource_listings: [],
           listing_sources: [],
           note: null,
           record_url: null,
@@ -634,7 +637,7 @@ test("cached wrapper matches CHECK_SELLER_CACHE_SECONDS and has no catch inside 
   const src = readFileSync("src/lib/api/check-seller-cache.ts", "utf8");
   const inner = src.slice(src.indexOf("const read = cache("), src.indexOf("try {", src.indexOf("const read = cache(")));
   assert.match(src, new RegExp(`revalidate: CHECK_SELLER_CACHE_SECONDS`));
-  assert.match(src, /\["check-seller:v3", urlKey, methodKey\]/);
+  assert.match(src, /\["check-seller:v4", urlKey, methodKey, pinKey\]/);
   assert.doesNotMatch(src, /`\$\{c\.url\}\|\$\{m\}`/);
   assert.equal(CHECK_SELLER_CACHE_SECONDS, 60);
   assert.doesNotMatch(inner, /\bcatch\b/, "no catch inside unstable_cache");
@@ -659,6 +662,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     freshness: null,
     l1_purchases: [] as [],
     same_host_listings: [] as [],
+    same_resource_listings: [] as [],
     listing_sources: [] as [],
     note: null,
     record_url: null,
@@ -741,6 +745,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       freshness: null,
       l1_purchases: [],
       same_host_listings: [],
+    same_resource_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -775,6 +780,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       freshness: null,
       l1_purchases: [],
       same_host_listings: [],
+    same_resource_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -878,6 +884,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       freshness: null,
       l1_purchases: [],
       same_host_listings: [],
+    same_resource_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -918,6 +925,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       freshness: null,
       l1_purchases: [],
       same_host_listings: [],
+    same_resource_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,

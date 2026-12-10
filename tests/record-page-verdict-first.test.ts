@@ -15,8 +15,10 @@ test("record page: verdict card sits between the h1 and the catalog declaration"
   assert.ok(h1 < card && card < catalog, `order h1(${h1}) < card(${card}) < catalog(${catalog})`);
   // The card reads the same keyless check as the home paste box, for this listing's URL.
   // 2026-12-08 audit N-4: the server-read check is passed in, so the verdict is in the HTML.
-  assert.match(PAGE, /<SellerVerdictCard key=\{endpoint\.resourceUrl\} host=\{endpointHost\} listingUrl=\{endpoint\.resourceUrl\} initial=\{initialCheck\} \/>/);
-  assert.match(PAGE, /const initialCheck = await readRecordPageCheck\(endpoint\.resourceUrl\);/);
+  // D2 S3（設計書 §2.4）: このページの出品 id で名指し。key は endpoint.id。
+  assert.match(PAGE, /key=\{endpoint\.id\}/);
+  assert.match(PAGE, /endpointId=\{endpoint\.id\}/);
+  assert.match(PAGE, /observatoryId: endpoint\.id/);
   // Nothing but the optional wrapper between the h1 and the card.
   const between = PAGE.slice(PAGE.indexOf("</h1>", h1), card);
   assert.doesNotMatch(between, /<p |<table|sec-head/);

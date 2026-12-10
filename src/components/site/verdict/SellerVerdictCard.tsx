@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { VerdictCardView } from "@/components/site/verdict/VerdictCardView";
 import { verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
-import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
+import { checkApiPath, checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 
 /**
  * U6 (2026-11-29, owner D5 approved): the verdict card at the top of /sellers/<host>.
@@ -15,29 +15,41 @@ import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 export function SellerVerdictCard({
   host,
   listingUrl,
+  method = null,
+  endpointId = null,
   initial = null,
 }: {
   host: string;
   listingUrl: string;
+  /** The method the card was asked about (the /check page and the record page). Sent with every read. */
+  method?: string | null;
+  /**
+   * 2026-12-10 re-audit N4: the record page passes its listing's id. The browser read then asks for that listing
+   * (GET /api/v1/check?endpoint=), and the card never draws the verdict of another listing of the same URL.
+   * When that read fails the card says the verdict could not be read.
+   */
+  endpointId?: string | null;
   /**
    * 2026-12-08 監査 N-4: 記録ページはサーバーで読んだ check をそのまま渡す。HTML に判定が入り、
    * 検索・AI・JS 無しでも結論が読める。渡されたらブラウザからは読み直さない。/sellers は渡さない（支払いのコードを読み込まない縛り）。
    */
   initial?: CheckJson | null;
 }) {
+  const source = { method, endpoint: endpointId };
   const [state, setState] = useState<{ kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" }>(
-    initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl)) } : { kind: "loading" },
+    initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl, source)) } : { kind: "loading" },
   );
 
   useEffect(() => {
     if (initial) return;
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 10_000);
-    fetch(`/api/v1/check?url=${encodeURIComponent(listingUrl)}`, { signal: ac.signal })
+    const pin = { method, endpoint: endpointId };
+    fetch(checkApiPath(listingUrl, pin), { signal: ac.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as CheckJson;
-        setState({ kind: "ok", data: verdictCardDataFromCheck(body, listingUrl, checkApiUrl(listingUrl)) });
+        setState({ kind: "ok", data: verdictCardDataFromCheck(body, listingUrl, checkApiUrl(listingUrl, pin)) });
       })
       .catch(() => {
         setState({ kind: "error" });
@@ -47,7 +59,7 @@ export function SellerVerdictCard({
       clearTimeout(timer);
       ac.abort();
     };
-  }, [listingUrl, initial]);
+  }, [listingUrl, initial, method, endpointId]);
 
   if (state.kind === "ok") return <VerdictCardView data={state.data} host={host} showListing />;
   return (
@@ -62,7 +74,7 @@ export function SellerVerdictCard({
       ) : (
         <p>
           The verdict could not be read just now. The purchase record below is complete. The same answer is at{" "}
-          <a className="font-mono underline" href={checkApiUrl(listingUrl)}>
+          <a className="font-mono underline" href={checkApiUrl(listingUrl, source)}>
             GET /api/v1/check
           </a>
           .

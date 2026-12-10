@@ -10458,6 +10458,8 @@ components:
             - honeypot
             - invalid_email
             - invalid_endpoint
+            # 2026-12-10 D2 S3: GET /api/v1/check?endpoint= が url+method の出品でない
+            - endpoint_mismatch
             - invalid_kind
             - reason_length
             - reason_required

@@ -1,6 +1,7 @@
 // ============================================================
 // GET /api/v1/check（と decision 別名）の checkSeller 読み取りを最大 60 秒使い回す。
-// 鍵は canonicalUrl（正規化 URL）と method を別要素。回数制限は keyless-check-route で先にかける。
+// 鍵は canonicalUrl（正規化 URL）と method と、出品の id（記録ページのカード・?endpoint=。無ければ空）を別要素。
+// 回数制限は keyless-check-route で先にかける。
 // unstable_cache の期限後も古い値が返ることがあるので cacheReadAt で打ち切り、超えたらその場で読み直す。
 // 読み直しに失敗したら古い値は返さず 503。失敗（throw）は unstable_cache に載せない。
 // as_of は checkSeller が返した値のまま返す（キャッシュヒットでも「今」を付けない）。
@@ -15,7 +16,7 @@ import { canonicalUrl } from "@/lib/ids/canonical";
 import { classifyQuery } from "@/lib/resolve/classify";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { withWatchHint } from "@/lib/api/check-seller-watch-hint";
-import { checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
+import { CheckEndpointMismatchError, checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -40,8 +41,20 @@ export function checkSellerCacheKey(url: string, method?: string): string | null
   return `${parts[0]}\0${parts[1]}`;
 }
 
-function storeKey(urlKey: string, methodKey: string): string {
-  return `${urlKey}\0${methodKey}`;
+/** 出品の id の鍵要素（小文字の uuid）。id の無い読みは空。 */
+function pinKeyOf(observatoryId: string | undefined): string {
+  return observatoryId ? observatoryId.toLowerCase() : "";
+}
+
+function storeKey(urlKey: string, methodKey: string, pinKey = ""): string {
+  return pinKey ? `${urlKey}\0${methodKey}\0${pinKey}` : `${urlKey}\0${methodKey}`;
+}
+
+type CheckReadInput = { url: string; method?: string; observatoryId?: string };
+
+/** 鍵の要素から、読み直しに渡す入力を作る（正規化した URL で読む）。 */
+function keyedInput(urlKey: string, methodKey: string, pinKey: string): CheckReadInput {
+  return { url: urlKey, method: methodKey || undefined, ...(pinKey ? { observatoryId: pinKey } : {}) };
 }
 
 export type CheckSellerCachedPayload = {
@@ -150,13 +163,13 @@ export type CheckSellerCacheTiming = CheckSellerCacheTimingFull;
 
 export type GetCheckSellerCached = (
   deps: CheckSellerDeps,
-  input: { url: string; method?: string },
+  input: { url: string; method?: string; observatoryId?: string },
   timing?: CheckSellerCacheTiming,
 ) => Promise<CheckSellerOutput>;
 
 async function readCheckSellerFresh(
   deps: CheckSellerDeps,
-  input: { url: string; method?: string },
+  input: CheckReadInput,
   timing?: CheckSellerCacheTiming,
 ): Promise<{ out: CheckSellerOutput; usageNetwork?: string }> {
   let usageNetwork: string | undefined;
@@ -185,7 +198,7 @@ type CoalescedFresh = {
 
 async function coalescedFreshRead(
   deps: CheckSellerDeps,
-  input: { url: string; method?: string },
+  input: CheckReadInput,
   inflightKey: string,
   timing?: CheckSellerCacheTiming,
 ): Promise<CoalescedFresh> {
@@ -218,19 +231,13 @@ async function coalescedFreshRead(
 async function coalescedForCaller(
   deps: CheckSellerDeps,
   callerUrl: string,
-  urlKey: string,
-  methodKey: string,
+  keyInput: CheckReadInput,
   storeK: string,
   timing?: CheckSellerCacheTiming,
   cachePath: CheckSellerCachePath = "fresh",
 ): Promise<CheckSellerOutput> {
   const joined = freshInflight.has(storeK);
-  const { fresh, joined: merged } = await coalescedFreshRead(
-    deps,
-    { url: urlKey, method: methodKey || undefined },
-    storeK,
-    joined ? undefined : timing,
-  );
+  const { fresh, joined: merged } = await coalescedFreshRead(deps, keyInput, storeK, joined ? undefined : timing);
   markPath(timing, merged || joined ? "coalesced" : cachePath);
   return checkSellerForCaller(checkSellerForStore(finishFreshRead(deps, fresh)), callerUrl);
 }
@@ -238,8 +245,7 @@ async function coalescedForCaller(
 function scheduleCheckSellerPrefetch(
   deps: CheckSellerDeps,
   storeK: string,
-  urlKey: string,
-  methodKey: string,
+  keyInput: CheckReadInput,
   cacheReadAt: string,
   warmUnstableCache: () => Promise<CheckSellerCachedPayload>,
 ): void {
@@ -250,7 +256,7 @@ function scheduleCheckSellerPrefetch(
   if (prefetchInflight.has(storeK)) return;
   const ready = (async () => {
     try {
-      const { fresh, startedAt } = await coalescedFreshRead(deps, { url: urlKey, method: methodKey || undefined }, storeK, undefined);
+      const { fresh, startedAt } = await coalescedFreshRead(deps, keyInput, storeK, undefined);
       const payload = payloadFromFresh(fresh, startedAt);
       if (isCheckSellerCachedReadFresh(payload.cacheReadAt)) {
         rememberPrefetched(storeK, payload);
@@ -322,21 +328,20 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
     }
 
     const [urlKey, methodKey] = parts;
-    const storeK = storeKey(urlKey, methodKey);
+    // 出品の id で引く読み（記録ページのカード・?endpoint=）も同じ 60 秒の鍵に載せる。id は鍵の要素に入れ、URL だけの読みと混ぜない。
+    const pinKey = pinKeyOf(input.observatoryId);
+    const storeK = storeKey(urlKey, methodKey, pinKey);
+    const keyInput = keyedInput(urlKey, methodKey, pinKey);
     const read = cache(
       async (): Promise<CheckSellerCachedPayload> => {
         // 読み始めの時刻で数える（合流した時は先に始めた読みの時刻）。読み終わりや合流した時刻で数えると、その分だけ 60 秒を超える。
         // unstable_cache の裏再検証と表の読み直しを同じ freshInflight に載せ、二重読みを防ぐ（2026-11-28 依頼 Z）。
         const joined = freshInflight.has(storeK);
-        const { fresh, startedAt } = await coalescedFreshRead(
-          deps,
-          { url: urlKey, method: methodKey || undefined },
-          storeK,
-          joined ? undefined : timing,
-        );
+        const { fresh, startedAt } = await coalescedFreshRead(deps, keyInput, storeK, joined ? undefined : timing);
         return payloadFromFresh(fresh, startedAt);
       },
-      ["check-seller:v3", urlKey, methodKey], // v3 (F19): payloads now carry alternatives
+      // v4（2026-12-10）: 本文に same_resource_listings が入り、出品の id の要素が増えた。v3 (F19): alternatives。
+      ["check-seller:v4", urlKey, methodKey, pinKey],
       { revalidate: CHECK_SELLER_CACHE_SECONDS, tags: ["check-seller"] },
     );
 
@@ -344,7 +349,7 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
       const cached = await read();
       if (isCheckSellerCachedReadFresh(cached.cacheReadAt)) {
         markPath(timing, "fresh");
-        scheduleCheckSellerPrefetch(deps, storeK, urlKey, methodKey, cached.cacheReadAt, read);
+        scheduleCheckSellerPrefetch(deps, storeK, keyInput, cached.cacheReadAt, read);
         if (cached.usageNetwork) deps.captureUsageNetwork?.(cached.usageNetwork);
         return checkSellerForCaller(stripCheckSellerCachedPayload(cached), input.url);
       }
@@ -352,11 +357,13 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
       const prefetched = await deliverPrefetchOrWait(deps, storeK, input.url, timing);
       if (prefetched) return prefetched;
 
-      return coalescedForCaller(deps, input.url, urlKey, methodKey, storeK, timing, "fresh");
+      return coalescedForCaller(deps, input.url, keyInput, storeK, timing, "fresh");
     } catch (error) {
       if (isNoDataCacheError(error)) {
-        return coalescedForCaller(deps, input.url, urlKey, methodKey, storeK, timing, "direct");
+        return coalescedForCaller(deps, input.url, keyInput, storeK, timing, "direct");
       }
+      // 呼び手の入力の誤り（その id の出品が無い・別の URL の出品）。サーバの失敗として記録しない。
+      if (error instanceof CheckEndpointMismatchError) throw error;
       logServerErrorSafe("check_seller_cache", error);
       throw error;
     }

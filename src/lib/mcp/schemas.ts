@@ -13,16 +13,25 @@ export const MAX_URL_CHARS = 2048;
 export const MAX_QUERY_CHARS = 80;
 export const SELLER_TEXT_MAX_CHARS = 200;
 
-/** https の絶対 URL か（ホストを持ち、資格情報を含まない）。 */
-export function isHttpsAbsoluteUrl(raw: string): boolean {
-  if (raw.length === 0 || raw.length > MAX_URL_CHARS) return false;
+/** Non-null when the string is not an acceptable https absolute URL (length checked first). */
+export function httpsUrlValidationError(raw: string): string | null {
+  if (raw.length === 0) return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
+  if (raw.length > MAX_URL_CHARS) return `url is longer than ${MAX_URL_CHARS} characters.`;
   let u: URL;
   try {
     u = new URL(raw);
   } catch {
-    return false;
+    return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
   }
-  return u.protocol === "https:" && u.hostname.length > 0 && u.username === "" && u.password === "";
+  if (u.protocol !== "https:" || u.hostname.length === 0 || u.username !== "" || u.password !== "") {
+    return "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.";
+  }
+  return null;
+}
+
+/** https の絶対 URL か（ホストを持ち、資格情報を含まない）。 */
+export function isHttpsAbsoluteUrl(raw: string): boolean {
+  return httpsUrlValidationError(raw) === null;
 }
 
 const urlInput = (describe: string) =>
@@ -368,6 +377,20 @@ export const checkSellerOutput = z
     same_host_listings: z.array(
       z.object({ url: z.string(), method: z.string(), catalog_status: z.string(), record_url: z.string() }).strict(),
     ),
+    same_resource_listings: z
+      .array(
+        z
+          .object({
+            network: z.string().nullable(),
+            method: z.string(),
+            recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(),
+            record_url: z.string(),
+          })
+          .strict(),
+      )
+      .describe(
+        "Since 2026-12. Other catalog listings that share this resource_id (same URL and method, different network or source). Empty when only one row exists.",
+      ),
     listing_sources: z.array(listingSourceSchema),
     note: z.string().nullable(),
     record_url: z.string().nullable(),

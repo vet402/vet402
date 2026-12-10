@@ -98,12 +98,60 @@ test("全ての世界で judge の recommendation・reason_codes が buildDecisi
   assert.ok(n >= 15, `出品 ${n} 件`);
 });
 
+test("変異 1: PICK は last_seen ではなく first_seen で決まる（D07）", () => {
+  const { compareEndpointRowsForResourcePick } = require("@/lib/answer/pick") as typeof import("@/lib/answer/pick");
+  const a = { status: "active", first_seen_key: "2026-11-01T00:00:00.000000", observatory_id: "00000000-0000-4000-8000-000000000001" };
+  const b = { status: "active", first_seen_key: "2026-11-20T00:00:00.000000", observatory_id: "00000000-0000-4000-8000-000000000002" };
+  assert.ok(compareEndpointRowsForResourcePick(a, b) < 0, "古い first_seen が先");
+  assert.ok(compareEndpointRowsForResourcePick(b, a) > 0);
+});
+
+test("変異 2: 名指し無しの URL だけの check は兄弟の主出品を返す（記録ページは endpoint 付き・parity W1）", () => {
+  const { pinnedListingMatches } = require("@/lib/answer/identify") as typeof import("@/lib/answer/identify");
+  const ref = {
+    observatory_id: "47d82ece-0000-4000-8000-000000000001",
+    method: "POST",
+    resource_id: "abc",
+    canonical_url: "https://w1.parity.test/api/v1/categories",
+  };
+  assert.equal(pinnedListingMatches(ref, ref.canonical_url, "POST"), true);
+  assert.equal(pinnedListingMatches(ref, ref.canonical_url, "GET"), false);
+});
+
+test("変異 3: 別名の行が無いと SDK 表記の resource_id だけでは組に入らない（D09）", () => {
+  const { resourceId, resourceIdAliases } = require("@/lib/ids/canonical") as typeof import("@/lib/ids/canonical");
+  const listed = "https://w3.parity.test/v1/quote";
+  const aliases = resourceIdAliases("GET", listed);
+  assert.ok(aliases.length > 0);
+  const { pickPrimaryForUrlMethods } = require("@/lib/answer/identify") as typeof import("@/lib/answer/identify");
+  const canonId = resourceId("GET", listed);
+  const sdkOnlyId = aliases[0]!;
+  assert.equal(
+    pickPrimaryForUrlMethods(
+      [{ observatory_id: "x", resource_id: canonId, canonical_url: listed, method: "GET", status: "active", first_seen_key: "2026-01-01T00:00:00.000000", matched_how: "exact", network: null }],
+      listed,
+      "GET",
+    )?.observatory_id,
+    "x",
+  );
+  assert.equal(
+    pickPrimaryForUrlMethods(
+      [{ observatory_id: "x", resource_id: canonId, canonical_url: listed, method: "GET", status: "active", first_seen_key: "2026-01-01T00:00:00.000000", matched_how: "exact", network: null }],
+      listed,
+      "GET",
+    )?.observatory_id,
+    pickPrimaryForUrlMethods(
+      [{ observatory_id: "x", resource_id: canonId, canonical_url: listed, method: "GET", status: "active", first_seen_key: "2026-01-01T00:00:00.000000", matched_how: "alias", network: null }],
+      listed,
+      "GET",
+    )?.observatory_id,
+  );
+  void sdkOnlyId;
+});
+
 for (const [n, what] of [
-  ["1", "PICK を last_seen に戻す → W9 が落ちる（D07・S2 の identify が要る）"],
-  ["2", "カードの再読を URL だけにする → W1 の記録ページが落ちる（D06・S3 の名指しが要る）"],
-  ["3", "別名の段を抜く → W3 が落ちる（D09・S2 の identify が要る）"],
   ["6", "兄弟の decide に例外 → 主の答えが 200 のまま（D18・S5 の兄弟の隔離が要る）"],
   ["7", "presign で resolve をやり直す → W1 で payees が食い違う（D10・S2 の answer が要る）"],
 ] as const) {
-  test(`変異 ${n}: ${what}`, { todo: `S2 以降（${what}）` }, () => {});
+  test(`変異 ${n}: ${what}`, { todo: `S5/S2 の続き（${what}）` }, () => {});
 }

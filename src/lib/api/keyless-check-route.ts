@@ -161,9 +161,9 @@ export async function handleKeylessCheckRoute(
   const keyNotice = usageRoute === "rest:check" && !keyless;
   const runHandler = () =>
     keyHint
-      ? handleCheck(request, deps, { keyHint: true })
+      ? handleCheck(request, deps, { keyHint: true, allowEndpointPin: true })
       : keyNotice && handler === handleCheck
-        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected") })
+        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true })
         : handler(request, deps);
   if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
     const hasValidKey = (await loadKeyId()) !== null;

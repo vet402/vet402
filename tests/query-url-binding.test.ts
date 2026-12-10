@@ -5,18 +5,27 @@ import assert from "node:assert/strict";
 import { pickListingForQueryUrl } from "@/lib/resolve/lookup";
 import { resourceId } from "@/lib/ids/canonical";
 
-type Row = { id: string; canonical_url: string; method: string; resource_id: string | null; status: string; last_seen: string | null };
-const row = (id: string, url: string, extra: Partial<Row> = {}): Row => ({
-  id,
+type Row = {
+  observatory_id: string;
+  canonical_url: string;
+  method: string;
+  resource_id: string | null;
+  status: string;
+  last_seen: string | null;
+  first_seen_key: string | null;
+};
+const row = (observatory_id: string, url: string, extra: Partial<Row> = {}): Row => ({
+  observatory_id,
   canonical_url: url,
   method: "GET",
   resource_id: resourceId(extra.method ?? "GET", url),
   status: "active",
   last_seen: "2026-12-01",
+  first_seen_key: "2026-11-01T00:00:00.000000",
   ...extra,
 });
 const ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-const pick = (url: string, rows: Row[], method: string | null = null) => pickListingForQueryUrl(url, method, rows)?.id ?? null;
+const pick = (url: string, rows: Row[], method: string | null = null) => pickListingForQueryUrl(url, method, rows)?.observatory_id ?? null;
 
 test("クエリなしで登録された出品に、クエリ付きの問いが結び付く", () => {
   const rows = [row("plain", "https://token-risk.example/v1/risk-lite")];
@@ -55,12 +64,23 @@ test("method: 名乗ればその method だけ。名乗らなければ GET を P
   assert.equal(pick("https://m.example/x?a=1", [row("put", "https://m.example/x", { method: "PUT" })]), null);
 });
 
-test("resource_id の無い行は使わない。同じ狭さなら掲載中・新しい順", () => {
+test("resource_id の無い行は使わない。同じ狭さなら掲載中・最初に載った順・id 順（同期の時刻では選ばない・2026-12-10 再監査 N5）", () => {
   assert.equal(pick("https://n.example/x?a=1", [row("none", "https://n.example/x", { resource_id: null })]), null);
   const rows = [
-    row("old", "https://n.example/x", { last_seen: "2026-11-01" }),
-    row("delisted", "https://n.example/x", { status: "delisted", last_seen: "2026-12-06" }),
-    row("new", "https://n.example/x", { last_seen: "2026-12-05" }),
+    row("later", "https://n.example/x", { first_seen_key: "2026-11-20T00:00:00.000000", last_seen: "2026-12-09" }),
+    row("delisted", "https://n.example/x", { status: "delisted", first_seen_key: "2026-10-01T00:00:00.000000", last_seen: "2026-12-06" }),
+    row("first", "https://n.example/x", { first_seen_key: "2026-11-01T00:00:00.000000", last_seen: "2026-11-02" }),
   ];
-  assert.equal(pick("https://n.example/x?a=1", rows), "new");
+  assert.equal(pick("https://n.example/x?a=1", rows), "first");
+  // 並べ替えても、同期の時刻（last_seen）が変わっても同じ行
+  assert.equal(pick("https://n.example/x?a=1", [...rows].reverse()), "first");
+  assert.equal(pick("https://n.example/x?a=1", rows.map((r) => ({ ...r, last_seen: r.observatory_id === "later" ? "2026-12-31" : "2026-01-01" }))), "first");
+  // 最初に載った時刻が同じなら id の小さい方。時刻の無い行は後ろ
+  const tie = [
+    row("b-id", "https://n.example/x", { first_seen_key: "2026-11-01T00:00:00.000000" }),
+    row("a-id", "https://n.example/x", { first_seen_key: "2026-11-01T00:00:00.000000" }),
+    row("0-no-first-seen", "https://n.example/x", { first_seen_key: null }),
+  ];
+  assert.equal(pick("https://n.example/x?a=1", tie), "a-id");
+  assert.equal(pick("https://n.example/x?a=1", [...tie].reverse()), "a-id");
 });
