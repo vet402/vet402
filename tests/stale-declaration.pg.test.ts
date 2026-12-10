@@ -184,6 +184,10 @@ if (!TEST_DB) {
     assert.ok(c);
     assert.match(c.after.note, /2026-12-10/);
     assert.doesNotMatch(c.after.note, /2026-09-29/);
+    // 訂正の説明は今の動きと合う: 価格は比べない・payTo/network の違いは unverified。
+    assert.match(c.after.note, /unverified \(stale_declaration\)/);
+    assert.match(c.after.note, /payTo or network/);
+    assert.doesNotMatch(c.after.note, /does not compare a stale catalog declaration to the live challenge/);
   });
 
   async function staleEndpointWithPasses(key: string): Promise<string> {

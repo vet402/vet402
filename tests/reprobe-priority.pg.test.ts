@@ -517,4 +517,51 @@ if (!TEST_DB) {
     );
     assert.equal(left[0].n, 0, "例外でも出品のリースを返す");
   });
+
+  test("優先の段（掲載から 30 日超）でも、Bazaar に 3 周出ていない出品は古い宣言と価格を比べず、誤った公開 fail を訂正する（2026-12-10 Xynaptic の形）", async () => {
+    const { db, sql, rows, endpoint, probe, wall, runL0ProbeBatch } = await setup();
+    await db.execute(sql`TRUNCATE x402_catalog_passes`);
+    const stale = await endpoint({ key: "stale", url: "https://stale.example/why", price: "10000", seenDaysAgo: 40 });
+    for (const [seq, days] of [[1, 39], [2, 38], [3, 37]] as const) {
+      await db.execute(sql`
+        INSERT INTO x402_catalog_passes (source, pass_seq, started_at, completed_at, total_at_close, pages_read, pages_failed, weak)
+        VALUES ('cdp_bazaar', ${seq}, now() - make_interval(days => ${days}), now() - make_interval(days => ${days}) + interval '1 hour', 100, 100, 0, false)`);
+    }
+    // 売り手は値上げした（20000）。古い宣言 10000 と比べた price_mismatch が 2 回続いて公開 fail。
+    const offered = { declared: { amount: "10000", asset: "0xusdc", payTo: "0xpay", network: "eip155:8453" }, offered: [{ amount: "20000", asset: "0xusdc", network: "eip155:8453", payTo: "0xpay" }] };
+    await probe(stale, 400, offered);
+    await probe(stale, 300, offered);
+
+    const seen: string[] = [];
+    await runL0ProbeBatch({ tier: "c1", limit: 1, concurrency: 1, fetchImpl: async (url) => { seen.push(url); return wall("20000"); } });
+    assert.deepEqual(seen, ["https://stale.example/why"]);
+    const newest = rows<{ verdict: string; fail_reason: string | null; meta: Record<string, unknown> }>(
+      await db.execute(sql`SELECT verdict, fail_reason, raw_response_meta AS meta FROM x402_l0_probes WHERE endpoint_id = ${stale}::uuid ORDER BY probed_at DESC LIMIT 1`),
+    )[0];
+    assert.notEqual(newest.verdict, "fail");
+    assert.notEqual(newest.fail_reason, "price_mismatch");
+    assert.ok(newest.meta.declarationNotCurrent, "優先の段でも宣言が古い印が probe に渡る");
+    const corrections = rows<{ n: number }>(
+      await db.execute(sql`SELECT count(*)::int AS n FROM correction_log WHERE subject_id::text = ${stale}`),
+    )[0];
+    assert.ok(corrections.n >= 1, "公開 fail → pass の訂正ログが残る");
+  });
+
+  test("普通の列（掲載から 30 日以内）でも、Bazaar に 3 周出ていない出品は古い宣言と価格を比べない", async () => {
+    const { db, sql, rows, endpoint, wall, runL0ProbeBatch } = await setup();
+    await db.execute(sql`TRUNCATE x402_catalog_passes`);
+    const stale = await endpoint({ key: "stale-n", url: "https://stale-normal.example/why", price: "10000", seenDaysAgo: 5 });
+    for (const [seq, hours] of [[1, 100], [2, 80], [3, 60]] as const) {
+      await db.execute(sql`
+        INSERT INTO x402_catalog_passes (source, pass_seq, started_at, completed_at, total_at_close, pages_read, pages_failed, weak)
+        VALUES ('cdp_bazaar', ${seq}, now() - make_interval(hours => ${hours}), now() - make_interval(hours => ${hours}) + interval '1 hour', 100, 100, 0, false)`);
+    }
+    await runL0ProbeBatch({ tier: "c1", limit: 1, concurrency: 1, fetchImpl: async () => wall("20000") });
+    const newest = rows<{ verdict: string; fail_reason: string | null; meta: Record<string, unknown> }>(
+      await db.execute(sql`SELECT verdict, fail_reason, raw_response_meta AS meta FROM x402_l0_probes WHERE endpoint_id = ${stale}::uuid ORDER BY probed_at DESC LIMIT 1`),
+    )[0];
+    assert.ok(newest, "普通の列で測られた");
+    assert.notEqual(newest.fail_reason, "price_mismatch");
+    assert.ok(newest.meta.declarationNotCurrent, "普通の列でも宣言が古い印が probe に渡る");
+  });
 }

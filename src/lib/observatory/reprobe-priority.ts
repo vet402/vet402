@@ -14,6 +14,7 @@
 //
 // 同じ登録ドメインは同時 1 件、開始の間隔は旧規則の測り直しと同じ 1 秒
 // （l0-rule-change-reprobe.ts の REPROBE_MIN_INTERVAL_MS）。
+import { attachDeclarationFreshness, declarationFreshnessSelectSql, type DeclarationNotCurrentMeta } from "./declaration-current";
 import { sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { toCaip2 } from "./chains";
@@ -79,6 +80,8 @@ export type PriorityCandidate = {
   ruleChangeReprobe: boolean;
   /** PRIORITY_CLASS の値。 */
   priorityClass: number;
+  /** 宣言が今のものでないとき（declaration-current.ts）。通常の列と同じく probe に渡す（2026-12-10）。 */
+  declarationNotCurrent?: DeclarationNotCurrentMeta;
 };
 
 /** 出品 URL の登録ドメイン。読めない URL は文字列そのもの。 */
@@ -235,6 +238,7 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
   return sql`
     WITH cand AS (
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.network, e.price_amount, e.price_asset, e.source,
+             ${declarationFreshnessSelectSql("e")},
              e.first_seen_at, rc.rule_change_reprobe, cls.priority_class,
              CASE WHEN cls.priority_class = ${PRIORITY_CLASS.dispute}::int THEN disp.dispute_at ELSE latest.probed_at END AS queue_at
       FROM x402_endpoints e
@@ -296,7 +300,8 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
              ) AS host_rank
       FROM cand
     )
-    SELECT id, resource_url, method, pay_to, network, price_amount, price_asset, source, rule_change_reprobe, priority_class
+    SELECT id, resource_url, method, pay_to, network, price_amount, price_asset, source, last_seen_at, strong_passes_since,
+           rule_change_reprobe, priority_class
     FROM ranked
     -- 組をまたいで 1 ホスト PRIORITY_PER_DOMAIN 件まで（1 ホストに旧規則の fail が 820 件ある）。
     -- 登録ドメイン単位の上限は selectReprobePriority が fillPriorityByDomain で掛け、落ちた分は次の頁で埋める。
@@ -312,7 +317,20 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
 }
 
 function mapCandidate(r: Record<string, unknown>): PriorityCandidate {
+  const fresh = attachDeclarationFreshness(
+    {
+      resourceUrl: String(r.resource_url),
+      method: null,
+      payTo: null,
+      network: null,
+      priceAmount: null,
+      priceAsset: null,
+      source: (r.source as string | null) ?? null,
+    },
+    r,
+  );
   return {
+    ...(fresh.declarationNotCurrent ? { declarationNotCurrent: fresh.declarationNotCurrent } : {}),
     id: String(r.id),
     resourceUrl: String(r.resource_url),
     method: (r.method as string | null) ?? null,

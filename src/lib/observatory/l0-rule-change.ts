@@ -235,8 +235,9 @@ const NOTE_2026_12_06 =
   "at an amount above 0 and below the listing. Since 2026-12-06 such an amount agrees with the listing, because a buyer pays no more than it shows. " +
   "Re-measured with the current probe. This is the published verdict after that probe.";
 const NOTE_STALE_DECLARATION =
-  "2026-12-10 rule change: the published fail rested on probes that compared the live 402 challenge to price or payTo on a CDP Bazaar listing " +
-  "that had not been listed in the last three complete Bazaar passes. Since 2026-12-10 vet402 does not compare a stale catalog declaration to the live challenge. " +
+  "2026-12-10 rule change: the published fail rested on probes that compared the live 402 challenge to the price, payTo or network of a CDP Bazaar listing " +
+  "that had not been listed in the last three Bazaar passes that read at least 95% of the catalog pages. Since 2026-12-10 vet402 does not compare the price to such a stale declaration, " +
+  "and a payTo or network that differs from it is recorded unverified (stale_declaration), not fail. " +
   "Re-measured with the current probe. This is the published verdict after that probe.";
 
 const LEGACY_2026_09_29_KINDS: LegacyRuleFailKind[] = [

@@ -264,7 +264,7 @@ export default async function ObservatoryMethodologyPage() {
         </p>
         <p className="doc-p" id="l0-stale-declaration">
           <strong>Stale Bazaar declarations.</strong> When a CDP Bazaar listing has not been listed in the
-          last {DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES} complete Bazaar passes, the probe does not compare
+          last {DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES} Bazaar passes that read at least 95% of the catalog pages, the probe does not compare
           the live <code>402</code> challenge to that catalog declaration for price. If the challenge&apos;s{" "}
           <code>payTo</code> or network would contradict that stale declaration, the probe is recorded{" "}
           <strong>unverified</strong> (<code>stale_declaration</code>), not <strong>pass</strong> or{" "}
