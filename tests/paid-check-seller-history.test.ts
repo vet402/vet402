@@ -1,11 +1,22 @@
 // Paid /check seller verdict history (no DB).
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { NextRequest, NextResponse } from "next/server";
-import { enrichPaidCheckResponse } from "@/lib/paid-check/enrich-response";
+import { enrichPaidCheckResponse, PAID_CHECK_HISTORY_READ_TIMEOUT_MS } from "@/lib/paid-check/enrich-response";
 import { handleCheck } from "@/lib/api/check-handler";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
+import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { checkSeller, type McpDeps } from "@/lib/mcp/tools";
+import {
+  getResponseSigningJwks,
+  resetResponseSigningCacheForTests,
+  signedJson,
+  verifyResponseSignature,
+} from "@/lib/signing/response-signature";
 
 const NOW = new Date("2026-12-10T00:00:00.000Z");
 const URL = "https://api.example.org/x";
@@ -106,6 +117,134 @@ test("free GET /api/v1/check top-level key set is stable (no history)", async ()
   ];
   assert.deepEqual(keys, expected);
   assert.equal(keys.includes("history"), false);
+});
+
+function installTestSigningKey(): void {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  delete process.env.VET402_RESPONSE_SIGNING_PREVIOUS_PUBLIC_JWK;
+  delete process.env.VET402_RESPONSE_SIGNING_VALID_FROM;
+  resetResponseSigningCacheForTests();
+}
+
+function signedPath(req: Request): string {
+  const u = new globalThis.URL(req.url);
+  return u.pathname + u.search;
+}
+
+test("paid 200 with history verifies, and the signature from before history does not", async () => {
+  const prev = process.env.VET402_RESPONSE_SIGNING_KEY;
+  installTestSigningKey();
+  try {
+    const path = `/api/v1/paid/check?url=${encodeURIComponent(URL)}`;
+    const req = new NextRequest(`https://vet402.com${path}`);
+    const check = { canonical_url: URL, recommendation: "ALLOW" };
+    const signed = signedJson(req, check);
+    const headers = new Headers(signed.headers);
+    headers.set("payment-response", "settle-token");
+    const inner = new NextResponse(await signed.text(), { status: 200, headers });
+    const stale = inner.headers.get("Vet402-Signature");
+    const res = await enrichPaidCheckResponse(inner, req, {
+      readHistory: async () => SAMPLE_HISTORY,
+      now: () => NOW,
+    });
+    const body = await res.json();
+    const jwks = getResponseSigningJwks();
+    const fresh = res.headers.get("Vet402-Signature");
+    assert.equal(verifyResponseSignature(stale, signedPath(req), body, jwks), false);
+    assert.equal(verifyResponseSignature(fresh, signedPath(req), body, jwks), true);
+    assert.equal(body.recommendation, "ALLOW");
+    assert.deepEqual(body.history, SAMPLE_HISTORY);
+    assert.equal(res.headers.get("payment-response"), "settle-token");
+    assert.equal(res.status, 200);
+  } finally {
+    if (prev === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+    else process.env.VET402_RESPONSE_SIGNING_KEY = prev;
+    resetResponseSigningCacheForTests();
+  }
+});
+
+test("history read throw or timeout keeps the paid 200 and its signature", async () => {
+  const prev = process.env.VET402_RESPONSE_SIGNING_KEY;
+  installTestSigningKey();
+  try {
+    const path = `/api/v1/paid/check?url=${encodeURIComponent(URL)}`;
+    const req = new NextRequest(`https://vet402.com${path}`);
+    const check = { canonical_url: URL, recommendation: "ALLOW", charged: true };
+    const jwks = getResponseSigningJwks();
+
+    const thrown = signedJson(req, check);
+    const thrownHdr = thrown.headers.get("Vet402-Signature");
+    const thrownRes = await enrichPaidCheckResponse(thrown, req, {
+      readHistory: async () => {
+        throw new Error("history_down");
+      },
+    });
+    assert.equal(thrownRes.status, 200);
+    const thrownBody = await thrownRes.json();
+    assert.equal(thrownBody.recommendation, "ALLOW");
+    assert.equal(thrownBody.charged, true);
+    assert.equal("history" in thrownBody, false);
+    assert.equal(thrownRes.headers.get("Vet402-Signature"), thrownHdr);
+    assert.equal(verifyResponseSignature(thrownHdr, signedPath(req), thrownBody, jwks), true);
+
+    const slow = signedJson(req, check);
+    const slowHdr = slow.headers.get("Vet402-Signature");
+    const slowRes = await enrichPaidCheckResponse(slow, req, {
+      historyReadTimeoutMs: 30,
+      readHistory: () =>
+        new Promise((resolve) => {
+          setTimeout(() => resolve(SAMPLE_HISTORY), 200);
+        }),
+    });
+    assert.equal(slowRes.status, 200);
+    const slowBody = await slowRes.json();
+    assert.equal(slowBody.recommendation, "ALLOW");
+    assert.equal(slowBody.charged, true);
+    assert.equal("history" in slowBody, false);
+    assert.equal(slowRes.headers.get("Vet402-Signature"), slowHdr);
+    assert.equal(verifyResponseSignature(slowHdr, signedPath(req), slowBody, jwks), true);
+    assert.equal(PAID_CHECK_HISTORY_READ_TIMEOUT_MS, 1500);
+  } finally {
+    if (prev === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+    else process.env.VET402_RESPONSE_SIGNING_KEY = prev;
+    resetResponseSigningCacheForTests();
+  }
+});
+
+test("no signing key means the enriched paid 200 stays unsigned", async () => {
+  const prev = process.env.VET402_RESPONSE_SIGNING_KEY;
+  delete process.env.VET402_RESPONSE_SIGNING_KEY;
+  resetResponseSigningCacheForTests();
+  try {
+    const req = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(URL)}`);
+    const inner = NextResponse.json({ canonical_url: URL, recommendation: "ALLOW" }, { status: 200 });
+    const res = await enrichPaidCheckResponse(inner, req, { readHistory: async () => SAMPLE_HISTORY });
+    assert.equal(res.headers.get("Vet402-Signature"), null);
+    const body = await res.json();
+    assert.deepEqual(body.history, SAMPLE_HISTORY);
+  } finally {
+    if (prev === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+    else process.env.VET402_RESPONSE_SIGNING_KEY = prev;
+    resetResponseSigningCacheForTests();
+  }
+});
+
+test("dashboard keys screen tells you the free seller watch cap from the constant", () => {
+  const src = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../src/app/dashboard/keys/page.tsx"),
+    "utf8",
+  );
+  assert.match(src, /FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT/);
+  assert.match(src, /You can watch up to \{FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT\} seller hosts with a free key/);
+  assert.match(src, /watchlistPostExample/);
+  assert.match(src, /CHECK_SELLER_WATCH_HINT\.url/);
+  assert.equal(FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT, 3);
+  assert.match(CHECK_SELLER_WATCH_HINT.watchlistPostExample, /^curl /);
+  assert.doesNotMatch(CHECK_SELLER_WATCH_HINT.watchlistPostExample, /;/);
+  const sentence = `You can watch up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts with a free key.`;
+  assert.doesNotMatch(sentence, /\b(we|our|us)\b/i);
+  assert.doesNotMatch(sentence, /;|—|–|--/);
 });
 
 test("keyless check watch carries signup URL and POST example", async () => {

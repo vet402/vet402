@@ -1,11 +1,39 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { sellerHostOfCanonicalUrl } from "@/lib/decision/seller-refunds";
 import { readPaidCheckSellerVerdictHistory } from "@/lib/paid-check/seller-verdict-history";
+import { signedJson } from "@/lib/signing/response-signature";
+
+/** History reads must not outlive a settled paid answer. Past this, the original 200 is returned. */
+export const PAID_CHECK_HISTORY_READ_TIMEOUT_MS = 1500;
 
 export type PaidCheckEnrichDeps = {
   readHistory?: typeof readPaidCheckSellerVerdictHistory;
   now?: () => Date;
+  historyReadTimeoutMs?: number;
 };
+
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("paid_check_history_timeout")), ms);
+  });
+  // If the deadline wins, a later rejection from the read must not become an unhandled rejection.
+  work.then(
+    () => {},
+    () => {},
+  );
+  return Promise.race([work, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+/** Re-signs the body that will be sent. With no key, signedJson leaves the signature off. */
+function withHistoryBody(response: NextResponse, request: NextRequest, body: unknown): NextResponse {
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("vet402-signature");
+  return signedJson(request, body, { status: response.status, headers });
+}
 
 /** Adds seller verdict history to a settled paid /check 200. Does not touch payment headers or the check fields. */
 export async function enrichPaidCheckResponse(
@@ -43,10 +71,15 @@ export async function enrichPaidCheckResponse(
   if (!host) return response;
 
   const readHistory = deps.readHistory ?? readPaidCheckSellerVerdictHistory;
-  const history = await readHistory(host, (deps.now ?? (() => new Date()))());
+  let history: Awaited<ReturnType<typeof readHistory>>;
+  try {
+    history = await withDeadline(
+      readHistory(host, (deps.now ?? (() => new Date()))()),
+      deps.historyReadTimeoutMs ?? PAID_CHECK_HISTORY_READ_TIMEOUT_MS,
+    );
+  } catch {
+    return response;
+  }
 
-  const merged = { ...body, history };
-  const headers = new Headers(response.headers);
-  headers.delete("content-length");
-  return new NextResponse(JSON.stringify(merged), { status: 200, headers });
+  return withHistoryBody(response, request, { ...body, history });
 }

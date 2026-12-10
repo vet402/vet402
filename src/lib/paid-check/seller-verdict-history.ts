@@ -14,6 +14,13 @@ export const PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS = 366;
 /** Cap on history rows returned on a settled paid /check answer (newest first). */
 export const PAID_CHECK_SELLER_HISTORY_MAX_CHANGES = 20;
 
+/**
+ * Same endpoint, same from/to, one verdict_changed row and one correction_log row
+ * inside this window are one transition. The correction row is kept.
+ * correct-path-template-fails writes the probe event and the correction in one pass.
+ */
+export const PAID_CHECK_SELLER_HISTORY_DEDUP_WINDOW_MS = 60_000;
+
 export type PaidCheckSellerHistoryChange = {
   at: string;
   from: string;
@@ -149,6 +156,40 @@ async function listVerdictCorrectionsForHost(host: string, limit: number): Promi
   }
 }
 
+function isVerdictChangedEcho(reason: string): boolean {
+  return reason === "verdict_changed";
+}
+
+function sameCloseTransition(a: PaidCheckSellerHistoryChange, b: PaidCheckSellerHistoryChange): boolean {
+  if (a.from !== b.from || a.to !== b.to) return false;
+  if (!a.evidenceUrl || a.evidenceUrl !== b.evidenceUrl) return false;
+  if (isVerdictChangedEcho(a.reason) === isVerdictChangedEcho(b.reason)) return false;
+  const dt = Math.abs(Date.parse(a.at) - Date.parse(b.at));
+  return Number.isFinite(dt) && dt <= PAID_CHECK_SELLER_HISTORY_DEDUP_WINDOW_MS;
+}
+
+/** Drops the verdict_changed echo when a correction_log row records the same transition. */
+export function dedupePaidCheckSellerHistoryChanges(
+  changes: readonly PaidCheckSellerHistoryChange[],
+): PaidCheckSellerHistoryChange[] {
+  const sorted = [...changes].sort((a, b) => {
+    const t = b.at.localeCompare(a.at);
+    if (t !== 0) return t;
+    return b.reason.localeCompare(a.reason);
+  });
+  const kept: PaidCheckSellerHistoryChange[] = [];
+  for (const row of sorted) {
+    const idx = kept.findIndex((prev) => sameCloseTransition(prev, row));
+    if (idx === -1) {
+      kept.push(row);
+      continue;
+    }
+    const prev = kept[idx]!;
+    if (isVerdictChangedEcho(prev.reason) && !isVerdictChangedEcho(row.reason)) kept[idx] = row;
+  }
+  return kept;
+}
+
 export async function readPaidCheckSellerVerdictHistory(
   sellerHost: string,
   asOf: Date = new Date(),
@@ -167,7 +208,7 @@ export async function readPaidCheckSellerVerdictHistory(
     listVerdictCorrectionsForHost(host, fetchLimit),
   ]);
 
-  const merged = [...transitions, ...corrections]
+  const merged = dedupePaidCheckSellerHistoryChanges([...transitions, ...corrections])
     .sort((a, b) => {
       const t = b.at.localeCompare(a.at);
       if (t !== 0) return t;

@@ -5,6 +5,8 @@ import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { track } from "@/lib/analytics";
 import { buttonClass } from "@/components/ui/Button";
+import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
+import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { DeleteAccountSection } from "./delete-account";
 
 type KeyInfo = {
@@ -200,6 +202,13 @@ export default function DashboardKeysPage() {
         <div className="dash-card border-amber-200 bg-amber-50 text-[0.8125rem] text-amber-900">
           <p className="font-medium">New API key secret (copy now — shown once):</p>
           <code className="mt-2 block break-all font-mono text-xs">{newKey}</code>
+          <p className="mt-3">
+            You can watch up to {FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts with a free key.
+          </p>
+          <code className="mt-2 block break-all font-mono text-xs">{CHECK_SELLER_WATCH_HINT.watchlistPostExample}</code>
+          <a className="mt-2 inline-block underline" href={CHECK_SELLER_WATCH_HINT.url}>
+            Watchlist docs
+          </a>
         </div>
       )}
 
