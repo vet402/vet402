@@ -17,7 +17,8 @@
 //     ③ は bucket mcp_seller（MCP_SELLER_RATE_PER_MIN・既定 30）、
 //     check_payment_proof は POST /api/v1/payment-proof と同じ bucket payment-proof（20/分/IP）、
 //     check_after_payment は POST /api/v1/after-pay と同じ bucket after-pay（20/分/IP）。
-//     超えたら HTTP 429 と JSON-RPC の -32029
+//     超えたら HTTP 429 と JSON-RPC の -32029（message は rate_limited、data.retry_after_s）。
+//     check_x402_seller が桶 mcp で当たったときだけ、data に paid/check の次の一手を足す。他の tool には付けない。
 //   - DB を読めなかったら 503 temporarily_unavailable・Retry-After 30
 //   - 要求ごとに server と transport を作る（共有しない）。応答は全部読み切ってから返す（SSE を開けっぱなしにしない）
 // 自分の HTTP API を経由しない（ライブラリの関数を直接呼ぶ）。
@@ -27,6 +28,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createMcpHandler } from "mcp-handler";
 import { AFTER_PAY_KEYLESS_LIMIT, PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
+import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpClientUsageLabel, mcpInitializeUsageLabel, isKeylessRequest, isOwnPageRequest, recordMcpUsage, type McpUsageRoute } from "@/lib/api/client-usage";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
@@ -201,11 +203,11 @@ async function handlePost(request: NextRequest): Promise<Response> {
   // 2025-06-18 から JSON-RPC の batch は無い。配列を受けると、1 回の要求で枠を越えて tool を呼べてしまう。
   if (Array.isArray(rpc)) return jsonRpcError(400, null, -32600, "batch_not_supported");
   const id = rpc?.id ?? null;
+  const tool = rpc?.method === "tools/call" ? rpc.params?.name : undefined;
 
   const gate = await publicRateLimit(request, "mcp", perMin(process.env.MCP_RATE_PER_MIN, DEFAULT_RATE_PER_MIN), 60_000);
-  if (!gate.ok) return rateLimitedOrUnavailable(gate.response, id);
+  if (!gate.ok) return rateLimitedOrUnavailable(gate.response, id, tool, "mcp");
   // 重い 2 本は、全体の枠に加えて別の低い枠を持つ（② は LIKE の全件走査、③ はホストごとの出品の走査）。
-  const tool = rpc?.method === "tools/call" ? rpc.params?.name : undefined;
   const extra =
     tool === TOOL_NAMES.checkPayment
       ? { bucket: "payment-proof", limit: PAYMENT_PROOF_KEYLESS_LIMIT }
@@ -224,7 +226,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
             : null;
   if (extra) {
     const more = await publicRateLimit(request, extra.bucket, extra.limit, 60_000);
-    if (!more.ok) return rateLimitedOrUnavailable(more.response, id);
+    if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
   }
 
   if (typeof tool === "string" && keylessDailyEnabled()) {
@@ -284,8 +286,9 @@ function unavailable(): NextResponse {
   );
 }
 
-/** publicRateLimit の素の JSON を、MCP の形に包み直す。429 は JSON-RPC の -32029、枠ストアの不通（503）はそのまま。 */
-async function rateLimitedOrUnavailable(response: NextResponse, id: unknown): Promise<Response> {
+/** publicRateLimit の素の JSON を、MCP の形に包み直す。429 は JSON-RPC の -32029、枠ストアの不通（503）はそのまま。
+ *  check_x402_seller が桶 mcp で 429 のときだけ、paid/check の次の一手を data に足す。error.message は rate_limited のまま。 */
+async function rateLimitedOrUnavailable(response: NextResponse, id: unknown, tool: unknown, bucket: string): Promise<Response> {
   const headers: Record<string, string> = {};
   response.headers.forEach((v, k) => {
     if (k.toLowerCase().startsWith("ratelimit-") || k.toLowerCase() === "retry-after") headers[k] = v;
@@ -294,7 +297,9 @@ async function rateLimitedOrUnavailable(response: NextResponse, id: unknown): Pr
     return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...NO_STORE, ...headers } });
   }
   const retry = Number(headers["retry-after"] ?? headers["Retry-After"] ?? "60");
-  return jsonRpcError(429, id, MCP_RATE_LIMIT_CODE, "rate_limited", headers, { retry_after_s: Number.isFinite(retry) ? retry : 60 });
+  const data: Record<string, unknown> = { retry_after_s: Number.isFinite(retry) ? retry : 60 };
+  if (bucket === "mcp" && tool === TOOL_NAMES.checkSeller) Object.assign(data, checkIpRateLimitedNextStep());
+  return jsonRpcError(429, id, MCP_RATE_LIMIT_CODE, "rate_limited", headers, data);
 }
 
 export async function OPTIONS(): Promise<Response> {

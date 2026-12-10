@@ -13,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
@@ -331,6 +332,92 @@ test("§2.6 packages/mcp-server の README に「ネット上の入口」の節�
   const license = readFileSync(join(process.cwd(), "LICENSE-DATA"), "utf8");
   assert.match(license, /https:\/\/vet402\.com\/mcp/);
   assert.match(license, /\/api\/v1\/delivery\/sellers\.json/);
+});
+
+test("check_x402_seller が桶 mcp で 429 のとき、rate_limited と retry_after_s を残し paid/check の欄を足す", async () => {
+  const prev = process.env.MCP_RATE_PER_MIN;
+  process.env.MCP_RATE_PER_MIN = "1";
+  try {
+    const ip = "203.0.113.91";
+    const headers = { ...V2025, "x-real-ip": ip };
+    const first = await post(call("check_x402_seller", { url: "http://x.example/a" }, 1), headers);
+    assert.equal(first.res.status, 200);
+    const over = await post(call("check_x402_seller", { url: "http://x.example/a" }, 7), headers);
+    assert.equal(over.res.status, 429);
+    const err = over.json.error as { code: number; message: string; data: Record<string, unknown> };
+    const step = checkIpRateLimitedNextStep();
+    assert.equal(err.code, -32029);
+    assert.equal(err.message, "rate_limited");
+    assert.equal(typeof err.data.retry_after_s, "number");
+    assert.ok((err.data.retry_after_s as number) > 0);
+    assert.equal(err.data.paid_check_url, step.paid_check_url);
+    assert.equal(err.data.paid_check_price_usdc, "0.0020");
+    assert.equal(err.data.paid_check_price_usdc, step.paid_check_price_usdc);
+    assert.equal(err.data.paid_check_network, "Base");
+    assert.equal(err.data.paid_check_network, step.paid_check_network);
+    assert.equal(err.data.message, step.message);
+    assert.deepEqual(Object.keys(err.data).sort(), [
+      "message",
+      "paid_check_network",
+      "paid_check_price_usdc",
+      "paid_check_url",
+      "retry_after_s",
+    ]);
+  } finally {
+    if (prev === undefined) delete process.env.MCP_RATE_PER_MIN;
+    else process.env.MCP_RATE_PER_MIN = prev;
+  }
+});
+
+test("check 以外の MCP ツールの 429 には paid/check を付けない", async () => {
+  const prevMcp = process.env.MCP_RATE_PER_MIN;
+  process.env.MCP_RATE_PER_MIN = "1";
+  try {
+    const ip = "203.0.113.92";
+    const headers = { ...V2025, "x-real-ip": ip };
+    const first = await post(init, headers);
+    assert.equal(first.res.status, 200);
+    const over = await post({ ...init, id: 8 }, headers);
+    assert.equal(over.res.status, 429);
+    const err = over.json.error as { message: string; data: Record<string, unknown> };
+    assert.equal(err.message, "rate_limited");
+    assert.deepEqual(Object.keys(err.data).sort(), ["retry_after_s"]);
+  } finally {
+    if (prevMcp === undefined) delete process.env.MCP_RATE_PER_MIN;
+    else process.env.MCP_RATE_PER_MIN = prevMcp;
+  }
+
+  const prevSeller = process.env.MCP_SELLER_RATE_PER_MIN;
+  process.env.MCP_SELLER_RATE_PER_MIN = "1";
+  try {
+    const ip = "203.0.113.93";
+    const headers = { ...V2025, "x-real-ip": ip };
+    const a = await post(call("check_my_x402_endpoint", { url: "http://x.example/a" }), headers);
+    const b = await post(call("check_my_x402_endpoint", { url: "http://x.example/a" }), headers);
+    assert.equal(a.res.status, 200);
+    assert.equal(b.res.status, 429);
+    const err = b.json.error as { message: string; data: Record<string, unknown> };
+    assert.equal(err.message, "rate_limited");
+    assert.equal(typeof err.data.retry_after_s, "number");
+    assert.deepEqual(Object.keys(err.data).sort(), ["retry_after_s"]);
+  } finally {
+    if (prevSeller === undefined) delete process.env.MCP_SELLER_RATE_PER_MIN;
+    else process.env.MCP_SELLER_RATE_PER_MIN = prevSeller;
+  }
+});
+
+test("429 の価格は route に直書きせず、コメントは MCP を REST 相当と呼ばない", () => {
+  const routeSrc = readFileSync(ROUTE_FILE, "utf8");
+  assert.match(routeSrc, /checkIpRateLimitedNextStep\(/);
+  assert.doesNotMatch(routeSrc, /0\.0020/);
+  const next = readFileSync(join(process.cwd(), "src/lib/api/next-step.ts"), "utf8");
+  assert.doesNotMatch(next, /REST 相当/);
+  const page = readFileSync(join(process.cwd(), "src/app/docs/mcp/page.tsx"), "utf8");
+  const api = readFileSync(join(process.cwd(), "src/lib/docs/api-endpoints-data.tsx"), "utf8");
+  for (const src of [page, api]) {
+    assert.match(src, /paid_check_url/);
+    assert.match(src, /checkIpRateLimitedNextStep/);
+  }
 });
 
 test("③ check_my_x402_endpoint は別の低い枠（bucket mcp_seller・MCP_SELLER_RATE_PER_MIN）を持ち、他の tool を止めない", async () => {

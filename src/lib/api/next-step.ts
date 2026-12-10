@@ -57,7 +57,12 @@ function paidCheckNetworkLabel(): string {
   return BASE_CHAIN_ID === 8453 ? "Base" : `eip155:${BASE_CHAIN_ID}`;
 }
 
-/** GET /api/v1/check（と MCP check_x402_seller の REST 相当）が IP の毎分枠に当たった 429 に足す欄。鍵は枠を上げない。 */
+/**
+ * 売り手チェックが IP の毎分枠に当たった 429 に足す欄。鍵は枠を上げない。
+ * GET /api/v1/check は本文へこのオブジェクトを広げる。
+ * MCP の check_x402_seller が桶 mcp で 429 のときは、同じオブジェクトを JSON-RPC の error.data に足す。
+ * error.message は rate_limited のまま。MCP の 429 は REST の本文ではない。文面の回数は GET /api/v1/check の枠を指す。
+ */
 export function checkIpRateLimitedNextStep(
   perMinute: number = keylessResolvePerMinute(),
 ): { message: string; paid_check_url: string; paid_check_price_usdc: string; paid_check_network: string } {

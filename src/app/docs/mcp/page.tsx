@@ -26,6 +26,7 @@ import {
   MCP_DOCS_PRIVACY,
 } from "@/lib/docs/mcp-page-text";
 import { keylessPaymentProofPerMinute } from "@/lib/api/keyless-limits";
+import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import {
   MCP_DEFAULT_PER_MIN,
   MCP_FIND_PER_MIN,
@@ -72,6 +73,7 @@ export default async function McpDocsPage() {
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
   const stats = await getObservatoryStatsCached().catch(() => null);
   const faq = mcpDocsFaq(stats?.l1 ?? null, stats?.readAt ?? null);
+  const paidCheck = checkIpRateLimitedNextStep();
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "API reference", path: "/docs/api" },
@@ -292,7 +294,11 @@ export default async function McpDocsPage() {
           </p>
           <p className="text-[0.8125rem] text-brand">
             When MCP returns HTTP 429, the JSON-RPC error code is {MCP_RATE_LIMIT_CODE} with message{" "}
-            <code className="text-brand-deep">rate_limited</code>.
+            <code className="text-brand-deep">rate_limited</code>, and data includes retry_after_s. When the tool is{" "}
+            <code className="text-brand-deep">check_x402_seller</code> and the shared per-IP bucket answers 429, data
+            also includes paid_check_url, paid_check_price_usdc ({paidCheck.paid_check_price_usdc}) and
+            paid_check_network ({paidCheck.paid_check_network}) for {paidCheck.paid_check_url}. Other tools leave those
+            fields off.
           </p>
         </section>
 
