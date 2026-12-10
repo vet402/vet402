@@ -1,23 +1,34 @@
 import { sql, type SQL } from "drizzle-orm";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { rowsOf } from "@/lib/settlements/upsert";
 import type { AuthorizationKey } from "./identity";
 import { LEASE_MS, MAX_SETTLE_CALLS, type FailureReason } from "./machine";
-import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "./store";
+import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore, ProGrantResult } from "./store";
 
-/**
- * Postgres の PaymentStore（2026-12-10 D1）。表とトリガーは scripts/sql/2026-12-11-payment-core.sql。
- * どの操作も 1 文（neon-http は対話のトランザクションを持たない）。リースの時刻は DB の now() で決める。
- */
 type Exec = { execute(q: SQL): Promise<unknown> };
 
 const LEASE_SECONDS = Math.round(LEASE_MS / 1000);
 
 const COLS = sql.raw(`network, payer, nonce, auth_hash, pay_to, asset, value_atomic::text AS value_atomic, valid_after, valid_before,
-  rail, product, facilitator, binding_kind, binding_value, origin, state, settle_calls, unresolved_calls,
+  rail, product, facilitator, binding_kind, binding_value, api_key_id::text AS api_key_id, origin, state, settle_calls, unresolved_calls,
   first_sent_at IS NOT NULL AS first_sent, (state = 'settling' AND lease_until > now()) AS lease_active,
-  tx, evidence, payment_response, failure_reason, release_reason, last_error`);
+  tx, evidence, payment_response, failure_reason, release_reason, last_error, fulfilled_at`);
 
 type Raw = Record<string, unknown>;
+
+function asDate(v: unknown): Date | null {
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+  if (typeof v === "string" && v) {
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+function asIso(v: unknown): string | null {
+  const d = asDate(v);
+  return d ? d.toISOString() : null;
+}
 
 function toRow(r: Raw): PaymentRow {
   return {
@@ -35,6 +46,7 @@ function toRow(r: Raw): PaymentRow {
     facilitator: r.facilitator as PaymentRow["facilitator"],
     bindingKind: r.binding_kind as PaymentRow["bindingKind"],
     bindingValue: String(r.binding_value),
+    apiKeyId: (r.api_key_id as string | null) ?? null,
     origin: r.origin as PaymentRow["origin"],
     state: r.state as PaymentRow["state"],
     settleCalls: Number(r.settle_calls),
@@ -47,13 +59,13 @@ function toRow(r: Raw): PaymentRow {
     failureReason: (r.failure_reason as FailureReason | null) ?? null,
     releaseReason: (r.release_reason as string | null) ?? null,
     lastError: (r.last_error as string | null) ?? null,
+    fulfilledAt: asDate(r.fulfilled_at),
   };
 }
 
 const keyWhere = (k: AuthorizationKey) => sql`network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}`;
 const count = (raw: unknown, col = "n") => Number(rowsOf<Raw>(raw)[0]?.[col] ?? 0);
 
-/** 台帳の 1 行を、行（upd / ins の CTE）から作る挿入。payment_key は SQL の式で作る（identity.ts の paymentKey と同じ）。 */
 const ledgerInsert = (from: string, l: LedgerEntry) => sql`
   INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, payment_key)
   SELECT network, ${l.rail}, ${l.payer}, value_atomic::text, tx, ${l.route}, ${l.isOwnWallet}, network || ':' || payer || ':' || nonce
@@ -66,6 +78,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
     const r = rowsOf<Raw>(await db.execute(q))[0];
     return r ? toRow(r) : null;
   };
+  const many = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).map(toRow);
   const updated = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).length === 1;
 
   return {
@@ -74,9 +87,10 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
     async insertReceived(a) {
       return updated(sql`
         INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
-          valid_after, valid_before, binding_kind, binding_value, origin, state)
-        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', 'paid_check', 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
-          ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, 'target', ${a.bindingValue}, 'request', 'received')
+          valid_after, valid_before, binding_kind, binding_value, api_key_id, origin, state)
+        VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+          ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue},
+          ${a.apiKeyId ?? null}::uuid, 'request', 'received')
         ON CONFLICT DO NOTHING
         RETURNING 1`);
     },
@@ -86,7 +100,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         UPDATE payment_authorizations
         SET state = 'settling', lease_token = ${token}::uuid, lease_until = now() + make_interval(secs => ${LEASE_SECONDS})
         WHERE ${keyWhere(k)} AND auth_hash = ${authHash}
-          AND (state = 'received' OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0))
+          AND (state = 'received' OR (state = 'pending' AND product = 'pro_usdc') OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0))
         RETURNING ${COLS}`),
 
     markSending: (k, token) =>
@@ -166,8 +180,8 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         WITH ins AS (
           INSERT INTO payment_authorizations (network, payer, nonce, rail, product, facilitator, auth_hash, pay_to, asset, value_atomic,
             valid_after, valid_before, binding_kind, binding_value, origin, state, tx, evidence, settled_at, chain_confirmed_at, last_chain_check_at)
-          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', 'paid_check', 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
-            ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, 'target', ${a.bindingValue}, 'first_sight', 'settled',
+          VALUES (${a.network}, ${a.payer}, ${a.nonce}, 'x402_exact', ${a.product}, 'cdp', ${a.authHash}, ${a.payTo}, ${a.asset},
+            ${a.valueAtomic}::numeric, ${a.validAfter}, ${a.validBefore}, ${a.bindingKind}, ${a.bindingValue}, 'first_sight', 'settled',
             ${s.tx}, 'chain_pair', now(), now(), now())
           ON CONFLICT DO NOTHING
           RETURNING network, payer, nonce, value_atomic, tx
@@ -175,14 +189,97 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         SELECT (SELECT count(*) FROM ins) AS n`);
       return count(raw) === 1;
     },
+
+    listOpenProRows: (accountId, limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+          AND state IN ('received', 'settling', 'pending', 'released')
+          AND NOT (state = 'settling' AND lease_until > now())
+        ORDER BY created_at ASC
+        LIMIT ${limit}`),
+
+    async fulfillProGrant(k, nowIso, periodDays) {
+      const raw = rowsOf<Raw>(
+        await db.execute(sql`
+          WITH claim AS (
+            UPDATE payment_authorizations
+            SET fulfilled_at = ${nowIso}::timestamptz
+            WHERE ${keyWhere(k)} AND product = 'pro_usdc' AND state = 'settled' AND fulfilled_at IS NULL AND tx IS NOT NULL
+            RETURNING network, payer, nonce, binding_value
+          ),
+          acc AS (
+            UPDATE accounts
+            SET pro_until = GREATEST(COALESCE(accounts.pro_until, ${nowIso}::timestamptz), ${nowIso}::timestamptz)
+                  + make_interval(days => ${periodDays}::int),
+                plan = CASE WHEN accounts.plan = 'scale' THEN accounts.plan ELSE 'pro' END
+            FROM claim
+            WHERE accounts.id = claim.binding_value::uuid
+              AND NOT (
+                accounts.plan = 'pro'
+                AND accounts.stripe_subscription_id IS NULL
+                AND accounts.pro_until IS NULL
+              )
+            RETURNING accounts.id, accounts.pro_until, accounts.plan
+          ),
+          keys AS (
+            UPDATE api_keys
+            SET plan = 'pro'
+            FROM acc
+            WHERE api_keys.user_id = acc.id AND acc.plan = 'pro' AND api_keys.plan IS DISTINCT FROM 'scale'
+            RETURNING api_keys.id
+          ),
+          g AS (
+            INSERT INTO pro_usdc_grants (payment_key, account_id, period_end)
+            SELECT claim.network || ':' || claim.payer || ':' || claim.nonce, acc.id, acc.pro_until
+            FROM claim JOIN acc ON acc.id = claim.binding_value::uuid
+            ON CONFLICT DO NOTHING
+            RETURNING period_end
+          )
+          SELECT
+            (SELECT binding_value FROM claim) AS claimed,
+            (SELECT id::text FROM acc) AS extended_id,
+            (SELECT pro_until FROM acc) AS period_end,
+            (SELECT plan FROM acc) AS plan,
+            (SELECT a.plan FROM accounts a JOIN claim c ON a.id = c.binding_value::uuid) AS account_plan`),
+      )[0];
+      if (!raw?.claimed) {
+        const again = rowsOf<Raw>(
+          await db.execute(sql`
+            SELECT fulfilled_at, binding_value FROM payment_authorizations WHERE ${keyWhere(k)} AND fulfilled_at IS NOT NULL LIMIT 1`),
+        )[0];
+        if (!again) return null;
+        const acc = rowsOf<{ plan: string | null; pro_until: unknown }>(
+          await db.execute(sql`SELECT plan, pro_until FROM accounts WHERE id = ${String(again.binding_value)}::uuid`),
+        )[0];
+        return { periodEnd: asIso(acc?.pro_until), extended: false, plan: acc?.plan ?? "pro" };
+      }
+      if (!raw.extended_id) return { periodEnd: null, extended: false, plan: String(raw.account_plan ?? "pro") };
+      return { periodEnd: asIso(raw.period_end), extended: true, plan: String(raw.plan ?? "pro") };
+    },
+
+    async fulfillOutstandingProGrants(accountId, nowIso, periodDays) {
+      const pending = rowsOf<{ network: string; payer: string; nonce: string; tx: string }>(
+        await db.execute(sql`
+          SELECT network, payer, nonce, tx FROM payment_authorizations
+          WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+            AND state = 'settled' AND fulfilled_at IS NULL AND tx IS NOT NULL
+          ORDER BY settled_at ASC NULLS LAST, nonce ASC`),
+      );
+      let last: (ProGrantResult & { tx: string }) | null = null;
+      for (const row of pending) {
+        const granted = await this.fulfillProGrant(
+          { network: String(row.network), payer: String(row.payer), nonce: String(row.nonce) },
+          nowIso,
+          periodDays,
+        );
+        if (granted) last = { ...granted, tx: String(row.tx) };
+      }
+      return last;
+    },
   };
 }
 
-/**
- * 芯を通ってよいか: payment_authorizations と x402_overage_payments.payment_key の両方が DB にあるか。
- * コードを SQL より先に出すため（scripts/sql/2026-12-11-*.sql の頭の順序）。揃っていれば以後このプロセスでは聞かない。
- * 揃っていない・聞けないときは 60 秒あけて聞き直す（その間は旧経路）。
- */
 let readyAt: number | null = null;
 let notReadyUntil = 0;
 
@@ -201,14 +298,41 @@ export async function paymentCoreSchemaReady(db: Exec, nowMs: number = Date.now(
       return true;
     }
   } catch {
-    /* 聞けない: 旧経路のまま */
+    /* 旧経路 */
   }
   notReadyUntil = nowMs + 60_000;
   return false;
 }
 
-/** 試験用: 判定の覚えを消す。 */
+let proReadyAt: number | null = null;
+let proNotReadyUntil = 0;
+
+/** Pro 口: payment_authorizations・pro_usdc_grants・accounts.pro_until が揃っているか。 */
+export async function proUsdcSchemaReady(db: Exec, nowMs: number = Date.now()): Promise<boolean> {
+  if (!(await paymentCoreSchemaReady(db, nowMs))) return false;
+  if (proReadyAt !== null) return true;
+  if (nowMs < proNotReadyUntil) return false;
+  try {
+    const r = rowsOf<Raw>(
+      await db.execute(sql`
+        SELECT to_regclass('public.pro_usdc_grants') IS NOT NULL
+           AND EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'public' AND table_name = 'accounts' AND column_name = 'pro_until') AS ready`),
+    )[0];
+    if (r?.ready === true) {
+      proReadyAt = nowMs;
+      return true;
+    }
+  } catch {
+    logServerErrorSafe("pro_usdc_schema_ready", new Error("probe_failed"));
+  }
+  proNotReadyUntil = nowMs + 60_000;
+  return false;
+}
+
 export function resetPaymentCoreSchemaReadyForTest(): void {
   readyAt = null;
   notReadyUntil = 0;
+  proReadyAt = null;
+  proNotReadyUntil = 0;
 }

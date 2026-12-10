@@ -1,21 +1,20 @@
 import { paymentKey, type AuthorizationKey } from "./identity";
 import { canTransition, LEASE_MS, MAX_SETTLE_CALLS, type FailureReason } from "./machine";
-import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "./store";
+import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore, ProGrantResult } from "./store";
 
-/**
- * 試験用のメモリの PaymentStore（2026-12-10 D1）。scripts/sql/2026-12-11-payment-core.sql のトリガー（rule 1〜9）と
- * 同じ規則を guard() で持ち、破れば例外を投げて violations に数える。1 つの操作は 1 つの SQL 文と同じく原子的。
- */
 type Stored = Omit<PaymentRow, "leaseActive"> & { leaseToken: string | null; leaseUntil: number | null };
 
 export type MemoryLedgerRow = LedgerEntry & { paymentKey: string; network: string; tx: string; amountAtomic: string };
+
+export type MemoryAccountPro = { proUntil: number | null; plan: string; stripeSubscriptionId: string | null };
 
 export type MemoryPaymentStore = PaymentStore & {
   rows: Map<string, Stored>;
   ledger: Map<string, MemoryLedgerRow>;
   violations: string[];
-  /** 次の n 回の台帳の挿入を落とす（I11 の試験）。 */
   failLedgerTimes: number;
+  grants: Map<string, { accountId: string; periodEnd: number }>;
+  accounts: Map<string, MemoryAccountPro>;
 };
 
 export function createMemoryPaymentStore(opts: { now?: () => number } = {}): MemoryPaymentStore {
@@ -23,6 +22,8 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const rows = new Map<string, Stored>();
   const ledger = new Map<string, MemoryLedgerRow>();
   const violations: string[] = [];
+  const grants = new Map<string, { accountId: string; periodEnd: number }>();
+  const accounts = new Map<string, MemoryAccountPro>();
 
   const view = (r: Stored): PaymentRow => {
     const { leaseToken: _t, leaseUntil, ...rest } = r;
@@ -34,17 +35,38 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     throw new Error(`payment_authorizations: ${msg}`);
   };
 
-  const FIXED = ["network", "payer", "nonce", "authHash", "payTo", "asset", "valueAtomic", "validAfter", "validBefore", "bindingKind", "bindingValue", "product", "rail", "facilitator", "origin"] as const;
+  const FIXED = [
+    "network",
+    "payer",
+    "nonce",
+    "authHash",
+    "payTo",
+    "asset",
+    "valueAtomic",
+    "validAfter",
+    "validBefore",
+    "bindingKind",
+    "bindingValue",
+    "product",
+    "rail",
+    "facilitator",
+    "origin",
+    "apiKeyId",
+  ] as const;
 
-  /** トリガーと同じ規則で old → next を確かめ、通れば書く。 */
   function write(old: Stored, next: Stored): void {
     for (const c of FIXED) if (old[c] !== next[c]) fail(`fixed column ${c} changed (rule 2)`);
     if (old.state === "failed") fail("failed is final (rule 3)");
-    if (old.state === "settled") fail("settled is final (rule 3)");
+    if (old.state === "settled" && next.state !== old.state) fail("settled is final (rule 3)");
+    if (old.state === "settled" && next.state === old.state && old.fulfilledAt !== next.fulfilledAt) {
+      rows.set(paymentKey(next), next);
+      return;
+    }
     const tokenChanged = old.state === "settling" && next.leaseToken !== old.leaseToken;
     if (next.state !== old.state || tokenChanged) {
       if (!canTransition(old.state, next.state)) fail(`${old.state} -> ${next.state} refused (rule 4)`);
-      if (old.state === "settling" && next.state === "settling" && (old.leaseUntil ?? 0) > now()) fail("live lease taken over (rule 7)");
+      if (old.state === "settling" && next.state === "settling" && (old.leaseUntil ?? 0) > now())
+        fail("live lease taken over (rule 7)");
     }
     if (next.settleCalls < old.settleCalls || next.unresolvedCalls < old.unresolvedCalls) fail("call counters went down (rule 5)");
     if (
@@ -75,9 +97,8 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const fresh = (a: NewAuthorization, origin: Stored["origin"]): Stored => ({
     ...a,
     rail: "x402_exact",
-    product: "paid_check",
     facilitator: "cdp",
-    bindingKind: "target",
+    apiKeyId: a.apiKeyId ?? null,
     origin,
     state: "received",
     settleCalls: 0,
@@ -91,17 +112,21 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     failureReason: null,
     releaseReason: null,
     lastError: null,
+    fulfilledAt: null,
   });
 
-  /** 開いた行（切れていないリースを除く）。チェーンの答えで決めてよい行。 */
   const resolvable = (r: Stored) =>
     r.state === "received" || r.state === "pending" || r.state === "released" || (r.state === "settling" && (r.leaseUntil ?? 0) <= now());
+
+  const PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 
   const store: MemoryPaymentStore = {
     rows,
     ledger,
     violations,
     failLedgerTimes: 0,
+    grants,
+    accounts,
     async get(k) {
       const r = get(k);
       return r ? view(r) : null;
@@ -114,7 +139,10 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async claim(k, authHash, token) {
       const r = get(k);
       if (!r || r.authHash !== authHash) return null;
-      const ok = r.state === "received" || (r.state === "settling" && (r.leaseUntil ?? 0) <= now() && r.settleCalls === 0);
+      const ok =
+        r.state === "received" ||
+        (r.state === "pending" && r.product === "pro_usdc") ||
+        (r.state === "settling" && (r.leaseUntil ?? 0) <= now() && r.settleCalls === 0);
       if (!ok) return null;
       const next = { ...r, state: "settling" as const, leaseToken: token, leaseUntil: now() + LEASE_MS };
       write(r, next);
@@ -122,7 +150,8 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     },
     async markSending(k, token) {
       const r = get(k);
-      if (!r || r.state !== "settling" || r.leaseToken !== token || (r.leaseUntil ?? 0) <= now() || r.settleCalls >= MAX_SETTLE_CALLS) return false;
+      if (!r || r.state !== "settling" || r.leaseToken !== token || (r.leaseUntil ?? 0) <= now() || r.settleCalls >= MAX_SETTLE_CALLS)
+        return false;
       write(r, { ...r, settleCalls: r.settleCalls + 1, firstSent: true });
       return true;
     },
@@ -138,7 +167,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
         leaseToken: null,
         leaseUntil: null,
       };
-      insertLedger(r, s.tx, s.ledger); // 落ちれば例外で、行は書かない（1 文と同じ）
+      insertLedger(r, s.tx, s.ledger);
       write(r, next);
       return true;
     },
@@ -163,7 +192,14 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async abandonExpired(k, authHash) {
       const r = get(k);
       if (!r || r.authHash !== authHash || r.state !== "settling" || (r.leaseUntil ?? 0) > now() || r.settleCalls === 0) return false;
-      write(r, { ...r, state: "pending", unresolvedCalls: r.unresolvedCalls + 1, lastError: "lease_expired_after_send", leaseToken: null, leaseUntil: null });
+      write(r, {
+        ...r,
+        state: "pending",
+        unresolvedCalls: r.unresolvedCalls + 1,
+        lastError: "lease_expired_after_send",
+        leaseToken: null,
+        leaseUntil: null,
+      });
       return true;
     },
     async resolveSettled(k, s) {
@@ -185,6 +221,50 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       insertLedger(r, s.tx, s.ledger);
       rows.set(paymentKey(a), { ...r, state: "settled", tx: s.tx, evidence: "chain_pair" });
       return true;
+    },
+    async listOpenProRows(accountId, limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
+        if (!["received", "settling", "pending", "released"].includes(r.state)) continue;
+        if (r.state === "settling" && (r.leaseUntil ?? 0) > now()) continue;
+        out.push(view(r));
+        if (out.length >= limit) break;
+      }
+      return out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+    },
+    async fulfillProGrant(k, nowIso, periodDays) {
+      const r = get(k);
+      if (!r || r.product !== "pro_usdc" || r.state !== "settled" || !r.tx) return null;
+      const nowMs = Date.parse(nowIso);
+      if (r.fulfilledAt) {
+        const acc = accounts.get(r.bindingValue);
+        return { periodEnd: acc?.proUntil ? new Date(acc.proUntil).toISOString() : null, extended: false, plan: acc?.plan ?? "pro" };
+      }
+      const acc = accounts.get(r.bindingValue) ?? { proUntil: null, plan: "free", stripeSubscriptionId: null };
+      const comped = acc.plan === "pro" && !acc.stripeSubscriptionId && acc.proUntil === null;
+      if (comped) {
+        write(r, { ...r, fulfilledAt: new Date(nowMs) });
+        return { periodEnd: null, extended: false, plan: "pro" };
+      }
+      const base = Math.max(acc.proUntil ?? nowMs, nowMs);
+      const end = base + periodDays * 24 * 60 * 60 * 1000;
+      const plan = acc.plan === "scale" ? "scale" : "pro";
+      accounts.set(r.bindingValue, { ...acc, proUntil: end, plan });
+      write(r, { ...r, fulfilledAt: new Date(nowMs) });
+      grants.set(paymentKey(r), { accountId: r.bindingValue, periodEnd: end });
+      return { periodEnd: new Date(end).toISOString(), extended: true, plan };
+    },
+    async fulfillOutstandingProGrants(accountId, nowIso, periodDays) {
+      let last: (ProGrantResult & { tx: string }) | null = null;
+      const settled = [...rows.values()]
+        .filter((r) => r.product === "pro_usdc" && r.bindingValue === accountId && r.state === "settled" && !r.fulfilledAt && r.tx)
+        .sort((a, b) => a.nonce.localeCompare(b.nonce));
+      for (const r of settled) {
+        const g = await store.fulfillProGrant({ network: r.network, payer: r.payer, nonce: r.nonce }, nowIso, periodDays);
+        if (g) last = { ...g, tx: r.tx! };
+      }
+      return last;
     },
   };
   return store;

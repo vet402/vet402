@@ -1,0 +1,84 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authenticateApiRequest } from "@/lib/api/guard";
+import { getDb } from "@/lib/db/client";
+import { getAccountById } from "@/lib/db/accounts";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { createPgPaymentStore, proUsdcSchemaReady } from "@/lib/payments/core/store-pg";
+import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
+import { buildProCtx, handleProUsdcSigned, handleProUsdcUnsigned, type ProCoreDeps } from "./pro-usdc-core";
+import type { PaymentStore } from "@/lib/payments/core/store";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
+
+const noStore = { "Cache-Control": "no-store" } as const;
+
+export type ProUsdcDeps = {
+  authenticate?: typeof authenticateApiRequest;
+  loadAccount?: typeof getAccountById;
+  schemaReady?: (nowMs: number) => Promise<boolean>;
+  paymentStore?: () => Promise<PaymentStore | null>;
+  resolver?: ChainResolver | null;
+  verifyPayment?: ProCoreDeps["verifyPayment"];
+  settlePayment?: ProCoreDeps["settlePayment"];
+  cdpConfigured?: ProCoreDeps["cdpConfigured"];
+  nowMs?: () => number;
+};
+
+async function defaultStore(nowMs: number): Promise<PaymentStore | null> {
+  const db = getDb();
+  if (!db) return null;
+  if (!(await proUsdcSchemaReady(db, nowMs))) return null;
+  return createPgPaymentStore(db);
+}
+
+function unavailable(error: unknown): NextResponse {
+  if (isMissingSchemaError(error)) {
+    return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
+  }
+  return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...noStore, "Retry-After": "2" } });
+}
+
+export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}): Promise<NextResponse> {
+  const nowMs = (deps.nowMs ?? Date.now)();
+  const auth = await (deps.authenticate ?? authenticateApiRequest)(request);
+  if (!auth.ok) return auth.error as NextResponse;
+
+  const ownerId = auth.ctx.ownerId;
+  if (!ownerId || auth.ctx.apiKeyId === "dev" || ownerId === "dev") {
+    return NextResponse.json({ error: "invalid_api_key" }, { status: 401, headers: noStore });
+  }
+
+  try {
+    const ready = deps.schemaReady ?? ((t) => defaultStore(t).then((s) => s !== null));
+    if (!(await ready(nowMs))) {
+      return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
+    }
+    const store = deps.paymentStore ? await deps.paymentStore() : await defaultStore(nowMs);
+    if (!store) return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
+
+    const account = await (deps.loadAccount ?? getAccountById)(ownerId);
+    if (!account) return NextResponse.json({ error: "invalid_api_key" }, { status: 401, headers: noStore });
+
+    const coreDeps: ProCoreDeps = {
+      store,
+      account: {
+        id: account.id,
+        plan: account.plan,
+        stripeSubscriptionId: account.stripeSubscriptionId,
+        proUntil: account.proUntil ?? null,
+      },
+      apiKeyId: auth.ctx.apiKeyId,
+      resolver: deps.resolver === undefined ? createProUsdcChainResolver() : deps.resolver,
+      verifyPayment: deps.verifyPayment,
+      settlePayment: deps.settlePayment,
+      cdpConfigured: deps.cdpConfigured,
+      ownWalletContext: null,
+      clockMs: deps.nowMs ?? Date.now,
+    };
+    const ctx = buildProCtx(request, coreDeps);
+    const header = request.headers.get("PAYMENT-SIGNATURE");
+    if (!header) return handleProUsdcUnsigned(ctx);
+    return handleProUsdcSigned(ctx, header);
+  } catch (error) {
+    return unavailable(error);
+  }
+}

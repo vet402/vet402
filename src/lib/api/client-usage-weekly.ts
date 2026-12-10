@@ -39,6 +39,7 @@ import {
 import { isExcludedPublicClient } from "@/lib/api/client-usage-public-aggregate";
 import { PUBLIC_USAGE_MIN_OWNERS } from "@/lib/api/decision-usage";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 
 export const WEEKLY_USAGE_TABLES = ["client_usage_keyed_daily", "api_key_entry", "client_usage_paid_daily"] as const;
 export const UNATTRIBUTED_CLIENT = "unattributed";
@@ -46,7 +47,7 @@ export const WEEKLY_EXCLUDED_CLIENTS = [SELF_MONITOR_CLIENT, CRAWLER_CLIENT, SIT
 
 /** 公開の文。we/our/us・セミコロン・ダッシュを置かない。 */
 export const WEEKLY_USAGE_NOTE =
-  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned. keyed_calls and new_keys are withheld as null for a client whose keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic are withheld for a client with 1 or 2 paid calls, and for every client when fewer than 3 wallets paid that week. Withheld figures are summed in withheld_combined, and a total that would reveal a withheld figure is withheld too.";
+  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned. keyed_calls and new_keys are withheld as null for a client whose keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic are withheld for a client with 1 or 2 paid calls, and for every client when fewer than 3 wallets paid that week. Withheld figures are summed in withheld_combined, and a total that would reveal a withheld figure is withheld too. pro_usdc_30d counts one-time 49 USDC Pro purchases in that week from the payment ledger. Those purchases are not inside paid_ledger. purchases and amount_atomic are null when fewer than 3 wallets paid.";
 
 /** 伏せる基準（公開の応答にそのまま載せる）。 */
 export const WEEKLY_PAID_MIN_CALLS = 3;
@@ -127,6 +128,8 @@ export type WeeklyUsage = {
   /** x402_overage_payments の週の合計（client は無い。自社の財布からの支払いは own_wallet_calls）。表が無ければ null。
    *  有料の合計が伏せられた週は calls・amount_atomic も null（withheld=true）。 */
   paid_ledger: { calls: number | null; own_wallet_calls: number; amount_atomic: string | null; withheld: boolean } | null;
+  /** x402_overage_payments rows with route pro:usdc-30d in the week. null when the ledger table is absent. */
+  pro_usdc_30d: { purchases: number | null; amount_atomic: string | null; withheld: boolean } | null;
   withholding: typeof WEEKLY_WITHHOLDING;
   excluded_clients: string[];
   note: string;
@@ -306,6 +309,33 @@ export class WeeklyUsageNotApplied extends Error {
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
+async function loadProUsdcWeek(
+  db: AppDb,
+  start: string,
+  end: string,
+): Promise<WeeklyUsage["pro_usdc_30d"]> {
+  if ((await missingTables(db, ["x402_overage_payments"])).length > 0) return null;
+  const row = rowsOf<{ purchases: number | string; amount: string | null; wallets: number | string }>(
+    await db.execute(sql`
+      SELECT count(*) FILTER (WHERE NOT is_own_wallet)::bigint AS purchases,
+             COALESCE(sum(amount_atomic::numeric) FILTER (WHERE NOT is_own_wallet), 0)::text AS amount,
+             count(DISTINCT lower(payer)) FILTER (WHERE NOT is_own_wallet AND payer IS NOT NULL)::bigint AS wallets
+      FROM x402_overage_payments
+      WHERE route = ${PRO_USDC_ROUTE}
+        AND settled_at >= (${start}::date::timestamp AT TIME ZONE 'UTC')
+        AND settled_at < (${end}::date::timestamp AT TIME ZONE 'UTC')
+    `),
+  )[0];
+  const purchases = intOf(row?.purchases);
+  const wallets = intOf(row?.wallets);
+  const withheld = purchases > 0 && wallets < WEEKLY_PAID_MIN_WALLETS;
+  return {
+    purchases: withheld ? null : purchases,
+    amount_atomic: withheld ? null : atomicOf(row?.amount).toString(),
+    withheld,
+  };
+}
+
 async function missingTables(db: AppDb, names: readonly string[]): Promise<string[]> {
   const rows = rowsOf<{ name: string; present: string | null }>(
     await db.execute(sql`
@@ -446,6 +476,7 @@ export async function loadWeeklyClientUsage(
     withheld_combined: pub.withheld_combined,
     totals: pub.totals,
     paid_ledger: paidLedger,
+    pro_usdc_30d: await loadProUsdcWeek(db, start, end),
     withholding: WEEKLY_WITHHOLDING,
     excluded_clients: [...WEEKLY_EXCLUDED_CLIENTS],
     note: WEEKLY_USAGE_NOTE,

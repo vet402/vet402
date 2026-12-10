@@ -92,9 +92,22 @@ export const accounts = pgTable(
     plan: text("plan").notNull().default("free"),
     stripeCustomerId: text("stripe_customer_id"),
     stripeSubscriptionId: text("stripe_subscription_id"),
+    proUntil: timestamp("pro_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   },
   (t) => [uniqueIndex("accounts_email_unique").on(t.email)],
+);
+
+/** pro_usdc_grants（2026-12-11 D1 S5）— Pro USDC 付与の台帳。SQL: scripts/sql/2026-12-11-pro-usdc-grants.sql */
+export const proUsdcGrants = pgTable(
+  "pro_usdc_grants",
+  {
+    paymentKey: text("payment_key").primaryKey(),
+    accountId: uuid("account_id").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("pro_usdc_grants_account_idx").on(t.accountId, t.grantedAt)],
 );
 
 export const prepaidPurchases = pgTable(

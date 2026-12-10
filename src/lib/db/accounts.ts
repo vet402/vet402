@@ -2,7 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
 import { generateApiKey, hashApiKey, normalizePlan } from "./api-keys";
 import { getDb } from "./client";
-import { isUniqueViolationError } from "./pg-errors";
+import { isMissingSchemaError, isUniqueViolationError } from "./pg-errors";
 import { accounts, apiKeys } from "./schema";
 
 export type AccountRecord = {
@@ -11,7 +11,32 @@ export type AccountRecord = {
   plan: string;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
+  proUntil: Date | null;
 };
+
+function rowsOf<T>(raw: unknown): T[] {
+  return (Array.isArray(raw) ? raw : ((raw as { rows?: T[] }).rows ?? [])) as T[];
+}
+
+async function readProUntil(id: string): Promise<Date | null> {
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const rows = rowsOf<{ pro_until: Date | string | null }>(
+      await db.execute(sql`SELECT pro_until FROM accounts WHERE id = ${id}::uuid`),
+    );
+    const v = rows[0]?.pro_until;
+    if (v instanceof Date) return Number.isNaN(v.getTime()) ? null : v;
+    if (typeof v === "string" && v) {
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d;
+    }
+    return null;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return null;
+    throw error;
+  }
+}
 
 export async function getAccountById(id: string): Promise<AccountRecord | null> {
   const db = getDb();
@@ -27,6 +52,7 @@ export async function getAccountById(id: string): Promise<AccountRecord | null> 
     plan: normalizePlan(row.plan),
     stripeCustomerId: row.stripeCustomerId,
     stripeSubscriptionId: row.stripeSubscriptionId,
+    proUntil: await readProUntil(row.id),
   };
 }
 
@@ -49,6 +75,7 @@ export async function getAccountByEmail(email: string): Promise<AccountRecord | 
     plan: normalizePlan(row.plan),
     stripeCustomerId: row.stripeCustomerId,
     stripeSubscriptionId: row.stripeSubscriptionId,
+    proUntil: await readProUntil(row.id),
   };
 }
 
@@ -73,6 +100,7 @@ export async function getAccountByStripeCustomerId(
     plan: normalizePlan(row.plan),
     stripeCustomerId: row.stripeCustomerId,
     stripeSubscriptionId: row.stripeSubscriptionId,
+    proUntil: await readProUntil(row.id),
   };
 }
 
@@ -150,6 +178,7 @@ export async function createAccountWithApiKey(params: {
         row.stripe_subscription_id === null || row.stripe_subscription_id === undefined
           ? null
           : String(row.stripe_subscription_id),
+      proUntil: null,
     },
     apiKey: {
       id: String(row.key_id),

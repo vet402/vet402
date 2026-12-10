@@ -20,7 +20,12 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
-  const SQL_FILES = ["2026-11-30-paid-check.sql", "2026-12-11-ledger-payment-key.sql", "2026-12-11-payment-core.sql"];
+  const SQL_FILES = [
+    "2026-11-30-paid-check.sql",
+    "2026-12-11-ledger-payment-key.sql",
+    "2026-12-11-payment-core.sql",
+    "2026-12-11-pro-usdc-grants.sql",
+  ];
 
   /** 本番と同じ入口（psql -v ON_ERROR_STOP=1 -f）で流す。BEGIN/COMMIT を含むので postgres-js のプールでは流せない。 */
   const applySql = () => {
@@ -57,6 +62,8 @@ if (!TEST_DB) {
         valueAtomic: "2000",
         validAfter: 1_000,
         validBefore: 2_000,
+        product: "paid_check" as const,
+        bindingKind: "target" as const,
         bindingValue: "GET https://vet402.com/api/v1/paid/check?url=x",
       },
     };

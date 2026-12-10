@@ -252,6 +252,8 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     valueAtomic: c.amount,
     validAfter: Number(intake.auth.validAfter),
     validBefore: Number(intake.auth.validBefore),
+    product: "paid_check",
+    bindingKind: "target",
     bindingValue: intake.target,
   };
   try {
@@ -304,7 +306,17 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
   if (res.kind !== "settled") return null;
   const ledger = await ledgerFor(c, getAddress(intake.auth.from));
   try {
-    await c.deps.store.insertFirstSightSettled({ ...a, authHash: intake.hash, asset: c.req.asset.toLowerCase(), bindingValue: intake.target }, { tx: res.tx, ledger });
+    await c.deps.store.insertFirstSightSettled(
+      {
+        ...a,
+        authHash: intake.hash,
+        asset: c.req.asset.toLowerCase(),
+        product: "paid_check",
+        bindingKind: "target",
+        bindingValue: intake.target,
+      },
+      { tx: res.tx, ledger },
+    );
   } catch (err) {
     logServerErrorSafe("payment_record_failed", err);
   }

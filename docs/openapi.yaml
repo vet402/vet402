@@ -7592,9 +7592,11 @@ paths:
         GET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).
         new_keys counts API keys whose first authenticated call fell in the week, under
         the client of the first keyed call recorded for that key, or unattributed when
-        none was recorded. paid_calls and paid_amount_atomic count calls paid over x402
+        none was recorded.         paid_calls and paid_amount_atomic count calls paid over x402
         or MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats
         the week's totals from the payment ledger, which has no client name.
+        pro_usdc_30d counts 49 USDC Pro purchases that week (ledger route
+        `pro:usdc-30d`), without vet402's own wallets, and not inside paid_ledger.
         Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
         left out. Client names come from the caller's User-Agent and can be spoofed.
         The response holds no key id, owner, User-Agent or IP.
@@ -7622,7 +7624,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, withholding, excluded_clients, note, keyless_daily_limit_calls]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, withholding, excluded_clients, note, keyless_daily_limit_calls]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7668,6 +7670,13 @@ paths:
                     properties:
                       calls: { type: integer, nullable: true }
                       own_wallet_calls: { type: integer }
+                      amount_atomic: { type: string, nullable: true }
+                      withheld: { type: boolean }
+                  pro_usdc_30d:
+                    type: object
+                    nullable: true
+                    properties:
+                      purchases: { type: integer, nullable: true }
                       amount_atomic: { type: string, nullable: true }
                       withheld: { type: boolean }
                   withholding:
@@ -7848,6 +7857,117 @@ paths:
                         type: object
                         additionalProperties: { type: string }
 
+  /api/v1/billing/pro/usdc:
+    post:
+      operationId: buyProWithUsdc
+      tags: [Watchlist]
+      summary: Buy 30 days of Pro with one USDC payment on Base
+      description: |
+        Requires `Authorization: Bearer`; a missing or invalid key is 401
+        without payment terms. With a valid key, no `PAYMENT-SIGNATURE` and no
+        open purchase, the answer is 402: x402 v2, scheme `exact`, network
+        `eip155:8453`, asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,
+        amount `49000000` (49 USDC), and payTo
+        `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. Sign a fresh EIP-3009
+        authorization with any nonce the payer chooses, as the standard
+        `@x402/evm` client does. The value must equal the amount, `validBefore`
+        must be at most 3600 seconds ahead and `validBefore` minus `validAfter`
+        at most 3600 seconds (`authorization_window_too_long`): otherwise 402,
+        `charged: false`, and it is not settled here. A settled payment makes
+        the account Pro for 30 days, without renewal; paying again adds 30 days
+        from the current end (from now once it has passed). When it has passed
+        and the account has no Stripe subscription, the key is free again.
+        Scale and a comped Pro (plan pro, no Stripe subscription, no pro_until)
+        get 409 `already_on_plan` before settle. A Pro account whose only term
+        is `pro_until` may start a Stripe Pro subscription.
+
+        One purchase is one authorization (network, payer and nonce in
+        lowercase). The first account whose request stores the row binds it;
+        another account with the same signed header gets 409
+        `payment_already_used` and settle is not called (case a: the first
+        reservation wins). Anyone holding a signed authorization can submit it;
+        TLS hides the header from third parties unless the payer shared it.
+        On chain, an authorization already paid to payTo before any request
+        here reserved it is not granted to any account.
+
+        After settle the row becomes `settled` with its transaction and Pro is
+        applied. If that write fails, the next request finishes the grant
+        without a second settle (until then 503 `pro_grant_pending`, `charged:
+        true`). If settle's answer is not known (503 `settlement_unknown`,
+        `charged: "unknown"`) or the facilitator says it did not settle (HTTP
+        202), the row stays open. While a row is open, a request without
+        `PAYMENT-SIGNATURE`, or with that authorization, gets HTTP 202
+        `pro_grant_pending` with `charged: "unknown"`: do not pay again. An
+        authorization with another nonce is another purchase.
+
+        Open rows are decided on chain without a second settle. USDC runs an
+        authorization only while validAfter < block time < validBefore, so the
+        server reads blocks from validAfter to validBefore + 60 seconds, found
+        by block timestamp (a block every 0.2 s on Base), and
+        `authorizationState` at fixed block numbers. Pro needs a receipt where
+        `AuthorizationUsed` for this payer and nonce is followed by its 49 USDC
+        transfer to payTo, found from the logs or, when they cannot be read,
+        from the block where the state turned true. A header with the same payer
+        and nonce signed again with another window has that window read too. A
+        row becomes `failed` (402 `payment_not_settled`, `charged: false`)
+        only when the authorization was canceled, its nonce was used without
+        paying payTo, or it was still unused 60 seconds after `validBefore`; it
+        becomes settled if its payment is found later. Refusals before settle
+        return 402 with `error` set to the `failure_reason` (for example
+        `valid_before_too_late` or `authorization_window_too_long`). What the
+        chain cannot decide yet stays 202 (an open row), or 503
+        `temporarily_unavailable` with `charged: "unknown"`. Every call ends
+        inside the 60-second limit; a request that cannot start settle in time
+        is 503 `too_slow_retry` (`charged: false`): send the same authorization
+        again.
+
+        Purchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,
+        without vet402's own wallets (`is_own_wallet`), and not in
+        `paid_ledger`.
+      parameters:
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
+      responses:
+        "200":
+          description: "Pro applied. `extended` is false when this authorization was already applied."
+        "401":
+          description: missing_api_key or invalid_api_key. No payment terms.
+        "202":
+          description: >
+            `pro_grant_pending` with `charged: "unknown"`. A reserved or
+            unknown row is open: settle may still be running, the facilitator
+            answered that it did not settle, or the chain has not decided yet.
+            Do not pay again. It ends when the chain shows the payment (200)
+            or proves it unpaid (402 payment_not_settled), at the latest 60
+            seconds after validBefore while the chain can be read.
+        "402":
+          description: >
+            Payment required when no reserved or unknown row is open, or this
+            request refused the signature before settle (`charged: false`, for
+            example valid_before_too_late or authorization_window_too_long).
+            `error` is the refusal reason. `error: payment_not_settled` with
+            `charged: false` means the row is `failed`: the authorization was
+            canceled, its nonce was used without paying payTo, or it was still
+            unused 60 seconds after validBefore. A new payment is allowed after
+            that.
+        "409":
+          description: already_on_plan (Scale, or comped Pro) or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)
+        "502":
+          description: facilitator_unavailable (not charged)
+        "503":
+          description: >
+            facilitator_unconfigured or too_slow_retry (`charged: false`, settle
+            was not started). `settlement_unknown` (`charged: "unknown"`) means
+            the settle result was not known on this request. The row stays
+            open and later requests return 202 until the chain decides,
+            without a second settle. `pro_grant_pending` (`charged: true`)
+            means the transaction is known and Pro is not applied yet; send
+            the request again to finish.             `temporarily_unavailable` means the tables or the chain could not be
+            read in time (`charged: "unknown"` once a signature was read).
+            `pro_usdc_not_ready` means a table or column is not in this
+            database yet.
 components:
   headers:
     Vet402Signature:

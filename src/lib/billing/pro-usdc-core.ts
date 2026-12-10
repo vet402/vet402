@@ -1,0 +1,383 @@
+import { randomUUID } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { getAddress } from "viem";
+import {
+  BadPayment,
+  b64json,
+  checkSignature,
+  parsePaymentHeader,
+  paymentRequirements,
+  type BasePaymentPayload,
+} from "@/lib/x402/base-usdc";
+import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions } from "@/lib/x402/cdp-facilitator";
+import { signedJson } from "@/lib/signing/response-signature";
+import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
+import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
+import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
+import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
+import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
+import {
+  PRO_USDC_AFTER_SETTLE_MS,
+  PRO_USDC_DEADLINE_MS,
+  PRO_USDC_MAX_SWEEP_ROWS,
+  PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC,
+  PRO_USDC_MAX_WINDOW_SEC,
+  PRO_USDC_NETWORK,
+  PRO_USDC_PATH,
+  PRO_USDC_PAY_TO,
+  PRO_USDC_PERIOD_DAYS,
+  PRO_USDC_PRICE_ATOMIC,
+  PRO_USDC_ROUTE,
+  PRO_USDC_SETTLE_START_BY_MS,
+  effectivePlanForKey,
+} from "./pro-usdc-plan";
+
+export type ProAccount = { id: string; plan: string; stripeSubscriptionId: string | null; proUntil: Date | null };
+
+const EXPOSE = "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status";
+const MIN_RESOLVE_MS = 3_000;
+const SWEEP_ROW_BUDGET_MS = 15_000;
+const noStore = { "Cache-Control": "no-store" } as const;
+
+export type ProCoreDeps = {
+  store: PaymentStore;
+  account: ProAccount;
+  apiKeyId: string;
+  resolver?: ChainResolver | null;
+  ownWalletContext?: OwnWalletContext | null;
+  cdpConfigured?: typeof cdpConfigured;
+  verifyPayment?: typeof verifyPayment;
+  settlePayment?: typeof settlePayment;
+  sleep?: (ms: number) => Promise<void>;
+  clockMs?: () => number;
+};
+
+type Ctx = {
+  request: NextRequest;
+  deps: ProCoreDeps;
+  started: number;
+  now: () => number;
+  req: ReturnType<typeof paymentRequirements>;
+  merge: MergeOptions;
+};
+
+function msLeft(c: Ctx): number {
+  return PRO_USDC_DEADLINE_MS - (c.now() - c.started);
+}
+
+function json(body: unknown, status: number, headers: Record<string, string> = {}): NextResponse {
+  return NextResponse.json(body, { status, headers: { ...noStore, ...headers } });
+}
+
+function challenge(error?: string) {
+  const accepts = [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO })];
+  return {
+    x402Version: 2 as const,
+    ...(error ? { error } : {}),
+    resource: {
+      url: `https://vet402.com${PRO_USDC_PATH}`,
+      description:
+        "30 days of vet402 Pro for the account that owns this API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal.",
+      mimeType: "application/json",
+      serviceName: "vet402 Pro",
+    },
+    accepts,
+  };
+}
+
+function payment402(c: Ctx, error?: string): NextResponse {
+  const body = challenge(error);
+  return json(body, 402, { "Access-Control-Expose-Headers": EXPOSE, "PAYMENT-REQUIRED": b64json(body) });
+}
+
+async function refuse402(c: Ctx, reason: string): Promise<NextResponse> {
+  const res = payment402(c, reason);
+  return attachChargedFalse(res, c.request);
+}
+
+async function attachChargedFalse(res: Response, request: Request): Promise<NextResponse> {
+  const body = await res.clone().json().catch(() => ({}));
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false };
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "no-store");
+  headers.delete("content-length");
+  if (headers.has("Vet402-Signature")) {
+    headers.delete("Vet402-Signature");
+    return (await signedJson(request, merged, { status: res.status, headers })) as NextResponse;
+  }
+  return NextResponse.json(merged, { status: res.status, headers });
+}
+
+function compedPro(account: ProAccount): boolean {
+  return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
+}
+
+function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {
+  return {
+    ok: true,
+    plan: input.plan === "scale" ? "scale" : "pro",
+    period_end: input.periodEnd,
+    extended: input.extended,
+    tx: input.tx,
+    days: PRO_USDC_PERIOD_DAYS,
+  };
+}
+
+async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
+  const isOwn = await isOwnOveragePayer({ network: PRO_USDC_NETWORK, payer }, c.deps.ownWalletContext);
+  return { rail: "x402", payer, route: PRO_USDC_ROUTE, isOwnWallet: isOwn };
+}
+
+async function tryGrant(c: Ctx, key: AuthorizationKey, tx: string): Promise<NextResponse> {
+  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
+  if (!granted) {
+    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+  }
+  return (await signedJson(c.request, grantedBody({ ...granted, tx }), {
+    status: 200,
+    headers: { ...noStore, "X-Payment-Status": granted.extended ? "settled" : "already_recorded" },
+  })) as NextResponse;
+}
+
+async function resolveRow(c: Ctx, row: PaymentRow): Promise<PaymentRow | null> {
+  const resolver = c.deps.resolver;
+  if (!resolver) return null;
+  const res = await resolver.resolve(row);
+  if (res.kind !== "settled" && res.kind !== "failed") return null;
+  const payer = getAddress(row.payer);
+  await applyResolution(c.deps.store, row, res, await ledgerFor(c, payer));
+  return c.deps.store.get(row);
+}
+
+export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
+  const { account, store } = c.deps;
+  const atIso = new Date(c.now()).toISOString();
+  const swept = await store.fulfillOutstandingProGrants(account.id, atIso, PRO_USDC_PERIOD_DAYS);
+  const open = await store.listOpenProRows(account.id, PRO_USDC_MAX_SWEEP_ROWS + 1);
+  let fromChain: Awaited<ReturnType<typeof store.fulfillProGrant>> & { tx: string } | null = null;
+  let stillOpen = false;
+  for (let i = 0; i < open.length; i++) {
+    const row = open[i]!;
+    if (i >= PRO_USDC_MAX_SWEEP_ROWS) {
+      stillOpen = true;
+      break;
+    }
+    const budget = Math.min(msLeft(c) - PRO_USDC_AFTER_SETTLE_MS, SWEEP_ROW_BUDGET_MS);
+    if (budget < MIN_RESOLVE_MS) {
+      stillOpen = true;
+      continue;
+    }
+    const resolved = await resolveRow(c, row);
+    if (!resolved) {
+      stillOpen = true;
+      continue;
+    }
+    if (resolved.state === "failed") continue;
+    if (resolved.state === "settled" && resolved.tx) {
+      const g = await store.fulfillProGrant(resolved, atIso, PRO_USDC_PERIOD_DAYS);
+      if (g) fromChain = { ...g, tx: resolved.tx };
+      else stillOpen = true;
+    } else stillOpen = true;
+  }
+  const body = fromChain ?? (swept ? { ...swept } : null);
+  if (body) {
+    return (await signedJson(c.request, grantedBody(body), {
+      status: 200,
+      headers: { ...noStore, "X-Payment-Status": "already_recorded" },
+    })) as NextResponse;
+  }
+  if (stillOpen) {
+    return json(
+      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+      202,
+    );
+  }
+  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
+  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  return payment402(c);
+}
+
+function intakeOf(c: Ctx, payment: BasePaymentPayload, accountId: string): {
+  payment: BasePaymentPayload;
+  auth: Eip3009Authorization;
+  key: AuthorizationKey;
+  hash: string;
+  fresh: NewAuthorization;
+} {
+  const auth = (payment.payload as { authorization: Eip3009Authorization }).authorization;
+  const key = authorizationKey(PRO_USDC_NETWORK, auth);
+  return {
+    payment,
+    auth,
+    key,
+    hash: authHash(auth),
+    fresh: {
+      ...key,
+      authHash: authHash(auth),
+      payTo: c.req.payTo.toLowerCase(),
+      asset: c.req.asset.toLowerCase(),
+      valueAtomic: PRO_USDC_PRICE_ATOMIC,
+      validAfter: Number(auth.validAfter),
+      validBefore: Number(auth.validBefore),
+      product: "pro_usdc",
+      bindingKind: "account",
+      bindingValue: accountId,
+      apiKeyId: c.deps.apiKeyId,
+    },
+  };
+}
+
+async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: PaymentRow): Promise<NextResponse> {
+  if (row.authHash !== intake.hash) {
+    return attachChargedFalse(
+      json({ error: "authorization_conflict", message: "Another signed authorization already uses this nonce." }, 409),
+      c.request,
+    );
+  }
+  if (row.bindingValue !== c.deps.account.id) {
+    return attachChargedFalse(json({ error: "payment_already_used" }, 409), c.request);
+  }
+  if (row.fulfilledAt && row.tx) {
+    return (await signedJson(c.request, grantedBody({ periodEnd: c.deps.account.proUntil?.toISOString() ?? null, extended: false, tx: row.tx, plan: c.deps.account.plan }), {
+      status: 200,
+      headers: { ...noStore, "X-Payment-Status": "already_recorded" },
+    })) as NextResponse;
+  }
+  if (row.state === "settled" && row.tx) return tryGrant(c, intake.key, row.tx);
+  if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
+  if (row.state === "released") return refuse402(c, row.releaseReason ?? "payment_released");
+  if (row.state === "pending" || row.state === "received" || row.state === "settling") {
+    const resolved = await resolveRow(c, row);
+    const latest = resolved ?? (await c.deps.store.get(intake.key));
+    if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
+    if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
+    if (latest?.state === "pending" || latest?.state === "received" || (latest?.state === "settling" && latest.leaseActive)) {
+      return json(
+        { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+        202,
+      );
+    }
+    if (latest?.state === "settling" && !latest.leaseActive) return claimAndSettle(c, intake);
+  }
+  return json(
+    { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
+    202,
+  );
+}
+
+async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
+  const { store } = c.deps;
+  const token = randomUUID();
+  const claimed = await store.claim(intake.key, intake.hash, token).catch(() => null);
+  if (!claimed) {
+    const row = await store.get(intake.key);
+    if (row) return continueRow(c, intake, row);
+    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+  }
+  if (!(await store.markSending(intake.key, token))) {
+    const row = await store.get(intake.key);
+    if (row) return continueRow(c, intake, row);
+    return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
+  }
+  const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
+  const outcome = await (c.deps.settlePayment ?? settlePayment)(intake.payment, resourceUrl, fetch, c.req, c.merge);
+  const signal = classifyCdpSettle(outcome);
+  if (signal.kind === "rejected_pre_record") {
+    await store.finishReleased(intake.key, token, signal.reason).catch((e) => logServerErrorSafe("pro_finish", e));
+    return refuse402(c, signal.reason);
+  }
+  if (signal.kind === "unknown") {
+    await store.finishPending(intake.key, token, signal.reason ?? "settle_unknown").catch((e) => logServerErrorSafe("pro_finish", e));
+    return json({ error: "settlement_unknown", charged: "unknown" }, 503, { "Retry-After": "2" });
+  }
+  const tx = signal.result.transaction.toLowerCase();
+  const paymentResponse = b64json(signal.result);
+  try {
+    const ledger = await ledgerFor(c, payerOf(signal.result) ?? getAddress(intake.auth.from));
+    await store.finishSettled(intake.key, token, { tx, paymentResponse, ledger });
+  } catch (err) {
+    logServerErrorSafe("pro_record_failed", err);
+    return json({ error: "pro_grant_pending", charged: true, tx }, 503, { "Retry-After": "2" });
+  }
+  const res = await tryGrant(c, intake.key, tx);
+  if (res.status === 200) {
+    res.headers.set("PAYMENT-RESPONSE", paymentResponse);
+    res.headers.set("Access-Control-Expose-Headers", EXPOSE);
+    res.headers.set("X-Payment-Status", "settled");
+  }
+  return res;
+}
+
+export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
+  const { account } = c.deps;
+  const nowSec = Math.floor(c.now() / 1000);
+  let payment: BasePaymentPayload;
+  let pastValidity = false;
+  try {
+    payment = parsePaymentHeader(header, nowSec, c.req);
+  } catch (error) {
+    if (!(error instanceof BadPayment)) throw error;
+    if (error.reason !== "valid_before_too_soon") return refuse402(c, error.reason);
+    payment = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as BasePaymentPayload;
+    pastValidity = true;
+  }
+  const authz = (payment.payload as { authorization?: Record<string, unknown> }).authorization ?? {};
+  if (authz.value !== PRO_USDC_PRICE_ATOMIC) return refuse402(c, "authorization_value_is_not_the_price");
+  if (!(await checkSignature(payment))) return refuse402(c, "signature_does_not_match_from");
+  const intake = intakeOf(c, payment, account.id);
+  const existing = await c.deps.store.get(intake.key);
+  if (existing) return continueRow(c, intake, existing);
+  if (pastValidity) return refuse402(c, "valid_before_too_soon");
+  if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
+    return refuse402(c, "valid_before_too_late");
+  if (Number(intake.auth.validBefore) - Number(intake.auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC)
+    return refuse402(c, "authorization_window_too_long");
+  if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
+  if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  const cdpReady = (c.deps.cdpConfigured ?? cdpConfigured)();
+  if (!cdpReady) return json({ error: "facilitator_unconfigured", charged: false }, 503);
+  const resourceUrl = `${c.request.nextUrl.origin}${PRO_USDC_PATH}`;
+  try {
+    const verified = await (c.deps.verifyPayment ?? verifyPayment)(payment, resourceUrl, fetch, c.req, c.merge);
+    if (!verified.isValid) {
+      const row = await c.deps.store.get(intake.key);
+      if (row) return continueRow(c, intake, row);
+      return refuse402(c, verified.invalidReason ?? "payment_invalid");
+    }
+  } catch {
+    return attachChargedFalse(json({ error: "facilitator_unavailable" }, 502), c.request);
+  }
+  if (c.now() - c.started > PRO_USDC_SETTLE_START_BY_MS) return json({ error: "too_slow_retry", charged: false }, 503, { "Retry-After": "1" });
+  const inserted = await c.deps.store.insertReceived(intake.fresh).catch(() => false);
+  if (!inserted) {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "1" });
+    if (row.bindingValue !== account.id) return attachChargedFalse(json({ error: "payment_already_used" }, 409), c.request);
+    return continueRow(c, intake, row);
+  }
+  return claimAndSettle(c, intake);
+}
+
+export function buildProCtx(request: NextRequest, deps: ProCoreDeps): Ctx {
+  const now = deps.clockMs ?? Date.now;
+  const started = now();
+  return {
+    request,
+    deps,
+    started,
+    now,
+    req: paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO }),
+    merge: { bazaar: false },
+  };
+}
+
+export function effectiveAccountPlan(account: ProAccount, at: Date = new Date()): string {
+  return effectivePlanForKey({
+    keyPlan: account.plan,
+    proUntil: account.proUntil,
+    stripeSubscriptionId: account.stripeSubscriptionId,
+    now: at,
+  });
+}
