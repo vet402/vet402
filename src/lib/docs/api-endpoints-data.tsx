@@ -294,7 +294,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/paid/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
-    note: "The same fields as GET /api/v1/check for one seller URL, plus history (published verdict transitions and correction_log rows for that seller host, newest first, capped). Paid per call over x402 v2 instead of the per-IP minute cap: 2000 base units (0.002 USDC) on Base (eip155:8453) via the Coinbase CDP facilitator, scheme exact (EIP-3009). Without a PAYMENT-SIGNATURE header the answer is 402 with PAYMENT-REQUIRED and extensions.bazaar. A URL with no record is answered with charged: false and nothing is settled.",
+    note: "The same fields as GET /api/v1/check for one seller URL, plus history (published verdict transitions and correction_log rows for that seller host, newest first, capped). When the history cannot be read within 1.5 seconds, the answer comes without history and keeps its signature. Paid per call over x402 v2 instead of the per-IP minute cap: 2000 base units (0.002 USDC) on Base (eip155:8453) via the Coinbase CDP facilitator, scheme exact (EIP-3009). Without a PAYMENT-SIGNATURE header the answer is 402 with PAYMENT-REQUIRED and extensions.bazaar. A URL with no record is answered with charged: false and nothing is settled.",
     response: `HTTP 200 with the check document, history, and X-Payment-Status after a settled payment. history: { changes: [{ at, from, to, reason, evidenceUrl? }], window, asOf }. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused.`,
   },
   {

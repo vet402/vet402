@@ -230,21 +230,35 @@ test("no signing key means the enriched paid 200 stays unsigned", async () => {
   }
 });
 
-test("dashboard keys screen tells you the free seller watch cap from the constant", () => {
-  const src = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "../src/app/dashboard/keys/page.tsx"),
-    "utf8",
-  );
-  assert.match(src, /FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT/);
-  assert.match(src, /You can watch up to \{FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT\} seller hosts with a free key/);
+test("dashboard keys screen shows the seller watch cap the create API returns, only when seller watches are on", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const src = readFileSync(join(here, "../src/app/dashboard/keys/page.tsx"), "utf8");
+  const api = readFileSync(join(here, "../src/app/api/dashboard/keys/route.ts"), "utf8");
+  // 画面は API が返す数（プランの枠）を出し、数が無ければ何も出さない。定数の直書きをしない。
+  assert.match(src, /This key can watch up to \{sellerWatchCap\} seller hosts\./);
+  assert.match(src, /sellerWatchCap !== null &&/);
+  assert.doesNotMatch(src, /FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT/);
   assert.match(src, /watchlistPostExample/);
-  assert.match(src, /CHECK_SELLER_WATCH_HINT\.url/);
+  // API は売り手の見張りが有効なときだけ、そのプランの枠を返す。
+  assert.match(api, /paidChangeNotifyEnabled\(\) \? sellerChangeAlertsLimitFor\(billingPlanIdFromAuth\(created\.plan\)\) : null/);
   assert.equal(FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT, 3);
   assert.match(CHECK_SELLER_WATCH_HINT.watchlistPostExample, /^curl /);
   assert.doesNotMatch(CHECK_SELLER_WATCH_HINT.watchlistPostExample, /;/);
-  const sentence = `You can watch up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts with a free key.`;
-  assert.doesNotMatch(sentence, /\b(we|our|us)\b/i);
-  assert.doesNotMatch(sentence, /;|—|–|--/);
+});
+
+test("enrich leaves a non-200 answer exactly as it was (no history, same body)", async () => {
+  const req = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(URL)}`);
+  const res = await enrichPaidCheckResponse(NextResponse.json({ error: "x" }, { status: 402 }), req, {
+    readHistory: async () => SAMPLE_HISTORY,
+  });
+  assert.equal(res.status, 402);
+  assert.deepEqual(await res.json(), { error: "x" });
+});
+
+test("the paid route passes its answer through enrich", () => {
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../src/app/api/v1/paid/check/route.ts"), "utf8");
+  assert.match(src, /await enrichPaidCheckResponse\(settled, request\)/);
+  assert.match(src, /recordPaidClientUsage\(request\.headers, PAID_CHECK_ROUTE, res,/);
 });
 
 test("keyless check watch carries signup URL and POST example", async () => {

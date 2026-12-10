@@ -6,7 +6,6 @@ import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { track } from "@/lib/analytics";
 import { buttonClass } from "@/components/ui/Button";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
-import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { DeleteAccountSection } from "./delete-account";
 
 type KeyInfo = {
@@ -23,6 +22,7 @@ type KeysData = { keys: KeyInfo[]; currentKeyId: string };
 export default function DashboardKeysPage() {
   const [data, setData] = useState<KeysData | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
+  const [sellerWatchCap, setSellerWatchCap] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function reload() {
@@ -51,7 +51,7 @@ export default function DashboardKeysPage() {
   async function createKey() {
     setError(null);
     try {
-      const created = await dashboardFetch<{ id: string; key: string; plan: string }>(
+      const created = await dashboardFetch<{ id: string; key: string; plan: string; sellerWatchCap?: number | null }>(
         "/api/dashboard/keys",
         {
           method: "POST",
@@ -59,6 +59,7 @@ export default function DashboardKeysPage() {
         },
       );
       setNewKey(created.key);
+      setSellerWatchCap(typeof created.sellerWatchCap === "number" && created.sellerWatchCap > 0 ? created.sellerWatchCap : null);
       // 2026-08-06 growth: api_key_created = the dashboard activation event
       // (a user minting an extra key is past "signed up and left"). The key
       // value itself is never sent — no props on purpose.
@@ -80,6 +81,7 @@ export default function DashboardKeysPage() {
         method: "POST",
       });
       setNewKey(rotated.key);
+      setSellerWatchCap(null);
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "rotate_failed");
@@ -202,13 +204,15 @@ export default function DashboardKeysPage() {
         <div className="dash-card border-amber-200 bg-amber-50 text-[0.8125rem] text-amber-900">
           <p className="font-medium">New API key secret (copy now — shown once):</p>
           <code className="mt-2 block break-all font-mono text-xs">{newKey}</code>
-          <p className="mt-3">
-            You can watch up to {FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts with a free key.
-          </p>
-          <code className="mt-2 block break-all font-mono text-xs">{CHECK_SELLER_WATCH_HINT.watchlistPostExample}</code>
-          <a className="mt-2 inline-block underline" href={CHECK_SELLER_WATCH_HINT.url}>
-            Watchlist docs
-          </a>
+          {sellerWatchCap !== null && (
+            <>
+              <p className="mt-3">This key can watch up to {sellerWatchCap} seller hosts.</p>
+              <code className="mt-2 block break-all font-mono text-xs">{CHECK_SELLER_WATCH_HINT.watchlistPostExample}</code>
+              <a className="mt-2 inline-block underline" href={CHECK_SELLER_WATCH_HINT.url}>
+                Watchlist docs
+              </a>
+            </>
+          )}
         </div>
       )}
 
