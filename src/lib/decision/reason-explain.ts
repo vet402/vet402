@@ -5,6 +5,7 @@ import { explorerTxUrl } from "@/lib/observatory/chains";
 import { reasonCodeDocOf } from "./reason-codes";
 import { reasonTextOf } from "./reason-text";
 import { withAsyncResultNote } from "./async-result-note";
+import { l0FailCauseOf, l0FailTextOf } from "@/lib/answer/causes";
 import { blockReasonCodes, L1_FRESH_DAYS, type L1Basis } from "./rules";
 import type { SellerFacts, VerifiedTerms } from "./types";
 
@@ -277,9 +278,15 @@ export function explainReasons(input: {
   l2PurchaseId: string | null;
   /** J4: seller_refunded_failures の根拠リンク先（/sellers/[host]）。 */
   sellerHost?: string | null;
+  /**
+   * 2026-12-10（D2 S4・D16）: 渡されれば l0_fail の文を記録された落ち方（fail_reason）から作る（src/lib/answer/causes.ts）。
+   * 省略なら固定文（コードの説明）のまま。判定・効き目・根拠は変えない。
+   */
+  l0?: Pick<SellerFacts["l0"], "status" | "fail_reason"> | null;
 }): ReasonExplanation[] {
   return input.codes.map((code) => {
-    const text = withAsyncResultNote(code, reasonTextOf(code) ?? MISSING_TEXT);
+    const l0Cause = code === "l0_fail" ? l0FailCauseOf(input.l0) : null;
+    const text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, reasonTextOf(code) ?? MISSING_TEXT);
     const effect =
       input.role === "payer" ? effectForPayer(code, input.codes, input.basis) : effectForPayee(code);
     const evidence = input.role === "payee" ? [] : evidenceForCode(code, input);

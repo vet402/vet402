@@ -34,6 +34,7 @@ import {
   type DecisionHostRefunds,
 } from "./seller-refunds";
 import type { RefundStats } from "@/lib/sellers/refunds";
+import { judge } from "@/lib/answer/judge";
 import { evidenceAgeOf, explainReasons, type EvidenceAge, type ReasonExplanation } from "./reason-explain";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { assertEvidenceContract, vet402Evidence } from "./evidence";
@@ -262,6 +263,8 @@ export function buildDecision(input: BuildInput): DecisionResult {
       l2: f.l2,
       // l2EvidenceOf と同じ読み方: 省略（undefined）のときだけ last_purchase_id。null は「L2 を決めた購入が無い」で、別の購入を付けない。
       l2PurchaseId: input.l2PurchaseId === undefined ? f.l1.last_purchase_id : input.l2PurchaseId,
+      // 2026-12-10（D2 S4・D16）: l0_fail の文は記録された落ち方から。
+      l0: f.l0,
     });
     return {
       evidence_age,
@@ -521,6 +524,9 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         inputShapeHash: loaded.inputShapeHash ?? null,
       });
       if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
+      // 2026-12-10（D2 S4）: 判定と層が矛盾しないかを毎回検査する（試験では例外、本番は log と層の格下げだけ）。
+      // 答えの本文は変えない（judge は recommendation・reason_codes を書き換えない）。
+      judge(built);
       if (refundsP && req.missTiming) {
         const tRefundsWait = performance.now();
         await refundsP;

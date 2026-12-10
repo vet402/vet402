@@ -1,6 +1,5 @@
-import type { L0Verdict } from "@/components/site/Figures";
 import type { CheckJson } from "@/lib/verdict/fetch-check";
-import { layerVerdictsFromCheck } from "@/lib/verdict/layers";
+import { layerVerdictsFromCheck, type LayerVerdict } from "@/lib/verdict/layers";
 import { reasonTextOf } from "@/lib/decision/reason-text";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { blockReasonCodes } from "@/lib/decision/rules";
@@ -28,7 +27,7 @@ export type VerdictCardData = {
   daysSinceLastDelivery: number | null;
   /** The terms of the last delivered purchase (verified_terms), the three things the ALLOW line says to match. */
   terms: VerdictTerms | null;
-  layers: { l0: L0Verdict; l1: L0Verdict; l2: L0Verdict };
+  layers: { l0: LayerVerdict; l1: LayerVerdict; l2: LayerVerdict };
   reasonCodes: { code: string; text: string; decisive: boolean }[];
   checkApiUrl: string;
   rulesVersion: string | null;
@@ -171,7 +170,7 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     evidenceTier: check.evidence_age?.tier ?? null,
     daysSinceLastDelivery: check.evidence_age?.days_since_last_delivery ?? null,
     terms: termsFromCheck(check),
-    layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null }),
+    layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null, reasons: check.reasons ?? null }),
     reasonCodes,
     checkApiUrl,
     rulesVersion: check.rules_version ?? null,
