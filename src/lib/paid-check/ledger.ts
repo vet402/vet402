@@ -64,6 +64,10 @@ export async function isOwnOveragePayer(
   }
 }
 
+/**
+ * 2026-12-11 D1 B1: 対象なしの ON CONFLICT DO NOTHING。scripts/sql/2026-12-11-ledger-payment-key.sql の前（tx の一意）でも
+ * 後（payment_key が NULL の行どうしの tx の部分一意）でも同じに効く。`ON CONFLICT (tx)` は SQL の後に 42P10 で落ちる。
+ */
 export async function recordOveragePayment(
   record: OverageRecord,
   ownCtx?: OwnWalletContext | null,
@@ -76,7 +80,7 @@ export async function recordOveragePayment(
     await db.execute(sql`
       INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
       VALUES (${record.network}, ${record.rail}, ${record.payer}, ${record.amountAtomic}, ${record.tx}, ${route}, ${isOwn})
-      ON CONFLICT (tx) DO NOTHING
+      ON CONFLICT DO NOTHING
     `);
   } catch (err) {
     logServerErrorSafe("paid_check_overage_insert", err);

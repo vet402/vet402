@@ -372,7 +372,7 @@ export async function insertPaidPriorityRetest(
       WITH claim AS (
         INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
         VALUES (${payment.network}, 'x402', ${payment.payer}, ${payment.amountAtomic}, ${payment.tx}, ${PRIORITY_RETEST_ROUTE}, ${payment.isOwnWallet})
-        ON CONFLICT (tx) DO NOTHING
+        ON CONFLICT DO NOTHING -- 2026-12-11 D1 B1: 対象なし（payment_key の SQL の前後どちらでも tx の一意に当たる）
         RETURNING tx
       )
       INSERT INTO priority_retest_requests (id, url, method, host, network, pay_to, requested_at, l0_due_at, l1_due_at, payment_ref, status)
@@ -528,7 +528,7 @@ export async function confirmPaidPriorityRetest(
         INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet)
         SELECT ${payment.network}, 'x402', ${payment.payer}, ${payment.amountAtomic}, ${payment.tx}, ${PRIORITY_RETEST_ROUTE}, ${payment.isOwnWallet}
         WHERE EXISTS (SELECT 1 FROM held)
-        ON CONFLICT (tx) DO NOTHING
+        ON CONFLICT DO NOTHING -- 2026-12-11 D1 B1: 対象なし（payment_key の SQL の前後どちらでも tx の一意に当たる）
         RETURNING tx
       ), upd AS (
         UPDATE priority_retest_requests q SET payment_ref = claim.tx

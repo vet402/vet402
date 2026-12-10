@@ -26,6 +26,12 @@ import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
+import { getDb } from "@/lib/db/client";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
+import type { PaymentStore } from "@/lib/payments/core/store";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
+import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
 
 /**
  * Same rule as the RWA paid route: past this point a settle (up to 15 s at the
@@ -122,6 +128,37 @@ export type PaidCheckHandlerDeps = {
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   recordOverage?: typeof recordOveragePayment;
+  /**
+   * D1 B2（2026-12-10）: Base の支払いの芯の表。undefined なら DB に表と payment_key 列があるときだけ Postgres を使う
+   * （無ければ main と同じ旧経路）。null なら必ず旧経路。試験はメモリの store を渡す。
+   */
+  paymentStore?: PaymentStore | null;
+  /** チェーンの答え（D1 K5）。本番は未実装で null（B4 で入れる）。 */
+  paymentResolver?: ChainResolver | null;
+  ownWalletContext?: OwnWalletContext | null;
+  sleep?: (ms: number) => Promise<void>;
+  clockSec?: () => number;
+  checkSignature?: typeof checkSignature;
+};
+
+async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
+  const db = getDb();
+  if (!db) return null;
+  return (await paymentCoreSchemaReady(db, nowMs)) ? createPgPaymentStore(db) : null;
+}
+
+async function gated402(request: NextRequest, error?: string): Promise<NextResponse> {
+  const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
+  return payment402(request, gate.ok ? gate.headers : {}, error);
+}
+
+const CORE_RESPONDERS: BaseCoreResponders = {
+  payment402: gated402,
+  tooSlow,
+  attachChargedFalse,
+  answerHeaders,
+  exposeHeaders,
+  isNoRecordAnswer,
 };
 
 export async function handlePaidCheck(
@@ -160,6 +197,33 @@ export async function handlePaidCheck(
     const req = paymentRequirements({ amount, payTo: rails.base.payTo });
     // 2026-12-08: send this route's own discovery doc so the CDP facilitator lists it in Bazaar.
     const merge = { discovery: paidCheckDiscovery(resourceUrl) };
+    const store = deps.paymentStore !== undefined ? deps.paymentStore : await defaultPaymentStore(Date.now());
+    if (store) {
+      return handleBasePaidCore({
+        request,
+        paymentSig: paymentSig!,
+        amount,
+        resourceUrl,
+        req,
+        merge,
+        started,
+        now,
+        settleStartBy: PAID_CHECK_SETTLE_START_BY_MS,
+        r: CORE_RESPONDERS,
+        deps: {
+          store,
+          handleCheck: deps.handleCheck,
+          verifyPayment: deps.verifyPayment,
+          settlePayment: deps.settlePayment,
+          checkSignature: deps.checkSignature,
+          resolver: deps.paymentResolver ?? null,
+          ownWalletContext: deps.ownWalletContext,
+          sleep: deps.sleep,
+          clockSec: deps.clockSec,
+        },
+      });
+    }
+    // 旧経路（芯の表が DB に無い間・DB が無い試験）: main と同じ。
     let payment: BasePaymentPayload;
     try {
       payment = parsePaymentHeader(paymentSig!, undefined, req);

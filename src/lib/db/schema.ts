@@ -1666,7 +1666,11 @@ export const mppUsedSignatures = pgTable("mpp_used_signatures", {
   usedAt: timestamp("used_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Paid routes and future anonymous overage revenue (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql */
+/**
+ * Paid routes and future anonymous overage revenue (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql
+ * 2026-12-11 D1 B1: 一意キーは payment_key（network:payer:nonce）。payment_key が NULL の行どうしだけ tx で一意。
+ * SQL: scripts/sql/2026-12-11-ledger-payment-key.sql
+ */
 export const x402OveragePayments = pgTable(
   "x402_overage_payments",
   {
@@ -1676,11 +1680,112 @@ export const x402OveragePayments = pgTable(
     rail: text("rail").notNull(),
     payer: text("payer"),
     amountAtomic: text("amount_atomic").notNull(),
-    tx: text("tx").notNull().unique(),
+    tx: text("tx").notNull(),
     route: text("route").notNull(),
     isOwnWallet: boolean("is_own_wallet").notNull().default(false),
+    paymentKey: text("payment_key"),
   },
+  (t) => [
+    uniqueIndex("x402_overage_payments_payment_key_uq").on(t.paymentKey).where(sql`${t.paymentKey} IS NOT NULL`),
+    uniqueIndex("x402_overage_payments_tx_legacy_uq").on(t.tx).where(sql`${t.paymentKey} IS NULL`),
+  ],
 );
+
+/**
+ * payment_authorizations（2026-12-11 D1 B2）— 支払いの芯。1 つの EIP-3009 認可に 1 行。状態と遷移は
+ * src/lib/payments/core/machine.ts。DELETE・TRUNCATE・後戻り・台帳なしの settled はトリガーで拒む（push では作られない）。
+ * SQL: scripts/sql/2026-12-11-payment-core.sql
+ */
+export const paymentAuthorizations = pgTable(
+  "payment_authorizations",
+  {
+    network: text("network").notNull(),
+    payer: text("payer").notNull(),
+    nonce: text("nonce").notNull(),
+    rail: text("rail").notNull(),
+    product: text("product").notNull(),
+    facilitator: text("facilitator").notNull(),
+    authHash: text("auth_hash").notNull(),
+    payTo: text("pay_to").notNull(),
+    asset: text("asset").notNull(),
+    valueAtomic: numeric("value_atomic", { precision: 78, scale: 0 }).notNull(),
+    validAfter: bigint("valid_after", { mode: "number" }),
+    validBefore: bigint("valid_before", { mode: "number" }),
+    bindingKind: text("binding_kind").notNull(),
+    bindingValue: text("binding_value").notNull(),
+    apiKeyId: uuid("api_key_id"),
+    settleBody: text("settle_body"),
+    origin: text("origin").notNull(),
+    state: text("state").notNull(),
+    settleCalls: integer("settle_calls").notNull().default(0),
+    unresolvedCalls: integer("unresolved_calls").notNull().default(0),
+    firstSentAt: timestamp("first_sent_at", { withTimezone: true }),
+    facilitatorPaymentId: text("facilitator_payment_id"),
+    facilitatorTx: text("facilitator_tx"),
+    paymentResponse: text("payment_response"),
+    leaseToken: uuid("lease_token"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    tx: text("tx"),
+    evidence: text("evidence"),
+    chainConfirmedAt: timestamp("chain_confirmed_at", { withTimezone: true }),
+    failureReason: text("failure_reason"),
+    releaseReason: text("release_reason"),
+    lastError: text("last_error"),
+    lastChainCheckAt: timestamp("last_chain_check_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    failedAt: timestamp("failed_at", { withTimezone: true }),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    fulfilledAt: timestamp("fulfilled_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ name: "payment_authorizations_pkey", columns: [t.network, t.payer, t.nonce] }),
+    index("payment_authorizations_open_idx").on(t.updatedAt).where(sql`${t.state} IN ('received', 'settling', 'pending', 'released')`),
+    check("payment_authorizations_rail_check", sql`${t.rail} IN ('x402_exact', 'mpp_push', 'mpp_pull')`),
+    check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc')`),
+    check("payment_authorizations_facilitator_check", sql`${t.facilitator} IN ('cdp', 'circle', 'none')`),
+    check("payment_authorizations_value_check", sql`${t.valueAtomic} > 0`),
+    check("payment_authorizations_binding_kind_check", sql`${t.bindingKind} IN ('target', 'account')`),
+    check("payment_authorizations_origin_check", sql`${t.origin} IN ('request', 'first_sight')`),
+    check("payment_authorizations_state_check", sql`${t.state} IN ('received', 'settling', 'pending', 'released', 'settled', 'failed')`),
+    check("payment_authorizations_settle_calls_check", sql`${t.settleCalls} BETWEEN 0 AND 4`),
+    check("payment_authorizations_unresolved_calls_check", sql`${t.unresolvedCalls} >= 0`),
+    check("payment_authorizations_evidence_check", sql`${t.evidence} IN ('chain_pair', 'facilitator_tx')`),
+    check("payment_authorizations_failure_reason_check", sql`${t.failureReason} IN ('expired_unused', 'canceled', 'used_elsewhere')`),
+    check(
+      "payment_authorizations_evm_identity_check",
+      sql`${t.network} NOT LIKE 'eip155:%' OR (${t.payer} ~ '^0x[0-9a-f]{40}$' AND ${t.nonce} ~ '^0x[0-9a-f]{64}$')`,
+    ),
+    check(
+      "payment_authorizations_window_check",
+      sql`${t.network} NOT LIKE 'eip155:%' OR (${t.validAfter} IS NOT NULL AND ${t.validBefore} IS NOT NULL AND ${t.validBefore} > ${t.validAfter})`,
+    ),
+    check("payment_authorizations_settled_tx_check", sql`(${t.state} = 'settled') = (${t.tx} IS NOT NULL)`),
+    check("payment_authorizations_settled_check", sql`${t.state} <> 'settled' OR (${t.evidence} IS NOT NULL AND ${t.settledAt} IS NOT NULL)`),
+    check("payment_authorizations_failed_check", sql`${t.state} <> 'failed' OR (${t.failureReason} IS NOT NULL AND ${t.failedAt} IS NOT NULL)`),
+    check(
+      "payment_authorizations_released_check",
+      sql`${t.state} <> 'released' OR (${t.releaseReason} IS NOT NULL AND ${t.releasedAt} IS NOT NULL AND ${t.unresolvedCalls} = 0)`,
+    ),
+    check("payment_authorizations_lease_check", sql`(${t.state} = 'settling') = (${t.leaseToken} IS NOT NULL AND ${t.leaseUntil} IS NOT NULL)`),
+    check("payment_authorizations_fulfilled_check", sql`${t.fulfilledAt} IS NULL OR ${t.state} IN ('settled', 'pending')`),
+  ],
+);
+
+/** payment_resolve_runs（2026-12-11 D1 B2）— 解決の定時（B4）の 1 回ごとの記録。SQL: scripts/sql/2026-12-11-payment-core.sql */
+export const paymentResolveRuns = pgTable("payment_resolve_runs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  ok: boolean("ok"),
+  examined: integer("examined"),
+  settled: integer("settled"),
+  failed: integer("failed"),
+  overdueUnknown: integer("overdue_unknown"),
+  inflowUnmatched: integer("inflow_unmatched"),
+  detail: jsonb("detail"),
+});
 
 /** Keyless decision free tier per IP per UTC day (2026-12-01). SQL: scripts/sql/2026-12-01-keyless-daily-usage.sql */
 export const keylessDailyUsage = pgTable(
