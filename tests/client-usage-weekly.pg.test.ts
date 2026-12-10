@@ -192,6 +192,7 @@ if (!TEST_DB) {
     assert.equal(empty.status, 200, JSON.stringify(empty.body));
     assert.equal(empty.body.week_start, utcWeekStart());
     assert.deepEqual(empty.body.clients, []);
+    assert.equal(empty.body.keyless_daily_limit_calls, 0);
 
     // 1. 新しい鍵・鍵つき・名乗る統合 → 鍵つき +1、初めて使われた鍵 +1。ただし持ち主 1 人なので公開は伏せる
     const key = await createApiKey({ name: "weekly-eliza" });

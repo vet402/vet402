@@ -4,12 +4,18 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { keylessDailyIpHash } from "@/lib/api/keyless-callers";
 import { utcDay } from "@/lib/api/keyless-week";
 import { TOOL_NAMES } from "@/lib/mcp/tools";
+import { recordKeylessDailyLimitClientUsage, type ClientUsageRoute } from "@/lib/api/client-usage";
 import { buildKeylessDailyLimitResponse } from "./limit-response";
 import { keylessDailyLimitFields } from "./limit-body";
 import { handleKeylessDailyOveragePayment, type OveragePaymentDeps } from "./overage-payment";
 import { keylessDailyAppliesToRequest, tryConsumeKeylessDailyFreeSlot } from "./usage";
 
 export type KeylessDailyLedgerRoute = "overage:decision" | "overage:resource-decision";
+
+/** 日の枠の 402 を数える route。台帳の名前ではなく、呼ばれた口。 */
+function dailyLimitUsageRoute(ledgerRoute: KeylessDailyLedgerRoute): ClientUsageRoute {
+  return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
+}
 
 function hasOveragePaymentHeaders(request: Request): boolean {
   if (request.headers.get("PAYMENT-SIGNATURE")) return true;
@@ -42,7 +48,11 @@ export async function keylessDailyHttpGate(
   const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay());
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
-    return buildKeylessDailyLimitResponse(request, rateHeaders);
+    const res = buildKeylessDailyLimitResponse(request, rateHeaders);
+    // 402 のときだけ。レールが無く 429 になるときは数えない（分あたりの rate_limited とも混ぜない）。
+    // 支払いヘッダ付きの 402 は上の決済経路が返すので、ここでは数えない。
+    if (res.status === 402) recordKeylessDailyLimitClientUsage(dailyLimitUsageRoute(ledgerRoute));
+    return res;
   }
   return null;
 }

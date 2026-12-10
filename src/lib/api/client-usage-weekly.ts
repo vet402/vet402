@@ -9,6 +9,7 @@
 //                   入口の記録が無い鍵（記録を始める前の口だけで使われた鍵など）は client "unattributed"
 //   有料            client_usage_paid_daily。突き合わせ用に x402_overage_payments の週の合計も返す（client は無い）
 // 除く client: self-monitor・crawler・site・rate_limited と、公開の数から除く自社の名前（isExcludedPublicClient）。
+// 日の枠の 402（client keyless_daily_limit）は keyless_calls に入れず、keyless_daily_limit_calls に出す。
 // 返すのは client の決まった名前と件数・額だけ。鍵の id・持ち主・UA・IP は返さない。
 //
 // 少人数を伏せる（2026-12-07・/stats と同じ PUBLIC_USAGE_MIN_OWNERS = 3）:
@@ -30,6 +31,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { addUtcWeeks, utcWeekStart } from "@/lib/api/keyless-week";
 import {
   CRAWLER_CLIENT,
+  KEYLESS_DAILY_LIMIT_CLIENT,
   RATE_LIMITED_CLIENT,
   SELF_MONITOR_CLIENT,
   SITE_CLIENT,
@@ -83,7 +85,12 @@ export function parseWeeklyUsageQuery(raw: string | null, now: Date = new Date()
 }
 
 export function isWeeklyExcludedClient(client: string): boolean {
-  return (WEEKLY_EXCLUDED_CLIENTS as readonly string[]).includes(client) || isExcludedPublicClient(client);
+  // keyless_daily_limit は 200 の keyless_calls に混ぜない。excluded_clients の配列には足さない（既存の欄の値を変えない）。
+  return (
+    (WEEKLY_EXCLUDED_CLIENTS as readonly string[]).includes(client) ||
+    client === KEYLESS_DAILY_LIMIT_CLIENT ||
+    isExcludedPublicClient(client)
+  );
 }
 
 export type WeeklyClientRow = {
@@ -123,6 +130,8 @@ export type WeeklyUsage = {
   withholding: typeof WEEKLY_WITHHOLDING;
   excluded_clients: string[];
   note: string;
+  /** 日の枠の HTTP 402 の件数。keyless_calls には入れない。 */
+  keyless_daily_limit_calls: number;
 };
 
 type CountRow = { client: string; n: number | string };
@@ -409,6 +418,10 @@ export async function loadWeeklyClientUsage(
     };
   }
 
+  let keylessDailyLimitCalls = 0;
+  for (const r of keyless) {
+    if (r.client === KEYLESS_DAILY_LIMIT_CLIENT) keylessDailyLimitCalls += intOf(r.n);
+  }
   const raw = buildWeeklyClients({ keyless, keyed, newKeys, paid });
   const pub = applyWeeklyWithholding(raw.clients, owners, ledgerRow ? ledgerRow.wallets : null);
   // 有料の合計を伏せた週は、帳簿の合計からも戻せないように calls・額を伏せる。
@@ -436,5 +449,6 @@ export async function loadWeeklyClientUsage(
     withholding: WEEKLY_WITHHOLDING,
     excluded_clients: [...WEEKLY_EXCLUDED_CLIENTS],
     note: WEEKLY_USAGE_NOTE,
+    keyless_daily_limit_calls: keylessDailyLimitCalls,
   };
 }

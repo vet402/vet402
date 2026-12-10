@@ -14,6 +14,7 @@
 // ============================================================
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
+import { KEYLESS_DAILY_LIMIT_CLIENT } from "@/lib/api/client-usage";
 import { isExcludedPublicClient } from "@/lib/api/client-usage-public-aggregate";
 import { PUBLIC_USAGE_MIN_OWNERS } from "@/lib/api/decision-usage";
 import type { getDb } from "@/lib/db/client";
@@ -164,7 +165,8 @@ export function countClientUsage(rows: readonly ClientUsageRow[], from: string, 
     const route = String(r.route);
     const n = num(r.count);
     if (n === 0) continue;
-    if (isExcludedPublicClient(client) || client === "site") continue;
+    // keyless_daily_limit は日の枠の 402 で、200 の decision_calls には入れない。
+    if (isExcludedPublicClient(client) || client === "site" || client === KEYLESS_DAILY_LIMIT_CLIENT) continue;
     if (isBotClient(client)) {
       bots.calls += n;
       if (route === "mcp:initialize") bots.mcp_connections += n;

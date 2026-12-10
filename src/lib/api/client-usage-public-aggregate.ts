@@ -1,4 +1,4 @@
-import { SELF_MONITOR_CLIENT } from "@/lib/api/client-usage";
+import { KEYLESS_DAILY_LIMIT_CLIENT, SELF_MONITOR_CLIENT } from "@/lib/api/client-usage";
 
 export type PublicApiUsageDay = {
   day: string;
@@ -50,7 +50,7 @@ export function addPublicClientUsageRow(
   route: string,
   count: number,
 ): PublicApiUsageDay {
-  if (isExcludedPublicClient(client)) return slot;
+  if (isExcludedPublicClient(client) || client === KEYLESS_DAILY_LIMIT_CLIENT) return slot;
   const n = Number(count) || 0;
   if (n <= 0) return slot;
   const next = { ...slot };
@@ -82,7 +82,7 @@ export type PublicApiUsageWeek = { weekStart: string; externalCalls: number };
 const CRAWLER_RE = /bot|crawl|spider|slurp/i;
 
 export function isExternalUsageRow(client: string, route: string): boolean {
-  if (isExcludedPublicClient(client)) return false;
+  if (isExcludedPublicClient(client) || client === KEYLESS_DAILY_LIMIT_CLIENT) return false;
   if (client === "site" || client === "crawler" || CRAWLER_RE.test(client)) return false;
   if (route === "mcp:initialize") return false;
   return true;

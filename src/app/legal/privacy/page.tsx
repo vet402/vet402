@@ -185,7 +185,9 @@ export default async function PrivacyPage() {
               version number or <code>other</code> for tools vet402 wrote for other projects, <code>self-monitor</code> for
               the monitoring tools vet402 runs itself, <code>crawler</code>, <code>site</code> for
               calls made by pages on vet402.com, <code>browser</code>, <code>other</code>, or{" "}
-              <code>rate_limited</code> when a key-less call hits the per-IP limit. MCP
+              <code>rate_limited</code> when a key-less call hits the per-IP limit, or{" "}
+              <code>keyless_daily_limit</code> when a key-less decision answers HTTP 402 after the free
+              limit for that UTC day. MCP
               calls can also get <code>cursor</code>, <code>grok-bot</code>, <code>claude</code>,{" "}
               <code>chatgpt</code> or <code>paybox</code>. vet402 reads the User-Agent header, the client
               name an MCP client sends when it connects, and for browsers whether the request came

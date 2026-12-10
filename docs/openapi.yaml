@@ -7604,6 +7604,8 @@ paths:
         than 3 wallets paid that week. Withheld figures are summed in withheld_combined
         under the same rule, and a total that would reveal a withheld figure is null.
         Key-less counts are shown in full.
+        keyless_daily_limit_calls counts HTTP 402 answers from the free decision cap for one UTC day.
+        Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
         Key-less. 60 requests per minute.
       security: []
       parameters:
@@ -7619,7 +7621,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, withholding, excluded_clients, note]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, withholding, excluded_clients, note, keyless_daily_limit_calls]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7676,6 +7678,9 @@ paths:
                       rule: { type: string }
                   excluded_clients: { type: array, items: { type: string } }
                   note: { type: string }
+                  keyless_daily_limit_calls:
+                    type: integer
+                    description: HTTP 402 answers from the free decision cap for one UTC day. Left out of keyless_calls.
         "400":
           description: "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
           content:
