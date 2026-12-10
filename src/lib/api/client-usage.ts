@@ -124,7 +124,7 @@ export const OTHER_CLIENT = "other";
 /** 鍵なし枠で 429 になった呼び出し（2026-11-16 H-PRICE）。誰の呼び出しかは保存しない。 */
 export const RATE_LIMITED_CLIENT = "rate_limited";
 /**
- * 鍵なし decision の日の枠を超えて HTTP 402 を返した回数（2026-12-11）。
+ * 鍵なし decision の日の枠を超えて返した回数（2026-12-11）。レールがあれば HTTP 402、無ければ HTTP 429。
  * 誰の呼び出しかは保存しない。分あたりの 429（rate_limited）とは別の行。
  */
 export const KEYLESS_DAILY_LIMIT_CLIENT = "keyless_daily_limit";
@@ -406,9 +406,9 @@ export function recordRateLimitedClientUsage(route: ClientUsageRoute): void {
 }
 
 /**
- * 鍵なし decision が日の枠で HTTP 402 を返したときだけ呼ぶ。client は常に keyless_daily_limit。
+ * 鍵なし decision が日の枠を超えたときだけ呼ぶ（HTTP 402 でも 429 でも 1 回）。client は常に keyless_daily_limit。
  * route は呼ばれた口（rest:decision か decision）。ヘッダは読まない。IP・ip_hash・UA は渡さない。
- * 失敗はログへ出して捨て、402 の返事には影響しない。
+ * 失敗はログへ出して捨て、日の枠の返事には影響しない。
  */
 export function recordKeylessDailyLimitClientUsage(route: ClientUsageRoute): void {
   try {

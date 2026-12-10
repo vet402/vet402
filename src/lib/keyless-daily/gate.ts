@@ -12,7 +12,7 @@ import { keylessDailyAppliesToRequest, tryConsumeKeylessDailyFreeSlot } from "./
 
 export type KeylessDailyLedgerRoute = "overage:decision" | "overage:resource-decision";
 
-/** 日の枠の 402 を数える route。台帳の名前ではなく、呼ばれた口。 */
+/** 日の枠を超えた応答を数える route。台帳の名前ではなく、呼ばれた口。 */
 function dailyLimitUsageRoute(ledgerRoute: KeylessDailyLedgerRoute): ClientUsageRoute {
   return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
 }
@@ -49,9 +49,9 @@ export async function keylessDailyHttpGate(
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
     const res = buildKeylessDailyLimitResponse(request, rateHeaders);
-    // 402 のときだけ。レールが無く 429 になるときは数えない（分あたりの rate_limited とも混ぜない）。
-    // 支払いヘッダ付きの 402 は上の決済経路が返すので、ここでは数えない。
-    if (res.status === 402) recordKeylessDailyLimitClientUsage(dailyLimitUsageRoute(ledgerRoute));
+    // 超えた応答は 1 回だけ。レールがあれば 402、無ければ 429。本文は触らない。status では落とさない。
+    // 分あたりの 429 は publicRateLimit が先に返し、この分岐には来ない。支払いヘッダ付きは上の決済経路。
+    recordKeylessDailyLimitClientUsage(dailyLimitUsageRoute(ledgerRoute));
     return res;
   }
   return null;

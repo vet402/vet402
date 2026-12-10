@@ -1,5 +1,6 @@
-// 鍵なし decision の日の枠で返す 402 を、client_usage_daily の client "keyless_daily_limit" に 1 回数える。
-// 402 の本文・決済ヘッダは変えない。/check の分あたり 429 は今どおり rate_limited だけ。
+// 鍵なし decision の日の枠を超えた応答を、client_usage_daily の client "keyless_daily_limit" に 1 回数える。
+// レールがあれば HTTP 402、無ければ HTTP 429。本文の error はどちらも keyless_daily_limit。status では落とさない。
+// 402/429 の本文・決済ヘッダは変えない。枠内と、/check の分あたり 429 は数えない（分あたりは rate_limited だけ）。
 // 数える処理が落ちても 402 は返す。IP・ip_hash・UA の生の値は書かない。
 //
 // Run: env -u DATABASE_URL -u POSTGRES_URL npx tsx --test tests/keyless-daily-limit-count.test.ts
@@ -154,16 +155,44 @@ test("数える予約そのものが落ちても日の枠の 402 は返す", asy
   assert.equal(body.limit, 100);
 });
 
-test("レールが無い日の枠の 429 は keyless_daily_limit にも rate_limited にも数えない", async () => {
+test("レールが無い日の枠の 429 は keyless_daily_limit を 1 件だけ数え、本文は 429 のまま", async () => {
   delete process.env.PAID_CHECK_BASE_PAYTO;
   __setDbForTests(exceededDb() as never);
-  const res = await handleKeylessCheckRoute(decisionRequest(), "rest:decision", async () => new Response("{}", { status: 200 }));
+  const req = decisionRequest();
+  const res = await handleKeylessCheckRoute(req, "rest:decision", async () => new Response("{}", { status: 200 }));
   assert.equal(res.status, 429);
   const body = await res.json();
+  const built = buildKeylessDailyLimitResponse(req, {});
+  assert.deepEqual(body, await built.json());
   assert.equal(body.error, "keyless_daily_limit");
   assert.equal(body.accepts, undefined);
+  assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
+  assert.equal(tasks.length, 1);
   await drain();
-  assert.equal(usageWrites().length, 0);
+  const writes = usageWrites();
+  assert.equal(writes.length, 1);
+  assert.match(writes[0], /"keyless_daily_limit"/);
+  assert.match(writes[0], /"rest:decision"/);
+  assert.doesNotMatch(writes[0], /rate_limited/);
+  assert.equal(writes[0].includes(CALLER_IP), false);
+  assert.equal(writes[0].includes(CALLER_UA), false);
+});
+
+test("枠内の decision は keyless_daily_limit を数えない", async () => {
+  __setDbForTests(
+    rateLimitDb(async (q) => {
+      const text = sqlText(q);
+      seen.push(text);
+      if (text.includes("keyless_week_salts") && text.includes("SELECT")) return { rows: [{ salt: "ab".repeat(32) }] };
+      if (text.includes("keyless_daily_usage")) return { rows: [{ count: 1 }] };
+      return { rows: [] };
+    }) as never,
+  );
+  const res = await handleKeylessCheckRoute(decisionRequest(), "rest:decision", async () => new Response("{}", { status: 200 }));
+  assert.equal(res.status, 200);
+  assert.ok(seen.some((s) => s.includes("keyless_daily_usage")));
+  await drain();
+  assert.equal(usageWrites().some((s) => s.includes("keyless_daily_limit")), false);
 });
 
 test("壊れた支払いヘッダの 402 は日の枠の件数に足さない", async () => {

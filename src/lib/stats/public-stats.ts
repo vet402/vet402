@@ -165,7 +165,7 @@ export function countClientUsage(rows: readonly ClientUsageRow[], from: string, 
     const route = String(r.route);
     const n = num(r.count);
     if (n === 0) continue;
-    // keyless_daily_limit は日の枠の 402 で、200 の decision_calls には入れない。
+    // keyless_daily_limit は日の枠を超えた応答（402 または 429）で、200 の decision_calls には入れない。
     if (isExcludedPublicClient(client) || client === "site" || client === KEYLESS_DAILY_LIMIT_CLIENT) continue;
     if (isBotClient(client)) {
       bots.calls += n;
