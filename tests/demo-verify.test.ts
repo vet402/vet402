@@ -35,8 +35,19 @@ function endpointRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** select().from().where().limit() が rows を返すだけの読み取り専用フェイク。 */
+/** select().from().where().limit() と loadProbeTargetForEndpoint 用の execute を持つフェイク。 */
 function dbWithRows(rows: unknown[]) {
+  const freshnessRow = (row: Record<string, unknown>) => ({
+    resource_url: row.resourceUrl,
+    method: row.method,
+    pay_to: row.payTo,
+    network: row.network,
+    price_amount: row.priceAmount,
+    price_asset: row.priceAsset,
+    source: row.source ?? null,
+    last_seen_at: row.lastSeenAt ?? null,
+    strong_passes_since: 0,
+  });
   return {
     select() {
       return {
@@ -49,6 +60,9 @@ function dbWithRows(rows: unknown[]) {
         },
       };
     },
+    execute: async () => ({
+      rows: rows[0] ? [freshnessRow(rows[0] as Record<string, unknown>)] : [],
+    }),
   };
 }
 

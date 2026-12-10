@@ -14,6 +14,7 @@
 import { eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { x402Endpoints } from "@/lib/db/schema";
+import { loadProbeTargetForEndpoint } from "@/lib/observatory/declaration-current";
 import { probeEndpoint, type ProbeOptions, type ProbeResult } from "@/lib/observatory/l0-probe";
 
 export type DemoVerifyResult =
@@ -45,17 +46,17 @@ export async function runDemoL0(
   if (!row) return { ok: false, reason: "endpoint_not_found" };
   if (row.status !== "active") return { ok: false, reason: "endpoint_inactive" };
 
-  const probe = await probeEndpoint(
-    {
+  const target =
+    (await loadProbeTargetForEndpoint(db, endpointId)) ?? {
       resourceUrl: row.resourceUrl,
       method: row.method,
       payTo: row.payTo,
       network: row.network,
       priceAmount: row.priceAmount,
       priceAsset: row.priceAsset,
-    },
-    options,
-  );
+      source: row.source,
+    };
+  const probe = await probeEndpoint(target, options);
 
   return {
     ok: true,

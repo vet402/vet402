@@ -65,6 +65,11 @@ export const L0_LEGACY_BODY_CAP_BYTES = 4_000;
  * 区別できないので unverified（売り手の不備として数えない）。
  */
 export const BODY_OVER_CAP_REASON = "body_over_cap" as const;
+/**
+ * CDP Bazaar の宣言が古く、402 の payTo/network をカタログ宣言と照合できない（unverified・fail ではない）。
+ * 価格の不一致だけは古い宣言では照合しない（2026-12-10）。
+ */
+export const STALE_DECLARATION_REASON = "stale_declaration" as const;
 
 export type ProbeTarget = {
   resourceUrl: string;
@@ -560,7 +565,7 @@ export async function probeEndpoint(
   }
   const skipDeclarationCrossCheck = target.declarationNotCurrent != null;
   const declaredPrice = !skipDeclarationCrossCheck && (target.priceAmount !== null || target.priceAsset !== null);
-  const declaredMeta = !skipDeclarationCrossCheck && (target.payTo !== null || target.network !== null);
+  const declaredMeta = target.payTo !== null || target.network !== null;
   const declaredNetwork = toCaip2(target.network);
 
   // 宣言額「以下」は一致（2026-12-06・price-at-or-below.ts）。同じ資産・同じ網で 0 < 壁の額 ≤ 宣言額なら、買い手は
@@ -625,6 +630,28 @@ export async function probeEndpoint(
       metadataConsistent,
       latencyMs,
       failReason: "price_mismatch",
+      rawResponseMeta: meta,
+    };
+  }
+  if (skipDeclarationCrossCheck && declaredMeta && metadataConsistent === false) {
+    meta.declared = {
+      amount: target.priceAmount,
+      asset: target.priceAsset,
+      network: declaredNetwork ?? target.network,
+      payTo: target.payTo,
+    };
+    meta.offered = offeredSummary(accepts);
+    return {
+      method,
+      verdict: "unverified",
+      dialect,
+      httpStatus: 402,
+      has402Challenge: true,
+      acceptsValid: true,
+      priceConsistent: null,
+      metadataConsistent: null,
+      latencyMs,
+      failReason: STALE_DECLARATION_REASON,
       rawResponseMeta: meta,
     };
   }

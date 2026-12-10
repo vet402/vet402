@@ -260,13 +260,15 @@ export default async function ObservatoryMethodologyPage() {
           amount the <code>402</code> asks. An amount above the listing, another asset, another network
           or 0 is still a <code>price_mismatch</code>, and the per-purchase ceiling applies as before.
           Before that date the rule covered Hedera HBAR, whose sellers recompute the HBAR amount from a
-          USD price per request.           Other listings needed the exact declared amount.
+          USD price per request. Other listings needed the exact declared amount.
         </p>
         <p className="doc-p" id="l0-stale-declaration">
-          <strong>Stale Bazaar declarations.</strong> When a CDP Bazaar listing has not appeared in{" "}
-          {DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES} consecutive strong catalog passes since vet402 last saw
-          it in the Bazaar, the probe does not compare the live <code>402</code> challenge to that catalog
-          declaration. The probe still records whether <code>402</code> came back and whether{" "}
+          <strong>Stale Bazaar declarations.</strong> When a CDP Bazaar listing has not been listed in the
+          last {DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES} complete Bazaar passes, the probe does not compare
+          the live <code>402</code> challenge to that catalog declaration for price. If the challenge&apos;s{" "}
+          <code>payTo</code> or network would contradict that stale declaration, the probe is recorded{" "}
+          <strong>unverified</strong> (<code>stale_declaration</code>), not <strong>pass</strong> or{" "}
+          <strong>fail</strong>. The probe still records whether <code>402</code> came back and whether{" "}
           <code>accepts</code> parses.
         </p>
 

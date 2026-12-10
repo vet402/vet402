@@ -91,7 +91,6 @@ if (!TEST_DB) {
     assert.notEqual(r.verdict, "fail");
     assert.notEqual(r.failReason, "price_mismatch");
     assert.equal(r.priceConsistent, null);
-    assert.equal(r.metadataConsistent, null);
     assert.ok(r.rawResponseMeta?.declarationNotCurrent);
   });
 
@@ -127,15 +126,180 @@ if (!TEST_DB) {
     assert.equal(r.failReason, "price_mismatch");
   });
 
-  test("5: payTo 違い・宣言が今でないとき metadata_mismatch にしない", async () => {
+  test("5: payTo 違い・宣言が今でないとき unverified（stale_declaration）", async () => {
     await reset();
     await insertPass(1, "2030-06-02T00:00:00.000Z", "2030-06-02T01:00:00.000Z", false);
     await insertPass(2, "2030-06-03T00:00:00.000Z", "2030-06-03T01:00:00.000Z", false);
     await insertPass(3, "2030-06-04T00:00:00.000Z", "2030-06-04T01:00:00.000Z", false);
     const id = await insertEndpoint("meta-skip", CDP, LAST_SEEN);
     const r = await probeLoaded(id, 402, challengeBody("10000", "0x0000000000000000000000000000000000000bad"));
+    assert.equal(r.verdict, "unverified");
+    assert.equal(r.failReason, "stale_declaration");
     assert.notEqual(r.failReason, "metadata_mismatch");
     assert.equal(r.metadataConsistent, null);
+    assert.ok(r.rawResponseMeta?.declarationNotCurrent);
+  });
+
+  test("4a: 3 回目の周回が閉じる前の price_mismatch は stale_declaration_mismatch にしない", async () => {
+    await reset();
+    const { db, sql, rows } = await loadHelpers();
+    const { legacyRuleFailKind, legacyRuleFailKindSql, readNewestProbeRows } = await import(
+      "@/lib/observatory/l0-rule-change"
+    );
+    await insertPass(1, "2030-06-02T00:00:00.000Z", "2030-06-02T01:00:00.000Z", false);
+    await insertPass(2, "2030-06-03T00:00:00.000Z", "2030-06-03T01:00:00.000Z", false);
+    await insertPass(3, "2030-06-04T00:00:00.000Z", "2030-06-11T01:00:00.000Z", false);
+    const id = await insertEndpoint("pass-boundary", CDP, LAST_SEEN);
+    const meta = {
+      bodyBytes: 100,
+      declared: { amount: "10000", asset: ASSET, network: NET, payTo: PAY },
+      offered: [{ amount: "20000", asset: ASSET, network: NET, payTo: PAY }],
+    };
+    await db.execute(sql`
+      INSERT INTO x402_l0_probes (endpoint_id, probed_at, method, verdict, http_status, fail_reason, raw_response_meta)
+      VALUES (${id}::uuid, '2030-06-10T12:00:00.000Z'::timestamptz, 'GET', 'fail', 402, 'price_mismatch', ${JSON.stringify(meta)}::jsonb),
+             (${id}::uuid, '2030-06-09T12:00:00.000Z'::timestamptz, 'GET', 'fail', 402, 'price_mismatch', ${JSON.stringify(meta)}::jsonb)
+    `);
+    const prior = await readNewestProbeRows(db, id);
+    assert.equal(legacyRuleFailKind(prior[0]!), null);
+    const sqlKind = rows<{ kind: string | null }>(
+      await db.execute(sql`
+        SELECT ${legacyRuleFailKindSql("p", "e")} AS kind
+        FROM x402_l0_probes p JOIN x402_endpoints e ON e.id = p.endpoint_id
+        WHERE p.endpoint_id = ${id}::uuid ORDER BY p.probed_at DESC LIMIT 1
+      `),
+    )[0]!.kind;
+    assert.equal(sqlKind, null);
+  });
+
+  test("4c: stale_declaration_mismatch の訂正文は 2026-12-10 の文だけ（09-29 を含まない）", async () => {
+    const { ruleChangeCorrection } = await import("@/lib/observatory/l0-rule-change");
+    const c = ruleChangeCorrection({
+      endpointId: "e1",
+      before: "fail",
+      after: "pass",
+      kinds: ["stale_declaration_mismatch"],
+      newFailReason: null,
+    });
+    assert.ok(c);
+    assert.match(c.after.note, /2026-12-10/);
+    assert.doesNotMatch(c.after.note, /2026-09-29/);
+  });
+
+  async function staleEndpointWithPasses(key: string): Promise<string> {
+    await insertPass(1, "2030-06-02T00:00:00.000Z", "2030-06-02T01:00:00.000Z", false);
+    await insertPass(2, "2030-06-03T00:00:00.000Z", "2030-06-03T01:00:00.000Z", false);
+    await insertPass(3, "2030-06-04T00:00:00.000Z", "2030-06-04T01:00:00.000Z", false);
+    return insertEndpoint(key, CDP, LAST_SEEN);
+  }
+
+  test("4b: 各経路で鮮度付き target を渡し、古い宣言では price_mismatch にしない", async () => {
+    const { db, sql, rows } = await loadHelpers();
+    const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+    const { attachDeclarationFreshness, declarationFreshnessSelectSql, loadProbeTargetForEndpoint } = await import(
+      "@/lib/observatory/declaration-current"
+    );
+    const fetch402Double = async () =>
+      new Response(challengeBody("20000"), { status: 402, headers: { "content-type": "application/json" } });
+    const assertNotPriceMismatch = async (target: Awaited<ReturnType<typeof loadProbeTargetForEndpoint>>, label: string) => {
+      assert.ok(target?.declarationNotCurrent, `${label}: declarationNotCurrent`);
+      const r = await probeEndpoint(target!, { fetchImpl: fetch402Double });
+      assert.notEqual(r.failReason, "price_mismatch", label);
+    };
+
+    await reset();
+    const id = await staleEndpointWithPasses("wire-base");
+    await assertNotPriceMismatch(await loadProbeTargetForEndpoint(db, id), "loadProbeTargetForEndpoint");
+
+    await reset();
+    const idReq = await staleEndpointWithPasses("wire-req");
+    const reqRow = rows<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT e.resource_url, e.method, e.pay_to, e.network, e.price_amount, e.price_asset, e.source,
+               ${declarationFreshnessSelectSql("e")}
+        FROM x402_endpoints e WHERE e.id = ${idReq}::uuid
+      `),
+    )[0]!;
+    await assertNotPriceMismatch(
+      attachDeclarationFreshness(
+        {
+          resourceUrl: String(reqRow.resource_url),
+          method: (reqRow.method as string | null) ?? null,
+          payTo: (reqRow.pay_to as string | null) ?? null,
+          network: (reqRow.network as string | null) ?? null,
+          priceAmount: (reqRow.price_amount as string | null) ?? null,
+          priceAsset: (reqRow.price_asset as string | null) ?? null,
+          source: (reqRow.source as string | null) ?? null,
+        },
+        reqRow,
+      ),
+      "requests attachDeclarationFreshness",
+    );
+
+    await reset();
+    const idRunner = await staleEndpointWithPasses("wire-runner");
+    const runnerRow = rows<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT e.id::text AS id, e.resource_url, e.method, e.pay_to, e.network, e.price_amount, e.price_asset, e.source,
+               ${declarationFreshnessSelectSql("e")}
+        FROM x402_endpoints e WHERE e.id = ${idRunner}::uuid
+      `),
+    )[0]!;
+    const runnerTarget = attachDeclarationFreshness(
+      {
+        resourceUrl: String(runnerRow.resource_url),
+        method: (runnerRow.method as string | null) ?? null,
+        payTo: (runnerRow.pay_to as string | null) ?? null,
+        network: (runnerRow.network as string | null) ?? null,
+        priceAmount: (runnerRow.price_amount as string | null) ?? null,
+        priceAsset: (runnerRow.price_asset as string | null) ?? null,
+        source: (runnerRow.source as string | null) ?? null,
+      },
+      runnerRow,
+    );
+    await assertNotPriceMismatch(runnerTarget, "probe-runner mapRow");
+
+    await reset();
+    const idReprobe = await staleEndpointWithPasses("wire-reprobe");
+    const { selectRuleChangeTargets } = await import("@/lib/observatory/l0-rule-change-reprobe");
+    const meta = {
+      bodyBytes: 100,
+      declared: { amount: "10000", asset: ASSET, network: NET, payTo: PAY },
+      offered: [{ amount: "20000", asset: ASSET, network: NET, payTo: PAY }],
+    };
+    await db.execute(sql`
+      INSERT INTO x402_l0_probes (endpoint_id, probed_at, method, verdict, http_status, fail_reason, raw_response_meta)
+      VALUES (${idReprobe}::uuid, '2030-06-10T12:00:00.000Z'::timestamptz, 'GET', 'fail', 402, 'price_mismatch', ${JSON.stringify(meta)}::jsonb),
+             (${idReprobe}::uuid, '2030-06-09T12:00:00.000Z'::timestamptz, 'GET', 'fail', 402, 'price_mismatch', ${JSON.stringify(meta)}::jsonb)
+    `);
+    const targets = await selectRuleChangeTargets(10);
+    const t = targets.find((x) => x.id === idReprobe);
+    assert.ok(t?.declarationNotCurrent, "rule-change-reprobe target");
+    const rRe = await probeEndpoint(t, { fetchImpl: fetch402Double });
+    assert.notEqual(rRe.failReason, "price_mismatch", "rule-change-reprobe");
+
+    await reset();
+    const idDispute = await staleEndpointWithPasses("wire-dispute");
+    const disputeTarget =
+      (await loadProbeTargetForEndpoint(db, idDispute)) ??
+      (() => {
+        throw new Error("disputes loadProbeTargetForEndpoint");
+      })();
+    await assertNotPriceMismatch(disputeTarget, "disputes loadProbeTargetForEndpoint");
+
+    await reset();
+    const idPri = await staleEndpointWithPasses("wire-priority");
+    await assertNotPriceMismatch(await loadProbeTargetForEndpoint(db, idPri), "priority-retest loadProbeTargetFrom");
+
+    await reset();
+    const idDemo = await staleEndpointWithPasses("wire-demo");
+    const { runDemoL0 } = await import("@/lib/demo/verify");
+    const demo = await runDemoL0(idDemo, { fetchImpl: fetch402Double });
+    assert.equal(demo.ok, true);
+    if (demo.ok) {
+      assert.notEqual(demo.probe.failReason, "price_mismatch", "demo/verify");
+      assert.ok(demo.probe.rawResponseMeta?.declarationNotCurrent);
+    }
   });
 
   test("6: 公開中 fail（宣言が今でない時の price_mismatch）→ 測り直し対象", async () => {

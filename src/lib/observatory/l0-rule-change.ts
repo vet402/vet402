@@ -28,6 +28,7 @@ import { offeredAtOrBelowListing } from "./price-at-or-below";
 import { afterRuleChangeProbeInsert } from "./probe-transition";
 import { DELIST_MIN_STRONG_PASSES } from "./catalog-cursor";
 import { CATALOG_SOURCE } from "./catalog-source";
+import { declarationNotCurrentSql, strongPassesSinceLastSeenSql } from "./declaration-current";
 
 /** 旧規則の fail 行の種類。 */
 export const LEGACY_RULE_FAIL_KINDS = [
@@ -147,14 +148,7 @@ export function legacyRuleFailKindSql(p: string, e: string): SQL {
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'declared') THEN 'mismatch_values_unrecorded'
     WHEN ${a}.fail_reason IN ('price_mismatch', 'metadata_mismatch')
          AND (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'declared')
-         AND ${ep}.source = ${CATALOG_SOURCE}
-         AND ${ep}.last_seen_at IS NOT NULL
-         AND (
-           SELECT count(*) FROM x402_catalog_passes cp
-           WHERE cp.source = ${CATALOG_SOURCE} AND cp.weak = false
-             AND cp.started_at > ${ep}.last_seen_at
-             AND cp.completed_at < ${a}.probed_at
-         ) >= ${DELIST_MIN_STRONG_PASSES} THEN 'stale_declaration_mismatch'
+         AND ${declarationNotCurrentSql(e, p)} THEN 'stale_declaration_mismatch'
     WHEN ${a}.fail_reason = 'accepts_invalid'
          AND NOT (coalesce(${a}.raw_response_meta, '{}'::jsonb) ? 'bodyBytes')
          AND length(${a}.raw_response_meta->>'bodyHead') >= 500
@@ -240,13 +234,25 @@ const NOTE_2026_12_06 =
   "2026-12-06 rule change: the published fail rested on a price_mismatch whose 402 offered the declared asset on the declared network " +
   "at an amount above 0 and below the listing. Since 2026-12-06 such an amount agrees with the listing, because a buyer pays no more than it shows. " +
   "Re-measured with the current probe. This is the published verdict after that probe.";
+const NOTE_STALE_DECLARATION =
+  "2026-12-10 rule change: the published fail rested on probes that compared the live 402 challenge to price or payTo on a CDP Bazaar listing " +
+  "that had not been listed in the last three complete Bazaar passes. Since 2026-12-10 vet402 does not compare a stale catalog declaration to the live challenge. " +
+  "Re-measured with the current probe. This is the published verdict after that probe.";
 
-/** 訂正ログの説明。2026-12-06 の種類だけなら、その規則変更の文。他の種類を含めば 2026-09-29 の文（従来どおり）。 */
+const LEGACY_2026_09_29_KINDS: LegacyRuleFailKind[] = [
+  "post_400_422_no_402",
+  "mismatch_values_unrecorded",
+  "accepts_invalid_body_cut",
+];
+
+/** 訂正ログの説明。含まれる旧規則の種類に対応する文をつなぐ（単一種類ならその文だけ）。 */
 function ruleChangeNote(kinds: readonly LegacyRuleFailKind[]): string {
   const set = new Set(kinds);
-  if (set.size > 0 && [...set].every((k) => k === "price_at_or_below_listing")) return NOTE_2026_12_06;
-  if (set.has("price_at_or_below_listing")) return `${NOTE_2026_09_29} ${NOTE_2026_12_06}`;
-  return NOTE_2026_09_29;
+  const parts: string[] = [];
+  if (LEGACY_2026_09_29_KINDS.some((k) => set.has(k))) parts.push(NOTE_2026_09_29);
+  if (set.has("price_at_or_below_listing")) parts.push(NOTE_2026_12_06);
+  if (set.has("stale_declaration_mismatch")) parts.push(NOTE_STALE_DECLARATION);
+  return parts.length > 0 ? parts.join(" ") : NOTE_2026_09_29;
 }
 
 /** 公開判定の before / after から訂正ログの行を作る（変わらなければ null）。 */
@@ -349,12 +355,7 @@ export async function readNewestProbeRows(db: Executor, endpointId: string): Pro
   const raw = await db.execute(sql`
     SELECT q.verdict, q.fail_reason, q.method, q.http_status, q.raw_response_meta, q.probed_at::text AS probed_at,
            e.source AS endpoint_source, e.last_seen_at::text AS endpoint_last_seen_at,
-           (
-             SELECT count(*)::int FROM x402_catalog_passes cp
-             WHERE cp.source = ${CATALOG_SOURCE} AND cp.weak = false
-               AND cp.started_at > e.last_seen_at
-               AND cp.completed_at < q.probed_at
-           ) AS strong_passes_before_probe
+           coalesce(${strongPassesSinceLastSeenSql("e", "q")}, 0) AS strong_passes_before_probe
     FROM x402_l0_probes q
     JOIN x402_endpoints e ON e.id = q.endpoint_id
     WHERE q.endpoint_id = ${endpointId}::uuid

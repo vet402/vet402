@@ -51,15 +51,15 @@ export function strongPassesSinceLastSeenSql(e: string, beforeProbe?: string): S
   const before =
     beforeProbe === undefined
       ? sql``
-      : sql`AND p.completed_at < ${sql.raw(beforeProbe)}.probed_at`;
+      : sql`AND cp.completed_at < ${sql.raw(beforeProbe)}.probed_at`;
   return sql`(
     SELECT count(*)::int
-    FROM x402_catalog_passes p
-    WHERE p.source = ${CATALOG_SOURCE}
-      AND p.weak = false
+    FROM x402_catalog_passes cp
+    WHERE cp.source = ${CATALOG_SOURCE}
+      AND cp.weak = false
       AND ${ep}.source = ${CATALOG_SOURCE}
       AND ${ep}.last_seen_at IS NOT NULL
-      AND p.started_at > ${ep}.last_seen_at
+      AND cp.started_at > ${ep}.last_seen_at
       ${before}
   )`;
 }
