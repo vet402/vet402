@@ -2665,9 +2665,20 @@ paths:
         `url` must be an absolute https URL (up to 2048 characters), like MCP
         `check_x402_seller`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.
-        No query parameters other than `url` and `method`; duplicates or unknown
-        names are 400 `invalid_query` with `allowed`. Bad `url` is 400
-        `invalid_url`; bad `method` is 400 `invalid_method`. Store read errors
+        Optional `network` is a CAIP-2 id or a published slug (`base`, `solana`, …).
+        When several catalog listings share the same URL and method (siblings), vet402
+        picks one primary listing: if `network` is set, the primary is the first-listed
+        **active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,
+        then `id`); if none match, the primary is the first-listed row in the set and
+        future answer fields may mark `network_unmatched`. When `network` is omitted,
+        the primary prefers an **active** listing on the SDK default chain (Base,
+        `eip155:8453`) before the same pick order across all siblings. A pinned
+        `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
+        regardless of `network`.
+        No query parameters other than `url`, `method`, `network`, and (keyless check
+        only) `endpoint`; duplicates or unknown names are 400 `invalid_query` with
+        `allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400
+        `invalid_method`; bad `network` is 400 `invalid_network`. Store read errors
         are 503 `temporarily_unavailable` (`Cache-Control: no-store`).
         When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt
         (input_sha256, verdict, as_of, signer, signature). POST
@@ -2696,6 +2707,15 @@ paths:
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
           description: HTTP method to use when resolving the URL (default GET).
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: >-
+            Optional CAIP-2 or slug. When several listings share this URL and method,
+            picks the primary row on that chain; when omitted, prefers active Base
+            (SDK default, eip155:8453) before the sibling pick order. Ignored when
+            endpoint pins one listing id.
       responses:
         "200":
           description: >-
@@ -2714,7 +2734,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
-          description: invalid_query, invalid_url or invalid_method.
+          description: invalid_query, invalid_url, invalid_method or invalid_network.
           content:
             application/json:
               schema:
@@ -2725,7 +2745,7 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
-                      expected: { type: string, enum: [method] }
+                      expected: { type: string, enum: [method, network] }
                       message: { type: string }
                       documentation: { type: string, format: uri }
         "429":
@@ -4425,6 +4445,16 @@ paths:
             method only (case-insensitive) instead of GET then POST. A caller that
             is about to pay uses it to get the canonical `resource_id` of the
             method it will pay with. Anything but 1–10 letters is 400 `invalid_method`.
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            Optional CAIP-2 or published slug. When several listings share the same
+            URL and method, chooses the primary row the same way as `GET /api/v1/check`
+            (active on that chain first, else the full sibling pick order; omitting
+            `network` prefers active Base before the pick order). Invalid values are
+            400 `invalid_network`.
       responses:
         "200":
           description: Canonical objects for the query. Which keys are present depends on `query.kind`.
@@ -10512,6 +10542,7 @@ components:
             - invalid_query
             - invalid_url
             - invalid_method
+            - invalid_network
             - unsafe_target
             - resolve_unavailable
             - invalid_resource_id

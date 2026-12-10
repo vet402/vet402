@@ -13,6 +13,7 @@ type Row = {
   status: string;
   last_seen: string | null;
   first_seen_key: string | null;
+  network: string | null;
 };
 const row = (observatory_id: string, url: string, extra: Partial<Row> = {}): Row => ({
   observatory_id,
@@ -22,6 +23,7 @@ const row = (observatory_id: string, url: string, extra: Partial<Row> = {}): Row
   status: "active",
   last_seen: "2026-12-01",
   first_seen_key: "2026-11-01T00:00:00.000000",
+  network: null,
   ...extra,
 });
 const ADDR = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";

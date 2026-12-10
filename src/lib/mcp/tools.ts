@@ -398,12 +398,16 @@ async function sameResourceListingsForCheck(
 
 export async function checkSeller(
   deps: CheckSellerDeps,
-  input: { url: string; method?: string; observatoryId?: string },
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
 ): Promise<CheckSellerOutput> {
   const now = (deps.now ?? (() => new Date()))();
   const method = input.method ? input.method.toUpperCase() : undefined;
-  const resolveOpts = { ...(method ? { method } : {}), skipDomainEndpointsOnResourceHit: true } satisfies ResolveOpts;
+  const resolveOpts = {
+    ...(method ? { method } : {}),
+    ...(input.network ? { network: input.network } : {}),
+    skipDomainEndpointsOnResourceHit: true,
+  } satisfies ResolveOpts;
   const miss = timing?.miss ?? (timing ? (timing.miss = {}) : undefined);
   let resolved: Awaited<ReturnType<typeof resolveFn>>;
   let listingNetwork: string | undefined;
@@ -1021,7 +1025,16 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       guarded(state, TOOL_NAMES.checkSeller, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
-        return ok(await checkSeller(deps, { url: args.url, method: args.method }));
+        const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
+        const parsedNet = parseListingNetworkQuery(args.network ?? null);
+        if (!parsedNet.ok) return fail("invalid_network");
+        return ok(
+          await checkSeller(deps, {
+            url: args.url,
+            method: args.method,
+            ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
+          }),
+        );
       }),
   );
   server.registerTool(

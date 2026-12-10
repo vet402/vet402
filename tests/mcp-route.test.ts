@@ -110,7 +110,11 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     // check_payment_proof と check_after_payment の network はチェーンの名前で、使う人の支払い上限ではない。
     const props = Object.keys((t.inputSchema?.properties as Record<string, unknown>) ?? {});
     for (const banned of ["amount_usd", "network", "max_per_tx_usd", "budget", "approve", "refund", "hold"]) {
-      if ((t.name === "check_payment_proof" || t.name === "check_after_payment") && banned === "network") continue;
+      if (
+        (t.name === "check_payment_proof" || t.name === "check_after_payment" || t.name === "check_x402_seller") &&
+        banned === "network"
+      )
+        continue;
       assert.ok(!props.includes(banned), `${t.name} が入力 ${banned} を受ける`);
     }
   }

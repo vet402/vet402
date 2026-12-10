@@ -17,8 +17,15 @@ import { classifyQuery, type QueryKind } from "./classify";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { canonicalIdForAlias } from "./aliases";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
-import { ENDPOINT_PICK_ORDER, FIRST_SEEN_KEY_SQL, compareEndpointRowsForResourcePick, type EndpointPickKey } from "@/lib/answer/pick";
-import { identifyUrlRow } from "@/lib/answer/identify";
+import {
+  ENDPOINT_PICK_ORDER,
+  FIRST_SEEN_KEY_SQL,
+  compareEndpointRowsForResourcePick,
+  compareRowsForPrimaryPick,
+  type EndpointPickKey,
+  type PrimaryPickOpts,
+} from "@/lib/answer/pick";
+import { identifyUrlRow, pickPrimaryAmongSiblings } from "@/lib/answer/identify";
 import { LISTING_SOURCES, NOT_LISTED_DOC_URL, type ListingSource } from "@/lib/observatory/listing-sources";
 
 /** この Node プロセスで resolve の計測が初めて走った要求か（1 なら cold）。 */
@@ -318,11 +325,12 @@ function queryPairsContained(listing: QueryPairs, request: QueryPairs): boolean 
  * 当たりが無ければ null。
  */
 export function pickListingForQueryUrl<
-  R extends EndpointPickKey & { canonical_url: string; method: string; resource_id: string | null },
+  R extends EndpointPickKey & { canonical_url: string; method: string; resource_id: string | null; network: string | null },
 >(
   requestUrl: string,
   method: string | null,
   rows: readonly R[],
+  pickOpts: PrimaryPickOpts = {},
 ): R | null {
   const req = canonicalParts(requestUrl);
   if (!req || req.pairs.length === 0) return null;
@@ -340,14 +348,14 @@ export function pickListingForQueryUrl<
       best === null ||
       size > best.size ||
       (size === best.size && methodRank < best.methodRank) ||
-      (size === best.size && methodRank === best.methodRank && compareEndpointRowsForResourcePick(row, best.row) < 0);
+      (size === best.size && methodRank === best.methodRank && compareRowsForPrimaryPick(row, best.row, pickOpts) < 0);
     if (better) best = { row, size, methodRank };
   }
   return best?.row ?? null;
 }
 
 /** 規則 2 の DB 読み。問いにクエリが無いときは読まない（完全一致の外れはそのまま外れ）。 */
-async function listingRowForQueryUrl(url: string, method: string | null): Promise<EndpointRow | null> {
+async function listingRowForQueryUrl(url: string, method: string | null, pickOpts: PrimaryPickOpts = {}): Promise<EndpointRow | null> {
   const req = canonicalParts(url);
   if (!req || req.pairs.length === 0) return null;
   const db = getDb();
@@ -357,7 +365,7 @@ async function listingRowForQueryUrl(url: string, method: string | null): Promis
   const rows = rowsOf<EndpointRow>(
     await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_key = ${key} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 50`)),
   );
-  return pickListingForQueryUrl(url, method, rows);
+  return pickListingForQueryUrl(url, method, rows, pickOpts);
 }
 
 function endpointRowFromIdentify(c: Awaited<ReturnType<typeof identifyUrlRow>> & object): EndpointRow {
@@ -393,10 +401,14 @@ async function endpointRowForIdentify(c: NonNullable<Awaited<ReturnType<typeof i
   return endpointRowFromIdentify(c);
 }
 
-async function resourceHit(method: string, url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const cand = await identifyUrlRow(url, method);
+async function resourceHit(
+  method: string,
+  url: string,
+  pickOpts: PrimaryPickOpts = {},
+): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  const cand = await identifyUrlRow(url, method, pickOpts);
   if (cand) return rowToResourceHit(await endpointRowForIdentify(cand));
-  const row = await listingRowForQueryUrl(url, method);
+  const row = await listingRowForQueryUrl(url, method, pickOpts);
   return row ? rowToResourceHit(row) : null;
 }
 
@@ -409,10 +421,13 @@ export function preferGetResourceHit(
 }
 
 /** 正規形の URL を method 無しで逆引きする。完全一致（GET → POST）が外れたら規則 2（クエリ付きの問いだけ）。 */
-export async function resourceHitDefaultMethods(url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const exact = await resourceHitDefaultMethodsExact(url);
+export async function resourceHitDefaultMethods(
+  url: string,
+  pickOpts: PrimaryPickOpts = {},
+): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  const exact = await resourceHitDefaultMethodsExact(url, pickOpts);
   if (exact) return exact;
-  const row = await listingRowForQueryUrl(url, null);
+  const row = await listingRowForQueryUrl(url, null, pickOpts);
   return row ? rowToResourceHit(row) : null;
 }
 
@@ -421,8 +436,11 @@ export async function resourceHitDefaultMethods(url: string): Promise<{ ref: End
  * GET が完全一致で当たれば問い合わせは 1 本（2026-12-10 再監査 N9 で元に戻した）。GET の行は別名で当たったものも
  * POST の完全一致より先（直列の GET → POST と同じ）。同じ method の中は compareEndpointRowsForResourcePick。
  */
-async function resourceHitDefaultMethodsExact(url: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const cand = await identifyUrlRow(url, null);
+async function resourceHitDefaultMethodsExact(
+  url: string,
+  pickOpts: PrimaryPickOpts = {},
+): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  const cand = await identifyUrlRow(url, null, pickOpts);
   if (!cand) return null;
   return rowToResourceHit(await endpointRowForIdentify(cand));
 }
@@ -433,13 +451,15 @@ async function resourceHitDefaultMethodsExact(url: string): Promise<{ ref: Endpo
  * 返る resource_id は常に正規のもの。同じ resource_id に出品が複数あれば ENDPOINT_PICK_ORDER の先頭
  * （2026-12-10 再監査 N5: 以前は掲載中かどうかだけで、掲載中どうしの順は決まっていなかった）。
  */
-async function resourceRow(resourceIdHex: string): Promise<EndpointRow | null> {
+async function resourceRow(resourceIdHex: string, pickOpts: PrimaryPickOpts = {}): Promise<EndpointRow | null> {
   const db = getDb();
   if (!db || !SHA256_HEX_RE.test(resourceIdHex)) return null;
-  const byId = async (id: string) =>
-    rowsOf<EndpointRow>(
-      await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_id = ${id} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 1`)),
-    )[0] ?? null;
+  const byId = async (id: string) => {
+    const rows = rowsOf<EndpointRow>(
+      await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE resource_id = ${id} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 50`)),
+    );
+    return pickPrimaryAmongSiblings(rows, pickOpts);
+  };
   const exact = await byId(resourceIdHex);
   if (exact) return exact;
   const canonicalId = await canonicalIdForAlias(db, resourceIdHex);
@@ -476,8 +496,11 @@ export async function getResource(resourceIdHex: string): Promise<EndpointRef | 
  * 判定の集計が読む主ネットワーク。公開の resolve JSON（getResource → toRef）には network を足さない。
  * 問い合わせは getResource と同じ 1 本。
  */
-export async function getResourceWithNetwork(resourceIdHex: string): Promise<{ ref: EndpointRef; network: string | null } | null> {
-  const row = await resourceRow(resourceIdHex);
+export async function getResourceWithNetwork(
+  resourceIdHex: string,
+  pickOpts: PrimaryPickOpts = {},
+): Promise<{ ref: EndpointRef; network: string | null } | null> {
+  const row = await resourceRow(resourceIdHex, pickOpts);
   if (!row) return null;
   return { ref: toRef(row), network: row.network ?? null };
 }
@@ -592,6 +615,8 @@ export type ResolveOpts = {
    * 同ホストの endpoints（endpointsByDomain）を読まない。当たらなかったときだけ読む。
    */
   skipDomainEndpointsOnResourceHit?: boolean;
+  /** usageChainOf 済み CAIP-2。組の主の選び（§8）に使う。 */
+  network?: string;
 };
 
 export async function resolve(q: string, opts: ResolveOpts = {}): Promise<ResolveResult> {
@@ -613,13 +638,15 @@ async function resolveRaw(q: string, opts: ResolveOpts): Promise<ResolveRaw> {
   const query = classifyQuery(q);
   const out: ResolveResult = { query, disclaimer: DISCLAIMER };
   let usageNetwork: string | undefined;
+  const pickOpts: PrimaryPickOpts = opts.network ? { network: opts.network } : {};
   switch (query.kind) {
     case "url": {
       const c = canonicalUrl(query.value);
       if (!c) return { out };
       // method が無ければ GET → POST の順に引く（§6.1 の既定に合わせる）。あればその method だけ。
       const host = new URL(c.url).hostname;
-      const readHit = () => (opts.method ? resourceHit(opts.method, c.url) : resourceHitDefaultMethods(c.url));
+      const readHit = () =>
+        opts.method ? resourceHit(opts.method, c.url, pickOpts) : resourceHitDefaultMethods(c.url, pickOpts);
       if (opts.skipDomainEndpointsOnResourceHit) {
         const hit = await readHit();
         if (hit) {

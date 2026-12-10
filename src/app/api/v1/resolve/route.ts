@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { resolveForRoute } from "@/lib/resolve/lookup";
 import { ACCEPTED_QUERY_FORMS, classifyQuery, explainInvalidQuery } from "@/lib/resolve/classify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -51,8 +52,25 @@ export async function GET(request: NextRequest) {
       { status: 400, headers: keylessPrivateHeaders(gate.headers) },
     );
   }
+  const networkRaw = request.nextUrl.searchParams.get("network");
+  const networkParsed = parseListingNetworkQuery(networkRaw);
+  if (!networkParsed.ok) {
+    return NextResponse.json(
+      {
+        error: "invalid_network",
+        expected: "network",
+        message: "network must be a CAIP-2 id or a published slug such as base or solana.",
+        documentation: "https://vet402.com/docs/api#endpoints",
+      },
+      { status: 400, headers: keylessPrivateHeaders(gate.headers) },
+    );
+  }
   try {
-    const { result, usageNetwork } = await resolveForRoute(q, methodRaw ? { method: methodRaw.toUpperCase() } : {});
+    const resolveOpts = {
+      ...(methodRaw ? { method: methodRaw.toUpperCase() } : {}),
+      ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
+    };
+    const { result, usageNetwork } = await resolveForRoute(q, resolveOpts);
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。数えるのは 200 を返すときだけ（decision と同じ。400 と 503 は枠を消費するが数えない）。
     // このルートは Authorization を読まない（鍵つきでも同じ IP 枠・同じ答え）が、SDK と MCP サーバは鍵が設定されて

@@ -49,7 +49,7 @@ export type CheckHandlerOptions = {
   allowEndpointPin?: boolean;
 };
 
-const ALLOWED_QUERY = ["url", "method"] as const;
+const ALLOWED_QUERY = ["url", "method", "network"] as const;
 const ENDPOINT_QUERY = "endpoint";
 const CHECK_DOCS = "https://vet402.com/docs/api#endpoints";
 const CHECK_LICENSE = "CC-BY-4.0";
@@ -123,6 +123,23 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     );
   }
 
+  const networkRaw = url.searchParams.get("network");
+  const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
+  const networkParsed = parseListingNetworkQuery(networkRaw);
+  if (!networkParsed.ok) {
+    return json(
+      request,
+      400,
+      {
+        error: "invalid_network",
+        expected: "network",
+        message: "network must be a CAIP-2 id or a published slug such as base or solana.",
+        documentation: CHECK_DOCS,
+      },
+      baseHeaders,
+    );
+  }
+
   const endpointRaw = options.allowEndpointPin ? url.searchParams.get(ENDPOINT_QUERY) : null;
   if (endpointRaw !== null && !UUID_RE.test(endpointRaw)) {
     return json(
@@ -145,6 +162,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       url: urlRaw,
       method: method ?? undefined,
       ...(endpoint ? { observatoryId: endpoint } : {}),
+      ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
     });
     const verdict = receiptVerdictOf(out.recommendation);
     const withReceipt = await attachVerdictReceipt(

@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { canonicalUrl, resourceId as toResourceId, SHA256_HEX_RE } from "@/lib/ids/canonical";
-import { compareEndpointRowsForResourcePick, pickBestEndpointRow, type EndpointPickKey } from "./pick";
+import { pickPrimaryListing, type EndpointPickKey, type PrimaryPickOpts } from "./pick";
 
 export type IdentifyCandidate = EndpointPickKey & {
   observatory_id: string;
@@ -43,8 +43,13 @@ export async function loadCandidatesForResourceIds(ids: readonly string[]): Prom
   return list.map((r) => ({ ...r, matched_how: r.matched_how === "alias" ? "alias" : "exact" }));
 }
 
-/** method 無しの問い: GET の組を先に、GET が無ければ POST（§2.3.3）。同じ method の中は PICK。 */
-export function pickPrimaryForUrlMethods(rows: readonly IdentifyCandidate[], url: string, method: string | null): IdentifyCandidate | null {
+/** method 無しの問い: GET の組を先に、GET が無ければ POST（§2.3.3）。同じ method の中は主の選び（§8・PICK）。 */
+export function pickPrimaryForUrlMethods(
+  rows: readonly IdentifyCandidate[],
+  url: string,
+  method: string | null,
+  pickOpts: PrimaryPickOpts = {},
+): IdentifyCandidate | null {
   const methods = method ? [method.toUpperCase()] : ["GET", "POST"];
   const canon = canonicalUrl(url)?.url;
   for (const m of methods) {
@@ -55,16 +60,20 @@ export function pickPrimaryForUrlMethods(rows: readonly IdentifyCandidate[], url
       if (canon && canonicalUrl(r.canonical_url)?.url === canon) return true;
       return false;
     });
-    const pick = pickBestEndpointRow(pool);
+    const pick = pickPrimaryListing(pool, pickOpts);
     if (pick) return pick;
   }
   return null;
 }
 
-export async function identifyUrlRow(url: string, method: string | null): Promise<IdentifyCandidate | null> {
+export async function identifyUrlRow(
+  url: string,
+  method: string | null,
+  pickOpts: PrimaryPickOpts = {},
+): Promise<IdentifyCandidate | null> {
   const ids = method ? [toResourceId(method, url)] : [toResourceId("GET", url), toResourceId("POST", url)];
   const rows = await loadCandidatesForResourceIds(ids);
-  return pickPrimaryForUrlMethods(rows, url, method);
+  return pickPrimaryForUrlMethods(rows, url, method, pickOpts);
 }
 
 /** 出品の id で引いた行が、問いの URL（と method）の出品か（D2 §2.3.7・M2）。 */
@@ -81,7 +90,11 @@ export function pinnedListingMatches(
   return canonicalUrl(ref.canonical_url)?.url === asked;
 }
 
-/** 同じ resource_id の兄弟の中で PICK 先頭（resource_id 問いの主）。 */
-export function pickPrimaryAmongSiblings<R extends EndpointPickKey & { resource_id: string | null }>(rows: readonly R[]): R | null {
-  return pickBestEndpointRow(rows.filter((r) => r.resource_id && SHA256_HEX_RE.test(r.resource_id)));
+/** 同じ resource_id の兄弟の中で主を 1 行（resource_id 問い・§8・PICK）。 */
+export function pickPrimaryAmongSiblings<R extends EndpointPickKey & { resource_id: string | null; network: string | null }>(
+  rows: readonly R[],
+  pickOpts: PrimaryPickOpts = {},
+): R | null {
+  const siblings = rows.filter((r) => r.resource_id && SHA256_HEX_RE.test(r.resource_id));
+  return pickPrimaryListing(siblings, pickOpts);
 }

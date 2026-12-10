@@ -15,6 +15,7 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -288,8 +289,11 @@ async function executeResourceDecisionGet(
     }
   }
 
+  const networkParsed = parseListingNetworkQuery(params.get("network"));
+  if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+
   try {
-    const loaded = await getResourceWithNetwork(resourceId);
+    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
     if (!loaded) {
       const errorBody = await notFoundBody(params.get("url"));
       refund(caller);

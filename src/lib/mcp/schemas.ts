@@ -48,6 +48,7 @@ export const checkSellerInput = z.object({
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
     .optional()
     .describe(INPUT_TEXT.method),
+  network: z.string().max(128).optional().describe(INPUT_TEXT.listing_network),
 });
 
 export const checkEndpointInput = z.object({

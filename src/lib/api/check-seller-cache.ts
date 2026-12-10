@@ -27,18 +27,23 @@ export const CHECK_SELLER_CACHE_SECONDS = 60;
 export const CHECK_SELLER_PREFETCH_LEAD_SECONDS = 20;
 
 /** unstable_cache のキー要素。https 以外・壊れた URL は null。 */
-export function checkSellerCacheKeyParts(url: string, method?: string): readonly [string, string] | null {
+export function checkSellerCacheKeyParts(
+  url: string,
+  method?: string,
+  network?: string,
+): readonly [string, string, string] | null {
   const c = canonicalUrl(url);
   if (!c) return null;
   const m = method ? method.toUpperCase() : "";
-  return [c.url, m] as const;
+  const n = network ?? "";
+  return [c.url, m, n] as const;
 }
 
 /** 試験用: 正規化した URL と method の組（連結鍵は使わない）。 */
-export function checkSellerCacheKey(url: string, method?: string): string | null {
-  const parts = checkSellerCacheKeyParts(url, method);
+export function checkSellerCacheKey(url: string, method?: string, network?: string): string | null {
+  const parts = checkSellerCacheKeyParts(url, method, network);
   if (!parts) return null;
-  return `${parts[0]}\0${parts[1]}`;
+  return `${parts[0]}\0${parts[1]}\0${parts[2]}`;
 }
 
 /** 出品の id の鍵要素（小文字の uuid）。id の無い読みは空。 */
@@ -46,15 +51,21 @@ function pinKeyOf(observatoryId: string | undefined): string {
   return observatoryId ? observatoryId.toLowerCase() : "";
 }
 
-function storeKey(urlKey: string, methodKey: string, pinKey = ""): string {
-  return pinKey ? `${urlKey}\0${methodKey}\0${pinKey}` : `${urlKey}\0${methodKey}`;
+function storeKey(urlKey: string, methodKey: string, networkKey: string, pinKey = ""): string {
+  const base = `${urlKey}\0${methodKey}\0${networkKey}`;
+  return pinKey ? `${base}\0${pinKey}` : base;
 }
 
-type CheckReadInput = { url: string; method?: string; observatoryId?: string };
+type CheckReadInput = { url: string; method?: string; observatoryId?: string; network?: string };
 
 /** 鍵の要素から、読み直しに渡す入力を作る（正規化した URL で読む）。 */
-function keyedInput(urlKey: string, methodKey: string, pinKey: string): CheckReadInput {
-  return { url: urlKey, method: methodKey || undefined, ...(pinKey ? { observatoryId: pinKey } : {}) };
+function keyedInput(urlKey: string, methodKey: string, networkKey: string, pinKey: string): CheckReadInput {
+  return {
+    url: urlKey,
+    method: methodKey || undefined,
+    ...(networkKey ? { network: networkKey } : {}),
+    ...(pinKey ? { observatoryId: pinKey } : {}),
+  };
 }
 
 export type CheckSellerCachedPayload = {
@@ -163,7 +174,7 @@ export type CheckSellerCacheTiming = CheckSellerCacheTimingFull;
 
 export type GetCheckSellerCached = (
   deps: CheckSellerDeps,
-  input: { url: string; method?: string; observatoryId?: string },
+  input: { url: string; method?: string; observatoryId?: string; network?: string },
   timing?: CheckSellerCacheTiming,
 ) => Promise<CheckSellerOutput>;
 
@@ -320,18 +331,18 @@ async function deliverPrefetchOrWait(
 
 export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
   return async (deps, input, timing) => {
-    const parts = checkSellerCacheKeyParts(input.url, input.method);
+    const parts = checkSellerCacheKeyParts(input.url, input.method, input.network);
     // 正規化で伸びて照会の上限を超える URL は、正規化した形では引けないのでキャッシュを通さない。
     if (parts === null || classifyQuery(parts[0]).kind !== "url") {
       markPath(timing, "direct");
       return finishFreshRead(deps, await readCheckSellerFresh(deps, input, timing));
     }
 
-    const [urlKey, methodKey] = parts;
+    const [urlKey, methodKey, networkKey] = parts;
     // 出品の id で引く読み（記録ページのカード・?endpoint=）も同じ 60 秒の鍵に載せる。id は鍵の要素に入れ、URL だけの読みと混ぜない。
     const pinKey = pinKeyOf(input.observatoryId);
-    const storeK = storeKey(urlKey, methodKey, pinKey);
-    const keyInput = keyedInput(urlKey, methodKey, pinKey);
+    const storeK = storeKey(urlKey, methodKey, networkKey, pinKey);
+    const keyInput = keyedInput(urlKey, methodKey, networkKey, pinKey);
     const read = cache(
       async (): Promise<CheckSellerCachedPayload> => {
         // 読み始めの時刻で数える（合流した時は先に始めた読みの時刻）。読み終わりや合流した時刻で数えると、その分だけ 60 秒を超える。
@@ -341,7 +352,7 @@ export function makeGetCheckSellerCached(cache: CacheFn): GetCheckSellerCached {
         return payloadFromFresh(fresh, startedAt);
       },
       // v4（2026-12-10）: 本文に same_resource_listings が入り、出品の id の要素が増えた。v3 (F19): alternatives。
-      ["check-seller:v4", urlKey, methodKey, pinKey],
+      ["check-seller:v5", urlKey, methodKey, networkKey, pinKey],
       { revalidate: CHECK_SELLER_CACHE_SECONDS, tags: ["check-seller"] },
     );
 

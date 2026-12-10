@@ -637,7 +637,7 @@ test("cached wrapper matches CHECK_SELLER_CACHE_SECONDS and has no catch inside 
   const src = readFileSync("src/lib/api/check-seller-cache.ts", "utf8");
   const inner = src.slice(src.indexOf("const read = cache("), src.indexOf("try {", src.indexOf("const read = cache(")));
   assert.match(src, new RegExp(`revalidate: CHECK_SELLER_CACHE_SECONDS`));
-  assert.match(src, /\["check-seller:v4", urlKey, methodKey, pinKey\]/);
+  assert.match(src, /\["check-seller:v5", urlKey, methodKey, networkKey, pinKey\]/);
   assert.doesNotMatch(src, /`\$\{c\.url\}\|\$\{m\}`/);
   assert.equal(CHECK_SELLER_CACHE_SECONDS, 60);
   assert.doesNotMatch(inner, /\bcatch\b/, "no catch inside unstable_cache");

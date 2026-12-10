@@ -169,6 +169,8 @@ export const INPUT_TEXT = {
   url:
     "Required. The x402 URL as an absolute https URL (up to 2048 characters). Example: https://api.exa.ai/search. Bare host paths such as api.exa.ai/search are rejected.",
   method: "The HTTP method of the listing, such as GET or POST. Leave it out to look up GET first and then POST.",
+  listing_network:
+    "Optional CAIP-2 or slug (base, solana, …). When several listings share this URL and method, picks the primary row on that chain before the default sibling order.",
   sellerUrl:
     "Required. Any https URL on your seller host (up to 2048 characters). Example: https://llm.gedx402.com/v1/chat.",
   query:
@@ -219,6 +221,7 @@ export const ERROR_TEXT = {
   missing_endpoint_url:
     "Pass url: any https URL on your host, such as https://llm.gedx402.com/v1/chat or https://api.exa.ai/search.",
   invalid_method: "method must be 1 to 10 letters, such as GET or POST.",
+  invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
