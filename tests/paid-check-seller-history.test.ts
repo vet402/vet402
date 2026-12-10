@@ -273,3 +273,23 @@ test("keyless check watch carries signup URL and POST example", async () => {
   const mcp = await checkSeller(deps, { url: URL });
   assert.deepEqual(mcp.watch, CHECK_SELLER_WATCH_HINT);
 });
+
+test("dedupe merges only an adjacent echo of the same transition, never across a reverse change", async () => {
+  const { dedupePaidCheckSellerHistoryChanges } = await import("@/lib/paid-check/seller-verdict-history");
+  const ev = "https://vet402.com/observatory/e/x";
+  const row = (sec: number, from: string, to: string, reason: string) => ({
+    at: new Date(Date.UTC(2026, 11, 10, 0, 0, sec)).toISOString(), from, to, reason, evidenceUrl: ev,
+  });
+  // 訂正 fail→pass（T0）、逆向き pass→fail（T20）、別の fail→pass（T40）: 3件とも残り、先頭は T40。
+  const three = dedupePaidCheckSellerHistoryChanges([
+    row(0, "fail", "pass", "reverify"),
+    row(20, "pass", "fail", "verdict_changed"),
+    row(40, "fail", "pass", "verdict_changed"),
+  ] as never);
+  assert.deepEqual(three.map((c) => `${c.at.slice(17, 19)} ${c.from}>${c.to}`), ["40 fail>pass", "20 pass>fail", "00 fail>pass"]);
+  // 同じ遷移の verdict_changed と訂正が隣り合えば1行（訂正を残す）。
+  const pair = dedupePaidCheckSellerHistoryChanges([row(0, "fail", "pass", "reverify"), row(5, "fail", "pass", "verdict_changed")] as never);
+  assert.equal(pair.length, 1);
+  assert.equal(pair[0]!.reason, "reverify");
+});
+

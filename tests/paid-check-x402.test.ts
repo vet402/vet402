@@ -440,3 +440,32 @@ test("MPP: a signature already used is refused before any RPC read", async () =>
   assert.deepEqual(out, { error: "signature_reused" });
   assert.equal(rpcReads, 0);
 });
+
+test("x402: the no-record answer with charged false carries a signature that verifies on the final body", async () => {
+  const { generateKeyPairSync } = await import("node:crypto");
+  const sig = await import("@/lib/signing/response-signature");
+  const prev = process.env.VET402_RESPONSE_SIGNING_KEY;
+  const { privateKey } = generateKeyPairSync("ed25519");
+  process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  sig.resetResponseSigningCacheForTests();
+  const fx = facilitator(settled);
+  try {
+    const req = await paidRequest(await signedPayment());
+    const res = await handlePaidCheck(req, {
+      // 無料の答えと同じく、署名つきで返る（signedJson）。
+      handleCheck: async (r: Request) => sig.signedJson(r, NO_RECORD),
+      recordOverage: async () => {
+        throw new Error("must not record");
+      },
+    } as never);
+    const body = await res.json();
+    assert.equal(body.charged, false);
+    const u = new globalThis.URL(req.url);
+    assert.equal(sig.verifyResponseSignature(res.headers.get("Vet402-Signature"), u.pathname + u.search, body, sig.getResponseSigningJwks()), true);
+  } finally {
+    fx.restore();
+    if (prev === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+    else process.env.VET402_RESPONSE_SIGNING_KEY = prev;
+    sig.resetResponseSigningCacheForTests();
+  }
+});

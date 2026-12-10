@@ -179,7 +179,14 @@ export function dedupePaidCheckSellerHistoryChanges(
   });
   const kept: PaidCheckSellerHistoryChange[] = [];
   for (const row of sorted) {
-    const idx = kept.findIndex((prev) => sameCloseTransition(prev, row));
+    // 同じ出品で直前（時刻が一つ新しい）に残した行とだけ比べる。間に別の遷移（逆向きなど）があれば別の遷移として残す。
+    let idx = -1;
+    for (let i = kept.length - 1; i >= 0; i--) {
+      if (kept[i]!.evidenceUrl && kept[i]!.evidenceUrl === row.evidenceUrl) {
+        idx = sameCloseTransition(kept[i]!, row) ? i : -1;
+        break;
+      }
+    }
     if (idx === -1) {
       kept.push(row);
       continue;

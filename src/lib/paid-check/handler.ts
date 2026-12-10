@@ -25,6 +25,7 @@ import { claimMppSignature } from "./ledger";
 import { recordOveragePayment } from "./ledger";
 import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { signedJson } from "@/lib/signing/response-signature";
 
 /**
  * Same rule as the RWA paid route: past this point a settle (up to 15 s at the
@@ -87,11 +88,18 @@ function payment402(
   return NextResponse.json(error ? { error, charged: false } : { error: "payment_required" }, { status: 402, headers });
 }
 
-async function attachChargedFalse(res: Response): Promise<Response> {
+async function attachChargedFalse(res: Response, request: Request): Promise<Response> {
   const body = await res.clone().json().catch(() => ({}));
   const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
+  headers.delete("content-length");
+  // 2026-12-10: charged:false を足した本文に、足す前の Vet402-Signature を残すと検証が落ちる。
+  // 元の答えに署名があったときだけ、足した後の本文で同じ path に署名し直す（鍵が無ければ署名しない）。
+  if (headers.has("Vet402-Signature")) {
+    headers.delete("Vet402-Signature");
+    return signedJson(request, merged, { status: res.status, headers });
+  }
   return NextResponse.json(merged, { status: res.status, headers });
 }
 
@@ -188,11 +196,11 @@ export async function handlePaidCheck(
 
     const answer = await check(request, checkDeps);
     if (answer.status !== 200) {
-      return attachChargedFalse(answer) as Promise<NextResponse>;
+      return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
     const answerBody = await answer.clone().json();
     if (isNoRecordAnswer(answerBody)) {
-      return attachChargedFalse(answer) as Promise<NextResponse>;
+      return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
 
     if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
@@ -251,7 +259,7 @@ export async function handlePaidCheck(
     // same credential can still buy the answer before the challenge expires.
     const answer = await check(request, checkDeps);
     if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
-      return attachChargedFalse(answer) as Promise<NextResponse>;
+      return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
     if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
     const claimed = await (mppDeps.claimSignature ?? claimMppSignature)(verified.signature);
@@ -322,7 +330,7 @@ async function handleMppPull(
 
   const answer = await check(request, checkDeps);
   if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
-    return attachChargedFalse(answer) as Promise<NextResponse>;
+    return attachChargedFalse(answer, request) as Promise<NextResponse>;
   }
   if (now() - started > PAID_CHECK_PULL_BROADCAST_BY_MS) return tooSlow();
 
