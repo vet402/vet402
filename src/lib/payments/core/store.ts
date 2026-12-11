@@ -76,7 +76,8 @@ export interface PaymentStore {
   insertFirstSightSettled(a: NewAuthorization, s: { tx: string; ledger: LedgerEntry }): Promise<boolean>;
   /**
    * Pro: この口座で、新しい支払いを止める行。
-   * released・failed・settled・生きているリースは含まない（open-pro.ts）。
+   * released は valid_before より前だけ。生きているリースの settling も含む。
+   * failed・settled・期限後の released は含まない（open-pro.ts）。
    */
   listOpenProRows(accountId: string, limit: number): Promise<PaymentRow[]>;
   /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */

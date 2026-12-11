@@ -11,7 +11,7 @@
 --   1. DELETE と TRUNCATE を拒む
 --   2. 同一性・auth_hash・pay_to・asset・value・窓・binding・product・rail・facilitator・settle_body・origin・created_at は変えない
 --   3. failed は何も変えない。settled は fulfilled_at・chain_confirmed_at を NULL から 1 回だけ、last_error・updated_at だけ変えてよい
---   4. 遷移は machine.ts の表だけ（released → settling は無い）
+--   4. 遷移は machine.ts の表だけ。released → settling は pro_usdc かつ valid_before が今より先のときだけ（同じ署名の送り直し）
 --   5. settle_calls・unresolved_calls は減らない。settle_calls を増やせるのは、切れていないリースを持つ要求だけ
 --   6. first_sent_at・facilitator_payment_id・payment_response は一度入ったら変えない
 --   7. settling → settling（リースの引き継ぎ）は、元のリースが切れているときだけ
@@ -118,7 +118,10 @@ BEGIN
       ('received', 'settling'), ('received', 'released'), ('received', 'settled'), ('received', 'failed'),
       ('settling', 'settling'), ('settling', 'pending'), ('settling', 'released'), ('settling', 'settled'), ('settling', 'failed'),
       ('pending', 'settling'), ('pending', 'settled'), ('pending', 'failed'),
-      ('released', 'settled'), ('released', 'failed'));
+      ('released', 'settled'), ('released', 'failed'))
+      OR (OLD.state = 'released' AND NEW.state = 'settling'
+          AND OLD.product = 'pro_usdc'
+          AND OLD.valid_before > extract(epoch FROM now()));
     IF NOT allowed THEN
       RAISE EXCEPTION 'payment_authorizations: % -> % refused (rule 4)', OLD.state, NEW.state;
     END IF;

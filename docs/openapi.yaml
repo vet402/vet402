@@ -8043,12 +8043,35 @@ paths:
         After settle the row becomes `settled` with its transaction and Pro is
         applied. If that write fails, the next request finishes the grant
         without a second settle (until then 503 `pro_grant_pending`, `charged:
-        true`). If settle's answer is not known (503 `settlement_unknown`,
-        `charged: "unknown"`) or the facilitator says it did not settle (HTTP
-        202), the row stays open. While a row is open, a request without
-        `PAYMENT-SIGNATURE`, or with that authorization, gets HTTP 202
-        `pro_grant_pending` with `charged: "unknown"`: do not pay again. An
-        authorization with another nonce is another purchase.
+        true`).         If settle's answer is not known (503 `settlement_unknown`,
+        `charged: "unknown"`) or the facilitator refuses before broadcast
+        (402, `charged: false`, for example `insufficient_funds`), the row
+        stays open. While a `received`, `pending`, or expired-lease `settling`
+        row is open, a request without `PAYMENT-SIGNATURE` gets HTTP 202
+        `pro_grant_pending` with `charged: "unknown"` and detail
+        `Do not pay again. This payment is still being confirmed.`
+
+        A `released` row blocks a new payment until that row's `valid_before`
+        (unix seconds). The column is written when the row is inserted and is
+        not cleared on release. A request with no signature, or with a
+        different nonce, is HTTP 202 `previous_authorization_live`,
+        `charged: false`, with `previous_authorization_valid_until` (UTC
+        ISO-8601 of `valid_before`) and `retry_after` (seconds until then; the
+        same number is the `Retry-After` header). The detail says the previous
+        signature is valid until that time, that adding USDC and sending the
+        same signature pays, and that a new signature works after that time.
+        Sending that same signature before `valid_before` settles again and
+        grants the 30 days once. At and after `valid_before` the row does not
+        block. The cron still reads `released` rows, including after
+        `valid_before`, and grants once if that signature settled on chain
+        inside the window.
+
+        While a `settling` row holds a live lease, another nonce is not
+        settled. The response is HTTP 202 with the same fields:
+        `pro_grant_pending`, `charged: "unknown"`, `retry_after` 30,
+        `previous_authorization_valid_until` (that authorization's
+        `valid_before` as UTC ISO-8601), and a detail that says to check the
+        result in a few tens of seconds.
 
         Open rows are decided on chain without a second settle. USDC runs an
         authorization only while validAfter < block time < validBefore, so the
@@ -8088,13 +8111,17 @@ paths:
           description: missing_api_key or invalid_api_key. No payment terms.
         "202":
           description: >
-            `pro_grant_pending` with `charged: "unknown"`. A reserved or
-            unknown row is open: settle may still be running, the facilitator
-            answered that it did not settle, or the chain has not decided yet.
-            Do not pay again. It ends when the chain shows the payment (200)
-            or proves it unpaid (402, `error` `canceled`, `expired_unused`, or
-            `used_elsewhere`), at the latest 60
-            seconds after validBefore while the chain can be read.
+            `pro_grant_pending` with `charged: "unknown"` while a reserved or
+            unknown row is open (`detail`: do not pay again; it ends when the
+            chain shows the payment or proves it unpaid).
+            `previous_authorization_live` with `charged: false` while a
+            `released` row is still before `valid_before`:
+            `previous_authorization_valid_until` (UTC ISO-8601) and
+            `retry_after` (seconds until a new signature is accepted; also
+            `Retry-After`). Resend the same signature to pay; after that time
+            a new signature works. A live `settling` lease uses the same
+            fields, `retry_after` 30, and says to check the result in a few
+            tens of seconds. Another nonce is not settled in either case.
         "402":
           description: >
             Payment required when no reserved or unknown row is open, or this

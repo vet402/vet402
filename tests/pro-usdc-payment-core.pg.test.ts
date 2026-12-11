@@ -282,4 +282,68 @@ if (!TEST_DB) {
     `);
     assert.equal(await planEnforcedForKey("pro", id, now), "pro");
   });
+
+  test("released pro keeps valid_before: it blocks and can be claimed only while that time is ahead", async () => {
+    const { db, sql, store } = await setup();
+    const future = Math.floor(Date.now() / 1000) + 3_600;
+    const accountId = randomUUID();
+    const live = freshPro(accountId);
+    live.row.validBefore = future;
+    live.row.validAfter = future - 100;
+    assert.equal(await store.insertReceived(live.row), true);
+    const token = randomUUID();
+    assert.ok(await store.claim(live.key, live.row.authHash, token));
+    assert.equal(await store.markSending(live.key, token), true);
+    assert.equal(await store.finishReleased(live.key, token, "insufficient_funds"), true);
+    const kept = await store.get(live.key);
+    assert.equal(kept?.state, "released");
+    assert.equal(kept?.validBefore, future);
+    const open = await store.listOpenProRows(accountId, 10);
+    assert.equal(open.length, 1);
+    assert.equal(open[0]?.validBefore, future);
+    const reclaimed = await store.claim(live.key, live.row.authHash, randomUUID());
+    assert.equal(reclaimed?.state, "settling");
+    assert.equal(reclaimed?.leaseActive, true);
+
+    const pastAccount = randomUUID();
+    const past = freshPro(pastAccount);
+    assert.equal(await store.insertReceived(past.row), true);
+    const pastToken = randomUUID();
+    assert.ok(await store.claim(past.key, past.row.authHash, pastToken));
+    assert.equal(await store.markSending(past.key, pastToken), true);
+    assert.equal(await store.finishReleased(past.key, pastToken, "insufficient_funds"), true);
+    assert.equal((await store.get(past.key))?.validBefore, 2_000);
+    assert.equal((await store.listOpenProRows(pastAccount, 10)).length, 0);
+    assert.equal(await store.claim(past.key, past.row.authHash, randomUUID()), null);
+    assert.equal((await store.get(past.key))?.state, "released");
+
+    const paid = freshPaidCheck();
+    assert.equal(await store.insertReceived(paid.row), true);
+    const paidToken = randomUUID();
+    assert.ok(await store.claim(paid.key, paid.row.authHash, paidToken));
+    assert.equal(await store.finishReleased(paid.key, paidToken, "insufficient_funds"), true);
+    assert.equal(await store.claim(paid.key, paid.row.authHash, randomUUID()), null);
+
+    const n = Number(rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM payment_authorizations`))[0]?.n ?? 0);
+    const read = await store.listProRowsToResolve(n + 1);
+    assert.equal(read.some((r) => r.nonce === past.key.nonce && r.state === "released"), true);
+    assert.equal(read.some((r) => r.nonce === live.key.nonce), false, "the reclaimed row holds a live lease");
+  });
+
+  test("a live settling lease is listed as an open Pro row and is not chain-read", async () => {
+    const { db, sql, store } = await setup();
+    const accountId = randomUUID();
+    const f = freshPro(accountId);
+    const ahead = Math.floor(Date.now() / 1000) + 600;
+    f.row.validBefore = ahead;
+    f.row.validAfter = ahead - 100;
+    assert.equal(await store.insertReceived(f.row), true);
+    const claimed = await store.claim(f.key, f.row.authHash, randomUUID());
+    assert.equal(claimed?.leaseActive, true);
+    const open = await store.listOpenProRows(accountId, 10);
+    assert.equal(open.some((r) => r.nonce === f.key.nonce && r.leaseActive), true);
+    const n = Number(rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM payment_authorizations`))[0]?.n ?? 0);
+    const read = await store.listProRowsToResolve(n + 1);
+    assert.equal(read.some((r) => r.nonce === f.key.nonce), false);
+  });
 }

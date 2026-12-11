@@ -100,7 +100,10 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         UPDATE payment_authorizations
         SET state = 'settling', lease_token = ${token}::uuid, lease_until = now() + make_interval(secs => ${LEASE_SECONDS})
         WHERE ${keyWhere(k)} AND auth_hash = ${authHash}
-          AND (state = 'received' OR (state = 'pending' AND product = 'pro_usdc') OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0))
+          AND (state = 'received'
+            OR (state = 'pending' AND product = 'pro_usdc')
+            OR (state = 'settling' AND lease_until <= now() AND settle_calls = 0)
+            OR (state = 'released' AND product = 'pro_usdc' AND valid_before > extract(epoch FROM now())))
         RETURNING ${COLS}`),
 
     markSending: (k, token) =>
@@ -190,14 +193,14 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       return count(raw) === 1;
     },
 
-    // proRowBlocksNewPayment と同じ。放送前に断った行は含めない。
+    // proRowBlocksNewPayment と同じ。released は valid_before より前だけ。生きているリースの settling も含む。
     listOpenProRows: (accountId, limit) =>
       many(sql`
         SELECT ${COLS} FROM payment_authorizations
         WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
           AND (
-            state IN ('received', 'pending')
-            OR (state = 'settling' AND lease_until <= now())
+            state IN ('received', 'pending', 'settling')
+            OR (state = 'released' AND valid_before > extract(epoch FROM now()))
           )
         ORDER BY created_at ASC
         LIMIT ${limit}`),

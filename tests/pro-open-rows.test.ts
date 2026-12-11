@@ -21,29 +21,38 @@ const PAYER = "0x" + "ab".repeat(20);
 const ASSET = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 
 /**
- * 状態 × リース × settle_calls。blocks = 署名なし POST が「Do not pay again」にするか。
- * chainRead = cron がチェーンを読み直すか（released は止めないが、第三者の使用で settled になり得るので読む）。
+ * 状態 × リース × settle_calls。blocks = 新しい支払いを止めるか。
+ * released は validBefore の前だけ止める。生きているリースの settling も止める。
+ * chainRead = cron がチェーンを読み直すか（released は期限内でも期限後でも読む。生きているリースは読まない）。
  */
+const NOW_MS = Date.parse("2026-12-11T00:00:00.000Z");
+const NOW_SEC = NOW_MS / 1000;
+const FUTURE = NOW_SEC + 600;
+const PAST = NOW_SEC - 1;
+
 const TABLE: {
   state: PaymentState;
   leaseActive: boolean;
   settleCalls: number;
+  validBefore: number;
   blocks: boolean;
   chainRead: boolean;
 }[] = [
-  { state: "received", leaseActive: false, settleCalls: 0, blocks: true, chainRead: true },
-  { state: "settling", leaseActive: true, settleCalls: 0, blocks: false, chainRead: false },
-  { state: "settling", leaseActive: true, settleCalls: 1, blocks: false, chainRead: false },
-  { state: "settling", leaseActive: false, settleCalls: 0, blocks: true, chainRead: true },
-  { state: "settling", leaseActive: false, settleCalls: 1, blocks: true, chainRead: true },
-  { state: "pending", leaseActive: false, settleCalls: 0, blocks: true, chainRead: true },
-  { state: "pending", leaseActive: false, settleCalls: 1, blocks: true, chainRead: true },
-  { state: "released", leaseActive: false, settleCalls: 0, blocks: false, chainRead: true },
-  { state: "released", leaseActive: false, settleCalls: 1, blocks: false, chainRead: true },
-  { state: "settled", leaseActive: false, settleCalls: 0, blocks: false, chainRead: false },
-  { state: "settled", leaseActive: false, settleCalls: 1, blocks: false, chainRead: false },
-  { state: "failed", leaseActive: false, settleCalls: 0, blocks: false, chainRead: false },
-  { state: "failed", leaseActive: false, settleCalls: 1, blocks: false, chainRead: false },
+  { state: "received", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "settling", leaseActive: true, settleCalls: 0, validBefore: FUTURE, blocks: true, chainRead: false },
+  { state: "settling", leaseActive: true, settleCalls: 1, validBefore: FUTURE, blocks: true, chainRead: false },
+  { state: "settling", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "settling", leaseActive: false, settleCalls: 1, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "pending", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "pending", leaseActive: false, settleCalls: 1, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "released", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "released", leaseActive: false, settleCalls: 1, validBefore: FUTURE, blocks: true, chainRead: true },
+  { state: "released", leaseActive: false, settleCalls: 0, validBefore: PAST, blocks: false, chainRead: true },
+  { state: "released", leaseActive: false, settleCalls: 1, validBefore: PAST, blocks: false, chainRead: true },
+  { state: "settled", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: false, chainRead: false },
+  { state: "settled", leaseActive: false, settleCalls: 1, validBefore: FUTURE, blocks: false, chainRead: false },
+  { state: "failed", leaseActive: false, settleCalls: 0, validBefore: FUTURE, blocks: false, chainRead: false },
+  { state: "failed", leaseActive: false, settleCalls: 1, validBefore: FUTURE, blocks: false, chainRead: false },
 ];
 
 function nonceOf(i: number): string {
@@ -60,9 +69,11 @@ function put(
     product?: "pro_usdc" | "paid_check";
     accountId?: string;
     fulfilled?: boolean;
+    validBefore?: number;
+    nowMs?: number;
   },
 ): void {
-  const now = Date.now();
+  const now = input.nowMs ?? Date.now();
   const settling = input.state === "settling";
   const leaseUntil = settling ? (input.leaseActive ? now + 60_000 : now - 1_000) : null;
   const tx = input.state === "settled" ? "0x" + input.nonce.slice(2) : null;
@@ -75,7 +86,7 @@ function put(
     asset: ASSET,
     valueAtomic: PRO_USDC_PRICE_ATOMIC,
     validAfter: 1,
-    validBefore: 9_999_999,
+    validBefore: input.validBefore ?? 9_999_999,
     rail: "x402_exact",
     product: input.product ?? "pro_usdc",
     facilitator: "cdp",
@@ -103,13 +114,17 @@ function ledgerFor() {
   return Promise.resolve({ rail: "x402" as const, payer: PAYER, route: "pro:usdc-30d", isOwnWallet: false });
 }
 
-test("状態の表: お金が動いていない行は開いた行に数えない。released は止めないが cron は読む", async () => {
-  const store = createMemoryPaymentStore();
+test("状態の表: released は validBefore の前だけ止め、生きているリースも止める。cron は released を読む", async () => {
+  const store = createMemoryPaymentStore({ now: () => NOW_MS });
   store.accounts.set(ACCOUNT, { plan: "free", proUntil: null, stripeSubscriptionId: null });
   TABLE.forEach((row, i) => {
-    assert.equal(proRowBlocksNewPayment(row), row.blocks, `${row.state} lease=${row.leaseActive} settle=${row.settleCalls}`);
+    assert.equal(
+      proRowBlocksNewPayment({ ...row, nowSec: NOW_SEC }),
+      row.blocks,
+      `${row.state} lease=${row.leaseActive} settle=${row.settleCalls} before=${row.validBefore > NOW_SEC}`,
+    );
     assert.equal(proRowNeedsChainRead(row), row.chainRead, `${row.state} chain`);
-    put(store, { nonce: nonceOf(i + 1), ...row });
+    put(store, { nonce: nonceOf(i + 1), ...row, nowMs: NOW_MS });
   });
   put(store, { nonce: nonceOf(90), state: "pending", settleCalls: 1, leaseActive: false, product: "paid_check" });
   put(store, { nonce: nonceOf(91), state: "pending", settleCalls: 1, leaseActive: false, accountId: OTHER });
@@ -127,18 +142,22 @@ test("状態の表: お金が動いていない行は開いた行に数えない
   assert.equal(readNonces.has(nonceOf(90)), false, "paid_check is not resolved by the Pro sweep");
   assert.equal(openNonces.has(nonceOf(91)), false, "another account does not block this one");
   assert.equal(readNonces.has(nonceOf(91)), true, "the sweep reads every account");
-  assert.equal(TABLE.length, 13);
+  assert.equal(TABLE.length, 15);
 });
 
-test("Postgres の listOpenProRows は released を含めず、読み直しの一覧は released を含む", () => {
+test("Postgres の listOpenProRows は期限内の released と生きている settling を含め、読み直しは released を残す", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/payments/core/store-pg.ts"), "utf8");
   const open = src.slice(src.indexOf("listOpenProRows:"), src.indexOf("fulfillProGrant"));
   const read = src.slice(src.indexOf("listProRowsToResolve:"), src.indexOf("listSettledUnfulfilledPro"));
   assert.match(open, /received/);
   assert.match(open, /pending/);
-  assert.doesNotMatch(open, /released/);
+  assert.match(open, /settling/);
+  assert.match(open, /released/);
+  assert.match(open, /valid_before > extract\(epoch FROM now\(\)\)/);
+  assert.doesNotMatch(open, /lease_until <= now\(\)/);
   assert.match(read, /released/);
   assert.match(read, /pro_usdc/);
+  assert.match(read, /lease_until <= now\(\)/);
 });
 
 test("pending を 1 回だけ付与し、2 回目は期間を延ばさない", async () => {
@@ -161,6 +180,37 @@ test("pending を 1 回だけ付与し、2 回目は期間を延ばさない", a
   assert.equal(second.granted, 0);
   assert.equal(second.settled, 0);
   assert.equal(store.accounts.get(ACCOUNT)?.proUntil, until);
+});
+
+test("期限内の released は新しい支払いを止め、cron は着金を 1 回だけ付与する", async () => {
+  const now = Date.parse("2026-12-11T00:00:00.000Z");
+  const store = createMemoryPaymentStore({ now: () => now });
+  store.accounts.set(ACCOUNT, { plan: "free", proUntil: null, stripeSubscriptionId: null });
+  put(store, {
+    nonce: nonceOf(2),
+    state: "released",
+    settleCalls: 1,
+    leaseActive: false,
+    validBefore: now / 1000 + 600,
+    nowMs: now,
+  });
+  assert.equal((await store.listOpenProRows(ACCOUNT, 5)).length, 1);
+  const tx = "0x" + "55".repeat(32);
+  const summary = await sweepProOpenRows({
+    store,
+    resolver: { resolve: async (): Promise<ChainResolution> => ({ kind: "settled", tx }) },
+    ledgerFor,
+    now: () => now,
+  });
+  assert.equal(summary.granted, 1);
+  const again = await sweepProOpenRows({
+    store,
+    resolver: { resolve: async () => { throw new Error("should not read a settled row"); } },
+    ledgerFor,
+    now: () => now,
+  });
+  assert.equal(again.granted, 0);
+  assert.equal(again.examined, 0);
 });
 
 test("released は開いた行ではないが、第三者の着金は cron が 1 回だけ付与する", async () => {

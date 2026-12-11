@@ -73,6 +73,55 @@ function json(body: unknown, status: number, headers: Record<string, string> = {
   return NextResponse.json(body, { status, headers: { ...noStore, ...headers } });
 }
 
+/** 生きているリースのあいだ、結果を確かめに来る秒数。リースそのもの（62 秒）は変えない。 */
+const SETTLING_RETRY_AFTER_SEC = 30;
+
+function validUntilIso(validBeforeSec: number): string {
+  return new Date(validBeforeSec * 1000).toISOString();
+}
+
+function previousAuthorizationLive(c: Ctx, validBeforeSec: number): NextResponse {
+  const nowSec = Math.floor(c.now() / 1000);
+  const until = validUntilIso(validBeforeSec);
+  const retryAfter = Math.max(1, validBeforeSec - nowSec);
+  return json(
+    {
+      error: "previous_authorization_live",
+      charged: false,
+      previous_authorization_valid_until: until,
+      retry_after: retryAfter,
+      detail: `The previous signature is valid until ${until}. Add USDC and send that same signature again to pay. After that time you can pay with a new signature.`,
+    },
+    202,
+    { "Retry-After": String(retryAfter) },
+  );
+}
+
+function settlingWait(c: Ctx, validBeforeSec: number): NextResponse {
+  const until = validUntilIso(validBeforeSec);
+  return json(
+    {
+      error: "pro_grant_pending",
+      charged: "unknown",
+      previous_authorization_valid_until: until,
+      retry_after: SETTLING_RETRY_AFTER_SEC,
+      detail: "A payment is settling. Check the result in a few tens of seconds. Do not start a new payment until then.",
+    },
+    202,
+    { "Retry-After": String(SETTLING_RETRY_AFTER_SEC) },
+  );
+}
+
+/** 新しい nonce を止めるのは、期限内の released と、生きているリースの settling だけ。 */
+function blockNewPayment(c: Ctx, rows: PaymentRow[]): NextResponse | null {
+  const nowSec = Math.floor(c.now() / 1000);
+  const lease = rows.find((r) => r.state === "settling" && r.leaseActive);
+  if (lease) return settlingWait(c, lease.validBefore);
+  const released = rows.filter((r) => r.state === "released" && nowSec < r.validBefore);
+  if (released.length === 0) return null;
+  return previousAuthorizationLive(c, Math.max(...released.map((r) => r.validBefore)));
+}
+
 function challenge(error?: string) {
   const accepts = [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO })];
   return {
@@ -190,20 +239,35 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   const open = await store.listOpenProRows(account.id, PRO_USDC_MAX_SWEEP_ROWS + 1);
   let fromChain: Awaited<ReturnType<typeof store.fulfillProGrant>> & { tx: string } | null = null;
   let stillOpen = false;
+  let liveLeaseUntil: number | null = null;
+  let releasedUntil: number | null = null;
+  const nowSec = Math.floor(c.now() / 1000);
+  const noteReleased = (row: PaymentRow) => {
+    if (row.state === "released" && nowSec < row.validBefore) {
+      releasedUntil = releasedUntil === null ? row.validBefore : Math.max(releasedUntil, row.validBefore);
+    }
+  };
   for (let i = 0; i < open.length; i++) {
     const row = open[i]!;
     if (i >= PRO_USDC_MAX_SWEEP_ROWS) {
       stillOpen = true;
+      noteReleased(row);
       break;
+    }
+    if (row.state === "settling" && row.leaseActive) {
+      liveLeaseUntil = liveLeaseUntil === null ? row.validBefore : Math.min(liveLeaseUntil, row.validBefore);
+      continue;
     }
     const budget = Math.min(msLeft(c) - PRO_USDC_AFTER_SETTLE_MS, SWEEP_ROW_BUDGET_MS);
     if (budget < MIN_RESOLVE_MS) {
       stillOpen = true;
+      noteReleased(row);
       continue;
     }
     const resolved = await resolveRow(c, row);
     if (!resolved) {
       stillOpen = true;
+      noteReleased(row);
       continue;
     }
     if (resolved.state === "failed") continue;
@@ -220,6 +284,8 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
       headers: { ...noStore, "X-Payment-Status": "already_recorded" },
     })) as NextResponse;
   }
+  if (liveLeaseUntil !== null) return settlingWait(c, liveLeaseUntil);
+  if (releasedUntil !== null) return previousAuthorizationLive(c, releasedUntil);
   if (stillOpen) {
     return json(
       { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
@@ -280,13 +346,22 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   }
   if (row.state === "settled" && row.tx) return tryGrant(c, intake.key, row.tx);
   if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
-  if (row.state === "released") return refuse402(c, row.releaseReason ?? "payment_released");
+  if (row.state === "released") {
+    if (Math.floor(c.now() / 1000) < row.validBefore) return claimAndSettle(c, intake);
+    return refuse402(c, row.releaseReason ?? "payment_released");
+  }
+  if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
   if (row.state === "pending" || row.state === "received" || row.state === "settling") {
     const resolved = await resolveRow(c, row);
     const latest = resolved ?? (await c.deps.store.get(intake.key));
     if (latest?.state === "settled" && latest.tx) return tryGrant(c, intake.key, latest.tx);
     if (latest?.state === "failed") return refuse402(c, latest.failureReason ?? "payment_failed");
-    if (latest?.state === "pending" || latest?.state === "received" || (latest?.state === "settling" && latest.leaseActive)) {
+    if (latest?.state === "settling" && latest.leaseActive) return settlingWait(c, latest.validBefore);
+    if (latest?.state === "released") {
+      if (Math.floor(c.now() / 1000) < latest.validBefore) return claimAndSettle(c, intake);
+      return refuse402(c, latest.releaseReason ?? "payment_released");
+    }
+    if (latest?.state === "pending" || latest?.state === "received") {
       return json(
         { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
         202,
@@ -319,6 +394,10 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
   const claimed = await store.claim(intake.key, intake.hash, token).catch(() => null);
   if (!claimed) {
     const row = await store.get(intake.key);
+    if (row?.state === "released") {
+      if (Math.floor(c.now() / 1000) < row.validBefore) return previousAuthorizationLive(c, row.validBefore);
+      return refuse402(c, row.releaseReason ?? "payment_released");
+    }
     if (row) return continueRow(c, intake, row);
     return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
   }
@@ -380,6 +459,9 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const intake = intakeOf(c, payment, account.id);
   const existing = await c.deps.store.get(intake.key);
   if (existing) return continueRow(c, intake, existing);
+  const blockers = await c.deps.store.listOpenProRows(account.id, PRO_USDC_MAX_SWEEP_ROWS + 1);
+  const blocked = blockNewPayment(c, blockers);
+  if (blocked) return blocked;
   if (pastValidity) return refuse402(c, "valid_before_too_soon");
   if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
     return refuse402(c, "valid_before_too_late");

@@ -1,6 +1,6 @@
 // 2026-12-10 D1 B2: 支払いの芯の表 payment_authorizations のトリガーを実 Postgres で確かめる。
 //   - SQL（2026-11-30 → ledger-payment-key → payment-core）を 2 回流しても通る
-//   - DELETE・TRUNCATE・machine.ts に無い遷移（後戻り・released → settling）・台帳なしの settled・有効なリースの横取り・
+//   - DELETE・TRUNCATE・machine.ts に無い遷移（後戻り）・台帳なしの settled・有効なリースの横取り・
 //     呼び出し回数を減らす／リースなしで増やす → どれも例外
 //   - machine.ts の表にある遷移は通る。20 本同時の claim でリースは 1 つ
 //   - 台帳の挿入だけが落ちると、settled にならない（I11）
@@ -131,7 +131,7 @@ if (!TEST_DB) {
     return sql`UPDATE payment_authorizations SET ${sql.raw(cols[to])} WHERE network = 'eip155:8453' AND payer = ${k.payer} AND nonce = ${k.nonce}`;
   }
 
-  test("every transition outside machine.ts is refused by the trigger (back moves, released -> settling, out of settled/failed)", async () => {
+  test("every transition outside machine.ts is refused by the trigger (back moves, out of settled/failed)", async () => {
     const { PAYMENT_STATES, TRANSITIONS } = await import("@/lib/payments/core/machine");
     let refusedCount = 0;
     for (const from of PAYMENT_STATES) {
@@ -143,11 +143,12 @@ if (!TEST_DB) {
         refusedCount++;
       }
     }
-    // received→pending, settling→received, pending→received/released, released→received/settling/pending, settled→5, failed→5
-    assert.equal(refusedCount, 1 + 1 + 2 + 3 + 5 + 5);
+    // received→pending, settling→received, pending→received/released, released→received/pending, settled→5, failed→5
+    // released→settling は表にある。pro_usdc かつ valid_before が先のときだけトリガーが許す（paid_check と期限後は下の試験）。
+    assert.equal(refusedCount, 1 + 1 + 2 + 2 + 5 + 5);
   });
 
-  test("released -> settling is refused (B2: a released authorization is never submitted again)", async () => {
+  test("released -> settling is refused for paid_check and for a window that has already ended", async () => {
     const r = await rowIn("released");
     const msg = await refused(() => r.db.execute(moveSql(r.sql, r.key, "settling")));
     assert.match(msg ?? "", /released -> settling refused/);

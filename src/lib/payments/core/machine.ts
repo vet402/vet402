@@ -5,7 +5,7 @@
  *   received  入口の検査と verify を通り、行ができた。まだ何も送っていない
  *   settling  リースを持つ要求が facilitator を呼ぶところ／呼んでいる最中
  *   pending   settle を送った（送ったかもしれない）が、結果を証明できていない
- *   released  vet402 はこの認可を二度と出さない（charged:false を言った）。第三者の使用が見つかれば settled
+ *   released  放送前の拒否（charged:false）。pro_usdc だけ、validBefore より前なら settling に戻して同じ署名を送り直せる。期限後は戻さない。第三者の使用が見つかれば settled
  *   settled   お金が payTo に動き、台帳の行がある（終わり）
  *   failed    この認可でお金は動かず、もう動かない（チェーンの証明つき・終わり）
  */
@@ -16,7 +16,7 @@ export const TRANSITIONS: Record<PaymentState, readonly PaymentState[]> = {
   received: ["settling", "released", "settled", "failed"],
   settling: ["settling", "pending", "released", "settled", "failed"],
   pending: ["settling", "settled", "failed"],
-  released: ["settled", "failed"],
+  released: ["settling", "settled", "failed"],
   settled: [],
   failed: [],
 };

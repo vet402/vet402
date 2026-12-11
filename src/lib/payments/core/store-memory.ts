@@ -66,6 +66,13 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     const tokenChanged = old.state === "settling" && next.leaseToken !== old.leaseToken;
     if (next.state !== old.state || tokenChanged) {
       if (!canTransition(old.state, next.state)) fail(`${old.state} -> ${next.state} refused (rule 4)`);
+      if (
+        old.state === "released" &&
+        next.state === "settling" &&
+        (old.product !== "pro_usdc" || !(old.validBefore > Math.floor(now() / 1000)))
+      ) {
+        fail("released -> settling refused (rule 4)");
+      }
       if (old.state === "settling" && next.state === "settling" && (old.leaseUntil ?? 0) > now())
         fail("live lease taken over (rule 7)");
     }
@@ -140,10 +147,12 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async claim(k, authHash, token) {
       const r = get(k);
       if (!r || r.authHash !== authHash) return null;
+      const nowSec = Math.floor(now() / 1000);
       const ok =
         r.state === "received" ||
         (r.state === "pending" && r.product === "pro_usdc") ||
-        (r.state === "settling" && (r.leaseUntil ?? 0) <= now() && r.settleCalls === 0);
+        (r.state === "settling" && (r.leaseUntil ?? 0) <= now() && r.settleCalls === 0) ||
+        (r.state === "released" && r.product === "pro_usdc" && r.validBefore > nowSec);
       if (!ok) return null;
       const next = { ...r, state: "settling" as const, leaseToken: token, leaseUntil: now() + LEASE_MS };
       write(r, next);
@@ -228,7 +237,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       for (const r of rows.values()) {
         if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
         const seen = view(r);
-        if (!proRowBlocksNewPayment(seen)) continue;
+        if (!proRowBlocksNewPayment({ ...seen, nowSec: Math.floor(now() / 1000) })) continue;
         out.push(seen);
       }
       out.sort((a, b) => a.nonce.localeCompare(b.nonce));

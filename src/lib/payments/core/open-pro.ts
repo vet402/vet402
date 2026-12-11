@@ -5,28 +5,31 @@ export type ProOpenView = {
   state: PaymentState;
   leaseActive: boolean;
   settleCalls: number;
+  /** unix 秒。released を止めるかは、この値と nowSec で決める。 */
+  validBefore?: number;
+  /** unix 秒。released の判定に使う。無い released は止める（読めないまま通さない）。 */
+  nowSec?: number;
 };
 
 /**
- * 署名なしの Pro POST が「Do not pay again」で止める行。
+ * 新しい Pro の支払いを止める行。
  *
- * released は止めない。finishReleased は unresolved_calls = 0 かつ放送前の拒否のときだけ、
- * releaseReceived は未送信の received からだけ入る。どちらの入口でも、こちらの settle は
- * お金を動かしていない。署名は validBefore まで第三者が使え、released → settled は許される。
- * その読み直しは proRowNeedsChainRead（cron）が持つ。ここでは新しい支払いを止めない。
+ * released は、行に残っている validBefore より前だけ止める。finishReleased はその列を消さない。
+ * 期限以降（nowSec >= validBefore）は止めない。USDC は block.timestamp < validBefore のときだけ動く。
+ * 読み直しは proRowNeedsChainRead（cron）が、期限内でも期限後でも released を読む。
  *
- * pending（施設の settlement_unknown を含む）と、まだこちらが送り得る received・
- * 期限の切れた settling は止める。生きているリースの settling は、その要求が答えを持つので含めない。
- * failed は settle_calls が 0 でも 1 以上でも終わりであり、止めない。
+ * pending・received・settling は止める。生きているリースの settling も止める（settle の最中に別の nonce を通さない）。
+ * failed と settled は止めない。
  */
 export function proRowBlocksNewPayment(row: ProOpenView): boolean {
-  if (row.leaseActive) return false;
   switch (row.state) {
     case "pending":
     case "received":
     case "settling":
       return true;
     case "released":
+      if (row.validBefore === undefined || row.nowSec === undefined) return true;
+      return row.nowSec < row.validBefore;
     case "failed":
     case "settled":
       return false;
@@ -38,8 +41,8 @@ export function proRowBlocksNewPayment(row: ProOpenView): boolean {
 }
 
 /**
- * cron がチェーンを読む行。新しい支払いを止める行に加え、released も読む。
- * released を外すと、第三者の着金が付与されない。
+ * cron がチェーンを読む行。期限内の released も、期限後の released も読む。
+ * released を外すと、第三者の着金が付与されない。生きているリースは読まない。
  */
 export function proRowNeedsChainRead(row: ProOpenView): boolean {
   if (row.leaseActive) return false;

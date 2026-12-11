@@ -242,7 +242,7 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     },
   },
   {
-    name: "C11 pre-broadcast failure keeps the row and does not block a new payment",
+    name: "C11 pre-broadcast failure keeps validBefore and blocks a new payment until then",
     run: async (h) => {
       const sig = await h.sign("cb");
       const refused = await h.post(h.deps("failed"), sig);
@@ -251,10 +251,22 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
       assert.equal(rows.length, 1);
       assert.equal(rows[0]?.state, "released");
       assert.equal(rows[0]?.settleCalls, 1);
+      assert.equal(rows[0]?.validBefore, T0 / 1000 + 600);
       const open = await h.mem.payment.listOpenProRows(ACCOUNT, 5);
-      assert.equal(open.length, 0);
+      assert.equal(open.length, 1);
+      assert.equal(open[0]?.validBefore, T0 / 1000 + 600);
       const again = await h.post(h.deps());
-      assert.equal(again.status, 402);
+      assert.equal(again.status, 202);
+      const body = await again.json();
+      const until = new Date((T0 / 1000 + 600) * 1000).toISOString();
+      assert.equal(body.error, "previous_authorization_live");
+      assert.equal(body.charged, false);
+      assert.equal(body.previous_authorization_valid_until, until);
+      assert.equal(body.retry_after, 600);
+      assert.equal(again.headers.get("retry-after"), "600");
+      assert.equal(body.detail.includes(`valid until ${until}`), true);
+      assert.equal(body.detail.includes("same signature"), true);
+      assert.equal(body.detail.includes("new signature"), true);
     },
   },
   {
@@ -273,8 +285,19 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
       const d = h.deps();
       const [a, b] = await Promise.all([h.post(d, sig), h.post(d, sig)]);
       const [aj, bj] = await Promise.all([a.json(), b.json()]);
-      assert.deepEqual([a.status, b.status].sort(), [200, 200]);
-      assert.deepEqual([aj.extended, bj.extended].sort(), [false, true]);
+      const statuses = [a.status, b.status].sort();
+      const granted = [aj, bj].find((body) => body.extended === true);
+      assert.equal(granted?.extended, true);
+      if (statuses[1] === 200) {
+        assert.deepEqual(statuses, [200, 200]);
+        assert.deepEqual([aj.extended, bj.extended].sort(), [false, true]);
+      } else {
+        assert.deepEqual(statuses, [200, 202]);
+        const waiting = a.status === 202 ? aj : bj;
+        assert.equal(waiting.error, "pro_grant_pending");
+        assert.equal(waiting.retry_after, 30);
+        assert.equal(String(waiting.detail).includes("tens of seconds"), true);
+      }
       assert.equal(h.mem.payment.rows.size, 1);
       const row = [...h.mem.payment.rows.values()][0];
       assert.equal(row?.settleCalls, 1);
@@ -430,6 +453,104 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     },
   },
 ];
+
+test("released then a new payment before validBefore does not become 98 USDC; the same signature settles and grants", async () => {
+  const h = harness();
+  const nonce1 = `0x${"f1".repeat(32)}`;
+  const nonce2 = `0x${"f2".repeat(32)}`;
+  const sig = await h.sign("f1");
+  const refused = await h.post(h.deps("failed"), sig);
+  assert.equal(refused.status, 402);
+  assert.equal(h.chain.consumed(payer.address, nonce1), false);
+
+  const blocked = await h.post(h.deps("settled"), await h.sign("f2"));
+  assert.equal(blocked.status, 202);
+  const blockedBody = await blocked.json();
+  assert.equal(blockedBody.error, "previous_authorization_live");
+  assert.equal(h.chain.consumed(payer.address, nonce2), false);
+  assert.equal(h.mem.payment.rows.size, 1);
+  assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "free");
+
+  const paid = await h.post(h.deps("settled"), sig);
+  assert.equal(paid.status, 200);
+  const paidBody = await paid.json();
+  assert.equal(paidBody.extended, true);
+  assert.equal(h.chain.consumed(payer.address, nonce1), true);
+  assert.equal(h.chain.execution(payer.address, nonce1)?.value, PRO_USDC_PRICE_ATOMIC);
+  assert.equal(h.chain.consumed(payer.address, nonce2), false);
+  assert.equal(h.mem.payment.rows.size, 1);
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "settled");
+  assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "pro");
+  assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
+  assert.equal([...h.mem.payment.ledger.values()].length, 1);
+});
+
+test("after validBefore a released row does not block, and the old signature cannot move USDC", async () => {
+  const h = harness();
+  const nonce1 = `0x${"f5".repeat(32)}`;
+  await h.post(h.deps("failed"), await h.sign("f5"));
+  h.clock.ms = T0 + 600 * 1000;
+  const open = await h.post(h.deps());
+  assert.equal(open.status, 402);
+  const fresh = await signAuthorization({
+    nonce: `0x${"f6".repeat(32)}` as `0x${string}`,
+    validAfter: h.clock.ms / 1000 - 60,
+    validBefore: h.clock.ms / 1000 + 600,
+  });
+  const paid = await h.post(h.deps("settled"), headerFor(fresh));
+  assert.equal(paid.status, 200);
+  assert.equal((await paid.json()).extended, true);
+  const old = h.chain.use({
+    from: payer.address,
+    to: PRO_USDC_PAY_TO,
+    value: PRO_USDC_PRICE_ATOMIC,
+    nonce: nonce1,
+    validAfter: T0 / 1000 - 600,
+    validBefore: T0 / 1000 + 600,
+  });
+  assert.equal(old.ok, false);
+  assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, h.clock.ms + 30 * 24 * 60 * 60 * 1000);
+});
+
+test("a live settling lease blocks another nonce and an unsigned request", async () => {
+  const h = harness();
+  let releaseGate: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    releaseGate = resolve;
+  });
+  let entered = false;
+  const d = h.deps("settled");
+  const settle = d.settlePayment!;
+  d.settlePayment = (async (...args: Parameters<typeof settle>) => {
+    entered = true;
+    await gate;
+    return settle(...args);
+  }) as typeof d.settlePayment;
+  const sig = await h.sign("f3");
+  const first = h.post(d, sig);
+  const started = Date.now();
+  while (!entered && Date.now() - started < 2_000) await new Promise((r) => setImmediate(r));
+  assert.equal(entered, true);
+  const until = new Date((T0 / 1000 + 600) * 1000).toISOString();
+  const other = await h.post(d, await h.sign("f4"));
+  assert.equal(other.status, 202);
+  const otherBody = await other.json();
+  assert.equal(otherBody.error, "pro_grant_pending");
+  assert.equal(otherBody.charged, "unknown");
+  assert.equal(otherBody.retry_after, 30);
+  assert.equal(otherBody.previous_authorization_valid_until, until);
+  assert.match(otherBody.detail, /tens of seconds/);
+  assert.equal(other.headers.get("retry-after"), "30");
+  const unsigned = await h.post(d);
+  assert.equal(unsigned.status, 202);
+  assert.equal((await unsigned.json()).retry_after, 30);
+  assert.equal(h.mem.payment.rows.size, 1);
+  releaseGate();
+  const done = await first;
+  assert.equal(done.status, 200);
+  assert.equal(h.chain.consumed(payer.address, `0x${"f4".repeat(32)}`), false);
+  assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
+});
 
 test("expired settling lease with settle_calls > 0 does not call continueRow forever", async () => {
   const h = harness();
