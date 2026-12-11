@@ -159,6 +159,91 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-10",
     amountUnits: "1000",
   },
+  // 無料の測り直し（seller_retest・グラント戦略の依頼・agents.aigora.org・2026-12-12）。
+  // check?url=https://agents.aigora.org/extract の same_host_listings は空（掲載済みの URL を渡すとこの欄は出ない）。
+  // check?url=https://agents.aigora.org/ は上限の 5 件（extract・celo/explain・x/search・x/user/posts・tube/summary）。
+  // 6 件目の web/brief は /.well-known/x402 の resources にあり、check?url=その URL は not_in_catalog false。
+  // 402 は 2026-12-12 06:4x JST に POST {} で読んだ。どれも v2 の PAYMENT-REQUIRED。accept は Celo USDC が 1 つだけ
+  // （eip155:42220・exact・asset は Celo の USDC・extra.name "USDC" / version "2"・assetTransferMethod 無し）。
+  // Base は無い。額は 3750〜40000 で、0.10 USDC（100000）以下。payTo は下のアドレス（EIP-55 のチェックサム一致）。
+  // extra.aigoraContentVersion は署名ドメインの語ではないので、関門は見ない。
+  // 本文は extensions.bazaar.info.input.body。スキーマの必須だけ（request_id は任意なので入れない）。
+  // 宣言と違う body は seller_request_body_mismatch で買わない。
+  // Kristo と 12 月の 4 件は先頭のまま。この 6 件はその直後。1 回の先頭 10 件にはこのうち 5 件まで入り、web/brief は 11 件目。
+  // 期限は Kristo と同じく依頼日の 1 か月後。requestedBy は省略（売り手の申し込み）。
+  // Celo は OBSERVATORY_CELO_L1_ENABLED=true のときだけ署名する。
+  {
+    id: "aigora-2026-12-12-extract",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/extract",
+    method: "POST",
+    body: '{"url":"https://docs.celo.org/"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "10000",
+  },
+  {
+    id: "aigora-2026-12-12-celo-explain",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/celo/explain",
+    method: "POST",
+    body: '{"tx_hash":"0xabababababababababababababababababababababababababababababababab"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "10000",
+  },
+  {
+    id: "aigora-2026-12-12-x-search",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/x/search",
+    method: "POST",
+    body: '{"query":"example query"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "3750",
+  },
+  {
+    id: "aigora-2026-12-12-x-user-posts",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/x/user/posts",
+    method: "POST",
+    body: '{"username":"@example"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "3938",
+  },
+  {
+    id: "aigora-2026-12-12-tube-summary",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/tube/summary",
+    method: "POST",
+    body: '{"url":"https://www.youtube.com/watch?v=abcdefghijk","language":"en"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "10000",
+  },
+  {
+    id: "aigora-2026-12-12-web-brief",
+    requestedOn: "2026-12-12",
+    sellerDomain: "agents.aigora.org",
+    url: "https://agents.aigora.org/web/brief",
+    method: "POST",
+    body: '{"url":"https://acme.dev/"}',
+    network: CELO_CAIP2,
+    payTo: "0x9478B729d8FE37575fE79FDe6259e0179a839d15",
+    expiresOn: "2027-01-12",
+    amountUnits: "40000",
+  },
   {
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
     // the CDP Bazaar no longer lists it, so the catalog lane will not buy it. One purchase to record it like any seller.

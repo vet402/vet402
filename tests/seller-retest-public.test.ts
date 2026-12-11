@@ -45,6 +45,17 @@ test("a host with seller requests gets them, newest first", () => {
       ["agent402-2026-11-14-qr", "2026-11-14", "https://agent402.tools/api/qr?text=https%3A%2F%2Fagent402.tools&size=256"],
     ],
   );
+  assert.deepEqual(
+    publicRetestRequestsForHost("agents.aigora.org").map((r) => [r.id, r.requestedOn, r.method, r.displayUrl, r.expiresOn]),
+    [
+      ["aigora-2026-12-12-celo-explain", "2026-12-12", "POST", "https://agents.aigora.org/celo/explain", "2027-01-12"],
+      ["aigora-2026-12-12-extract", "2026-12-12", "POST", "https://agents.aigora.org/extract", "2027-01-12"],
+      ["aigora-2026-12-12-tube-summary", "2026-12-12", "POST", "https://agents.aigora.org/tube/summary", "2027-01-12"],
+      ["aigora-2026-12-12-web-brief", "2026-12-12", "POST", "https://agents.aigora.org/web/brief", "2027-01-12"],
+      ["aigora-2026-12-12-x-search", "2026-12-12", "POST", "https://agents.aigora.org/x/search", "2027-01-12"],
+      ["aigora-2026-12-12-x-user-posts", "2026-12-12", "POST", "https://agents.aigora.org/x/user/posts", "2027-01-12"],
+    ],
+  );
 });
 
 test("one-off purchases vet402 chose itself are not shown as seller requests", () => {

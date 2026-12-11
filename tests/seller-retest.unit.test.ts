@@ -113,8 +113,7 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     const row = SELLER_RETEST_REQUESTS.find((r) => r.id === id);
     assert.equal(row?.network, BASE_CAIP2, id);
   }
-  const celoIds = SELLER_RETEST_REQUESTS.filter((r) => r.network === CELO_CAIP2).map((r) => r.id).sort();
-  assert.deepEqual(celoIds, [
+  const m3CeloIds = [
     "agent-embassy-2026-11-12-celo-verify",
     "blockscout-2026-11-12-celo-addresses",
     "blockscout-2026-11-13-celo-addresses-noquery",
@@ -123,8 +122,18 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "paycrawl-2026-11-12-celo-article",
     "x402atlas-2026-11-27-celo-erc20-balance",
     "x402atlas-2026-11-27-celo-erc721-tokens",
-  ]);
-  for (const row of SELLER_RETEST_REQUESTS.filter((r) => r.network === CELO_CAIP2)) {
+  ];
+  const celoIds = SELLER_RETEST_REQUESTS.filter((r) => r.network === CELO_CAIP2).map((r) => r.id).sort();
+  assert.deepEqual(celoIds, [
+    ...m3CeloIds,
+    "aigora-2026-12-12-celo-explain",
+    "aigora-2026-12-12-extract",
+    "aigora-2026-12-12-tube-summary",
+    "aigora-2026-12-12-web-brief",
+    "aigora-2026-12-12-x-search",
+    "aigora-2026-12-12-x-user-posts",
+  ].sort());
+  for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
     assert.ok(BigInt(row.amountUnits ?? "0") <= 10000n, row.id);
     assert.equal(row.expiresOn, "2026-12-12", row.id);
@@ -528,5 +537,113 @@ test("December 2026 seller_retest rows match the 402 read on 2026-12-11 and leav
     assert.equal(sel.accept?.amount, c.amount, c.id);
     assert.equal(sel.accept?.network, BASE_CAIP2, c.id);
     assert.equal(sel.accept?.extra?.assetTransferMethod, undefined, c.id);
+  }
+});
+
+test("Aigora 2026-12-12 seller_retest rows match the Celo 402 read that morning and stay behind the December four", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestBodiesEqual, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } =
+    await import("@/lib/observatory/seller-retest");
+  const { CELO_CAIP2, CELO_CHAIN, CELO_USDC, hasCanonicalUsdcDomain } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const payTo = "0x9478B729d8FE37575fE79FDe6259e0179a839d15";
+  assert.equal(isAddress(payTo, { strict: true }), true);
+  assert.equal(SELLER_RETEST_REQUESTS[0]?.id, "kristo-2026-12-06-signal");
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(1, 5).map((r) => r.id),
+    [
+      "agentdata-2026-12-11-chain-balances",
+      "agentdata-2026-12-11-dex-prices",
+      "agent402-2026-12-10-qr",
+      "agent402-2026-12-10-macro-snapshot",
+    ],
+  );
+  const cases = [
+    {
+      id: "aigora-2026-12-12-extract",
+      url: "https://agents.aigora.org/extract",
+      amount: "10000",
+      body: '{"url":"https://docs.celo.org/"}',
+      contentVersion: "2",
+    },
+    {
+      id: "aigora-2026-12-12-celo-explain",
+      url: "https://agents.aigora.org/celo/explain",
+      amount: "10000",
+      body: '{"tx_hash":"0xabababababababababababababababababababababababababababababababab"}',
+      contentVersion: "1",
+    },
+    {
+      id: "aigora-2026-12-12-x-search",
+      url: "https://agents.aigora.org/x/search",
+      amount: "3750",
+      body: '{"query":"example query"}',
+      contentVersion: "1",
+    },
+    {
+      id: "aigora-2026-12-12-x-user-posts",
+      url: "https://agents.aigora.org/x/user/posts",
+      amount: "3938",
+      body: '{"username":"@example"}',
+      contentVersion: "1",
+    },
+    {
+      id: "aigora-2026-12-12-tube-summary",
+      url: "https://agents.aigora.org/tube/summary",
+      amount: "10000",
+      body: '{"url":"https://www.youtube.com/watch?v=abcdefghijk","language":"en"}',
+      contentVersion: "2",
+    },
+    {
+      id: "aigora-2026-12-12-web-brief",
+      url: "https://agents.aigora.org/web/brief",
+      amount: "40000",
+      body: '{"url":"https://acme.dev/"}',
+      contentVersion: "2",
+    },
+  ];
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(5, 11).map((r) => r.id),
+    cases.map((c) => c.id),
+  );
+  for (const c of cases) {
+    const req = SELLER_RETEST_REQUESTS.find((r) => r.id === c.id);
+    assert.ok(req, c.id);
+    assert.equal(req!.requestedBy, undefined, c.id);
+    assert.equal(req!.requestedOn, "2026-12-12", c.id);
+    assert.equal(req!.expiresOn, "2027-01-12", c.id);
+    assert.equal(req!.method, "POST", c.id);
+    assert.equal(req!.url, c.url, c.id);
+    assert.equal(req!.network, CELO_CAIP2, c.id);
+    assert.equal(req!.payTo, payTo, c.id);
+    assert.equal(req!.amountUnits, c.amount, c.id);
+    assert.ok(BigInt(c.amount) <= 100_000n, c.id);
+    assert.equal(req!.body, c.body, c.id);
+    const unpaid = sellerRequestUnpaidOf(req!, "0x0000000000000000000000000000000000000001");
+    assert.equal(unpaid.url, c.url, c.id);
+    assert.equal(unpaid.body, c.body, c.id);
+    assert.equal(sellerRequestBodiesEqual(c.body, c.body), true, c.id);
+    const gate = sellerRequestGateOf(req!);
+    const extra = { name: "USDC", version: "2", aigoraContentVersion: c.contentVersion };
+    assert.equal(hasCanonicalUsdcDomain(extra, CELO_CHAIN), true, c.id);
+    const accept = {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: c.amount,
+      asset: CELO_USDC,
+      payTo,
+      maxTimeoutSeconds: 120,
+      extra,
+    };
+    const verdict = validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate);
+    assert.equal(verdict.ok, true, c.id);
+    if (!verdict.ok) continue;
+    assert.equal(verdict.amountUnits, BigInt(c.amount), c.id);
+    assert.equal(verdict.asset?.toLowerCase(), CELO_USDC.toLowerCase(), c.id);
+    const picked = sellerRequestAccepts([accept], gate);
+    assert.equal(picked.length, 1, c.id);
+    assert.equal(picked[0]?.network, CELO_CAIP2, c.id);
+    const over = validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(BigInt(c.amount) + 1n) }] }, gate);
+    assert.equal(over.ok, false, c.id);
   }
 });
