@@ -74,8 +74,15 @@ export interface PaymentStore {
   resolveSettled(k: AuthorizationKey, s: { tx: string; ledger: LedgerEntry }): Promise<boolean>;
   resolveFailed(k: AuthorizationKey, reason: FailureReason): Promise<boolean>;
   insertFirstSightSettled(a: NewAuthorization, s: { tx: string; ledger: LedgerEntry }): Promise<boolean>;
-  /** Pro: 口座に結び付いた開いた行（リース中を除く）。 */
+  /**
+   * Pro: この口座で、新しい支払いを止める行。
+   * released・failed・settled・生きているリースは含まない（open-pro.ts）。
+   */
   listOpenProRows(accountId: string, limit: number): Promise<PaymentRow[]>;
+  /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */
+  listProRowsToResolve(limit: number): Promise<PaymentRow[]>;
+  /** Pro: settled だが未付与の行。 */
+  listSettledUnfulfilledPro(limit: number): Promise<PaymentRow[]>;
   /** Pro §3.3: settled かつ未付与の行を 1 回だけ付与する。 */
   fulfillProGrant(k: AuthorizationKey, nowIso: string, periodDays: number): Promise<ProGrantResult | null>;
   /** Pro: 口座の settled 未付与を古い順に付与し、最後の結果を返す。 */

@@ -9,7 +9,7 @@ import type { LedgerEntry, PaymentRow, PaymentStore } from "./store";
  *   open     まだ使われていない（validBefore の前）
  *   pending  読めなかった・決められない（推測で決めない）
  *
- * 2026-12-10 時点で本番の実装は無い（B0 の測定と B4 の sweep で入れる）。芯はこの口だけを持ち、本番は null を渡す。
+ * Pro の cron（pro-open-sweep）と署名なしの再 POST がこの口を使う。paid_check の route は resolver を渡さない（null）。
  * null のときは初見の判定もしない（main と同じ答え）。
  */
 export type ChainResolution =
@@ -37,7 +37,7 @@ export async function applyResolution(
   return false;
 }
 
-/** 開いた行を全部 1 回ずつ解決する（B4 の cron の中身。今回は試験から呼ぶだけ）。 */
+/** 開いた行を 1 回ずつ解決する。Pro の cron は pro-open-sweep が applyResolution を使う。これは試験が使う。 */
 export async function resolveOpenRows(
   store: PaymentStore,
   rows: PaymentRow[],

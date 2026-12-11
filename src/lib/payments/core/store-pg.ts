@@ -190,12 +190,15 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       return count(raw) === 1;
     },
 
+    // proRowBlocksNewPayment と同じ。放送前に断った行は含めない。
     listOpenProRows: (accountId, limit) =>
       many(sql`
         SELECT ${COLS} FROM payment_authorizations
         WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
-          AND state IN ('received', 'settling', 'pending', 'released')
-          AND NOT (state = 'settling' AND lease_until > now())
+          AND (
+            state IN ('received', 'pending')
+            OR (state = 'settling' AND lease_until <= now())
+          )
         ORDER BY created_at ASC
         LIMIT ${limit}`),
 
@@ -277,6 +280,25 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
       }
       return last;
     },
+
+    // proRowNeedsChainRead と同じ。第三者の着金を拾うため、放送前に断った行も読む。
+    listProRowsToResolve: (limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc'
+          AND (
+            state IN ('received', 'pending', 'released')
+            OR (state = 'settling' AND lease_until <= now())
+          )
+        ORDER BY created_at ASC
+        LIMIT ${limit}`),
+
+    listSettledUnfulfilledPro: (limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc' AND state = 'settled' AND fulfilled_at IS NULL AND tx IS NOT NULL
+        ORDER BY settled_at ASC NULLS LAST, nonce ASC
+        LIMIT ${limit}`),
   };
 }
 

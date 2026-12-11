@@ -220,6 +220,10 @@
     {
       "path": "/api/cron/key-onboarding-mail",
       "schedule": "30 2 * * *"
+    },
+    {
+      "path": "/api/cron/pro-open-rows",
+      "schedule": "*/5 * * * *"
     }
   ]
 }

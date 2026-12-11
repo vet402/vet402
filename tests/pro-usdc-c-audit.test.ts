@@ -242,12 +242,19 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     },
   },
   {
-    name: "C11 failed facilitator does not delete row",
+    name: "C11 pre-broadcast failure keeps the row and does not block a new payment",
     run: async (h) => {
       const sig = await h.sign("cb");
-      await h.post(h.deps("failed"), sig);
+      const refused = await h.post(h.deps("failed"), sig);
+      assert.equal(refused.status, 402);
+      const rows = [...h.mem.payment.rows.values()];
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0]?.state, "released");
+      assert.equal(rows[0]?.settleCalls, 1);
       const open = await h.mem.payment.listOpenProRows(ACCOUNT, 5);
-      assert.ok(open.length >= 1);
+      assert.equal(open.length, 0);
+      const again = await h.post(h.deps());
+      assert.equal(again.status, 402);
     },
   },
   {

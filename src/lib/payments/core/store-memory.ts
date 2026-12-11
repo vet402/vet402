@@ -1,5 +1,6 @@
 import { paymentKey, type AuthorizationKey } from "./identity";
 import { canTransition, LEASE_MS, MAX_SETTLE_CALLS, type FailureReason } from "./machine";
+import { proRowBlocksNewPayment, proRowNeedsChainRead } from "./open-pro";
 import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore, ProGrantResult } from "./store";
 
 type Stored = Omit<PaymentRow, "leaseActive"> & { leaseToken: string | null; leaseUntil: number | null };
@@ -226,12 +227,32 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {
         if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
-        if (!["received", "settling", "pending", "released"].includes(r.state)) continue;
-        if (r.state === "settling" && (r.leaseUntil ?? 0) > now()) continue;
-        out.push(view(r));
-        if (out.length >= limit) break;
+        const seen = view(r);
+        if (!proRowBlocksNewPayment(seen)) continue;
+        out.push(seen);
       }
-      return out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
+    },
+    async listProRowsToResolve(limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "pro_usdc") continue;
+        const seen = view(r);
+        if (!proRowNeedsChainRead(seen)) continue;
+        out.push(seen);
+      }
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
+    },
+    async listSettledUnfulfilledPro(limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "pro_usdc" || r.state !== "settled" || r.fulfilledAt || !r.tx) continue;
+        out.push(view(r));
+      }
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
     },
     async fulfillProGrant(k, nowIso, periodDays) {
       const r = get(k);
