@@ -74,7 +74,7 @@ export default async function ForAudiencePage({ page, children }: { page: ForTyp
         {children}
 
         <p className="text-brand">
-          Score lookups per month, webhook endpoints, watchlist targets and score history by plan are on the{" "}
+          Keyed calls per month, webhook endpoints, watchlist targets and score history by plan are on the{" "}
           <Link href="/pricing" className="doc-link">
             pricing page
           </Link>

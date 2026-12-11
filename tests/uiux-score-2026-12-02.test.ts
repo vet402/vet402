@@ -71,9 +71,9 @@ test("signup, status and the sellers index defer og:image to their own route", (
   const quota = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
   assert.equal(
     SIGNUP_OG_DESCRIPTION,
-    `Create a vet402 API key for score lookups. Observatory, seller checks, and payee lookup stay public without a key. Free: ${quota} score lookups a month.`,
+    `Create a vet402 API key for keyed calls. Observatory, seller checks, and payee lookup stay public without a key. Free: ${quota} keyed calls a month.`,
   );
-  assert.match(read("src/app/signup/layout.tsx"), /score lookups/);
+  assert.match(read("src/app/signup/layout.tsx"), /keyed calls/);
   for (const text of [
     SIGNUP_OG_TITLE,
     SIGNUP_OG_DESCRIPTION,

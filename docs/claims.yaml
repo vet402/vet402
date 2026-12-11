@@ -18,6 +18,10 @@
 allow_phrases:
   - phrase: "-only"
     why: "read-only / append-only / allow-only / API-only のような複合語。範囲を狭める語であって、網羅や頻度を主張しない"
+  - phrase: "the 0 to 100 score routes are retired"
+    why: "2026-12-11: llms-full の退役案内。同じテキスト片に、理由コード一覧の Every reason code（公開規則の文）が続く。網羅の新主張ではなく、0–100 の経路を使わないように書く文"
+  - phrase: "columns are only ever appended"
+    why: "台帳 CSV は列を末尾に足すだけで、既存の列名を消さない、という表の形。行や売り手を網羅するという主張ではない"
   - phrase: "select * from ("
     why: "drizzle の sql タグに書いた購読クエリ（src/app/api/v1/observatory/live/route.ts）。公開コピーではなく、再現のために echo している SQL 文"
   - phrase: " at all"

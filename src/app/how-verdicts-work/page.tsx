@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { TableScroll } from "@/components/site/TableScroll";
+import { MIN_SAMPLE } from "@/lib/scoring/accuracy";
+import { L1_DELIVERED_RATE_ROWS } from "@/lib/observatory/l1-delivered-rates-copy";
 import {
   L1_FRESH_DAYS,
   L1_PAID_UNDELIVERED_BLOCK,
@@ -63,6 +65,9 @@ export default async function HowVerdictsWorkPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const tables = verdictTableRows();
   const paidUndeliveredBlockWord = L1_PAID_UNDELIVERED_BLOCK === 2 ? "two" : String(L1_PAID_UNDELIVERED_BLOCK);
+  const wideShare = L1_DELIVERED_RATE_ROWS[0];
+  const middleShare = L1_DELIVERED_RATE_ROWS[1];
+  const finalShare = L1_DELIVERED_RATE_ROWS[2];
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
     { name: "How verdicts work", path: PATH },
@@ -199,6 +204,54 @@ export default async function HowVerdictsWorkPage() {
             <code>allow_without_l1</code>, and no code in the BLOCK or WARN tables below. Money that moved without
             delivery becomes a BLOCK only when {paidUndeliveredBlockWord} or more seller-side attempts since the last
             delivery cross that line in the published rules.
+          </p>
+          <p className="doc-p">
+            One counted delivery inside those {L1_FRESH_DAYS} days can be ALLOW, when L0 passed and no BLOCK or WARN
+            code applies. One purchase is a thin measurement. It is not a guarantee that the next call will deliver. If
+            the latest counted attempt failed, the answer is WARN (<code>l1_latest_failed</code>) even when an earlier
+            delivery in the window exists. One seller-side attempt that moved money and did not deliver is WARN. It
+            becomes BLOCK at {paidUndeliveredBlockWord} or more such attempts after the last delivery. A delivery older
+            than {L1_FRESH_DAYS} days is WARN (<code>l1_stale</code>). <code>allow_without_l1</code> waives a missing or
+            stale delivery. It does not waive a failed attempt.
+          </p>
+
+          <h2 className="sec-head">Which delivered share to read first</h2>
+          <p className="doc-p">
+            The home page and{" "}
+            <Link href="/observatory/state" className="doc-link">
+              /observatory/state
+            </Link>{" "}
+            show three delivered shares from <code>l1Rates</code> on{" "}
+            <code>GET /api/v1/observatory/state</code>. They share one numerator, <code>l1.delivered</code>. Read{" "}
+            <strong>{wideShare.heading}</strong> first. Its denominator keeps held attempts and attempts awaiting an
+            on-chain re-read, and takes out settled rows whose result vet402 did not see. Read{" "}
+            <strong>{finalShare.heading}</strong> second. That denominator also takes out held attempts and attempts
+            awaiting an on-chain re-read. <strong>{middleShare.heading}</strong> sits between them: held attempts are
+            out, and attempts awaiting an on-chain re-read stay in. The percentages differ because the denominators
+            differ. Cite <code>retrievedAt</code> from that JSON. These shares measure purchases vet402 made. They are
+            not a guarantee of the next payment.
+          </p>
+
+          <h2 className="sec-head">What resolvedVerdicts counts</h2>
+          <p className="doc-p">
+            <code>GET /api/v1/accuracy</code> reports <code>resolvedVerdicts</code> for a rolling window (
+            <code>windowDays</code> on the JSON). A verdict counts as resolved when a trust event for an agent or a
+            wallet has an outcome classified good or bad. Neutral outcomes, including a dormant wallet, an ownership
+            change, <code>other</code>, and any type the classifier does not know, do not resolve. Rows from the
+            operator benchmark are left out of this count. When <code>resolvedVerdicts</code> is 0, the window holds no
+            such good or bad outcome. That figure does not describe x402 seller checks. Seller ALLOW, WARN, and BLOCK
+            come from purchase records, which this counter does not read. A rate for a bucket is published at{" "}
+            {MIN_SAMPLE} or more resolved verdicts in that bucket. Below that the rate is null. This page states no
+            date for a first resolved verdict.
+          </p>
+          <p className="doc-p">
+            <code>operatorBenchmark</code> on the same JSON is a separate scan vet402 runs on a fixed set of labeled
+            addresses. It is not a sample of customer calls. A detection rate on addresses vet402 chose is not a
+            guarantee about other addresses. The human page is{" "}
+            <Link href="/accuracy" className="doc-link">
+              /accuracy
+            </Link>
+            .
           </p>
 
           <ReasonTable caption="BLOCK reason codes" rows={tables.block} />

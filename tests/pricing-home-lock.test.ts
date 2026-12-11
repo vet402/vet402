@@ -49,8 +49,8 @@ function assertHomePricingTable(html: string): void {
     throw new Error(`unexpected price labels: ${prices}`);
   }
 
-  const lookupRow = parsed.find((r) => r[0].startsWith("Score lookups"));
-  assert.ok(lookupRow, "Score lookups row missing");
+  const lookupRow = parsed.find((r) => r[0].startsWith("Keyed calls"));
+  assert.ok(lookupRow, "Keyed calls row missing");
   const expectedLimits = PLAN_ORDER.map((id) => fmt(getPlanLimit(id)));
   const lookupCells = lookupRow.slice(1).join(",");
   if (lookupCells !== expectedLimits.join(",")) {
@@ -94,12 +94,12 @@ function assertHomePricingTable(html: string): void {
 function assertHomeHeroPricingCopy(pageSource: string): void {
   assert.match(
     pageSource,
-    /Start free with \{BILLING_PLANS\.free\.monthlyLimit\.toLocaleString\("en-US"\)\} score lookups a month\./,
+    /Start free with \{BILLING_PLANS\.free\.monthlyLimit\.toLocaleString\("en-US"\)\} keyed calls a month\./,
   );
   assert.doesNotMatch(pageSource, /Pro is \$\{BILLING_PLANS\.pro\.monthlyUsd\} a month/);
   assert.doesNotMatch(pageSource, /Scale is \$\{BILLING_PLANS\.scale\.monthlyUsd\} a month/);
-  const freeLine = `Start free with ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.`;
-  if (freeLine !== "Start free with 3,000 score lookups a month.") {
+  const freeLine = `Start free with ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
+  if (freeLine !== "Start free with 3,000 keyed calls a month.") {
     throw new Error(`unexpected hero free line: ${freeLine}`);
   }
   const heroStart = pageSource.indexOf('className={s.heroText}');

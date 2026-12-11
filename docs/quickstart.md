@@ -1,158 +1,71 @@
 # Quickstart
 
-Get Vouch running locally in under 5 minutes.
+Check an x402 seller before paying. No API key and no wallet are required for the check. Nothing on this page is paid. A result is a measurement of purchases vet402 made. It is not a guarantee that the next call will deliver.
 
-## 1. Install
+## 1. Check with curl
 
 ```bash
-git clone <repo> agent-trust
-cd agent-trust
-cp .env.example .env.local
-npm install
+curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
 ```
 
-## 2. Configure `.env.local`
+Read `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `delivery`, and `evidence_age`. `delivery` is what came back on vet402's own paid requests. `evidence_age` is how old the last delivery is. Compare `verified_terms` with the 402 you are about to sign.
+
+The same record is `check_x402_seller` on the hosted MCP server.
+
+## 2. Check from the vet402 package
 
 ```bash
-DEV_API_KEY=dev_local_key_change_me
-BASE_RPC_URL=https://mainnet.base.org
-# Optional for full features:
-# DATABASE_URL=postgresql://...
-```
-
-## 3. Run
-
-```bash
-npm run dev
-```
-
-## 4. Test the API
-
-```bash
-export DEV_API_KEY=dev_local_key_change_me
-
-# Health
-curl http://localhost:3000/api/health
-
-# Score an agent
-curl -H "Authorization: Bearer $DEV_API_KEY" \
-  http://localhost:3000/api/v1/agents/1/score
-
-# Score by wallet (x402 path)
-curl -H "Authorization: Bearer $DEV_API_KEY" \
-  http://localhost:3000/api/v1/wallets/0x1234567890123456789012345678901234567890/score
-
-# Score a payee (buyer-side: "should my agent pay this wallet?")
-curl -H "Authorization: Bearer $DEV_API_KEY" \
-  http://localhost:3000/api/v1/payees/0x1234567890123456789012345678901234567890/score
-
-# Attest an x402 settlement (after payment verification)
-curl -X POST -H "Authorization: Bearer $DEV_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"wallet":"0x1234567890123456789012345678901234567890","txHash":"0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' \
-  http://localhost:3000/api/v1/payments/x402
-
-# Report what actually happened after a past score verdict (result label)
-curl -X POST -H "Authorization: Bearer $DEV_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"outcomeType":"confirmed_fraud","notes":"chargeback filed by customer"}' \
-  http://localhost:3000/api/v1/events/<trustEventId>/outcome
-```
-
-Responses include `signals.x402` and `dataCoverage` (indexer + settlement freshness).
-
-## 5. Production setup (database)
-
-```bash
-# Set DATABASE_URL in .env.local, then push schema (includes cache_epochs, owner_usage, ip_rate_limits)
-npm run db:push
-npm run api-key:create -- --plan free --name "my app"
-```
-
-Use the printed `vouch_live_...` key instead of `DEV_API_KEY`.
-
-For per-IP rate limits, name the proxy in front of the app: `PROXY_HEADER_SOURCE=vercel` on Vercel, `generic` behind a reverse proxy that rewrites `X-Forwarded-For`, `none` when there is no proxy. The default is `none` — nothing is believed until you say so.
-
-## 6. Dashboard
-
-Open http://localhost:3000/dashboard and sign in with your database API key.
-
-## 7. MCP (Cursor)
-
-```bash
-cd packages/mcp-server && npm install && npm run build
-```
-
-Add to Cursor MCP config — see [mcp-setup.md](./mcp-setup.md).
-
-## 8. x402 integration
-
-See [x402-integration.md](./x402-integration.md) and `examples/x402-trust-gate/`.
-
-## 9. TypeScript SDK
-
-```bash
-cd packages/sdk && npm install && npm run build
+npm install vet402
 ```
 
 ```typescript
-import { createVouchClient } from "@vet402/sdk";
-const vouch = createVouchClient({ apiUrl: "http://localhost:3000/api/v1", apiKey: process.env.VOUCH_API_KEY! });
-await vouch.getWalletScore("0x...");
+import { check } from "vet402";
+const r = await check("https://seller.example/api/endpoint");
+if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not deliver when paid");
 ```
 
-### SpendGuard (buyer-side spend policy)
+`check()` returns `recommendation`, `reasonCodes`, `verifiedTerms`, `resourceId`, `evidenceUrl`, `retrievedAt`, and `scoredAt`. It does not return `delivery` or `evidence_age`. For those fields, use the curl above or MCP.
 
-Decision-only guard for agents that *pay*: per-tx cap + in-memory daily budget +
-payee trust check in one allow/deny. Never touches keys or funds — execution
-stays with your wallet stack.
+## 3. Hosted MCP
 
-**Fail-closed by default (v0.2.0, breaking):** money moves only on a clean
-`ALLOW` — a WARN/BLOCK verdict, a degraded or partial measurement, or a failed
-lookup all deny unless you explicitly opt out via
-`trustPolicy: "block-only" | "custom"`.
-
-```typescript
-const guard = vouch.createSpendGuard({ maxPerTxUsd: 10, dailyBudgetUsd: 50, minPayeeScore: 40 });
-const decision = await guard.evaluate({ payee: "0x...", amountUsd: 5 });
-if (decision.allow) {
-  // hand off to AgentKit / Privy / your own signer
-}
+```json
+{ "mcpServers": { "vet402": { "url": "https://vet402.com/mcp" } } }
 ```
 
-Full semantics (budget reservations, fail-closed trust lookups): [SDK README](../packages/sdk/README.md).
-See `examples/agentkit-spend-guard/` for a runnable demo.
+No API key. `tools/list` returns these tools, in this order:
 
-## Score interpretation
+1. `check_x402_seller`
+2. `check_my_x402_endpoint`
+3. `check_payment_proof`
+4. `check_after_payment`
+5. `check_8004_agent`
+6. `check_nearai_attestation`
+7. `check_concordium_agent`
+8. `get_purchase_receipts`
+9. `safe_pay_plan`
+10. `find_x402_sellers`
 
-| Score | Recommendation | Meaning |
-|---|---|---|
-| ≥ 70 | `ALLOW` | Proceed with API access |
-| 40–69 | `WARN` | Extra scrutiny recommended |
-| < 40 | `BLOCK` | Reject or require manual review |
+Install notes: [llms-install.md](../llms-install.md). Field reference: [https://vet402.com/docs/mcp](https://vet402.com/docs/mcp).
 
-Customer whitelist can override WARN → ALLOW. Blacklist always → BLOCK.
+## 4. A decision with an API key
 
-## Score weights
+Seller check (`GET /api/v1/check`) does not spend the monthly cap. A decision sent with a valid API key does. Create a key at [https://vet402.com/signup](https://vet402.com/signup). The cap and the calls that spend it are on [https://vet402.com/pricing#pricing-quota](https://vet402.com/pricing#pricing-quota).
 
-The `trustScore` is a weighted sum of chain signals, plus a manual whitelist/blacklist
-policy layer applied afterward:
+Resolve a URL, then read the payer decision:
 
-| Signal | Weight | Source |
-|---|---|---|
-| Identity | 20% | ERC-8004 Identity Registry (`signals.identity`) |
-| Reputation | 30% | ERC-8004 Reputation Registry feedback (`signals.reputation`) |
-| Wallet | 20% | Wallet age / tx history / burner heuristics (`signals.wallet`) |
-| x402 settlements | 10% | Attested x402 payments (`signals.x402`) |
-| Manual (WL/BL) | 20% | Customer whitelist/blacklist policy layer, applied post-score |
+```bash
+curl -sL --get --data-urlencode "q=https://llm.gedx402.com/v1/chat/code" \
+  https://vet402.com/api/v1/resolve
+```
 
-Identity, Reputation, Wallet, and x402 sum to the chain-derived score; Manual is a
-policy override layer, not blended into that sum.
+Pass the `resource_id` from that JSON to `GET /api/v1/resources/{resourceId}/decision?role=payer`. Without a key, that route is limited per IP. With a key, one call spends one unit of the monthly cap.
 
-## Links
+## 5. After you paid
 
-- [OpenAPI spec](./openapi.yaml)
-- [API page](../src/app/docs/api/page.tsx) (served at `/docs/api`)
-- [Requirements v0.1](./requirements-v0.1.md)
-- [Brand / naming](./brand.md)
-- [x402 Foundation optionality](./ecosystem-x402-foundation.md)
+`check_after_payment` and `POST /api/v1/after-pay` read the transaction your wallet already sent. vet402 does not refund that payment. Steps: [https://vet402.com/docs/after-payment](https://vet402.com/docs/after-payment).
+
+## 6. How to read the answer
+
+One counted delivery can be `ALLOW`. The constraints, which delivered share to read first, and why `resolvedVerdicts` can be 0 are on [https://vet402.com/how-verdicts-work](https://vet402.com/how-verdicts-work).
+
+Connect options (curl, the package, MCP): [https://vet402.com/connect](https://vet402.com/connect).

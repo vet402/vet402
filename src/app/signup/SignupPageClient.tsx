@@ -247,7 +247,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
               {/* この頁のシアン1点。無料枠という事実。 */}
               Tier:{" "}
               <span className="text-signal">
-                Free. {FREE_MONTHLY_SCORE_LOOKUPS} score lookups / month
+                Free. {FREE_MONTHLY_SCORE_LOOKUPS} keyed calls / month
               </span>
             </span>
           </div>
@@ -263,10 +263,10 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             鍵なしの説明・日次の上限・利用者の条件はフォームの後へ。
             ダッシュは使わない。eyebrow の "Vouch" は削除済み。 */}
         <h1 className="page-title mt-8 max-w-[42ch]">
-          Get a free API key for score lookups. Checking a seller needs no key.
+          Get a free API key for keyed calls. Checking a seller needs no key.
         </h1>
         <p className="mx-auto mt-3 max-w-[56ch] text-center text-brand-lift" data-testid="signup-preface">
-          Free: {FREE_MONTHLY_SCORE_LOOKUPS} score lookups a month. No card.
+          Free: {FREE_MONTHLY_SCORE_LOOKUPS} keyed calls a month. No card.
         </p>
       {/* 2026-08-06 (UX audit item 7): this form now submits with or without
           JavaScript. The Server Action is the form's action, the inputs carry
@@ -430,10 +430,14 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
       </form>
 
       <p className="mx-auto mt-6 max-w-[56ch] text-center text-brand-lift">
-        A key is for score lookups on the score API. Seller checks need no key.
-        The observatory, a resource decision, and payee lookup stay public without one.{" "}
+        A key spends the monthly quota on keyed calls, including a decision sent with the key.
+        Seller checks need no key. The observatory, a resource decision, and payee lookup stay public without one.{" "}
         <Link href="/observatory/methodology" className="doc-link">
-          How vet402 counts score lookups and seller checks
+          How a measurement is counted
+        </Link>
+        .{" "}
+        <Link href="/pricing#pricing-quota" className="doc-link">
+          How the monthly keyed-call quota is counted
         </Link>
         .
       </p>

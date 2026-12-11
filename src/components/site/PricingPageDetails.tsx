@@ -12,19 +12,53 @@ export function PricingPageDetails() {
     <div className="mt-10 space-y-8 text-[0.8125rem] text-brand">
       <section className="space-y-2" aria-labelledby="pricing-quota">
         <h2 id="pricing-quota" className="sec-head">
-          How the monthly score quota works
+          How the monthly keyed-call quota works
         </h2>
         <p className="doc-p">
-          The quota counts calls made with an API key. A score lookup (
-          <code className="text-brand-deep">GET /api/v1/agents/{"{agentId}"}/score</code>,{" "}
-          <code className="text-brand-deep">/api/v1/wallets/{"{address}"}/score</code>, or{" "}
-          <code className="text-brand-deep">/api/v1/payees/{"{address}"}/score</code>) and a keyed{" "}
-          <code className="text-brand-deep">GET /api/v1/resources/{"{resourceId}"}/decision</code> are one unit each.{" "}
-          <code className="text-brand-deep">POST /api/v1/scores/batch</code> with <code className="text-brand-deep">N</code> targets is{" "}
-          <code className="text-brand-deep">N</code> units. Other keyed routes also spend units. Responses that spend units carry{" "}
+          The monthly number is one cap for the account, shared across its API keys. The counter resets at 00:00 UTC on the
+          first day of each calendar month. Unused units do not roll over. Responses that spend units carry{" "}
           <code className="text-brand-deep">X-RateLimit-Used</code>.
-          One quota pool covers the account and is shared across its API keys. The counter resets at 00:00 UTC on the first day of each calendar
-          month. Unused units do not roll over.
+        </p>
+        <p className="doc-p">These calls spend one unit when the request carries a valid API key:</p>
+        <ul className="list-disc space-y-1 pl-5 text-brand-deep">
+          <li>
+            Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code>
+          </li>
+          <li>
+            Keyed <code>GET /api/v1/decision</code>. A response that is not a verdict is credited back.
+          </li>
+          <li>
+            <code>POST /api/v1/webhooks</code> when creating an endpoint. Listing webhooks does not spend a unit.
+          </li>
+          <li>
+            <code>POST /api/v1/watchlist</code> when adding a target. Listing the watchlist does not spend a unit.
+          </li>
+          <li>
+            <code>GET /api/v1/agents/{"{agentId}"}/history</code> on Pro or Scale
+          </li>
+          <li>
+            <code>GET /api/v1/payees/{"{address}"}/verdict-fast</code>
+          </li>
+          <li>
+            <code>GET /api/v1/payees/{"{address}"}/history-flags</code>
+          </li>
+          <li>
+            <code>GET /api/v1/graph/payto/{"{address}"}</code>
+          </li>
+          <li>
+            <code>GET</code>, <code>POST</code>, and <code>DELETE /api/v1/observatory/watch</code>
+          </li>
+          <li>
+            <code>POST /api/v1/payments/x402</code>
+          </li>
+          <li>
+            <code>POST /api/v1/events/{"{trustEventId}"}/outcome</code>
+          </li>
+        </ul>
+        <p className="doc-p">
+          <code className="text-brand-deep">POST /api/v1/check/batch</code> spends one unit per URL the body accepts.
+          Retired agent, wallet, and payee score routes still spend this cap when called with a key, and a batch of them
+          spends one unit per target. Those routes are not the integration path. Use the decision route.
         </p>
         <p className="doc-p">
           Score history (<code className="text-brand-deep">GET /api/v1/agents/{"{agentId}"}/history</code>) requires Pro or
@@ -87,7 +121,7 @@ export function PricingPageDetails() {
           Measurement is not for sale
         </h2>
         <p className="doc-p">
-          Paid tiers raise the monthly lookup quota and the webhook and watchlist caps, and add score history. They do not change how vet402 measures sellers, how often vet402 buys
+          Paid tiers raise the monthly keyed-call cap and the webhook and watchlist caps, and add score history. They do not change how vet402 measures sellers, how often vet402 buys
           on the public record, or how results are published or corrected. See the{" "}
           <Link href="/integrity" className="doc-link">
             Integrity Terms
@@ -116,7 +150,7 @@ export function PricingPageDetails() {
           and the <Link href="/legal/notice#commercial-transactions" className="doc-link">Legal Notice</Link>.
         </p>
         <p className="doc-note">
-          Free tier today: {freeLimit} score lookups a month at {BILLING_PLANS.free.priceLabel}. Pro and Scale prices in the table above
+          Free tier today: {freeLimit} keyed calls a month at {BILLING_PLANS.free.priceLabel}. Pro and Scale prices in the table above
           come from the same plan definitions Billing uses.
         </p>
       </section>

@@ -69,7 +69,7 @@ export function PricingSection({
         {fmt(BILLING_PLANS.scale.watchlistLimit)} on Scale, against {fmt(BILLING_PLANS.free.watchlistLimit)} on Free), more
         webhook endpoints per key ({fmt(BILLING_PLANS.pro.webhookLimit)} and {fmt(BILLING_PLANS.scale.webhookLimit)}, against{" "}
         {fmt(BILLING_PLANS.free.webhookLimit)}), and the Score history API, which Free does not include. Each tier also
-        raises the monthly score lookups shown in the table.
+        raises the monthly keyed calls shown in the table.
       </p>
       <p className="doc-p">
         The free tier is enough to wire a check into an x402 flow and see real results before committing to anything.
@@ -116,7 +116,7 @@ export function PricingSection({
               ))}
             </tr>
             <tr>
-              <th scope="row">Score lookups / month</th>
+                <th scope="row">Keyed calls / month</th>
               {PLAN_ORDER.map((id) => (
                 <td key={id} className="num whitespace-nowrap text-brand-deep">
                   {fmt(BILLING_PLANS[id].monthlyLimit)}
@@ -171,7 +171,7 @@ export function PricingSection({
               </h3>
               <ul className="mt-3 space-y-1 text-[0.8125rem] text-brand">
                 <li>{SELLER_CHECK}</li>
-                <li className="text-brand-deep">{fmt(plan.monthlyLimit)} score lookups / month</li>
+                <li className="text-brand-deep">{fmt(plan.monthlyLimit)} keyed calls / month</li>
                 <li className="text-brand-deep">
                   {fmt(plan.webhookLimit)} webhooks / key, {fmt(plan.watchlistLimit)} watchlist targets / key,{" "}
                   {fmt(sellerChangeAlertsLimitFor(id))} seller host watches / key

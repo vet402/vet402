@@ -48,7 +48,7 @@ test("for page English avoids forbidden words", () => {
   ]);
   const english = [
     ...copy,
-    "Score lookups per month, webhook endpoints, watchlist targets and score history by plan are on the",
+    "Keyed calls per month, webhook endpoints, watchlist targets and score history by plan are on the",
     "pricing page",
     "Get API key",
   ].join("\n");
@@ -84,7 +84,7 @@ test("the /for pointer to pricing names only rows the pricing table has", () => 
   const pricing = readFileSync(join(process.cwd(), "src/components/site/PricingSection.tsx"), "utf8");
   assert.doesNotMatch(forSrc, /\b(speed|format|depth|volume)\b/i, "no plan attribute the pricing page does not list");
   for (const [said, row] of [
-    ["Score lookups per month", "Score lookups / month"],
+    ["Keyed calls per month", "Keyed calls / month"],
     ["webhook endpoints", "Webhook endpoints / key"],
     ["watchlist targets", "Watchlist targets / key"],
     ["score history", "Score history API"],

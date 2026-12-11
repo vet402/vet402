@@ -20,4 +20,4 @@ export const BLOG_TITLE = "x402 agent payment notes from real purchases";
 export const BLOG_DESCRIPTION =
   "Posts on x402: what x402 is, whether sellers delivered after payment in vet402's November 2026 ledger, and why an agent should check a seller before paying.";
 
-export const SIGNUP_TITLE = "Free vet402 API key for agent score lookups";
+export const SIGNUP_TITLE = "Free vet402 API key for keyed calls";

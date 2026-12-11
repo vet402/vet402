@@ -1,0 +1,95 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { headers } from "next/headers";
+import CodeBlock from "@/components/docs/CodeBlock";
+import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
+import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
+import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
+import { safeJsonLd } from "@/lib/util/json-ld";
+
+const PATH = "/docs/after-payment";
+
+export const metadata: Metadata = pageMetadata({
+  title: "After you pay an x402 seller",
+  description:
+    "How to call check_after_payment or POST /api/v1/after-pay after your wallet paid. vet402 does not refund that payment.",
+  path: PATH,
+});
+
+const CURL = `curl -sL -X POST https://vet402.com/api/v1/after-pay \\
+  -H 'content-type: application/json' \\
+  -d '{"network":"eip155:8453","transaction":"0xTRANSACTION","url":"https://seller.example/api"}'`;
+
+export default async function AfterPaymentPage() {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const perMinute = keylessAfterPayPerMinute();
+  const breadcrumb = breadcrumbJsonLd([
+    { name: "Home", path: "/" },
+    { name: "API reference", path: "/docs/api" },
+    { name: "After payment", path: PATH },
+  ]);
+
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <article className="sheet space-y-6 text-[0.8125rem] text-brand">
+        <script
+          type="application/ld+json"
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
+        />
+        <h1 className="page-title mt-8">After you pay</h1>
+        <p className="doc-p">
+          Use this after your own wallet has paid an x402 seller. The check reads the transaction on its chain and
+          vet402&apos;s record of its own purchases. It does not pay and it does not sign. It is a measurement. It is
+          not a guarantee that the seller will deliver the next call.
+        </p>
+        <ol className="list-decimal space-y-3 pl-5">
+          <li>
+            Keep the seller <code>PAYMENT-RESPONSE</code> header, or the network (for example{" "}
+            <code>eip155:8453</code>) and the transaction hash. An optional <code>url</code> is the https URL you paid.
+            Optional <code>method</code> and <code>payer</code> narrow the read.
+          </li>
+          <li>
+            Call hosted MCP <code>check_after_payment</code>, or <code>POST /api/v1/after-pay</code> with the same
+            fields. No API key. Up to {perMinute} requests a minute per IP.
+          </li>
+          <li>
+            Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}
+            <code>match</code> means the recipient fits a payTo the catalog lists for that URL and method.{" "}
+            <code>mismatch</code> means no recipient fits. <code>payee_match_asset_unverified</code> means the recipient
+            fits and the asset was not confirmed. That status is not a ground for a refund from vet402.
+          </li>
+          <li>
+            <code>refund_basis.summary</code> is an English statement you can send the seller.{" "}
+            <code>POST /api/v1/after-pay/refund-basis</code> returns a longer statement for the same body. vet402 does
+            not refund the payment. The transfer went to the seller. Whether that seller can void or refund depends on
+            the payment scheme. See{" "}
+            <Link href="/x402/refunds" className="doc-link">
+              x402 refunds
+            </Link>
+            .
+          </li>
+          <li>
+            <code>delivery</code> counts paid requests vet402 itself made to that listing in the last{" "}
+            {AFTER_PAY_WINDOW_DAYS} days. vet402 did not see the response your wallet received.{" "}
+            <code>delivery.counts_scope</code> says whether the counts are from the paid chain (<code>paid_chain</code>)
+            or from any chain (<code>all_chains</code>).
+          </li>
+        </ol>
+        <CodeBlock code={CURL} label="POST /api/v1/after-pay" />
+        <p className="doc-p">
+          Tool reference:{" "}
+          <Link href="/docs/mcp#tools" className="doc-link">
+            hosted MCP
+          </Link>
+          . Field reference:{" "}
+          <Link href="/docs/api" className="doc-link">
+            API
+          </Link>
+          .
+        </p>
+      </article>
+    </main>
+  );
+}

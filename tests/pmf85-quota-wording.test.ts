@@ -51,7 +51,7 @@ test("PricingSection states seller checks are keyless and unmetered", async () =
   const { PricingSection } = await import("@/components/site/PricingSection");
   const html = renderToStaticMarkup(PricingSection({ titleId: "quota-wording" }));
   assert.match(html, /Seller checks.*\/api\/v1\/check.*need no key and do not count against the monthly quota/);
-  assert.match(html, />Score lookups \/ month</);
+  assert.match(html, />Keyed calls \/ month</);
   assert.doesNotMatch(html, /seller checks? \/ month/i);
   assert.doesNotMatch(html, /1,000 seller checks/i);
 });

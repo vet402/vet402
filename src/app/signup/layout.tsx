@@ -22,7 +22,7 @@ export const metadata: Metadata = pageMetadata({
   // 2026-11-30 SEO: 5 impressions at position 6.8 and 0 clicks (GSC 2026-10-31..11-27). The title says what the key is for.
   title: SIGNUP_TITLE,
   description:
-    `Create a vet402 API key for score lookups. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} score lookups a month.`,
+    `Create a vet402 API key for keyed calls. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} keyed calls a month.`,
   path: "/signup",
   perRouteOgImage: true,
 });

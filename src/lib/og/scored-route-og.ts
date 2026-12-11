@@ -6,7 +6,7 @@ const FREE_QUOTA = BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US");
 /** /signup share card. The page title stays SIGNUP_TITLE. The quota is the same plan constant Billing uses. */
 export const SIGNUP_OG_TITLE = SIGNUP_TITLE;
 export const SIGNUP_OG_DESCRIPTION =
-  `Create a vet402 API key for score lookups. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} score lookups a month.`;
+  `Create a vet402 API key for keyed calls. Observatory, seller checks, and payee lookup stay public without a key. Free: ${FREE_QUOTA} keyed calls a month.`;
 
 /** /status share card. The page title matches. */
 export const STATUS_OG_TITLE = "vet402 uptime and health: rows from /api/health";

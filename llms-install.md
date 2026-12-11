@@ -37,15 +37,20 @@ Claude Code: `claude mcp add --transport http vet402 https://vet402.com/mcp`
 
 ## Check that it works
 
-After the server shows as connected, the client should list five read-only tools (plus `find_x402_sellers` when enabled on the server):
+After the server shows as connected, `tools/list` returns these ten read-only tools, in this order:
 
 | Tool | What it returns |
 |---|---|
 | `check_x402_seller` | What happened each time vet402 paid one x402 URL: chain, whether content came back, and the transaction |
-| `check_my_x402_endpoint` | The same record for every listing on one seller's host |
+| `check_my_x402_endpoint` | The record for the listings on one seller host |
 | `check_payment_proof` | Reads a `PAYMENT-RESPONSE` header on its chain and returns from, to, asset and amount |
-| `find_x402_sellers` | x402 listings matching `query`, with the same Wilson ranking as `GET /api/v1/find` |
+| `check_after_payment` | After your wallet paid: the chain read, whether the recipient matches a catalog payTo, and vet402's own delivery counts. vet402 does not refund that payment |
 | `check_8004_agent` | One ERC-8004 feedback proofOfPayment re-read on Base (same as `GET /api/v1/erc8004/check`) |
+| `check_nearai_attestation` | The latest NEAR AI TEE snapshot after vet402 re-runs the published verification steps |
+| `check_concordium_agent` | The CIS-8004 badge and the vet402 verdict for one Concordium testnet agent |
+| `get_purchase_receipts` | Signed receipts of purchases vet402 made |
+| `safe_pay_plan` | A plan your own wallet can sign. This tool does not pay |
+| `find_x402_sellers` | x402 listings matching `query`, with the same Wilson ranking as `GET /api/v1/find` |
 
 A quick test prompt: "Use find_x402_sellers with the query weather."
 

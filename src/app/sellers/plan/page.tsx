@@ -48,6 +48,13 @@ export function SellerPlanArticle({
           Integrity Terms
         </Link>
       </p>
+      {priorityRetestPaused ? (
+        <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
+          Paid priority re-measure is paused. No payment is taken. The free re-measure below stays open. Need a sooner
+          purchase? The paid priority re-measure on each seller page is paused while vet402 fixes how it schedules the
+          purchase.
+        </p>
+      ) : null}
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>

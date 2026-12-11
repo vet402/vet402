@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
@@ -7,7 +8,9 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { boardAsOfDay, parseSellerSideFilter, searchSellers, sellerSearchRedirect, type SellerBoard } from "@/lib/sellers/board";
 import { getPurchasedHostsCached, getSellerBoardCached } from "@/lib/sellers/cached";
 import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
-import { SellersIndexView, SellersNotice, sellerPath } from "@/components/site/sellers/SellersViews";
+import { DISPUTE_NO_PURCHASE, SellersIndexView, SellersNotice, sellerPath } from "@/components/site/sellers/SellersViews";
+import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
+import { ATTRIBUTION_REVIEW_NOTE, ATTRIBUTION_UNDER_REVIEW, SELLER_CONFIRM_DAYS } from "@/lib/sellers/fix-modes";
 
 /**
  * /sellers — a Base x402 seller finds its own purchase results by domain (2026-09-28).
@@ -82,6 +85,41 @@ export default async function SellersPage({ searchParams }: { searchParams: Prom
         suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
       />
+      <section className="mx-auto mb-8 max-w-[70ch] space-y-3 border border-brand-deep px-4 py-4 text-[0.9375rem] text-brand">
+        <h2 className="sec-head">Not bought yet</h2>
+        <p className="doc-p">
+          <strong>Not bought</strong> means vet402 did not sign a payment for that listing. It is not a purchase result.
+          A seller can ask for a free re-measure. vet402 reads the request. When the listing answers with a payment
+          request vet402 can pay, vet402 buys again with its own wallet and adds that purchase to the public record.
+          Asking does not change how the verdict is read.
+        </p>
+        {PRIORITY_RETEST_PAUSED ? (
+          <p className="doc-p font-semibold text-brand-deep">
+            The paid priority re-measure is paused while vet402 fixes how it schedules the purchase, and no payment is
+            taken. The free request stays open.
+          </p>
+        ) : null}
+        <p className="doc-p">
+          <Link href="/sellers/plan#free-remeasure" className="doc-link">
+            Ask for a free re-measure
+          </Link>
+        </p>
+        <h2 className="sec-head">Whose side, and how to object</h2>
+        <p className="doc-p">
+          <strong>{ATTRIBUTION_UNDER_REVIEW}.</strong> {ATTRIBUTION_REVIEW_NOTE} A failed purchase stays not sorted until
+          the row shows the failure was not on vet402&apos;s side and that seller-side failure has been seen at the
+          listing on {SELLER_CONFIRM_DAYS} different UTC days. The review has no set date.
+        </p>
+        <p className="doc-p">
+          To object, open the purchase record and use Dispute this record. One person reads it and replies. The record
+          is not deleted. If it was wrong, the correction is published on{" "}
+          <Link href="/corrections" className="doc-link">
+            /corrections
+          </Link>
+          . {DISPUTE_NO_PURCHASE} An operator who controls the receiving address can also sign{" "}
+          <code>POST /api/v1/observatory/disputes</code>. A later purchase comes from the regular schedule.
+        </p>
+      </section>
       <SellersIndexView
         board={board}
         page={page}

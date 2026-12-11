@@ -84,6 +84,33 @@ export default async function JaPage() {
           <p className="text-brand-lift">台帳の数値は現在読み取れません。</p>
         )}
 
+        <section aria-labelledby="ja-start">
+          <h2 id="ja-start" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
+            使い始める
+          </h2>
+          <p className="mt-2">
+            鍵は要りません。売り手の URL を{" "}
+            <Link href="/api/v1/check?url=https://seller.example/api" className="doc-link">
+              GET /api/v1/check
+            </Link>{" "}
+            に渡すと、ALLOW・WARN・BLOCK と、vet402 自身の購入記録が返ります。
+          </p>
+          <p className="mt-2">
+            <code>npm install vet402</code> の <code>check()</code> は recommendation、reasonCodes、verifiedTerms、resourceId、evidenceUrl、retrievedAt、scoredAt を返します。delivery と evidence_age は返しません。同じ記録を HTTP か MCP で読んでください。
+          </p>
+          <p className="mt-2">
+            MCP は <code>https://vet402.com/mcp</code> です。鍵は要りません。tools/list の順は check_x402_seller、check_my_x402_endpoint、check_payment_proof、check_after_payment、check_8004_agent、check_nearai_attestation、check_concordium_agent、get_purchase_receipts、safe_pay_plan、find_x402_sellers です。
+          </p>
+          <p className="mt-2">
+            API キーが要るのは、キーを付けた decision や webhook の作成、watchlist への追加など、月次の keyed calls です。売り手の check 自体は鍵なしです。支払ったあとの照合は{" "}
+            <Link href="/docs/after-payment" className="doc-link">
+              支払い後の確認
+            </Link>
+            です。vet402 はその支払いを返金しません。
+          </p>
+          <p className="mt-2">ここに書いてある手順は測定の読み方です。次の支払いが届くことを保証しません。</p>
+        </section>
+
         <section aria-labelledby="ja-operator">
           <h2 id="ja-operator" className="font-[family-name:var(--font-display)] text-[1.25rem] font-semibold text-brand-deep">
             運営

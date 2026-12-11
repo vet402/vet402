@@ -218,7 +218,7 @@ export default async function Home() {
         name: BILLING_PLANS.free.name,
         price: "0",
         priceCurrency: "USD",
-        description: `${BILLING_PLANS.free.monthlyLimit.toLocaleString()} score lookups / month`,
+        description: `${BILLING_PLANS.free.monthlyLimit.toLocaleString()} keyed calls / month`,
       },
       ...(isStripeConfigured()
         ? [
@@ -227,14 +227,14 @@ export default async function Home() {
               name: BILLING_PLANS.pro.name,
               price: "49",
               priceCurrency: "USD",
-              description: `${BILLING_PLANS.pro.monthlyLimit.toLocaleString()} score lookups / month`,
+              description: `${BILLING_PLANS.pro.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
             {
               "@type": "Offer",
               name: BILLING_PLANS.scale.name,
               price: "199",
               priceCurrency: "USD",
-              description: `${BILLING_PLANS.scale.monthlyLimit.toLocaleString()} score lookups / month`,
+              description: `${BILLING_PLANS.scale.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
           ]
         : []),
@@ -491,7 +491,7 @@ export default async function Home() {
             Pricing
           </h2>
           <p className={s.body}>
-            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.{" "}
+            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.{" "}
             <Link id="lp-erc8004" href="/erc-8004" className={s.inlineLink}>
               ERC-8004 reputation feedback from x402 payments
             </Link>

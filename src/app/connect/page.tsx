@@ -92,6 +92,91 @@ export default async function ConnectPage() {
             </li>
           </ol>
           <p className={styles.intro}>{CONNECT_CHECK_SHAPE_NOTE}</p>
+          <h3 id="connect-fields" className={styles.sectionHeading}>
+            Fields each entry returns
+          </h3>
+          <p className={styles.intro}>
+            curl and MCP <code className={styles.inlineCode}>check_x402_seller</code> return the seller record from{" "}
+            <code className={styles.inlineCode}>GET /api/v1/check</code>. curl can add{" "}
+            <code className={styles.inlineCode}>receipt</code> when response signing is configured. The{" "}
+            <code className={styles.inlineCode}>vet402</code> package <code className={styles.inlineCode}>check()</code>{" "}
+            calls resolve and then the resource decision, and returns a smaller object.
+          </p>
+          <div className={styles.tableWrap}>
+            <table className={styles.fieldTable}>
+              <caption className={styles.tableCaption}>Return fields for one seller check</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Field</th>
+                  <th scope="col">curl</th>
+                  <th scope="col">MCP</th>
+                  <th scope="col">package check()</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">recommendation</th>
+                  <td>recommendation</td>
+                  <td>recommendation</td>
+                  <td>recommendation</td>
+                </tr>
+                <tr>
+                  <th scope="row">reason codes</th>
+                  <td>reason_codes</td>
+                  <td>reason_codes</td>
+                  <td>reasonCodes</td>
+                </tr>
+                <tr>
+                  <th scope="row">verified terms</th>
+                  <td>verified_terms</td>
+                  <td>verified_terms</td>
+                  <td>verifiedTerms</td>
+                </tr>
+                <tr>
+                  <th scope="row">delivery</th>
+                  <td>delivery</td>
+                  <td>delivery</td>
+                  <td>not returned</td>
+                </tr>
+                <tr>
+                  <th scope="row">evidence age</th>
+                  <td>evidence_age</td>
+                  <td>evidence_age</td>
+                  <td>not returned</td>
+                </tr>
+                <tr>
+                  <th scope="row">record link</th>
+                  <td>record_url</td>
+                  <td>record_url</td>
+                  <td>evidenceUrl</td>
+                </tr>
+                <tr>
+                  <th scope="row">resource id</th>
+                  <td>not returned</td>
+                  <td>not returned</td>
+                  <td>resourceId</td>
+                </tr>
+                <tr>
+                  <th scope="row">when this read happened</th>
+                  <td>as_of</td>
+                  <td>as_of</td>
+                  <td>retrievedAt</td>
+                </tr>
+                <tr>
+                  <th scope="row">freshness of L0, L1, and L2</th>
+                  <td>freshness</td>
+                  <td>freshness</td>
+                  <td>not returned</td>
+                </tr>
+                <tr>
+                  <th scope="row">when the decision was scored</th>
+                  <td>not returned</td>
+                  <td>not returned</td>
+                  <td>scoredAt</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </section>
 
         <section className={styles.stack} aria-labelledby="connect-mcp-heading">
@@ -110,8 +195,8 @@ export default async function ConnectPage() {
             When you need a key
           </h2>
           <p className={styles.intro}>
-            Score lookups above the keyless limit, dashboard tools, and seller gates need a free API key. Seller checks
-            with GET /api/v1/check or the home paste field need no key.
+            A valid API key spends the monthly cap on keyed calls: a decision sent with the key, creating a webhook,
+            and adding a watch. Seller checks with GET /api/v1/check or the home paste field need no key.
           </p>
           <p className={styles.intro}>
             <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>

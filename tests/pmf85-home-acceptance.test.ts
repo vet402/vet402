@@ -70,26 +70,27 @@ test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", 
   }
 });
 
-test("A-1: monthly quota copy uses score lookups, not seller checks", () => {
-  assert.match(read("src/app/signup/layout.tsx"), SCORE_LOOKUPS);
+test("A-1: monthly quota copy uses keyed calls on home and signup", () => {
+  assert.match(read("src/app/signup/layout.tsx"), /keyed calls/);
   assert.match(read("src/components/site/faq-data.ts"), SCORE_LOOKUPS);
-  assert.match(read("src/app/page.tsx"), SCORE_LOOKUPS);
+  assert.match(read("src/app/page.tsx"), /keyed calls a month/);
   assert.match(apiDocsPageText(), SCORE_LOOKUPS);
-  assert.match(read("src/app/signup/SignupPageClient.tsx"), /FREE_MONTHLY_SCORE_LOOKUPS.*score lookups/);
+  assert.match(read("src/app/signup/SignupPageClient.tsx"), /FREE_MONTHLY_SCORE_LOOKUPS.*keyed calls/);
   assert.match(read("src/app/signup/layout.tsx"), /BILLING_PLANS\.free\.monthlyLimit/);
 });
 
-test("A-1b: pricing surfaces name the monthly quota score lookups", () => {
+test("A-1b: pricing surfaces name the monthly quota keyed calls", () => {
   const SELLER_CHECK_MONTH = /seller checks?\s*\/\s*month|seller checks a month/i;
   for (const f of [
     "src/app/page.tsx",
-    "src/app/pricing/page.tsx",
     "src/app/signup/SignupPageClient.tsx",
     "src/components/site/PricingSection.tsx",
   ]) {
-    assert.match(read(f), SCORE_LOOKUPS, f);
+    assert.match(read(f), /keyed calls/, f);
     assert.doesNotMatch(read(f), SELLER_CHECK_MONTH, f);
   }
+  assert.match(read("src/app/pricing/page.tsx"), SCORE_LOOKUPS, "pricing page comment still names the old quota phrase");
+  assert.doesNotMatch(read("src/app/pricing/page.tsx"), SELLER_CHECK_MONTH);
   const apiDocs = apiDocsPageText();
   assert.match(apiDocs, SCORE_LOOKUPS, "docs/api");
   assert.doesNotMatch(apiDocs, SELLER_CHECK_MONTH, "docs/api");

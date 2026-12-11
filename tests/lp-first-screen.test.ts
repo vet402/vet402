@@ -104,7 +104,7 @@ test("the headline leading is 1.08", () => {
 
 test("the first screen defines the record and does not say 2xx or lookups", () => {
   assert.match(page, /Paste a URL to see the record/);
-  assert.match(page, /score lookups a month/);
+  assert.match(page, /keyed calls a month/);
   assert.match(page, /href="\/pricing"/);
   assert.match(page, /href: "\/#lp-paste-url"/);
   assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);

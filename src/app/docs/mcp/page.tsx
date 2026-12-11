@@ -172,7 +172,12 @@ export default async function McpDocsPage() {
           </p>
           <p className="m-0 text-[0.8125rem] text-brand">
             Production <code className="text-brand-deep">tools/list</code> returns{" "}
-            {Object.keys(TOOL_NAMES).length.toString()} read-only tools. The same{" "}
+            {Object.keys(TOOL_NAMES).length.toString()} read-only tools, in the order registered on the server. After
+            your own wallet has paid, the steps for <code className="text-brand-deep">check_after_payment</code> are on{" "}
+            <a href="/docs/after-payment" className="doc-link">
+              /docs/after-payment
+            </a>
+            . vet402 does not refund that payment. The same{" "}
             <code className="text-brand-deep">check_x402_seller</code> answer is available over key-less REST at{" "}
             <code className="text-brand-deep">GET /api/v1/check?url=</code> (see{" "}
             <a href="/docs/api" className="doc-link">
@@ -185,14 +190,14 @@ export default async function McpDocsPage() {
             [
               ["check_x402_seller", TOOL_TEXT.check_x402_seller],
               ["check_my_x402_endpoint", TOOL_TEXT.check_my_x402_endpoint],
-              ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
               ["check_payment_proof", TOOL_TEXT.check_payment_proof],
               ["check_after_payment", TOOL_TEXT.check_after_payment],
               ["check_8004_agent", TOOL_TEXT.check_8004_agent],
-              ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["check_nearai_attestation", TOOL_TEXT.check_nearai_attestation],
+              ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["get_purchase_receipts", TOOL_TEXT.get_purchase_receipts],
               ["safe_pay_plan", TOOL_TEXT.safe_pay_plan],
+              ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
             ] as const
           ).map(([name, meta]) => (
             <details key={name} className="border border-hair bg-paper">
