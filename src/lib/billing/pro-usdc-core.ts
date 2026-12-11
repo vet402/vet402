@@ -31,7 +31,9 @@ import {
   PRO_USDC_PRICE_ATOMIC,
   PRO_USDC_ROUTE,
   PRO_USDC_SETTLE_START_BY_MS,
+  STRIPE_PRO_ACTIVE_DETAIL,
   effectivePlanForKey,
+  usdcBlockedByStripePro,
 } from "./pro-usdc-plan";
 
 export type ProAccount = { id: string; plan: string; stripeSubscriptionId: string | null; proUntil: Date | null };
@@ -112,6 +114,13 @@ async function attachChargedFalse(res: Response, request: Request): Promise<Next
 
 function compedPro(account: ProAccount): boolean {
   return account.plan === "pro" && !account.stripeSubscriptionId && !account.proUntil;
+}
+
+function refuseStripePro(c: Ctx): Promise<NextResponse> {
+  return attachChargedFalse(
+    json({ error: "stripe_subscription_active", detail: STRIPE_PRO_ACTIVE_DETAIL }, 409),
+    c.request,
+  );
 }
 
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {
@@ -196,6 +205,7 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   }
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
+  if (usdcBlockedByStripePro(account)) return refuseStripePro(c);
   return payment402(c);
 }
 
@@ -324,6 +334,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
+  if (usdcBlockedByStripePro(c.deps.account)) return refuseStripePro(c);
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
   let payment: BasePaymentPayload;

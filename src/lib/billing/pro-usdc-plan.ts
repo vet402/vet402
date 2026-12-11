@@ -98,6 +98,24 @@ export function proUsdcPayFields(): {
 export const USDC_TERM_ACTIVE_DETAIL =
   "USDC Pro is still active. Starting a Stripe subscription now would charge you again before that term ends.";
 
+export const STRIPE_PRO_ACTIVE_DETAIL =
+  "Stripe Pro is still active. You can switch to USDC after the next billing date, so this term is not charged twice.";
+
+/** A Stripe subscription id. Null and "" are no subscription. There is no next-invoice column on the account. */
+export function hasStripeSubscription(stripeSubscriptionId: string | null | undefined): boolean {
+  return typeof stripeSubscriptionId === "string" && stripeSubscriptionId.length > 0;
+}
+
+/**
+ * Counterpart of checkout's usdc_term_active. Scale stays already_on_plan.
+ * A non-empty stripe_subscription_id is an active subscription: the webhook
+ * clears the id when Stripe reports the subscription canceled.
+ */
+export function usdcBlockedByStripePro(account: { plan: string; stripeSubscriptionId: string | null }): boolean {
+  if (account.plan === "scale") return false;
+  return hasStripeSubscription(account.stripeSubscriptionId);
+}
+
 export type CheckoutPlanDecision =
   | { ok: true }
   | { ok: false; status: 400; error: "already_on_plan" }

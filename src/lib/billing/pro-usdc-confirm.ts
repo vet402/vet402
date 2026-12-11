@@ -183,6 +183,8 @@ export function viemProChainReader(
       return { number: block.number, timestamp: block.timestamp };
     },
     async blockTimestamp(blockNumber) {
+      // The Base timetable is the search's first guess only. A test can pin old
+      // samples, not that the schedule still matches the chain, so this reads the block.
       const block = await client.getBlock({ blockNumber });
       return block.timestamp;
     },

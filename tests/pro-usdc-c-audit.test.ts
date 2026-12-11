@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { handleProUsdc, type ProUsdcDeps } from "@/lib/billing/pro-usdc-handler";
-import { PRO_BLOCK_SEARCH_MAX_READS, resolveProUsdcAuthorization } from "@/lib/billing/pro-usdc-confirm";
+import { PRO_BLOCK_SEARCH_MAX_READS, resolveProUsdcAuthorization, viemProChainReader } from "@/lib/billing/pro-usdc-confirm";
 import { PRO_USDC_PATH, PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
@@ -69,11 +69,16 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     },
   },
   {
-    name: "C2 unknown settle keeps row open as 202/503 not false grant",
+    name: "C2 unknown settle keeps row open as 503 not false grant",
     run: async (h) => {
       const sig = await h.sign("c2");
       const res = await h.post(h.deps("unknown_executed"), sig);
-      assert.ok([202, 503].includes(res.status));
+      assert.equal(res.status, 503);
+      assert.equal((await res.json()).error, "settlement_unknown");
+      const open = await h.mem.payment.listOpenProRows(ACCOUNT, 5);
+      assert.equal(open.length, 1);
+      assert.equal(open[0]?.state, "pending");
+      assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "free");
     },
   },
   {
@@ -260,7 +265,14 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
       const sig = await h.sign("cd");
       const d = h.deps();
       const [a, b] = await Promise.all([h.post(d, sig), h.post(d, sig)]);
-      assert.ok(a.status === 200 || b.status === 200);
+      const [aj, bj] = await Promise.all([a.json(), b.json()]);
+      assert.deepEqual([a.status, b.status].sort(), [200, 200]);
+      assert.deepEqual([aj.extended, bj.extended].sort(), [false, true]);
+      assert.equal(h.mem.payment.rows.size, 1);
+      const row = [...h.mem.payment.rows.values()][0];
+      assert.equal(row?.settleCalls, 1);
+      assert.equal(row?.state, "settled");
+      assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "pro");
     },
   },
   {
@@ -329,9 +341,20 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     name: "C18 cancel on chain yields failed not grant",
     run: async (h) => {
       const sig = await h.sign("d1");
-      await h.post(h.deps("failed"), sig);
-      const row = await h.mem.payment.listOpenProRows(ACCOUNT, 3);
-      assert.ok(row.length >= 1);
+      const opened = await h.post(h.deps("unknown_lost"), sig);
+      assert.equal(opened.status, 503);
+      const canceled = h.chain.cancel(payer.address, `0x${"d1".repeat(32)}`);
+      assert.equal(canceled.ok, true);
+      const res = await h.post(h.deps(), sig);
+      const body = await res.json();
+      const row = [...h.mem.payment.rows.values()][0];
+      assert.equal(res.status, 402);
+      assert.equal(body.error, "canceled");
+      assert.equal(body.charged, false);
+      assert.equal(row?.state, "failed");
+      assert.equal(row?.failureReason, "canceled");
+      assert.equal(row?.settleCalls, 1);
+      assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.plan, "free");
     },
   },
   {
@@ -414,6 +437,61 @@ test("expired settling lease with settle_calls > 0 does not call continueRow for
 for (const c of cases) {
   test(c.name, async () => c.run(harness()));
 }
+
+test("active Stripe Pro is 409 before verify; null and empty subscription ids still get 402", async () => {
+  const subscribed = harness();
+  subscribed.mem.addAccount(ACCOUNT, "pro", "sub_123", null);
+  let verifies = 0;
+  let settles = 0;
+  const d = subscribed.deps();
+  const verify = d.verifyPayment!;
+  const settle = d.settlePayment!;
+  d.verifyPayment = (async (...args: Parameters<typeof verify>) => {
+    verifies += 1;
+    return verify(...args);
+  }) as typeof d.verifyPayment;
+  d.settlePayment = (async (...args: Parameters<typeof settle>) => {
+    settles += 1;
+    return settle(...args);
+  }) as typeof d.settlePayment;
+
+  const unsigned = await subscribed.post(d);
+  assert.equal(unsigned.status, 409);
+  const ub = await unsigned.json();
+  assert.equal(ub.error, "stripe_subscription_active");
+  assert.match(String(ub.detail), /next billing date/);
+  assert.equal(ub.charged, false);
+
+  const signed = await subscribed.post(d, await subscribed.sign("e8"));
+  assert.equal(signed.status, 409);
+  const sb = await signed.json();
+  assert.equal(sb.error, "stripe_subscription_active");
+  assert.equal(sb.charged, false);
+  assert.equal(verifies, 0);
+  assert.equal(settles, 0);
+  assert.equal(subscribed.mem.payment.rows.size, 0);
+  assert.equal(subscribed.mem.payment.accounts.get(ACCOUNT)?.plan, "pro");
+
+  const absent = harness();
+  absent.mem.addAccount(ACCOUNT, "free", null, null);
+  assert.equal((await absent.post(absent.deps())).status, 402);
+
+  const empty = harness();
+  empty.mem.addAccount(ACCOUNT, "free", "", null);
+  assert.equal((await empty.post(empty.deps())).status, 402);
+});
+
+test("production blockTimestamp reads getBlock, not the Base timetable", async () => {
+  let getBlockCalls = 0;
+  const reader = viemProChainReader({
+    async getBlock() {
+      getBlockCalls += 1;
+      return { number: 53_556_132n, timestamp: 123n };
+    },
+  } as never);
+  assert.equal(await reader.blockTimestamp(53_556_132n), 123n);
+  assert.equal(getBlockCalls, 1);
+});
 
 test("expired USDC pro pays again at 402; a null clock stays the comped 409", async () => {
   const expired = harness();
