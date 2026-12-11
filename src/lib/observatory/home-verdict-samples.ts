@@ -7,10 +7,12 @@ import {
   l1CountsOf,
   l1NotCountedOf,
   l1TimelineOf,
+  SIGNED_STATUSES,
   type ProbeInput,
   type PurchaseInput,
 } from "@/lib/decision/seller-facts";
-import { decidePayer, type Recommendation } from "@/lib/decision/rules";
+import { daysSinceIso, newestIso } from "@/lib/verdict/purchase-evidence";
+import { decidePayer, L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
@@ -32,6 +34,10 @@ export type HomeVerdictSampleRow = {
    */
   counted: number;
   topReason: string | null;
+  /** Days since the newest signed purchase in the window. Null when none of those rows has a readable time. */
+  daysSinceLastPurchase: number | null;
+  /** Same window as delivery.paid_attempts. */
+  windowDays: number;
 };
 
 export type HomeVerdictSamples = {
@@ -138,6 +144,8 @@ export function sampleRow(
   attempts: number,
   topReason: string | null,
   counted: number = attempts,
+  daysSinceLastPurchase: number | null = null,
+  windowDays: number = L1_WINDOW_DAYS,
 ): HomeVerdictSampleRow | null {
   if (recommendation === "BLOCK") {
     // BLOCK names no seller: only the sha256 resource_id. No canonical URL means no hash, so no row
@@ -153,6 +161,8 @@ export function sampleRow(
       attempts,
       counted,
       topReason,
+      daysSinceLastPurchase,
+      windowDays,
     };
   }
   return {
@@ -163,6 +173,8 @@ export function sampleRow(
     attempts,
     counted,
     topReason,
+    daysSinceLastPurchase,
+    windowDays,
   };
 }
 
@@ -201,7 +213,21 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
     const notCounted = l1NotCountedOf({ purchases, ...endpoint }).total;
     const counted = Math.max(0, counts.paid_attempts - notCounted);
     const topReason = decision.reason_codes[0] ?? null;
-    const row = sampleRow(recommendation, resourceUrl, method, counts.delivered, counts.paid_attempts, topReason, counted);
+    const lastPurchaseAt = newestIso(
+      purchases.filter((p) => SIGNED_STATUSES.has(p.status)).map((p) => p.attemptedAt),
+    );
+    const daysSinceLastPurchase = daysSinceIso(lastPurchaseAt, readAt);
+    const row = sampleRow(
+      recommendation,
+      resourceUrl,
+      method,
+      counts.delivered,
+      counts.paid_attempts,
+      topReason,
+      counted,
+      daysSinceLastPurchase,
+      L1_WINDOW_DAYS,
+    );
     if (!row) continue;
     found.set(recommendation, row);
     want.delete(recommendation);
@@ -215,7 +241,7 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
   };
 }
 
-const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v2"], {
+const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v3"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });

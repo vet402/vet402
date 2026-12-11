@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { VerdictShapeMark } from "@/components/site/VerdictShapeMark";
 import { evidenceLine, lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
+import { purchaseEvidenceLine } from "@/lib/verdict/purchase-evidence";
 import type { BeforePaySnippet } from "@/lib/find/snippets";
 import { MonochromeLayerMark } from "./MonochromeLayerMark";
 import { VerdictCardCopyPanel } from "./VerdictCardCopyPanel";
@@ -67,6 +68,13 @@ export function VerdictCardView({
               <span className="text-[0.8125rem] font-normal text-brand-lift">No recommendation on record</span>
             )}
             {host ? <span className="font-mono text-[0.8125rem] font-normal text-brand-lift break-all">{host}</span> : null}
+          </dd>
+          <dd className="basis-full font-mono text-[0.8125rem] text-brand-lift" data-testid="verdict-purchase-evidence">
+            {purchaseEvidenceLine({
+              purchaseCount: data.paidAttempts,
+              daysSinceLastPurchase: data.daysSinceLastPurchase,
+              windowDays: data.windowDays,
+            })}
           </dd>
           {rec ? (
             <dd className="basis-full font-mono text-[0.8125rem] text-brand-lift" data-testid="verdict-evidence">

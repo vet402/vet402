@@ -1,4 +1,5 @@
 import type { CheckJson } from "@/lib/verdict/fetch-check";
+import { daysSinceIso } from "@/lib/verdict/purchase-evidence";
 import { layerVerdictsFromCheck, type LayerVerdict } from "@/lib/verdict/layers";
 import { reasonTextOf } from "@/lib/decision/reason-text";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
@@ -25,6 +26,12 @@ export type VerdictCardData = {
   evidenceTier: "fresh" | "aging" | "stale" | "none" | null;
   /** evidence_age.days_since_last_delivery from the API. */
   daysSinceLastDelivery: number | null;
+  /**
+   * Days from evidence_age.last_paid_test_at to as_of. Falls back to
+   * delivery.last_attempt_at when the paid-test timestamp is absent.
+   * Not days_since_last_delivery, and not an input to the verdict.
+   */
+  daysSinceLastPurchase: number | null;
   /** The terms of the last delivered purchase (verified_terms), the three things the ALLOW line says to match. */
   terms: VerdictTerms | null;
   layers: { l0: LayerVerdict; l1: LayerVerdict; l2: LayerVerdict };
@@ -169,6 +176,10 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     txChain: tx?.chain ?? null,
     evidenceTier: check.evidence_age?.tier ?? null,
     daysSinceLastDelivery: check.evidence_age?.days_since_last_delivery ?? null,
+    daysSinceLastPurchase: daysSinceIso(
+      check.evidence_age?.last_paid_test_at ?? check.delivery?.last_attempt_at ?? null,
+      check.as_of ?? null,
+    ),
     terms: termsFromCheck(check),
     layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null, reasons: check.reasons ?? null }),
     reasonCodes,

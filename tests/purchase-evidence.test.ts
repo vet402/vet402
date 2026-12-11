@@ -1,0 +1,87 @@
+// T3.1: purchase count and days since the last purchase, next to the verdict. Display only.
+import "./helpers/css-module-stub";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { daysSinceIso, purchaseEvidenceLine } from "@/lib/verdict/purchase-evidence";
+import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
+import type { CheckJson } from "@/lib/verdict/fetch-check";
+
+const read = (p: string) => readFileSync(p, "utf8");
+
+const windowed = (purchaseCount: number, daysSinceLastPurchase: number | null) =>
+  purchaseEvidenceLine({ purchaseCount, daysSinceLastPurchase, windowDays: 30 });
+
+test("one purchase, last purchase 2 days ago: thin evidence, not stale", () => {
+  const line = windowed(1, 2);
+  assert.match(line, /1 purchase in the last 30 days/);
+  assert.match(line, /last purchase 2 days ago/);
+  assert.match(line, /thin evidence/);
+  assert.doesNotMatch(line, /stale evidence/);
+});
+
+test("last purchase 20 days ago with several purchases: stale evidence, not thin", () => {
+  const line = windowed(4, 20);
+  assert.match(line, /4 purchases in the last 30 days/);
+  assert.match(line, /last purchase 20 days ago/);
+  assert.match(line, /stale evidence/);
+  assert.doesNotMatch(line, /thin evidence/);
+});
+
+test("enough purchases and a recent last purchase: count and age, no thin or stale label", () => {
+  const line = windowed(5, 3);
+  assert.equal(line, "5 purchases in the last 30 days, last purchase 3 days ago");
+  assert.doesNotMatch(line, /thin evidence|stale evidence/);
+});
+
+test("one purchase and 14 or more days: both labels; 13.9 days is not stale", () => {
+  const both = windowed(1, 21.3);
+  assert.match(both, /thin evidence/);
+  assert.match(both, /stale evidence/);
+  assert.match(windowed(3, 14), /stale evidence/);
+  assert.doesNotMatch(windowed(3, 13.9), /stale evidence/);
+  assert.doesNotMatch(windowed(0, 20), /thin evidence/);
+});
+
+test("days come from last_paid_test_at and as_of, not from days_since_last_delivery", () => {
+  const asOf = "2026-12-11T12:18:20.518Z";
+  const lastPaid = "2026-11-20T06:02:13.770Z";
+  assert.equal(daysSinceIso(lastPaid, asOf), 21.3);
+  const check = {
+    recommendation: "ALLOW",
+    reason_codes: ["l0_pass", "l1_delivered"],
+    reasons: [],
+    canonical_url: "https://api.example.com/v1/x",
+    as_of: asOf,
+    evidence_age: {
+      last_delivered_at: "2026-12-01T00:00:00.000Z",
+      days_since_last_delivery: 10.5,
+      last_paid_test_at: lastPaid,
+      tier: "aging",
+    },
+    delivery: { paid_attempts: 1, delivered: 1, window_days: 30, last_attempt_at: "2026-12-10T00:00:00.000Z" },
+    l1_purchases: [],
+  } as unknown as CheckJson;
+  const data = verdictCardDataFromCheck(check, "https://api.example.com/v1/x", "https://vet402.com/api/v1/check?url=x");
+  assert.equal(data.daysSinceLastPurchase, 21.3);
+  assert.equal(data.daysSinceLastDelivery, 10.5);
+  assert.match(purchaseEvidenceLine({
+    purchaseCount: data.paidAttempts,
+    daysSinceLastPurchase: data.daysSinceLastPurchase,
+    windowDays: data.windowDays,
+  }), /1 purchase in the last 30 days, last purchase 21 days ago \(thin evidence, stale evidence\)/);
+});
+
+test("the three verdict surfaces call the same display function", () => {
+  const card = read("src/components/site/verdict/VerdictCardView.tsx");
+  const home = read("src/components/site/home/HomeVerdictSamples.tsx");
+  assert.match(card, /data-testid="verdict-purchase-evidence"/);
+  assert.match(card, /purchaseEvidenceLine\(/);
+  assert.match(home, /data-testid="home-verdict-purchase-evidence"/);
+  assert.match(home, /purchaseEvidenceLine\(/);
+  assert.match(read("src/app/check/page.tsx"), /<SellerVerdictCard\b/);
+  assert.match(read("src/app/observatory/e/[id]/page.tsx"), /<SellerVerdictCard\b/);
+  assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);
+  assert.doesNotMatch(card, /\b(we|our|us)\b/i);
+  assert.doesNotMatch(home, /\b(we|our|us)\b/i);
+});

@@ -1,5 +1,6 @@
 import { VerdictBadge } from "@/components/site/VerdictBadge";
 import type { HomeVerdictSamples as Samples } from "@/lib/observatory/home-verdict-samples";
+import { purchaseEvidenceLine } from "@/lib/verdict/purchase-evidence";
 import type homeStyles from "@/app/home.module.css";
 
 type HomeModule = typeof homeStyles;
@@ -42,6 +43,13 @@ export function HomeVerdictSamples({ samples, s }: { samples: Samples; s: HomeMo
               <tr key={row.recommendation}>
                 <th scope="row">
                   <VerdictBadge verdict={row.recommendation} />
+                  <p className={s.mono} data-testid="home-verdict-purchase-evidence">
+                    {purchaseEvidenceLine({
+                      purchaseCount: row.attempts,
+                      daysSinceLastPurchase: row.daysSinceLastPurchase,
+                      windowDays: row.windowDays,
+                    })}
+                  </p>
                 </th>
                 <td className={s.mono}>
                   {/* API link: a plain anchor, so next/link never prefetches an /api/ path. */}
