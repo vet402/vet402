@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
+import sitemapLastmodByFile from "@/app/sitemap-lastmod.json";
 import {
   parseReportMarkdown,
   reportDocumentText,
@@ -44,7 +45,7 @@ test("sitemap includes the dated State of x402 report", async () => {
   const url = `${SITE_URL}/x402/report/2026-11`;
   const entry = (await sitemap()).find((e) => e.url === url);
   assert.ok(entry, "missing /x402/report/2026-11");
-  assert.equal(String(entry?.lastModified), "2026-11-10");
+  assert.equal(String(entry?.lastModified), sitemapLastmodByFile["src/app/x402/report/2026-11/page.tsx"]);
   assert.equal(entry?.changeFrequency, "yearly");
   assert.equal(entry?.priority, 0.7);
 });

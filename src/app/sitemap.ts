@@ -12,6 +12,7 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
 import { solanaReportSitemapRows } from "@/lib/reports/solana-delivery-report";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import sitemapLastmodByFile from "./sitemap-lastmod.json";
 
 // 2026-11-27 I4: without this the sitemap was rendered once at build and kept until the next deploy
 // (production showed last-modified = build time). The /sellers/{host} and /x402/sellers/{host} entries
@@ -21,6 +22,13 @@ export const revalidate = 3600;
 
 function sitemapDay(iso: string | undefined, fallback: string): string {
   if (iso && /^\d{4}-\d{2}-\d{2}/.test(iso)) return iso.slice(0, 10);
+  return fallback;
+}
+
+/** Last commit day of the page file (`scripts/sitemap-lastmod.ts`). Not deploy time, not `new Date()`. */
+function pageLastMod(file: string, fallback: string): string {
+  const day = sitemapLastmodByFile[file as keyof typeof sitemapLastmodByFile];
+  if (typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
   return fallback;
 }
 
@@ -51,10 +59,10 @@ async function dataBackedLastMods(): Promise<Record<string, string>> {
   return mods;
 }
 
-// 静的頁の lastmod（2026-08-14）。`new Date()` を使うとデプロイのたびに全頁が
-// 「今日更新」に化けて偽の鮮度信号になるので使わない。ここは公開面の最後の
-// 実改訂日を手で持つ定数にし、公開面に実質的な変更を入れたときだけ上げる。
-// 個々のブログ記事は post.updatedAt という本物の信号を各自持っている。
+// 静的頁の lastmod は pageLastMod（その page ファイルの最終コミット日）。
+// `new Date()` はデプロイのたびに全頁を「今日更新」に見せるので使わない。
+// 下の REV_* は、生成 JSON にそのファイルが無いときの控え。
+// 台帳・法律文書の日付・ブログの updatedAt は、それぞれの実日付のまま。
 const SITE_REVISION = "2026-08-15";
 
 // 2026-09-05 SEO/AEO 改修で実際に本文が変わった頁だけ、その日付を持つ。
@@ -97,49 +105,49 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
   const last = (path: string, fallback: string) => dataMods[path] ?? fallback;
 
   const staticRoutes: MetadataRoute.Sitemap = [
-    { url: `${SITE_URL}/`, lastModified: REV_2026_11_16, changeFrequency: "weekly", priority: 1 },
-    { url: `${SITE_URL}/ja`, lastModified: "2026-12-03", changeFrequency: "weekly", priority: 0.7 },
+    { url: `${SITE_URL}/`, lastModified: pageLastMod("src/app/page.tsx", REV_2026_11_16), changeFrequency: "weekly", priority: 1 },
+    { url: `${SITE_URL}/ja`, lastModified: pageLastMod("src/app/ja/page.tsx", "2026-12-03"), changeFrequency: "weekly", priority: 0.7 },
     // /memo is the long document the front page used to be, linked from /, indexable with a self canonical.
-    { url: `${SITE_URL}/memo`, lastModified: REV_2026_11_08, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/docs/api`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/docs/mcp`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/docs/receipts`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.7 },
-    { url: `${SITE_URL}/docs/safe-pay`, lastModified: "2026-12-06", changeFrequency: "monthly", priority: 0.7 },
-    { url: `${SITE_URL}/connect`, lastModified: "2026-11-08", changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE_URL}/for/agent-developers`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/for/wallets`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/for/operators`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/trust`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.75 },
-    { url: `${SITE_URL}/wallets`, lastModified: REV_2026_11_30, changeFrequency: "weekly", priority: 0.6 },
-    { url: `${SITE_URL}/stats`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.6 },
-    { url: `${SITE_URL}/accuracy`, lastModified: REV_2026_09_05, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/memo`, lastModified: pageLastMod("src/app/memo/page.tsx", REV_2026_11_08), changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/docs/api`, lastModified: pageLastMod("src/app/docs/api/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/mcp`, lastModified: pageLastMod("src/app/docs/mcp/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/docs/receipts`, lastModified: pageLastMod("src/app/docs/receipts/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/docs/safe-pay`, lastModified: pageLastMod("src/app/docs/safe-pay/page.tsx", "2026-12-06"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/connect`, lastModified: pageLastMod("src/app/connect/page.tsx", "2026-11-08"), changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/for/agent-developers`, lastModified: pageLastMod("src/app/for/agent-developers/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/for/wallets`, lastModified: pageLastMod("src/app/for/wallets/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/for/operators`, lastModified: pageLastMod("src/app/for/operators/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/trust`, lastModified: pageLastMod("src/app/trust/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.75 },
+    { url: `${SITE_URL}/wallets`, lastModified: pageLastMod("src/app/wallets/page.tsx", REV_2026_11_30), changeFrequency: "weekly", priority: 0.6 },
+    { url: `${SITE_URL}/stats`, lastModified: pageLastMod("src/app/stats/page.tsx", REV_2026_11_30), changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/accuracy`, lastModified: pageLastMod("src/app/accuracy/page.tsx", REV_2026_09_05), changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/leaderboard`, lastModified: last("/leaderboard", SITE_REVISION), changeFrequency: "daily", priority: 0.7 },
-    { url: `${SITE_URL}/status`, lastModified: SITE_REVISION, changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/status`, lastModified: pageLastMod("src/app/status/page.tsx", SITE_REVISION), changeFrequency: "daily", priority: 0.6 },
     // 2026-08-15: 観測所（L0/L1/L2）は本番稼働中だが sitemap から漏れていた。
     // 動的な /observatory/e/:id は /payee/:address と同じ理由（無限に生成できる）
     // で列挙しない — 各頁は自己参照 canonical を持ち、robots も許可済み。
-    { url: `${SITE_URL}/observatory`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.8 },
+    { url: `${SITE_URL}/observatory`, lastModified: pageLastMod("src/app/observatory/page.tsx", REV_2026_11_30), changeFrequency: "daily", priority: 0.8 },
     {
       url: `${SITE_URL}/observatory/state`,
-      lastModified: REV_2026_10_26,
+      lastModified: pageLastMod("src/app/observatory/state/page.tsx", REV_2026_10_26),
       changeFrequency: "daily",
       priority: 0.7,
     },
     {
       url: `${SITE_URL}/observatory/glossary`,
-      lastModified: REV_2026_11_29,
+      lastModified: pageLastMod("src/app/observatory/glossary/page.tsx", REV_2026_11_29),
       changeFrequency: "weekly",
       priority: 0.65,
     },
     {
       url: `${SITE_URL}/observatory/methodology`,
-      lastModified: "2026-12-09",
+      lastModified: pageLastMod("src/app/observatory/methodology/page.tsx", "2026-12-09"),
       changeFrequency: "monthly",
       priority: 0.6,
     },
     {
       url: `${SITE_URL}/observatory/erc8004`,
-      lastModified: REV_2026_10_26,
+      lastModified: pageLastMod("src/app/observatory/erc8004/page.tsx", REV_2026_10_26),
       changeFrequency: "daily",
       priority: 0.7,
     },
@@ -148,48 +156,48 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 載っていなかった。個々の /payee/:address は無限に生成できるので
     // 列挙しない（robots は許可済み・各頁は自己参照 canonical を持つ）が、
     // 入口だけは必ず載せる。
-    { url: `${SITE_URL}/payee`, lastModified: SITE_REVISION, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/payee`, lastModified: pageLastMod("src/app/payee/page.tsx", SITE_REVISION), changeFrequency: "monthly", priority: 0.9 },
     // [C8] 訂正ログ。件数が0でも索引に載せる — 「公開している」ことが
     // この頁の内容そのものなので。
-    { url: `${SITE_URL}/corrections`, lastModified: SITE_REVISION, changeFrequency: "weekly", priority: 0.5 },
+    { url: `${SITE_URL}/corrections`, lastModified: pageLastMod("src/app/corrections/page.tsx", SITE_REVISION), changeFrequency: "weekly", priority: 0.5 },
     // 2026-08-14: operator-log は公開頁（200）で robots も許可済みだが sitemap に
     // 抜けていた。corrections と同じ「公開していること自体が内容」の帳簿。
-    { url: `${SITE_URL}/operator-log`, lastModified: SITE_REVISION, changeFrequency: "weekly", priority: 0.5 },
+    { url: `${SITE_URL}/operator-log`, lastModified: pageLastMod("src/app/operator-log/page.tsx", SITE_REVISION), changeFrequency: "weekly", priority: 0.5 },
     // 2026-09-28: 売り手がドメインで自分の購入結果を探す入口。2026-09-29 敵対的監査で帰属の誤りが見つかり、
     // /sellers と /sellers/fix-first は noindex の入口のまま。index 対象の /sellers/:host は
     // sellerIndexSitemapEntries() が I4 の条件で毎回読み直して足す（2026-11-27）。
     // 2026-09-28: RWA の公開頁。
-    { url: `${SITE_URL}/rwa`, lastModified: "2026-09-28", changeFrequency: "weekly", priority: 0.6 },
-    { url: `${SITE_URL}/faq`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.7 },
-    { url: `${SITE_URL}/x402`, lastModified: REV_2026_11_10, changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/rwa`, lastModified: pageLastMod("src/app/rwa/page.tsx", "2026-09-28"), changeFrequency: "weekly", priority: 0.6 },
+    { url: `${SITE_URL}/faq`, lastModified: pageLastMod("src/app/faq/page.tsx", REV_2026_10_26), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/x402`, lastModified: pageLastMod("src/app/x402/page.tsx", REV_2026_11_10), changeFrequency: "daily", priority: 0.9 },
     {
       url: `${SITE_URL}/x402/report/2026-11`,
-      lastModified: REV_2026_11_10,
+      lastModified: pageLastMod("src/app/x402/report/2026-11/page.tsx", REV_2026_11_10),
       changeFrequency: "yearly",
       priority: 0.7,
     },
     // 2026-11-30: Solana monthly delivery reports. Only data files with status "final" are listed (a draft is noindex).
     ...solanaReportSitemapRows(),
-    { url: `${SITE_URL}/x402/stablecoin-payments`, lastModified: REV_2026_10_26, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/check-a-seller`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/x402/trust-score`, lastModified: REV_2026_11_29, changeFrequency: "monthly", priority: 0.85 },
-    { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/stablecoin-payments`, lastModified: pageLastMod("src/app/x402/stablecoin-payments/page.tsx", REV_2026_10_26), changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/check-a-seller`, lastModified: pageLastMod("src/app/x402/check-a-seller/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/x402/seller-reputation-api`, lastModified: pageLastMod("src/app/x402/seller-reputation-api/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/x402/trust-score`, lastModified: pageLastMod("src/app/x402/trust-score/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
+    { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: pageLastMod("src/app/x402/agent-payment-safety/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/x402/refunds`, lastModified: ledgerDay, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/x402/glossary`, lastModified: REV_2026_11_24, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/x402/glossary`, lastModified: pageLastMod("src/app/x402/glossary/page.tsx", REV_2026_11_24), changeFrequency: "monthly", priority: 0.7 },
     // 2026-11-27 F9: Integrity Terms と失敗の帰属の一覧。
-    { url: `${SITE_URL}/integrity`, lastModified: "2026-11-27", changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/reliability`, lastModified: "2026-11-30", changeFrequency: "daily", priority: 0.7 },
-    { url: `${SITE_URL}/how-verdicts-work`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.7 },
-    { url: `${SITE_URL}/security`, lastModified: REV_2026_11_30, changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.9 },
-    { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
-    { url: `${SITE_URL}/sellers/plan`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.5 },
-    { url: `${SITE_URL}/data/risk`, lastModified: "2026-12-03", changeFrequency: "monthly", priority: 0.5 },
-    { url: `${SITE_URL}/commitments`, lastModified: "2026-12-01", changeFrequency: "monthly", priority: 0.55 },
+    { url: `${SITE_URL}/integrity`, lastModified: pageLastMod("src/app/integrity/page.tsx", "2026-11-27"), changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/reliability`, lastModified: pageLastMod("src/app/reliability/page.tsx", "2026-11-30"), changeFrequency: "daily", priority: 0.7 },
+    { url: `${SITE_URL}/how-verdicts-work`, lastModified: pageLastMod("src/app/how-verdicts-work/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/security`, lastModified: pageLastMod("src/app/security/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/erc-8004`, lastModified: pageLastMod("src/app/erc-8004/page.tsx", REV_2026_11_30), changeFrequency: "daily", priority: 0.9 },
+    { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: pageLastMod("src/app/x402/ways-to-check-a-seller/page.tsx", REV_2026_11_16), changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/pricing`, lastModified: pageLastMod("src/app/pricing/page.tsx", REV_2026_11_16), changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/sellers/plan`, lastModified: pageLastMod("src/app/sellers/plan/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.5 },
+    { url: `${SITE_URL}/data/risk`, lastModified: pageLastMod("src/app/data/risk/page.tsx", "2026-12-03"), changeFrequency: "monthly", priority: 0.5 },
+    { url: `${SITE_URL}/commitments`, lastModified: pageLastMod("src/app/commitments/page.tsx", "2026-12-01"), changeFrequency: "monthly", priority: 0.55 },
     // 2026-11-30 A-L2: まとめ役ティアの約束文書（スケジューラーの変更より先に公開）。衝突を避けて /pricing の隣に置く。
-    { url: `${SITE_URL}/commitments/aggregator-tier`, lastModified: "2026-11-30", changeFrequency: "monthly", priority: 0.5 },
+    { url: `${SITE_URL}/commitments/aggregator-tier`, lastModified: pageLastMod("src/app/commitments/aggregator-tier/page.tsx", "2026-11-30"), changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/x402/chains`, lastModified: ledgerDay, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/x402/statistics`, lastModified: ledgerDay, changeFrequency: "daily", priority: 0.85 },
     // 2026-12-06: 掲載価格と 402 の価格のずれ（数字は頁を描くたびに DB から読む）。
@@ -205,20 +213,20 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     // 2026-09-02 敵対的監査: 公開・robots 許可・内部リンクありの 4 頁が sitemap に無かった。
     // /demo /live /partners は入れない —— 内部リンクが 0 本の孤立頁で、sitemap に載せると
     // 「サイトの一部」だと索引に言うことになる。導線を付けた時点で足す。
-    { url: `${SITE_URL}/impact`, lastModified: REV_2026_10_26, changeFrequency: "weekly", priority: 0.6 },
+    { url: `${SITE_URL}/impact`, lastModified: pageLastMod("src/app/impact/page.tsx", REV_2026_10_26), changeFrequency: "weekly", priority: 0.6 },
     // 2026-12-07: 名前のある利用者の一覧（フッターの Use 列から辿れる）。
-    { url: `${SITE_URL}/integrations`, lastModified: "2026-12-07", changeFrequency: "monthly", priority: 0.6 },
-    { url: `${SITE_URL}/decisions`, lastModified: "2026-09-02", changeFrequency: "daily", priority: 0.6 },
-    { url: `${SITE_URL}/operations`, lastModified: "2026-09-02", changeFrequency: "weekly", priority: 0.5 },
-    { url: `${SITE_URL}/playground`, lastModified: "2026-09-02", changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/integrations`, lastModified: pageLastMod("src/app/integrations/page.tsx", "2026-12-07"), changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/decisions`, lastModified: pageLastMod("src/app/decisions/page.tsx", "2026-09-02"), changeFrequency: "daily", priority: 0.6 },
+    { url: `${SITE_URL}/operations`, lastModified: pageLastMod("src/app/operations/page.tsx", "2026-09-02"), changeFrequency: "weekly", priority: 0.5 },
+    { url: `${SITE_URL}/playground`, lastModified: pageLastMod("src/app/playground/page.tsx", "2026-09-02"), changeFrequency: "monthly", priority: 0.6 },
     // 2026-09-09: /ethonline（ETHOnline 2026 の判定者向け頁）。同日朝の公開時は内部リンク 0 で
     // 上の規則どおり載せなかった。/ の doc-head から導線を付けたので、同じ規則で足す。
-    { url: `${SITE_URL}/ethonline`, lastModified: "2026-09-09", changeFrequency: "weekly", priority: 0.6 },
-    { url: `${SITE_URL}/blog`, lastModified: REV_2026_10_26, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/ethonline`, lastModified: pageLastMod("src/app/ethonline/page.tsx", "2026-09-09"), changeFrequency: "weekly", priority: 0.6 },
+    { url: `${SITE_URL}/blog`, lastModified: pageLastMod("src/app/blog/page.tsx", REV_2026_10_26), changeFrequency: "weekly", priority: 0.8 },
     // 2026-10-31: /blog/rss.xml was listed here. It is a feed, not a page (no description, canonical or OG),
     // so it left the page sitemap. Every page still links it as <link rel="alternate" type="application/rss+xml">
     // (pageMetadata) and the footer links it.
-    { url: `${SITE_URL}/signup`, lastModified: SITE_REVISION, changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/signup`, lastModified: pageLastMod("src/app/signup/page.tsx", SITE_REVISION), changeFrequency: "monthly", priority: 0.7 },
     {
       url: `${SITE_URL}/legal/terms`,
       lastModified: LEGAL_TERMS_PRIVACY_LAST_MODIFIED,

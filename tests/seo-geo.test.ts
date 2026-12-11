@@ -6,6 +6,7 @@ import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
 import { LLM_QUESTIONS } from "@/components/site/x402-answers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
+import sitemapLastmodByFile from "@/app/sitemap-lastmod.json";
 
 const REV = "2026-10-26";
 const LLM_ANSWER_LASTMOD: Record<string, string> = {
@@ -20,8 +21,11 @@ test("回答頁とチェーン頁は静的 sitemap に入り、/sellers 入口�
     if (q.path.startsWith("/blog/")) continue;
     const hit = urls.find((e) => e.url.endsWith(q.path));
     assert.ok(hit, q.path);
-    const expected = LLM_ANSWER_LASTMOD[q.path] ?? REV;
-    assert.equal(String(hit.lastModified).slice(0, 10), expected);
+    const mapped = LLM_ANSWER_LASTMOD[q.path];
+    const file = `src/app${q.path}/page.tsx`;
+    const fromGit = sitemapLastmodByFile[file as keyof typeof sitemapLastmodByFile];
+    const expected = mapped && typeof fromGit === "string" ? fromGit : (mapped ?? REV);
+    assert.equal(String(hit.lastModified).slice(0, 10), expected, q.path);
   }
   for (const chain of GUIDE_CHAINS) {
     const hit = urls.find((e) => e.url.endsWith(`/x402/chains/${chain.slug}`));

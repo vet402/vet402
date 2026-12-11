@@ -7,6 +7,7 @@ import { join } from "node:path";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
 import { getPostBySlug } from "@/lib/blog";
+import sitemapLastmodByFile from "@/app/sitemap-lastmod.json";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -37,8 +38,11 @@ test("each AI citation answer page is in the sitemap with the expected lastmod",
   for (const [path, day] of Object.entries(AI_CITATION_ANSWER_LASTMOD)) {
     const entry = urls.find((e) => e.url === `${SITE_URL}${path}`);
     assert.ok(entry, `sitemap missing ${path}`);
+    const file = `src/app${path}/page.tsx`;
+    const fromGit = sitemapLastmodByFile[file as keyof typeof sitemapLastmodByFile];
+    const expected = typeof fromGit === "string" ? fromGit : day;
     const iso = String(entry!.lastModified).slice(0, 10);
-    assert.equal(iso, day, `${path}: lastmod ${iso}, expected ${day}`);
+    assert.equal(iso, expected, `${path}: lastmod ${iso}, expected ${expected}`);
   }
   const post = getPostBySlug(BLOG_SLUG);
   assert.equal(post?.updatedAt, AI_CITATION_ANSWER_LASTMOD[`/blog/${BLOG_SLUG}`]);

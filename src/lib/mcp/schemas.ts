@@ -504,6 +504,8 @@ export const checkEndpointOutput = z
 
 const sellerTextFields = {
   seller_description: z.string().nullable(),
+  /** The seller_description slot is seller-written. true does not mark url or delivery counts as untrusted. */
+  seller_description_untrusted: z.literal(true),
   text_source: z.literal("seller"),
 };
 

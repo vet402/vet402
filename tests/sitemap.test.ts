@@ -4,6 +4,7 @@ import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
 import { getAllPosts } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
+import sitemapLastmodByFile from "@/app/sitemap-lastmod.json";
 
 test("robots lists six sitemap URLs", () => {
   const maps = Array.isArray(robots().sitemap) ? robots().sitemap! : [robots().sitemap];
@@ -43,17 +44,20 @@ test("sitemap includes /memo", async () => {
 });
 
 test("sitemap includes the x402 pillar page", async () => {
-  const entry = (await sitemap()).find((e) => e.url === "https://vet402.com/x402");
+  const entries = await sitemap();
+  const entry = entries.find((e) => e.url === "https://vet402.com/x402");
   assert.ok(entry, "missing /x402");
-  assert.equal(String(entry?.lastModified), "2026-11-10");
+  assert.equal(String(entry?.lastModified), sitemapLastmodByFile["src/app/x402/page.tsx"]);
   assert.equal(entry?.changeFrequency, "daily");
   assert.equal(entry?.priority, 0.9);
+  const home = entries.find((e) => e.url === "https://vet402.com/");
+  assert.equal(String(home?.lastModified), sitemapLastmodByFile["src/app/page.tsx"]);
 });
 
 test("sitemap includes the dated x402 report snapshot", async () => {
   const entry = (await sitemap()).find((e) => e.url === "https://vet402.com/x402/report/2026-11");
   assert.ok(entry, "missing /x402/report/2026-11");
-  assert.equal(String(entry?.lastModified), "2026-11-10");
+  assert.equal(String(entry?.lastModified), sitemapLastmodByFile["src/app/x402/report/2026-11/page.tsx"]);
   assert.equal(entry?.changeFrequency, "yearly");
   assert.equal(entry?.priority, 0.7);
 });
