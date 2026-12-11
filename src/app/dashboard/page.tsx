@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { dashboardCallSurface } from "@/lib/dashboard/call-surface";
 import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { SITE_URL } from "@/lib/site-url";
@@ -55,10 +56,14 @@ export default function DashboardOverviewPage() {
   }
 
   const usagePct = Math.min(100, Math.round((data.usage.count / data.usage.limit) * 100));
-  // 2026-08-06 (UX audit items 9 & 10): a brand-new key has zero lookups and
-  // the overview was all zeroes with no path forward. Show a first-call guide
-  // until the first lookup lands, then it disappears on its own.
-  const noLookupsYet = data.totalQueries === 0;
+  // The first-call panel stays up until a keyed call draws monthly quota.
+  // That count is owner_usage, written by consumeRateLimit. trust_events is
+  // the retired score ledger and does not move when a decision succeeds.
+  const recordedQuota = data.usageHistory.reduce((sum, row) => sum + row.count, 0);
+  const surface = dashboardCallSurface({
+    monthlyQuotaUsed: data.usage.count,
+    recordedQuota,
+  });
 
   return (
     <div className="space-y-8">
@@ -67,9 +72,9 @@ export default function DashboardOverviewPage() {
         <p className="dash-lede">This month&apos;s quota, and what to do next.</p>
       </div>
 
-      {noLookupsYet && <FirstCallGuide hasKey={Boolean(data.apiKey)} />}
+      {surface === "first-call" && <FirstCallGuide hasKey={Boolean(data.apiKey)} />}
 
-      <div className="dash-card">
+      {surface === "live-usage" && <div className="dash-card">
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="dash-caption">Monthly quota</p>
@@ -96,9 +101,11 @@ export default function DashboardOverviewPage() {
             .
           </p>
         )}
-      </div>
+      </div>}
 
-      {data.usageHistory.length > 1 && <UsageHistoryChart history={data.usageHistory} />}
+      {surface === "live-usage" && data.usageHistory.length > 1 && (
+        <UsageHistoryChart history={data.usageHistory} />
+      )}
 
       <dl className="dash-card grid gap-6 sm:grid-cols-3">
         <div>
@@ -107,11 +114,13 @@ export default function DashboardOverviewPage() {
           <p className="mt-1 text-[0.8125rem] text-zinc-600">{data.apiKey?.name ?? "Unnamed key"}</p>
         </div>
         <div>
-          <dt className="dash-caption">Total lookups</dt>
+          <dt className="dash-caption">Score lookups</dt>
           <dd className="mt-2 text-[1.0625rem] font-semibold tabular-nums text-zinc-900">
             {data.totalQueries.toLocaleString()}
           </dd>
-          <p className="mt-1 text-[0.8125rem] text-zinc-600">All-time API queries</p>
+          <p className="mt-1 text-[0.8125rem] text-zinc-600">
+            Stored for this key. A keyed decision is not in this count.
+          </p>
         </div>
         <div>
           <dt className="dash-caption">x402 settlements</dt>
@@ -197,7 +206,8 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
         Make your first keyed call
       </p>
       <p className="mt-1 text-[0.8125rem] text-zinc-300">
-        No keyed calls yet. Run one decision and this panel is replaced by your live usage.
+        No keyed call has drawn this month&apos;s quota yet. One successful decision with an API key draws one unit.
+        This panel is replaced by the monthly quota once that count is at least 1.
       </p>
       <pre className="mt-4 overflow-x-auto rounded-[2px] bg-black/50 p-4 text-xs text-zinc-100">
         <code>{curl}</code>

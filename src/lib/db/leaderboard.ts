@@ -46,7 +46,7 @@ export interface LeaderboardRow {
  * 30 days, not 7: the operator benchmark cron runs weekly, so a tighter window
  * would blank the board in the hours before a run for no gain.
  */
-const LEADERBOARD_WINDOW_DAYS = 30;
+export const LEADERBOARD_WINDOW_DAYS = 30;
 
 export async function fetchLeaderboard(limit = 25): Promise<LeaderboardRow[]> {
   const db = getDb();

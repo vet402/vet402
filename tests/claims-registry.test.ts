@@ -630,7 +630,9 @@ const DETECTION_FLOOR: Record<string, number> = {
   "src/lib/mcp/text.ts": 5,
   // 2026-11-29 U8d: OG 説明文は impact-copy へ。床 8 は page 7 + copy 1。
   "src/app/impact/page.tsx": 7,
-  "src/app/leaderboard/page.tsx": 5,
+  // 2026-12-12: 5 → 4. The empty state no longer says rows appear only as keyed calls happen.
+  // That "only" was false. The "never padded" sentence stays.
+  "src/app/leaderboard/page.tsx": 4,
   // 2026-10-26: 床は 8 のまま。月次表の文（持ち主の人数、締まった月の固定、未分類は件数を出さない、鍵なしはチェーンごとに数えない）に断定語は無い。
   "src/app/legal/privacy/page.tsx": 8,
   "src/app/legal/terms/page.tsx": 14,

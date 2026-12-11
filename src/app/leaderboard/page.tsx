@@ -3,7 +3,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { VerdictBadge } from "@/components/site/VerdictBadge";
 import { TableScroll } from "@/components/site/TableScroll";
-import { fetchLeaderboard } from "@/lib/db/leaderboard";
+import { fetchLeaderboard, LEADERBOARD_WINDOW_DAYS } from "@/lib/db/leaderboard";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
@@ -226,11 +226,13 @@ export default async function LeaderboardPage({
             <p className="mt-3 text-brand">The board is warming up.</p>
             <p className="doc-note mt-3">
               No verdicts are in the current window yet. It will never be padded with fabricated agents.
-              Rows appear only as real keyed calls happen, and as the{" "}
+              A row is the latest wallet or agent score stored from a score lookup in the last{" "}
+              {LEADERBOARD_WINDOW_DAYS} days, or an{" "}
               <Link href="/accuracy" className="doc-link">
                 operator benchmark
               </Link>{" "}
-              scores known addresses. For integration, start with{" "}
+              score of a known address. A keyed decision does not add a row. Payee scores and the
+              delivered benchmark set are left out. For integration, start with{" "}
               <Link href="/x402/check-a-seller" className="doc-link">
                 check and decision
               </Link>

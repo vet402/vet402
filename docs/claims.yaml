@@ -96,8 +96,6 @@ allow_phrases:
     why: "ブログ一覧へのリンク文言。UI ラベル"
   - phrase: "Show all"
     why: "行を展開するボタンのラベル。UI ラベル"
-  - phrase: "All-time API queries"
-    why: "ダッシュボードの指標名。UI ラベル"
   - phrase: "Daily history"
     why: "節の見出し。中身の主張は本文側で登録している"
   - phrase: "all keys you"
@@ -667,7 +665,7 @@ claims:
   - id: leaderboard_no_verdicts_are_in_the
     surface: src/app/leaderboard/page.tsx
     quote: "No verdicts are in the current window yet. It will never be padded with fabricated"
-    means: "架空のエージェントで埋めない。実ルックアップが出るまで空のまま"
+    means: "架空のエージェントで埋めない。行の出どころは空のときの続きの文（スコア照会と operator benchmark。鍵つき decision では増えない）"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-09-04
