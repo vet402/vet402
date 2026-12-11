@@ -53,7 +53,7 @@ import { pageHost, upsertClientReferer } from "@/lib/api/client-referer";
  */
 export const MCP_USAGE_ROUTES = ["mcp:initialize", "mcp:check_x402_seller", "mcp:check_my_x402_endpoint", "mcp:find_x402_sellers"] as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
-export type ClientUsageRoute = "resolve" | "decision" | "rest:check" | "rest:decision" | "rest:presign" | typeof SAFEPAY_USAGE_ROUTE | McpUsageRoute;
+export type ClientUsageRoute = "resolve" | "decision" | "rest:check" | "rest:decision" | "rest:presign" | "rest:find" | typeof SAFEPAY_USAGE_ROUTE | McpUsageRoute;
 
 /**
  * 2026-12-06（SAFE_PAY A6）: @vet402/sdk の safePay が呼んだ鍵なしの REST の呼び出し。どのルート（resolve・decision・

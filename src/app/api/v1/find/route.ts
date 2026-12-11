@@ -3,6 +3,7 @@ import { handleFind } from "@/lib/find/find-handler";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
+import { recordClientUsage } from "@/lib/api/client-usage";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
 import { withNoindex } from "@/lib/api/public-read-robots";
@@ -36,6 +37,8 @@ export async function GET(request: NextRequest) {
         windowDays: FIND_WINDOW_DAYS,
       }),
   });
+  // 鍵なしの 200 だけ rest:find。client は recordClientUsage（応答の後・失敗は捨てる）。429/400/503 は数えない。
+  if (res.status === 200) recordClientUsage(request.headers, "rest:find");
   const headers = new Headers(res.headers);
   const rateHeaders = res.status === 200 ? gate.cacheHeaders : gate.headers;
   for (const [k, v] of Object.entries(rateHeaders)) headers.set(k, v);
