@@ -359,6 +359,14 @@ function intakeOf(c: Ctx, payment: BasePaymentPayload, accountId: string): {
   };
 }
 
+/** 期限後の同じ署名。新しい nonce の前と同じ確定を通す。clear のときだけ charged:false の 402。 */
+async function answerReleasedPastValidity(c: Ctx, key: AuthorizationKey): Promise<NextResponse> {
+  const answered = await answerGate(c, await gateNewProNonce(c));
+  if (answered) return answered;
+  const latest = await c.deps.store.get(key);
+  return refuse402(c, latest?.failureReason ?? latest?.releaseReason ?? "payment_released");
+}
+
 async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: PaymentRow): Promise<NextResponse> {
   if (row.authHash !== intake.hash) {
     return attachChargedFalse(
@@ -379,7 +387,7 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
   if (row.state === "failed") return refuse402(c, row.failureReason ?? "payment_failed");
   if (row.state === "released") {
     if (Math.floor(c.now() / 1000) < row.validBefore) return claimAndSettle(c, intake);
-    return refuse402(c, row.releaseReason ?? "payment_released");
+    return answerReleasedPastValidity(c, intake.key);
   }
   if (row.state === "settling" && row.leaseActive) return settlingWait(c, row.validBefore);
   if (row.state === "pending" || row.state === "received" || row.state === "settling") {
@@ -390,7 +398,7 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
     if (latest?.state === "settling" && latest.leaseActive) return settlingWait(c, latest.validBefore);
     if (latest?.state === "released") {
       if (Math.floor(c.now() / 1000) < latest.validBefore) return claimAndSettle(c, intake);
-      return refuse402(c, latest.releaseReason ?? "payment_released");
+      return answerReleasedPastValidity(c, intake.key);
     }
     if (latest?.state === "pending" || latest?.state === "received") {
       return json(
@@ -433,7 +441,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     const row = await store.get(intake.key);
     if (row?.state === "released") {
       if (Math.floor(c.now() / 1000) < row.validBefore) return previousAuthorizationLive(c, row.validBefore);
-      return refuse402(c, row.releaseReason ?? "payment_released");
+      return answerReleasedPastValidity(c, intake.key);
     }
     if (row) return continueRow(c, intake, row);
     return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });

@@ -381,3 +381,98 @@ test("チェーンを読めないあいだは 202 で、新しい nonce を sett
   assert.equal(h.chain.consumed(payer.address, `0x${"f3".repeat(32)}`), false);
   assert.equal([...h.mem.payment.rows.values()][0]?.state, "released");
 });
+
+test("sameAfterPaid: 期限後に着金した同じ署名は 200・30日・49000000 で、請求していないとは言わない", async () => {
+  const h = harness();
+  const validBefore = T0 / 1000 + 600;
+  const sig = await h.sign("a1", T0 / 1000 - 600, validBefore);
+  assert.equal((await h.post(h.deps("failed"), sig)).status, 402);
+  const used = h.chain.use({
+    from: payer.address,
+    to: PRO_USDC_PAY_TO,
+    value: PRO_USDC_PRICE_ATOMIC,
+    nonce: `0x${"a1".repeat(32)}`,
+    validAfter: T0 / 1000 - 600,
+    validBefore,
+  });
+  assert.equal(used.ok, true);
+  h.clock.ms = validBefore * 1000;
+  const again = await h.post(h.deps("settled"), sig);
+  const body = (await again.json()) as { extended?: boolean; charged?: unknown };
+  assert.equal(again.status, 200);
+  assert.equal(body.extended, true);
+  assert.notEqual(body.charged, false);
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "settled");
+  assert.equal(h.atomic(), "49000000");
+  assert.equal(h.days(), 30);
+});
+
+test("期限内の未使用の同じ署名は settle まで進む", async () => {
+  const h = harness();
+  const sig = await h.sign("11");
+  assert.equal((await h.post(h.deps("failed"), sig)).status, 402);
+  const again = await h.post(h.deps("settled"), sig);
+  const body = (await again.json()) as { extended?: boolean };
+  assert.equal(again.status, 200);
+  assert.equal(body.extended, true);
+  assert.equal(h.chain.consumed(payer.address, `0x${"11".repeat(32)}`), true);
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "settled");
+  assert.equal(h.atomic(), "49000000");
+  assert.equal(h.days(), 30);
+});
+
+test("期限後でまだ確定できない同じ署名は 202 で、charged false とは言わない", async () => {
+  const h = harness();
+  const validBefore = T0 / 1000 + 600;
+  const sig = await h.sign("a3", T0 / 1000 - 600, validBefore);
+  assert.equal((await h.post(h.deps("failed"), sig)).status, 402);
+  h.clock.ms = validBefore * 1000;
+  const again = await h.post(h.deps("settled"), sig);
+  const body = (await again.json()) as { error?: string; charged?: unknown };
+  assert.equal(again.status, 202);
+  assert.equal(body.error, "pro_grant_pending");
+  assert.equal(body.charged, "unknown");
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "released");
+  assert.equal(h.atomic(), "0");
+  assert.equal(h.days(), null);
+});
+
+test("チェーンが読めない期限後の同じ署名は 202 で、着金していても請求していないとは言わない", async () => {
+  const h = harness();
+  const validBefore = T0 / 1000 + 600;
+  const sig = await h.sign("a5", T0 / 1000 - 600, validBefore);
+  assert.equal((await h.post(h.deps("failed"), sig)).status, 402);
+  const used = h.chain.use({
+    from: payer.address,
+    to: PRO_USDC_PAY_TO,
+    value: PRO_USDC_PRICE_ATOMIC,
+    nonce: `0x${"a5".repeat(32)}`,
+    validAfter: T0 / 1000 - 600,
+    validBefore,
+  });
+  assert.equal(used.ok, true);
+  h.clock.ms = validBefore * 1000;
+  h.chain.faults.add("latestBlock");
+  const again = await h.post(h.deps("settled"), sig);
+  const body = (await again.json()) as { charged?: unknown };
+  assert.equal(again.status, 202);
+  assert.equal(body.charged, "unknown");
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "released");
+  assert.equal(h.atomic(), "0");
+  assert.equal(h.days(), null);
+});
+
+test("未使用で確定した同じ署名だけ 402 charged false", async () => {
+  const h = harness();
+  const validBefore = T0 / 1000 + 600;
+  const sig = await h.sign("a4", T0 / 1000 - 600, validBefore);
+  assert.equal((await h.post(h.deps("failed"), sig)).status, 402);
+  h.clock.ms = (validBefore + PRO_USDC_CONFIRM_SEC) * 1000;
+  const again = await h.post(h.deps("settled"), sig);
+  const body = (await again.json()) as { charged?: unknown };
+  assert.equal(again.status, 402);
+  assert.equal(body.charged, false);
+  assert.equal([...h.mem.payment.rows.values()][0]?.state, "failed");
+  assert.equal(h.atomic(), "0");
+  assert.equal(h.days(), null);
+});
