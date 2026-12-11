@@ -419,3 +419,114 @@ test("kristo signal request matches the 402 read on 2026-12-06 and the September
     null,
   );
 });
+
+test("December 2026 seller_retest rows match the 402 read on 2026-12-11 and leave the November agent402 ids unchanged", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { BASE_CAIP2, BASE_USDC, CELO_CAIP2, CELO_USDC, selectAccept } = await import("@/lib/observatory/x402-payer");
+  const novQr = SELLER_RETEST_REQUESTS.find((r) => r.id === "agent402-2026-11-14-qr");
+  const novImage = SELLER_RETEST_REQUESTS.find((r) => r.id === "agent402-2026-11-14-image-convert");
+  assert.equal(novQr?.url, "https://agent402.tools/api/qr?text=https%3A%2F%2Fagent402.tools&size=256");
+  assert.equal(novQr?.amountUnits, "1000");
+  assert.equal(novQr?.expiresOn, "2026-12-14");
+  assert.equal(novImage?.url, "https://agent402.tools/api/image-convert");
+  assert.equal(novImage?.expiresOn, "2026-12-14");
+  // Kristo は先頭のまま。新しい4件はその直後で、1回の先頭10件に入る。
+  assert.equal(SELLER_RETEST_REQUESTS[0]?.id, "kristo-2026-12-06-signal");
+  assert.deepEqual(
+    SELLER_RETEST_REQUESTS.slice(1, 5).map((r) => r.id),
+    [
+      "agentdata-2026-12-11-chain-balances",
+      "agentdata-2026-12-11-dex-prices",
+      "agent402-2026-12-10-qr",
+      "agent402-2026-12-10-macro-snapshot",
+    ],
+  );
+  const cases = [
+    {
+      id: "agentdata-2026-12-11-chain-balances",
+      url: "https://agentdata-api.com/api/chain/balances",
+      method: "GET" as const,
+      requestedOn: "2026-12-11",
+      expiresOn: "2027-01-11",
+      amount: "2000",
+      payTo: "0xe511284Bc9659341C3e5F6398EE5f8f29d6aFe1d",
+    },
+    {
+      id: "agentdata-2026-12-11-dex-prices",
+      url: "https://agentdata-api.com/api/dex-prices",
+      method: "GET" as const,
+      requestedOn: "2026-12-11",
+      expiresOn: "2027-01-11",
+      amount: "2000",
+      payTo: "0xe511284Bc9659341C3e5F6398EE5f8f29d6aFe1d",
+    },
+    {
+      id: "agent402-2026-12-10-qr",
+      url: "https://agent402.tools/api/qr",
+      method: "GET" as const,
+      requestedOn: "2026-12-10",
+      expiresOn: "2027-01-10",
+      amount: "1000",
+      payTo: "0xaBF4FAbd7c416fB67202E5f9002389Fc75e2a9D0",
+    },
+    {
+      id: "agent402-2026-12-10-macro-snapshot",
+      url: "https://agent402.tools/api/skill/macro-snapshot",
+      method: "POST" as const,
+      requestedOn: "2026-12-10",
+      expiresOn: "2027-01-10",
+      amount: "1000",
+      payTo: "0xaBF4FAbd7c416fB67202E5f9002389Fc75e2a9D0",
+      body: "{}",
+    },
+  ];
+  for (const c of cases) {
+    const req = SELLER_RETEST_REQUESTS.find((r) => r.id === c.id);
+    assert.ok(req, c.id);
+    assert.equal(req!.requestedBy, undefined, c.id);
+    assert.equal(req!.requestedOn, c.requestedOn, c.id);
+    assert.equal(req!.expiresOn, c.expiresOn, c.id);
+    assert.equal(req!.method, c.method, c.id);
+    assert.equal(req!.url, c.url, c.id);
+    assert.equal(req!.network, BASE_CAIP2, c.id);
+    assert.equal(req!.payTo, c.payTo, c.id);
+    assert.equal(req!.amountUnits, c.amount, c.id);
+    assert.ok(BigInt(c.amount) <= 100_000n, c.id);
+    assert.equal(sellerRequestUnpaidOf(req!, "0x0000000000000000000000000000000000000001").url, c.url, c.id);
+    if (c.method === "POST") assert.equal(req!.body, c.body, c.id);
+    const gate = sellerRequestGateOf(req!);
+    const base = {
+      scheme: "exact",
+      network: BASE_CAIP2,
+      amount: c.amount,
+      asset: BASE_USDC,
+      payTo: c.payTo,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USD Coin", version: "2" },
+    };
+    const permit2 = { ...base, extra: { name: "USD Coin", version: "2", assetTransferMethod: "permit2" } };
+    const celo = {
+      scheme: "exact",
+      network: CELO_CAIP2,
+      amount: c.amount,
+      asset: CELO_USDC,
+      payTo: c.payTo,
+      maxTimeoutSeconds: 300,
+      extra: { name: "USDC", version: "2" },
+    };
+    const accepts = c.id.startsWith("agent402-") ? [base, celo, permit2] : [base, permit2];
+    const verdict = validateSellerRequest402({ x402Version: 2, accepts }, gate);
+    assert.equal(verdict.ok, true, c.id);
+    if (!verdict.ok) continue;
+    assert.equal(verdict.amountUnits, BigInt(c.amount), c.id);
+    const picked = sellerRequestAccepts(accepts, gate);
+    const sel = selectAccept(picked, { declaredAmount: c.amount, declaredPayTo: c.payTo, declaredNetwork: BASE_CAIP2 });
+    assert.equal(sel.reason, null, c.id);
+    assert.equal(sel.accept?.amount, c.amount, c.id);
+    assert.equal(sel.accept?.network, BASE_CAIP2, c.id);
+    assert.equal(sel.accept?.extra?.assetTransferMethod, undefined, c.id);
+  }
+});

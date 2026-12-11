@@ -105,6 +105,60 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-06",
     amountUnits: "10000",
   },
+  // 無料の測り直し（seller_retest・2026-12-11 15:07Z host=agentdata-api.com、2026-12-10 14:37Z host=agent402.tools）。
+  // 候補は本番 check?url=<host>/ の same_host_listings（各5件・2026-12-11 21:3x UTC に読んだ）。今 402 で、
+  // PAYMENT-REQUIRED の accepts に Base USDC（eip155:8453・exact・extra.name "USD Coin" / version "2"・
+  // assetTransferMethod 無し）があるもののうち、額が小さい順にホストごと2件。0.10 USDC（100000）を超える物は入れない。
+  // 期限は Kristo と同じく依頼日の1か月後。Kristo は表の先頭のまま（tests が固定）。この4件はその直後で、1回の先頭10件に入る。
+  // agent402.tools の 2026-11-14 の2件（agent402-2026-11-14-qr / image-convert）は別の1回なので id も URL も変えない。
+  // 12/10 の qr は掲載 URL（クエリ無し）。402 の resource.url もそのパス。11/14 の行がクエリ付きを既に持つ。
+  // macro-snapshot の 402 は本文 {} を宣言している。permit2 と GatewayWalletBatched は署名しないので、払う accept は上の Base USDC。
+  // 同じ額の Celo USDC も qr と macro-snapshot にある。額は同じなので Base（常時のレーン）を書く。
+  {
+    id: "agentdata-2026-12-11-chain-balances",
+    requestedOn: "2026-12-11",
+    sellerDomain: "agentdata-api.com",
+    url: "https://agentdata-api.com/api/chain/balances",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xe511284Bc9659341C3e5F6398EE5f8f29d6aFe1d",
+    expiresOn: "2027-01-11",
+    amountUnits: "2000",
+  },
+  {
+    id: "agentdata-2026-12-11-dex-prices",
+    requestedOn: "2026-12-11",
+    sellerDomain: "agentdata-api.com",
+    url: "https://agentdata-api.com/api/dex-prices",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xe511284Bc9659341C3e5F6398EE5f8f29d6aFe1d",
+    expiresOn: "2027-01-11",
+    amountUnits: "2000",
+  },
+  {
+    id: "agent402-2026-12-10-qr",
+    requestedOn: "2026-12-10",
+    sellerDomain: "agent402.tools",
+    url: "https://agent402.tools/api/qr",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xaBF4FAbd7c416fB67202E5f9002389Fc75e2a9D0",
+    expiresOn: "2027-01-10",
+    amountUnits: "1000",
+  },
+  {
+    id: "agent402-2026-12-10-macro-snapshot",
+    requestedOn: "2026-12-10",
+    sellerDomain: "agent402.tools",
+    url: "https://agent402.tools/api/skill/macro-snapshot",
+    method: "POST",
+    body: "{}",
+    network: BASE_CAIP2,
+    payTo: "0xaBF4FAbd7c416fB67202E5f9002389Fc75e2a9D0",
+    expiresOn: "2027-01-10",
+    amountUnits: "1000",
+  },
   {
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
     // the CDP Bazaar no longer lists it, so the catalog lane will not buy it. One purchase to record it like any seller.

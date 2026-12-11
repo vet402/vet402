@@ -29,6 +29,22 @@ test("a host with seller requests gets them, newest first", () => {
     kristo.map((r) => [r.id, r.requestedOn, r.displayUrl]),
     [["kristo-2026-12-06-signal", "2026-12-06", "https://kristo-intelligence-api.onrender.com/api/v1/signal"]],
   );
+  assert.deepEqual(
+    publicRetestRequestsForHost("agentdata-api.com").map((r) => [r.id, r.requestedOn, r.method, r.displayUrl, r.expiresOn]),
+    [
+      ["agentdata-2026-12-11-chain-balances", "2026-12-11", "GET", "https://agentdata-api.com/api/chain/balances", "2027-01-11"],
+      ["agentdata-2026-12-11-dex-prices", "2026-12-11", "GET", "https://agentdata-api.com/api/dex-prices", "2027-01-11"],
+    ],
+  );
+  assert.deepEqual(
+    publicRetestRequestsForHost("agent402.tools").map((r) => [r.id, r.requestedOn, r.displayUrl]),
+    [
+      ["agent402-2026-12-10-macro-snapshot", "2026-12-10", "https://agent402.tools/api/skill/macro-snapshot"],
+      ["agent402-2026-12-10-qr", "2026-12-10", "https://agent402.tools/api/qr"],
+      ["agent402-2026-11-14-image-convert", "2026-11-14", "https://agent402.tools/api/image-convert"],
+      ["agent402-2026-11-14-qr", "2026-11-14", "https://agent402.tools/api/qr?text=https%3A%2F%2Fagent402.tools&size=256"],
+    ],
+  );
 });
 
 test("one-off purchases vet402 chose itself are not shown as seller requests", () => {
