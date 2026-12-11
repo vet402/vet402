@@ -185,6 +185,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/erc-8004`, lastModified: REV_2026_11_30, changeFrequency: "daily", priority: 0.9 },
     { url: `${SITE_URL}/x402/ways-to-check-a-seller`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/pricing`, lastModified: REV_2026_11_16, changeFrequency: "monthly", priority: 0.8 },
+    { url: `${SITE_URL}/pro`, lastModified: "2026-12-11", changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/sellers/plan`, lastModified: "2026-12-09", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/data/risk`, lastModified: "2026-12-03", changeFrequency: "monthly", priority: 0.5 },
     { url: `${SITE_URL}/commitments`, lastModified: "2026-12-01", changeFrequency: "monthly", priority: 0.55 },

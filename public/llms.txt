@@ -110,6 +110,10 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/x402/statistics.md: paid purchase counts from the observatory state
 - https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
 
+## Pro
+
+- [Pro](https://vet402.com/pro): Or pay 49 USDC on Base for 30 days of Pro, no card and no renewal: POST /api/v1/billing/pro/usdc with your API key (x402, exact). https://vet402.com/docs/api#post-api-v1-billing-pro-usdc
+
 ## API discovery
 
 - https://vet402.com/.well-known/api-catalog: RFC 9727 linkset for public API endpoints and OpenAPI

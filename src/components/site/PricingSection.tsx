@@ -15,6 +15,7 @@
  */
 
 import Link from "next/link";
+import { ProUsdcOffer } from "@/components/site/ProUsdcOffer";
 import TrackedLink from "@/components/site/TrackedLink";
 import { TableScroll } from "@/components/site/TableScroll";
 import { BILLING_PLANS, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
@@ -181,6 +182,8 @@ export function PricingSection({
           );
         })}
       </ul>
+
+      <ProUsdcOffer />
 
       {sellerPlanLine ? (
         <p className="doc-p mt-4">
