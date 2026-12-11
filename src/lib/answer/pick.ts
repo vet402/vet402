@@ -8,7 +8,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { usageChainOf } from "@/lib/api/decision-usage";
-import { CHAIN_PROFILES } from "../../../packages/sdk/src/chain-profile.js";
+import { CHAIN_PROFILES } from "../../../packages/sdk/src/chain-profile";
 
 /** SDK pay() / safePay() の既定レール（packages/sdk/src/chain-profile.ts の base）。サーバに CAIP-2 を直書きしない。 */
 export const SDK_DEFAULT_PAYMENT_NETWORK = CHAIN_PROFILES.base.network;
