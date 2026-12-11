@@ -275,6 +275,17 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       out.sort((a, b) => a.nonce.localeCompare(b.nonce));
       return out.slice(0, limit);
     },
+    async listPaidCheckRowsToResolve(limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "paid_check") continue;
+        const seen = view(r);
+        if (!proRowNeedsChainRead(seen)) continue;
+        out.push(seen);
+      }
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
+    },
     async listSettledUnfulfilledPro(limit) {
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {

@@ -296,6 +296,17 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         ORDER BY created_at ASC
         LIMIT ${limit}`),
 
+    listPaidCheckRowsToResolve: (limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'paid_check'
+          AND (
+            state IN ('received', 'pending', 'released')
+            OR (state = 'settling' AND lease_until <= now())
+          )
+        ORDER BY created_at ASC
+        LIMIT ${limit}`),
+
     listSettledUnfulfilledPro: (limit) =>
       many(sql`
         SELECT ${COLS} FROM payment_authorizations

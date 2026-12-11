@@ -13,10 +13,14 @@
 //   試行時刻の窓の内側 / まだどの購入にも使われていない tx
 // を拾って、tx_hash の無い settle_failed 行へ結びつける。
 //
-// **settled とは名乗らせない。** 結びつけた行は `settle_claimed`（主張はあるが
-// 未照合）へ戻し、settlement-verifier がフル照合する——EIP-3009 nonce の束縛
-// （auth_nonce と AuthorizationUsed）まで含めて。金額と宛先が合う tx を見つけた
-// ことは「その tx がこの購入のもの」の証明にならないので、ここで結論は出さない。
+// **金額と宛先だけでは settled とは名乗らせない。** 結びつけた行は `settle_claimed`
+// （主張はあるが未照合）へ戻し、settlement-verifier がフル照合する——EIP-3009 nonce
+// の束縛（auth_nonce と AuthorizationUsed）まで含めて。金額と宛先が合う tx を
+// 見つけたことは「その tx がこの購入のもの」の証明にならないので、ここで結論は出さない。
+//
+// 2026-12-12: Solana だけ、貼った直後に verifySolanaSettlement（memo・払い元・所有者・額・
+// finalized）を読む。通ったときだけ同じ reason（settlement_backfill）で settled にする。
+// 通らなければ settle_claimed のまま、日次の照合器に残す。
 //
 // 実装メモ: `settled_late` という独立 status を作らなかったのは、status の語彙が
 // src/lib/decision/seller-facts.ts と src/lib/observatory/decisions.ts に写って
@@ -395,6 +399,11 @@ export async function recoverLateSettlements(
      * Base のレーンには掛けない（従来どおり）。
      */
     deadlineAt?: number;
+    /**
+     * Solana の memo 一致で貼った行を、照合器と同じ読みで settled にするか。
+     * 省略は verifySolanaSettlement。試験は偽物を渡す。ok でないときは settle_claimed のまま。
+     */
+    verifySolanaSettlement?: SolanaSettlementConfirm;
   } = {},
 ): Promise<LateSettlementSummary> {
   const db = getDb();
@@ -532,6 +541,7 @@ export async function recoverLateSettlements(
       errors,
       lane.nonceBound ? options.readNonces : undefined,
       lane.decidesByAuthorizationState ? options.readAuthorizationState : undefined,
+      lane.key === "solana" ? (options.verifySolanaSettlement ?? defaultSolanaSettlementConfirm) : undefined,
     );
   }
   const fromChain = CHAIN_READ_LANES.flatMap((l) => byLane[l.key].linked);
@@ -1061,6 +1071,77 @@ function nonceShapeOf(lane: ChainReadLane): { sql: string; re: RegExp } {
  * ただしブロックを特定できなかった組だけ locateMisses を数える（decided も tries も spentReads も exactTransfers も変えない）。
  * 未読の組が先に並び、locateMisses が CHAIN_READ_MAX_TRIES に達した組はもう選ばない。
  */
+/** Solana の照合（verifySolanaSettlement と同じ引数）。ok のときだけ遅延回収が settled と書く。 */
+type SolanaSettlementConfirm = (input: {
+  txHash: string;
+  network: string;
+  expectedPayTo: string;
+  expectedPayer: string;
+  expectedAmountUnits: string;
+  expectedAuthNonce?: string | null;
+}) => Promise<{ ok: true; blockTimestamp: Date | null; confirmations: bigint; blockNumber: bigint } | { ok: false; reason: string }>;
+
+async function defaultSolanaSettlementConfirm(
+  input: Parameters<SolanaSettlementConfirm>[0],
+): Promise<Awaited<ReturnType<SolanaSettlementConfirm>>> {
+  const { verifySolanaSettlement } = await import("@/lib/observatory/settlement-verify-solana");
+  return verifySolanaSettlement(input);
+}
+
+/**
+ * memo が一致して settle_claimed になった Solana の行を、照合器と同じ読みが通ったときだけ settled にする。
+ * 訂正は updateWithCorrection（reason は settlement_backfill）。通らなければ行は settle_claimed のまま。
+ */
+async function confirmSolanaNonceLink(
+  db: Db,
+  purchaseId: string,
+  txHash: string,
+  verify: SolanaSettlementConfirm,
+  errors: { count: number },
+): Promise<void> {
+  try {
+    const raw = await db.execute(sql`
+      SELECT btrim(payer) AS payer, btrim(pay_to) AS pay_to, amount_units, btrim(auth_nonce) AS auth_nonce, network
+      FROM x402_l1_purchases
+      WHERE id = ${purchaseId}::uuid AND status = 'settle_claimed' AND tx_hash = ${txHash}`);
+    const row = rowsOfRaw<{ payer: string; pay_to: string; amount_units: string; auth_nonce: string | null; network: string }>(raw)[0];
+    if (!row?.payer || !row.pay_to || !row.amount_units) return;
+    const result = await verify({
+      txHash,
+      network: row.network,
+      expectedPayTo: row.pay_to,
+      expectedPayer: row.payer,
+      expectedAmountUnits: row.amount_units,
+      expectedAuthNonce: row.auth_nonce,
+    });
+    if (!result.ok) return;
+    const blockIso =
+      result.blockTimestamp && Number.isFinite(result.blockTimestamp.getTime()) ? result.blockTimestamp.toISOString() : null;
+    const blockNumber = String(result.blockNumber);
+    await updateWithCorrection(db, {
+      subjectType: "purchase",
+      level: "l1",
+      reason: "settlement_backfill",
+      before: { json: { status: "settle_claimed", txHash } },
+      after: { json: { status: "settled", txHash, blockNumber } },
+      update: sql`
+        UPDATE x402_l1_purchases
+        SET status = 'settled',
+            settlement_verified = true,
+            settlement_verified_at = now(),
+            settlement_verify_reason = NULL,
+            settlement_block_number = ${blockNumber}::bigint,
+            raw_response_meta = coalesce(CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN raw_response_meta ELSE '{}'::jsonb END, '{}'::jsonb)
+              || CASE WHEN ${blockIso}::text IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('settlementBlockTime', ${blockIso}::text) END
+        WHERE id = ${purchaseId}::uuid AND status = 'settle_claimed' AND tx_hash = ${txHash}
+        RETURNING id::text AS correction_subject_id`,
+    });
+  } catch (error) {
+    errors.count++;
+    logServerErrorSafe(`settlements.recover_late.solana_confirm ${purchaseId}`, error);
+  }
+}
+
 async function linkFromChain(
   db: Db,
   lane: ChainReadLane,
@@ -1070,6 +1151,7 @@ async function linkFromChain(
   errors: { count: number } = { count: 0 },
   readNonces?: NonceReader,
   readAuthorizationState?: AuthorizationStateReader,
+  verifySolana?: SolanaSettlementConfirm,
 ): Promise<{ linked: LinkedRow[]; read: number; unread: number; unreadReasons: string[] }> {
   // nonce で決めるレーンは、nonce の読み手が無ければ何もしない（行を選ばない＝印も付けない）。
   if (lane.nonceBound && !readNonces) return { linked: [], read: 0, unread: 0, unreadReasons: [] };
@@ -1315,6 +1397,9 @@ async function linkFromChain(
       const done = await linkOne(db, { purchaseId: c.purchaseId, txHash: c.txHash, source: "chain_read", matchedBy: c.matchedBy, how: c.how }, errors);
       for (const d of done) linkedIds.add(d.purchase_id);
       linked.push(...done);
+      if (lane.key === "solana" && c.matchedBy === "authorization_nonce" && done.length > 0 && verifySolana) {
+        await confirmSolanaNonceLink(db, c.purchaseId, c.txHash, verifySolana, errors);
+      }
     }
     // 読んだ印（貼らなかった行だけ）。2026-09-29 独立レビュー WARNING 2: 「決まった」のは、価格ちょうどの着金が
     // その行の窓に 1 本も無かった行だけ（decided: true・二度と読まない）。窓に着金はあったが貼れなかった行

@@ -134,7 +134,7 @@ export type PaidCheckHandlerDeps = {
    * （無ければ main と同じ旧経路）。null なら必ず旧経路。試験はメモリの store を渡す。
    */
   paymentStore?: PaymentStore | null;
-  /** チェーンの答え（D1 K5）。本番は未実装で null（B4 で入れる）。 */
+  /** チェーンの答え（D1 K5）。route は createPaidCheckChainResolver を渡す。試験が省いたときは null（golden と同じ）。 */
   paymentResolver?: ChainResolver | null;
   ownWalletContext?: OwnWalletContext | null;
   sleep?: (ms: number) => Promise<void>;

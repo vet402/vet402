@@ -15,7 +15,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 // 貼る行は 1 回しか貼れない（部分一意 index・RECOVERABLE_ROW の読み直し）。
 //
 // 時刻（vercel.json）: index-settlements（13:00 UTC）の後・verify-settlements（14:00 UTC）の前。貼った行は settle_claimed で、
-// 照合器が同じ日に settled にする。読み手: TEMPO_RPC_URL・ARC_RPC_URL・SOLANA_RPC_URL が無いレーンは何も読まない（行を変えない）。
+// 照合器が同じ日に settled にする。Solana は memo が一致した行だけ、同じ実行で verifySolanaSettlement が通れば settled にする
+// （通らなければ settle_claimed のまま、14:00 の照合器に残す）。
+// 読み手: TEMPO_RPC_URL・ARC_RPC_URL・SOLANA_RPC_URL が無いレーンは何も読まない（行を変えない）。
 // Stellar は Horizon（既定 https://horizon.stellar.org。STELLAR_HORIZON_URL があればそちら）を読む。
 export const maxDuration = 300;
 

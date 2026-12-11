@@ -9,8 +9,8 @@ import type { LedgerEntry, PaymentRow, PaymentStore } from "./store";
  *   open     まだ使われていない（validBefore の前）
  *   pending  読めなかった・決められない（推測で決めない）
  *
- * Pro の cron（pro-open-sweep）と署名なしの再 POST がこの口を使う。paid_check の route は resolver を渡さない（null）。
- * null のときは初見の判定もしない（main と同じ答え）。
+ * Pro の cron（pro-open-sweep）と、paid_check の route・paid_check の cron がこの口を使う。
+ * null のときは初見の判定もしない（main と同じ答え）。golden は解決役を渡さない。
  */
 export type ChainResolution =
   | { kind: "settled"; tx: string }

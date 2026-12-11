@@ -46,14 +46,14 @@ if (!TEST_DB) {
     const db = getDb()!;
 
     const reset = () => db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, observed_purchases, settlements, correction_log`);
-    const seedRow = async (over: { nonce?: string | null; at?: Date } = {}) => {
+    const seedRow = async (over: { nonce?: string | null; at?: Date; payer?: string; payTo?: string; amount?: string } = {}) => {
       const endpointId = randomUUID();
       await db.insert(schema.x402Endpoints).values({
         id: endpointId,
         resourceKey: `travel.brij.example/${endpointId}`,
         resourceUrl: `https://travel.brij.example/${endpointId}`,
         method: "GET",
-        payTo: PAY_TO,
+        payTo: over.payTo ?? PAY_TO,
         network: SOLANA,
         status: "active",
         lastSeenAt: new Date(),
@@ -66,10 +66,10 @@ if (!TEST_DB) {
         network: SOLANA,
         status: "settle_failed",
         attemptedAt: over.at ?? AT,
-        payer: PAYER,
-        payTo: PAY_TO,
-        amountUnits: AMOUNT,
-        spentUnits: AMOUNT,
+        payer: over.payer ?? PAYER,
+        payTo: over.payTo ?? PAY_TO,
+        amountUnits: over.amount ?? AMOUNT,
+        spentUnits: over.amount ?? AMOUNT,
         authNonce: over.nonce === undefined ? MEMO : over.nonce,
         httpStatusPaid: null,
         rawResponseMeta: { phase: "paid", status: null, transportFailure: { side: "seller_or_path", code: null } },
@@ -171,6 +171,66 @@ if (!TEST_DB) {
       const lane = late.CHAIN_READ_LANES.find((l) => l.key === "solana");
       assert.deepEqual([lane?.networks, lane?.nonceBound, lane?.nonceShape, lane?.zeroReadsToDecide], [[SOLANA], true, "^[0-9a-f]{32}$", 2]);
       assert.equal(late.SOLANA_CHAIN_READ_BUDGET_MS, 30_000);
+    });
+
+    await t.test("5: 12/10 の形（所有者への着金・memo 一致）は settled になり訂正が残る。照合が否なら settle_claimed のまま", async () => {
+      // 公開の行 3a985482… と同じ規則。宛先トークン口座は pay_to（所有者）の USDC ATA であり、
+      // 読み手は所有者を to に返す（トークン口座の文字列では落とさない）。
+      const DEC_PAYER = "34CMQ3HB3aDWPxwAbLSbQPrBtrFhi354zAsfbb3z5v2z";
+      const DEC_PAY_TO = "CWJdBXpfaARqqWA6XrDXsVGVcZMM8rMcQbSfLqFwNeqc";
+      const DEC_AMOUNT = "30000";
+      const DEC_AT = new Date("2026-12-10T00:00:59.321Z");
+      const DEC_MEMO = "86fc34889cfdcecc98685390192b63fe";
+      const DEC_SIG = "5yuDvJ2K91xvX5CnJFbH59sdkE47VuSdtdizWV9wd9hBkuspzPGy5S8bvSjEKNs51QJALKhjoskmxMmuoi7HykdJ";
+      const decTransfer = () => ({
+        txHash: DEC_SIG,
+        from: DEC_PAYER,
+        to: DEC_PAY_TO,
+        value: DEC_AMOUNT,
+        blockTime: new Date(DEC_AT.getTime() + 22_000).toISOString(),
+      });
+      const budgets = {
+        chainReadBudgetMs: 0,
+        celoChainReadBudgetMs: 0,
+        bnbChainReadBudgetMs: 0,
+        arbitrumChainReadBudgetMs: 0,
+        avalancheChainReadBudgetMs: 0,
+        tempoChainReadBudgetMs: 0,
+        arcChainReadBudgetMs: 0,
+      };
+      await reset();
+      const id = await seedRow({ nonce: DEC_MEMO, at: DEC_AT, payer: DEC_PAYER, payTo: DEC_PAY_TO, amount: DEC_AMOUNT });
+      await late.recoverLateSettlements({
+        ...budgets,
+        readTransfers: async (q) => (q.network === SOLANA ? [decTransfer()] : null),
+        readNonces: async (q) => (q.txHash === DEC_SIG ? [DEC_MEMO] : []),
+        verifySolanaSettlement: async () => ({
+          ok: true,
+          blockTimestamp: new Date("2026-12-10T00:01:21.000Z"),
+          confirmations: 1n,
+          blockNumber: 479590541n,
+        }),
+      });
+      const r = await read(id);
+      assert.equal(r.status, "settled");
+      assert.equal(r.txHash, DEC_SIG);
+      const log = await corrections(id);
+      assert.ok(log.length >= 1);
+      assert.equal(log.every((row) => row.reason === "settlement_backfill"), true);
+      assert.equal((log[log.length - 1]?.after as { status?: string }).status, "settled");
+      assert.equal((log[log.length - 1]?.after as { txHash?: string }).txHash, DEC_SIG);
+
+      await reset();
+      const refused = await seedRow({ nonce: DEC_MEMO, at: DEC_AT, payer: DEC_PAYER, payTo: DEC_PAY_TO, amount: DEC_AMOUNT });
+      await late.recoverLateSettlements({
+        ...budgets,
+        readTransfers: async (q) => (q.network === SOLANA ? [decTransfer()] : null),
+        readNonces: async (q) => (q.txHash === DEC_SIG ? [DEC_MEMO] : []),
+        verifySolanaSettlement: async () => ({ ok: false, reason: "nonce_not_used" }),
+      });
+      assert.equal((await read(refused)).status, "settle_claimed");
+      assert.equal((await corrections(refused)).length, 1);
+      assert.equal(((await corrections(refused))[0]?.after as { status?: string }).status, "settle_claimed");
     });
 
     await reset();

@@ -2,7 +2,9 @@
 // 払い手ごとに「照らす台帳」を持つ照合（2026-12-07・run 20 の未記録 199 件の再発防止）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runPayerReconcile, type LoadExternalLedger } from "@/lib/settlements/payer-reconcile";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { runPayerReconcile, reconcilePayerTransfers, type LoadExternalLedger } from "@/lib/settlements/payer-reconcile";
 import {
   EXTERNAL_LEDGER_DAY_MARGIN,
   PAYER_EXTERNAL_LEDGERS,
@@ -17,6 +19,8 @@ import {
 import { payerOutgoingOk } from "@/lib/settlements/payer-outgoing-readers";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
+import { ROBINHOOD_CAIP2 } from "@/lib/observatory/evm-lane-ingest";
+import { VET402_ROBINHOOD_L1_PAYER } from "@/lib/kpi/own-payers";
 
 const SOL = SOLANA_MAINNET_CAIP2;
 // 本番は SOLANA_RPC_URL があり Solana を照合する（無いと not_configured）。読み手は偽物なので値は使わない。
@@ -82,8 +86,8 @@ const FILES = {
   "solana-2026-12-05.json": remeasureDay("2026-12-05", [TX_SELLER_500]),
 };
 
-test("設定: 9VaAPD1C…（vet402-solana）だけが別の台帳を持ち、34CM…（vouch）は持たない", () => {
-  assert.equal(PAYER_EXTERNAL_LEDGERS.length, 1);
+test("設定: vet402-solana と Robinhood レーンが別の台帳を持ち、34CM…（vouch）は持たない", () => {
+  assert.equal(PAYER_EXTERNAL_LEDGERS.length, 2);
   const l = externalLedgerFor(SOL, RUNNER);
   assert.ok(l);
   assert.equal(l.ledger, VET402_DELIVERY_REMEASURE_LEDGER);
@@ -231,6 +235,56 @@ test("404 の日は空として扱い、missingDays に出す", async () => {
   assert.deepEqual(out.days, ["2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
   assert.deepEqual(out.missingDays, ["2026-12-03", "2026-12-06"]);
   assert.deepEqual([...out.txHashes].sort(), [TX_IN_DB, TX_IN_RECORDS, TX_SELLER_500].sort());
+});
+
+const ROBINHOOD_EIGHT = [
+  "0x57500ec8fd86daaa5b96ea83f71a2f56643dd3be9ca9aad279dc13becf9a32c7",
+  "0x1c3a7fb9ba50603a0aa379fc3f1da3bb41e3f83e84bd379c1a1addebe561bdbd",
+  "0x003aaf5097f46430b1db458e427dfed538fb82212be7e2e8daf76fab5dc79949",
+  "0xb80ac2ed05804a10ad0bf88469f08a9fc229f34428237aeeb73e9536529e7933",
+  "0xec750aafc03b0cfb3d86fdbc4d7c178b285cc024d972f1b04f91d6b931a0fdee",
+  "0x05d5f69ad3c002159632e9a51599ae70eb7fe584e1320a0008fb01b2def90d79",
+  "0x68052a3e88d6787f828a4025660e4f6f32ed636eb265848aea9a56e465183bf1",
+  "0x741dd6501223dbd9a3b90df389daa4c8fffdf36a08a0989c6958a99aaf077d14",
+];
+
+test("eip155:4663 の Robinhood レーン 8 件は本体の未記録に数えない", async () => {
+  const ledger = externalLedgerFor(ROBINHOOD_CAIP2, VET402_ROBINHOOD_L1_PAYER.toLowerCase());
+  assert.ok(ledger, "ingest で本体の払い元になった財布は、別レーンの台帳として照らす");
+  assert.equal(ledger.ledger, "vet402_delivery_robinhood");
+  const body = JSON.parse(readFileSync(join(process.cwd(), "tests/fixtures/evm-lane/robinhood-roots.json"), "utf8"));
+  const loaded = await loadExternalLedgerTxHashes(
+    ledger,
+    { from: new Date("2026-09-30T00:00:00Z"), to: new Date("2026-10-02T00:00:00Z") },
+    {
+      deadlineAt: DEADLINE(),
+      fetchImpl: async (url) => {
+        assert.equal(url, ledger.baseUrl);
+        return { status: 200, json: async () => body };
+      },
+    },
+  );
+  assert.equal(loaded.ok, true);
+  if (!loaded.ok) return;
+  for (const tx of ROBINHOOD_EIGHT) assert.equal(loaded.txHashes.has(tx), true, tx);
+  const nowhere = `0x${"ab".repeat(32)}`;
+  const rec = reconcilePayerTransfers({
+    network: ROBINHOOD_CAIP2,
+    payer: VET402_ROBINHOOD_L1_PAYER,
+    transfers: [...ROBINHOOD_EIGHT, nowhere].map((txHash) => ({
+      txHash,
+      from: VET402_ROBINHOOD_L1_PAYER,
+      to: "0x0cCd097f92475d3EAf88e3b73e38a4DD4CB08667",
+      value: "1000",
+      blockTime: "2026-09-30T12:32:00.779Z",
+    })),
+    purchaseTxHashes: new Set(),
+    externalTxHashes: loaded.txHashes,
+    ownWallets: { byNetwork: new Map() },
+  });
+  assert.equal(rec.matchedExternal, 8);
+  assert.equal(rec.unrecorded, 1);
+  assert.deepEqual(rec.unrecordedTxs, [nowhere]);
 });
 
 test("時間切れは ok: false（読めた分だけで照らさない）", async () => {

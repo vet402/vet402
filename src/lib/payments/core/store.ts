@@ -90,6 +90,8 @@ export interface PaymentStore {
   listSettledProInConfirmWindow(accountId: string, nowSec: number, confirmSec: number, limit: number): Promise<PaymentRow[]>;
   /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */
   listProRowsToResolve(limit: number): Promise<PaymentRow[]>;
+  /** paid_check: 同じ状態の行。Pro の一覧には混ぜない。 */
+  listPaidCheckRowsToResolve(limit: number): Promise<PaymentRow[]>;
   /** Pro: settled だが未付与の行。 */
   listSettledUnfulfilledPro(limit: number): Promise<PaymentRow[]>;
   /** Pro §3.3: settled かつ未付与の行を 1 回だけ付与する。 */

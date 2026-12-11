@@ -224,6 +224,10 @@
     {
       "path": "/api/cron/pro-open-rows",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/paid-check-open-rows",
+      "schedule": "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
     }
   ]
 }

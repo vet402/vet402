@@ -32,7 +32,8 @@ import { PAID_CHECK_ROUTE } from "./config";
  *
  * 答えは main と同じ（tests/paid-check-golden.test.ts の 14 場面）。変えたのは次の 4 つだけ（設計書 §3.1 の表）:
  *   - settled の行への同じヘッダの再送 → 200 の答え＋X-Payment-Status: already_settled＋保存した PAYMENT-RESPONSE（D2）
- *   - pending の行への再送 → 初回と同じ 200 の答え＋X-Payment-Status: unknown。もう一度 settle しない（D1・D6）
+ *   - pending の行への再送 → 解決役が settled / failed と言うまで、初回と同じ 200 の答え＋X-Payment-Status: unknown。もう一度 settle しない（D1・D6）
+ *   - released の行への再送 → 402 の前に同じ解決役を読む。着金していれば答えを返す。着金が無ければ 402 payment_released
  *   - 同じヘッダの同時 2 本 → 2 本目はリースを待ち、1 本目の結果で答える。settle は 1 回（D6）
  *   - settle の success:false で、理由が放送前の語（cdp-port.ts の許可リスト）でない → 402 ではなく 200 の答え＋unknown（D5）
  *   - 別の URL に同じヘッダ・同じ nonce の別の認可 → 409。行に触れない（A7・A10）
@@ -58,7 +59,7 @@ export type BaseCoreDeps = {
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   checkSignature?: typeof realCheckSignature;
-  /** チェーンの答え（K5）。本番は 2026-12-10 時点で null（B4 で入れる）。 */
+  /** チェーンの答え（K5）。paid_check の route は Pro と同じ USDC の署名窓を渡す。無いときは main と同じ（unknown / 402）。 */
   resolver?: ChainResolver | null;
   ownWalletContext?: OwnWalletContext | null;
   sleep?: (ms: number) => Promise<void>;
@@ -337,8 +338,12 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
         return answerAlreadySettled(c, row, built);
       case "failed":
         return c.r.payment402(c.request, row.failureReason ?? "payment_failed") as Promise<NextResponse>;
-      case "released":
+      case "released": {
+        const resolved = await tryResolve(c, row);
+        if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built);
+        if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;
         return c.r.payment402(c.request, row.releaseReason ?? "payment_released") as Promise<NextResponse>;
+      }
       case "pending": {
         const resolved = await tryResolve(c, row);
         if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built);
