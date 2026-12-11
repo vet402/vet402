@@ -16,7 +16,7 @@ import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
-import { getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
+import { getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
@@ -267,6 +267,10 @@ async function executeResourceDecisionGet(
     );
   };
 
+  const networkParsed = parseListingNetworkQuery(params.get("network"));
+  if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+  const askedNetwork = networkParsed.pickOpts.network ?? "-";
+
   const idemKey = request.headers.get("idempotency-key");
   const idemHash =
     idemKey && apiKeyId
@@ -276,6 +280,7 @@ async function executeResourceDecisionGet(
           roleRaw,
           payerId ?? "-",
           callerPolicy ? JSON.stringify(callerPolicy) : "-",
+          askedNetwork,
           idemKey.slice(0, 128),
         ])
       : null;
@@ -289,12 +294,21 @@ async function executeResourceDecisionGet(
     }
   }
 
-  const networkParsed = parseListingNetworkQuery(params.get("network"));
-  if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
-
   try {
     const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
     if (!loaded) {
+      if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
+        const unmatched = {
+          recommendation: null,
+          network_unmatched: true,
+          degraded: false,
+          reason_codes: [],
+          role: roleRaw,
+        } as unknown as DecisionResult;
+        const res = finish(caller, NextResponse.json(withCallerPolicy(unmatched)));
+        res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
+        return res;
+      }
       const errorBody = await notFoundBody(params.get("url"));
       refund(caller);
       return finish(caller, NextResponse.json(errorBody, { status: 404 }));

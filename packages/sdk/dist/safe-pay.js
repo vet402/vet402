@@ -175,10 +175,10 @@ function withOriginalQuery(alternativeUrl, originalUrl) {
  * the capturing fetch, which bounds them, renames the SDK and fills `cap` the same way it does inside pay().
  * Anything unreadable marks `cap.degraded`, and the caller then pays nothing more.
  */
-async function readDecisionWithout402(fetchFn, apiBase, resource, method, apiKey, cap) {
+async function readDecisionWithout402(fetchFn, apiBase, resource, method, networkCaip, apiKey, cap) {
     const headers = { ...clientIdentityHeaders(), ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
     try {
-        const r = await fetchFn(`${apiBase}/resolve?q=${encodeURIComponent(resource)}&method=${encodeURIComponent(method)}`, { headers });
+        const r = await fetchFn(`${apiBase}/resolve?q=${encodeURIComponent(resource)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(networkCaip)}`, { headers });
         let body = null;
         try {
             body = await r.json();
@@ -192,7 +192,7 @@ async function readDecisionWithout402(fetchFn, apiBase, resource, method, apiKey
         }
         const hit = isObject(body.resource) ? body.resource.resource_id : undefined;
         const resourceId = typeof hit === "string" && /^[0-9a-f]{64}$/.test(hit) ? hit : (await sha256Hex(`${method} ${resource}`)).slice(2);
-        await fetchFn(`${apiBase}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(resource)}`, { headers });
+        await fetchFn(`${apiBase}/resources/${resourceId}/decision?role=payer&network=${encodeURIComponent(networkCaip)}&url=${encodeURIComponent(resource)}`, { headers });
     }
     catch {
         cap.degraded = true;
@@ -490,7 +490,7 @@ export async function safePay(url, init, options) {
     }
     else if (sellerSentNo402) {
         const cap = { degraded: false, noRecord: false, shapeChanged: false, decision: null, paymentRequired: null };
-        await readDecisionWithout402(capturingFetch(baseFetch, apiBase, original, checkTimeoutMs, null, cap), apiBase, original, method, options.apiKey, cap);
+        await readDecisionWithout402(capturingFetch(baseFetch, apiBase, original, checkTimeoutMs, null, cap), apiBase, original, method, CHAIN_PROFILES[network].network, options.apiKey, cap);
         if (cap.degraded) {
             // vet402 could not be read, so no alternative is paid (fail-closed). The status stays "refused".
             extra.push("alternatives_unreadable");

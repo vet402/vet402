@@ -543,6 +543,10 @@ it once. Keep it out of logs that others can read.
 
 ## Changes
 
+### 0.10.12
+
+- `pay`, `payOrRefuse`, `safePay` and `payChecked` send the chain they will pay on as the `network` query when they read `/resolve` and `/decision`. An EVM call sends that chain profile's CAIP-2. A Solana call sends Solana mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`). A server that still receives no `network` keeps its previous rule and prefers an active Base listing.
+
 ### 0.10.11
 
 - `safePay` takes `idempotencyKey`, `paymentJournal` and `rpcUrl`. The signed authorization is recorded before the wallet signs, and a retry with the same key checks the chain before signing again. A used authorization returns `"already_paid"`, an unexpired unused one returns `"authorization_pending"`. See [Retrying the same job](#retrying-the-same-job-idempotencykey).

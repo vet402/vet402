@@ -44,6 +44,9 @@ export async function GET(request: NextRequest) {
   if (badQuery) return badQuery;
 
   const parsed = parseDeliverySellersQuery(request.nextUrl.searchParams);
+  if (parsed === "invalid_network") {
+    return signedJson(request, { error: "invalid_network" }, { status: 400, headers: perCaller });
+  }
   if (parsed === "invalid") {
     return signedJson(request, { error: "invalid_query", allowed: [...ALLOWED_QUERY] }, { status: 400, headers: perCaller });
   }

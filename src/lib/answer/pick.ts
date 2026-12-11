@@ -2,7 +2,7 @@
 // 同じ resource_id（同じ URL と method）に出品が複数あるときの決め手（D2 設計書 §2.3.5・§8 (b)）。
 // identify・resolve・find が、ここの並びだけを使う。
 //   network を名乗らない問い: SDK の既定の網（CHAIN_PROFILES.base）の掲載中を PICK の手前に 1 段。
-//   network を名乗った問い: その網の掲載中の PICK 先頭。無ければ組全体の PICK 先頭（network_unmatched は answer 層）。
+//   network を名乗った問い: その網の掲載中の PICK 先頭。無ければ null（別の網の出品を主にしない。network_unmatched は answer 層）。
 //   それ以外の同点: 掲載中（active）→ 最初に載った時刻 first_seen_at（古い方。NULL は後ろ）→ id（昇順）。
 // 同期のたびに書き換わる last_seen_at は使わない（D07）。
 // ============================================================
@@ -42,9 +42,7 @@ export function pickPrimaryListing<R extends PrimaryPickRow>(rows: readonly R[],
   const active = rows.filter((r) => r.status === "active");
   if (opts.network) {
     const onNet = active.filter((r) => listingMatchesNetwork(r.network, opts.network!));
-    const picked = pickBestEndpointRow(onNet);
-    if (picked) return picked;
-    return pickBestEndpointRow(rows);
+    return pickBestEndpointRow(onNet);
   }
   const onDefault = active.filter((r) => listingMatchesNetwork(r.network, SDK_DEFAULT_PAYMENT_NETWORK));
   const pickedDefault = pickBestEndpointRow(onDefault);

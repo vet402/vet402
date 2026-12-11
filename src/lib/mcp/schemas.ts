@@ -346,6 +346,12 @@ export const checkSellerOutput = z
     method: z.string().nullable(),
     not_in_catalog: z.boolean(),
     recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(),
+    network_unmatched: z
+      .boolean()
+      .optional()
+      .describe(
+        "True when network named a chain vet402 recognizes and this URL has no active listing on that chain. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
+      ),
     reason_codes: z.array(z.string()),
     reasons: z.array(reasonExplanationSchema),
     refunds: decisionHostRefundsSchema.nullable(),

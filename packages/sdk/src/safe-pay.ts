@@ -334,12 +334,16 @@ async function readDecisionWithout402(
   apiBase: string,
   resource: string,
   method: string,
+  networkCaip: string,
   apiKey: string | undefined,
   cap: Capture,
 ): Promise<void> {
   const headers: Record<string, string> = { ...clientIdentityHeaders(), ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
   try {
-    const r = await fetchFn(`${apiBase}/resolve?q=${encodeURIComponent(resource)}&method=${encodeURIComponent(method)}`, { headers });
+    const r = await fetchFn(
+      `${apiBase}/resolve?q=${encodeURIComponent(resource)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(networkCaip)}`,
+      { headers },
+    );
     let body: unknown = null;
     try {
       body = await r.json();
@@ -352,7 +356,10 @@ async function readDecisionWithout402(
     }
     const hit = isObject(body.resource) ? body.resource.resource_id : undefined;
     const resourceId = typeof hit === "string" && /^[0-9a-f]{64}$/.test(hit) ? hit : (await sha256Hex(`${method} ${resource}`)).slice(2);
-    await fetchFn(`${apiBase}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(resource)}`, { headers });
+    await fetchFn(
+      `${apiBase}/resources/${resourceId}/decision?role=payer&network=${encodeURIComponent(networkCaip)}&url=${encodeURIComponent(resource)}`,
+      { headers },
+    );
   } catch {
     cap.degraded = true;
   }
@@ -654,6 +661,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       apiBase,
       original,
       method,
+      CHAIN_PROFILES[network].network,
       options.apiKey,
       cap,
     );

@@ -148,8 +148,9 @@ test("配達フィードの listed_in は operator を返し、?listed_in=operat
   assert.equal(feedListedIn("something_else"), null);
   assert.match(LISTED_IN_CASE_SQL, /WHEN 'operator' THEN 'operator'/);
   const q = parseDeliverySellersQuery(new URLSearchParams("listed_in=operator"));
-  assert.notEqual(q, "invalid");
-  assert.equal(q !== "invalid" && q.listedIn, "operator");
+  assert.equal(typeof q, "object");
+  if (typeof q !== "object") return;
+  assert.equal(q.listedIn, "operator");
 });
 
 test("公開の文面がこのファイルを名指しし、売り手は払っても頼んでも載らないと言う", () => {

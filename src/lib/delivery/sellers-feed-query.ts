@@ -52,7 +52,7 @@ function isKnownNetworkQuery(value: string): boolean {
   return isKnownNetworkFilterInput(value);
 }
 
-export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySellersQuery | "invalid" {
+export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySellersQuery | "invalid" | "invalid_network" {
   let network: string | null = null;
   let minDelivered: number | null = null;
   let listedIn: FeedListedIn | null = null;
@@ -60,7 +60,7 @@ export function parseDeliverySellersQuery(params: URLSearchParams): DeliverySell
   for (const [name, value] of params.entries()) {
     if (name === "network") {
       if (network !== null) return "invalid";
-      if (!isKnownNetworkQuery(value)) return "invalid";
+      if (!isKnownNetworkQuery(value)) return "invalid_network";
       network = canonicalNetworkId(value);
     } else if (name === "min_delivered") {
       if (minDelivered !== null) return "invalid";

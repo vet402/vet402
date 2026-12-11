@@ -1203,6 +1203,8 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   const mayWaiveUnreachable = ensGate !== null && !requireVet402Allow && typeof ensFloor === "number" && ensFloor >= 1;
 
   // --- 3. /decision ---
+  // EVM は chain profile の CAIP-2。Solana は profile が無く、払う網は rail が svm と決まったときの主網。
+  const payingNetwork = rail === "svm" ? SOLANA_MAINNET : profile.network;
   let resourceId = input.resourceId;
   let resourceUnlisted = false;
   if (typeof input.resource === "string") {
@@ -1210,7 +1212,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     let resolvedOk = false;
     try {
       const r = await fetchFn(
-        `${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}`,
+        `${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`,
         { headers },
       );
       try {
@@ -1237,6 +1239,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   // サーバは判定と同じ文書に `caller_policy` を SDK と同じ語で足す。subgraph の床は送らない
   // （サーバは呼び手の Graph 鍵を持たないので、送っても `not_evaluated` に載るだけ）。
   const decisionQuery = new URLSearchParams({ role: "payer" });
+  decisionQuery.set("network", payingNetwork);
   decisionQuery.set("amount_usd", String(input.amountUsd));
   decisionQuery.set("max_per_tx_usd", String(maxPerTxUsd));
   const l1Floor = input.policy?.evidence?.minL1Deliveries;

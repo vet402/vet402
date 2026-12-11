@@ -12,6 +12,9 @@ import assert from "node:assert/strict";
 import { DEFAULT_JUDGE_DEPS, judge, type JudgeDeps } from "@/lib/answer/judge";
 import { L0_FAIL_TEXT } from "@/lib/answer/causes";
 import { layersOf, layerStateOfReason, type LayerReasonInput } from "@/lib/answer/layers";
+import { compareEndpointRowsForResourcePick } from "@/lib/answer/pick";
+import { pinnedListingMatches, pickPrimaryForUrlMethods } from "@/lib/answer/identify";
+import { resourceId, resourceIdAliases } from "@/lib/ids/canonical";
 import { REASON_TEXT } from "@/lib/decision/reason-text";
 import type { Layers } from "@/lib/answer/types";
 import { WORLDS, pureVerdicts, worldById } from "./parity-worlds";
@@ -99,7 +102,6 @@ test("全ての世界で judge の recommendation・reason_codes が buildDecisi
 });
 
 test("変異 1: PICK は last_seen ではなく first_seen で決まる（D07）", () => {
-  const { compareEndpointRowsForResourcePick } = require("@/lib/answer/pick") as typeof import("@/lib/answer/pick");
   const a = { status: "active", first_seen_key: "2026-11-01T00:00:00.000000", observatory_id: "00000000-0000-4000-8000-000000000001" };
   const b = { status: "active", first_seen_key: "2026-11-20T00:00:00.000000", observatory_id: "00000000-0000-4000-8000-000000000002" };
   assert.ok(compareEndpointRowsForResourcePick(a, b) < 0, "古い first_seen が先");
@@ -107,7 +109,6 @@ test("変異 1: PICK は last_seen ではなく first_seen で決まる（D07）
 });
 
 test("変異 2: 名指し無しの URL だけの check は兄弟の主出品を返す（記録ページは endpoint 付き・parity W1）", () => {
-  const { pinnedListingMatches } = require("@/lib/answer/identify") as typeof import("@/lib/answer/identify");
   const ref = {
     observatory_id: "47d82ece-0000-4000-8000-000000000001",
     method: "POST",
@@ -119,11 +120,9 @@ test("変異 2: 名指し無しの URL だけの check は兄弟の主出品を�
 });
 
 test("変異 3: 別名の行が無いと SDK 表記の resource_id だけでは組に入らない（D09）", () => {
-  const { resourceId, resourceIdAliases } = require("@/lib/ids/canonical") as typeof import("@/lib/ids/canonical");
   const listed = "https://w3.parity.test/v1/quote";
   const aliases = resourceIdAliases("GET", listed);
   assert.ok(aliases.length > 0);
-  const { pickPrimaryForUrlMethods } = require("@/lib/answer/identify") as typeof import("@/lib/answer/identify");
   const canonId = resourceId("GET", listed);
   const sdkOnlyId = aliases[0]!;
   assert.equal(

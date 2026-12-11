@@ -16,7 +16,7 @@
  */
 
 /** Kept equal to `package.json`'s `version` by `test/user-agent.test.mjs`. */
-export const SDK_VERSION = "0.10.11";
+export const SDK_VERSION = "0.10.12";
 
 export const SDK_USER_AGENT = `vet402-sdk/${SDK_VERSION}`;
 

@@ -16,14 +16,14 @@ function parseMaxAmountUsd(value: string): number | "invalid" {
   return n;
 }
 
-export function parsePayPolicyQuery(params: URLSearchParams): PayPolicyQuery | "invalid" {
+export function parsePayPolicyQuery(params: URLSearchParams): PayPolicyQuery | "invalid" | "invalid_network" {
   let network: string | null = null;
   let minDelivered: number | null = null;
   let maxAmountUsd: number | null = null;
   for (const [name, value] of params.entries()) {
     if (name === "network") {
       if (network !== null) return "invalid";
-      if (!isKnownNetworkFilterInput(value)) return "invalid";
+      if (!isKnownNetworkFilterInput(value)) return "invalid_network";
       network = canonicalNetworkId(value);
     } else if (name === "min_delivered") {
       if (minDelivered !== null) return "invalid";

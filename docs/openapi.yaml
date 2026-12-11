@@ -1738,9 +1738,10 @@ paths:
           name: network
           schema: { type: string }
           description: >-
-            CAIP-2 chain id vet402 recognizes (for example `eip155:5042`). Keeps rows whose
+            CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose
             catalog network matches or vet402 signed a purchase on that chain in the window.
-            Row `network` is still the catalog listing network.
+            Row `network` is still the catalog listing network. An unrecognized value is
+            400 invalid_network.
         - in: query
           name: min_delivered
           schema: { type: integer, minimum: 0, maximum: 100000 }
@@ -2665,15 +2666,15 @@ paths:
         `url` must be an absolute https URL (up to 2048 characters), like MCP
         `check_x402_seller`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.
-        Optional `network` is a CAIP-2 id or a published slug (`base`, `solana`, …).
+        Optional `network` is a CAIP-2 id or a published slug (`base`, `solana`).
         When several catalog listings share the same URL and method (siblings), vet402
         picks one primary listing: if `network` is set, the primary is the first-listed
         **active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,
-        then `id`); if none match, the primary is the first-listed row in the set and
-        future answer fields may mark `network_unmatched`. When `network` is omitted,
-        the primary prefers an **active** listing on the SDK default chain (Base,
-        `eip155:8453`) before the same pick order across all siblings. A pinned
-        `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
+        then `id`). If that chain has no active listing, `recommendation` is null,
+        `network_unmatched` is true, and the other listings are in `same_resource_listings`.
+        When `network` is omitted, the primary prefers an **active** listing on the SDK
+        default chain (Base, `eip155:8453`) before the same pick order across all siblings.
+        A pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,
         regardless of `network`.
         No query parameters other than `url`, `method`, `network`, and (keyless check
         only) `endpoint`; duplicates or unknown names are 400 `invalid_query` with
@@ -2713,9 +2714,11 @@ paths:
           schema: { type: string, maxLength: 128 }
           description: >-
             Optional CAIP-2 or slug. When several listings share this URL and method,
-            picks the primary row on that chain; when omitted, prefers active Base
+            picks the active row on that chain. If that chain has no active listing,
+            recommendation is null, network_unmatched is true, and the other listings
+            are in same_resource_listings. When omitted, prefers active Base
             (SDK default, eip155:8453) before the sibling pick order. Ignored when
-            endpoint pins one listing id.
+            endpoint pins one listing id. An unrecognized value is 400 invalid_network.
       responses:
         "200":
           description: >-
@@ -2794,6 +2797,11 @@ paths:
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
           description: HTTP method to use when resolving the URL (default GET).
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: Same as GET /api/v1/check. An unrecognized value is 400 invalid_network.
       responses:
         "200":
           description: Same check_x402_seller document as GET /api/v1/check.
@@ -2805,7 +2813,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
-          description: invalid_query, invalid_url or invalid_method.
+          description: invalid_query, invalid_url, invalid_method or invalid_network.
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "429": { description: Rate limited }
@@ -2839,7 +2847,15 @@ paths:
         vet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.
         vet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).
       security: []
-      parameters: []
+      parameters:
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: >-
+            Optional CAIP-2 or published slug, read the same way as GET /api/v1/check.
+            An unrecognized value is 400 invalid_network. Omitted network prefers the
+            active Base listing.
       requestBody:
         required: true
         content:
@@ -4451,10 +4467,11 @@ paths:
           schema: { type: string, maxLength: 128 }
           description: |
             Optional CAIP-2 or published slug. When several listings share the same
-            URL and method, chooses the primary row the same way as `GET /api/v1/check`
-            (active on that chain first, else the full sibling pick order; omitting
-            `network` prefers active Base before the pick order). Invalid values are
-            400 `invalid_network`.
+            URL and method, chooses the active row on that chain, the same way as
+            `GET /api/v1/check`. If that chain has no active listing, the resource is
+            omitted (the decision route then answers recommendation null and
+            network_unmatched true). Omitting `network` prefers active Base before
+            the pick order. Invalid values are 400 `invalid_network`.
       responses:
         "200":
           description: Canonical objects for the query. Which keys are present depends on `query.kind`.
@@ -5089,6 +5106,16 @@ paths:
           name: caller_dialect
           required: false
           schema: { type: string, enum: [v1, v2] }
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: >-
+            Optional CAIP-2 or published slug. Chooses the active listing on that
+            chain. If the resource exists but that chain has no active listing, the
+            body is recommendation null, network_unmatched true, degraded false, and
+            reason_codes []. An unrecognized value is 400 invalid_network. Omitted
+            network prefers the active Base listing.
         - in: query
           name: allow_without_l1
           required: false
@@ -8761,6 +8788,12 @@ components:
           type: string
           nullable: true
           enum: [ALLOW, WARN, BLOCK, null]
+        network_unmatched:
+          type: boolean
+          description: >-
+            Present and true when network named a chain vet402 recognizes and this URL
+            has no active listing on that chain. recommendation is null. Other listings
+            for the same URL and method are in same_resource_listings.
         reason_codes:
           type: array
           items: { type: string }
@@ -8816,6 +8849,20 @@ components:
               url: { type: string }
               method: { type: string }
               catalog_status: { type: string }
+              record_url: { type: string }
+        same_resource_listings:
+          type: array
+          description: >-
+            Other catalog listings that share this resource (same URL and method).
+            Each row carries its own recommendation. The response field name stays
+            same_resource_listings.
+          items:
+            type: object
+            required: [method, recommendation, record_url]
+            properties:
+              network: { type: string, nullable: true }
+              method: { type: string }
+              recommendation: { type: string, nullable: true, enum: [ALLOW, WARN, BLOCK, null] }
               record_url: { type: string }
         listing_sources:
           type: array

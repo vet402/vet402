@@ -23,7 +23,6 @@ async function get(query = "", ip = freshIp()) {
 test("#5 invalid query → 400", async () => {
   for (const q of [
     "?min_delivered=-1",
-    "?network=foo",
     "?listed_in=x",
     "?cb=1",
     "?network=eip155:8453&network=eip155:1",
@@ -36,6 +35,9 @@ test("#5 invalid query → 400", async () => {
     assert.equal(res.status, 400, q);
     assert.equal(json?.error, "invalid_query", q);
   }
+  const foo = await get("?network=foo");
+  assert.equal(foo.res.status, 400);
+  assert.equal(foo.json?.error, "invalid_network");
 });
 
 test("#6 rate limit → 429", async () => {

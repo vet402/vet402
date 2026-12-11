@@ -109,8 +109,9 @@ test("取得は常に完全・listed_in pay_skills", () => {
   assert.equal(feedListedIn(PAY_SKILLS_SOURCE), "pay_skills");
   assert.match(LISTED_IN_CASE_SQL, /WHEN 'pay_skills' THEN 'pay_skills'/);
   const q = parseDeliverySellersQuery(new URLSearchParams("listed_in=pay_skills"));
-  assert.notEqual(q, "invalid");
-  assert.equal(q !== "invalid" && q.listedIn, "pay_skills");
+  assert.equal(typeof q, "object");
+  if (typeof q !== "object") return;
+  assert.equal(q.listedIn, "pay_skills");
 });
 
 test("POST 本文: pay_skills_example は operator の次", () => {

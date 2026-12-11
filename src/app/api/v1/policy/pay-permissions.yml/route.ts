@@ -41,6 +41,9 @@ export async function GET(request: NextRequest) {
   if (badQuery) return badQuery;
 
   const parsed = parsePayPolicyQuery(request.nextUrl.searchParams);
+  if (parsed === "invalid_network") {
+    return NextResponse.json({ error: "invalid_network" }, { status: 400, headers: perCaller });
+  }
   if (parsed === "invalid") {
     return NextResponse.json({ error: "invalid_query", allowed: [...ALLOWED_QUERY] }, { status: 400, headers: perCaller });
   }

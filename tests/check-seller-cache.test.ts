@@ -175,6 +175,17 @@ test("cache key: normalized URLs and methods do not collide", () => {
   assert.notEqual(checkSellerCacheKey(URL_A), checkSellerCacheKey(URL_A, "GET"));
 });
 
+test("cache key: omitted network, Base, and Solana are different keys", () => {
+  const base = "eip155:8453";
+  const solana = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const omitted = checkSellerCacheKey(URL_A, "POST");
+  const onBase = checkSellerCacheKey(URL_A, "POST", base);
+  const onSolana = checkSellerCacheKey(URL_A, "POST", solana);
+  assert.notEqual(omitted, onBase);
+  assert.notEqual(omitted, onSolana);
+  assert.notEqual(onBase, onSolana);
+});
+
 test("cache key: pipe in URL does not merge with method suffix", () => {
   const withPipe = checkSellerCacheKeyParts("https://api.example.org/foo|bar");
   const split = checkSellerCacheKeyParts("https://api.example.org/foo", "bar");

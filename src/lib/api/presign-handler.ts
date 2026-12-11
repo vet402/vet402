@@ -11,6 +11,7 @@
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
 import { matchDeclaredPayTerms, normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
 import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
@@ -215,7 +216,8 @@ function respond(
 }
 
 export async function handlePresign(request: Request, deps: CheckSellerDeps): Promise<Response> {
-  const badQuery = rejectUnknownQuery(new URL(request.url).searchParams, [], {});
+  const query = new URL(request.url).searchParams;
+  const badQuery = rejectUnknownQuery(query, ["network"], {});
   if (badQuery) {
     const signStart = performance.now();
     return respond(request, 400, { ...(await badQuery.json()), documentation: PRESIGN_DOCS }, signStart, "");
@@ -249,10 +251,36 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     }, signStart, "");
   }
 
+  const networkRaw = query.get("network");
+  const networkParsed = parseListingNetworkQuery(networkRaw);
+  if (!networkParsed.ok) {
+    const signStart = performance.now();
+    return respond(
+      request,
+      400,
+      {
+        error: "invalid_network",
+        expected: "network",
+        message: "network must be a CAIP-2 id or a published slug such as base or solana.",
+        documentation: PRESIGN_DOCS,
+      },
+      signStart,
+      "",
+    );
+  }
+
   try {
     const cacheTiming: CheckSellerCacheTiming = {};
     const tCache = performance.now();
-    const out: CheckSellerOutput = await getCheckSellerCached(deps, { url, method: parsed.method ?? undefined }, cacheTiming);
+    const out: CheckSellerOutput = await getCheckSellerCached(
+      deps,
+      {
+        url,
+        method: parsed.method ?? undefined,
+        ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
+      },
+      cacheTiming,
+    );
     const cacheMs = performance.now() - tCache;
     const cachePath = cacheTiming.path ?? "";
     const tTerms = performance.now();

@@ -16,8 +16,9 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
-import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse } from "./pay-or-refuse.js";
+import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
+import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import {
   evaluateSpendRules,
@@ -647,14 +648,20 @@ function payerOf(input: PayCheckedInput): Payer {
 
 type RemoteRead = { resolved: unknown; decision: unknown; resourceId: string | null };
 
-async function loadRemote(input: PayCheckedInput, fetchImpl: typeof fetch, key: string | null): Promise<RemoteRead> {
+async function loadRemote(
+  input: PayCheckedInput,
+  fetchImpl: typeof fetch,
+  key: string | null,
+  payingNetwork: string,
+): Promise<RemoteRead> {
   const root = apiRoot(input.baseUrl);
   const apiHeaders: Record<string, string> = { accept: "application/json", ...clientIdentityHeaders() };
   if (key) apiHeaders["Idempotency-Key"] = key;
+  const network = encodeURIComponent(payingNetwork);
 
   let resolved: unknown = null;
   try {
-    const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}`, { headers: apiHeaders });
+    const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}&network=${network}`, { headers: apiHeaders });
     const body = await readJson(response);
     if (response.ok) resolved = body;
   } catch {
@@ -665,7 +672,10 @@ async function loadRemote(input: PayCheckedInput, fetchImpl: typeof fetch, key: 
   let decision: unknown = null;
   if (resourceId) {
     try {
-      const response = await fetchImpl(`${root}/resources/${resourceId}/decision?role=payer`, { headers: apiHeaders });
+      const response = await fetchImpl(
+        `${root}/resources/${resourceId}/decision?role=payer&network=${network}`,
+        { headers: apiHeaders },
+      );
       const body = await readJson(response);
       if (response.ok && isPlain(body)) decision = body;
     } catch {
@@ -882,6 +892,7 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
   }
   // Presence only. Reading `account.sign*` here would make a refusal look like a signature.
   const payer = payerOf(input);
+  const payingNetwork = payer.kind === "svm" ? SOLANA_MAINNET : CHAIN_PROFILES.base.network;
   const fetchImpl = input.fetch ?? fetch;
   if (typeof fetchImpl !== "function") {
     throw new Error("invalid_fetch: pass the fetch implementation payChecked should use");
@@ -890,7 +901,7 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
   const store = input.store ?? DEFAULT_DECISION_STORE;
   const rulesJson = JSON.stringify(input.rules ?? null);
   const key = typeof input.idempotencyKey === "string" && input.idempotencyKey.length > 0 ? input.idempotencyKey : null;
-  const remote = await loadRemote(input, fetchImpl, key);
+  const remote = await loadRemote(input, fetchImpl, key, payingNetwork);
   const evidenceUrl = evidenceUrlOf(remote.decision);
   const payTo = payeeOf(remote.decision, remote.resolved);
 

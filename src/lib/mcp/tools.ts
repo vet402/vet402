@@ -449,6 +449,57 @@ export async function checkSeller(
     resolved = await deps.resolve(input.url, resolveOpts);
   }
   const resource = resolved.resource;
+  // 名乗った網に掲載中が無いとき、別の網の判定を主にしない。兄弟は same_resource_listings に残す。
+  if (!pinned && input.network && !resource) {
+    const broadOpts = method ? { method } : {};
+    const broad = deps.resolveForRoute
+      ? (await deps.resolveForRoute(input.url, broadOpts)).result
+      : await deps.resolve(input.url, broadOpts);
+    const anchor = broad.resource;
+    if (anchor?.resource_id) {
+      const listings = await sameResourceListingsForCheck(deps, {
+        resource_id: anchor.resource_id,
+        observatory_id: "00000000-0000-0000-0000-000000000000",
+      });
+      return withWatchHint({
+        ...fitBudget<CheckSellerOutput>(
+          {
+            evidence_age: null,
+            canonical_url: anchor.canonical_url,
+            method: anchor.method,
+            not_in_catalog: false,
+            recommendation: null,
+            network_unmatched: true,
+            reason_codes: [],
+            reasons: [],
+            delivery: null,
+            l0_status: null,
+            verified_terms: null,
+            verified_pay_to_by_network: [],
+            pay_to_flags: [],
+            spending_halted: null,
+            refunds: null,
+            freshness: null,
+            l1_purchases: [],
+            same_host_listings: [],
+            same_resource_listings: listings,
+            listing_sources: listingSources(),
+            note: null,
+            record_url: null,
+            method_url: METHOD_URL,
+            diagnose_url: null,
+            as_of: now.toISOString(),
+            truncated: false,
+            next_action: null,
+            rules_version: publicRulesVersion(now),
+            alternatives: [],
+            inputShapeHash: null,
+          },
+          ["same_resource_listings"],
+        ),
+      });
+    }
+  }
   const decideReq = {
     role: "payer" as const,
     observatoryId: "",
