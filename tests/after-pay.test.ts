@@ -613,6 +613,9 @@ test("llms-full-prose・/docs/api・openapi・/docs/mcp に after-pay の節が�
   assert.ok(apiDocsPageText().includes('path: "/api/v1/after-pay"'));
   assert.ok(readFileSync("docs/openapi.yaml", "utf8").includes("/api/v1/after-pay:"));
   assert.ok(readFileSync("src/app/docs/mcp/page.tsx", "utf8").includes('["check_after_payment", TOOL_TEXT.check_after_payment]'));
+  const after = readFileSync("src/app/docs/after-payment/page.tsx", "utf8");
+  assert.match(after, /HTTP uses <code>paymentResponse<\/code> and MCP uses <code>payment_response<\/code>/);
+  assert.match(readFileSync("src/app/sitemap.ts", "utf8"), /\/docs\/after-payment/);
 });
 
 test("本番の読み手: raw_accepts の全部の要素を宣言に直す（v1 の網名は CAIP-2 に寄せ、EVM は小文字）", async () => {

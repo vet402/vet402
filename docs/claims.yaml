@@ -19,9 +19,7 @@ allow_phrases:
   - phrase: "-only"
     why: "read-only / append-only / allow-only / API-only のような複合語。範囲を狭める語であって、網羅や頻度を主張しない"
   - phrase: "the 0 to 100 score routes are retired"
-    why: "2026-12-11: llms-full の退役案内。同じテキスト片に、理由コード一覧の Every reason code（公開規則の文）が続く。網羅の新主張ではなく、0–100 の経路を使わないように書く文"
-  - phrase: "columns are only ever appended"
-    why: "台帳 CSV は列を末尾に足すだけで、既存の列名を消さない、という表の形。行や売り手を網羅するという主張ではない"
+    why: "2026-12-11: この文だけを免除する。バッククォートで切った長い候補にこの句が入っていても、句の外にある断定語は免除しない。Every reason code の文は quote で登録する。"
   - phrase: "select * from ("
     why: "drizzle の sql タグに書いた購読クエリ（src/app/api/v1/observatory/live/route.ts）。公開コピーではなく、再現のために echo している SQL 文"
   - phrase: " at all"
@@ -2891,3 +2889,17 @@ claims:
     check: null
     why_unverifiable: "CLI のコードの性質。tests/verify-proof-base-anchor.test.ts の「敵対1」と tests/inclusion-proof.pg.test.ts（固定の鍵のままの CLI が差し替えた鍵の受領証を mismatch にする）が確かめる"
     verified_at: 2026-12-08
+  - id: llms_every_reason_code_meaning
+    surface: public/llms-full-prose.txt
+    quote: "Every reason code, with its meaning, what it means for the payer and whether the seller can fix it"
+    means: "decision 経路の説明が、理由コードの意味と払う側への意味と売り手が直せるかを /docs/api#reason-codes に一覧すると案内する文。0–100 の退役案内とは別の文"
+    check: null
+    why_unverifiable: "案内リンクの文で、公開 GET が理由コードの件数を返す種類ではない。一覧の正本は src/lib/decision/reason-codes.ts と /docs/api の reason-codes 節"
+    verified_at: 2026-12-11
+  - id: llms_export_columns_appended
+    surface: public/llms-full-prose.txt
+    quote: "Columns are only ever appended"
+    means: "observatory export.csv の説明が、列は末尾に足すと書いている一文。長い台帳説明の塊をこの句でまとめて免除しない"
+    check: null
+    why_unverifiable: "公開コピーの列方針。過去に列名を消した履歴があるかは、この登録では台帳の実ファイルを開いて確かめていない"
+    verified_at: 2026-12-11

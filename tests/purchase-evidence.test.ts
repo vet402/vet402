@@ -12,35 +12,45 @@ const read = (p: string) => readFileSync(p, "utf8");
 const windowed = (purchaseCount: number, daysSinceLastPurchase: number | null) =>
   purchaseEvidenceLine({ purchaseCount, daysSinceLastPurchase, windowDays: 30 });
 
-test("one purchase, last purchase 2 days ago: thin evidence, not stale", () => {
+test("one paid check 2 days ago is not thin: the last signed purchase is under 14 days", () => {
   const line = windowed(1, 2);
-  assert.match(line, /1 purchase in the last 30 days/);
-  assert.match(line, /last purchase 2 days ago/);
-  assert.match(line, /thin evidence/);
-  assert.doesNotMatch(line, /stale evidence/);
+  assert.equal(line, "1 paid check in 30 days, last purchase 2 days ago");
+  assert.doesNotMatch(line, /thin evidence|stale evidence/);
 });
 
-test("last purchase 20 days ago with several purchases: stale evidence, not thin", () => {
+test("last purchase 20 days ago with several paid checks: stale evidence, not thin", () => {
   const line = windowed(4, 20);
-  assert.match(line, /4 purchases in the last 30 days/);
+  assert.match(line, /4 paid checks in 30 days/);
   assert.match(line, /last purchase 20 days ago/);
   assert.match(line, /stale evidence/);
   assert.doesNotMatch(line, /thin evidence/);
 });
 
-test("enough purchases and a recent last purchase: count and age, no thin or stale label", () => {
+test("enough paid checks and a recent last purchase: count and age, no thin or stale label", () => {
   const line = windowed(5, 3);
-  assert.equal(line, "5 purchases in the last 30 days, last purchase 3 days ago");
+  assert.equal(line, "5 paid checks in 30 days, last purchase 3 days ago");
   assert.doesNotMatch(line, /thin evidence|stale evidence/);
 });
 
-test("one purchase and 14 or more days: both labels; 13.9 days is not stale", () => {
+test("one paid check and 14 or more days inside the window: both labels; 13.9 days is not stale", () => {
   const both = windowed(1, 21.3);
+  assert.match(both, /1 paid check in 30 days, last purchase 21 days ago/);
   assert.match(both, /thin evidence/);
   assert.match(both, /stale evidence/);
   assert.match(windowed(3, 14), /stale evidence/);
-  assert.doesNotMatch(windowed(3, 13.9), /stale evidence/);
-  assert.doesNotMatch(windowed(0, 20), /thin evidence/);
+  assert.doesNotMatch(windowed(3, 14), /thin evidence/);
+  assert.doesNotMatch(windowed(1, 13.9), /thin evidence|stale evidence/);
+});
+
+test("a signed purchase outside the 30-day window is stale, not thin", () => {
+  const line = purchaseEvidenceLine({ purchaseCount: 0, daysSinceLastPurchase: 40, windowDays: 30 });
+  assert.equal(line, "0 paid checks in 30 days, last purchase 40 days ago (stale evidence)");
+  assert.doesNotMatch(line, /thin evidence/);
+  const onTheEdge = purchaseEvidenceLine({ purchaseCount: 1, daysSinceLastPurchase: 30, windowDays: 30 });
+  assert.match(onTheEdge, /thin evidence/);
+  const justOutside = purchaseEvidenceLine({ purchaseCount: 1, daysSinceLastPurchase: 30.1, windowDays: 30 });
+  assert.doesNotMatch(justOutside, /thin evidence/);
+  assert.match(justOutside, /stale evidence/);
 });
 
 test("days come from last_paid_test_at and as_of, not from days_since_last_delivery", () => {
@@ -65,11 +75,37 @@ test("days come from last_paid_test_at and as_of, not from days_since_last_deliv
   const data = verdictCardDataFromCheck(check, "https://api.example.com/v1/x", "https://vet402.com/api/v1/check?url=x");
   assert.equal(data.daysSinceLastPurchase, 21.3);
   assert.equal(data.daysSinceLastDelivery, 10.5);
-  assert.match(purchaseEvidenceLine({
+  assert.equal(purchaseEvidenceLine({
     purchaseCount: data.paidAttempts,
     daysSinceLastPurchase: data.daysSinceLastPurchase,
     windowDays: data.windowDays,
-  }), /1 purchase in the last 30 days, last purchase 21 days ago \(thin evidence, stale evidence\)/);
+  }), "1 paid check in 30 days, last purchase 21 days ago (thin evidence, stale evidence)");
+});
+
+test("missing last_paid_test_at does not use delivery.last_attempt_at", () => {
+  const asOf = "2026-12-11T12:18:20.518Z";
+  const check = {
+    recommendation: "ALLOW",
+    reason_codes: ["l0_pass"],
+    reasons: [],
+    canonical_url: "https://api.example.com/v1/x",
+    as_of: asOf,
+    evidence_age: {
+      last_delivered_at: null,
+      days_since_last_delivery: null,
+      last_paid_test_at: null,
+      tier: "none",
+    },
+    delivery: { paid_attempts: 0, delivered: 0, window_days: 30, last_attempt_at: "2026-12-10T00:00:00.000Z" },
+    l1_purchases: [],
+  } as unknown as CheckJson;
+  const data = verdictCardDataFromCheck(check, "https://api.example.com/v1/x", "https://vet402.com/api/v1/check?url=x");
+  assert.equal(data.daysSinceLastPurchase, null);
+  assert.equal(purchaseEvidenceLine({
+    purchaseCount: data.paidAttempts,
+    daysSinceLastPurchase: data.daysSinceLastPurchase,
+    windowDays: data.windowDays,
+  }), "0 paid checks in 30 days, no signed purchase on record (thin evidence)");
 });
 
 test("the three verdict surfaces call the same display function", () => {

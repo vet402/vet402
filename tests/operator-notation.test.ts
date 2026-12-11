@@ -1,4 +1,4 @@
-// 公開ページの運営者表記。Legal Notice・Terms・Pricing の個人事業の行は既知の例外（登記後に Takeshi が確認するまで書き換えない）。
+// 公開ページの運営者表記。Legal Notice・Terms・Pricing の個人事業の行は既知の例外（登記後に確認するまで書き換えない）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -11,36 +11,30 @@ import {
 
 const ROOT = process.cwd();
 
-/** この行以外に旧運営者・個人事業・設立準備中が出たら落ちる。 */
-const PINNED: { file: string; line: number; includes: string }[] = [
+/** この文言以外に旧運営者・個人事業・設立準備中が出たら落ちる。行番号では固定しない。 */
+const PINNED: { file: string; includes: string }[] = [
   {
     file: "src/app/legal/notice/page.tsx",
-    line: 93,
     includes: "developed and operated by KIZUNA Creation, a sole",
   },
   {
     file: "src/app/legal/notice/page.tsx",
-    line: 111,
     includes: "KIZUNA Creation (trade name of a sole proprietorship established in Japan)",
   },
   {
     file: "src/app/legal/notice/page.tsx",
-    line: 153,
     includes: "consumption-tax-exempt sole proprietorship",
   },
   {
     file: "src/app/legal/terms/page.tsx",
-    line: 683,
     includes: "consumption-tax-exempt sole proprietorship",
   },
   {
     file: "src/components/site/PricingPageDetails.tsx",
-    line: 109,
     includes: "operates as a consumption-tax-exempt sole",
   },
   {
     file: "src/components/site/PricingPageDetails.tsx",
-    line: 110,
     includes: "proprietorship in Japan",
   },
 ];
@@ -66,11 +60,10 @@ test("運営者定数は現行の会社名と、履歴用の旧名だけ", () =>
   assert.equal(OPERATOR_FORMER_NAME_EN, "KIZUNA Creation");
 });
 
-test("既知の例外行は今の文言のまま", () => {
+test("既知の例外は今の文言のまま", () => {
   for (const pin of PINNED) {
-    const lines = readFileSync(join(ROOT, pin.file), "utf8").split("\n");
-    const text = lines[pin.line - 1] ?? "";
-    assert.ok(text.includes(pin.includes), `${pin.file}:${pin.line} missing ${pin.includes}`);
+    const text = readFileSync(join(ROOT, pin.file), "utf8");
+    assert.ok(text.includes(pin.includes), `${pin.file} missing ${pin.includes}`);
   }
 });
 
@@ -85,7 +78,7 @@ test("公開ページに旧運営者・個人事業・設立準備中が増え�
       if (!FORBIDDEN.test(line)) return;
       const lineNo = index + 1;
       const fileRel = rel(file);
-      const pinned = PINNED.some((pin) => pin.file === fileRel && pin.line === lineNo);
+      const pinned = PINNED.some((pin) => pin.file === fileRel && line.includes(pin.includes));
       if (!pinned) surprises.push(`${fileRel}:${lineNo}: ${line.trim()}`);
     });
   }

@@ -195,9 +195,61 @@ export default async function ConnectPage() {
             When you need a key
           </h2>
           <p className={styles.intro}>
-            A valid API key spends the monthly cap on keyed calls: a decision sent with the key, creating a webhook,
-            and adding a watch. Seller checks with GET /api/v1/check or the home paste field need no key.
+            A valid API key spends the monthly cap on the calls below. Seller checks with GET /api/v1/check or the
+            home paste field need no key. Credit-back and the plan caps are on{" "}
+            <Link href="/pricing#pricing-quota" className={styles.link}>
+              the pricing quota
+            </Link>
+            .
           </p>
+          <ul className={styles.callList}>
+            <li>
+              Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> spends one unit.
+            </li>
+            <li>
+              Keyed <code>GET /api/v1/decision</code> spends one unit. A response that is not a verdict is credited
+              back.
+            </li>
+            <li>
+              <code>POST /api/v1/webhooks</code> spends one unit when creating an endpoint. Listing webhooks does not
+              spend a unit.
+            </li>
+            <li>
+              <code>POST /api/v1/watchlist</code> spends one unit when adding a target. Listing the watchlist does not
+              spend a unit.
+            </li>
+            <li>
+              <code>GET /api/v1/agents/{"{agentId}"}/history</code> spends one unit on Pro or Scale. Free receives 403
+              before a unit is spent.
+            </li>
+            <li>
+              <code>GET /api/v1/payees/{"{address}"}/verdict-fast</code>
+            </li>
+            <li>
+              <code>GET /api/v1/payees/{"{address}"}/history-flags</code>
+            </li>
+            <li>
+              <code>GET /api/v1/graph/payto/{"{address}"}</code>
+            </li>
+            <li>
+              <code>GET</code>, <code>POST</code>, and <code>DELETE /api/v1/observatory/watch</code> each spend one
+              unit.
+            </li>
+            <li>
+              <code>POST /api/v1/payments/x402</code> spends one unit.
+            </li>
+            <li>
+              <code>POST /api/v1/events/{"{trustEventId}"}/outcome</code> spends one unit.
+            </li>
+            <li>
+              <code>POST /api/v1/check/batch</code> spends one unit for each URL the body accepts.
+            </li>
+            <li>
+              Retired <code>GET</code> score routes for an agent, a wallet, and a payee still spend one unit.{" "}
+              <code>POST /api/v1/scores/batch</code> spends one unit for each target.
+            </li>
+            <li>HEAD on a GET in this list calls that GET and spends the same units.</li>
+          </ul>
           <p className={styles.intro}>
             <Link href={CONNECT_SIGNUP_HREF} className={styles.link}>
               Get API key

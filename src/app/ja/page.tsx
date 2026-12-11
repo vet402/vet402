@@ -90,9 +90,10 @@ export default async function JaPage() {
           </h2>
           <p className="mt-2">
             鍵は要りません。売り手の URL を{" "}
-            <Link href="/api/v1/check?url=https://seller.example/api" className="doc-link">
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- JSON API, not a page (link-api-prefetch test) */}
+            <a href="/api/v1/check?url=https://seller.example/api" className="doc-link">
               GET /api/v1/check
-            </Link>{" "}
+            </a>{" "}
             に渡すと、ALLOW・WARN・BLOCK と、vet402 自身の購入記録が返ります。
           </p>
           <p className="mt-2">

@@ -1,17 +1,15 @@
 /**
  * Words next to a verdict: how many signed purchases are in the window, and how
- * many days since the last one. Display only. recommendation and rules_version
- * do not read this.
+ * many days since the last signed one. Display only. recommendation and
+ * rules_version do not read this.
  *
- * The count is delivery.paid_attempts (the window). The check document has no
- * all-time purchase total and no days_since_last_purchase field. The age is
- * computed from evidence_age.last_paid_test_at (or delivery.last_attempt_at)
- * and as_of.
+ * The count is delivery.paid_attempts (signed rows in the window). The check
+ * document has no all-time purchase total. The age is evidence_age.last_paid_test_at
+ * (all-history last signed attempt) minus as_of. delivery.last_attempt_at is any
+ * status, so it is not a purchase date.
  */
 
-/** One signed purchase in the window is too small a sample to sit unlabeled. */
-export const THIN_PURCHASE_COUNT = 1;
-/** A last purchase this many days ago, or older, is stale on the display. */
+/** A last signed purchase this many days ago, or older, is stale on the display. */
 export const STALE_PURCHASE_DAYS = 14;
 
 const DAY_MS = 86_400_000;
@@ -44,7 +42,7 @@ export function newestIso(values: readonly (string | null | undefined)[]): strin
 export type PurchaseEvidenceInput = {
   /** Signed purchases in the window (delivery.paid_attempts). Null when that field is absent. */
   purchaseCount: number | null;
-  /** Days since the last signed purchase. Null when the timestamp is absent. */
+  /** Days since the last signed purchase (last_paid_test_at). Null when that timestamp is absent. */
   daysSinceLastPurchase: number | null;
   /** The window the count belongs to. Null when the response names no window. */
   windowDays: number | null;
@@ -56,24 +54,40 @@ function agePhrase(days: number): string {
   return `last purchase ${whole} ${whole === 1 ? "day" : "days"} ago`;
 }
 
-/** One line for the verdict. Count and age always. Labels only at the thresholds above. */
+function countPhrase(n: number, windowDays: number | null): string {
+  const noun = n === 1 ? "paid check" : "paid checks";
+  if (windowDays != null && windowDays > 0) return `${n} ${noun} in ${windowDays} days`;
+  return `${n} ${noun}`;
+}
+
+/**
+ * Thin when the window holds at most one signed purchase and the all-history
+ * last signed purchase is missing or at least 14 days old.
+ * A last signed purchase older than the window is not thin: the window count
+ * being 0 or 1 does not erase that purchase. Stale is separate (14 days).
+ */
+export function thinPurchaseEvidence(data: PurchaseEvidenceInput): boolean {
+  const n = data.purchaseCount;
+  if (n === null || n > 1) return false;
+  const days = data.daysSinceLastPurchase;
+  const windowDays = data.windowDays;
+  if (days != null && windowDays != null && windowDays > 0 && days > windowDays) return false;
+  if (days == null) return true;
+  return days >= STALE_PURCHASE_DAYS;
+}
+
+/** One line for the verdict. The count names the window. The age is signed purchases only. */
 export function purchaseEvidenceLine(data: PurchaseEvidenceInput): string {
   const flags: string[] = [];
-  if (data.purchaseCount === THIN_PURCHASE_COUNT) flags.push("thin evidence");
+  if (thinPurchaseEvidence(data)) flags.push("thin evidence");
   if (data.daysSinceLastPurchase != null && data.daysSinceLastPurchase >= STALE_PURCHASE_DAYS) flags.push("stale evidence");
   const flag = flags.length > 0 ? ` (${flags.join(", ")})` : "";
+  const age = data.daysSinceLastPurchase == null ? "no signed purchase on record" : agePhrase(data.daysSinceLastPurchase);
 
   if (data.purchaseCount === null) {
-    if (data.daysSinceLastPurchase == null) return `Purchase count not on record${flag}`;
-    return `Purchase count not on record, ${agePhrase(data.daysSinceLastPurchase)}${flag}`;
+    if (data.daysSinceLastPurchase == null) return `Paid check count not on record${flag}`;
+    return `Paid check count not on record, ${age}${flag}`;
   }
 
-  const n = data.purchaseCount;
-  const noun = n === 1 ? "purchase" : "purchases";
-  const count =
-    data.windowDays != null && data.windowDays > 0 ? `${n} ${noun} in the last ${data.windowDays} days` : `${n} ${noun}`;
-  if (data.daysSinceLastPurchase == null) {
-    return n === 0 ? `${count}${flag}` : `${count}, last purchase date not on record${flag}`;
-  }
-  return `${count}, ${agePhrase(data.daysSinceLastPurchase)}${flag}`;
+  return `${countPhrase(data.purchaseCount, data.windowDays)}, ${age}${flag}`;
 }

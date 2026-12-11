@@ -27,8 +27,8 @@ export type VerdictCardData = {
   /** evidence_age.days_since_last_delivery from the API. */
   daysSinceLastDelivery: number | null;
   /**
-   * Days from evidence_age.last_paid_test_at to as_of. Falls back to
-   * delivery.last_attempt_at when the paid-test timestamp is absent.
+   * Days from evidence_age.last_paid_test_at to as_of. Null when that signed
+   * timestamp is absent. delivery.last_attempt_at is any status and is not used.
    * Not days_since_last_delivery, and not an input to the verdict.
    */
   daysSinceLastPurchase: number | null;
@@ -176,10 +176,7 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     txChain: tx?.chain ?? null,
     evidenceTier: check.evidence_age?.tier ?? null,
     daysSinceLastDelivery: check.evidence_age?.days_since_last_delivery ?? null,
-    daysSinceLastPurchase: daysSinceIso(
-      check.evidence_age?.last_paid_test_at ?? check.delivery?.last_attempt_at ?? null,
-      check.as_of ?? null,
-    ),
+    daysSinceLastPurchase: daysSinceIso(check.evidence_age?.last_paid_test_at ?? null, check.as_of ?? null),
     terms: termsFromCheck(check),
     layers: layerVerdictsFromCheck({ reason_codes: codes, l0_status: check.l0_status ?? null, reasons: check.reasons ?? null }),
     reasonCodes,

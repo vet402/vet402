@@ -52,7 +52,9 @@ export default async function AfterPaymentPage() {
           </li>
           <li>
             Call hosted MCP <code>check_after_payment</code>, or <code>POST /api/v1/after-pay</code> with the same
-            fields. No API key. Up to {perMinute} requests a minute per IP.
+            fields. The curl below sends <code>network</code> and <code>transaction</code>, which both accept. To pass
+            the payment header instead, HTTP uses <code>paymentResponse</code> and MCP uses <code>payment_response</code>
+            . No API key. Up to {perMinute} requests a minute per IP.
           </li>
           <li>
             Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}

@@ -181,6 +181,29 @@ test("the MCP snippet uses the documented config shape and the hosted URL", () =
   assert.ok(CONNECT_MCP.code.includes('{"mcpServers":{"vet402":{"type":"http","url":"https://vet402.com/mcp"}}}'));
 });
 
+test("keyed calls on /connect name the routes that spend the monthly cap", () => {
+  const page = read("src/app/connect/page.tsx");
+  for (const route of [
+    "/api/v1/resources/",
+    "/api/v1/decision",
+    "POST /api/v1/webhooks",
+    "POST /api/v1/watchlist",
+    "/history",
+    "verdict-fast",
+    "history-flags",
+    "/api/v1/graph/payto/",
+    "/api/v1/observatory/watch",
+    "POST /api/v1/payments/x402",
+    "/outcome",
+    "POST /api/v1/check/batch",
+    "POST /api/v1/scores/batch",
+  ]) {
+    assert.ok(page.includes(route), route);
+  }
+  assert.doesNotMatch(page, /creating a webhook,\s*and adding a watch/);
+  assert.doesNotMatch(page, /\b(we|our|us)\b/i);
+});
+
 test("keyless check snippets on the page match /memo before-pay curls and SDK call", () => {
   assert.match(CONNECT_KEYLESS_CHECK_CURL, /\/api\/v1\/check\?url=/);
   assert.match(CONNECT_KEYLESS_SDK, /import \{ check \} from "vet402"/);

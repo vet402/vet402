@@ -113,6 +113,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/docs/mcp`, lastModified: pageLastMod("src/app/docs/mcp/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/docs/receipts`, lastModified: pageLastMod("src/app/docs/receipts/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/safe-pay`, lastModified: pageLastMod("src/app/docs/safe-pay/page.tsx", "2026-12-06"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/docs/after-payment`, lastModified: pageLastMod("src/app/docs/after-payment/page.tsx", "2026-12-11"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/connect`, lastModified: pageLastMod("src/app/connect/page.tsx", "2026-11-08"), changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/for/agent-developers`, lastModified: pageLastMod("src/app/for/agent-developers/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/for/wallets`, lastModified: pageLastMod("src/app/for/wallets/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },

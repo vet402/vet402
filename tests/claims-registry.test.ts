@@ -532,6 +532,39 @@ function publicSurfaces(): string[] {
   return out.sort();
 }
 
+/**
+ * A short or space-bounded allow phrase still matches inside a sentence.
+ * A clause of five or more words does not exempt a longer candidate when the
+ * assertive term also sits outside that clause.
+ */
+function allowPhraseExemptsCandidate(candidate: string, phrase: string, termName: string): boolean {
+  const padded = ` ${candidate.toLowerCase()} `;
+  const p = phrase.toLowerCase();
+  if (!padded.includes(p)) return false;
+  const core = p.trim();
+  const words = core.split(/\s+/).filter(Boolean);
+  if (p !== core || words.length < 5) return true;
+  const term = ASSERTIVE_TERMS.find((t) => t.name === termName);
+  if (!term) return true;
+  const idx = candidate.toLowerCase().indexOf(core);
+  if (idx < 0) return false;
+  const outside = `${candidate.slice(0, idx)} ${candidate.slice(idx + core.length)}`;
+  return !term.pattern.test(outside);
+}
+
+test("a clause allow phrase does not exempt a longer chunk", () => {
+  const chunk = extractAssertions(read("public/llms-full-prose.txt"), "public/llms-full-prose.txt").find(
+    (a) => a.text.includes("Every reason code") && a.text.includes("score routes are retired"),
+  );
+  assert.ok(chunk);
+  assert.equal(allowPhraseExemptsCandidate(chunk!.text, "the 0 to 100 score routes are retired", "every"), false);
+  assert.equal(
+    allowPhraseExemptsCandidate("The 0 to 100 score routes are retired.", "the 0 to 100 score routes are retired", "every"),
+    true,
+  );
+  assert.equal(allowPhraseExemptsCandidate("Filled only when the body was read.", " only when ", "only"), true);
+});
+
 test("no unregistered assertive claim ships on a public surface", () => {
   const allowed = registry.allow_phrases.map((a) => a.phrase.toLowerCase());
   const orphans: string[] = [];
@@ -547,8 +580,7 @@ test("no unregistered assertive claim ships on a public surface", () => {
       // JSX のテキストノードが `only after` ちょうどで切れると（`<code>fail</code> only after{" "}`）
       // その境界が無く、限定用法だと分かっている語が孤児として出る。両端を空白で
       // 埋めてから当てる——語境界の意図はそのままに、ノードの切れ目だけを吸収する。
-      const low = ` ${a.text.toLowerCase()} `;
-      if (allowed.some((p) => low.includes(p))) continue;
+      if (allowed.some((p) => allowPhraseExemptsCandidate(a.text, p, a.term))) continue;
       if (quotes.some((q) => a.text.includes(q))) continue;
       orphans.push(`${a.file}:${a.line} [${a.term}] ${a.text}`);
     }
