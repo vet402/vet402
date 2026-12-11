@@ -17,7 +17,7 @@ import { cdpConfigured, payerOf, settlePayment, verifyPayment, type MergeOptions
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
-import type { LedgerEntry, NewAuthorization, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
+import type { LedgerEntry, NewAuthorization, PaymentProduct, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle, logSafeReason } from "@/lib/payments/core/cdp-port";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
 import { isOwnOveragePayer } from "./ledger";
@@ -59,6 +59,8 @@ export type BaseCoreDeps = {
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   checkSignature?: typeof realCheckSignature;
+  /** 答えを作る関数。無いときは handleCheck（有料チェック）。 */
+  buildAnswer?: (request: NextRequest) => Promise<Response>;
   /** チェーンの答え（K5）。paid_check の route は Pro と同じ USDC の署名窓を渡す。無いときは main と同じ（unknown / 402）。 */
   resolver?: ChainResolver | null;
   ownWalletContext?: OwnWalletContext | null;
@@ -79,6 +81,12 @@ type Ctx = {
   settleStartBy: number;
   deps: BaseCoreDeps;
   r: BaseCoreResponders;
+  /** 既定は paid_check。有料 find は paid_find。 */
+  product?: PaymentProduct;
+  /** 台帳の route。既定は paid:check。 */
+  ledgerRoute?: string;
+  /** true のとき、すでに行がある署名の再送は答えを返さず 402 で、settle しない。 */
+  refuseReplay?: boolean;
 };
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string; target: string };
@@ -148,7 +156,9 @@ function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
 }
 
 async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean }> {
-  const answer = await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
+  const answer = c.deps.buildAnswer
+    ? await c.deps.buildAnswer(c.request)
+    : await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
   if (answer.status !== 200) return { answer, chargeable: false };
   const body = await answer.clone().json().catch(() => null);
   return { answer, chargeable: isChargeable(c, answer, body) };
@@ -156,7 +166,7 @@ async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: bool
 
 async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
   const isOwn = await isOwnOveragePayer({ network: X402_NETWORK, payer }, c.deps.ownWalletContext);
-  return { rail: "x402", payer, route: PAID_CHECK_ROUTE, isOwnWallet: isOwn };
+  return { rail: "x402", payer, route: c.ledgerRoute ?? PAID_CHECK_ROUTE, isOwnWallet: isOwn };
 }
 
 /** 決着済みの行に答えを返す（X-Payment-Status: already_settled。client_usage は数えない）。 */
@@ -253,7 +263,7 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     valueAtomic: c.amount,
     validAfter: Number(intake.auth.validAfter),
     validBefore: Number(intake.auth.validBefore),
-    product: "paid_check",
+    product: c.product ?? "paid_check",
     bindingKind: "target",
     bindingValue: intake.target,
   };
@@ -312,7 +322,7 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
         ...a,
         authHash: intake.hash,
         asset: c.req.asset.toLowerCase(),
-        product: "paid_check",
+        product: c.product ?? "paid_check",
         bindingKind: "target",
         bindingValue: intake.target,
       },
@@ -326,6 +336,12 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
   return continueRow(c, intake, row);
 }
 
+/** すでに使った署名の再送。答えは出さず、settle もしない。 */
+async function refusedReplay(c: Ctx): Promise<NextResponse | null> {
+  if (!c.refuseReplay) return null;
+  return c.r.payment402(c.request, "payment_already_used");
+}
+
 /** 行がある要求（再送・同時の 2 本目・挿入に負けた要求）。 */
 async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   let row = first;
@@ -334,8 +350,11 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
     if (row.bindingValue !== intake.target) return conflict(c, "binding");
 
     switch (row.state) {
-      case "settled":
+      case "settled": {
+        const refused = await refusedReplay(c);
+        if (refused) return refused;
         return answerAlreadySettled(c, row, built);
+      }
       case "failed":
         return c.r.payment402(c.request, row.failureReason ?? "payment_failed") as Promise<NextResponse>;
       case "released": {
@@ -345,6 +364,8 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
         return c.r.payment402(c.request, row.releaseReason ?? "payment_released") as Promise<NextResponse>;
       }
       case "pending": {
+        const refused = await refusedReplay(c);
+        if (refused) return refused;
         const resolved = await tryResolve(c, row);
         if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built);
         if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;

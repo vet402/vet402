@@ -28,6 +28,7 @@ const SQL_FILES = [
   "2026-12-11-payment-core.sql",
   "2026-12-11-pro-usdc-grants.sql",
   "2026-12-12-payment-core-released-resend.sql",
+  "2026-12-12-paid-find-product.sql",
 ];
 
 if (!TEST_DB) {

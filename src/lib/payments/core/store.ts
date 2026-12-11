@@ -5,7 +5,7 @@ import type { FailureReason, PaymentState } from "./machine";
  * D1 K2・K3・K7（2026-12-10）: payment_authorizations の 1 文ずつの操作。
  * neon-http は対話のトランザクションを持たないので、どの操作も 1 つの SQL 文で、条件つき UPDATE の勝者だけが進む。
  */
-export type PaymentProduct = "paid_check" | "pro_usdc";
+export type PaymentProduct = "paid_check" | "pro_usdc" | "paid_find";
 export type BindingKind = "target" | "account";
 
 export type PaymentRow = AuthorizationKey & {

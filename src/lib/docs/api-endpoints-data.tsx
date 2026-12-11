@@ -340,6 +340,12 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/api/v1/paid/find?q=weather",
+    note: "Which x402 API should my agent call for this job? The same document as GET /api/v1/find (up to three sellers, delivered rate, record URL) for one q= or one url=. Paid per call over x402 v2: 2000 base units (0.002 USDC) on Base (eip155:8453), scheme exact, payTo 0x6777E11fB0A7917b8110B7dab9188AA3F6D23986. Without PAYMENT-SIGNATURE the answer is 402 with PAYMENT-REQUIRED and extensions.bazaar. No matching seller is answered with charged false and nothing is settled. A settled call returns the find document and PAYMENT-RESPONSE. 200 responses are counted in client_usage_daily as paid:find.",
+    response: `HTTP 200 with the find document and X-Payment-Status settled after payment. HTTP 200 with charged false when alternatives is empty. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused.`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid",
     note: `Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once through its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest payable accept, and one fix line per check. method is GET or POST. ${keylessDiagnosePerMinute()} requests a minute per IP. The fetch stops at 10 seconds and 64 KB. Private addresses are refused with unsafe_target. A completed read may be cached for 60 seconds, and a shared cache may keep serving it for five more minutes while it refreshes. A failed live read is not stored. A listed URL also points at GET /api/v1/check.`,
     response: `{ "verdict": "ALLOW", "recommended_accept": { "scheme": "exact", "network": "eip155:8453", "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "amount": "1000", "payTo": "0x1111111111111111111111111111111111111111", "usd_atomic": "1000" }, "checks": [ { "id": "returns_402", "status": "pass", "fix": "vet402 received HTTP 402." } ], "checked": ["returns_402"], "not_checked": [ { "id": "solana_fee_payer", "reason": "vet402 found no Solana accept to check." } ], "as_of": "2026-11-12T00:00:00.000Z", "catalog": { "listed": false, "check_url": null }, "http_status": 402 }`,

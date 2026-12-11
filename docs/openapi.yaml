@@ -3391,6 +3391,56 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
+  /api/v1/paid/find:
+    get:
+      operationId: findX402SellersPaid
+      tags: [Observatory]
+      summary: Which x402 API should my agent call for this job
+      description: |
+        Which x402 API should my agent call for this job? The same document as
+        `GET /api/v1/find` for one `q` or one `url`. Up to three sellers vet402
+        paid with its own money, each with a delivered rate and a record URL.
+        0.002 USDC when the answer lists at least one seller, on Base, no account.
+        Not charged when no seller matches.
+        Without a payment header the answer is 402. x402 v2. `PAYMENT-REQUIRED`
+        is base64 JSON and is also the body. Scheme `exact`, network `eip155:8453`,
+        asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
+        payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. EIP-3009 via the
+        Coinbase CDP facilitator. The 402 carries `extensions.bazaar`.
+        A call with no matching seller is returned with `charged: false` and
+        nothing is settled. A settled call returns the find document with
+        `X-Payment-Status: settled` and `PAYMENT-RESPONSE`.
+        Calls that answer 200 are counted in `client_usage_daily` as `paid:find`.
+      security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "0.002" }
+        protocols: [x402]
+      parameters:
+        - in: query
+          name: q
+          required: false
+          schema: { type: string, minLength: 3, maxLength: 80 }
+          description: The job in plain words (3 to 80 characters). Send q or url, not both.
+        - in: query
+          name: url
+          required: false
+          schema: { type: string, maxLength: 2048 }
+          description: An https seller URL. Send q or url, not both.
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string }
+          description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
+      responses:
+        "200":
+          description: The find document. X-Payment-Status is settled when a payment was taken. charged false when no seller matched and nothing was settled.
+        "400":
+          description: invalid_query or invalid_url. Nothing was settled.
+        "402":
+          description: Payment required or refused. Nothing was settled for this call.
+        "503":
+          description: paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, or temporarily_unavailable.
+
   /api/v1/lookalike:
     get:
       operationId: lookalikeCandidates

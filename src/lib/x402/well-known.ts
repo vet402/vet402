@@ -10,11 +10,12 @@ export function x402WellKnownDocument(site: string = SITE_URL) {
     version: 1,
     resources: [
       `${site}/api/v1/paid/check`,
+      `${site}/api/v1/paid/find`,
       `${site}/api/v1/rwa/paid/base/facts/${RWA_DEMO_WALLET}?chain=4663`,
       `${site}/api/v1/rwa/paid/facts/${RWA_DEMO_WALLET}`,
     ],
     instructions:
-      "GET /api/v1/paid/check?url=<seller URL>: before your agent pays an x402 URL, get ALLOW, WARN or BLOCK from purchases vet402 made with its own money. 0.002 USDC on Base, not charged when vet402 has no record of the URL. The free key-less copy is GET /api/v1/check. The RWA routes return Robinhood Chain Stock Token facts for one wallet. Full spec: " +
+      "GET /api/v1/paid/check?url=<seller URL>: before your agent pays an x402 URL, get ALLOW, WARN or BLOCK from purchases vet402 made with its own money. 0.002 USDC on Base, not charged when vet402 has no record of the URL. GET /api/v1/paid/find?q=<job>: which x402 API should an agent call for this job. Same answer as the free GET /api/v1/find, up to three sellers, 0.002 USDC on Base, not charged when no seller matches. The free key-less copy of the seller check is GET /api/v1/check. The RWA routes return Robinhood Chain Stock Token facts for one wallet. Full spec: " +
       `${site}/openapi.json`,
   };
 }

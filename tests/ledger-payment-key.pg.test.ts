@@ -138,6 +138,7 @@ if (!TEST_DB) {
     psql("2026-12-11-ledger-payment-key.sql");
     psql("2026-12-11-payment-core.sql");
     psql("2026-12-12-payment-core-released-resend.sql");
+    psql("2026-12-12-paid-find-product.sql");
     process.env.PAID_CHECK_BASE_PAYTO = BASE_PAYTO;
     process.env.CDP_API_KEY_ID = "test-key-id";
     process.env.CDP_API_KEY_SECRET = "gwrAzv+S9djcR8qZOUYBHU2R899xB4LyjHEnyHjtWxhGheBgssJP6A3GwOglg5js82tCuMVU9L6sKxgJ1I0RQw==";

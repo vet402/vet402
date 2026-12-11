@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS payment_authorizations (
   payer text NOT NULL,
   nonce text NOT NULL,
   rail text NOT NULL CONSTRAINT payment_authorizations_rail_check CHECK (rail IN ('x402_exact', 'mpp_push', 'mpp_pull')),
-  product text NOT NULL CONSTRAINT payment_authorizations_product_check CHECK (product IN ('paid_check', 'pro_usdc')),
+  product text NOT NULL CONSTRAINT payment_authorizations_product_check CHECK (product IN ('paid_check', 'pro_usdc', 'paid_find')),
   facilitator text NOT NULL CONSTRAINT payment_authorizations_facilitator_check CHECK (facilitator IN ('cdp', 'circle', 'none')),
   auth_hash text NOT NULL,
   pay_to text NOT NULL,

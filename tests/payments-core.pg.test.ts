@@ -27,6 +27,7 @@ if (!TEST_DB) {
     "2026-12-11-ledger-payment-key.sql",
     "2026-12-11-payment-core.sql",
     "2026-12-12-payment-core-released-resend.sql",
+    "2026-12-12-paid-find-product.sql",
   ];
 
   /** 本番と同じ入口（psql -v ON_ERROR_STOP=1 -f）で流す。BEGIN/COMMIT を含むので postgres-js のプールでは流せない。 */

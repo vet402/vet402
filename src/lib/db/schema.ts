@@ -1757,7 +1757,7 @@ export const paymentAuthorizations = pgTable(
     primaryKey({ name: "payment_authorizations_pkey", columns: [t.network, t.payer, t.nonce] }),
     index("payment_authorizations_open_idx").on(t.updatedAt).where(sql`${t.state} IN ('received', 'settling', 'pending', 'released')`),
     check("payment_authorizations_rail_check", sql`${t.rail} IN ('x402_exact', 'mpp_push', 'mpp_pull')`),
-    check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc')`),
+    check("payment_authorizations_product_check", sql`${t.product} IN ('paid_check', 'pro_usdc', 'paid_find')`),
     check("payment_authorizations_facilitator_check", sql`${t.facilitator} IN ('cdp', 'circle', 'none')`),
     check("payment_authorizations_value_check", sql`${t.valueAtomic} > 0`),
     check("payment_authorizations_binding_kind_check", sql`${t.bindingKind} IN ('target', 'account')`),

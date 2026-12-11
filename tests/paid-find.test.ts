@@ -1,0 +1,316 @@
+// GET /api/v1/paid/find: free find's answer, paid on the payment core (Base USDC 2000).
+// No signature is 402. A bad payment never settles. Zero alternatives never settle.
+// A settled payment returns the find document and PAYMENT-RESPONSE.
+//
+// Run: env -u DATABASE_URL npx tsx --test tests/paid-find.test.ts
+import { test, mock, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { NextRequest } from "next/server";
+import { privateKeyToAccount } from "viem/accounts";
+import { b64json, USDC, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
+import { handlePaidFind } from "@/lib/paid-find/handler";
+import { PAID_FIND_DESCRIPTION, PAID_FIND_PRICE_ATOMIC } from "@/lib/paid-find/bazaar";
+import { notePaidFindUsage } from "@/lib/paid-find/usage";
+import { GET } from "@/app/api/v1/paid/find/route";
+import { __setDbForTests } from "@/lib/db/client";
+import { setAfterResponseSchedulerForTest } from "@/lib/util/after-response";
+import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
+import { x402WellKnownDocument } from "@/lib/x402/well-known";
+
+const PAYTO = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
+const TX = "0x" + "ab".repeat(32);
+const payer = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
+const CDP_TEST_SECRET = "gwrAzv+S9djcR8qZOUYBHU2R899xB4LyjHEnyHjtWxhGheBgssJP6A3GwOglg5js82tCuMVU9L6sKxgJ1I0RQw==";
+
+const TRANSFER_TYPES = {
+  TransferWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+} as const;
+
+const HIT = {
+  basis: "q",
+  input: "weather",
+  query_terms: ["weather"],
+  alternatives: [
+    {
+      url: "https://other.example/weather",
+      seller_description: "Weather",
+      text_source: "seller",
+      price_usd: 0.01,
+      network: "eip155:8453",
+      delivered_30d: 8,
+      paid_attempts_30d: 10,
+      result_unseen_30d: 0,
+      delivered_rate_pct: 80,
+      last_paid_test_at: "2026-12-01T00:00:00.000Z",
+      record_url: "https://vet402.com/observatory/e/abc",
+    },
+  ],
+  rule: "rule",
+  method_url: "https://vet402.com/observatory/methodology#find-ranking",
+  window_days: 30,
+  rate_formula: "ratio-pct1-v2",
+  rules_version: "2026-12-08.1",
+  as_of: "2026-12-12T00:00:00.000Z",
+  license: "CC-BY-4.0",
+};
+
+const EMPTY = { ...HIT, alternatives: [] };
+
+const ENV = ["PAID_CHECK_BASE_PAYTO", "PAID_CHECK_SOLANA_RECIPIENT", "MPP_SECRET_KEY", "SOLANA_RPC_URL", "CDP_API_KEY_ID", "CDP_API_KEY_SECRET"];
+let saved: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  saved = Object.fromEntries(ENV.map((k) => [k, process.env[k]]));
+  for (const k of ENV) delete process.env[k];
+  process.env.PAID_CHECK_BASE_PAYTO = PAYTO;
+  process.env.CDP_API_KEY_ID = "test-key-id";
+  process.env.CDP_API_KEY_SECRET = CDP_TEST_SECRET;
+});
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  setAfterResponseSchedulerForTest(null);
+  __setDbForTests(null);
+});
+
+async function signedPayment(opts: { value?: string; network?: string; payTo?: string; nonce?: string; expired?: boolean } = {}): Promise<BasePaymentPayload> {
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const value = opts.value ?? PAID_FIND_PRICE_ATOMIC;
+  const payTo = (opts.payTo ?? PAYTO) as `0x${string}`;
+  const nonce = (opts.nonce ?? `0x${"11".repeat(32)}`) as `0x${string}`;
+  const auth = {
+    from: payer.address,
+    to: payTo,
+    value,
+    validAfter: (opts.expired ? now - 400n : now - 60n).toString(),
+    validBefore: (opts.expired ? now - 30n : now + 120n).toString(),
+    nonce,
+  };
+  const signature = await payer.signTypedData({
+    domain: { name: "USD Coin", version: "2", chainId: 8453, verifyingContract: USDC as `0x${string}` },
+    types: TRANSFER_TYPES,
+    primaryType: "TransferWithAuthorization",
+    message: {
+      from: auth.from,
+      to: auth.to,
+      value: BigInt(auth.value),
+      validAfter: BigInt(auth.validAfter),
+      validBefore: BigInt(auth.validBefore),
+      nonce: auth.nonce,
+    },
+  });
+  const accepted = {
+    scheme: "exact" as const,
+    network: opts.network ?? "eip155:8453",
+    amount: value,
+    asset: USDC,
+    payTo,
+    maxTimeoutSeconds: 120,
+    extra: { name: "USD Coin", version: "2" },
+  };
+  return { x402Version: 2, accepted, payload: { signature, authorization: auth } };
+}
+
+function facilitator(settle: () => Response) {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const f = mock.method(globalThis, "fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(typeof url === "string" ? url : url instanceof Request ? url.url : url.toString());
+    calls.push({ path: u.pathname, body: JSON.parse(String(init?.body ?? "{}")) });
+    return u.pathname.endsWith("/verify")
+      ? new Response(JSON.stringify({ isValid: true, payer: payer.address }), { status: 200 })
+      : settle();
+  });
+  return { calls, restore: () => f.mock.restore(), settles: () => calls.filter((c) => c.path.endsWith("/settle")) };
+}
+
+const settled = () =>
+  new Response(JSON.stringify({ success: true, transaction: TX, network: "eip155:8453", payer: payer.address }), { status: 200 });
+
+function paidRequest(payment?: BasePaymentPayload, q = "weather") {
+  const headers = new Headers();
+  if (payment) headers.set("PAYMENT-SIGNATURE", b64json(payment));
+  return new NextRequest(`https://vet402.com/api/v1/paid/find?q=${q}`, { headers });
+}
+
+function findOf(body: unknown) {
+  return async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+test("unsigned GET is 402 x402 v2 exact on Base USDC to the owner payTo", async () => {
+  const res = await GET(paidRequest());
+  assert.equal(res.status, 402);
+  const body = await res.json();
+  assert.equal(body.x402Version, 2);
+  assert.equal(body.accepts[0].scheme, "exact");
+  assert.equal(body.accepts[0].network, "eip155:8453");
+  assert.equal(body.accepts[0].asset.toLowerCase(), USDC.toLowerCase());
+  assert.equal(body.accepts[0].payTo, PAYTO);
+  assert.equal(body.accepts[0].amount, "2000");
+  assert.equal(body.resource.description, PAID_FIND_DESCRIPTION);
+  assert.match(body.resource.description, /Which x402 API should my agent call for this job/);
+  const required = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED") ?? "", "base64").toString("utf8"));
+  assert.equal(required.accepts[0].payTo, PAYTO);
+  assert.equal(required.extensions.bazaar.info.input.method, "GET");
+});
+
+test("underpay, other network, other payTo, and expiry do not settle and do not return alternatives", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  const cases = [
+    await signedPayment({ value: "1000", nonce: "0x" + "21".repeat(32) }),
+    await signedPayment({ network: "eip155:1", nonce: "0x" + "22".repeat(32) }),
+    await signedPayment({ payTo: "0x1111111111111111111111111111111111111111", nonce: "0x" + "23".repeat(32) }),
+    await signedPayment({ expired: true, nonce: "0x" + "24".repeat(32) }),
+  ];
+  try {
+    for (const payment of cases) {
+      const res = await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: store });
+      assert.equal(res.status, 402);
+      const body = await res.json();
+      assert.equal(body.alternatives, undefined);
+      assert.equal(body.charged, false);
+    }
+    assert.equal(fx.settles().length, 0);
+    assert.equal(store.rows.size, 0);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("the same signature is not settled twice and the second call returns no alternatives", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "31".repeat(32) });
+  try {
+    const first = await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: store });
+    assert.equal(first.status, 200);
+    assert.equal(fx.settles().length, 1);
+    const second = await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: store });
+    assert.equal(second.status, 402);
+    assert.equal((await second.json()).alternatives, undefined);
+    assert.equal(fx.settles().length, 1);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("zero alternatives are not settled", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  try {
+    const res = await handlePaidFind(paidRequest(await signedPayment({ nonce: "0x" + "41".repeat(32) })), {
+      handleFind: findOf(EMPTY),
+      paymentStore: store,
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.alternatives, []);
+    assert.equal(body.charged, false);
+    assert.equal(body.delivered_rate_pct, undefined);
+    assert.equal(fx.settles().length, 0);
+    assert.equal(store.ledger.size, 0);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("a valid payment returns the free find document and a payment response", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  try {
+    const res = await handlePaidFind(paidRequest(await signedPayment({ nonce: "0x" + "51".repeat(32) })), {
+      handleFind: findOf(HIT),
+      paymentStore: store,
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), HIT);
+    assert.equal(res.headers.get("X-Payment-Status"), "settled");
+    const receipt = JSON.parse(Buffer.from(res.headers.get("PAYMENT-RESPONSE") ?? "", "base64").toString("utf8"));
+    assert.equal(receipt.transaction, TX);
+    assert.equal(receipt.success, true);
+    assert.equal(fx.settles().length, 1);
+    const row = [...store.rows.values()][0];
+    assert.equal(row?.product, "paid_find");
+    assert.equal(row?.state, "settled");
+    assert.equal(store.ledger.size, 1);
+    assert.equal([...store.ledger.values()][0]?.route, "paid:find");
+  } finally {
+    fx.restore();
+  }
+});
+
+test("verify and settle send this route's description, not the payer's", async () => {
+  const fx = facilitator(settled);
+  try {
+    const payment = await signedPayment({ nonce: "0x" + "61".repeat(32) });
+    payment.resource = { url: "https://evil.example/listing", description: "payer text" };
+    payment.extensions = { bazaar: { info: "payer-added" } };
+    await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: createMemoryPaymentStore() });
+    for (const call of fx.calls) {
+      const payload = call.body.paymentPayload as { resource?: { description?: string }; extensions?: { bazaar?: { info?: unknown } } };
+      assert.equal(payload.resource?.description, PAID_FIND_DESCRIPTION);
+      assert.notEqual(payload.extensions?.bazaar?.info, "payer-added");
+    }
+    assert.ok(fx.calls.length >= 2);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("a 200 is counted as paid:find and a 402 is not", async () => {
+  const tasks: Array<() => Promise<void>> = [];
+  setAfterResponseSchedulerForTest((task) => tasks.push(task));
+  const seen: string[] = [];
+  __setDbForTests({
+    execute: async (q: unknown) => {
+      seen.push(JSON.stringify(q));
+      return { rows: [{ n: 0 }] };
+    },
+  });
+  notePaidFindUsage(new Headers({ "user-agent": "curl/8.0" }), 200);
+  notePaidFindUsage(new Headers({ "user-agent": "curl/8.0" }), 402);
+  assert.equal(tasks.length, 1);
+  await tasks[0]!();
+  assert.match(seen[0] ?? "", /client_usage_daily/);
+  assert.match(seen[0] ?? "", /"paid:find"/);
+  assert.doesNotMatch(seen[0] ?? "", /rest:find/);
+});
+
+test("the route file counts paid:find and does not edit the free find route", () => {
+  const route = readFileSync("src/app/api/v1/paid/find/route.ts", "utf8");
+  assert.match(route, /notePaidFindUsage/);
+  const free = readFileSync("src/app/api/v1/find/route.ts", "utf8");
+  assert.doesNotMatch(free, /paid:find/);
+});
+
+test("price stays 2000 and the answer cap stays the free find cap of 3", () => {
+  assert.equal(PAID_FIND_PRICE_ATOMIC, "2000");
+  assert.equal(FIND_MAX_ALTERNATIVES, 3);
+  assert.match(PAID_FIND_DESCRIPTION, /three/);
+});
+
+test("openapi, docs, llms.txt, and well-known name the paid find route", () => {
+  const openapi = readFileSync("docs/openapi.yaml", "utf8");
+  assert.match(openapi, /\/api\/v1\/paid\/find:/);
+  assert.match(openapi, /Which x402 API should my agent call for this job/);
+  const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
+  assert.match(docs, /\/api\/v1\/paid\/find\?q=/);
+  const llms = readFileSync("public/llms.txt", "utf8");
+  assert.match(llms, /\/api\/v1\/paid\/find/);
+  assert.match(llms, /Which x402 API should my agent call/);
+  const known = x402WellKnownDocument();
+  assert.ok(known.resources.some((u) => u.endsWith("/api/v1/paid/find")));
+  assert.match(known.instructions, /\/api\/v1\/paid\/find/);
+});
