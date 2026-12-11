@@ -112,7 +112,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 
 ## Pro
 
-- [Pro](https://vet402.com/pro): Or pay 49 USDC on Base for 30 days of Pro, no card and no renewal: POST /api/v1/billing/pro/usdc with your API key (x402, exact). https://vet402.com/docs/api#post-api-v1-billing-pro-usdc
+- [Pro](https://vet402.com/pricing): Or pay 49 USDC on Base for 30 days of Pro, no card and no renewal: POST /api/v1/billing/pro/usdc with your API key (x402, exact). https://vet402.com/docs/api#post-api-v1-billing-pro-usdc
 
 ## API discovery
 
