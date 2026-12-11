@@ -19,6 +19,7 @@ import {
   checkoutDisposition,
   resolveAccountPlanFromStripe,
 } from "@/lib/billing/subscription-status";
+import { checkoutPlanDecision, effectivePlanForKey } from "@/lib/billing/pro-usdc-plan";
 import { getAccountById, setAccountStripeIds, updateAccountPlan } from "@/lib/db/accounts";
 import { ensureOwnerUserId } from "@/lib/db/api-keys";
 import { authorizeDashboardRequest } from "@/lib/dashboard/auth";
@@ -49,8 +50,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "account_not_found" }, { status: 404 });
   }
 
-  if (account.plan === parsed.data.plan) {
-    return NextResponse.json({ error: "already_on_plan" }, { status: 400 });
+  const decision = checkoutPlanDecision({
+    plan: account.plan,
+    want: parsed.data.plan,
+    stripeSubscriptionId: account.stripeSubscriptionId,
+    proUntil: account.proUntil,
+    now: new Date(),
+  });
+  if (!decision.ok) {
+    if (decision.error === "usdc_term_active") {
+      return NextResponse.json({ error: decision.error, detail: decision.detail }, { status: decision.status });
+    }
+    return NextResponse.json({ error: decision.error }, { status: decision.status });
   }
 
   try {
@@ -153,7 +164,14 @@ export async function GET(request: NextRequest) {
     : { enabled: false as const, remaining: 0, nextExpiry: null as string | null };
 
   return NextResponse.json({
-    plan: account?.plan ?? auth.ctx.plan,
+    plan: account
+      ? effectivePlanForKey({
+          keyPlan: account.plan,
+          proUntil: account.proUntil,
+          stripeSubscriptionId: account.stripeSubscriptionId,
+          now: new Date(),
+        })
+      : auth.ctx.plan,
     email: account?.email ?? null,
     stripeConfigured: isStripeConfigured(),
     billingHealth,

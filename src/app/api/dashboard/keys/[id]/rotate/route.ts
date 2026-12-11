@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canManageApiKey, rotateApiKey } from "@/lib/db/api-keys";
+import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
+import { canManageApiKey, getApiKeyById, rotateApiKey } from "@/lib/db/api-keys";
 import { authorizeDashboardRequest, setDashboardSessionCookie } from "@/lib/dashboard/auth";
 import { createDashboardSession, deleteDashboardSessionsForApiKey } from "@/lib/dashboard/session";
 import { UUID_RE } from "@/lib/validation/uuid";
@@ -39,8 +40,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
   }
 
   await deleteDashboardSessionsForApiKey(id);
+  const key = await getApiKeyById(rotated.id);
+  const plan = await planEnforcedForKey(rotated.plan, key?.userId ?? rotated.id);
   const res = NextResponse.json(
-    { id: rotated.id, key: rotated.key, plan: rotated.plan, rotated: true },
+    { id: rotated.id, key: rotated.key, plan, rotated: true },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
   if (id === auth.ctx.apiKeyId) {

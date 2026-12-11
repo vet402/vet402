@@ -8,6 +8,7 @@ import {
 } from "@/lib/db/api-keys";
 import { authorizeDashboardRequest } from "@/lib/dashboard/auth";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { planEnforcedForKey, plansEnforcedForKeys } from "@/lib/billing/enforced-plan";
 import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 
@@ -15,17 +16,24 @@ export async function GET(request: NextRequest) {
   const auth = await authorizeDashboardRequest(request);
   if (!auth.ok) return auth.error;
 
+  const ownerId = await ensureOwnerUserId(auth.ctx.apiKeyId);
   const keys = await listApiKeysForOwner(auth.ctx.apiKeyId);
   const current = await getApiKeyById(auth.ctx.apiKeyId);
+  const enforced = await plansEnforcedForKeys(ownerId, [
+    ...keys.map((key) => key.plan),
+    ...(current ? [current.plan] : []),
+  ]);
+  const shown = keys.map((key, i) => ({ ...key, plan: enforced[i] ?? "free" }));
+  const currentPlan = current ? (enforced[keys.length] ?? "free") : null;
 
   return NextResponse.json({
-    keys,
+    keys: shown,
     currentKeyId: auth.ctx.apiKeyId,
     key: current
       ? {
           id: current.id,
           name: current.name,
-          plan: current.plan,
+          plan: currentPlan,
           createdAt: current.createdAt,
           lastUsedAt: current.lastUsedAt,
           revokedAt: current.revokedAt,
@@ -50,11 +58,12 @@ export async function POST(request: NextRequest) {
 
   const userId = await ensureOwnerUserId(auth.ctx.apiKeyId);
   const current = await getApiKeyById(auth.ctx.apiKeyId);
+  const plan = current ? await planEnforcedForKey(current.plan, current.userId ?? userId) : auth.ctx.plan;
 
   try {
     const created = await createApiKey({
       name: parsed.data.name ?? "Dashboard created",
-      plan: current?.plan ?? auth.ctx.plan,
+      plan,
       userId,
     });
 

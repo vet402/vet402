@@ -12,6 +12,7 @@ import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import {
   BASE_SWITCH_BLOCK,
+  BASE_SWITCH_SEC,
   FakeBaseChain,
   MemoryProStore,
   baseTimestampOf,
@@ -278,19 +279,29 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
     name: "C15 uppercase nonce normalizes to same row",
     run: async (h) => {
       const lower = `0x${"cf".repeat(32)}` as `0x${string}`;
-      const upper = ("0x" + "CF".repeat(32)) as `0x${string}`;
-      const s1 = await signAuthorization({ nonce: lower, validAfter: T0 / 1000 - 600, validBefore: T0 / 1000 + 600 });
-      const s2 = await signAuthorization({ nonce: upper, validAfter: T0 / 1000 - 600, validBefore: T0 / 1000 + 600 });
-      assert.equal(headerFor(s1).toLowerCase(), headerFor(s2).toLowerCase());
+      const signed = await signAuthorization({
+        nonce: lower,
+        validAfter: T0 / 1000 - 600,
+        validBefore: T0 / 1000 + 600,
+      });
+      // The first settle does not run on chain, so a second header is not refused as already used.
+      // If the uppercase nonce were a different authorization, it would insert a second row.
+      const opened = await h.post(h.deps("unknown_lost"), headerFor(signed, "lower"));
+      assert.equal(opened.status, 503);
+      await h.post(h.deps(), headerFor(signed, "checksum_upper_nonce"));
+      assert.equal(h.mem.payment.rows.size, 1);
     },
   },
   {
     name: "C16 unsigned pending does not spin forever 402",
     run: async (h) => {
-      await h.post(h.deps("unknown_executed"), await h.sign("d0"));
+      const opened = await h.post(h.deps("unknown_executed"), await h.sign("d0"));
+      assert.equal(opened.status, 503);
       const open = await h.mem.payment.listOpenProRows(ACCOUNT, 3);
-      assert.ok(open.length >= 1);
-      assert.ok([200, 202, 503].includes((await h.post(h.deps())).status));
+      assert.equal(open.length, 1);
+      const again = await h.post(h.deps());
+      assert.equal(again.status, 200);
+      assert.equal((await again.json()).extended, true);
     },
   },
   {
@@ -358,7 +369,33 @@ const cases: { name: string; run: (h: ReturnType<typeof harness>) => Promise<voi
   {
     name: "C21 uses Base 0.2s block schedule via block-clock",
     run: async (h) => {
-      assert.equal(h.chain.counts.blockTimestamp, 0);
+      h.clock.ms += 3_600_000;
+      const seen: { n: bigint; ts: bigint }[] = [];
+      const chain = h.chain;
+      const original = chain.blockTimestamp.bind(chain);
+      chain.blockTimestamp = async (n: bigint) => {
+        const ts = await original(n);
+        seen.push({ n, ts });
+        return ts;
+      };
+      const out = await resolveProUsdcAuthorization(
+        {
+          payer: payer.address.toLowerCase() as `0x${string}`,
+          nonce: `0x${"21".repeat(32)}`,
+          payTo: PRO_USDC_PAY_TO,
+          amountAtomic: PRO_USDC_PRICE_ATOMIC,
+          validAfterSec: T0 / 1000 - 600,
+          validBeforeSec: T0 / 1000 + 600,
+        },
+        { chain, budgetMs: 15_000 },
+      );
+      assert.equal(out.kind, "failed");
+      if (out.kind === "failed") assert.equal(out.reason, "expired_unused");
+      const onSchedule = seen.filter((s) => s.n >= BASE_SWITCH_BLOCK);
+      assert.ok(onSchedule.length > 0);
+      for (const s of onSchedule) {
+        assert.equal(s.ts, BASE_SWITCH_SEC + (s.n - BASE_SWITCH_BLOCK) / 5n);
+      }
       assert.equal(baseTimestampOf(BASE_SWITCH_BLOCK + 5n) - baseTimestampOf(BASE_SWITCH_BLOCK), 1n);
     },
   },
@@ -377,3 +414,23 @@ test("expired settling lease with settle_calls > 0 does not call continueRow for
 for (const c of cases) {
   test(c.name, async () => c.run(harness()));
 }
+
+test("expired USDC pro pays again at 402; a null clock stays the comped 409", async () => {
+  const expired = harness();
+  expired.mem.addAccount(ACCOUNT, "pro", null, new Date(T0 - 1));
+  const again = await expired.post(expired.deps());
+  assert.equal(again.status, 402);
+  assert.notEqual((await again.json()).error, "already_on_plan");
+
+  const inTerm = harness();
+  inTerm.mem.addAccount(ACCOUNT, "pro", null, new Date(T0 + 86_400_000));
+  const extend = await inTerm.post(inTerm.deps());
+  assert.equal(extend.status, 402);
+  assert.notEqual((await extend.json()).error, "already_on_plan");
+
+  const comped = harness();
+  comped.mem.addAccount(ACCOUNT, "pro", null, null);
+  const blocked = await comped.post(comped.deps());
+  assert.equal(blocked.status, 409);
+  assert.equal((await blocked.json()).error, "already_on_plan");
+});

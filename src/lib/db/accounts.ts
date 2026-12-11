@@ -73,84 +73,65 @@ export async function readAccountPlanClock(accountId: string): Promise<{
   }
 }
 
-async function readProUntil(id: string): Promise<Date | null> {
+function accountFromRow(row: Record<string, unknown> | undefined, proUntil: Date | null): AccountRecord | null {
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    plan: normalizePlan(String(row.plan ?? "free")),
+    stripeCustomerId: row.stripe_customer_id ? String(row.stripe_customer_id) : null,
+    stripeSubscriptionId: row.stripe_subscription_id ? String(row.stripe_subscription_id) : null,
+    proUntil,
+  };
+}
+
+/**
+ * One account row. pro_until may be absent until the Pro grant SQL is applied.
+ * A missing column is a null clock and the stored plan stands, the same as
+ * readAccountPlanClock. The select must not require the column: drizzle's
+ * full-row select names it and throws 42703 before any plan judgment.
+ */
+async function readAccount(whereSql: ReturnType<typeof sql>): Promise<AccountRecord | null> {
   const db = getDb();
   if (!db) return null;
   try {
-    const rows = rowsOf<{ pro_until: Date | string | null }>(
-      await db.execute(sql`SELECT pro_until FROM accounts WHERE id = ${id}::uuid`),
+    const rows = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT id, email, plan, stripe_customer_id, stripe_subscription_id, pro_until
+        FROM accounts
+        WHERE ${whereSql}
+        LIMIT 1
+      `),
     );
-    return asDate(rows[0]?.pro_until);
+    const row = rows[0];
+    return accountFromRow(row, asDate(row?.pro_until as Date | string | null | undefined));
   } catch (error) {
-    if (isMissingSchemaError(error)) return null;
-    throw error;
+    if (!isMissingSchemaError(error)) throw error;
+    const rows = rowsOf<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT id, email, plan, stripe_customer_id, stripe_subscription_id
+        FROM accounts
+        WHERE ${whereSql}
+        LIMIT 1
+      `),
+    );
+    return accountFromRow(rows[0], null);
   }
 }
 
 export async function getAccountById(id: string): Promise<AccountRecord | null> {
-  const db = getDb();
-  if (!db) return null;
-
-  const rows = await db.select().from(accounts).where(eq(accounts.id, id)).limit(1);
-  const row = rows[0];
-  if (!row) return null;
-
-  return {
-    id: row.id,
-    email: row.email,
-    plan: normalizePlan(row.plan),
-    stripeCustomerId: row.stripeCustomerId,
-    stripeSubscriptionId: row.stripeSubscriptionId,
-    proUntil: await readProUntil(row.id),
-  };
+  return readAccount(sql`id = ${id}::uuid`);
 }
 
 export async function getAccountByEmail(email: string): Promise<AccountRecord | null> {
-  const db = getDb();
-  if (!db) return null;
-
-  const rows = await db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.email, email.toLowerCase().trim()))
-    .limit(1);
-
-  const row = rows[0];
-  if (!row) return null;
-
-  return {
-    id: row.id,
-    email: row.email,
-    plan: normalizePlan(row.plan),
-    stripeCustomerId: row.stripeCustomerId,
-    stripeSubscriptionId: row.stripeSubscriptionId,
-    proUntil: await readProUntil(row.id),
-  };
+  const normalized = email.toLowerCase().trim();
+  return readAccount(sql`email = ${normalized}`);
 }
 
 export async function getAccountByStripeCustomerId(
   customerId: string,
 ): Promise<AccountRecord | null> {
-  const db = getDb();
-  if (!db) return null;
-
-  const rows = await db
-    .select()
-    .from(accounts)
-    .where(eq(accounts.stripeCustomerId, customerId))
-    .limit(1);
-
-  const row = rows[0];
-  if (!row) return null;
-
-  return {
-    id: row.id,
-    email: row.email,
-    plan: normalizePlan(row.plan),
-    stripeCustomerId: row.stripeCustomerId,
-    stripeSubscriptionId: row.stripeSubscriptionId,
-    proUntil: await readProUntil(row.id),
-  };
+  return readAccount(sql`stripe_customer_id = ${customerId}`);
 }
 
 /**

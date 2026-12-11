@@ -51,9 +51,49 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
   const freeCutoff = cutoffDate(LOG_RETENTION_DAYS.free).toISOString();
   const paidCutoff = cutoffDate(LOG_RETENTION_DAYS.pro).toISOString();
   const now = new Date();
+  const nowIso = now.toISOString();
 
-  const [freeDeleted, paidDeleted, unlinkedDeleted, sessionsDeleted, rateLimitsDeleted, ipsScrubbed] =
-    await Promise.all([
+  // Paid retention is effectivePlanForKey, not the stored api_keys.plan.
+  // scale stays paid. A future pro_until is pro. Expired USDC (pro_until <= now,
+  // no Stripe subscription) is free and uses the 90-day delete. Stripe and a
+  // null clock keep a stored pro. If pro_until is not on this database yet,
+  // the clock is absent and the stored plan stands, the same as auth.
+  const paidByClock = () => sql`(
+    ak.plan = 'scale'
+    OR (a.pro_until IS NOT NULL AND a.pro_until > ${nowIso}::timestamptz)
+    OR (
+      ak.plan = 'pro'
+      AND NOT (
+        a.pro_until IS NOT NULL
+        AND a.pro_until <= ${nowIso}::timestamptz
+        AND coalesce(a.stripe_subscription_id, '') = ''
+      )
+    )
+  )`;
+  let freeDeleted: unknown;
+  let paidDeleted: unknown;
+  try {
+    [freeDeleted, paidDeleted] = await Promise.all([
+      db.execute(sql`
+        DELETE FROM trust_events te
+        USING api_keys ak
+        LEFT JOIN accounts a ON a.id = ak.user_id
+        WHERE te.api_key_id = ak.id
+          AND te.created_at < ${freeCutoff}
+          AND NOT ${paidByClock()}
+      `),
+      db.execute(sql`
+        DELETE FROM trust_events te
+        USING api_keys ak
+        LEFT JOIN accounts a ON a.id = ak.user_id
+        WHERE te.api_key_id = ak.id
+          AND te.created_at < ${paidCutoff}
+          AND ${paidByClock()}
+      `),
+    ]);
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+    [freeDeleted, paidDeleted] = await Promise.all([
       db.execute(sql`
         DELETE FROM trust_events te
         USING api_keys ak
@@ -68,6 +108,11 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
           AND ak.plan IN ('pro', 'scale')
           AND te.created_at < ${paidCutoff}
       `),
+    ]);
+  }
+
+  const [unlinkedDeleted, sessionsDeleted, rateLimitsDeleted, ipsScrubbed] =
+    await Promise.all([
       // 2026-12-08 privacy D1: the two statements above join api_keys, so a row whose key is gone was never
       // purged. account-deletion.ts sets api_key_id to NULL on the deleted account's rows, and a key removed
       // by hand (docs/operations/account-deletion.md) leaves an id that matches no key. The privacy policy

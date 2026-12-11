@@ -8,6 +8,7 @@ import { parseAgentId } from "@/lib/chain/client";
 import { getScoreHistory } from "@/lib/db/persistence";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { billingPlanIdFromAuth, historyApiAllowed } from "@/lib/billing/plans";
+import { planUpgradeRequiredBody } from "@/lib/billing/seller-watch-upgrade";
 
 type RouteContext = { params: Promise<{ agentId: string }> };
 
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (!auth.ok) return auth.error;
 
   if (!historyApiAllowed(billingPlanIdFromAuth(auth.ctx.plan))) {
-    return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
+    return NextResponse.json(planUpgradeRequiredBody(), { status: 403 });
   }
 
   const limited = await applyRateLimit(auth.ctx, 1);

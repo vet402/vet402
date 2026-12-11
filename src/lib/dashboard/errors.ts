@@ -27,6 +27,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_invite_code:
     "Invalid invite code. If you were not given one, email support@vet402.com. Signup is invite-only when that field is shown.",
   already_on_plan: "You are already on that plan.",
+  usdc_term_active:
+    "USDC Pro is still active. Starting a Stripe subscription now would charge you again before that term ends.",
   update_payment_method:
     "Update the card via Manage subscription before changing plans. Opening checkout now would charge twice.",
   agent_id_or_wallet_required: "Enter a payee wallet, or a payer agent ID.",

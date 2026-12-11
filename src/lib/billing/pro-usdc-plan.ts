@@ -80,20 +80,72 @@ export function effectivePlanForKey(input: {
   return "free";
 }
 
+/** How to pay 49 USDC on Base. Same fields on every plan_upgrade_required that tells the caller to pay. */
+export function proUsdcPayFields(): {
+  x402_url: string;
+  x402_network: string;
+  x402_amount: string;
+  x402_pay_to: string;
+} {
+  return {
+    x402_url: PRO_USDC_PATH,
+    x402_network: PRO_USDC_NETWORK,
+    x402_amount: PRO_USDC_PRICE_ATOMIC,
+    x402_pay_to: PRO_USDC_PAY_TO,
+  };
+}
+
+export const USDC_TERM_ACTIVE_DETAIL =
+  "USDC Pro is still active. Starting a Stripe subscription now would charge you again before that term ends.";
+
+export type CheckoutPlanDecision =
+  | { ok: true }
+  | { ok: false; status: 400; error: "already_on_plan" }
+  | { ok: false; status: 409; error: "usdc_term_active"; detail: string };
+
 /**
- * True when checkout must refuse because the account is already on `want`.
- * A USDC term (pro_until set, no Stripe subscription) may start a Stripe
- * subscription of the same plan name. A comped Pro (plan pro, no clock, no
- * Stripe subscription) stays blocked, as does an account that already has
- * that Stripe plan.
+ * Whether Stripe checkout may start.
+ * An expired USDC term is free (effectivePlanForKey), so checkout proceeds.
+ * A USDC term that has not ended is refused with a reason: Stripe would charge
+ * again before that term ends. Comped Pro, Scale, and an account already on
+ * the requested plan stay already_on_plan. A Stripe subscription that is a
+ * different plan is not refused here; the route changes it in place.
+ */
+export function checkoutPlanDecision(input: {
+  plan: string;
+  want: string;
+  stripeSubscriptionId: string | null;
+  proUntil: Date | null;
+  now: Date;
+}): CheckoutPlanDecision {
+  const usdcStillActive =
+    input.proUntil !== null &&
+    input.proUntil.getTime() > input.now.getTime() &&
+    !input.stripeSubscriptionId;
+  if (usdcStillActive) {
+    return { ok: false, status: 409, error: "usdc_term_active", detail: USDC_TERM_ACTIVE_DETAIL };
+  }
+  const effective = effectivePlanForKey({
+    keyPlan: input.plan,
+    proUntil: input.proUntil,
+    stripeSubscriptionId: input.stripeSubscriptionId,
+    now: input.now,
+  });
+  if (effective === input.want) return { ok: false, status: 400, error: "already_on_plan" };
+  return { ok: true };
+}
+
+/**
+ * True when checkout must not start a new Stripe session.
+ * Expired USDC is not blocked. An in-term USDC purchase is blocked, as is
+ * comped Pro and an account already on `want`.
  */
 export function samePlanCheckoutBlocked(input: {
   plan: string;
   want: string;
   stripeSubscriptionId: string | null;
   proUntil: Date | null;
+  now?: Date;
 }): boolean {
-  if (input.plan !== input.want) return false;
-  if (input.want === "pro" && input.proUntil && !input.stripeSubscriptionId) return false;
-  return true;
+  return !checkoutPlanDecision({ ...input, now: input.now ?? new Date() }).ok;
 }

@@ -6,6 +6,7 @@ import {
   withRateLimitHeaders,
 } from "@/lib/api/guard";
 import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor, webhookLimitFor } from "@/lib/billing/plans";
+import { planUpgradeRequiredBody } from "@/lib/billing/seller-watch-upgrade";
 import {
   createWebhook,
   isSafeWebhookUrl,
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "unknown_event", detail: "seller change events are not enabled" }, { status: 400 });
     }
     if (sellerChangeAlertsLimitFor(billingPlanIdFromAuth(auth.ctx.plan)) <= 0) {
-      return NextResponse.json({ error: "plan_upgrade_required" }, { status: 403 });
+      return NextResponse.json(planUpgradeRequiredBody(), { status: 403 });
     }
     if (auth.ctx.ownerId && (await paidNotifyBlockedForOwner(auth.ctx.ownerId))) {
       return NextResponse.json({ error: "seller_self_watch" }, { status: 409 });

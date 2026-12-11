@@ -607,7 +607,32 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: Plan upgrade required
+          description: |
+            Plan upgrade required. A free key cannot read history.
+            Pay 49 USDC once on Base. The body names how to pay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, x402_url, x402_network, x402_amount, x402_pay_to]
+                properties:
+                  error:
+                    type: string
+                    enum: [plan_upgrade_required]
+                  x402_url:
+                    type: string
+                    description: Path that accepts the USDC payment.
+                    example: /api/v1/billing/pro/usdc
+                  x402_network:
+                    type: string
+                    example: eip155:8453
+                  x402_amount:
+                    type: string
+                    description: 49 USDC in atomic units.
+                    example: "49000000"
+                  x402_pay_to:
+                    type: string
+                    example: "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986"
 
   /api/v1/events/{trustEventId}/outcome:
     post:
@@ -747,6 +772,31 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            Plan upgrade required for a seller-change subscription on a plan
+            with no seller-watch cap. The body names how to pay 49 USDC on Base.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, x402_url, x402_network, x402_amount, x402_pay_to]
+                properties:
+                  error:
+                    type: string
+                    enum: [plan_upgrade_required]
+                  x402_url:
+                    type: string
+                    example: /api/v1/billing/pro/usdc
+                  x402_network:
+                    type: string
+                    example: eip155:8453
+                  x402_amount:
+                    type: string
+                    example: "49000000"
+                  x402_pay_to:
+                    type: string
+                    example: "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986"
         "409":
           description: Per-key webhook limit reached for this plan
         "429":
@@ -840,6 +890,31 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            Plan upgrade required when a free key exceeds the seller-watch cap.
+            The body names how to pay 49 USDC on Base.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error, x402_url, x402_network, x402_amount, x402_pay_to]
+                properties:
+                  error:
+                    type: string
+                    enum: [plan_upgrade_required]
+                  x402_url:
+                    type: string
+                    example: /api/v1/billing/pro/usdc
+                  x402_network:
+                    type: string
+                    example: eip155:8453
+                  x402_amount:
+                    type: string
+                    example: "49000000"
+                  x402_pay_to:
+                    type: string
+                    example: "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986"
         "409":
           description: Per-key watch limit reached for this plan
         "429":
@@ -7878,8 +7953,12 @@ paths:
         from the current end (from now once it has passed). When it has passed
         and the account has no Stripe subscription, the key is free again.
         Scale and a comped Pro (plan pro, no Stripe subscription, no pro_until)
-        get 409 `already_on_plan` before settle. A Pro account whose only term
-        is `pro_until` may start a Stripe Pro subscription.
+        get 409 `already_on_plan` before settle. While `pro_until` is still in
+        the future and there is no Stripe subscription, starting Stripe is
+        refused with 409 `usdc_term_active` so the term is not charged twice.
+        After `pro_until` has passed, that account is free and may start Stripe
+        checkout. Paying again for USDC after the term has passed is 402, not
+        the comped 409.
 
         One purchase is one authorization (network, payer and nonce in
         lowercase). The first account whose request stores the row binds it;
