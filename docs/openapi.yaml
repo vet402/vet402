@@ -4491,6 +4491,8 @@ paths:
             how it was read. `expected: "q"` names the parameter.
             `invalid_method` (since 2026-09-29, `expected: "method"`) when
             `method` is not 1–10 letters.
+            `invalid_network` (`expected: "network"`) when `network` is not a
+            CAIP-2 id or a published slug such as base or solana.
           content:
             application/json:
               schema:
@@ -4498,7 +4500,7 @@ paths:
                   - $ref: "#/components/schemas/ErrorResponse"
                   - type: object
                     properties:
-                      expected: { type: string, enum: [q, method] }
+                      expected: { type: string, enum: [q, method, network] }
                       message: { type: string }
                       suggestion: { type: string }
                       accepted:

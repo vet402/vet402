@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { handleCheck } from "@/lib/api/check-handler";
+import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { mcpDeps } from "@/lib/mcp/deps";
 import {
@@ -117,9 +118,9 @@ function answerHeaders(answer: Response, extra: Record<string, string>): Headers
   return headers;
 }
 
-/** A URL with no record gets the same "no verdict" answer as the free route, and no charge. */
+/** 判定が無い 200 は無料の check と同じ本文で、課金しない（not_in_catalog と network_unmatched）。 */
 function isNoRecordAnswer(body: unknown): boolean {
-  return typeof body === "object" && body !== null && (body as { not_in_catalog?: unknown }).not_in_catalog === true;
+  return isNoVerdictAnswer(body);
 }
 
 export type PaidCheckHandlerDeps = {

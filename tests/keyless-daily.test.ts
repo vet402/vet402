@@ -215,6 +215,23 @@ test("overage MPP: one signature in two requests buys one answer; a failed answe
   assert.equal((await noRecord.json()).charged, false);
   assert.equal(used.size, 0, "a URL with no record is not charged");
 
+  const unmatched = await handleKeylessDailyOveragePayment(
+    req(),
+    {},
+    "overage:decision",
+    async () =>
+      new Response(JSON.stringify({ recommendation: null, network_unmatched: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    deps,
+  );
+  assert.equal(unmatched.status, 200);
+  const unmatchedBody = (await unmatched.json()) as { charged?: unknown; network_unmatched?: unknown };
+  assert.equal(unmatchedBody.charged, false);
+  assert.equal(unmatchedBody.network_unmatched, true);
+  assert.equal(used.size, 0, "a named network with no listing is not charged");
+
   const [a, b] = await Promise.all([
     handleKeylessDailyOveragePayment(req(), {}, "overage:decision", verdict, deps),
     handleKeylessDailyOveragePayment(req(), {}, "overage:decision", verdict, deps),

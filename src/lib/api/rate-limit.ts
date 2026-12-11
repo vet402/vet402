@@ -170,6 +170,14 @@ function consumeMemoryOwnerRateLimit(
   return { allowed: true, usage: nextCount, limit };
 }
 
+/** consumeMemoryOwnerRateLimit と同じ鍵。DB を使わない枠（dev 鍵・DB 無し）の返却。 */
+function refundMemoryOwnerRateLimit(userId: string, period: string, units: number): void {
+  const key = `${userId}:${period}`;
+  const existing = memoryOwnerUsage.get(key);
+  if (!existing || existing.period !== period) return;
+  memoryOwnerUsage.set(key, { period, count: Math.max(0, existing.count - units) });
+}
+
 // 2026-08-15 (audit): applyRateLimit() consumes quota BEFORE the caller
 // attempts the actual scoring/lookup work, so a downstream failure (RPC/DB
 // outage) still spent the caller's unit on a request that returned 503, not
@@ -187,11 +195,15 @@ export async function refundRateLimit(
   source?: RateLimitSource,
   prepaidCreditId?: string,
 ): Promise<void> {
-  if (apiKeyId === "dev") return;
-  const db = getDb();
-  if (!db) return;
-
   const period = currentUsagePeriod();
+  const db = getDb();
+  // dev 鍵と DB 無しは consume がメモリなので、ここで戻さないと 404 も network_unmatched も枠が残る。
+  // 減算は最初の await より前（呼び手は refund を待たない）。
+  if (apiKeyId === "dev" || !db) {
+    if (apiKeyId === "dev" || !isProduction()) refundMemoryOwnerRateLimit(apiKeyId, period, units);
+    return;
+  }
+
   try {
     const key = await getApiKeyById(apiKeyId);
     const userId = key?.userId ?? apiKeyId;

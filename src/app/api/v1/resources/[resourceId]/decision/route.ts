@@ -72,6 +72,31 @@ type RouteContext = { params: Promise<{ resourceId: string }> };
 
 const IDEMPOTENCY_TTL_MS = 10 * 60_000;
 
+/**
+ * 冪等の材料。network は名乗ったときだけ足す。省略の再送は、network を材料に入れる前に
+ * 保存したハッシュのまま 10 分間ヒットする（デプロイを跨いでも二重に枠を使わない）。
+ */
+export function decisionIdempotencyParts(input: {
+  apiKeyId: string;
+  resourceId: string;
+  role: string;
+  payerId: string | null;
+  callerPolicy: CallerPolicyInput | null;
+  namedNetwork: string | null;
+  idemKey: string;
+}): string[] {
+  const parts = [
+    input.apiKeyId,
+    input.resourceId,
+    input.role,
+    input.payerId ?? "-",
+    input.callerPolicy ? JSON.stringify(input.callerPolicy) : "-",
+  ];
+  if (input.namedNetwork) parts.push(input.namedNetwork);
+  parts.push(input.idemKey.slice(0, 128));
+  return parts;
+}
+
 /** 鍵あり（月次枠）か鍵なし（IP 枠）かで、返金と応答ヘッダの付け方が変わる。 */
 type Caller =
   | { kind: "keyed"; ctx: AuthorizedContext }
@@ -269,20 +294,21 @@ async function executeResourceDecisionGet(
 
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
-  const askedNetwork = networkParsed.pickOpts.network ?? "-";
 
   const idemKey = request.headers.get("idempotency-key");
   const idemHash =
     idemKey && apiKeyId
-      ? idempotencyKeyHash([
-          apiKeyId,
-          resourceId,
-          roleRaw,
-          payerId ?? "-",
-          callerPolicy ? JSON.stringify(callerPolicy) : "-",
-          askedNetwork,
-          idemKey.slice(0, 128),
-        ])
+      ? idempotencyKeyHash(
+          decisionIdempotencyParts({
+            apiKeyId,
+            resourceId,
+            role: roleRaw,
+            payerId,
+            callerPolicy,
+            namedNetwork: networkParsed.pickOpts.network ?? null,
+            idemKey,
+          }),
+        )
       : null;
   if (idemHash) {
     const saved = await getIdempotentResponse(idemHash);
@@ -298,6 +324,8 @@ async function executeResourceDecisionGet(
     const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
     if (!loaded) {
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
+        // 判定が無い 200（not_found と同じ）。保存しない。枠は毎回戻す。再送は計算し直す。
+        refund(caller);
         const unmatched = {
           recommendation: null,
           network_unmatched: true,

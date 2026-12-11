@@ -170,7 +170,7 @@ export const INPUT_TEXT = {
     "Required. The x402 URL as an absolute https URL (up to 2048 characters). Example: https://api.exa.ai/search. Bare host paths such as api.exa.ai/search are rejected.",
   method: "The HTTP method of the listing, such as GET or POST. Leave it out to look up GET first and then POST.",
   listing_network:
-    "Optional CAIP-2 or slug (base, solana). When several listings share this URL and method, picks the active listing on that chain. An unrecognized value is invalid_network. When that chain has no active listing, recommendation is null and the other listings are in same_resource_listings.",
+    "Optional CAIP-2 or slug (base, solana). When several listings share this URL and method, picks the active listing on that chain. When omitted, an active Base listing is chosen before the pick order. An unrecognized value is invalid_network. When that chain has no active listing, recommendation is null and the other listings are in same_resource_listings.",
   sellerUrl:
     "Required. Any https URL on your seller host (up to 2048 characters). Example: https://llm.gedx402.com/v1/chat.",
   query:

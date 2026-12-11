@@ -43,6 +43,37 @@ function captureConsoleError<T>(fn: () => Promise<T>): Promise<{ value: T; logge
     });
 }
 
+test("decision の冪等材料: network を名乗らない再送は、network を足す前のハッシュと同じ", async () => {
+  const { decisionIdempotencyParts } = await import("@/app/api/v1/resources/[resourceId]/decision/route");
+  const idem = "retry-across-deploy-1";
+  const resourceId = "b".repeat(64);
+  const old = idempotencyKeyHash(["key_1", resourceId, "payer", "-", "-", idem]);
+  const omitted = idempotencyKeyHash(
+    decisionIdempotencyParts({
+      apiKeyId: "key_1",
+      resourceId,
+      role: "payer",
+      payerId: null,
+      callerPolicy: null,
+      namedNetwork: null,
+      idemKey: idem,
+    }),
+  );
+  assert.equal(omitted, old);
+  const named = idempotencyKeyHash(
+    decisionIdempotencyParts({
+      apiKeyId: "key_1",
+      resourceId,
+      role: "payer",
+      payerId: null,
+      callerPolicy: null,
+      namedNetwork: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      idemKey: idem,
+    }),
+  );
+  assert.notEqual(named, old);
+});
+
 test("idempotencyKeyHash: sha256 hex・同じ材料なら同じ・材料が違えば違う", () => {
   const a = idempotencyKeyHash(["key1", "res", "payer", "-", "abc"]);
   assert.match(a, /^[0-9a-f]{64}$/);

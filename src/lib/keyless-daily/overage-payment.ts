@@ -13,6 +13,7 @@ import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
 import { claimMppSignature, recordOveragePayment } from "@/lib/paid-check/ledger";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { keylessDailyLimitFields } from "./limit-body";
 import { overagePriceAtomic } from "./config";
 import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
@@ -62,10 +63,10 @@ function answerHeaders(answer: Response, extra: Record<string, string>): Headers
  */
 export const OVERAGE_SETTLE_START_BY_MS = 12_000;
 
-/** A URL with no record gets the free "no verdict" body and no charge (same rule as the paid check). */
+/** 判定が無い 200 は無料のまま返す（not_in_catalog と network_unmatched。有料 check と同じ述語）。 */
 async function isNoRecordAnswer(res: Response): Promise<boolean> {
   const body = await res.clone().json().catch(() => null);
-  return typeof body === "object" && body !== null && (body as { not_in_catalog?: unknown }).not_in_catalog === true;
+  return isNoVerdictAnswer(body);
 }
 
 function tooSlow(): NextResponse {
