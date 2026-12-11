@@ -16,7 +16,7 @@ import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
-import { getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
+import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
@@ -95,6 +95,16 @@ export function decisionIdempotencyParts(input: {
   if (input.namedNetwork) parts.push(input.namedNetwork);
   parts.push(input.idemKey.slice(0, 128));
   return parts;
+}
+
+/** デプロイ前の保存（network を材料に入れる前）を、名乗った網が主の出品の網と一致するときだけ返す。 */
+async function savedPrimaryMatchesNamedNetwork(body: unknown, namedNetwork: string): Promise<boolean> {
+  if (typeof body !== "object" || body === null) return false;
+  const id = (body as { subject?: { observatory_id?: unknown } }).subject?.observatory_id;
+  if (typeof id !== "string") return false;
+  const row = await getEndpointWithNetwork(id);
+  if (!row?.network) return false;
+  return usageChainOf(row.network) === namedNetwork;
 }
 
 /** 鍵あり（月次枠）か鍵なし（IP 枠）かで、返金と応答ヘッダの付け方が変わる。 */
@@ -310,13 +320,34 @@ async function executeResourceDecisionGet(
           }),
         )
       : null;
-  if (idemHash) {
+  if (idemHash && apiKeyId && idemKey) {
     const saved = await getIdempotentResponse(idemHash);
     if (saved !== null) {
       refund(caller);
       const res = finish(caller, await jsonDecision(saved as DecisionResult));
       res.headers.set("Idempotent-Replay", "true");
       return res;
+    }
+    const named = networkParsed.pickOpts.network ?? null;
+    if (named) {
+      const legacyHash = idempotencyKeyHash(
+        decisionIdempotencyParts({
+          apiKeyId,
+          resourceId,
+          role: roleRaw,
+          payerId,
+          callerPolicy,
+          namedNetwork: null,
+          idemKey,
+        }),
+      );
+      const legacy = await getIdempotentResponse(legacyHash);
+      if (legacy !== null && (await savedPrimaryMatchesNamedNetwork(legacy, named))) {
+        refund(caller);
+        const res = finish(caller, await jsonDecision(legacy as DecisionResult));
+        res.headers.set("Idempotent-Replay", "true");
+        return res;
+      }
     }
   }
 

@@ -15,6 +15,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
@@ -50,20 +51,25 @@ export function keyStatusHeaderValue(attempt: ApiKeyAttempt): "valid" | "invalid
 
 const FRESH_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
 
-/** 新鮮な判定の 200 だけ。replay・not_in_catalog・network 無しは空文字。 */
-async function freshDecisionChain(res: Response, network: string | undefined): Promise<string> {
-  if (res.status !== 200) return "";
-  if (res.headers.get("Idempotent-Replay") === "true") return "";
+/** 新鮮な判定の 200 だけ。replay・判定なし・network 無しは空文字。 */
+function freshDecisionChain(status: number, replay: boolean, body: unknown, network: string | undefined): string {
+  if (status !== 200 || replay) return "";
   const chain = usageChainOf(network ?? "");
   if (!chain) return "";
-  try {
-    const body = (await res.clone().json()) as { recommendation?: unknown; not_in_catalog?: unknown };
-    if (body.not_in_catalog === true) return "";
-    if (typeof body.recommendation !== "string" || !FRESH_RECOMMENDATIONS.has(body.recommendation)) return "";
-  } catch {
-    return "";
-  }
+  if (typeof body !== "object" || body === null) return "";
+  const row = body as { recommendation?: unknown; not_in_catalog?: unknown };
+  if (row.not_in_catalog === true) return "";
+  if (typeof row.recommendation !== "string" || !FRESH_RECOMMENDATIONS.has(row.recommendation)) return "";
   return chain;
+}
+
+function jsonBody(raw: string): unknown {
+  if (raw === "") return null;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -135,10 +141,11 @@ export async function handleKeylessCheckRoute(
       quota = { ctx, rateLimit: limited.rateLimit };
     }
   }
-  // 戻すのは失敗の時だけなので、応答の前に待つ（戻る前に次の呼び出しが枠を読まないように）。refundRateLimit は投げない。
-  const settleQuota = async (status: number, headers: Headers) => {
+  // 戻すのは失敗と判定なしの 200。resources の decision と同じ関所（not_in_catalog と network_unmatched）。
+  // 応答の前に待つ（戻る前に次の呼び出しが枠を読まないように）。refundRateLimit は投げない。
+  const settleQuota = async (status: number, headers: Headers, body: unknown) => {
     if (!quota) return;
-    if (status === 200) {
+    if (status === 200 && !isNoVerdictAnswer(body)) {
       for (const [k, v] of Object.entries(rateLimitHeaders(quota.rateLimit))) headers.set(k, v);
     } else {
       await refundRateLimitUnits(quota.ctx, 1, quota.rateLimit);
@@ -177,18 +184,21 @@ export async function handleKeylessCheckRoute(
     );
     if (daily) {
       // 2026-12-07: 超過分を払って答えた 200 だけ、client の名前で有料の日次に足す（決済の経路は変えない・応答のヘッダだけ読む）。
+      const rawBody = await daily.text();
       recordPaidClientUsage(request.headers, OVERAGE_ROUTE_DECISION, daily, overagePriceAtomic());
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
-      await settleQuota(daily.status, headers);
-      return new Response(daily.body, { status: daily.status, headers });
+      await settleQuota(daily.status, headers, jsonBody(rawBody));
+      return new Response(rawBody, { status: daily.status, headers });
     }
   } else if (tracksKeyedDecision) {
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }
   const res = keyHint || (keyNotice && handler === handleCheck) ? await runHandler() : await handler(request, deps);
+  const rawBody = await res.text();
+  const parsedBody = jsonBody(rawBody);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
@@ -210,11 +220,11 @@ export async function handleKeylessCheckRoute(
     if (apiKeyId) {
       // 2026-12-07: 鍵つきの 200 を、鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
       recordKeyedClientUsage(request.headers, usageRoute as "rest:check" | "rest:decision", apiKeyId);
-      const chain = await freshDecisionChain(res, usage.network);
+      const chain = freshDecisionChain(res.status, res.headers.get("Idempotent-Replay") === "true", parsedBody, usage.network);
       if (chain) recordDecisionUsage(apiKeyId, chain);
     }
   }
-  await settleQuota(res.status, headers);
-  const out = new Response(res.body, { status: res.status, headers });
+  await settleQuota(res.status, headers, parsedBody);
+  const out = new Response(rawBody, { status: res.status, headers });
   return usageRoute === "rest:check" ? applyPublicReadCors(out) : out;
 }

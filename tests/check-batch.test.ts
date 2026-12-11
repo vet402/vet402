@@ -247,7 +247,7 @@ test("temporarily_unavailable is returned on the item", async () => {
 
 test("failed items call refundRateLimitUnits in the handler", () => {
   const src = readFileSync("src/lib/api/check-batch-handler.ts", "utf8");
-  assert.match(src, /refundRateLimitUnits\(ctx, failCount/);
+  assert.match(src, /refundRateLimitUnits\(ctx, refundUnits/);
 });
 
 test("terms_match only when payment fields are present", async () => {

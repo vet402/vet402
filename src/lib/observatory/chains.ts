@@ -386,14 +386,43 @@ const NETWORK_FILTER_SPELLINGS: readonly string[] = [
 ];
 
 /**
- * 絞り込みと判定の件数で同じ鎖を同じ綴りにする。
- * `celo` は `eip155:42220`。`base` などは toCaip2。未知の文字列は trim したまま。
+ * 既知の CAIP-2 を、台帳が保存している綴りへ大小だけ畳む。
+ * Solana の genesis は base58 なので、知っているハッシュだけ正準の大小を返し、未知の参照は小文字にしない。
+ * Algorand の genesis はここへ入れない（大小が別の鎖になる）。
+ */
+let knownCaipByLower: Map<string, string> | null = null;
+
+function knownCaipFold(raw: string): string | null {
+  if (!knownCaipByLower) {
+    const map = new Map<string, string>();
+    const add = (id: string) => {
+      const key = id.toLowerCase();
+      if (!map.has(key)) map.set(key, id);
+    };
+    for (const id of Object.values(PUBLIC_CHAIN_NETWORKS)) add(id);
+    add(`solana:${SOLANA_MAINNET_GENESIS}`);
+    add(`solana:${SOLANA_DEVNET_GENESIS}`);
+    add("stellar:pubnet");
+    add("hedera:mainnet");
+    for (const id of Object.values(FILTER_ALIAS_TO_CANONICAL)) add(id);
+    for (const key of Object.keys(KNOWN)) if (key.includes(":")) add(key);
+    knownCaipByLower = map;
+  }
+  return knownCaipByLower.get(raw.toLowerCase()) ?? null;
+}
+
+/**
+ * 絞り込み・既知判定・pick・課金の鎖・キャッシュ鍵・冪等材料が使う、1 つの正規化。
+ * 別名と slug は正準 CAIP-2。既知の CAIP は大小を畳む。未知の文字列は trim したまま。
  */
 export function canonicalNetworkId(raw: string): string {
   const trimmed = raw.trim();
+  if (trimmed === "") return "";
   const alias = FILTER_ALIAS_TO_CANONICAL[trimmed.toLowerCase()];
   if (alias) return alias;
-  return toCaip2(trimmed) ?? trimmed;
+  const slug = toCaip2(trimmed);
+  if (slug && slug !== trimmed) return slug;
+  return knownCaipFold(trimmed) ?? slug ?? trimmed;
 }
 
 function networkGroupKey(raw: string): string {

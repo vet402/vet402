@@ -17,6 +17,7 @@ import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { attachVerdictReceipt, checkCanonicalInput, receiptVerdictOf } from "@/lib/receipts/verdict-receipt";
+import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -288,16 +289,17 @@ export async function handleCheckBatch(
     loadedByKey.set(key, await loadCheckEntry(deps, url, method, needsTerms));
   });
 
-  let failCount = 0;
+  let refundUnits = 0;
   const items: CheckBatchItemResult[] = parsed.map((p) => {
     if (!p.ok) return { index: p.index, error: p.error };
     const loaded = loadedByKey.get(p.dedupeKey)!;
-    if (loaded.kind === "fail") failCount++;
+    // 読めない要素と、判定の無い 200（not_in_catalog・network_unmatched）は月次単位を戻す。
+    if (loaded.kind === "fail" || (loaded.kind === "ok" && isNoVerdictAnswer(loaded.out))) refundUnits++;
     return itemFromLoaded(p.index, loaded, p.wantsTerms, p.acceptRaw);
   });
 
-  if (failCount > 0 && rateLimit) {
-    void refundRateLimitUnits(ctx, failCount, rateLimit);
+  if (refundUnits > 0 && rateLimit) {
+    void refundRateLimitUnits(ctx, refundUnits, rateLimit);
   }
 
   const okItems = items.filter((i): i is CheckBatchItemResult & CheckBatchAnswerFields => !("error" in i));

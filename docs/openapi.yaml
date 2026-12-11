@@ -2781,8 +2781,8 @@ paths:
         Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.
         Without a key, the first 100 calls per IP each UTC day are free. After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base). With an API key the
-        daily cap does not apply and each 200 draws one unit from the monthly quota (X-RateLimit-* headers).
-        A keyed call that does not answer 200 gives its unit back.
+        daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
+        A keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.
         Responses are not shared across callers (`Cache-Control: private, no-store`).
         Use either path. When `not_in_catalog` is true, the body includes `diagnose_url`.
       security: []

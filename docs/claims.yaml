@@ -727,8 +727,8 @@ claims:
     verified_at: 2026-10-26
   - id: docs_decision_url_keyed_daily_cap_monthly_unit
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "With an API key the daily cap does not apply and each 200 draws one unit from the monthly quota"
-    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 100 回まで無料で、その後は 402 keyless_daily_limit。有効な鍵があれば日の上限は効かず、200 ごとに月の枠から 1 単位引き、200 でなければ戻す（2026-12-05 PR #395）"
+    quote: "With an API key the daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota"
+    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 100 回まで無料で、その後は 402 keyless_daily_limit。有効な鍵があれば日の上限は効かず、判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200（not_in_catalog・network_unmatched）は戻す（2026-12-05 PR #395、2026-12-11 判定なしは無課金）"
     check: null
     why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で月の枠を引くことを固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
     verified_at: 2026-12-05
