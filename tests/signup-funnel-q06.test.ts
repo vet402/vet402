@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   SIGNUP_FIRST_CALL_RESOURCE_ID,
-  docsKeyedScoreLookupCurl,
+  docsKeyedDecisionCurl,
   signupFirstResourceDecisionCurl,
 } from "@/lib/docs/signup-first-call";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
@@ -67,17 +67,18 @@ test("WO-2 success fragment matches signupKeylessDailySuccessFragment when flag 
   }
 });
 
-test("docs quickstart lists keyed score lookup with a signup link before resolve", () => {
+test("docs quickstart lists a keyed decision with a signup link before resolve", () => {
   const docs = read("src/app/docs/api/page.tsx");
   const qs = docs.indexOf('id="quickstart"');
   assert.ok(qs >= 0);
-  const keyed = docs.indexOf("docsKeyedScoreLookupCurl", qs);
+  const keyed = docs.indexOf("docsKeyedDecisionCurl", qs);
   const resolve = docs.indexOf("ApiDocsRest", qs);
-  assert.ok(keyed > qs && keyed < resolve, "keyed score block stays in page quickstart before resolve/decision section");
+  assert.ok(keyed > qs && keyed < resolve, "keyed decision block stays in page quickstart before resolve/decision section");
   assert.match(docs, /href="\/signup"/);
-  const curl = docsKeyedScoreLookupCurl("https://vet402.com");
+  const curl = docsKeyedDecisionCurl("https://vet402.com");
   assert.match(curl, /\$VET402_API_KEY/);
-  assert.match(curl, /\/payees\/.*\/score/);
+  assert.match(curl, new RegExp(`/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision\\?role=payer`));
+  assert.doesNotMatch(curl, /\/payees\/.*\/score/);
   const introEnd = docs.indexOf("1. Check an x402 seller", qs);
   const intro = docs.slice(qs, introEnd);
   assert.doesNotMatch(intro, /Both.*need no account, no key/i, "quickstart lead must not lump keyed step 2 with keyless");

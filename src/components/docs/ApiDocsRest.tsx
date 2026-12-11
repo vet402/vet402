@@ -183,19 +183,18 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            7. Score a payee before paying it (key required)
+            7. Payee score (deprecated September 2026, key required)
           </p>
           <CodeBlock
-            label="curl: score a payee wallet"
+            label="curl: deprecated payee score"
             code={`curl -H "Authorization: Bearer vouch_live_…" \\
   "${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score"`}
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            The buyer-side question.{" "}
-            <Link href="/signup" className="doc-link">
-              Get API key
-            </Link>
-            . The free tier is {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} score lookups a month.
+            This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}
+            <code>GET /api/v1/check</code> and the resource decision. The free tier is{" "}
+            {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. A keyed decision draws one unit
+            from that quota.
           </p>
           {/* 2026-08-12 FIX-4: 発行されるキーの形が docs のどこにも書いておらず、
               LP の MCP 例だけが `vk_...` という実在しない接頭辞を載せていた
@@ -241,12 +240,8 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             <code className="text-brand-deep">GET /api/demo/score</code> scores one fixed demo
             agent chosen server-side, so anyone can watch a real verdict get computed without a
             key. Nothing in the request selects what it scores: it is a demo, not a free
-            lookup, so it returns the same agent whatever you pass it. To score an address{" "}
-            <em>you</em> choose, open{" "}
-            <Link href="/payee" className="doc-link">
-              /payee
-            </Link>{" "}
-            or call the payee-score endpoint above (example 5).
+            lookup, so it returns the same agent whatever you pass it. To check a seller URL you choose, use{" "}
+            <code>GET /api/v1/check</code>. The 0 to 100 payee score above was deprecated in September 2026.
           </p>
         </div>
       </DocBodySection>

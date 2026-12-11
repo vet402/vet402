@@ -226,7 +226,7 @@ export default async function LeaderboardPage({
             <p className="mt-3 text-brand">The board is warming up.</p>
             <p className="doc-note mt-3">
               No verdicts are in the current window yet. It will never be padded with fabricated agents.
-              Rows appear only as real keyed score lookups happen, and as the{" "}
+              Rows appear only as real keyed calls happen, and as the{" "}
               <Link href="/accuracy" className="doc-link">
                 operator benchmark
               </Link>{" "}

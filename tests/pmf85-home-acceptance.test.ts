@@ -72,9 +72,11 @@ test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", 
 
 test("A-1: monthly quota copy uses keyed calls on home and signup", () => {
   assert.match(read("src/app/signup/layout.tsx"), /keyed calls/);
-  assert.match(read("src/components/site/faq-data.ts"), SCORE_LOOKUPS);
+  assert.match(read("src/components/site/faq-data.ts"), /keyed calls/);
+  assert.doesNotMatch(read("src/components/site/faq-data.ts"), SCORE_LOOKUPS);
   assert.match(read("src/app/page.tsx"), /keyed calls a month/);
-  assert.match(apiDocsPageText(), SCORE_LOOKUPS);
+  assert.match(apiDocsPageText(), /keyed calls/);
+  assert.doesNotMatch(apiDocsPageText(), SCORE_LOOKUPS);
   assert.match(read("src/app/signup/SignupPageClient.tsx"), /FREE_MONTHLY_SCORE_LOOKUPS.*keyed calls/);
   assert.match(read("src/app/signup/layout.tsx"), /BILLING_PLANS\.free\.monthlyLimit/);
 });
@@ -92,7 +94,8 @@ test("A-1b: pricing surfaces name the monthly quota keyed calls", () => {
   assert.match(read("src/app/pricing/page.tsx"), SCORE_LOOKUPS, "pricing page comment still names the old quota phrase");
   assert.doesNotMatch(read("src/app/pricing/page.tsx"), SELLER_CHECK_MONTH);
   const apiDocs = apiDocsPageText();
-  assert.match(apiDocs, SCORE_LOOKUPS, "docs/api");
+  assert.match(apiDocs, /keyed calls/, "docs/api");
+  assert.doesNotMatch(apiDocs, SCORE_LOOKUPS, "docs/api");
   assert.doesNotMatch(apiDocs, SELLER_CHECK_MONTH, "docs/api");
 });
 

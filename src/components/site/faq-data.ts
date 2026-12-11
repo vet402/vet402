@@ -101,12 +101,12 @@ export const FAQS: FaqItem[] = [
   {
     question: "Do I need an account?",
     answer:
-      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota. An API key is for score lookups on the score API: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.`,
+      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota. An API key is for keyed calls that draw the monthly quota: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.`,
   },
   {
     question: "How much does it cost?",
     answer:
-      `Public pages are free. The score API is free for ${FREE_SCORE_LOOKUPS} lookups a month. Paid plans raise that quota; you upgrade from the dashboard once a key exists. See Access tiers on the homepage.`,
+      `Public pages are free. A free key includes ${FREE_SCORE_LOOKUPS} keyed calls a month. Paid plans raise that quota. Upgrade from the dashboard once a key exists. See Access tiers on the homepage.`,
   },
   {
     question: "I lost my API key. How do I get back in?",
@@ -116,7 +116,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "How do I integrate it?",
     answer:
-      "Start with GET /api/v1/check?url= for the seller URL. It returns what vet402 recorded when it paid that URL, including recommendation, delivery, verified_terms, and recent purchases. When you already hold a resource_id, GET /api/v1/resources/:resourceId/decision returns the L0/L1/L2 facts and an ALLOW / WARN / BLOCK recommendation in one document. The older per-subject score routes still work and are still documented: a payee (GET /api/v1/payees/:address/score), a payer wallet (GET /api/v1/wallets/:address/score), or an agent ID (GET /api/v1/agents/:agentId/score), batched up to 25 at once, plus attesting an x402 settlement after verification. Full request/response shapes, error codes, and an OpenAPI schema are on the API reference page.",
+      "Start with GET /api/v1/check?url= for the seller URL. It returns what vet402 recorded when it paid that URL, including recommendation, delivery, verified_terms, and recent purchases. When you already hold a resource_id, GET /api/v1/resources/:resourceId/decision returns the L0/L1/L2 facts and an ALLOW / WARN / BLOCK recommendation in one document. The older per-subject score routes were deprecated in September 2026: a payee (GET /api/v1/payees/:address/score), a payer wallet (GET /api/v1/wallets/:address/score), or an agent ID (GET /api/v1/agents/:agentId/score), batched up to 25 at once. They still answer for callers migrating off them. New integrations use check and decision. Full request/response shapes, error codes, and an OpenAPI schema are on the API reference page.",
   },
   {
     id: NOT_LISTED_FAQ_ID,

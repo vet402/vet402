@@ -18,7 +18,7 @@ import { buildMonth } from "@/lib/build-month";
 import { API_DOCS_ANSWER } from "@/lib/docs/api-page-text";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import QuickStart from "@/components/docs/QuickStart";
-import { docsKeyedScoreLookupCurl } from "@/lib/docs/signup-first-call";
+import { docsKeyedDecisionCurl } from "@/lib/docs/signup-first-call";
 
 // 2026-08-13 UX監査2巡目 [m2]: このページには metadata が無く、layout の
 // default（LP と同じ長い表題）をそのまま名乗っていた。template "%s | vet402"
@@ -251,11 +251,11 @@ export default async function ApiDocsPage() {
 
         <div>
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-lift">
-            2. Score a wallet with an API key
+            2. Read a resource decision with an API key
           </p>
           <CodeBlock
-            label="curl: one score lookup with Bearer auth"
-            code={docsKeyedScoreLookupCurl(SITE_URL)}
+            label="curl: one keyed decision with Bearer auth"
+            code={docsKeyedDecisionCurl(SITE_URL)}
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Get a free key on{" "}
@@ -263,7 +263,7 @@ export default async function ApiDocsPage() {
               /signup
             </Link>
             , paste the secret into <code className="text-brand-deep">VET402_API_KEY</code>, and run
-            this line once. It counts against the monthly score lookup quota on the Free plan.
+            this line once. It draws one unit from the monthly quota of keyed calls on the Free plan.
           </p>
         </div>
       </section>

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { SITE_URL } from "@/lib/site-url";
-import { SIGNUP_FIRST_CALL_PAYEE } from "@/lib/docs/signup-first-call";
+import { SIGNUP_FIRST_CALL_PAYEE, SIGNUP_FIRST_CALL_RESOURCE_ID } from "@/lib/docs/signup-first-call";
 
 type Overview = {
   apiKey: { id: string; name: string | null; plan: string } | null;
@@ -181,24 +181,23 @@ function UsageHistoryChart({ history }: { history: { period: string; count: numb
   );
 }
 
-// First-run onboarding: the single next action for a new key is one scoring
-// call. The raw key is shown exactly once at signup and never stored, so we
-// cannot echo it here — the curl uses an env-var placeholder and points at
-// /dashboard/keys to mint/copy one, plus a zero-setup browser alternative.
+// First-run onboarding: the next action for a new key is one keyed decision.
+// The raw key is shown exactly once at signup and is not stored, so the curl
+// uses an env-var placeholder and points at /dashboard/keys to mint one.
 function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
   const base =
     typeof window !== "undefined"
       ? `${window.location.origin}/api/v1`
       : `${SITE_URL}/api/v1`;
   const curl = `curl -H "Authorization: Bearer $API_KEY" \\
-  ${base}/payees/${SIGNUP_FIRST_CALL_PAYEE}/score`;
+  ${base}/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision?role=payer`;
   return (
     <div className="dash-card bg-zinc-900 p-6 text-zinc-100">
       <p className="font-[family-name:var(--font-display)] text-[0.8125rem] font-semibold">
-        Make your first score lookup
+        Make your first keyed call
       </p>
       <p className="mt-1 text-[0.8125rem] text-zinc-300">
-        No lookups yet. Run one call and this panel is replaced by your live usage.
+        No keyed calls yet. Run one decision and this panel is replaced by your live usage.
       </p>
       <pre className="mt-4 overflow-x-auto rounded-[2px] bg-black/50 p-4 text-xs text-zinc-100">
         <code>{curl}</code>
@@ -213,7 +212,7 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
           href={`/payee/${SIGNUP_FIRST_CALL_PAYEE}`}
           className="text-white underline"
         >
-          Or see a live score in the browser
+          Or open this payee page
         </Link>
         <Link href="/docs/api" className="text-white underline">
           API reference

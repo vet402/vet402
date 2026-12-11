@@ -12,7 +12,7 @@ export function signupFirstResourceDecisionCurl(apiKey: string, apiV1Base: strin
 }
 
 /** Docs quickstart after /signup: paste the issued secret into the env var once. */
-export function docsKeyedScoreLookupCurl(siteUrl: string): string {
+export function docsKeyedDecisionCurl(siteUrl: string): string {
   return `curl -s -H "Authorization: Bearer $VET402_API_KEY" \\
-  "${siteUrl}/api/v1/payees/${SIGNUP_FIRST_CALL_PAYEE}/score"`;
+  "${siteUrl}/api/v1/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision?role=payer"`;
 }

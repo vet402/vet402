@@ -396,13 +396,14 @@ test("public/data/accuracy-ledger.json matches the current method and definition
   // 次の行は読んだ凍結の中だけ見るので、11月を足すと 10月の内訳は 46/1/54 から動く。
   // 2026-12-08.1: delivery_reason が no_http_status・http_202 の行（結果を見届けていない）を未配達でなく不明に数える。
   // 同じ凍結（2026-10.csv・2026-11.csv の sha256 は変わらない）で 10月は 101 → 67、合計は 121 → 85（旧の数は未配達に 202・応答なしを含んでいた）。
+  // 2026-12-12: 公開 API から作り直した。BLOCK の内訳は同じ。10月の unknownDelivery は 195 → 184（合計 247 → 236）。
   const expectedMonths: typeof doc.months = {
     "2026-10": {
       blockEpisodes: 67,
       confirmedNext: 47,
       deliveredNext: 1,
       noNextYet: 19,
-      unknownDelivery: 195,
+      unknownDelivery: 184,
       nextUndeliveredRate: 97.9,
     },
     "2026-11": {
@@ -419,7 +420,7 @@ test("public/data/accuracy-ledger.json matches the current method and definition
     confirmedNext: 54,
     deliveredNext: 1,
     noNextYet: 30,
-    unknownDelivery: 247,
+    unknownDelivery: 236,
     nextUndeliveredRate: 98.2,
   };
   assert.deepEqual(doc.months, expectedMonths);
