@@ -17,6 +17,8 @@ import {
   batchTermsMatchCategoryFromReasons,
 } from "@/lib/api/check-batch-terms";
 import { __setCheckSellerCacheForTests } from "@/lib/api/check-seller-cache";
+import { consumeRateLimit, refundRateLimit } from "@/lib/api/rate-limit";
+import { __setDbForTests } from "@/lib/db/client";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import type { McpDeps } from "@/lib/mcp/tools";
 import { POST as batchPOST } from "@/app/api/v1/check/batch/route";
@@ -220,6 +222,57 @@ test("POST route without API key → 401", async () => {
     }),
   );
   assert.equal(res.status, 401);
+});
+
+async function heldUnits(apiKeyId: string): Promise<number> {
+  const r = await consumeRateLimit(apiKeyId, "pro", 1);
+  await refundRateLimit(apiKeyId, "pro", 1);
+  return r.usage - 1;
+}
+
+test("未掲載2・掲載1の batch は held と X-RateLimit-Used が両方 +1", async () => {
+  // 落ちる変更: 判定の無い要素の戻しを応答の前に待たない、または X-RateLimit-Used に戻す前の予約を載せる。
+  const prevDb = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  __setDbForTests(null);
+  const apiKeyId = "k-batch-unlisted-refund";
+  try {
+    const before = await heldUnits(apiKeyId);
+    const deps = depsFor("catalog_allow");
+    const resolve = deps.resolve;
+    deps.resolve = (async (q: string) => {
+      if (q === URL_A) return resolve(q);
+      return { resource: null, endpoints: [] };
+    }) as typeof deps.resolve;
+    const res = await handleCheckBatch(
+      batchReq({
+        items: [
+          { url: "https://api.example.org/miss-1" },
+          { url: URL_A },
+          { url: "https://api.example.org/miss-2" },
+        ],
+      }),
+      { apiKeyId, plan: "pro" },
+      deps,
+    );
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as {
+      items: { not_in_catalog?: boolean; recommendation?: string | null }[];
+    };
+    assert.equal(body.items[0].not_in_catalog, true);
+    assert.equal(body.items[0].recommendation, null);
+    assert.equal(body.items[1].recommendation, "ALLOW");
+    assert.equal(body.items[1].not_in_catalog, false);
+    assert.equal(body.items[2].not_in_catalog, true);
+    assert.equal(body.items[2].recommendation, null);
+    assert.equal(res.headers.get("X-RateLimit-Used"), String(before + 1));
+    const after = await heldUnits(apiKeyId);
+    assert.equal(after - before, 1);
+  } finally {
+    __setDbForTests(null);
+    if (prevDb === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDb;
+  }
 });
 
 test("invalid url items do not bill quota", async () => {

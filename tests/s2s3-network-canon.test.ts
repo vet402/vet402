@@ -17,7 +17,7 @@ import { handlePresign } from "@/lib/api/presign-handler";
 import { __setDbForTests } from "@/lib/db/client";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
-import { toCaip2 } from "@/lib/observatory/chains";
+import { canonicalNetworkId, publicChainCanonRows, toCaip2 } from "@/lib/observatory/chains";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 
 const URL = "https://canon.s2s3.test/pay";
@@ -62,6 +62,22 @@ function row(listing: string): PrimaryPickRow {
 }
 
 const listings = CHAINS.map((c) => row(c.listing));
+
+test("公開の鎖は slug・公開ラベル・小文字 CAIP・大文字 CAIP が同じ正準 CAIP になる", () => {
+  // 落ちる変更: PUBLIC_CHAIN_LABELS / PUBLIC_CHAIN_NETWORKS に鎖を足し、別名表へその slug と公開ラベルを足さない。
+  const rows = publicChainCanonRows();
+  assert.ok(rows.length >= 13);
+  const networks = new Set<string>();
+  for (const row of rows) {
+    assert.equal(networks.has(row.network), false, row.label);
+    networks.add(row.network);
+    assert.match(row.network, /:/, row.label);
+    const forms = new Set<string>([...row.spellings, row.label, row.network.toLowerCase(), row.network.toUpperCase()]);
+    for (const raw of forms) {
+      assert.equal(canonicalNetworkId(raw), row.network, `${row.label} ${JSON.stringify(raw)}`);
+    }
+  }
+});
 
 test("掲載のある鎖は slug・小文字 CAIP・大文字 CAIP・別名が同じ出品を選ぶ", () => {
   assert.ok(SOL_DEV);

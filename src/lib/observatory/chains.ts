@@ -203,6 +203,25 @@ const PUBLIC_CHAIN_NETWORKS: Record<string, string> = {
 };
 
 /**
+ * 公開の鎖の表。正準 CAIP は PUBLIC_CHAIN_NETWORKS。
+ * canonicalNetworkId の別名表とは別なので、表に鎖を足して別名を足さないと試験が落ちる。
+ */
+export function publicChainCanonRows(): { label: string; network: string; spellings: string[] }[] {
+  const spellingsByLabel = new Map<string, string[]>();
+  for (const [spelling, label] of Object.entries(PUBLIC_CHAIN_LABELS)) {
+    const list = spellingsByLabel.get(label);
+    if (list) list.push(spelling);
+    else spellingsByLabel.set(label, [spelling]);
+  }
+  const labels = new Set<string>([...Object.keys(PUBLIC_CHAIN_NETWORKS), ...spellingsByLabel.keys()]);
+  return [...labels].map((label) => ({
+    label,
+    network: PUBLIC_CHAIN_NETWORKS[label] ?? "",
+    spellings: spellingsByLabel.get(label) ?? [],
+  }));
+}
+
+/**
  * 3.8b の 10 鎖（公開名と CAIP-2）。要件 3.8b が固定した IG の内訳の 10 で、名前で列挙する。
  * PUBLIC_CHAIN_NETWORKS から導かない: 2026-11-11 に Robinhood Chain が公開の鎖に入ったが、
  * 3.8b は「Robinhood を足して 11 にしない」「Polygon と Monad は 3.11 の公開の後」と書く。
@@ -359,6 +378,13 @@ const FILTER_ALIAS_TO_CANONICAL: Record<string, string> = {
   optimism: "eip155:10",
   avalanche: "eip155:43114",
   tempo: "eip155:4217",
+  // 公開ラベル（空白を含む）と、PUBLIC_CHAIN_LABELS にあってここへ無かった slug。
+  // 小文字のキーが正準 CAIP。新しい公開の鎖は、ここへ slug と公開ラベルを足さないと試験が落ちる。
+  "bnb chain": "eip155:56",
+  "arbitrum one": "eip155:42161",
+  "avalanche c-chain": "eip155:43114",
+  "robinhood chain": "eip155:4663",
+  keeta: "keeta:21378",
 };
 
 const NETWORK_FILTER_SPELLINGS: readonly string[] = [

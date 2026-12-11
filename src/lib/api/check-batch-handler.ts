@@ -299,7 +299,12 @@ export async function handleCheckBatch(
   });
 
   if (refundUnits > 0 && rateLimit) {
-    void refundRateLimitUnits(ctx, refundUnits, rateLimit);
+    // 応答の前に待つ。X-RateLimit-Used は戻したあとの値（予約から、判定の無かった件数を引く）。
+    // prepaid の usage は月次の頭打ちで、この予約では増えていない。
+    await refundRateLimitUnits(ctx, refundUnits, rateLimit);
+    if (rateLimit.source !== "prepaid") {
+      rateLimit = { ...rateLimit, usage: Math.max(0, rateLimit.usage - refundUnits) };
+    }
   }
 
   const okItems = items.filter((i): i is CheckBatchItemResult & CheckBatchAnswerFields => !("error" in i));
