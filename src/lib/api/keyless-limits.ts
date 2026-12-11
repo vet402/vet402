@@ -81,7 +81,7 @@ export function signupKeylessDailyLine(): string | null {
   return (
     "Without a key, decision calls are free for the first " +
     KEYLESS_DAILY_FREE_LIMIT +
-    " per IP each UTC day. With an API key, score lookups draw on the monthly quota instead."
+    " per IP each UTC day. With an API key, keyed calls draw on the monthly quota instead."
   );
 }
 
