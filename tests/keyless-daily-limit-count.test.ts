@@ -6,6 +6,7 @@
 // Run: env -u DATABASE_URL -u POSTGRES_URL npx tsx --test tests/keyless-daily-limit-count.test.ts
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { __setDbForTests } from "@/lib/db/client";
 import { setAfterResponseSchedulerForTest } from "@/lib/util/after-response";
@@ -14,6 +15,7 @@ import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
 import { buildKeylessDailyLimitResponse } from "@/lib/keyless-daily/limit-response";
 import { countClientUsage } from "@/lib/stats/public-stats";
 import { addPublicClientUsageRow, emptyPublicUsageDay, isExternalUsageRow } from "@/lib/api/client-usage-public-aggregate";
+import { readPublicClientUsage } from "@/lib/api/client-usage-public";
 import { loadWeeklyClientUsage, parseWeeklyUsageQuery, WEEKLY_EXCLUDED_CLIENTS } from "@/lib/api/client-usage-weekly";
 
 const PAY_TO = "0x1111111111111111111111111111111111111111";
@@ -301,4 +303,55 @@ test("公開の 200 集計は keyless_daily_limit の行を decision に足さ�
   assert.equal(slot.otherRoutes, 0);
   assert.equal(isExternalUsageRow("keyless_daily_limit", "decision"), false);
   assert.equal(isExternalUsageRow("other", "decision"), true);
+});
+
+test("公開の byDay は keyless_daily_limit だけの日を作らず、他の行がある日の値は変えない", async () => {
+  const rows = [
+    { day: "2026-12-11", client: "keyless_daily_limit", route: "decision", count: 7 },
+    { day: "2026-12-11", client: "keyless_daily_limit", route: "rest:decision", count: 2 },
+    { day: "2026-12-10", client: "self-monitor", route: "decision", count: 4 },
+    { day: "2026-11-29", client: "other", route: "decision", count: 2 },
+    { day: "2026-11-29", client: "other", route: "rest:decision", count: 1 },
+    { day: "2026-11-29", client: "keyless_daily_limit", route: "decision", count: 40 },
+    { day: "2026-11-29", client: "keyless_daily_limit", route: "rest:decision", count: 9 },
+    { day: "2026-11-29", client: "rate_limited", route: "rest:check", count: 3 },
+  ];
+  __setDbForTests({
+    execute: async (q: unknown) => {
+      const text = JSON.stringify(q);
+      if (text.includes("client_usage_daily")) return { rows };
+      return { rows: [] };
+    },
+  });
+  const usage = await readPublicClientUsage(new Date("2026-12-11T12:00:00.000Z"));
+  assert.deepEqual(usage.byDay, [
+    {
+      day: "2026-11-29",
+      decision: 2,
+      check: 3,
+      resolve: 0,
+      mcp: 0,
+      mcpHandshakes: 0,
+      sdk: 0,
+      otherRoutes: 1,
+    },
+  ]);
+  assert.deepEqual(usage.weeklyExternal, [{ weekStart: "2026-11-23", externalCalls: 6 }]);
+});
+
+test("site-funnel の keyless_external_calls は keyless_daily_limit を足さない", () => {
+  const sql = readFileSync("docs/metrics/site-funnel.sql", "utf8");
+  assert.match(sql, /c\.client NOT IN \('self-monitor', 'crawler', 'site', 'keyless_daily_limit'\)/);
+});
+
+test("週の口の keyless_daily_limit_calls は UTC 週の合計と書く", () => {
+  const openapi = readFileSync("docs/openapi.yaml", "utf8");
+  const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
+  const sentence = "past the free decision cap, summed across that UTC week";
+  assert.equal(openapi.split(sentence).length - 1, 2);
+  assert.equal(docs.split(sentence).length - 1, 1);
+  assert.equal(openapi.includes("for one UTC day"), false);
+  assert.equal(docs.includes("for one UTC day"), false);
+  assert.match(openapi, /left out of keyless_calls/);
+  assert.match(docs, /left out of keyless_calls/);
 });

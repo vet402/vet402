@@ -7604,7 +7604,7 @@ paths:
         than 3 wallets paid that week. Withheld figures are summed in withheld_combined
         under the same rule, and a total that would reveal a withheld figure is null.
         Key-less counts are shown in full.
-        keyless_daily_limit_calls counts answers past the free decision cap for one UTC day
+        keyless_daily_limit_calls counts answers past the free decision cap, summed across that UTC week
         (HTTP 402 when a payment rail is configured, HTTP 429 when it is not).
         Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
         Key-less. 60 requests per minute.
@@ -7681,7 +7681,7 @@ paths:
                   note: { type: string }
                   keyless_daily_limit_calls:
                     type: integer
-                    description: Answers past the free decision cap for one UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                    description: Answers past the free decision cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
         "400":
           description: "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
           content:
