@@ -7956,10 +7956,16 @@ paths:
         get 409 `already_on_plan` before settle. An account whose
         `stripe_subscription_id` is set and not empty (null and `""` are no
         subscription) gets 409 `stripe_subscription_active` before payment
-        terms and before verify or settle: Stripe Pro is still active, and
-        USDC can be started after the next billing date. The account row has
+        terms and before verify or settle when this authorization has no row
+        yet: Stripe Pro is still active, and a new USDC payment can start
+        after the next billing date. The account row has
         no next-invoice time; a non-empty subscription id is the active
-        subscription. While `pro_until` is still in
+        subscription. An authorization that already has a row (settled and not
+        yet granted, or still waiting on settle) is not a new payment. The
+        same signature, a request with no signature, or a later confirmation
+        of that row still grants the paid 30 days. `pro_until` is extended and
+        the grant is recorded; the Stripe id stays, so both can be active.
+        While `pro_until` is still in
         the future and there is no Stripe subscription, starting Stripe is
         refused with 409 `usdc_term_active` so the term is not charged twice.
         After `pro_until` has passed, that account is free and may start Stripe
@@ -8040,7 +8046,7 @@ paths:
             `charged: false`. That row does not become `settled` later. A new
             payment is allowed after that.
         "409":
-          description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (Stripe Pro is still active; USDC can start after the next billing date; verify and settle are not called; null and empty stripe_subscription_id are not this), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)
+          description: already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)
         "502":
           description: facilitator_unavailable (not charged)
         "503":

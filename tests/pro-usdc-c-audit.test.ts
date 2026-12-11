@@ -438,6 +438,126 @@ for (const c of cases) {
   test(c.name, async () => c.run(harness()));
 }
 
+test("settled ungranted resend grants after a Stripe id is attached; a new signature stays 409 with settle 0", async () => {
+  const h = harness();
+  const sig = await h.sign("e6");
+  const store = h.mem.payment;
+  const original = store.fulfillProGrant.bind(store);
+  let boom = true;
+  store.fulfillProGrant = (async (...args: Parameters<typeof original>) => {
+    if (boom) {
+      boom = false;
+      throw new Error("grant once");
+    }
+    return original(...args);
+  }) as typeof store.fulfillProGrant;
+  await assert.rejects(() => h.post(h.deps(), sig), /grant once/);
+  const settled = [...store.rows.values()][0];
+  assert.equal(settled?.state, "settled");
+  assert.equal(settled?.fulfilledAt ?? null, null);
+  assert.equal(settled?.settleCalls, 1);
+
+  h.mem.addAccount(ACCOUNT, "pro", "sub_after_crash", null);
+  let verifies = 0;
+  let settles = 0;
+  const d = h.deps();
+  const verify = d.verifyPayment!;
+  const settlePay = d.settlePayment!;
+  d.verifyPayment = (async (...args: Parameters<typeof verify>) => {
+    verifies += 1;
+    return verify(...args);
+  }) as typeof d.verifyPayment;
+  d.settlePayment = (async (...args: Parameters<typeof settlePay>) => {
+    settles += 1;
+    return settlePay(...args);
+  }) as typeof d.settlePayment;
+
+  const again = await h.post(d, sig);
+  const body = await again.json();
+  const end = T0 + 30 * 24 * 60 * 60 * 1000;
+  assert.equal(again.status, 200);
+  assert.equal(body.extended, true);
+  assert.equal(body.plan, "pro");
+  assert.equal(body.days, 30);
+  assert.equal(body.period_end, new Date(end).toISOString());
+  assert.equal(verifies, 0);
+  assert.equal(settles, 0);
+  const account = store.accounts.get(ACCOUNT);
+  assert.equal(account?.plan, "pro");
+  assert.equal(account?.stripeSubscriptionId, "sub_after_crash");
+  assert.equal(account?.proUntil, end);
+  assert.equal(store.grants.size, 1);
+  const grant = [...store.grants.values()][0];
+  assert.equal(grant?.accountId, ACCOUNT);
+  assert.equal(grant?.periodEnd, end);
+  assert.ok([...store.rows.values()][0]?.fulfilledAt);
+  assert.equal([...store.rows.values()][0]?.settleCalls, 1);
+
+  const fresh = await h.post(d, await h.sign("e9"));
+  const freshBody = await fresh.json();
+  assert.equal(fresh.status, 409);
+  assert.equal(freshBody.error, "stripe_subscription_active");
+  assert.equal(freshBody.charged, false);
+  assert.equal(verifies, 0);
+  assert.equal(settles, 0);
+  assert.equal(store.rows.size, 1);
+  assert.equal([...store.rows.values()][0]?.settleCalls, 1);
+  assert.equal(store.accounts.get(ACCOUNT)?.proUntil, end);
+  assert.equal(store.accounts.get(ACCOUNT)?.stripeSubscriptionId, "sub_after_crash");
+});
+
+test("pending and unsigned follow-ups still grant after a Stripe id is attached", async () => {
+  const pending = harness();
+  const sig = await pending.sign("ea");
+  const opened = await pending.post(pending.deps("unknown_executed"), sig);
+  assert.equal(opened.status, 503);
+  assert.equal([...pending.mem.payment.rows.values()][0]?.state, "pending");
+  pending.mem.addAccount(ACCOUNT, "pro", "sub_pending", null);
+  let verifies = 0;
+  let settles = 0;
+  const d = pending.deps();
+  const verify = d.verifyPayment!;
+  const settlePay = d.settlePayment!;
+  d.verifyPayment = (async (...args: Parameters<typeof verify>) => {
+    verifies += 1;
+    return verify(...args);
+  }) as typeof d.verifyPayment;
+  d.settlePayment = (async (...args: Parameters<typeof settlePay>) => {
+    settles += 1;
+    return settlePay(...args);
+  }) as typeof d.settlePayment;
+  const confirmed = await pending.post(d, sig);
+  const confirmedBody = await confirmed.json();
+  assert.equal(confirmed.status, 200);
+  assert.equal(confirmedBody.extended, true);
+  assert.equal(verifies, 0);
+  assert.equal(settles, 0);
+  assert.equal(pending.mem.payment.accounts.get(ACCOUNT)?.stripeSubscriptionId, "sub_pending");
+  assert.equal(pending.mem.payment.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
+  assert.equal([...pending.mem.payment.rows.values()][0]?.settleCalls, 1);
+
+  const swept = harness();
+  const openSig = await swept.sign("eb");
+  const store = swept.mem.payment;
+  const original = store.fulfillProGrant.bind(store);
+  let boom = true;
+  store.fulfillProGrant = (async (...args: Parameters<typeof original>) => {
+    if (boom) {
+      boom = false;
+      throw new Error("grant once");
+    }
+    return original(...args);
+  }) as typeof store.fulfillProGrant;
+  await assert.rejects(() => swept.post(swept.deps(), openSig), /grant once/);
+  swept.mem.addAccount(ACCOUNT, "pro", "sub_sweep", null);
+  const unsigned = await swept.post(swept.deps());
+  const unsignedBody = await unsigned.json();
+  assert.equal(unsigned.status, 200);
+  assert.equal(unsignedBody.extended, true);
+  assert.equal(store.accounts.get(ACCOUNT)?.stripeSubscriptionId, "sub_sweep");
+  assert.equal(store.accounts.get(ACCOUNT)?.proUntil, T0 + 30 * 24 * 60 * 60 * 1000);
+});
+
 test("active Stripe Pro is 409 before verify; null and empty subscription ids still get 402", async () => {
   const subscribed = harness();
   subscribed.mem.addAccount(ACCOUNT, "pro", "sub_123", null);

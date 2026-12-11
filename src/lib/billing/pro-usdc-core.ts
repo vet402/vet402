@@ -123,6 +123,29 @@ function refuseStripePro(c: Ctx): Promise<NextResponse> {
   );
 }
 
+/** from and nonce only. Does not verify or settle. A header that does not name an authorization is null, so a new payment still gets 409. */
+function authorizationIdentity(header: string): { from: string; nonce: string } | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
+  } catch {
+    return null;
+  }
+  const auth = (parsed as { payload?: { authorization?: { from?: unknown; nonce?: unknown } } } | null)?.payload
+    ?.authorization;
+  if (!auth || typeof auth.from !== "string" || typeof auth.nonce !== "string") return null;
+  if (!/^0x[0-9a-fA-F]{40}$/.test(auth.from) || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) return null;
+  return { from: auth.from, nonce: auth.nonce };
+}
+
+async function existingProAuthorization(c: Ctx, header: string): Promise<PaymentRow | null> {
+  const auth = authorizationIdentity(header);
+  if (!auth) return null;
+  const row = await c.deps.store.get(authorizationKey(PRO_USDC_NETWORK, auth));
+  if (!row || row.product !== "pro_usdc") return null;
+  return row;
+}
+
 function grantedBody(input: { periodEnd: string | null; extended: boolean; tx: string; plan?: string }) {
   return {
     ok: true,
@@ -334,7 +357,11 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
 }
 
 export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextResponse> {
-  if (usdcBlockedByStripePro(c.deps.account)) return refuseStripePro(c);
+  // 409 refuses a new payment only. A row for this authorization is granted or confirmed, including after a Stripe id appears.
+  if (usdcBlockedByStripePro(c.deps.account)) {
+    const existing = await existingProAuthorization(c, header);
+    if (!existing) return refuseStripePro(c);
+  }
   const { account } = c.deps;
   const nowSec = Math.floor(c.now() / 1000);
   let payment: BasePaymentPayload;
