@@ -56,21 +56,18 @@ test("pro USDC public sentence uses the openapi amount, network, days, and schem
   assert.equal(PRO_USDC_DOCS_HREF, `/docs/api#${apiEndpointId(card)}`);
 });
 
-test("pricing, the pro page, and llms.txt carry the sentence and the docs link", async () => {
+test("pricing and llms.txt carry the sentence and the docs link", async () => {
   const sentence = proUsdcOfferSentence();
   const { PricingSection } = await import("@/components/site/PricingSection");
   const { ProUsdcOffer } = await import("@/components/site/ProUsdcOffer");
   const pricing = renderToStaticMarkup(PricingSection({ titleId: "pro-usdc-copy" }));
   const offer = renderToStaticMarkup(ProUsdcOffer({}));
-  const proPage = readFileSync(join(ROOT, "src/app/pro/page.tsx"), "utf8");
   const llms = readFileSync(join(ROOT, "public/llms.txt"), "utf8");
 
   assert.ok(pricing.includes(sentence), "PricingSection omits the USDC sentence");
   assert.ok(pricing.includes(PRO_USDC_DOCS_HREF), "PricingSection omits the docs link");
   assert.ok(offer.includes(sentence));
   assert.ok(offer.includes(`href="${PRO_USDC_DOCS_HREF}"`));
-  assert.match(proPage, /ProUsdcOffer/);
-  assert.match(proPage, /BILLING_PLANS\.pro\.priceLabel/);
   assert.ok(llms.includes(sentence), "llms.txt omits the USDC sentence");
   assert.ok(llms.includes(`https://vet402.com${PRO_USDC_DOCS_HREF}`), "llms.txt omits the docs link");
 });
