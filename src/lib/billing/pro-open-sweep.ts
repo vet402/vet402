@@ -1,6 +1,7 @@
-import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { confirmProOpenRow } from "./pro-open-confirm";
 import { PRO_USDC_PERIOD_DAYS } from "./pro-usdc-plan";
 
 /** 1 回の cron が触る行の上限（付与とチェーン読みの合計）。 */
@@ -97,19 +98,23 @@ export async function sweepProOpenRows(deps: ProOpenSweepDeps): Promise<ProOpenS
     result.examined++;
     const row = rows[i]!;
     try {
-      const resolution = await deps.resolver.resolve(row);
-      if (resolution.kind === "pending" && resolution.reason === PRO_OPEN_NOT_HISTORICAL) {
+      const outcome = await confirmProOpenRow({
+        store: deps.store,
+        resolver: deps.resolver,
+        row,
+        ledger: await deps.ledgerFor(row),
+        nowIso: new Date(now()).toISOString(),
+        periodDays,
+      });
+      if (outcome.kind === "unread" && outcome.reason === PRO_OPEN_NOT_HISTORICAL) {
         result.historicalUnresolved++;
         continue;
       }
-      const wrote = await applyResolution(deps.store, row, resolution, await deps.ledgerFor(row));
-      if (!wrote) continue;
-      if (resolution.kind === "settled") {
+      if (outcome.kind === "settled") {
         result.settled++;
-        const granted = await deps.store.fulfillProGrant(row, new Date(now()).toISOString(), periodDays);
-        if (granted?.extended) result.granted++;
-        else if (!granted) result.rowErrors++;
-      } else if (resolution.kind === "failed") {
+        if (outcome.grant?.extended) result.granted++;
+        else if (!outcome.grant) result.rowErrors++;
+      } else if (outcome.kind === "failed") {
         result.failed++;
       }
     } catch (error) {

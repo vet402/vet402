@@ -302,6 +302,24 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
         WHERE product = 'pro_usdc' AND state = 'settled' AND fulfilled_at IS NULL AND tx IS NOT NULL
         ORDER BY settled_at ASC NULLS LAST, nonce ASC
         LIMIT ${limit}`),
+
+    listUnconfirmedProRows: (accountId, limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+          AND state IN ('received', 'settling', 'pending', 'released')
+        ORDER BY created_at ASC
+        LIMIT ${limit}`),
+
+    listSettledProInConfirmWindow: (accountId, nowSec, confirmSec, limit) =>
+      many(sql`
+        SELECT ${COLS} FROM payment_authorizations
+        WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
+          AND state = 'settled' AND tx IS NOT NULL
+          AND valid_before <= ${nowSec}
+          AND valid_before + ${confirmSec} > ${nowSec}
+        ORDER BY valid_before ASC
+        LIMIT ${limit}`),
   };
 }
 

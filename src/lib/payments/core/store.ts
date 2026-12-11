@@ -78,8 +78,16 @@ export interface PaymentStore {
    * Pro: この口座で、新しい支払いを止める行。
    * released は valid_before より前だけ。生きているリースの settling も含む。
    * failed・settled・期限後の released は含まない（open-pro.ts）。
+   * 新しい nonce を settle してよいかは listUnconfirmedProRows とチェーン確認が決める。
    */
   listOpenProRows(accountId: string, limit: number): Promise<PaymentRow[]>;
+  /** Pro: received・settling・pending・released。期限後の released と生きているリースも含む。 */
+  listUnconfirmedProRows(accountId: string, limit: number): Promise<PaymentRow[]>;
+  /**
+   * Pro: settled で、サーバ時刻が validBefore 以上かつ validBefore + confirmSec より前。
+   * 確認待ちのあいだは、付与済みでも新しい nonce を settle しない。
+   */
+  listSettledProInConfirmWindow(accountId: string, nowSec: number, confirmSec: number, limit: number): Promise<PaymentRow[]>;
   /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */
   listProRowsToResolve(limit: number): Promise<PaymentRow[]>;
   /** Pro: settled だが未付与の行。 */

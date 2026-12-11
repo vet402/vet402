@@ -485,21 +485,24 @@ test("released then a new payment before validBefore does not become 98 USDC; th
   assert.equal([...h.mem.payment.ledger.values()].length, 1);
 });
 
-test("after validBefore a released row does not block, and the old signature cannot move USDC", async () => {
+test("confirm window keeps a released row closed to a new nonce; after it, one new payment is accepted", async () => {
   const h = harness();
   const nonce1 = `0x${"f5".repeat(32)}`;
   await h.post(h.deps("failed"), await h.sign("f5"));
   h.clock.ms = T0 + 600 * 1000;
   const open = await h.post(h.deps());
-  assert.equal(open.status, 402);
+  assert.equal(open.status, 202);
+  const openBody = await open.json();
+  assert.equal(openBody.error, "pro_grant_pending");
+  assert.match(String(openBody.detail), /still being confirmed until/);
   const fresh = await signAuthorization({
     nonce: `0x${"f6".repeat(32)}` as `0x${string}`,
     validAfter: h.clock.ms / 1000 - 60,
     validBefore: h.clock.ms / 1000 + 600,
   });
-  const paid = await h.post(h.deps("settled"), headerFor(fresh));
-  assert.equal(paid.status, 200);
-  assert.equal((await paid.json()).extended, true);
+  const blocked = await h.post(h.deps("settled"), headerFor(fresh));
+  assert.equal(blocked.status, 202);
+  assert.equal(h.chain.consumed(payer.address, `0x${"f6".repeat(32)}`), false);
   const old = h.chain.use({
     from: payer.address,
     to: PRO_USDC_PAY_TO,
@@ -509,6 +512,17 @@ test("after validBefore a released row does not block, and the old signature can
     validBefore: T0 / 1000 + 600,
   });
   assert.equal(old.ok, false);
+  h.clock.ms = T0 + (600 + 60) * 1000;
+  const later = await signAuthorization({
+    nonce: `0x${"f7".repeat(32)}` as `0x${string}`,
+    validAfter: h.clock.ms / 1000 - 60,
+    validBefore: h.clock.ms / 1000 + 600,
+  });
+  const paid = await h.post(h.deps("settled"), headerFor(later));
+  assert.equal(paid.status, 200);
+  assert.equal((await paid.json()).extended, true);
+  assert.equal(h.chain.consumed(payer.address, nonce1), false);
+  assert.equal([...h.mem.payment.rows.values()].find((r) => r.nonce === nonce1)?.state, "failed");
   assert.equal(h.mem.payment.accounts.get(ACCOUNT)?.proUntil, h.clock.ms + 30 * 24 * 60 * 60 * 1000);
 });
 

@@ -243,6 +243,27 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
       out.sort((a, b) => a.nonce.localeCompare(b.nonce));
       return out.slice(0, limit);
     },
+    async listUnconfirmedProRows(accountId, limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
+        if (r.state !== "received" && r.state !== "settling" && r.state !== "pending" && r.state !== "released") continue;
+        out.push(view(r));
+      }
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
+    },
+    async listSettledProInConfirmWindow(accountId, nowSec, confirmSec, limit) {
+      const out: PaymentRow[] = [];
+      for (const r of rows.values()) {
+        if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
+        if (r.state !== "settled" || !r.tx) continue;
+        if (nowSec < r.validBefore || nowSec >= r.validBefore + confirmSec) continue;
+        out.push(view(r));
+      }
+      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      return out.slice(0, limit);
+    },
     async listProRowsToResolve(limit) {
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {

@@ -8068,10 +8068,22 @@ paths:
         `previous_authorization_live`, `charged: false`, with the same
         `previous_authorization_valid_until` and `retry_after`. Settle is not
         called. The detail says a new payment cannot start until that time,
-        and to pay again after it. At and after `valid_before` the row does not
-        block. The cron still reads `released` rows, including after
-        `valid_before`, and grants once if that signature settled on chain
-        inside the window.
+        and to pay again after it. At and after `valid_before`, a new nonce is
+        still not settled until the chain is 60 seconds past `valid_before`.
+        During that wait the response is HTTP 202 `pro_grant_pending`,
+        `charged: "unknown"`, with `previous_authorization_valid_until` set to
+        `valid_before` + 60 seconds. The detail says not to pay again until
+        that time, and that a new signature works after it. If the chain shows
+        the 49 USDC already reached payTo, the row becomes `settled`, 30 days
+        are granted once, and the response is HTTP 200. The new signature is
+        not settled, including for those 60 seconds after `valid_before`.
+        If the chain proves the authorization unused only after that wait, or
+        canceled, or used without paying payTo, the row becomes `failed` and
+        one new payment can proceed. If the chain cannot be read, the response
+        stays HTTP 202 and nothing is settled. The same signature sent again
+        before `valid_before` still settles, as above. The cron uses the same
+        chain decision, including for `released` rows after `valid_before`,
+        and grants once if that signature settled on chain.
 
         While a `settling` row holds a live lease, another nonce is not
         settled. The response is HTTP 202 with the same fields:
@@ -8128,7 +8140,10 @@ paths:
             `Retry-After`). Resend the same signature to pay; after that time
             a new signature works. A live `settling` lease uses the same
             fields, `retry_after` 30, and says to check the result in a few
-            tens of seconds. Another nonce is not settled in either case.
+            tens of seconds. For 60 seconds after `valid_before`, `pro_grant_pending`
+            still blocks a new nonce: `previous_authorization_valid_until` is
+            `valid_before` + 60 seconds, and the detail says not to pay again
+            until then. Another nonce is not settled in any of these cases.
         "402":
           description: >
             Payment required when no reserved or unknown row is open, or this

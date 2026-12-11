@@ -18,6 +18,7 @@ import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { confirmAccountOpenRows, type AccountOpenDecision, type ProOpenHold } from "./pro-open-confirm";
 import {
   PRO_USDC_AFTER_SETTLE_MS,
   PRO_USDC_DEADLINE_MS,
@@ -145,14 +146,60 @@ function settlingWait(c: Ctx, validBeforeSec: number): NextResponse {
   );
 }
 
-/** 新しい nonce を止めるのは、期限内の released と、生きているリースの settling だけ。 */
-function blockNewPayment(c: Ctx, rows: PaymentRow[]): NextResponse | null {
-  const nowSec = Math.floor(c.now() / 1000);
-  const lease = rows.find((r) => r.state === "settling" && r.leaseActive);
-  if (lease) return settlingWait(c, lease.validBefore);
-  const released = rows.filter((r) => r.state === "released" && nowSec < r.validBefore);
-  if (released.length === 0) return null;
-  return previousAuthorizationLive(c, Math.max(...released.map((r) => r.validBefore)));
+function answerHold(c: Ctx, hold: ProOpenHold): NextResponse {
+  if (hold.shape === "previous_authorization_live") return previousAuthorizationLive(c, hold.untilSec);
+  if (hold.shape === "settling") return settlingWait(c, hold.untilSec);
+  const until = validUntilIso(hold.untilSec);
+  const retryAfter = Math.max(1, hold.untilSec - Math.floor(c.now() / 1000));
+  const detail = hold.confirmWindow
+    ? `Do not pay again. This payment is still being confirmed until ${until}. After that time you can pay with a new signature.`
+    : "Do not pay again. This payment is still being confirmed.";
+  return json(
+    {
+      error: "pro_grant_pending",
+      charged: "unknown",
+      previous_authorization_valid_until: until,
+      retry_after: retryAfter,
+      detail,
+    },
+    202,
+    { "Retry-After": String(retryAfter) },
+  );
+}
+
+async function answerGrant(c: Ctx, body: { periodEnd: string | null; extended: boolean; plan: string; tx: string }): Promise<NextResponse> {
+  return (await signedJson(c.request, grantedBody(body), {
+    status: 200,
+    headers: { ...noStore, "X-Payment-Status": "already_recorded" },
+  })) as NextResponse;
+}
+
+/** 署名なしも署名付きも、新しい nonce の前に同じ確認を通す。clear のときだけ新しい支払いへ進む。 */
+async function gateNewProNonce(c: Ctx): Promise<AccountOpenDecision> {
+  return confirmAccountOpenRows({
+    store: c.deps.store,
+    resolver: c.deps.resolver ?? null,
+    accountId: c.deps.account.id,
+    ledgerFor: (row) => ledgerFor(c, getAddress(row.payer)),
+    nowMs: c.now(),
+    rowBudgetMs: () => Math.min(msLeft(c) - PRO_USDC_AFTER_SETTLE_MS, SWEEP_ROW_BUDGET_MS),
+    minResolveMs: MIN_RESOLVE_MS,
+    maxRows: PRO_USDC_MAX_SWEEP_ROWS,
+  });
+}
+
+async function answerGate(c: Ctx, decision: AccountOpenDecision): Promise<NextResponse | null> {
+  if (decision.kind === "granted") return answerGrant(c, decision);
+  if (decision.kind === "already") {
+    return answerGrant(c, {
+      periodEnd: c.deps.account.proUntil?.toISOString() ?? null,
+      extended: false,
+      tx: decision.tx,
+      plan: c.deps.account.plan,
+    });
+  }
+  if (decision.kind === "hold") return answerHold(c, decision.hold);
+  return null;
 }
 
 function challenge(error?: string) {
@@ -269,62 +316,13 @@ export async function handleProUsdcUnsigned(c: Ctx): Promise<NextResponse> {
   const { account, store } = c.deps;
   const atIso = new Date(c.now()).toISOString();
   const swept = await store.fulfillOutstandingProGrants(account.id, atIso, PRO_USDC_PERIOD_DAYS);
-  const open = await store.listOpenProRows(account.id, PRO_USDC_MAX_SWEEP_ROWS + 1);
-  let fromChain: Awaited<ReturnType<typeof store.fulfillProGrant>> & { tx: string } | null = null;
-  let stillOpen = false;
-  let liveLeaseUntil: number | null = null;
-  let releasedUntil: number | null = null;
-  const nowSec = Math.floor(c.now() / 1000);
-  const noteReleased = (row: PaymentRow) => {
-    if (row.state === "released" && nowSec < row.validBefore) {
-      releasedUntil = releasedUntil === null ? row.validBefore : Math.max(releasedUntil, row.validBefore);
-    }
-  };
-  for (let i = 0; i < open.length; i++) {
-    const row = open[i]!;
-    if (i >= PRO_USDC_MAX_SWEEP_ROWS) {
-      stillOpen = true;
-      noteReleased(row);
-      break;
-    }
-    if (row.state === "settling" && row.leaseActive) {
-      liveLeaseUntil = liveLeaseUntil === null ? row.validBefore : Math.min(liveLeaseUntil, row.validBefore);
-      continue;
-    }
-    const budget = Math.min(msLeft(c) - PRO_USDC_AFTER_SETTLE_MS, SWEEP_ROW_BUDGET_MS);
-    if (budget < MIN_RESOLVE_MS) {
-      stillOpen = true;
-      noteReleased(row);
-      continue;
-    }
-    const resolved = await resolveRow(c, row);
-    if (!resolved) {
-      stillOpen = true;
-      noteReleased(row);
-      continue;
-    }
-    if (resolved.state === "failed") continue;
-    if (resolved.state === "settled" && resolved.tx) {
-      const g = await store.fulfillProGrant(resolved, atIso, PRO_USDC_PERIOD_DAYS);
-      if (g) fromChain = { ...g, tx: resolved.tx };
-      else stillOpen = true;
-    } else stillOpen = true;
-  }
-  const body = fromChain ?? (swept ? { ...swept } : null);
-  if (body) {
-    return (await signedJson(c.request, grantedBody(body), {
-      status: 200,
-      headers: { ...noStore, "X-Payment-Status": "already_recorded" },
-    })) as NextResponse;
-  }
-  if (liveLeaseUntil !== null) return settlingWait(c, liveLeaseUntil);
-  if (releasedUntil !== null) return previousAuthorizationLive(c, releasedUntil);
-  if (stillOpen) {
-    return json(
-      { error: "pro_grant_pending", charged: "unknown", detail: "Do not pay again. This payment is still being confirmed." },
-      202,
-    );
-  }
+  const decision = await gateNewProNonce(c);
+  if (decision.kind === "granted" && decision.extended) return answerGrant(c, decision);
+  if (swept?.extended) return answerGrant(c, swept);
+  if (decision.kind === "granted") return answerGrant(c, decision);
+  if (swept) return answerGrant(c, swept);
+  const held = await answerGate(c, decision);
+  if (held) return held;
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
   if (usdcBlockedByStripePro(account)) return refuseStripePro(c);
@@ -498,8 +496,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   const intake = intakeOf(c, payment, account.id);
   const existing = await c.deps.store.get(intake.key);
   if (existing) return continueRow(c, intake, existing);
-  const blockers = await c.deps.store.listOpenProRows(account.id, PRO_USDC_MAX_SWEEP_ROWS + 1);
-  const blocked = blockNewPayment(c, blockers);
+  const blocked = await answerGate(c, await gateNewProNonce(c));
   if (blocked) return blocked;
   if (pastValidity) return refuse402(c, "valid_before_too_soon");
   if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)

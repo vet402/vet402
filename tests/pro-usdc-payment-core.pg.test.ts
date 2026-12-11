@@ -349,6 +349,44 @@ if (!TEST_DB) {
     assert.equal(read.some((r) => r.nonce === f.key.nonce), false);
   });
 
+  test("unconfirmed list keeps a released row after valid_before, and the confirm window is only 60 seconds", async () => {
+    const { store } = await setup();
+    const { PRO_USDC_CONFIRM_SEC } = await import("@/lib/billing/pro-usdc-plan");
+    const accountId = randomUUID();
+    const nowSec = Math.floor(Date.now() / 1000);
+    const past = freshPro(accountId);
+    past.row.validBefore = nowSec - 10;
+    past.row.validAfter = past.row.validBefore - 100;
+    assert.equal(await store.insertReceived(past.row), true);
+    const token = randomUUID();
+    assert.ok(await store.claim(past.key, past.row.authHash, token));
+    assert.equal(await store.markSending(past.key, token), true);
+    assert.equal(await store.finishReleased(past.key, token, "insufficient_funds"), true);
+    assert.equal((await store.listOpenProRows(accountId, 10)).length, 0);
+    assert.equal((await store.listUnconfirmedProRows(accountId, 10)).some((r) => r.nonce === past.key.nonce), true);
+
+    const settled = freshPro(accountId);
+    const validBefore = nowSec - 10;
+    settled.row.validBefore = validBefore;
+    settled.row.validAfter = validBefore - 100;
+    assert.equal(await store.insertReceived(settled.row), true);
+    const token2 = randomUUID();
+    assert.ok(await store.claim(settled.key, settled.row.authHash, token2));
+    assert.equal(await store.markSending(settled.key, token2), true);
+    assert.equal(
+      await store.finishSettled(settled.key, token2, {
+        tx: `0x${"ab".repeat(32)}`,
+        paymentResponse: null,
+        ledger: PRO_LEDGER,
+      }),
+      true,
+    );
+    const inside = await store.listSettledProInConfirmWindow(accountId, nowSec, PRO_USDC_CONFIRM_SEC, 10);
+    assert.equal(inside.some((r) => r.nonce === settled.key.nonce), true);
+    const after = await store.listSettledProInConfirmWindow(accountId, validBefore + PRO_USDC_CONFIRM_SEC, PRO_USDC_CONFIRM_SEC, 10);
+    assert.equal(after.some((r) => r.nonce === settled.key.nonce), false);
+  });
+
   test("old trigger answers 202 on a released resend with settle 0; the new SQL then settles that signature", async () => {
     applyFiles([
       "2026-11-30-paid-check.sql",

@@ -15,7 +15,8 @@ export type ProOpenView = {
  * 新しい Pro の支払いを止める行。
  *
  * released は、行に残っている validBefore より前だけ止める。finishReleased はその列を消さない。
- * 期限以降（nowSec >= validBefore）は止めない。USDC は block.timestamp < validBefore のときだけ動く。
+ * 期限以降（nowSec >= validBefore）はこの関数では止めない。新しい nonce を settle してよいかは
+ * pro-open-confirm がチェーンで決める。validBefore だけでは「もう使えない」にしない。
  * 読み直しは proRowNeedsChainRead（cron）が、期限内でも期限後でも released を読む。
  *
  * pending・received・settling は止める。生きているリースの settling も止める（settle の最中に別の nonce を通さない）。
