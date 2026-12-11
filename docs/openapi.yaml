@@ -8061,7 +8061,14 @@ paths:
         signature is valid until that time, that adding USDC and sending the
         same signature pays, and that a new signature works after that time.
         Sending that same signature before `valid_before` settles again and
-        grants the 30 days once. At and after `valid_before` the row does not
+        grants the 30 days once, after
+        `scripts/sql/2026-12-12-payment-core-released-resend.sql` is applied.
+        Until then the trigger from `2026-12-11-payment-core.sql` refuses
+        `released` → `settling`. That resend is HTTP 202
+        `previous_authorization_live`, `charged: false`, with the same
+        `previous_authorization_valid_until` and `retry_after`. Settle is not
+        called. The detail says a new payment cannot start until that time,
+        and to pay again after it. At and after `valid_before` the row does not
         block. The cron still reads `released` rows, including after
         `valid_before`, and grants once if that signature settled on chain
         inside the window.

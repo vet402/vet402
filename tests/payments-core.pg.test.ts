@@ -26,6 +26,7 @@ if (!TEST_DB) {
     "2026-11-30-paid-check.sql",
     "2026-12-11-ledger-payment-key.sql",
     "2026-12-11-payment-core.sql",
+    "2026-12-12-payment-core-released-resend.sql",
   ];
 
   /** 本番と同じ入口（psql -v ON_ERROR_STOP=1 -f）で流す。BEGIN/COMMIT を含むので postgres-js のプールでは流せない。 */
@@ -82,7 +83,7 @@ if (!TEST_DB) {
     }
   }
 
-  test("the three SQL files run twice in a row without error", async () => {
+  test("the payment-core SQL files run twice in a row without error", async () => {
     const { db, sql } = await setup();
     applySql(); // 2 回目
     const t = rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM pg_trigger WHERE tgrelid = 'payment_authorizations'::regclass AND NOT tgisinternal`));
@@ -144,7 +145,7 @@ if (!TEST_DB) {
       }
     }
     // received→pending, settling→received, pending→received/released, released→received/pending, settled→5, failed→5
-    // released→settling は表にある。pro_usdc かつ valid_before が先のときだけトリガーが許す（paid_check と期限後は下の試験）。
+    // released→settling は表にある。2026-12-12 の関数が pro_usdc かつ valid_before が先のときだけ許す（paid_check と期限後は下の試験）。
     assert.equal(refusedCount, 1 + 1 + 2 + 2 + 5 + 5);
   });
 

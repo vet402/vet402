@@ -1,5 +1,8 @@
 /**
- * D1 K2（2026-12-10）: 支払いの認可の状態と遷移。scripts/sql/2026-12-11-payment-core.sql のトリガーと同じ表。
+ * D1 K2（2026-12-10）: 支払いの認可の状態と遷移。
+ * 表はここ。released → settling は pro_usdc かつ validBefore より前だけ。
+ * 本番に流し済みの scripts/sql/2026-12-11-payment-core.sql はその遷移を拒む。
+ * 許す関数は scripts/sql/2026-12-12-payment-core-released-resend.sql。
  * tests/payments-core.pg.test.ts がこの表を読み、許されない遷移をすべて DB が拒むことを確かめる。
  *
  *   received  入口の検査と verify を通り、行ができた。まだ何も送っていない

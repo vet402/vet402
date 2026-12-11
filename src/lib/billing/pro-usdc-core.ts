@@ -97,6 +97,39 @@ function previousAuthorizationLive(c: Ctx, validBeforeSec: number): NextResponse
   );
 }
 
+/** 旧トリガー（2026-12-11-payment-core.sql）が released → settling を拒んだとき。settle は呼ばない。 */
+function errorText(err: unknown): string {
+  const parts: string[] = [];
+  let current: unknown = err;
+  for (let depth = 0; depth < 5 && current; depth++) {
+    if (typeof current !== "object" || current === null) break;
+    const message = (current as { message?: unknown }).message;
+    if (typeof message === "string") parts.push(message);
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return parts.join(" ");
+}
+
+function isReleasedToSettlingRefused(err: unknown): boolean {
+  return /released -> settling refused \(rule 4\)/.test(errorText(err));
+}
+
+function releasedResendDeferred(c: Ctx, validBeforeSec: number): NextResponse {
+  const until = validUntilIso(validBeforeSec);
+  const retryAfter = Math.max(1, validBeforeSec - Math.floor(c.now() / 1000));
+  return json(
+    {
+      error: "previous_authorization_live",
+      charged: false,
+      previous_authorization_valid_until: until,
+      retry_after: retryAfter,
+      detail: `The previous signature is valid until ${until}. You cannot start a new payment until then. After that time, pay again.`,
+    },
+    202,
+    { "Retry-After": String(retryAfter) },
+  );
+}
+
 function settlingWait(c: Ctx, validBeforeSec: number): NextResponse {
   const until = validUntilIso(validBeforeSec);
   return json(
@@ -391,7 +424,13 @@ async function continueRow(c: Ctx, intake: ReturnType<typeof intakeOf>, row: Pay
 async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Promise<NextResponse> {
   const { store } = c.deps;
   const token = randomUUID();
-  const claimed = await store.claim(intake.key, intake.hash, token).catch(() => null);
+  let claimed: Awaited<ReturnType<PaymentStore["claim"]>> = null;
+  try {
+    claimed = await store.claim(intake.key, intake.hash, token);
+  } catch (err) {
+    if (isReleasedToSettlingRefused(err)) return releasedResendDeferred(c, Number(intake.auth.validBefore));
+    claimed = null;
+  }
   if (!claimed) {
     const row = await store.get(intake.key);
     if (row?.state === "released") {

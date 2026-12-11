@@ -27,6 +27,7 @@ const SQL_FILES = [
   "2026-12-11-ledger-payment-key.sql",
   "2026-12-11-payment-core.sql",
   "2026-12-11-pro-usdc-grants.sql",
+  "2026-12-12-payment-core-released-resend.sql",
 ];
 
 if (!TEST_DB) {
@@ -35,11 +36,12 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
-  const applySql = () => {
-    for (const f of SQL_FILES) {
+  const applyFiles = (files: string[]) => {
+    for (const f of files) {
       execFileSync("psql", [TEST_DB!, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql", f)], { stdio: "pipe" });
     }
   };
+  const applySql = () => applyFiles(SQL_FILES);
   let applied = false;
 
   const rowsOf = (raw: unknown) => (Array.isArray(raw) ? raw : (raw as { rows: unknown[] }).rows) as Record<string, unknown>[];
@@ -345,5 +347,90 @@ if (!TEST_DB) {
     const n = Number(rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM payment_authorizations`))[0]?.n ?? 0);
     const read = await store.listProRowsToResolve(n + 1);
     assert.equal(read.some((r) => r.nonce === f.key.nonce), false);
+  });
+
+  test("old trigger answers 202 on a released resend with settle 0; the new SQL then settles that signature", async () => {
+    applyFiles([
+      "2026-11-30-paid-check.sql",
+      "2026-12-11-ledger-payment-key.sql",
+      "2026-12-11-payment-core.sql",
+      "2026-12-11-pro-usdc-grants.sql",
+    ]);
+    try {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
+    const store = createPgPaymentStore(db);
+    const accountId = await ensureAccount(db, sql);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const validBefore = nowSec + 600;
+    const { FakeBaseChain, facilitatorFor, headerFor, signAuthorization } = await import("./helpers/pro-usdc-fakes");
+    const { handleProUsdc } = await import("@/lib/billing/pro-usdc-handler");
+    const { NextRequest } = await import("next/server");
+    const { PRO_USDC_PATH } = await import("@/lib/billing/pro-usdc-plan");
+    const chain = new FakeBaseChain(() => Math.floor(Date.now() / 1000));
+    const calls: { key: string; request: number }[] = [];
+    let mode: "failed" | "settled" = "failed";
+    const fac = facilitatorFor(chain, { mode: () => mode, calls, request: 0 });
+    const signed = await signAuthorization({
+      nonce: `0x${randomBytes(32).toString("hex")}` as `0x${string}`,
+      validAfter: nowSec - 60,
+      validBefore,
+    });
+    const header = headerFor(signed);
+    const post = (sig: string) =>
+      handleProUsdc(
+        new NextRequest(`https://vet402.com${PRO_USDC_PATH}`, {
+          method: "POST",
+          headers: { authorization: "Bearer k", "PAYMENT-SIGNATURE": sig },
+        }),
+        {
+          authenticate: (async () => ({ ok: true, ctx: { apiKeyId: randomUUID(), ownerId: accountId, plan: "free" } })) as never,
+          loadAccount: async () => ({
+            id: accountId,
+            email: `${accountId}@pro-pg.example`,
+            plan: "free",
+            stripeCustomerId: null,
+            stripeSubscriptionId: null,
+            proUntil: null,
+          }),
+          schemaReady: async () => true,
+          paymentStore: async () => store,
+          resolver: null,
+          ...fac,
+          nowMs: () => Date.now(),
+        },
+      );
+    const first = await post(header);
+    assert.equal(first.status, 402, JSON.stringify(await first.clone().json()));
+    const key = { network: NETWORK, payer: signed.from.toLowerCase(), nonce: signed.nonce.toLowerCase() };
+    assert.equal((await store.get(key))?.state, "released");
+    const settlesBefore = calls.length;
+    const again = await post(header);
+    assert.equal(again.status, 202);
+    const body = await again.json();
+    const until = new Date(validBefore * 1000).toISOString();
+    assert.equal(body.error, "previous_authorization_live");
+    assert.equal(body.charged, false);
+    assert.equal(body.previous_authorization_valid_until, until);
+    assert.match(String(body.detail), new RegExp(`valid until ${until.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.match(String(body.detail), /cannot start a new payment/);
+    assert.match(String(body.detail), /pay again/);
+    assert.equal(calls.length, settlesBefore);
+    const held = await store.get(key);
+    assert.equal(held?.state, "released");
+    assert.equal(held?.settleCalls, 1);
+
+    applyFiles(["2026-12-12-payment-core-released-resend.sql"]);
+    applyFiles(["2026-12-12-payment-core-released-resend.sql"]);
+    mode = "settled";
+    const paid = await post(header);
+    assert.equal(paid.status, 200, JSON.stringify(await paid.clone().json()));
+    assert.equal(calls.length, settlesBefore + 1);
+    assert.equal((await store.get(key))?.state, "settled");
+    } finally {
+      applyFiles(["2026-12-12-payment-core-released-resend.sql"]);
+    }
   });
 }

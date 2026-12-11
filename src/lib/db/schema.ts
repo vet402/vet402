@@ -1706,7 +1706,8 @@ export const x402OveragePayments = pgTable(
 
 /**
  * payment_authorizations（2026-12-11 D1 B2）— 支払いの芯。1 つの EIP-3009 認可に 1 行。状態と遷移は
- * src/lib/payments/core/machine.ts。DELETE・TRUNCATE・後戻り・台帳なしの settled はトリガーで拒む（push では作られない）。
+ * src/lib/payments/core/machine.ts。DELETE・TRUNCATE・後戻り・台帳なしの settled はトリガーで拒む（drizzle push では作られない。scripts/sql を順に流す）。
+ * released → settling の例外は scripts/sql/2026-12-12-payment-core-released-resend.sql。
  * SQL: scripts/sql/2026-12-11-payment-core.sql
  */
 export const paymentAuthorizations = pgTable(
