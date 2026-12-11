@@ -1,0 +1,68 @@
+import { type SafePayOptions } from "./safe-pay.js";
+import type { SafePayReceipt } from "./safe-pay-receipt.js";
+/** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
+export declare const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
+export type FindAndPaySource = {
+    q: string;
+    url?: undefined;
+} | {
+    url: string | URL;
+    q?: undefined;
+};
+export type FindAndPayOptions = {
+    /** EIP-3009 signer. vet402 never holds it. Same account `safePay` takes. */
+    account: SafePayOptions["account"];
+    /**
+     * Total USD every payment signed in this call may add up to. Default {@link DEFAULT_MAX_PER_TX_USD} (1).
+     * Once the signed total reaches it, later rows are not called.
+     */
+    maxUsd?: number;
+    /** Find rows this call may try, after duplicates are dropped. Default 2. An integer from 1 through 10. */
+    maxCandidates?: number;
+    network?: SafePayOptions["network"];
+    allowWarn?: boolean;
+    allowUnknown?: boolean;
+    apiKey?: string;
+    apiUrl?: string;
+    fetch?: typeof fetch;
+    decisionStore?: string;
+    requestTimeoutMs?: number;
+    paidResponseTimeoutMs?: number;
+    /** Wall-clock limit for the find read and for each vet402 read inside `safePay`. Default 5000 ms. */
+    checkTimeoutMs?: number;
+    receiptStore?: string;
+    onUndelivered?: SafePayOptions["onUndelivered"];
+};
+/** A candidate that was paid and whose answer did not arrive. */
+export type FindAndPayUndelivered = {
+    url: string;
+    /** Transaction the seller named. Null when the seller named none. */
+    txHash: string | null;
+    /** The seller's answer. Null when none arrived (a timeout after the signature, for example). */
+    response: Response | null;
+    receipt: SafePayReceipt | null;
+    amountUsd: number;
+    /** Why it did not count as delivered (`empty_body`, `status_not_2xx`, `no_response`, ...). */
+    reason: string;
+};
+export type FindAndPayStatus = "paid" | "no_payment_required" | "failed" | "refused";
+export type FindAndPayResult = {
+    /**
+     * "paid": a row was paid and the answer arrived, and the seller confirmed settlement.
+     * "no_payment_required": a row answered with a body and did not ask for payment.
+     * "failed": a payment was signed and no confirmed answer arrived, or a body arrived without a confirmed settlement. In the second case `response` is set and no later row is tried.
+     * "refused": nothing was signed and no answer arrived.
+     */
+    status: FindAndPayStatus;
+    /** The URL whose answer is in `response`. Null when none arrived. */
+    finalUrl: string | null;
+    response: Response | null;
+    /** Receipt for the answer in `response`, when that answer was paid. Null otherwise. */
+    receipt: SafePayReceipt | null;
+    /** Paid rows whose answer did not arrive, in the order they were tried. */
+    undelivered: FindAndPayUndelivered[];
+    /** USD signed in this call. Never above `maxUsd`. */
+    spentUsd: number;
+    reasonCodes: string[];
+};
+export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;

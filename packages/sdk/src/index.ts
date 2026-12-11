@@ -87,6 +87,17 @@ export {
   type SafePayCandidate,
   type SafePayRefundRequest,
 } from "./safe-pay.js";
+// findAndPay(): read the free find list, then safePay each row until an answer arrives.
+// safePay's own fallback and its stop-after-sign rule are unchanged.
+export {
+  findAndPay,
+  DEFAULT_FIND_AND_PAY_MAX_CANDIDATES,
+  type FindAndPaySource,
+  type FindAndPayOptions,
+  type FindAndPayResult,
+  type FindAndPayStatus,
+  type FindAndPayUndelivered,
+} from "./find-and-pay.js";
 export {
   createMemoryPaymentJournal,
   AUTHORIZATION_USED_TOPIC,

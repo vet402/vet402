@@ -15,7 +15,7 @@
  * statically without pulling anything into the refuse path.
  */
 /** Kept equal to `package.json`'s `version` by `test/user-agent.test.mjs`. */
-export const SDK_VERSION = "0.10.12";
+export const SDK_VERSION = "0.11.0";
 export const SDK_USER_AGENT = `vet402-sdk/${SDK_VERSION}`;
 /**
  * safePay's requests to vet402's API name the call as well: `vet402-sdk/<version> safePay`. The server

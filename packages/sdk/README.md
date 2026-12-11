@@ -276,6 +276,22 @@ What `safePay` will and will not do:
 - Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
 - `pay()` and `payChecked()` behave exactly as before.
 
+### Pay the next listing when the answer does not arrive (`findAndPay`, 0.11.0)
+
+`safePay` stops once a payment is signed, including when the seller takes the payment and sends no body. `findAndPay` is for the case where the job can be filled by another listing. It calls `GET /api/v1/find` (no key, no payment) with either the job text `q` or the URL the job started from, then calls `safePay` on each row in that order. `safePay` still checks the seller before it signs. Its own alternative list stays off for these calls, so a row vet402 stops is not paid, and a row that was paid but did not deliver does not also pay that row's alternatives.
+
+```typescript
+import { findAndPay } from "@vet402/sdk";
+
+const result = await findAndPay({ q: "weather" }, undefined, { account, maxUsd: 0.05 });
+if (result.response) console.log(result.finalUrl, await result.response.json());
+else console.log(result.status, result.undelivered);
+```
+
+Pass `{ url: "https://api.example.com/v1/weather" }` instead of `{ q }` to start from a URL. Pass one of them, not both.
+
+A miss is a paid row whose answer did not arrive: no body after the 402, a 5xx, or no answer before the timeout. Each miss stays on `undelivered` with its `txHash`, `response` and `receipt`. The same row is not paid twice. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried. `pay()`, `payChecked()` and `safePay()` behave exactly as before.
+
 ### Retrying the same job: `idempotencyKey`
 
 A signed EIP-3009 authorization can settle until its `validBefore`. If your agent crashes or times out and calls again, a second signature can pay the same seller twice. Pass the same `idempotencyKey` on every call for one job, and keep the journal somewhere that survives a restart.
@@ -542,6 +558,10 @@ fee payer named in the 402 is the one who can submit it, while its blockhash is 
 it once. Keep it out of logs that others can read.
 
 ## Changes
+
+### 0.11.0
+
+- Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row until an answer arrives. A row vet402 stops is not paid. A row that was paid and did not deliver stays on `undelivered` with its transaction and response, and the next row is tried. The same row is not paid twice. `maxUsd` (default 1) caps the total signed in the call. `maxCandidates` (default 2) caps how many rows are tried. `safePay`, `pay` and `payChecked` are unchanged. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
 
 ### 0.10.12
 
