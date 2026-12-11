@@ -20,7 +20,7 @@
     "@solana/web3.js": "^1.99.0",
     "@types/node": "^20",
     "tsx": "^4.20.3",
-    "typescript": "^5",
+    "typescript": "^7",
     "viem": "^2.56.6"
   },
   "overrides": {
