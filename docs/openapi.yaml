@@ -3410,7 +3410,15 @@ paths:
         A call with no matching seller is returned with `charged: false` and
         nothing is settled. A settled call returns the find document with
         `X-Payment-Status: settled` and `PAYMENT-RESPONSE`.
-        Calls that answer 200 are counted in `client_usage_daily` as `paid:find`.
+        The same signed authorization sent again, after that payment settled,
+        returns the find for the original `q` or `url` with
+        `X-Payment-Status: already_settled` and the original `PAYMENT-RESPONSE`.
+        It does not settle again and it is not a 402. A different `q` or `url`
+        on a settled authorization returns that original find, not a new charge.
+        A different `q` or `url` before the payment has settled is 409
+        `payment_bound_to_another_request`: nothing is settled and the find is not returned.
+        The first settled 200 is counted in `client_usage_daily` as `paid:find`.
+        A resend marked `already_settled` is not counted again.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -3433,13 +3441,13 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was taken. charged false when no seller matched and nothing was settled.
+          description: The find document. X-Payment-Status is settled when a payment was just taken, or already_settled when the same authorization is sent again. charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "402":
           description: Payment required or refused. Nothing was settled for this call.
         "503":
-          description: paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, or temporarily_unavailable.
+          description: paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, temporarily_unavailable, or answer_unavailable after a payment already settled.
 
   /api/v1/lookalike:
     get:

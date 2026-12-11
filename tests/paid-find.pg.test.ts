@@ -199,4 +199,53 @@ if (!TEST_DB) {
       setAfterResponseSchedulerForTest(null);
     }
   });
+
+  test("the same signature on postgres returns the saved payment response and does not settle again", async () => {
+    applySql();
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/lib/db/client");
+    const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
+    const { handlePaidFind } = await import("@/lib/paid-find/handler");
+    const db = getDb()!;
+    const store = createPgPaymentStore(db);
+    let settles = 0;
+    const fx = mock.method(globalThis, "fetch", async (url: string | URL | Request) => {
+      const u = new URL(typeof url === "string" ? url : url instanceof Request ? url.url : url.toString());
+      if (u.pathname.endsWith("/verify")) {
+        return new Response(JSON.stringify({ isValid: true, payer: payer.address }), { status: 200 });
+      }
+      settles += 1;
+      return new Response(JSON.stringify({ success: true, transaction: TX, network: "eip155:8453", payer: payer.address }), { status: 200 });
+    });
+    try {
+      const nonce = `0x${randomBytes(32).toString("hex")}`;
+      const { header } = await signed(nonce);
+      const req = new NextRequest("https://vet402.com/api/v1/paid/find?q=weather", { headers: { "PAYMENT-SIGNATURE": header } });
+      const deps = {
+        paymentStore: store,
+        paymentResolver: null,
+        handleFind: async () => new Response(JSON.stringify(HIT), { status: 200, headers: { "content-type": "application/json" } }),
+      };
+      const first = await handlePaidFind(req, deps);
+      assert.equal(first.status, 200);
+      const saved = first.headers.get("PAYMENT-RESPONSE");
+      const second = await handlePaidFind(req, deps);
+      assert.equal(second.status, 200);
+      assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+      assert.equal(second.headers.get("PAYMENT-RESPONSE"), saved);
+      assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+      assert.deepEqual(await second.json(), HIT);
+      assert.equal(settles, 1);
+      const rows = (await db.execute(sql`
+        SELECT state, payment_response IS NOT NULL AS has_receipt
+        FROM payment_authorizations
+        WHERE nonce = ${nonce.toLowerCase()} AND payer = ${payer.address.toLowerCase()}`)) as { rows?: { state: string; has_receipt: boolean }[] } | { state: string; has_receipt: boolean }[];
+      const got = (Array.isArray(rows) ? rows : rows.rows) ?? [];
+      assert.equal(got.length, 1);
+      assert.equal(got[0]?.state, "settled");
+      assert.equal(got[0]?.has_receipt, true);
+    } finally {
+      fx.mock.restore();
+    }
+  });
 }

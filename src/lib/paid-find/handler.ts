@@ -5,6 +5,8 @@ import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/ba
 import { checkSignature, paymentRequirements } from "@/lib/x402/base-usdc";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { createPgPaymentStore, paymentCoreSchemaReady } from "@/lib/payments/core/store-pg";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
+import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { getDb } from "@/lib/db/client";
 import { verifyPayment, settlePayment } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -34,6 +36,11 @@ export type PaidFindHandlerDeps = {
   settlePayment?: typeof settlePayment;
   checkSignature?: typeof checkSignature;
   clockSec?: () => number;
+  /**
+   * 未指定なら Pro と同じチェーンの読み手。null は読まない。
+   * 試験は偽物を渡す。この経路はチェーンへ書かない。
+   */
+  paymentResolver?: ChainResolver | null;
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
@@ -146,7 +153,15 @@ export async function handlePaidFind(
     settleStartBy: SETTLE_START_BY_MS,
     product: "paid_find",
     ledgerRoute: "paid:find",
-    refuseReplay: true,
+    // 同じ認可の再送は 402 payment_already_used にしない。
+    // q/url が違っても新しい settle はしない。支払いが settled（チェーンがそう言うときを含む）なら、
+    // 行の binding に残る元の URL で find をやり直す。409 にすると「この URL には新しい署名を」と読め、
+    // 応答を落としたクライアントがもう一度払う。まだ settle していない別 URL は 409 のまま（答えをただでは出さない）。
+    answerBoundTarget: true,
+    // settle 前で止まった行と pending は、Pro と同じく先にチェーンを読んで決める。
+    // settled なら facilitator を呼ばない。failed ならその理由の 402（payment_already_used ではない）。
+    // まだ使われていなければ、find には sweep が無いのでここで 1 回 settle する。
+    resolveBeforeResettle: true,
     r: RESPONDERS,
     deps: {
       store,
@@ -155,7 +170,7 @@ export async function handlePaidFind(
       settlePayment: deps.settlePayment,
       checkSignature: deps.checkSignature,
       clockSec: deps.clockSec,
-      resolver: null,
+      resolver: deps.paymentResolver === undefined ? createProUsdcChainResolver() : deps.paymentResolver,
     },
   });
 }

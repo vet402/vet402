@@ -32,7 +32,7 @@ function findWithStore(request: NextRequest): Promise<Response> {
 
 export async function GET(request: NextRequest) {
   const res = await handlePaidFind(request, { handleFind: (req) => findWithStore(req) });
-  notePaidFindUsage(request.headers, res.status);
+  notePaidFindUsage(request.headers, res.status, res.headers.get("X-Payment-Status"));
   return res;
 }
 

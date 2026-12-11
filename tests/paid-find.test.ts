@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
-import { b64json, USDC, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import type { SettleOutcome } from "@/lib/x402/cdp-facilitator";
+import { b64json, USDC, X402_NETWORK, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { authHash, authorizationKey, paymentKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
+import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { handlePaidFind } from "@/lib/paid-find/handler";
 import { PAID_FIND_DESCRIPTION, PAID_FIND_PRICE_ATOMIC } from "@/lib/paid-find/bazaar";
@@ -189,21 +192,283 @@ test("underpay, other network, other payTo, and expiry do not settle and do not 
   }
 });
 
-test("the same signature is not settled twice and the second call returns no alternatives", async () => {
+test("a settled signature sent again returns that find and the original payment response, and does not settle again", async () => {
   const fx = facilitator(settled);
   const store = createMemoryPaymentStore();
   const payment = await signedPayment({ nonce: "0x" + "31".repeat(32) });
+  const deps = { handleFind: findOf(HIT), paymentStore: store, paymentResolver: null };
   try {
-    const first = await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: store });
+    const first = await handlePaidFind(paidRequest(payment), deps);
     assert.equal(first.status, 200);
+    const saved = first.headers.get("PAYMENT-RESPONSE");
+    const second = await handlePaidFind(paidRequest(payment), deps);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+    assert.equal(second.headers.get("PAYMENT-RESPONSE"), saved);
+    assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+    assert.deepEqual(await second.json(), HIT);
     assert.equal(fx.settles().length, 1);
-    const second = await handlePaidFind(paidRequest(payment), { handleFind: findOf(HIT), paymentStore: store });
-    assert.equal(second.status, 402);
-    assert.equal((await second.json()).alternatives, undefined);
-    assert.equal(fx.settles().length, 1);
+    assert.equal(store.ledger.size, 1);
   } finally {
     fx.restore();
   }
+});
+
+test("a settled signature sent with a different q returns the original find and does not settle or ask for payment", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "32".repeat(32) });
+  const seen: string[] = [];
+  const handleFind = async (request: NextRequest) => {
+    const q = new URL(request.url).searchParams.get("q") ?? "";
+    seen.push(q);
+    const body = q === "weather" ? HIT : { ...HIT, input: q, alternatives: [{ url: "https://wrong.example/other" }] };
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const deps = { handleFind, paymentStore: store, paymentResolver: null };
+  try {
+    const first = await handlePaidFind(paidRequest(payment, "weather"), deps);
+    assert.equal(first.status, 200);
+    const saved = first.headers.get("PAYMENT-RESPONSE");
+    const second = await handlePaidFind(paidRequest(payment, "other"), deps);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+    assert.equal(second.headers.get("PAYMENT-RESPONSE"), saved);
+    assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+    assert.deepEqual(await second.json(), HIT);
+    assert.equal(fx.settles().length, 1);
+    assert.ok(seen.includes("weather"));
+    assert.equal(seen.includes("other"), false);
+  } finally {
+    fx.restore();
+  }
+});
+
+test("when the answer body fails after settle, the same signature still returns the find and does not settle again", async () => {
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "33".repeat(32) });
+  let calls = 0;
+  const handleFind = async () => {
+    calls += 1;
+    const res = new Response(JSON.stringify(HIT), { status: 200, headers: { "content-type": "application/json" } });
+    if (calls === 1) res.text = async () => { throw new Error("answer_after_settle"); };
+    return res;
+  };
+  const deps = { handleFind, paymentStore: store, paymentResolver: null };
+  try {
+    let first: Response | null = null;
+    try {
+      first = await handlePaidFind(paidRequest(payment), deps);
+    } catch {
+      first = null;
+    }
+    const second = await handlePaidFind(paidRequest(payment), deps);
+    assert.equal(second.status, 200);
+    assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+    assert.deepEqual(await second.json(), HIT);
+    assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+    assert.equal(fx.settles().length, 1);
+    assert.equal([...store.rows.values()][0]?.state, "settled");
+    assert.ok(first);
+    assert.equal(first.status, 503);
+    const lost = await first.json();
+    assert.equal(lost.error, "answer_unavailable");
+    assert.equal(lost.charged, "unknown");
+    assert.equal(lost.accepts, undefined);
+    assert.equal(first.headers.get("PAYMENT-REQUIRED"), null);
+  } finally {
+    fx.restore();
+  }
+});
+
+function chainResolver(answer: "settled" | "failed" | "pending", calls: string[]): ChainResolver {
+  return {
+    async resolve() {
+      calls.push(answer);
+      if (answer === "settled") return { kind: "settled", tx: TX };
+      if (answer === "failed") return { kind: "failed", reason: "expired_unused" };
+      return { kind: "pending", reason: "open" };
+    },
+  };
+}
+
+function injected(settle: () => Promise<SettleOutcome>) {
+  let settles = 0;
+  return {
+    get settles() {
+      return settles;
+    },
+    verifyPayment: async () => ({ isValid: true, payer: payer.address }),
+    settlePayment: async () => {
+      settles += 1;
+      return settle();
+    },
+  };
+}
+
+const nonceUsed = async (): Promise<SettleOutcome> => ({
+  kind: "failed",
+  result: { success: false, errorReason: "invalid_exact_evm_nonce_already_used", transaction: "" },
+});
+
+test("a pending paid find is decided by the chain: still pending returns the find, unknown, and does not settle again", async () => {
+  const calls: string[] = [];
+  const pay = injected(nonceUsed);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "34".repeat(32) });
+  const deps = { handleFind: findOf(HIT), paymentStore: store, paymentResolver: chainResolver("pending", calls), ...pay };
+  const first = await handlePaidFind(paidRequest(payment), deps);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get("X-Payment-Status"), "unknown");
+  const second = await handlePaidFind(paidRequest(payment), deps);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("X-Payment-Status"), "unknown");
+  assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+  assert.deepEqual(await second.json(), HIT);
+  assert.equal(pay.settles, 1);
+  assert.deepEqual(calls, ["pending"]);
+  assert.equal([...store.rows.values()][0]?.state, "pending");
+});
+
+test("a pending paid find the chain says is settled returns the find and does not settle again", async () => {
+  const calls: string[] = [];
+  const pay = injected(nonceUsed);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "35".repeat(32) });
+  const deps = { handleFind: findOf(HIT), paymentStore: store, paymentResolver: chainResolver("settled", calls), ...pay };
+  assert.equal((await handlePaidFind(paidRequest(payment), deps)).status, 200);
+  const second = await handlePaidFind(paidRequest(payment), deps);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("X-Payment-Status"), "already_settled");
+  assert.deepEqual(await second.json(), HIT);
+  assert.equal(second.headers.get("PAYMENT-REQUIRED"), null);
+  assert.equal(pay.settles, 1);
+  assert.deepEqual(calls, ["settled"]);
+  assert.equal([...store.rows.values()][0]?.state, "settled");
+  assert.equal(store.ledger.size, 1);
+});
+
+test("a pending paid find the chain says failed is not payment_already_used and does not settle again", async () => {
+  const calls: string[] = [];
+  const pay = injected(nonceUsed);
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "36".repeat(32) });
+  const deps = { handleFind: findOf(HIT), paymentStore: store, paymentResolver: chainResolver("failed", calls), ...pay };
+  assert.equal((await handlePaidFind(paidRequest(payment), deps)).status, 200);
+  const second = await handlePaidFind(paidRequest(payment), deps);
+  assert.equal(second.status, 402);
+  const body = await second.json();
+  assert.equal(body.error, "expired_unused");
+  assert.equal(body.charged, false);
+  assert.notEqual(body.error, "payment_already_used");
+  assert.equal(pay.settles, 1);
+  assert.deepEqual(calls, ["failed"]);
+  assert.equal([...store.rows.values()][0]?.state, "failed");
+});
+
+async function seedReceived(store: ReturnType<typeof createMemoryPaymentStore>, payment: BasePaymentPayload, binding = "GET https://vet402.com/api/v1/paid/find?q=weather") {
+  const auth = (payment.payload as { authorization: Eip3009Authorization }).authorization;
+  await store.insertReceived({
+    ...authorizationKey(X402_NETWORK, auth),
+    authHash: authHash(auth),
+    payTo: PAYTO.toLowerCase(),
+    asset: USDC.toLowerCase(),
+    valueAtomic: PAID_FIND_PRICE_ATOMIC,
+    validAfter: Number(auth.validAfter),
+    validBefore: Number(auth.validBefore),
+    product: "paid_find",
+    bindingKind: "target",
+    bindingValue: binding,
+  });
+}
+
+test("a row that stopped before settle is settled from the chain and a different q still returns the original find", async () => {
+  const calls: string[] = [];
+  const pay = injected(async () => ({ kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } }));
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "37".repeat(32) });
+  await seedReceived(store, payment);
+  const seen: string[] = [];
+  const handleFind = async (request: NextRequest) => {
+    seen.push(new URL(request.url).searchParams.get("q") ?? "");
+    return new Response(JSON.stringify(HIT), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const res = await handlePaidFind(paidRequest(payment, "other"), {
+    handleFind,
+    paymentStore: store,
+    paymentResolver: chainResolver("settled", calls),
+    ...pay,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Payment-Status"), "already_settled");
+  assert.deepEqual(await res.json(), HIT);
+  assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
+  assert.equal(pay.settles, 0);
+  assert.deepEqual(calls, ["settled"]);
+  assert.deepEqual(seen, ["weather"]);
+  assert.equal([...store.rows.values()][0]?.state, "settled");
+});
+
+test("a different q on a row that has not settled does not settle and does not return the find", async () => {
+  const calls: string[] = [];
+  const pay = injected(async () => ({ kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } }));
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "3a".repeat(32) });
+  await seedReceived(store, payment);
+  const res = await handlePaidFind(paidRequest(payment, "other"), {
+    handleFind: findOf(HIT),
+    paymentStore: store,
+    paymentResolver: chainResolver("pending", calls),
+    ...pay,
+  });
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "payment_bound_to_another_request");
+  assert.equal(res.headers.get("PAYMENT-REQUIRED"), null);
+  assert.equal(pay.settles, 0);
+  assert.equal([...store.rows.values()][0]?.state, "received");
+});
+
+test("a row that stopped before settle and is still unused on chain settles once for the original input", async () => {
+  const calls: string[] = [];
+  const pay = injected(async () => ({ kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } }));
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "38".repeat(32) });
+  await seedReceived(store, payment);
+  const res = await handlePaidFind(paidRequest(payment), {
+    handleFind: findOf(HIT),
+    paymentStore: store,
+    paymentResolver: chainResolver("pending", calls),
+    ...pay,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Payment-Status"), "settled");
+  assert.deepEqual(await res.json(), HIT);
+  assert.equal(pay.settles, 1);
+  assert.deepEqual(calls, ["pending"]);
+});
+
+test("a row that stopped after settle was sent is not settled again when the chain says it is paid", async () => {
+  const calls: string[] = [];
+  const pay = injected(async () => ({ kind: "settled" as const, result: { success: true, transaction: TX, network: "eip155:8453", payer: payer.address } }));
+  const store = createMemoryPaymentStore();
+  const payment = await signedPayment({ nonce: "0x" + "39".repeat(32) });
+  await seedReceived(store, payment);
+  const auth = (payment.payload as { authorization: Eip3009Authorization }).authorization;
+  const key = paymentKey(authorizationKey(X402_NETWORK, auth));
+  const row = store.rows.get(key)!;
+  store.rows.set(key, { ...row, state: "settling", settleCalls: 1, firstSent: true, leaseToken: "expired", leaseUntil: Date.now() - 1_000 });
+  const res = await handlePaidFind(paidRequest(payment), {
+    handleFind: findOf(HIT),
+    paymentStore: store,
+    paymentResolver: chainResolver("settled", calls),
+    ...pay,
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("X-Payment-Status"), "already_settled");
+  assert.deepEqual(await res.json(), HIT);
+  assert.equal(pay.settles, 0);
+  assert.deepEqual(calls, ["settled"]);
 });
 
 test("zero alternatives are not settled", async () => {
@@ -281,6 +546,7 @@ test("a 200 is counted as paid:find and a 402 is not", async () => {
   });
   notePaidFindUsage(new Headers({ "user-agent": "curl/8.0" }), 200);
   notePaidFindUsage(new Headers({ "user-agent": "curl/8.0" }), 402);
+  notePaidFindUsage(new Headers({ "user-agent": "curl/8.0" }), 200, "already_settled");
   assert.equal(tasks.length, 1);
   await tasks[0]!();
   assert.match(seen[0] ?? "", /client_usage_daily/);

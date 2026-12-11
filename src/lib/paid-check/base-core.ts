@@ -37,6 +37,8 @@ import { PAID_CHECK_ROUTE } from "./config";
  *   - 同じヘッダの同時 2 本 → 2 本目はリースを待ち、1 本目の結果で答える。settle は 1 回（D6）
  *   - settle の success:false で、理由が放送前の語（cdp-port.ts の許可リスト）でない → 402 ではなく 200 の答え＋unknown（D5）
  *   - 別の URL に同じヘッダ・同じ nonce の別の認可 → 409。行に触れない（A7・A10）
+ * paid_find は answerBoundTarget と resolveBeforeResettle を立てる。settled 済みの別 q/url は
+ * 元の URL の答えを返し、payment_already_used の 402 は返さない。
  */
 
 /** 設計書 §2.6: 開始から 57 s で全部を終える（route の maxDuration 60 s）。待つのは min(25 s, HARD_END − 5 s) まで。 */
@@ -85,8 +87,16 @@ type Ctx = {
   product?: PaymentProduct;
   /** 台帳の route。既定は paid:check。 */
   ledgerRoute?: string;
-  /** true のとき、すでに行がある署名の再送は答えを返さず 402 で、settle しない。 */
-  refuseReplay?: boolean;
+  /**
+   * paid_find。結び付いた URL と違う再送でも 409 にせず、行に残る元の URL の答えを返す。
+   * 新しい settle はしない。まだ settle していない別 URL は 409 のまま。
+   */
+  answerBoundTarget?: boolean;
+  /**
+   * paid_find。received と、settle を送る前に止まった settling は、先にチェーンを読む。
+   * pending はどちらの経路でも読む（resolver が null なら読まない）。
+   */
+  resolveBeforeResettle?: boolean;
 };
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string; target: string };
@@ -155,10 +165,18 @@ function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
   return answer.status === 200 && !c.r.isNoRecordAnswer(body);
 }
 
-async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean }> {
+function answerRequest(c: Ctx, row: PaymentRow): NextRequest {
+  const bound = `${c.request.method} ${c.resourceUrl}`;
+  if (row.bindingValue === bound) return c.request;
+  const prefix = `${c.request.method} `;
+  if (!row.bindingValue.startsWith(prefix)) return c.request;
+  return new NextRequest(row.bindingValue.slice(prefix.length), { headers: c.request.headers });
+}
+
+async function buildAnswer(c: Ctx, request: NextRequest = c.request): Promise<{ answer: Response; chargeable: boolean }> {
   const answer = c.deps.buildAnswer
-    ? await c.deps.buildAnswer(c.request)
-    : await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
+    ? await c.deps.buildAnswer(request)
+    : await (c.deps.handleCheck ?? handleCheck)(request, mcpDeps());
   if (answer.status !== 200) return { answer, chargeable: false };
   const body = await answer.clone().json().catch(() => null);
   return { answer, chargeable: isChargeable(c, answer, body) };
@@ -170,16 +188,21 @@ async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
 }
 
 /** 決着済みの行に答えを返す（X-Payment-Status: already_settled。client_usage は数えない）。 */
-async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response }): Promise<NextResponse> {
-  const { answer } = built ?? (await buildAnswer(c));
+async function answerAlreadySettled(
+  c: Ctx,
+  row: PaymentRow,
+  built?: { answer: Response },
+  request?: NextRequest,
+): Promise<NextResponse> {
+  const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
   const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
   if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
   return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, extra) });
 }
 
 /** 結果が分からない行に、初回と同じ答えを返す（答えは渡す。X-Payment-Status: unknown）。 */
-async function answerUnknown(c: Ctx, built?: { answer: Response }): Promise<NextResponse> {
-  const { answer } = built ?? (await buildAnswer(c));
+async function answerUnknown(c: Ctx, built?: { answer: Response }, request?: NextRequest): Promise<NextResponse> {
+  const { answer } = built ?? (await buildAnswer(c, request ?? c.request));
   return new NextResponse(await answer.text(), { status: answer.status, headers: c.r.answerHeaders(answer, { "X-Payment-Status": "unknown" }) });
 }
 
@@ -336,10 +359,12 @@ async function firstSight(c: Ctx, intake: Intake): Promise<NextResponse | null> 
   return continueRow(c, intake, row);
 }
 
-/** すでに使った署名の再送。答えは出さず、settle もしない。 */
-async function refusedReplay(c: Ctx): Promise<NextResponse | null> {
-  if (!c.refuseReplay) return null;
-  return c.r.payment402(c.request, "payment_already_used");
+/** チェーンが settled / failed なら、その答え。決められなければ null（facilitator は呼ばない）。 */
+async function chainDecision(c: Ctx, row: PaymentRow, request: NextRequest, built?: { answer: Response }): Promise<NextResponse | null> {
+  const resolved = await tryResolve(c, row);
+  if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built, request);
+  if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;
+  return null;
 }
 
 /** 行がある要求（再送・同時の 2 本目・挿入に負けた要求）。 */
@@ -347,14 +372,14 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
   let row = first;
   for (let step = 0; step < 4; step++) {
     if (row.authHash !== intake.hash) return conflict(c, "auth_hash");
-    if (row.bindingValue !== intake.target) return conflict(c, "binding");
+    const sameBinding = row.bindingValue === intake.target;
+    if (!sameBinding && !c.answerBoundTarget) return conflict(c, "binding");
+    const request = answerRequest(c, row);
+    const replayBuilt = sameBinding ? built : undefined;
 
     switch (row.state) {
-      case "settled": {
-        const refused = await refusedReplay(c);
-        if (refused) return refused;
-        return answerAlreadySettled(c, row, built);
-      }
+      case "settled":
+        return answerAlreadySettled(c, row, replayBuilt, request);
       case "failed":
         return c.r.payment402(c.request, row.failureReason ?? "payment_failed") as Promise<NextResponse>;
       case "released": {
@@ -364,14 +389,16 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
         return c.r.payment402(c.request, row.releaseReason ?? "payment_released") as Promise<NextResponse>;
       }
       case "pending": {
-        const refused = await refusedReplay(c);
-        if (refused) return refused;
-        const resolved = await tryResolve(c, row);
-        if (resolved?.state === "settled") return answerAlreadySettled(c, resolved, built);
-        if (resolved?.state === "failed") return c.r.payment402(c.request, resolved.failureReason ?? "payment_failed") as Promise<NextResponse>;
-        return answerUnknown(c, built);
+        const decided = await chainDecision(c, row, request, replayBuilt);
+        if (decided) return decided;
+        return answerUnknown(c, replayBuilt, request);
       }
       case "received": {
+        if (c.resolveBeforeResettle) {
+          const decided = await chainDecision(c, row, request, replayBuilt);
+          if (decided) return decided;
+        }
+        if (!sameBinding) return conflict(c, "binding");
         const b = built ?? (await buildAnswer(c));
         if (!b.chargeable) {
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
@@ -383,6 +410,11 @@ async function continueRow(c: Ctx, intake: Intake, first: PaymentRow, built?: { 
       case "settling": {
         if (!row.leaseActive) {
           if (row.settleCalls === 0) {
+            if (c.resolveBeforeResettle) {
+              const decided = await chainDecision(c, row, request, replayBuilt);
+              if (decided) return decided;
+            }
+            if (!sameBinding) return conflict(c, "binding");
             const b = built ?? (await buildAnswer(c));
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
             if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
@@ -494,7 +526,22 @@ async function claimAndSettle(c: Ctx, intake: Intake, built: { answer: Response;
   } catch (err) {
     logServerErrorSafe("payment_record_failed", err);
   }
+  let bodyText: string;
+  try {
+    bodyText = await built.answer.text();
+  } catch (err) {
+    logServerErrorSafe("paid_answer_after_settle", err);
+    return json(
+      {
+        error: "answer_unavailable",
+        charged: "unknown",
+        message: "The payment is settled. Send the same payment header again to receive the answer. Do not sign a new payment.",
+      },
+      503,
+      c.r.exposeHeaders({ "Retry-After": "1" }),
+    );
+  }
   const extra: Record<string, string> = { "X-Payment-Status": "settled", "PAYMENT-RESPONSE": paymentResponse };
   if (signal.bazaarStatus) extra["X-Bazaar-Status"] = signal.bazaarStatus;
-  return new NextResponse(await built.answer.text(), { status: 200, headers: c.r.answerHeaders(built.answer, extra) });
+  return new NextResponse(bodyText, { status: 200, headers: c.r.answerHeaders(built.answer, extra) });
 }
