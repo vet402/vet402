@@ -694,4 +694,91 @@ if (!TEST_DB) {
     }
   });
 
+  test("同じ payer の両経路は口座の数だけ有効で、同じ口座の付与2行は1である", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadWeeklyClientUsage } = await import("@/lib/api/client-usage-weekly");
+    const { PRO_KEYLESS_ROUTE } = await import("@/lib/billing/pro-keyless-plan");
+    const { PRO_USDC_ROUTE } = await import("@/lib/billing/pro-usdc-plan");
+    const db = getDb()!;
+    const cleanup = async () => {
+      await db.execute(sql`DELETE FROM pro_usdc_grants WHERE payment_key LIKE 'pm5-%'`);
+      await db.execute(sql`DELETE FROM x402_overage_payments WHERE payer LIKE '0xpm5%'`);
+      await db.execute(sql`DELETE FROM accounts WHERE email LIKE 'pm5-%@example.com'`);
+    };
+    t.after(cleanup);
+    await cleanup();
+    let seq = 0;
+    const uuid = () => {
+      seq += 1;
+      return `c5a50000-0000-4000-8000-${seq.toString(16).padStart(12, "0")}`;
+    };
+    const account = async () => {
+      const id = uuid();
+      await db.execute(sql`
+        INSERT INTO accounts (id, email, plan) VALUES (${id}::uuid, ${"pm5-" + id + "@example.com"}, 'free')
+      `);
+      return id;
+    };
+    const pay = async (payer: string, route: string, key: string, accountId: string, at: string, until: string) => {
+      await db.execute(sql`
+        INSERT INTO x402_overage_payments
+          (network, rail, payer, amount_atomic, tx, route, is_own_wallet, settled_at, payment_key)
+        VALUES ('eip155:8453', 'x402', ${payer}, '49000000', ${"tx-" + key}, ${route}, false, ${at}::timestamptz, ${key})
+      `);
+      await db.execute(sql`
+        INSERT INTO pro_usdc_grants (payment_key, account_id, granted_at, period_end)
+        VALUES (${key}, ${accountId}::uuid, ${at}::timestamptz, ${until}::timestamptz)
+      `);
+    };
+    const window = (weekStart: string) => {
+      const end = new Date(`${weekStart}T00:00:00.000Z`);
+      end.setUTCDate(end.getUTCDate() + 7);
+      const settled = new Date(`${weekStart}T00:00:00.000Z`);
+      settled.setUTCDate(settled.getUTCDate() + 2);
+      const until = new Date(end);
+      until.setUTCDate(until.getUTCDate() + 1);
+      return { weekEnd: end.toISOString().slice(0, 10), at: settled.toISOString(), until: until.toISOString() };
+    };
+
+    const both = window("2026-07-06");
+    const shared = "0xpm5shared";
+    const sharedKeyed = await account();
+    const sharedKeyless = await account();
+    await pay(shared, PRO_USDC_ROUTE, "pm5-shared-keyed", sharedKeyed, both.at, both.until);
+    await pay(shared, PRO_KEYLESS_ROUTE, "pm5-shared-keyless", sharedKeyless, both.at, both.until);
+    for (const [payer, route, key] of [
+      ["0xpm5k2", PRO_USDC_ROUTE, "pm5-k2"],
+      ["0xpm5k3", PRO_USDC_ROUTE, "pm5-k3"],
+      ["0xpm5l2", PRO_KEYLESS_ROUTE, "pm5-l2"],
+      ["0xpm5l3", PRO_KEYLESS_ROUTE, "pm5-l3"],
+    ] as const) {
+      await pay(payer, route, key, await account(), both.at, both.until);
+    }
+    const mixed = await loadWeeklyClientUsage(
+      { ok: true, weekStart: "2026-07-06", weekEnd: both.weekEnd },
+      new Date(both.at),
+    );
+    assert.equal(mixed.pro_usdc_30d?.purchases, 3);
+    assert.equal(mixed.pro_usdc_30d?.from_keyless.purchases, 3);
+    assert.equal(mixed.pro.external_new.usdc, 6);
+    assert.equal(mixed.pro.external_active.usdc, 6);
+    assert.equal(mixed.pro.revenue_4w_atomic, "0");
+
+    const ext = window("2026-07-13");
+    const extended = await account();
+    await pay("0xpm5ext", PRO_USDC_ROUTE, "pm5-ext-1", extended, ext.at, ext.until);
+    await pay("0xpm5ext", PRO_USDC_ROUTE, "pm5-ext-2", extended, ext.at, ext.until);
+    await pay("0xpm5eb", PRO_USDC_ROUTE, "pm5-ext-b", await account(), ext.at, ext.until);
+    await pay("0xpm5ec", PRO_USDC_ROUTE, "pm5-ext-c", await account(), ext.at, ext.until);
+    const doubled = await loadWeeklyClientUsage(
+      { ok: true, weekStart: "2026-07-13", weekEnd: ext.weekEnd },
+      new Date(ext.at),
+    );
+    assert.equal(doubled.pro_usdc_30d?.purchases, 4);
+    assert.equal(doubled.pro_usdc_30d?.from_keyless.purchases, 0);
+    assert.equal(doubled.pro.external_new.usdc, 4);
+    assert.equal(doubled.pro.external_active.usdc, 3);
+    assert.notEqual(doubled.pro.external_active.usdc, 4);
+  });
 }
