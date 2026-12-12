@@ -1,3 +1,7 @@
+// ============================================================
+// KeylessDailyLedgerRoute、keylessDailyHttpGate、isKeylessDailyCountableMcpTool、keylessDailyMcpLimitResult、keylessDailyMcpGate、resolveValidApiKeyId、resolveValidApiKeyContext、ApiKeyAttempt、ほか 2 個 を export する。
+// 入口: KeylessDailyLedgerRoute、keylessDailyHttpGate、isKeylessDailyCountableMcpTool、keylessDailyMcpLimitResult、keylessDailyMcpGate、resolveValidApiKeyId、resolveValidApiKeyContext、ApiKeyAttempt、resolveApiKeyAttempt、requestHasValidApiKey。
+// ============================================================
 import type { NextRequest } from "next/server";
 import { authenticateApiRequest, type AuthenticatedContext } from "@/lib/api/guard";
 import { getClientIp } from "@/lib/api/client-ip";
