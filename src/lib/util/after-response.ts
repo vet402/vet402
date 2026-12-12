@@ -1,3 +1,7 @@
+// ============================================================
+// AfterResponseScheduler、setAfterResponseSchedulerForTest、runAfterResponse、keepAliveUntilSettled を export する。
+// 入口: AfterResponseScheduler、setAfterResponseSchedulerForTest、runAfterResponse、keepAliveUntilSettled。
+// ============================================================
 import { after } from "next/server";
 
 /**
