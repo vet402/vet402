@@ -43,7 +43,8 @@ function getConfig() {
     // in tool-errors.ts), this client does not pre-empt it. Blank counts as
     // unset: `Bearer ` is not a credential and `Bearer undefined` would be
     // rejected as invalid_api_key, which would look like a fault in the key.
-    const rawKey = process.env.VOUCH_API_KEY;
+    // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
+    const rawKey = process.env.VET402_API_KEY ?? process.env.VOUCH_API_KEY;
     const apiKey = typeof rawKey === "string" && rawKey.trim() !== "" ? rawKey : undefined;
     // A malformed VOUCH_TIMEOUT_MS falls back to the default rather than
     // throwing: a typo in an MCP client's env block must not take the whole

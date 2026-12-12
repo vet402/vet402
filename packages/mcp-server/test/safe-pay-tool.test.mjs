@@ -42,6 +42,21 @@ test("SP2 a SDK without safePay refuses with sdk_too_old and signs nothing", asy
   assert.equal(sessionSpentTotal(), 0);
 });
 
+test("SP-key VET402_API_KEY is passed to safePay and wins over VOUCH_API_KEY", async () => {
+  resetSessionSpendForTests();
+  const seen = [];
+  const fakeSdk = {
+    safePay: async (_url, _init, opts) => {
+      seen.push(opts.apiKey);
+      return { status: "refused", finalUrl: null, response: null, attempts: [], alternatives: [], spentUsd: 0, delivery: null, receipt: null, refundRequest: null, reasonCodes: [], receiptStoreError: null };
+    },
+  };
+  const w = world({});
+  await runSafePayTool({ url: A }, { env: { VET402_API_KEY: "preferred-test-key", VOUCH_API_KEY: "fallback-test-key" }, signer: w.signer, loadSdk: async () => fakeSdk });
+  await runSafePayTool({ url: A }, { env: { VOUCH_API_KEY: "fallback-test-key" }, signer: w.signer, loadSdk: async () => fakeSdk });
+  assert.deepEqual(seen, ["preferred-test-key", "fallback-test-key"]);
+});
+
 test("SP3 the operator ceiling caps maxUsd and input can only lower it", async () => {
   resetSessionSpendForTests();
   const seen = [];

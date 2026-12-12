@@ -1069,7 +1069,11 @@ User-Agent: vouch-webhooks/1
             body). Recompute it with your <code>whsec_…</code> secret, compare in
             constant time, and reject if the timestamp is more than 5 minutes from
             now (replay guard). The reference implementation is below: copy it
-            as-is.
+            as-is. Deliveries also send <code>X-Vet402-Signature</code> with the
+            same value.
+          </p>
+          <p className="mt-1 text-[0.8125rem] text-brand">
+            Vouch-Signature will be removed on June 30, 2027. Read X-Vet402-Signature.
           </p>
           <CodeBlock
             className="mt-2"
