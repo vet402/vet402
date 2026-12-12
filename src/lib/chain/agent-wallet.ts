@@ -1,3 +1,7 @@
+// ============================================================
+// Returns bound agent wallet, or null when unbound (zero address).
+// 入口: readCanonicalAgentWallet。
+// ============================================================
 import { type Address, isAddress, zeroAddress } from "viem";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { getPublicClient } from "./client";

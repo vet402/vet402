@@ -1,3 +1,7 @@
+// ============================================================
+// resolveFromCandidates、invalidateResolverCache、warmAgentResolveTail、resolveAgentIdByWallet、countAgentsByOwner を export する。
+// 入口: resolveFromCandidates、invalidateResolverCache、warmAgentResolveTail、resolveAgentIdByWallet、countAgentsByOwner。
+// ============================================================
 import { parseAbiItem, type Address } from "viem";
 import { getLogsChunked, getLogsChunkSize } from "@/lib/chain/chunked-logs";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
