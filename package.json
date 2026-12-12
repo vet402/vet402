@@ -86,7 +86,7 @@
     "@solana/web3.js": "^1.98.4",
     "@stellar/stellar-sdk": "16.3.1",
     "@vet402/sdk": "file:vendor/vet402-sdk-0.10.2.tgz",
-    "@x402/hedera": "2.31.0",
+    "@x402/hedera": "2.33.0",
     "@x402/stellar": "2.31.0",
     "drizzle-orm": "^0.45.2",
     "mcp-handler": "2.3.0",
