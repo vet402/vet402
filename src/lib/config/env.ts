@@ -1,3 +1,7 @@
+// ============================================================
+// AppEnv、getAppEnv、isProduction、isDevelopment、isDevApiKeyEnabled、isSkipChainReadsEnabled、isDecisionKeylessReadEnabled、isGuaranteeUnderwritingEnabled、ほか 5 個 を export する。
+// 入口: AppEnv、getAppEnv、isProduction、isDevelopment、isDevApiKeyEnabled、isSkipChainReadsEnabled、isDecisionKeylessReadEnabled、isGuaranteeUnderwritingEnabled、assertProductionConfig、ensureProductionConfig、secureCookiesEnabled、getProductionEnvErrors、ほか 1 個。
+// ============================================================
 import { getProductionEnvErrors } from "./production-env";
 
 export type AppEnv = "development" | "production" | "test";

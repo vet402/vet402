@@ -1,3 +1,7 @@
+// ============================================================
+// ProductionEnvIssue、PRODUCTION_REQUIRED_STRING_VARS、collectProxyHeaderIssues、collectProductionEnvIssues、getProductionEnvErrors、getProductionEnvWarnings を export する。
+// 入口: ProductionEnvIssue、PRODUCTION_REQUIRED_STRING_VARS、collectProxyHeaderIssues、collectProductionEnvIssues、getProductionEnvErrors、getProductionEnvWarnings。
+// ============================================================
 import { hasLowEntropy, WEAK_SECRET_PATTERNS } from "./env-secrets";
 import {
   isUsingLegacyProxyConfig,
