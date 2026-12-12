@@ -3,15 +3,11 @@ import { NextRequest, NextResponse } from "next/server";
 export const API_DOCS_URL = "https://vet402.com/docs/api" as const;
 
 /** GET だけを持つルートの HEAD: 本文なしで GET と同じステータスとヘッダーを返す。 */
-/** GET の第2引数（route context）までそのまま渡す。Next のルート型と揃えるため緩い型にする。 */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Next route GET arity varies by segment params
-export function headFromGet(get: (request: NextRequest, ...args: any[]) => Promise<Response | NextResponse> | Response | NextResponse): (
-  request: NextRequest,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ...args: any[]
-) => Promise<NextResponse> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return async (request: NextRequest, ...args: any[]) => {
+/** GET の第2引数（route context）までそのまま渡す。 */
+export function headFromGet<A extends unknown[]>(
+  get: (request: NextRequest, ...args: A) => Promise<Response | NextResponse> | Response | NextResponse,
+): (request: NextRequest, ...args: A) => Promise<NextResponse> {
+  return async (request: NextRequest, ...args: A) => {
     const res = await get(request, ...args);
     return new NextResponse(null, { status: res.status, headers: res.headers });
   };
