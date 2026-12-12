@@ -1,6 +1,6 @@
 // 候補の呼び方。カタログの見本（extensions.bazaar.info.input）か、
 // 呼び出し側が渡した「vet402 が実際に買ったときの要求」を載せる。
-// 購入行の公開列はクエリ文字列も本文も持たない（ハッシュだけ）。challenge_402 は読まない。
+// 購入行の公開列はクエリ文字列も本文も持たない（ハッシュだけ）。402 の応答そのものと、支払いヘッダの中身は、ここでは取らない。
 // 見本の値の採否は declared-input-rules と同じ: スカラーだけ、型の名前（"string" など）は見本ではない。
 import type { FindListing, PaidRequestShape } from "@/lib/find/reads";
 import { isTypePlaceholder } from "@/lib/observatory/declared-input-rules";

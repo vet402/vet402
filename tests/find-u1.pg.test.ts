@@ -107,15 +107,15 @@ if (!TEST_DB) {
     const { searchLikePattern } = await import("@/lib/observatory/reader");
     const { FIND_POOL_SIZE, FIND_WINDOW_DAYS, FIND_MIN_DELIVERED_RATE } = await import("@/lib/find/rank");
 
-    const good = await insertEp("https://perfect.example/v1/crowdterm", "crowdterm perfect");
+    const good = await insertEp("https://perfect.example/v1/search", "search perfect");
     await buy(good.id, 10, 0, "g");
 
     for (let i = 0; i < 30; i++) {
-      const ep = await insertEp(`https://low${i}.example/v1/crowdterm`, `crowdterm low ${i}`);
+      const ep = await insertEp(`https://low${i}.example/v1/search`, `search low ${i}`);
       await buy(ep.id, 30, 20, `l${i}`);
     }
 
-    const fail79 = await insertEp("https://edge79.example/v1/crowdterm", "crowdterm edge79");
+    const fail79 = await insertEp("https://edge79.example/v1/search", "search edge79");
     await buy(fail79.id, 79, 21, "e");
 
     const opts = {
@@ -123,14 +123,14 @@ if (!TEST_DB) {
       minDeliveredPct: Math.round(FIND_MIN_DELIVERED_RATE * 100),
       windowDays: FIND_WINDOW_DAYS,
     };
-    const like = searchLikePattern("crowdterm")!;
+    const like = searchLikePattern("search")!;
     const found = await readFindAlternatives(db, like, opts);
     const urls = found.listings.map((x) => x.url);
     assert.ok(urls.includes(good.url), "10/10 seller must be in SQL pool");
     assert.ok(!urls.includes(fail79.url), "79% seller must be filtered in SQL");
     assert.equal(found.listings.filter((x) => x.url === good.url).length, 1);
 
-    const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=crowdterm"), {
+    const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), {
       findAlternatives: (l, limit) => readFindAlternatives(db, l, { ...opts, limit }),
     });
     const body = await res.json();
