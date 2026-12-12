@@ -69,7 +69,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/decision/decide.ts", ["DecisionResult"]],
       ["packages/sdk/src/index.ts", ["DecisionResult"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["DecisionResult"]],
+      ["packages/mcp-server/src/api-client.ts", ["DecisionResult"]],
     ],
     fields: [
       "evidence_age",
@@ -124,7 +124,7 @@ const SURFACES: Surface[] = [
         fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。inputShapeHash は 2026-12-06 に SDK 0.10.9 の型へ足した。",
       },
-      "packages/mcp-server/src/vouch-client.ts": {
+      "packages/mcp-server/src/api-client.ts": {
         fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
@@ -144,7 +144,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/decision/caller-policy.ts", ["CallerPolicy"]],
       ["packages/sdk/src/index.ts", ["CallerPolicy"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["CallerPolicy"]],
+      ["packages/mcp-server/src/api-client.ts", ["CallerPolicy"]],
     ],
     fields: ["applied", "verdict", "reason_codes", "not_evaluated"],
   },
@@ -154,7 +154,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/decision/caller-policy.ts", ["CallerPolicy", "applied"]],
       ["packages/sdk/src/index.ts", ["CallerPolicy", "applied"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["CallerPolicy", "applied"]],
+      ["packages/mcp-server/src/api-client.ts", ["CallerPolicy", "applied"]],
     ],
     // 2026-09-07 後段: `require_vet402_allow`（既定 true）で SDK の既定（WARN は拒否）を HTTP でも鏡写しにした。
     fields: ["amount_usd", "max_per_tx_usd", "min_l1_deliveries", "require_vet402_allow"],
@@ -252,7 +252,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/decision/types.ts", ["Evidence"]],
       ["packages/sdk/src/index.ts", ["Evidence"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["Evidence"]],
+      ["packages/mcp-server/src/api-client.ts", ["Evidence"]],
     ],
     fields: [
       "level",
@@ -282,7 +282,7 @@ const SURFACES: Surface[] = [
         fields: ["mismatch_kind", "content_type"],
         why: "SDK は凍結中（2026-09-29）。L2 の evidence 行は応答をそのまま透過する（型に無いだけ）。凍結が解けたら型に足してこの例外を消す。",
       },
-      "packages/mcp-server/src/vouch-client.ts": {
+      "packages/mcp-server/src/api-client.ts": {
         fields: ["mismatch_kind", "content_type"],
         why: "2026-09-29.3 の判定の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
@@ -469,7 +469,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult"]],
     ],
     fields: [
       "payee",
@@ -492,7 +492,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult", "signals"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult", "signals"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult", "signals"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult", "signals"]],
     ],
     fields: ["receiving", "walletHealth", "drainPattern", "outcomeHistory", "flags"],
   },
@@ -502,7 +502,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult", "signals", "receiving"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult", "signals", "receiving"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult", "signals", "receiving"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult", "signals", "receiving"]],
     ],
     fields: [
       "paymentCount",
@@ -526,7 +526,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult", "signals", "walletHealth"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult", "signals", "walletHealth"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult", "signals", "walletHealth"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult", "signals", "walletHealth"]],
     ],
     fields: ["ageDays", "txCount", "isBurner", "score"],
   },
@@ -536,7 +536,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult", "signals", "drainPattern"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult", "signals", "drainPattern"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult", "signals", "drainPattern"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult", "signals", "drainPattern"]],
     ],
     fields: [
       "detected",
@@ -554,7 +554,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/payee-engine.ts", ["PayeeScoreResult", "signals", "outcomeHistory"]],
       ["packages/sdk/src/index.ts", ["PayeeScoreResult", "signals", "outcomeHistory"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["PayeeScoreResult", "signals", "outcomeHistory"]],
+      ["packages/mcp-server/src/api-client.ts", ["PayeeScoreResult", "signals", "outcomeHistory"]],
     ],
     fields: ["types", "adjustment"],
   },
@@ -564,7 +564,7 @@ const SURFACES: Surface[] = [
     impl: [
       ["src/lib/scoring/types.ts", ["TrustSignals", "x402"]],
       ["packages/sdk/src/index.ts", ["TrustScoreResult", "signals", "x402"]],
-      ["packages/mcp-server/src/vouch-client.ts", ["TrustScoreResult", "signals", "x402"]],
+      ["packages/mcp-server/src/api-client.ts", ["TrustScoreResult", "signals", "x402"]],
     ],
     fields: [
       "paymentCount",
@@ -809,7 +809,7 @@ test("fail-closed の根拠フィールドが仕様書・実装・全パッケ�
     for (const rel of [
       "src/lib/scoring/payee-engine.ts",
       "packages/sdk/src/index.ts",
-      "packages/mcp-server/src/vouch-client.ts",
+      "packages/mcp-server/src/api-client.ts",
     ]) {
       const members = membersAtPath(rel, ["PayeeScoreResult"]);
       assert.ok(

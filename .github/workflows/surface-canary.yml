@@ -46,7 +46,7 @@ jobs:
           node-version: 24
           cache: npm
       # tsx だけが要る（root の devDependencies）。packages/mcp-server の依存は要らない:
-      # 使う resource-decision.ts / vouch-client.ts / decision.ts は import を持たない。
+      # 使う resource-decision.ts / api-client.ts / decision.ts は import を持たない。
       - run: npm ci
       - name: Compare what each public surface says about the same listings
         id: canary

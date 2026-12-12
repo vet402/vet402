@@ -32,7 +32,7 @@ const SOURCES = [
   "packages/sdk/src/index.ts",
   "packages/sdk/src/spend-guard.ts",
   "packages/middleware/src/core.ts",
-  "packages/mcp-server/src/vouch-client.ts",
+  "packages/mcp-server/src/api-client.ts",
 ];
 
 /** ファイル内の `const NAME = /…/;` を名前→リテラル文字列で集める。 */

@@ -79,7 +79,7 @@
  * 実際に守っている関門は `payOrRefuse` の中にある。どちらを削っても片方が弱くなるので、
  * 2回引く。GET は副作用を持たない。
  */
-import { DEFAULT_API_URL, decisionQueryString } from "./vouch-client.js";
+import { DEFAULT_API_URL, decisionQueryString } from "./api-client.js";
 import { refusalReasonCodes } from "./decision.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey } from "./authorization-resource-key.js";

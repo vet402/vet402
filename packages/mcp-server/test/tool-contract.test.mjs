@@ -26,7 +26,7 @@ import {
   LOOKUP_TIMEOUT_MESSAGE,
   sanitizeToolError,
 } from "../dist/tool-errors.js";
-import { VouchApiError } from "../dist/vouch-client.js";
+import { VouchApiError } from "../dist/api-client.js";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 
