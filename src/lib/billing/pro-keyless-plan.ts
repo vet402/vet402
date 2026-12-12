@@ -1,0 +1,49 @@
+import { paymentRequirements, USDC, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
+import {
+  PRO_USDC_NETWORK,
+  PRO_USDC_PAY_TO,
+  PRO_USDC_PERIOD_DAYS,
+  PRO_USDC_PRICE_ATOMIC,
+} from "./pro-usdc-plan";
+
+/** 鍵なし Pro。値段・宛先・network・asset は鍵つき Pro と同じ固定値（ここでは作り直さない）。 */
+export const PRO_KEYLESS_PATH = "/api/v1/billing/pro/keyless";
+export const PRO_KEYLESS_RECOVER_PATH = "/api/v1/billing/pro/keyless/recover";
+/** 週の口が「鍵なしから」と数える台帳の route。鍵つきの pro:usdc-30d とは分ける。 */
+export const PRO_KEYLESS_ROUTE = "pro:keyless-30d";
+export const PRO_KEYLESS_RECOVERY_PURPOSE = "pro_keyless_key_recovery";
+/** 取り戻しの署名に書く時刻は、サーバ時刻からこの範囲だけ過去にずれてよい。 */
+export const PRO_KEYLESS_RECOVERY_MAX_AGE_MS = 10 * 60 * 1000;
+/** 時計の進みすぎ。これより未来の issued_at は受け取らない。 */
+export const PRO_KEYLESS_RECOVERY_FUTURE_MS = 60 * 1000;
+
+export function proKeylessRequirements(): BaseUsdcPaymentRequirements {
+  return paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO });
+}
+
+export function proKeylessAsset(): string {
+  return USDC;
+}
+
+/**
+ * 財布の署名の本文。目的・財布・時刻・nonce をこの順で固定する。
+ * 呼び手はこの文字列そのものに署名する。サーバは同じ関数で作り直して照合する。
+ */
+export function proKeylessRecoveryMessage(input: { payer: string; issuedAt: string; nonce: string }): string {
+  return [
+    "vet402.com pro keyless key recovery",
+    `purpose: ${PRO_KEYLESS_RECOVERY_PURPOSE}`,
+    `payer: ${input.payer.toLowerCase()}`,
+    `issued_at: ${input.issuedAt}`,
+    `nonce: ${input.nonce.toLowerCase()}`,
+  ].join("\n");
+}
+
+export const PRO_KEYLESS_TERMS = {
+  network: PRO_USDC_NETWORK,
+  payTo: PRO_USDC_PAY_TO,
+  priceAtomic: PRO_USDC_PRICE_ATOMIC,
+  periodDays: PRO_USDC_PERIOD_DAYS,
+  scheme: "exact" as const,
+  x402Version: 2 as const,
+};

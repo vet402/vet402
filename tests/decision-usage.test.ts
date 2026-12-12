@@ -258,7 +258,8 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   assert.match(openapi, /month_not_published_yet/);
   assert.match(openapi, /owners/);
   assert.doesNotMatch(openapi, /required: \[owner_relation, keys\]/);
-  assert.doesNotMatch(openapi, /keyless:/);
+  // 月次の公開スキーマに keyless という欄名を戻さない。購入口の path と from_keyless は別。
+  assert.doesNotMatch(openapi, /(?:^|\n)\s+keyless:/);
 });
 
 test("api endpoint docs: the monthly usage note says key-less network counts are kept but not listed (2026-11-26)", async () => {

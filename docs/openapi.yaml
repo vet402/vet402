@@ -7805,6 +7805,7 @@ paths:
         the week's totals from the payment ledger, which has no client name.
         pro_usdc_30d counts 49 USDC Pro purchases that week (ledger route
         `pro:usdc-30d`), without vet402's own wallets, and not inside paid_ledger.
+        from_keyless inside pro_usdc_30d counts ledger route `pro:keyless-30d` the same way.
         Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
         left out. Client names come from the caller's User-Agent and can be spoofed.
         The response holds no key id, owner, User-Agent or IP.
@@ -7887,6 +7888,13 @@ paths:
                       purchases: { type: integer, nullable: true }
                       amount_atomic: { type: string, nullable: true }
                       withheld: { type: boolean }
+                      from_keyless:
+                        type: object
+                        description: Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets are left out. Null purchases when fewer than 3 wallets paid that route.
+                        properties:
+                          purchases: { type: integer, nullable: true }
+                          amount_atomic: { type: string, nullable: true }
+                          withheld: { type: boolean }
                   withholding:
                     type: object
                     properties:
@@ -8243,6 +8251,93 @@ paths:
             read in time (`charged: "unknown"` once a signature was read).
             `pro_usdc_not_ready` means a table or column is not in this
             database yet.
+
+  /api/v1/billing/pro/keyless:
+    post:
+      operationId: buyProKeyless
+      tags: [Watchlist]
+      summary: Buy 30 days of Pro with one USDC payment and no API key
+      security: []
+      description: |
+        No API key. No `PAYMENT-SIGNATURE` returns 402. Terms are x402 v2,
+        scheme `exact`, network `eip155:8453`, asset USDC
+        `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `49000000`
+        (49 USDC), and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
+        The wallet that pays is the account. The first settled payment
+        returns one API key in `api_key`. The database stores only the hash.
+        The same signature sent again does not settle again and returns
+        `api_key` null. Paying again from the same wallet with a new
+        signature adds 30 days and does not add a key. There is no automatic
+        renewal. A failed payment, a different amount, a different network,
+        or a different payTo returns 402 and no key. Purchases are counted on
+        `GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger
+        route `pro:keyless-30d`), not in `paid_ledger`, and not in
+        `pro_usdc_30d.purchases`.
+      parameters:
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
+      responses:
+        "200":
+          description: >
+            Pro applied. `api_key` is present only on the first delivery of a
+            new key. A replay of a settled signature has `api_key` null and
+            `X-Payment-Status` `already_settled`.
+        "202":
+          description: A previous authorization for this wallet is still open, or the grant is not decided yet. Do not pay again.
+        "402":
+          description: Payment required, or the signature was refused. No key is issued. A refused signature has charged false.
+        "409":
+          description: payment_already_used when the authorization is not bound to a Pro account.
+        "502":
+          description: facilitator_unavailable (not charged).
+        "503":
+          description: pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending.
+
+  /api/v1/billing/pro/keyless/recover:
+    post:
+      operationId: recoverProKeylessKey
+      tags: [Watchlist]
+      summary: Replace the Pro key with a signature from the paying wallet
+      security: []
+      description: |
+        JSON body with `payer`, `issued_at`, `nonce`, and `signature`. The
+        signer must be `payer`. The signed text names the purpose
+        `pro_keyless_key_recovery`, the payer, `issued_at`, and the nonce.
+        `issued_at` must equal its UTC ISO-8601 form, at most 10 minutes old,
+        and at most 60 seconds ahead. The same text cannot be used twice
+        (409). Another wallet is 401. An unpaid wallet is 403 `pro_not_paid`
+        and no key is issued. A paid wallet receives a new `api_key` once.
+        The previous hash no longer authenticates. This call does not settle
+        a payment.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [payer, issued_at, nonce, signature]
+              properties:
+                payer: { type: string }
+                issued_at: { type: string, format: date-time }
+                nonce: { type: string }
+                signature: { type: string }
+      responses:
+        "200":
+          description: ok, account_id, key_id, api_key, and purpose. The plaintext key is in this response only.
+        "400":
+          description: invalid_request.
+        "401":
+          description: recovery_signature_invalid or recovery_signature_expired.
+        "403":
+          description: pro_not_paid. No key is issued.
+        "404":
+          description: keyless_account_not_found.
+        "409":
+          description: recovery_signature_reused.
+        "503":
+          description: pro_keyless_not_ready or temporarily_unavailable.
 components:
   headers:
     Vet402Signature:

@@ -110,6 +110,36 @@ export const proUsdcGrants = pgTable(
   (t) => [index("pro_usdc_grants_account_idx").on(t.accountId, t.grantedAt)],
 );
 
+/** 鍵なし Pro の財布（2026-12-12）。SQL: scripts/sql/2026-12-12-pro-keyless.sql。鍵の平文は持たない。 */
+export const proKeylessWallets = pgTable(
+  "pro_keyless_wallets",
+  {
+    payer: text("payer").primaryKey(),
+    accountId: uuid("account_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("pro_keyless_wallets_account_id_unique").on(t.accountId),
+    check("pro_keyless_wallets_payer_check", sql`${t.payer} ~ '^0x[0-9a-f]{40}$'`),
+  ],
+);
+
+/** 鍵の取り戻し署名は 1 回だけ（本文の sha256）。SQL: scripts/sql/2026-12-12-pro-keyless.sql */
+export const proKeylessRecoveryUses = pgTable(
+  "pro_keyless_recovery_uses",
+  {
+    messageHash: text("message_hash").primaryKey(),
+    payer: text("payer").notNull(),
+    purpose: text("purpose").notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("pro_keyless_recovery_uses_message_hash_check", sql`${t.messageHash} ~ '^[0-9a-f]{64}$'`),
+    check("pro_keyless_recovery_uses_payer_check", sql`${t.payer} ~ '^0x[0-9a-f]{40}$'`),
+  ],
+);
+
 export const prepaidPurchases = pgTable(
   "prepaid_purchases",
   {
