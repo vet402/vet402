@@ -125,6 +125,7 @@ flowchart TD
 | `examples/` | `hackathon-starter` / `agentkit-spend-guard` / `x402-trust-gate` |
 | `tests/` | `tsx --test`。DB系は `TEST_DATABASE_URL` でゲート |
 | `docs/` | 本書・OpenAPI・ランブック・申請素材（`docs/applications/`） |
+| `scripts/shots/` | スクリーンショット取得（`capture.mjs`）。`shots_fix2/` から移した |
 
 ## 8. 横断原則
 
