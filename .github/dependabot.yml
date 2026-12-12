@@ -7,41 +7,57 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/sdk"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/middleware"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/mcp-server"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/vet402"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/langchain"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/ai-sdk"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: npm
     directory: "/packages/agentkit"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
