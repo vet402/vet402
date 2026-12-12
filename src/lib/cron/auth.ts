@@ -1,3 +1,7 @@
+// ============================================================
+// authorizeCron を export する。
+// 入口: authorizeCron。
+// ============================================================
 import { secureCompare } from "@/lib/util/secure-compare";
 import { ensureProductionConfig } from "@/lib/config/env";
 
