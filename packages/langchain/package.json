@@ -24,7 +24,7 @@
   "devDependencies": {
     "@langchain/core": "^1.4.1",
     "@types/node": "^22.20.1",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "description": "LangChain tool that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
