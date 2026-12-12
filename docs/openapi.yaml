@@ -7818,6 +7818,14 @@ paths:
         keyless_daily_limit_calls counts answers past the free decision cap, summed across that UTC week
         (HTTP 402 when a payment rail is configured, HTTP 429 when it is not).
         Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
+        pro splits new and still-active Pro by USDC and card. Wallets vet402 pays from and keys labeled
+        self are own, and other buyers are external. Card counts stay not_applied until a subscription
+        ledger exists. A missing payment ledger is not_applied, which is different from 0.
+        revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending
+        with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic.
+        keyless_caller_daily is the distribution of key-less check and decision calls per UTC day.
+        The caller is a sha256 of a salt that is replaced when the UTC day changes, plus the IP address.
+        The IP address is not stored and callers cannot be tied across days.
         Key-less. 60 requests per minute.
       security: []
       parameters:
@@ -7833,7 +7841,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, withholding, excluded_clients, note, keyless_daily_limit_calls]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, pro, keyless_caller_daily, withholding, excluded_clients, note, keyless_daily_limit_calls]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7907,6 +7915,61 @@ paths:
                   keyless_daily_limit_calls:
                     type: integer
                     description: Answers past the free decision cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                  pro:
+                    type: object
+                    required: [external_new, external_active, own_new, own_active, revenue_atomic, revenue_4w_atomic, revenue_4w_own_atomic, stripe, own_key]
+                    properties:
+                      external_new: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      external_active: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      own_new: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      own_active: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      revenue_atomic:
+                        type: object
+                        properties:
+                          usdc_external: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                          usdc_own: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                          stripe_external: { type: string, enum: [not_applied] }
+                          stripe_own: { type: string, enum: [not_applied] }
+                      revenue_4w_atomic: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                      revenue_4w_own_atomic: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                      stripe: { type: string, enum: [not_applied] }
+                      own_key: { type: string, enum: [ok, not_applied] }
+                  keyless_caller_daily:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: { type: string, enum: [not_applied, collecting, partial, ready] }
+                      missing: { type: array, items: { type: string } }
+                      observed_from: { type: string, format: date, nullable: true }
+                      days_elapsed: { type: integer }
+                      days_observed: { type: integer }
+                      first_full_week_start: { type: string, format: date, nullable: true }
+                      days_until_full_week: { type: integer, nullable: true }
+                      full_week_needs_utc_days: { type: integer, example: 7 }
+                      top10:
+                        type: object
+                        nullable: true
+                        properties:
+                          n: { type: integer }
+                          p50: { type: integer, nullable: true }
+                          p90: { type: integer, nullable: true }
+                          max: { type: integer, nullable: true }
+                      rank:
+                        type: object
+                        nullable: true
+                        properties:
+                          "1": { type: integer, nullable: true }
+                          "5": { type: integer, nullable: true }
+                          "10": { type: integer, nullable: true }
+                      callers_at_least:
+                        type: object
+                        nullable: true
+                        properties:
+                          "100": { type: integer }
+                          "50": { type: integer }
+                          "30": { type: integer }
+                          "20": { type: integer }
+                      note: { type: string }
         "400":
           description: "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
           content:
@@ -10712,6 +10775,24 @@ components:
           type: string
           nullable: true
 
+    WeeklyAtomicOrNotApplied:
+      oneOf:
+        - type: string
+          description: Integer USDC base units as a decimal string.
+        - type: string
+          enum: [not_applied]
+    WeeklyProRailCount:
+      type: object
+      required: [usdc, stripe]
+      properties:
+        usdc:
+          oneOf:
+            - type: integer
+            - type: string
+              enum: [not_applied]
+        stripe:
+          type: string
+          enum: [not_applied]
     ErrorResponse:
       type: object
       properties:

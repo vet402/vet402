@@ -33,7 +33,15 @@ export type PurgeLogsResult = {
    * null when the table does not exist yet (DDL not applied) — not the same as 0 deleted.
    */
   lookupCallersDeleted: number | null;
+  /**
+   * keyless_decision_caller_days と day salts older than KEYLESS_DECISION_CALLER_RETENTION_DAYS.
+   * null when the tables are not in this database yet.
+   */
+  keylessDecisionCallerDaysDeleted: number | null;
 };
+
+/** 日次の呼び手ハッシュを残す日数。週の口は直近の週を読むので、90 日あれば 4 週の分布が残る。 */
+export const KEYLESS_DECISION_CALLER_RETENTION_DAYS = 90;
 
 /** decision_lookup_callers の保持日数。C2 の昇格は直近 7 日の問い合わせを見るので、それより 1 日長く持つ。 */
 export const LOOKUP_CALLER_RETENTION_DAYS = 8;
@@ -183,8 +191,25 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
     if (!isMissingSchemaError(error)) throw error;
   }
 
+  // 2026-12-12: 日次の呼び手ハッシュは週の口に出すので、当日と前日だけでは足りない。90 日より古い行と塩を消す。
+  // 表が無い DB では null。IP は列に無い。
+  let keylessDecisionCallerDaysDeleted: number | null = null;
+  try {
+    const callerCutoff = new Date(Date.now() - KEYLESS_DECISION_CALLER_RETENTION_DAYS * MS_PER_DAY).toISOString().slice(0, 10);
+    const days = sqlDeleteCount(
+      await db.execute(sql`DELETE FROM keyless_decision_caller_days WHERE day < ${callerCutoff}::date`),
+    );
+    const salts = sqlDeleteCount(
+      await db.execute(sql`DELETE FROM keyless_decision_day_salts WHERE day < ${callerCutoff}::date`),
+    );
+    keylessDecisionCallerDaysDeleted = days + salts;
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
   return {
     lookupCallersDeleted,
+    keylessDecisionCallerDaysDeleted,
     keylessDailyUsageDeleted,
     unlinkedTrustEventsDeleted: sqlDeleteCount(unlinkedDeleted),
     trustEventsDeleted: sqlDeleteCount(freeDeleted) + sqlDeleteCount(paidDeleted),

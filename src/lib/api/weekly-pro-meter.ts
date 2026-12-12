@@ -1,0 +1,473 @@
+// 週の口の Pro と、鍵なし呼び手の UTC 日ごとの分布（2026-12-12）。
+// 呼び手は日ごとの塩 + IP の sha256。IP も UA も保存しない。日をまたいで同じ呼び手とは結ばない。
+import { createHash, randomBytes } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
+import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
+import { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { rowsOf } from "@/lib/settlements/upsert";
+import { logAndSwallowSafe } from "@/lib/util/log-safe";
+
+export const CALLER_DAILY_FULL_WEEK_DAYS = 7;
+export const CALLER_DAILY_TABLES = ["keyless_decision_caller_days", "keyless_decision_day_salts"] as const;
+export const NOT_APPLIED = "not_applied" as const;
+
+export type NotApplied = typeof NOT_APPLIED;
+export type RailCount = number | NotApplied;
+
+export type UsdcProPayment = { isOwnWallet: boolean; ownKey: boolean; amountAtomic: string };
+
+export type WeeklyPro = {
+  external_new: { usdc: RailCount; stripe: NotApplied };
+  external_active: { usdc: RailCount; stripe: NotApplied };
+  own_new: { usdc: RailCount; stripe: NotApplied };
+  own_active: { usdc: RailCount; stripe: NotApplied };
+  revenue_atomic: {
+    usdc_external: string | NotApplied;
+    usdc_own: string | NotApplied;
+    stripe_external: NotApplied;
+    stripe_own: NotApplied;
+  };
+  /** 直近4週の利用料（Pro 購入を除く、自社の財布を除く）の合計。4週を1か月分として足す。 */
+  revenue_4w_atomic: string | NotApplied;
+  revenue_4w_own_atomic: string | NotApplied;
+  /** カードの Pro を始めた時刻の表が無い。0 と区別するため文字列のまま。 */
+  stripe: NotApplied;
+  /** 自社の鍵（owner_relation=self）を支払いへ結び付けられたか。 */
+  own_key: "ok" | NotApplied;
+};
+
+export type CallerDailySummary = {
+  top10: { n: number; p50: number | null; p90: number | null; max: number | null };
+  rank: { "1": number | null; "5": number | null; "10": number | null };
+  callers_at_least: { "100": number; "50": number; "30": number; "20": number };
+};
+
+export type CallerDailyWindow = {
+  status: "collecting" | "partial" | "ready";
+  observed_from: string | null;
+  days_elapsed: number;
+  days_observed: number;
+  first_full_week_start: string | null;
+  days_until_full_week: number | null;
+};
+
+export type KeylessCallerDailyPublic =
+  | { status: NotApplied; missing: string[] }
+  | (CallerDailyWindow & {
+      full_week_needs_utc_days: typeof CALLER_DAILY_FULL_WEEK_DAYS;
+      top10: CallerDailySummary["top10"] | null;
+      rank: CallerDailySummary["rank"] | null;
+      callers_at_least: CallerDailySummary["callers_at_least"] | null;
+      note: string;
+    });
+
+export const KEYLESS_CALLER_DAILY_NOTE =
+  "Caller-days of key-less calls that got a 200 answer on check, decision, resource decision and MCP tools. vet402 monitors, the site and crawlers are left out. The caller is sha256 of a salt that is replaced when the UTC day changes, plus the IP address. The IP address is not stored and the same caller cannot be tied across days. top10 is the p50, p90 and max of the ten highest caller-day counts in the observed days. rank is the 1st, 5th and 10th of those counts. callers_at_least counts caller-days at or above 100, 50, 30 and 20. A count of 100 does not mean the free decision cap was hit, because seller checks stay outside that cap. collecting means no day has been recorded yet, so the counts are null. partial means the week started before recording, so the counts cover only the recorded days. ready means each elapsed day of the week is inside the recording. A full week needs 7 UTC days from a Monday on or after the first recorded day.";
+
+type AppDb = NonNullable<ReturnType<typeof getDb>>;
+
+export function keylessDecisionCallerHash(saltHex: string, ip: string): string {
+  return createHash("sha256").update(Buffer.from(saltHex, "hex")).update(ip).update("\n").digest("hex");
+}
+
+/** 昇順の配列に対する nearest-rank。p は 0 より大きく 100 以下。 */
+export function percentileNearestRank(sortedAsc: readonly number[], p: number): number | null {
+  const n = sortedAsc.length;
+  if (n === 0) return null;
+  const rank = Math.ceil((p / 100) * n);
+  const idx = Math.min(n, Math.max(1, rank)) - 1;
+  return sortedAsc[idx] ?? null;
+}
+
+export function summarizeCallerDailyCounts(counts: readonly number[]): CallerDailySummary {
+  const desc = counts.filter((n) => Number.isFinite(n)).map((n) => Math.trunc(n)).sort((a, b) => b - a);
+  const top = desc.slice(0, 10);
+  const asc = [...top].sort((a, b) => a - b);
+  const at = (min: number) => desc.filter((c) => c >= min).length;
+  const rankAt = (index: number) => (index < desc.length ? desc[index]! : null);
+  return {
+    top10: { n: top.length, p50: percentileNearestRank(asc, 50), p90: percentileNearestRank(asc, 90), max: top[0] ?? null },
+    rank: { "1": rankAt(0), "5": rankAt(4), "10": rankAt(9) },
+    callers_at_least: { "100": at(100), "50": at(50), "30": at(30), "20": at(20) },
+  };
+}
+
+function atomicOf(v: unknown): bigint {
+  const s = String(v ?? "0").split(".")[0] ?? "0";
+  return /^-?\d+$/.test(s) ? BigInt(s) : BigInt(0);
+}
+
+export function splitUsdcProNew(rows: readonly UsdcProPayment[]): {
+  external_new: number;
+  own_new: number;
+  external_revenue_atomic: string;
+  own_revenue_atomic: string;
+} {
+  let external = 0;
+  let own = 0;
+  let externalRevenue = BigInt(0);
+  let ownRevenue = BigInt(0);
+  for (const row of rows) {
+    const amount = atomicOf(row.amountAtomic);
+    if (row.isOwnWallet || row.ownKey) {
+      own += 1;
+      ownRevenue += amount;
+    } else {
+      external += 1;
+      externalRevenue += amount;
+    }
+  }
+  return {
+    external_new: external,
+    own_new: own,
+    external_revenue_atomic: externalRevenue.toString(),
+    own_revenue_atomic: ownRevenue.toString(),
+  };
+}
+
+/** 週末の瞬間（翌月曜 00:00 UTC）を、付与の開始より後かつ終わりより前がまたぐ。 */
+export function grantCoversWeekEnd(grantedAt: Date, periodEnd: Date, weekEnd: Date): boolean {
+  return grantedAt.getTime() < weekEnd.getTime() && periodEnd.getTime() > weekEnd.getTime();
+}
+
+export function buildWeeklyPro(input: {
+  payments: readonly UsdcProPayment[] | null;
+  active: readonly { own: boolean }[] | null;
+  usage4w: { external: string; own: string } | null;
+  ownKey?: "ok" | NotApplied;
+}): WeeklyPro {
+  const stripe = NOT_APPLIED;
+  const ownKey = input.payments === null ? NOT_APPLIED : (input.ownKey ?? "ok");
+  if (input.payments === null) {
+    return {
+      external_new: { usdc: NOT_APPLIED, stripe },
+      external_active: { usdc: NOT_APPLIED, stripe },
+      own_new: { usdc: NOT_APPLIED, stripe },
+      own_active: { usdc: NOT_APPLIED, stripe },
+      revenue_atomic: {
+        usdc_external: NOT_APPLIED,
+        usdc_own: NOT_APPLIED,
+        stripe_external: stripe,
+        stripe_own: stripe,
+      },
+      revenue_4w_atomic: NOT_APPLIED,
+      revenue_4w_own_atomic: NOT_APPLIED,
+      stripe,
+      own_key: NOT_APPLIED,
+    };
+  }
+  const split = splitUsdcProNew(input.payments);
+  let externalActive: RailCount = NOT_APPLIED;
+  let ownActive: RailCount = NOT_APPLIED;
+  if (input.active) {
+    externalActive = 0;
+    ownActive = 0;
+    for (const row of input.active) {
+      if (row.own) ownActive += 1;
+      else externalActive += 1;
+    }
+  }
+  return {
+    external_new: { usdc: split.external_new, stripe },
+    external_active: { usdc: externalActive, stripe },
+    own_new: { usdc: split.own_new, stripe },
+    own_active: { usdc: ownActive, stripe },
+    revenue_atomic: {
+      usdc_external: split.external_revenue_atomic,
+      usdc_own: split.own_revenue_atomic,
+      stripe_external: stripe,
+      stripe_own: stripe,
+    },
+    revenue_4w_atomic: input.usage4w ? atomicOf(input.usage4w.external).toString() : NOT_APPLIED,
+    revenue_4w_own_atomic: input.usage4w ? atomicOf(input.usage4w.own).toString() : NOT_APPLIED,
+    stripe,
+    own_key: ownKey,
+  };
+}
+
+export function addUtcDays(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function enumerateUtcDays(startInclusive: string, endExclusive: string): string[] {
+  const out: string[] = [];
+  for (let day = startInclusive; day < endExclusive; day = addUtcDays(day, 1)) out.push(day);
+  return out;
+}
+
+function daysBetween(fromDay: string, toDay: string): number {
+  const from = Date.parse(`${fromDay}T00:00:00.000Z`);
+  const to = Date.parse(`${toDay}T00:00:00.000Z`);
+  return Math.round((to - from) / 86_400_000);
+}
+
+export function firstFullWeekStart(observedFrom: string): string {
+  const monday = utcWeekStart(new Date(`${observedFrom}T00:00:00.000Z`));
+  return monday === observedFrom ? monday : addUtcWeeks(monday, 1);
+}
+
+export function callerDailyWindow(input: {
+  weekStart: string;
+  weekEnd: string;
+  now: Date;
+  observedFrom: string | null;
+}): CallerDailyWindow {
+  const today = utcDay(input.now);
+  const elapsedEnd = today < input.weekEnd ? addUtcDays(today, 1) : input.weekEnd;
+  const elapsed = enumerateUtcDays(input.weekStart, elapsedEnd > input.weekStart ? elapsedEnd : input.weekStart);
+  if (!input.observedFrom) {
+    return {
+      status: "collecting",
+      observed_from: null,
+      days_elapsed: elapsed.length,
+      days_observed: 0,
+      first_full_week_start: null,
+      days_until_full_week: CALLER_DAILY_FULL_WEEK_DAYS,
+    };
+  }
+  const observed = elapsed.filter((day) => day >= input.observedFrom!);
+  const ready = elapsed.length > 0 && observed.length === elapsed.length;
+  const first = firstFullWeekStart(input.observedFrom);
+  const usableOn = addUtcDays(first, CALLER_DAILY_FULL_WEEK_DAYS);
+  return {
+    status: ready ? "ready" : "partial",
+    observed_from: input.observedFrom,
+    days_elapsed: elapsed.length,
+    days_observed: observed.length,
+    first_full_week_start: first,
+    days_until_full_week: Math.max(0, daysBetween(today, usableOn)),
+  };
+}
+
+function isTrue(v: unknown): boolean {
+  return v === true || v === "t" || v === "true";
+}
+
+async function presentTables(db: AppDb, names: readonly string[]): Promise<Set<string>> {
+  const rows = rowsOf<{ name: string; present: string | null }>(
+    await db.execute(sql`
+      SELECT t.name, to_regclass(t.name)::text AS present
+      FROM unnest(${`{${names.join(",")}}`}::text[]) AS t(name)
+    `),
+  );
+  return new Set(rows.filter((r) => r.present).map((r) => r.name));
+}
+
+async function columnPresent(db: AppDb, table: string, column: string): Promise<boolean> {
+  const rows = rowsOf<{ n: number }>(
+    await db.execute(sql`
+      SELECT 1::int AS n FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = ${table} AND column_name = ${column}
+      LIMIT 1
+    `),
+  );
+  return rows.length > 0;
+}
+
+export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: string): Promise<WeeklyPro> {
+  const present = await presentTables(db, ["x402_overage_payments", "pro_usdc_grants", "api_keys"]);
+  if (!present.has("x402_overage_payments")) {
+    return buildWeeklyPro({ payments: null, active: null, usage4w: null });
+  }
+  const hasPaymentKey = await columnPresent(db, "x402_overage_payments", "payment_key");
+  const payments = rowsOf<{ is_own_wallet: boolean; amount_atomic: string; payment_key: string | null }>(
+    await db.execute(
+      hasPaymentKey
+        ? sql`
+            SELECT is_own_wallet, amount_atomic, payment_key
+            FROM x402_overage_payments
+            WHERE route = ${PRO_USDC_ROUTE}
+              AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
+              AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+          `
+        : sql`
+            SELECT is_own_wallet, amount_atomic, NULL::text AS payment_key
+            FROM x402_overage_payments
+            WHERE route = ${PRO_USDC_ROUTE}
+              AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
+              AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+          `,
+    ),
+  );
+
+  let ownKeys = new Set<string>();
+  let ownKey: "ok" | NotApplied = "ok";
+  const canJoinKeys = hasPaymentKey && present.has("pro_usdc_grants") && present.has("api_keys");
+  if (!canJoinKeys) {
+    ownKey = NOT_APPLIED;
+  } else {
+    try {
+      const linked = rowsOf<{ payment_key: string }>(
+        await db.execute(sql`
+          SELECT g.payment_key
+          FROM pro_usdc_grants g
+          JOIN api_keys k ON k.user_id = g.account_id
+          WHERE k.owner_relation = 'self' AND g.payment_key IS NOT NULL
+        `),
+      );
+      ownKeys = new Set(linked.map((r) => r.payment_key));
+    } catch (error) {
+      if (!isMissingSchemaError(error)) throw error;
+      ownKey = NOT_APPLIED;
+    }
+  }
+
+  const start4 = addUtcWeeks(weekStart, -3);
+  const usage = rowsOf<{ external: string; own: string }>(
+    await db.execute(sql`
+      SELECT COALESCE(sum(amount_atomic::numeric) FILTER (WHERE NOT is_own_wallet), 0)::text AS external,
+             COALESCE(sum(amount_atomic::numeric) FILTER (WHERE is_own_wallet), 0)::text AS own
+      FROM x402_overage_payments
+      WHERE route IS DISTINCT FROM ${PRO_USDC_ROUTE}
+        AND settled_at >= (${start4}::date::timestamp AT TIME ZONE 'UTC')
+        AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+    `),
+  )[0];
+
+  let active: { own: boolean }[] | null = null;
+  if (present.has("pro_usdc_grants")) {
+    const selfAccounts = new Set<string>();
+    if (present.has("api_keys") && ownKey === "ok") {
+      try {
+        const ids = rowsOf<{ account_id: string }>(
+          await db.execute(sql`
+            SELECT DISTINCT user_id::text AS account_id FROM api_keys
+            WHERE owner_relation = 'self' AND user_id IS NOT NULL
+          `),
+        );
+        for (const row of ids) selfAccounts.add(row.account_id);
+      } catch (error) {
+        if (!isMissingSchemaError(error)) throw error;
+        ownKey = NOT_APPLIED;
+      }
+    }
+    try {
+      const grants = rowsOf<{ account_id: string; own_wallet: boolean }>(
+        await db.execute(
+          hasPaymentKey
+            ? sql`
+                SELECT g.account_id::text AS account_id,
+                       bool_or(COALESCE(p.is_own_wallet, false)) AS own_wallet
+                FROM pro_usdc_grants g
+                LEFT JOIN x402_overage_payments p ON p.payment_key = g.payment_key
+                WHERE g.granted_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+                  AND g.period_end > (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+                GROUP BY g.account_id
+              `
+            : sql`
+                SELECT g.account_id::text AS account_id, false AS own_wallet
+                FROM pro_usdc_grants g
+                WHERE g.granted_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+                  AND g.period_end > (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+                GROUP BY g.account_id
+              `,
+        ),
+      );
+      active = grants.map((g) => ({ own: isTrue(g.own_wallet) || selfAccounts.has(g.account_id) }));
+    } catch (error) {
+      if (!isMissingSchemaError(error)) throw error;
+      active = null;
+    }
+  }
+
+  return buildWeeklyPro({
+    payments: payments.map((p) => ({
+      isOwnWallet: isTrue(p.is_own_wallet),
+      ownKey: p.payment_key !== null && ownKeys.has(p.payment_key),
+      amountAtomic: String(p.amount_atomic),
+    })),
+    active,
+    usage4w: { external: usage?.external ?? "0", own: usage?.own ?? "0" },
+    ownKey,
+  });
+}
+
+export async function loadKeylessCallerDaily(
+  db: AppDb,
+  weekStart: string,
+  weekEnd: string,
+  now: Date,
+): Promise<KeylessCallerDailyPublic> {
+  const present = await presentTables(db, CALLER_DAILY_TABLES);
+  const missing = CALLER_DAILY_TABLES.filter((name) => !present.has(name));
+  if (missing.length > 0) return { status: NOT_APPLIED, missing: [...missing] };
+
+  const observed = rowsOf<{ observed_from: string | null }>(
+    await db.execute(sql`SELECT min(day)::text AS observed_from FROM keyless_decision_day_salts`),
+  )[0];
+  const window = callerDailyWindow({
+    weekStart,
+    weekEnd,
+    now,
+    observedFrom: observed?.observed_from ?? null,
+  });
+  if (window.status === "collecting") {
+    return {
+      ...window,
+      full_week_needs_utc_days: CALLER_DAILY_FULL_WEEK_DAYS,
+      top10: null,
+      rank: null,
+      callers_at_least: null,
+      note: KEYLESS_CALLER_DAILY_NOTE,
+    };
+  }
+  const counts = rowsOf<{ calls: number | string }>(
+    await db.execute(sql`
+      SELECT calls FROM keyless_decision_caller_days
+      WHERE day >= ${weekStart}::date AND day < ${weekEnd}::date
+        AND day >= ${window.observed_from}::date
+    `),
+  );
+  const summary = summarizeCallerDailyCounts(counts.map((r) => Number(r.calls)));
+  return {
+    ...window,
+    full_week_needs_utc_days: CALLER_DAILY_FULL_WEEK_DAYS,
+    top10: summary.top10,
+    rank: summary.rank,
+    callers_at_least: summary.callers_at_least,
+    note: KEYLESS_CALLER_DAILY_NOTE,
+  };
+}
+
+async function ensureDaySalt(db: AppDb, day: string): Promise<string | null> {
+  const rows = rowsOf<{ salt: string }>(
+    await db.execute(sql`SELECT salt FROM keyless_decision_day_salts WHERE day = ${day}::date`),
+  );
+  if (rows[0]?.salt) return rows[0].salt;
+  const salt = randomBytes(32).toString("hex");
+  await db.execute(sql`
+    INSERT INTO keyless_decision_day_salts (day, salt)
+    VALUES (${day}::date, ${salt})
+    ON CONFLICT (day) DO NOTHING
+  `);
+  const again = rowsOf<{ salt: string }>(
+    await db.execute(sql`SELECT salt FROM keyless_decision_day_salts WHERE day = ${day}::date`),
+  );
+  return again[0]?.salt ?? null;
+}
+
+/** IP はハッシュの材料だけに使い、表にもログにも残さない。空と unknown は数えない。 */
+export async function recordKeylessDecisionCaller(ip: string, now: Date = new Date()): Promise<void> {
+  if (!ip || ip === "unknown") return;
+  const db = getDb();
+  if (!db) return;
+  try {
+    const day = utcDay(now);
+    const salt = await ensureDaySalt(db, day);
+    if (!salt) return;
+    const callerHash = keylessDecisionCallerHash(salt, ip);
+    await db.execute(sql`
+      INSERT INTO keyless_decision_caller_days (day, caller_hash, calls)
+      VALUES (${day}::date, ${callerHash}, 1)
+      ON CONFLICT (day, caller_hash)
+      DO UPDATE SET calls = keyless_decision_caller_days.calls + 1
+    `);
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("keyless_decision_caller.record")(error);
+  }
+}

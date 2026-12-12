@@ -2138,6 +2138,25 @@ export const keylessWeekSalts = pgTable("keyless_week_salts", {
   salt: text("salt").notNull(),
 });
 
+/**
+ * 鍵なし判定の日次分布（2026-12-12）。caller_hash = sha256(その日の塩 + IP)。IP は持たない。
+ * 塩が日ごとなので、日をまたいで同じ呼び手とは結べない。SQL: scripts/sql/2026-12-12-keyless-caller-daily.sql
+ */
+export const keylessDecisionDaySalts = pgTable("keyless_decision_day_salts", {
+  day: date("day", { mode: "string" }).primaryKey(),
+  salt: text("salt").notNull(),
+});
+
+export const keylessDecisionCallerDays = pgTable(
+  "keyless_decision_caller_days",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    callerHash: text("caller_hash").notNull(),
+    calls: integer("calls").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.callerHash] })],
+);
+
 /** One row per caller hash per UTC day (no IP, no UA). */
 export const keylessCallerDays = pgTable(
   "keyless_caller_days",
