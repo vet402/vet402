@@ -1,3 +1,7 @@
+// ============================================================
+// ApiKeyRecord、MAX_KEYS_PER_OWNER、hashApiKey、generateApiKey、normalizePlan、verifyApiKey、touchApiKeyUsage、createApiKey、ほか 7 個 を export する。
+// 入口: ApiKeyRecord、MAX_KEYS_PER_OWNER、hashApiKey、generateApiKey、normalizePlan、verifyApiKey、touchApiKeyUsage、createApiKey、getApiKeyById、revokeApiKey、rotateApiKey、ensureOwnerUserId、ほか 3 個。
+// ============================================================
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, count, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";

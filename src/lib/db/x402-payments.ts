@@ -1,3 +1,7 @@
+// ============================================================
+// X402PaymentStats、RecordX402PaymentInput、recordX402Payment、getX402PaymentStats、keepIndependentByFunder、PayeeStats、getPayeeStats、countX402PaymentsForApiKey、ほか 5 個 を export する。
+// 入口: X402PaymentStats、RecordX402PaymentInput、recordX402Payment、getX402PaymentStats、keepIndependentByFunder、PayeeStats、getPayeeStats、countX402PaymentsForApiKey、countTotalX402Payments、countRecentX402Payments、countDistinctPaymentWallets、X402PaymentRow、ほか 1 個。
+// ============================================================
 import { and, count, countDistinct, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";

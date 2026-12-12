@@ -1,3 +1,7 @@
+// ============================================================
+// ListType、CustomerListEntry、ManualListPolicy、lookupManualListPolicy、lookupManualList、listCustomerEntries、addCustomerListEntry、removeGlobalBlacklistEntry、ほか 3 個 を export する。
+// 入口: ListType、CustomerListEntry、ManualListPolicy、lookupManualListPolicy、lookupManualList、listCustomerEntries、addCustomerListEntry、removeGlobalBlacklistEntry、removeCustomerListEntry、importCustomerListEntries、MAX_CSV_ENTRIES。
+// ============================================================
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { ensureOwnerUserId } from "./api-keys";
 import { getDb } from "./client";

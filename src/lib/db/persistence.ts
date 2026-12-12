@@ -1,3 +1,7 @@
+// ============================================================
+// persistScoreResult、persistPayeeScoreResult、getScoreHistory を export する。
+// 入口: persistScoreResult、persistPayeeScoreResult、getScoreHistory。
+// ============================================================
 import { desc, eq, and } from "drizzle-orm";
 import { getDb } from "./client";
 import { trustEvents } from "./schema";

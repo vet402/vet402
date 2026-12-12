@@ -1,3 +1,7 @@
+// ============================================================
+// ObservedPurchaseStats、ObservedDeliveryStats、RecordObservedPurchaseInput、recordObservedPurchase、getObservedPurchaseStats、getObservedDeliveryStats を export する。
+// 入口: ObservedPurchaseStats、ObservedDeliveryStats、RecordObservedPurchaseInput、recordObservedPurchase、getObservedPurchaseStats、getObservedDeliveryStats。
+// ============================================================
 import { and, countDistinct, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
