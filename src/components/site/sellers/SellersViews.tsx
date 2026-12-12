@@ -1616,8 +1616,8 @@ export function SellerNonBaseListingsSection({ host, listings }: { host: string;
         Listings on other chains
       </h2>
       <p className="doc-p">
-        {host} also has listings outside Base, on {chainPhrase(listings.map((l) => l.chain))}. vet402 bought them too. The
-        latest purchase of each is below.
+        {host} also has listings outside Base, on {chainPhrase(listings.map((l) => l.chain))}. vet402 tried to buy them too.
+        The latest attempt for each is below.
       </p>
       <OtherChainListingsTable listings={listings} />
     </section>

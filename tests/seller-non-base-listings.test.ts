@@ -31,6 +31,10 @@ const other = buildSellerOtherChains(
     { resourceKey: "api.xona.example/base", catalogNetwork: "eip155:8453", facts: r({ endpointId: "b1", attemptedAt: "2026-09-16T00:01:31Z" }) },
     // カタログは Base・支払いは別チェーン（Base の行の otherChain として既に出る）
     { resourceKey: "api.xona.example/base2", catalogNetwork: "eip155:8453", facts: r({ endpointId: "b2", network: SOL }) },
+    // カタログは Solana・支払いは Base（Base の頁には出ないので、ここに出す）
+    { resourceKey: "api.xona.example/sol-paid-on-base", catalogNetwork: SOL, facts: r({ endpointId: "s3", network: "eip155:8453" }) },
+    // カタログの network が分からず、購入行も network なし（どこのチェーンか言えないので出さない）
+    { resourceKey: "api.xona.example/unknown", catalogNetwork: null, facts: r({ endpointId: "u1", network: null, status: "no_402", httpStatusPaid: null }) },
     // 支払い前に止まった他チェーンの出品（network なし）
     { resourceKey: "api.xona.example/unpaid", catalogNetwork: SOL, facts: r({ endpointId: "s2", network: null, status: "no_402", httpStatusPaid: null, attemptedAt: "2026-12-12T01:00:00Z" }) },
   ],
@@ -39,8 +43,10 @@ const other = buildSellerOtherChains(
 
 test("only listings whose catalog and purchase are both outside Base are added", () => {
   const extra = sellerNonBaseListings(other);
-  assert.deepEqual(extra.map((l) => l.endpointId).sort(), ["s1", "s2"]);
+  assert.deepEqual(extra.map((l) => l.endpointId).sort(), ["s1", "s2", "s3"]);
   assert.deepEqual(sellerNonBaseListings(null), []);
+  assert.equal(extra.find((l) => l.endpointId === "s3")?.chain, "Solana");
+  assert.equal(extra.some((l) => l.chain === "Base"), false);
 });
 
 test("the title date is the newest settled purchase, and an unsettled newer row does not move it", () => {

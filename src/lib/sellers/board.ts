@@ -684,7 +684,14 @@ const isBaseNetworkId = (n: string | null | undefined) => !!n && BASE_NETWORK_ID
  */
 export function sellerNonBaseListings(other: SellerOtherChains | null): OtherChainListing[] {
   if (!other) return [];
-  return other.listings.filter((l) => !isBaseNetworkId(l.catalogNetwork ?? null) && !isBaseNetworkId(l.latest.facts.network));
+  // Base の頁が出すのはカタログが Base の出品だけ。カタログが Base 以外なら、Base で払った行でもここに出す。
+  // カタログの network が分からない出品だけ、購入行の network で決める。
+  // 節の「Chain」はカタログの network（Base で払った行でも、出品のチェーンを書く）。
+  return other.listings
+    .filter((l) =>
+      l.catalogNetwork ? !isBaseNetworkId(l.catalogNetwork) : !!l.latest.facts.network && !isBaseNetworkId(l.latest.facts.network),
+    )
+    .map((l) => (l.catalogNetwork ? { ...l, chain: paymentChainLabel(l.catalogNetwork) } : l));
 }
 
 /** 題の「last bought」: Base の頁の値と、足した Base 以外の出品の最新の settled の新しい方。 */
