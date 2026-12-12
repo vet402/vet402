@@ -165,10 +165,18 @@ export function pendingSellerRetestRequests(
   todayUtc: string,
   attemptedToday: Set<string> = new Set(),
   limit = SELLER_RETEST_MAX_PER_RUN,
+  priorityHosts: ReadonlySet<string> = new Set(),
 ): SellerRetestRequest[] {
+  const ranked = catalog.map((req, index) => ({
+    req,
+    index,
+    first: priorityHosts.has(req.sellerDomain.toLowerCase()) ? 0 : 1,
+  }));
+  ranked.sort((a, b) => a.first - b.first || a.index - b.index);
   const out: SellerRetestRequest[] = [];
-  for (const req of catalog) {
+  for (const item of ranked) {
     if (out.length >= limit) break;
+    const req = item.req;
     if (completed.has(req.id)) continue;
     if (attemptedToday.has(req.id)) continue;
     if (!isSellerRetestRequestActive(req, todayUtc)) continue;

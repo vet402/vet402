@@ -38,6 +38,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { activeSellerPlanHosts } from "@/lib/billing/seller-plan-hosts";
 import { utcDayStart } from "@/lib/db/utc-day";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
@@ -3558,12 +3559,19 @@ export async function runL1Batch(
     const sellerCatalog = options.sellerRetestCatalog ?? sellerRetestCatalogForBatch();
     const completedSeller = await completedSellerRequestIds(db);
     const attemptedToday = await sellerRequestIdsAttemptedToday(db);
+    let sellerPlanHosts = new Set<string>();
+    try {
+      sellerPlanHosts = await activeSellerPlanHosts(db);
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.seller_plan_hosts", redactedError(error));
+    }
     const sellerPendingAll = pendingSellerRetestRequests(
       sellerCatalog,
       completedSeller,
       utcDateString(),
       attemptedToday,
       Number.MAX_SAFE_INTEGER,
+      sellerPlanHosts,
     );
     const sellerOverRunLimit = sellerPendingAll.slice(SELLER_RETEST_MAX_PER_RUN);
     const sellerPending = sellerPendingAll.slice(0, SELLER_RETEST_MAX_PER_RUN);
