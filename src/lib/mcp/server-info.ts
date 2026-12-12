@@ -1,3 +1,7 @@
+// ============================================================
+// MCP initialize の serverInfo。
+// 入口: MCP_SERVER_INFO。
+// ============================================================
 import serverJson from "../../../data/listings/mcp/server.json";
 
 /**
