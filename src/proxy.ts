@@ -24,7 +24,7 @@ function generateNonce(): string {
 }
 
 export async function proxy(request: NextRequest) {
-  // /docs is an HTML index. JSON clients are rewritten to a route that returns the 308 body.
+  // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
   const docsPath = request.nextUrl.pathname;
   if ((docsPath === "/docs" || docsPath === "/docs/") && wantsDocsJson(request.headers.get("accept"))) {

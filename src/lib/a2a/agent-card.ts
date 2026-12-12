@@ -4,13 +4,13 @@ import { SITE_URL } from "@/lib/site-url";
 
 /**
  * A2A agent card for the well-known path.
- * Skills name the HTTP endpoints that exist today. There is no A2A JSON-RPC
- * transport on this host, so the card does not declare one.
+ * supportedInterfaces points at the hosted MCP endpoint, which is JSON-RPC and
+ * exists as the /mcp rewrite. Skills name HTTP routes that exist today.
+ * There is no paid find route, so the card does not name one.
  */
 export function agentCardForSettled(settled: number | null) {
   const site = SITE_URL;
   return {
-    protocolVersion: "1.0.0",
     name: "vet402",
     description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
     version: "2026-12-12",
@@ -19,6 +19,13 @@ export function agentCardForSettled(settled: number | null) {
       organization: "vet402",
       url: site,
     },
+    supportedInterfaces: [
+      {
+        url: `${site}/mcp`,
+        protocolBinding: "JSONRPC",
+        protocolVersion: "1.0",
+      },
+    ],
     capabilities: {
       streaming: false,
       pushNotifications: false,

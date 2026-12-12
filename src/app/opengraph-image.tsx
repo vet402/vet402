@@ -1,8 +1,22 @@
-import { buildStaticRouteOg } from "@/lib/og/static-route-og";
-import { HOME_OG_DESCRIPTION, HOME_OG_IMAGE_ALT, HOME_OG_TITLE } from "@/lib/og/home-copy";
+import { normalizeOgTitle, ogRouteExports, renderOgImage } from "@/lib/og/og-card";
+import { HOME_OG_TITLE } from "@/lib/og/home-copy";
+import { homeDescription } from "@/lib/observatory/public-settled-count";
 
-const og = buildStaticRouteOg(HOME_OG_TITLE, HOME_OG_DESCRIPTION);
-export const alt = HOME_OG_IMAGE_ALT;
-export const size = og.size;
-export const contentType = og.contentType;
-export default og.Image;
+export const dynamic = "force-dynamic";
+
+async function homeOgCard() {
+  const title = normalizeOgTitle(HOME_OG_TITLE);
+  const description = await homeDescription();
+  return { title, description, alt: `${title}. ${description}` };
+}
+
+export default async function Image() {
+  const copy = await homeOgCard();
+  return renderOgImage(copy);
+}
+
+export async function generateImageMetadata() {
+  const copy = await homeOgCard();
+  const meta = ogRouteExports(copy.alt);
+  return [{ id: "home", alt: meta.alt, size: meta.size, contentType: meta.contentType }];
+}

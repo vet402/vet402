@@ -24,7 +24,7 @@ import {
   OBSERVATORY_OG_DESCRIPTION,
   OBSERVATORY_STATE_OG_DESCRIPTION,
 } from "@/lib/og/observatory-copy";
-import { HOME_OG_DESCRIPTION } from "@/lib/og/home-copy";
+import { HOME_OG_DESCRIPTION, homeBodyForSettledCount } from "@/lib/og/home-copy";
 import { OG_IMAGE_ALT, pageMetadata, webApiJsonLd } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -166,7 +166,8 @@ test("公開の meta description は 160 字以内で、トップは USDC だけ
   }
   const home = quotedDescription("src/app/page.tsx");
   assert.equal(home.includes("pays in USDC"), false);
-  assert.match(home, /17,000\+/);
+  assert.match(homeBodyForSettledCount(17_000), /17,000\+/);
+  assert.equal(home.includes("17,000"), false);
   assert.equal(/\b(we|our|us)\b/i.test(home), false);
   assert.equal(read("src/app/layout.tsx").includes("pays in USDC"), false);
 });

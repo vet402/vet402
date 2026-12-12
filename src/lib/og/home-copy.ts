@@ -16,16 +16,16 @@ export const HOME_CHECK_BUTTON = "Check a seller";
 export const HOME_SETTLED_CLAIM_MIN = 17_000;
 
 export const HOME_BODY_WITH_COUNT =
-  "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, ask which API delivered.";
+  "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, match a delivered API.";
 
 export const HOME_BODY_WITHOUT_COUNT =
-  "vet402 has paid x402 sellers with its own money. Before your agent pays, ask which API delivered.";
+  "vet402 has paid x402 sellers with its own money. Before your agent pays, match a delivered API.";
 
 /**
- * Static share-image description. The HTML meta description uses homeBodyForSettledCount
- * so a count under 17,000 does not keep the number.
+ * Static fallback with no count. The page, the meta description, and the share image
+ * call homeBodyForSettledCount so 17,000+ appears only when the public count qualifies.
  */
-export const HOME_OG_DESCRIPTION = HOME_BODY_WITH_COUNT;
+export const HOME_OG_DESCRIPTION = HOME_BODY_WITHOUT_COUNT;
 
 export const HOME_OG_IMAGE_ALT = `${HOME_OG_TITLE} ${HOME_OG_DESCRIPTION}`;
 

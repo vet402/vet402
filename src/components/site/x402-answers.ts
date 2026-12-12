@@ -75,8 +75,8 @@ export const STABLECOIN_PAYMENTS: AnswerPage = {
 export const CHECK_SELLER: AnswerPage = {
   question: "How do you check an x402 seller before paying?",
   path: "/x402/check-a-seller",
-  h1: "Is an x402 seller safe to pay? Check before your agent pays",
-  title: "Is an x402 seller safe to pay? Check before your agent pays",
+  h1: "vet402 checks an x402 seller before your agent pays",
+  title: "vet402 checks an x402 seller before your agent pays",
   description:
     "Before an AI agent pays an x402 seller, read the vet402 decision and the purchases already made. Compare the 402 with the last delivered purchase.",
   lead: [

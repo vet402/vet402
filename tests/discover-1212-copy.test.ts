@@ -6,7 +6,6 @@ import { agentCardForSettled } from "@/lib/a2a/agent-card";
 import {
   DOCS_INDEX_DESCRIPTION,
   DOCS_INDEX_TITLE,
-  DOCS_JSON_REDIRECT_BODY,
   docsJsonRedirect,
   wantsDocsJson,
 } from "@/lib/docs/docs-index";
@@ -35,7 +34,7 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
   assert.equal(HOME_CHECK_BUTTON, "Check a seller");
   assert.equal(
     HOME_BODY_WITH_COUNT,
-    "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, ask which API delivered.",
+    "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, match a delivered API.",
   );
   assert.ok(HOME_BODY_WITH_COUNT.length <= 155, String(HOME_BODY_WITH_COUNT.length));
   assert.ok(HOME_BODY_WITHOUT_COUNT.length <= 155, String(HOME_BODY_WITHOUT_COUNT.length));
@@ -88,12 +87,13 @@ test("agent card names find and check, both mouths, and no unpaid transport", ()
   const low = agentCardForSettled(16_999);
   for (const card of [high, low]) {
     const again = JSON.parse(JSON.stringify(card)) as typeof card;
-    assert.equal(again.protocolVersion, "1.0.0");
+    assert.equal("protocolVersion" in again, false);
     assert.equal(again.name, "vet402");
     assert.equal(again.capabilities.streaming, false);
     assert.equal(again.capabilities.pushNotifications, false);
     assert.equal("preferredTransport" in again, false);
-    assert.equal("supportedInterfaces" in again, false);
+    assert.equal(again.supportedInterfaces[0]?.protocolVersion, "1.0");
+    assert.equal(again.supportedInterfaces[0]?.url.endsWith("/mcp"), true);
     assert.deepEqual(
       again.skills.map((s) => s.id),
       ["find", "check"],
@@ -117,17 +117,18 @@ test("/docs HTML index keeps a title, and JSON callers still get the 308 body", 
   assert.equal(wantsDocsJson("application/json, text/plain, */*"), true);
   assert.equal(wantsDocsJson("text/html"), false);
   assert.equal(wantsDocsJson("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"), false);
-  assert.equal(wantsDocsJson("*/*"), false);
-  assert.equal(wantsDocsJson(null), false);
+  assert.equal(wantsDocsJson("*/*"), true);
+  assert.equal(wantsDocsJson(null), true);
   const res = docsJsonRedirect();
   assert.equal(res.status, 308);
-  assert.equal(res.headers.get("content-type"), "application/json");
+  assert.equal(res.headers.get("content-type"), null);
   assert.equal(res.headers.get("location"), "/docs/api");
-  assert.equal(await res.text(), DOCS_JSON_REDIRECT_BODY);
+  assert.equal(res.headers.get("refresh"), "0;url=/docs/api");
+  assert.equal(await res.text(), "/docs/api");
   const absolute = docsJsonRedirect("http://127.0.0.1:3212/docs");
   assert.equal(absolute.status, 308);
   assert.equal(absolute.headers.get("location"), "http://127.0.0.1:3212/docs/api");
-  assert.equal(await absolute.text(), DOCS_JSON_REDIRECT_BODY);
+  assert.equal(await absolute.text(), "http://127.0.0.1:3212/docs/api");
   const proxy = read("src/proxy.ts");
   assert.match(proxy, /\/docs\/json-redirect/);
   assert.doesNotMatch(proxy, /docsJsonRedirect\(/);
@@ -142,7 +143,8 @@ test("/docs HTML index keeps a title, and JSON callers still get the 308 body", 
 });
 
 test("check-a-seller title and h1 name the question, and the lead stays", () => {
-  assert.equal(CHECK_SELLER.h1, "Is an x402 seller safe to pay? Check before your agent pays");
+  assert.equal(CHECK_SELLER.h1, "vet402 checks an x402 seller before your agent pays");
+  assert.doesNotMatch(CHECK_SELLER.h1, /\bsafe\b/i);
   assert.equal(CHECK_SELLER.title, CHECK_SELLER.h1);
   assert.match(CHECK_SELLER.lead[0] ?? "", /reading the purchases vet402 has made/);
   assert.equal(/\b(we|our|us)\b/i.test(CHECK_SELLER.h1), false);

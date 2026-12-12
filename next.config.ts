@@ -131,8 +131,10 @@ const nextConfig: NextConfig = {
       // 2026-12-08 audit r2 B/C: /check?url=<x402 URL> is a page (src/app/check/page.tsx) with the verdict drawn on the
       // server, so it reads without JS. Only /check without `url` still goes to the home paste field.
       { source: "/check", missing: [{ type: "query", key: "url" }], destination: "/#lp-paste-url", permanent: false },
-      // 2026-12-12: /docs is an HTML index (src/app/docs/page.tsx). Accept: application/json
-      // still returns the 308 JSON from src/proxy.ts. /agent stays unguessed.
+      // 2026-12-12: /docs is HTML only when Accept includes text/html (src/app/docs/page.tsx).
+      // Missing Accept, star-slash-star, and application/json stay a 308 from src/proxy.ts.
+      // The redirect is not in this list: config redirects run before the proxy and would
+      // send browsers to /docs/api as well. /agent stays unguessed.
       // 2026-11-27 SEO: /erc8004 (no hyphen) is how the standard is often typed and it returned 404.
       // The canonical page is /erc-8004 and will not move, so 308.
       { source: "/erc8004", destination: "/erc-8004", permanent: true },
