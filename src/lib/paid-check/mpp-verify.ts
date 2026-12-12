@@ -1,3 +1,7 @@
+// ============================================================
+// SOLANA_RPC_TIMEOUT_MS、MppCredential、parseMppCredentialHeader、MppVerifyOk、MppVerifyDeps、verifyMppPushPayment、base58Encode、MppPullPrepared、ほか 5 個 を export する。
+// 入口: SOLANA_RPC_TIMEOUT_MS、MppCredential、parseMppCredentialHeader、MppVerifyOk、MppVerifyDeps、verifyMppPushPayment、base58Encode、MppPullPrepared、sponsorSignMppPullTransaction、prepareMppPullPayment、MppPullFailure、settleMppPullPayment、ほか 1 個。
+// ============================================================
 import { claimMppSignature, isMppSignatureUsed, releaseMppSignature } from "./ledger";
 import { ComputeBudgetProgram, PublicKey, VersionedTransaction } from "@solana/web3.js";
 import {
