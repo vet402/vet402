@@ -1,3 +1,7 @@
+// ============================================================
+// SolanaReportCounts、SolanaReportNotEstablishedDetail、SolanaReportData、SOLANA_REPORT_REPRODUCE_SCRIPT_URL、solanaReportPath、solanaReportProblems、deliveryRatePct、deliveryRateExcludingInconclusive4xxPct、ほか 2 個 を export する。
+// 入口: SolanaReportCounts、SolanaReportNotEstablishedDetail、SolanaReportData、SOLANA_REPORT_REPRODUCE_SCRIPT_URL、solanaReportPath、solanaReportProblems、deliveryRatePct、deliveryRateExcludingInconclusive4xxPct、getSolanaReport、solanaReportSitemapRows。
+// ============================================================
 import type { MetadataRoute } from "next";
 import solana202611 from "../../../content/reports/solana-2026-11.json";
 import { SITE_URL } from "@/lib/site-url";
