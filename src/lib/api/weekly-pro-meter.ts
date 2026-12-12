@@ -1,5 +1,6 @@
 // 週の口の Pro と、鍵なし呼び手の UTC 日ごとの分布（2026-12-12）。
-// 呼び手は日ごとの塩 + IP の sha256。IP も UA も保存しない。日をまたいで同じ呼び手とは結ばない。
+// 呼び手は日ごとの塩 + IP の sha256。IP も UA も保存しない。
+// 塩はその UTC 日が終わると消す。日をまたいだ集計は回数の行だけで行う。
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
@@ -12,11 +13,22 @@ import { logAndSwallowSafe } from "@/lib/util/log-safe";
 export const CALLER_DAILY_FULL_WEEK_DAYS = 7;
 export const CALLER_DAILY_TABLES = ["keyless_decision_caller_days", "keyless_decision_day_salts"] as const;
 export const NOT_APPLIED = "not_applied" as const;
+/** pro_usdc_30d と同じく、財布が 1 か 2 のときは数も額も出さない。0 とも not_applied とも違う。 */
+export const SUPPRESSED_LT3 = "suppressed_lt3" as const;
+/** client-usage-weekly の WEEKLY_PAID_MIN_WALLETS と同じ数。循環参照を避けるためこちらに置く。 */
+export const PRO_PUBLIC_MIN_WALLETS = 3;
 
 export type NotApplied = typeof NOT_APPLIED;
-export type RailCount = number | NotApplied;
+export type SuppressedLt3 = typeof SUPPRESSED_LT3;
+export type RailCount = number | NotApplied | SuppressedLt3;
+export type AtomicPublic = string | NotApplied | SuppressedLt3;
 
-export type UsdcProPayment = { isOwnWallet: boolean; ownKey: boolean; amountAtomic: string };
+export type UsdcProPayment = {
+  isOwnWallet: boolean;
+  ownKey: boolean;
+  amountAtomic: string;
+  payer?: string | null;
+};
 
 export type WeeklyPro = {
   external_new: { usdc: RailCount; stripe: NotApplied };
@@ -24,14 +36,14 @@ export type WeeklyPro = {
   own_new: { usdc: RailCount; stripe: NotApplied };
   own_active: { usdc: RailCount; stripe: NotApplied };
   revenue_atomic: {
-    usdc_external: string | NotApplied;
-    usdc_own: string | NotApplied;
+    usdc_external: AtomicPublic;
+    usdc_own: AtomicPublic;
     stripe_external: NotApplied;
     stripe_own: NotApplied;
   };
   /** 直近4週の利用料（Pro 購入を除く、自社の財布を除く）の合計。4週を1か月分として足す。 */
-  revenue_4w_atomic: string | NotApplied;
-  revenue_4w_own_atomic: string | NotApplied;
+  revenue_4w_atomic: AtomicPublic;
+  revenue_4w_own_atomic: AtomicPublic;
   /** カードの Pro を始めた時刻の表が無い。0 と区別するため文字列のまま。 */
   stripe: NotApplied;
   /** 自社の鍵（owner_relation=self）を支払いへ結び付けられたか。 */
@@ -64,7 +76,7 @@ export type KeylessCallerDailyPublic =
     });
 
 export const KEYLESS_CALLER_DAILY_NOTE =
-  "Caller-days of key-less calls that got a 200 answer on check, decision, resource decision and MCP tools. vet402 monitors, the site and crawlers are left out. The caller is sha256 of a salt that is replaced when the UTC day changes, plus the IP address. The IP address is not stored and the same caller cannot be tied across days. top10 is the p50, p90 and max of the ten highest caller-day counts in the observed days. rank is the 1st, 5th and 10th of those counts. callers_at_least counts caller-days at or above 100, 50, 30 and 20. A count of 100 does not mean the free decision cap was hit, because seller checks stay outside that cap. collecting means no day has been recorded yet, so the counts are null. partial means the week started before recording, so the counts cover only the recorded days. ready means each elapsed day of the week is inside the recording. A full week needs 7 UTC days from a Monday on or after the first recorded day.";
+  "Caller-days of key-less calls that got a 200 answer on check, decision, resource decision and MCP tools. vet402 monitors, the site and crawlers are left out. The caller is sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes. Count rows older than 90 days are deleted. The IP address is not stored and the same caller cannot be tied across days. top10 is the p50, p90 and max of the ten highest caller-day counts in the observed days. rank is the 1st, 5th and 10th of those counts. callers_at_least counts caller-days at or above 100, 50, 30 and 20. A count of 100 does not mean the free decision cap was hit, because seller checks stay outside that cap. collecting means no day has been recorded yet, so the counts are null. partial means the week started before recording, so the counts cover only the recorded days. ready means each elapsed day of the week is inside the recording. A full week needs 7 UTC days from a Monday on or after the first recorded day.";
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
@@ -97,6 +109,35 @@ export function summarizeCallerDailyCounts(counts: readonly number[]): CallerDai
 function atomicOf(v: unknown): bigint {
   const s = String(v ?? "0").split(".")[0] ?? "0";
   return /^-?\d+$/.test(s) ? BigInt(s) : BigInt(0);
+}
+
+function intOf(v: unknown): number {
+  const n = Number(v ?? 0);
+  return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+function payerKey(payer: string | null | undefined): string | null {
+  const text = (payer ?? "").trim().toLowerCase();
+  return text.length > 0 ? text : null;
+}
+
+function walletsOf(rows: readonly UsdcProPayment[], pred: (row: UsdcProPayment) => boolean): number {
+  const keys = new Set<string>();
+  for (const row of rows) {
+    if (!pred(row)) continue;
+    const key = payerKey(row.payer);
+    if (key) keys.add(key);
+  }
+  return keys.size;
+}
+
+/** 件数が 0 のときは 0。1 件以上で財布が 3 未満のときは suppressed_lt3。 */
+function gateCount(count: number, wallets: number): number | SuppressedLt3 {
+  return count > 0 && wallets < PRO_PUBLIC_MIN_WALLETS ? SUPPRESSED_LT3 : count;
+}
+
+function gateAmount(amount: bigint, wallets: number): string | SuppressedLt3 {
+  return amount > BigInt(0) && wallets < PRO_PUBLIC_MIN_WALLETS ? SUPPRESSED_LT3 : amount.toString();
 }
 
 export function splitUsdcProNew(rows: readonly UsdcProPayment[]): {
@@ -135,7 +176,7 @@ export function grantCoversWeekEnd(grantedAt: Date, periodEnd: Date, weekEnd: Da
 export function buildWeeklyPro(input: {
   payments: readonly UsdcProPayment[] | null;
   active: readonly { own: boolean }[] | null;
-  usage4w: { external: string; own: string } | null;
+  usage4w: { external: string; own: string; externalWallets?: number; ownWallets?: number } | null;
   ownKey?: "ok" | NotApplied;
 }): WeeklyPro {
   const stripe = NOT_APPLIED;
@@ -159,29 +200,35 @@ export function buildWeeklyPro(input: {
     };
   }
   const split = splitUsdcProNew(input.payments);
+  const externalWallets = walletsOf(input.payments, (row) => !row.isOwnWallet && !row.ownKey);
+  const ownWallets = walletsOf(input.payments, (row) => row.isOwnWallet || row.ownKey);
   let externalActive: RailCount = NOT_APPLIED;
   let ownActive: RailCount = NOT_APPLIED;
   if (input.active) {
-    externalActive = 0;
-    ownActive = 0;
+    let externalN = 0;
+    let ownN = 0;
     for (const row of input.active) {
-      if (row.own) ownActive += 1;
-      else externalActive += 1;
+      if (row.own) ownN += 1;
+      else externalN += 1;
     }
+    externalActive = gateCount(externalN, externalN);
+    ownActive = gateCount(ownN, ownN);
   }
+  const usageExternalWallets = input.usage4w?.externalWallets ?? 0;
+  const usageOwnWallets = input.usage4w?.ownWallets ?? 0;
   return {
-    external_new: { usdc: split.external_new, stripe },
+    external_new: { usdc: gateCount(split.external_new, externalWallets), stripe },
     external_active: { usdc: externalActive, stripe },
-    own_new: { usdc: split.own_new, stripe },
+    own_new: { usdc: gateCount(split.own_new, ownWallets), stripe },
     own_active: { usdc: ownActive, stripe },
     revenue_atomic: {
-      usdc_external: split.external_revenue_atomic,
-      usdc_own: split.own_revenue_atomic,
+      usdc_external: gateAmount(atomicOf(split.external_revenue_atomic), externalWallets),
+      usdc_own: gateAmount(atomicOf(split.own_revenue_atomic), ownWallets),
       stripe_external: stripe,
       stripe_own: stripe,
     },
-    revenue_4w_atomic: input.usage4w ? atomicOf(input.usage4w.external).toString() : NOT_APPLIED,
-    revenue_4w_own_atomic: input.usage4w ? atomicOf(input.usage4w.own).toString() : NOT_APPLIED,
+    revenue_4w_atomic: input.usage4w ? gateAmount(atomicOf(input.usage4w.external), usageExternalWallets) : NOT_APPLIED,
+    revenue_4w_own_atomic: input.usage4w ? gateAmount(atomicOf(input.usage4w.own), usageOwnWallets) : NOT_APPLIED,
     stripe,
     own_key: ownKey,
   };
@@ -274,18 +321,18 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
     return buildWeeklyPro({ payments: null, active: null, usage4w: null });
   }
   const hasPaymentKey = await columnPresent(db, "x402_overage_payments", "payment_key");
-  const payments = rowsOf<{ is_own_wallet: boolean; amount_atomic: string; payment_key: string | null }>(
+  const payments = rowsOf<{ is_own_wallet: boolean; amount_atomic: string; payment_key: string | null; payer: string | null }>(
     await db.execute(
       hasPaymentKey
         ? sql`
-            SELECT is_own_wallet, amount_atomic, payment_key
+            SELECT is_own_wallet, amount_atomic, payment_key, payer
             FROM x402_overage_payments
             WHERE route = ${PRO_USDC_ROUTE}
               AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
               AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
           `
         : sql`
-            SELECT is_own_wallet, amount_atomic, NULL::text AS payment_key
+            SELECT is_own_wallet, amount_atomic, NULL::text AS payment_key, payer
             FROM x402_overage_payments
             WHERE route = ${PRO_USDC_ROUTE}
               AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
@@ -317,10 +364,12 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
   }
 
   const start4 = addUtcWeeks(weekStart, -3);
-  const usage = rowsOf<{ external: string; own: string }>(
+  const usage = rowsOf<{ external: string; own: string; external_wallets: number | string; own_wallets: number | string }>(
     await db.execute(sql`
       SELECT COALESCE(sum(amount_atomic::numeric) FILTER (WHERE NOT is_own_wallet), 0)::text AS external,
-             COALESCE(sum(amount_atomic::numeric) FILTER (WHERE is_own_wallet), 0)::text AS own
+             COALESCE(sum(amount_atomic::numeric) FILTER (WHERE is_own_wallet), 0)::text AS own,
+             count(DISTINCT lower(payer)) FILTER (WHERE NOT is_own_wallet AND payer IS NOT NULL)::bigint AS external_wallets,
+             count(DISTINCT lower(payer)) FILTER (WHERE is_own_wallet AND payer IS NOT NULL)::bigint AS own_wallets
       FROM x402_overage_payments
       WHERE route IS DISTINCT FROM ${PRO_USDC_ROUTE}
         AND settled_at >= (${start4}::date::timestamp AT TIME ZONE 'UTC')
@@ -379,9 +428,15 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
       isOwnWallet: isTrue(p.is_own_wallet),
       ownKey: p.payment_key !== null && ownKeys.has(p.payment_key),
       amountAtomic: String(p.amount_atomic),
+      payer: p.payer,
     })),
     active,
-    usage4w: { external: usage?.external ?? "0", own: usage?.own ?? "0" },
+    usage4w: {
+      external: usage?.external ?? "0",
+      own: usage?.own ?? "0",
+      externalWallets: intOf(usage?.external_wallets),
+      ownWallets: intOf(usage?.own_wallets),
+    },
     ownKey,
   });
 }
@@ -397,7 +452,7 @@ export async function loadKeylessCallerDaily(
   if (missing.length > 0) return { status: NOT_APPLIED, missing: [...missing] };
 
   const observed = rowsOf<{ observed_from: string | null }>(
-    await db.execute(sql`SELECT min(day)::text AS observed_from FROM keyless_decision_day_salts`),
+    await db.execute(sql`SELECT min(day)::text AS observed_from FROM keyless_decision_caller_days`),
   )[0];
   const window = callerDailyWindow({
     weekStart,
@@ -434,6 +489,7 @@ export async function loadKeylessCallerDaily(
 }
 
 async function ensureDaySalt(db: AppDb, day: string): Promise<string | null> {
+  await db.execute(sql`DELETE FROM keyless_decision_day_salts WHERE day < ${day}::date`);
   const rows = rowsOf<{ salt: string }>(
     await db.execute(sql`SELECT salt FROM keyless_decision_day_salts WHERE day = ${day}::date`),
   );

@@ -266,9 +266,9 @@ export default async function PrivacyPage() {
             <li>
               <strong>Key-less caller counts by UTC day</strong> (<code>keyless_decision_caller_days</code>, since
               2026-12-12): for key-less calls that got an answer on check, decision, resource decision and MCP tools, a
-              count per UTC day for each <code>sha256(salt + IP address)</code>. The salt is replaced when the UTC day
-              changes, so the same caller cannot be tied across days. The IP address and User-Agent are not stored. Rows
-              and salts older than 90 days are deleted. vet402 monitors, the site and crawlers are left out
+              count per UTC day for each <code>sha256(salt + IP address)</code>. The salt is deleted when the UTC day
+              changes, so the same caller cannot be tied across days. The IP address and User-Agent are not stored. Count
+              rows older than 90 days are deleted. vet402 monitors, the site and crawlers are left out
             </li>
             <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a

@@ -34,13 +34,14 @@ export type PurgeLogsResult = {
    */
   lookupCallersDeleted: number | null;
   /**
-   * keyless_decision_caller_days と day salts older than KEYLESS_DECISION_CALLER_RETENTION_DAYS.
+   * keyless_decision_caller_days older than KEYLESS_DECISION_CALLER_RETENTION_DAYS,
+   * plus day salts from before the current UTC day.
    * null when the tables are not in this database yet.
    */
   keylessDecisionCallerDaysDeleted: number | null;
 };
 
-/** 日次の呼び手ハッシュを残す日数。週の口は直近の週を読むので、90 日あれば 4 週の分布が残る。 */
+/** 日次の呼び手の回数の行を残す日数。塩は UTC の当日だけ残し、回数の行は 90 日残す。 */
 export const KEYLESS_DECISION_CALLER_RETENTION_DAYS = 90;
 
 /** decision_lookup_callers の保持日数。C2 の昇格は直近 7 日の問い合わせを見るので、それより 1 日長く持つ。 */
@@ -191,16 +192,17 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
     if (!isMissingSchemaError(error)) throw error;
   }
 
-  // 2026-12-12: 日次の呼び手ハッシュは週の口に出すので、当日と前日だけでは足りない。90 日より古い行と塩を消す。
+  // 2026-12-12: 回数の行は週の口に出すので 90 日残す。塩は UTC 日が変わると消す（前日以前は残さない）。
   // 表が無い DB では null。IP は列に無い。
   let keylessDecisionCallerDaysDeleted: number | null = null;
   try {
     const callerCutoff = new Date(Date.now() - KEYLESS_DECISION_CALLER_RETENTION_DAYS * MS_PER_DAY).toISOString().slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
     const days = sqlDeleteCount(
       await db.execute(sql`DELETE FROM keyless_decision_caller_days WHERE day < ${callerCutoff}::date`),
     );
     const salts = sqlDeleteCount(
-      await db.execute(sql`DELETE FROM keyless_decision_day_salts WHERE day < ${callerCutoff}::date`),
+      await db.execute(sql`DELETE FROM keyless_decision_day_salts WHERE day < ${today}::date`),
     );
     keylessDecisionCallerDaysDeleted = days + salts;
   } catch (error) {

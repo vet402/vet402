@@ -3,10 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { WEEKLY_PAID_MIN_WALLETS } from "@/lib/api/client-usage-weekly";
 import { isCountableCaller } from "@/lib/api/keyless-callers";
 import {
   CALLER_DAILY_FULL_WEEK_DAYS,
   KEYLESS_CALLER_DAILY_NOTE,
+  PRO_PUBLIC_MIN_WALLETS,
   buildWeeklyPro,
   callerDailyWindow,
   firstFullWeekStart,
@@ -98,25 +100,40 @@ test("支払い表が無いと USDC は not_applied。Stripe の台帳は無い�
 
   const counted = buildWeeklyPro({
     payments: [
-      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000" },
-      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xb" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xc" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xd" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xe" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xf" },
     ],
-    active: [{ own: false }, { own: true }],
-    usage4w: { external: "8000", own: "2000" },
+    active: [
+      { own: false },
+      { own: false },
+      { own: false },
+      { own: true },
+      { own: true },
+      { own: true },
+    ],
+    usage4w: { external: "8000", own: "2000", externalWallets: 3, ownWallets: 3 },
   });
-  assert.equal(counted.external_new.usdc, 1);
-  assert.equal(counted.own_new.usdc, 1);
-  assert.equal(counted.external_active.usdc, 1);
-  assert.equal(counted.own_active.usdc, 1);
+  assert.equal(counted.external_new.usdc, 3);
+  assert.equal(counted.own_new.usdc, 3);
+  assert.equal(counted.external_active.usdc, 3);
+  assert.equal(counted.own_active.usdc, 3);
   assert.equal(counted.revenue_4w_atomic, "8000");
   assert.equal(counted.revenue_4w_own_atomic, "2000");
 
   const noGrants = buildWeeklyPro({
-    payments: [{ isOwnWallet: false, ownKey: false, amountAtomic: "49000000" }],
+    payments: [
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xb" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xc" },
+    ],
     active: null,
-    usage4w: { external: "2000", own: "0" },
+    usage4w: { external: "2000", own: "0", externalWallets: 3, ownWallets: 0 },
   });
-  assert.equal(noGrants.external_new.usdc, 1);
+  assert.equal(noGrants.external_new.usdc, 3);
   assert.equal(noGrants.external_active.usdc, "not_applied");
   assert.equal(noGrants.own_active.usdc, "not_applied");
 });
@@ -190,7 +207,67 @@ test("プライバシーの頁が、日ごとの塩付きハッシュを IP を�
   assert.ok(start > 0);
   const li = src.slice(src.lastIndexOf("<li>", start), src.indexOf("</li>", start));
   assert.match(li, /sha256\(salt \+ IP address\)/);
-  assert.match(li, /salt is replaced when the UTC day/);
+  assert.match(li, /salt is deleted when the UTC day/);
   assert.match(li, /IP address and User-Agent are not stored/);
+  assert.doesNotMatch(li, /\b(we|our|us)\b/i);
+});
+
+test("財布が2つなら Pro の件数と額は suppressed_lt3、3つなら数。0 と not_applied ではない", () => {
+  assert.equal(PRO_PUBLIC_MIN_WALLETS, WEEKLY_PAID_MIN_WALLETS);
+  const two = buildWeeklyPro({
+    payments: [
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xaaa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xAAA" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xbbb" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xown1" },
+      { isOwnWallet: false, ownKey: true, amountAtomic: "49000000", payer: "0xown2" },
+    ],
+    active: [{ own: false }, { own: false }, { own: true }],
+    usage4w: { external: "2000", own: "2000", externalWallets: 1, ownWallets: 2 },
+  });
+  assert.equal(two.external_new.usdc, "suppressed_lt3");
+  assert.equal(two.external_active.usdc, "suppressed_lt3");
+  assert.equal(two.own_new.usdc, "suppressed_lt3");
+  assert.equal(two.own_active.usdc, "suppressed_lt3");
+  assert.equal(two.revenue_atomic.usdc_external, "suppressed_lt3");
+  assert.equal(two.revenue_atomic.usdc_own, "suppressed_lt3");
+  assert.equal(two.revenue_4w_atomic, "suppressed_lt3");
+  assert.equal(two.revenue_4w_own_atomic, "suppressed_lt3");
+  assert.equal(two.stripe, "not_applied");
+  assert.equal(two.external_new.stripe, "not_applied");
+  assert.notEqual(two.external_new.usdc, 0);
+  assert.notEqual(two.external_new.usdc, "not_applied");
+
+  const three = buildWeeklyPro({
+    payments: [
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xb" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "49000000", payer: "0xc" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xd" },
+      { isOwnWallet: true, ownKey: false, amountAtomic: "49000000", payer: "0xe" },
+      { isOwnWallet: false, ownKey: true, amountAtomic: "49000000", payer: "0xf" },
+    ],
+    active: [{ own: false }, { own: false }, { own: false }, { own: true }, { own: true }, { own: true }],
+    usage4w: { external: "8000", own: "2000", externalWallets: 3, ownWallets: 3 },
+  });
+  assert.equal(three.external_new.usdc, 3);
+  assert.equal(three.own_new.usdc, 3);
+  assert.equal(three.external_active.usdc, 3);
+  assert.equal(three.own_active.usdc, 3);
+  assert.equal(three.revenue_atomic.usdc_external, "147000000");
+  assert.equal(three.revenue_atomic.usdc_own, "147000000");
+  assert.equal(three.revenue_4w_atomic, "8000");
+  assert.equal(three.revenue_4w_own_atomic, "2000");
+  assert.equal(three.stripe, "not_applied");
+});
+
+test("プライバシーの頁は、塩は日が変わると消え、回数の行は90日と書く", () => {
+  const src = readFileSync(join(process.cwd(), "src/app/legal/privacy/page.tsx"), "utf8");
+  const start = src.indexOf("keyless_decision_caller_days");
+  assert.ok(start > 0);
+  const li = src.slice(src.lastIndexOf("<li>", start), src.indexOf("</li>", start)).replace(/\s+/g, " ");
+  assert.match(li, /salt is deleted when the UTC day changes/);
+  assert.match(li, /Count rows older than 90 days are deleted/);
+  assert.doesNotMatch(li, /salts older than 90 days/);
   assert.doesNotMatch(li, /\b(we|our|us)\b/i);
 });
