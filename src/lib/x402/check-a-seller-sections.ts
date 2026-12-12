@@ -1,3 +1,7 @@
+// ============================================================
+// Body copy for /x402/check-a-seller (HTML and .md share these strings).
+// 入口: CHECK_SELLER_SECTIONS。
+// ============================================================
 import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 

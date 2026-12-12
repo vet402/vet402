@@ -1,3 +1,7 @@
+// ============================================================
+// b64json、BASE_CHAIN_ID、X402_NETWORK、USDC、PRICE_ATOMIC、PAY_TO、MAX_TIMEOUT_SECONDS、BaseUsdcPaymentRequirements、ほか 10 個 を export する。
+// 入口: b64json、BASE_CHAIN_ID、X402_NETWORK、USDC、PRICE_ATOMIC、PAY_TO、MAX_TIMEOUT_SECONDS、BaseUsdcPaymentRequirements、PaymentRequirementsOverrides、paymentRequirements、FACTS_OUTPUT_EXAMPLE、bazaarSchema、ほか 6 個。
+// ============================================================
 import { getAddress, isAddress, verifyTypedData, type Hex } from "viem";
 import { PAY_TO, b64json } from "../../../packages/rwa/x402";
 

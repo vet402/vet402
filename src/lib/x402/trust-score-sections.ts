@@ -1,3 +1,7 @@
+// ============================================================
+// TRUST_SCORE_PUBLISHED、TRUST_SCORE_PAGE を export する。
+// 入口: TRUST_SCORE_PUBLISHED、TRUST_SCORE_PAGE。
+// ============================================================
 import { SITE_URL } from "@/lib/site-url";
 import { L1_WINDOW_DAYS } from "@/lib/decision/rules";
 
