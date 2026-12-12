@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { computeHistoryFlags } from "@/lib/scoring/history-flags";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -29,10 +29,15 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
   try {
     const flags = await computeHistoryFlags(address);
-    if (!flags) return NextResponse.json({ error: "flags_unavailable" }, { status: 503 });
+    if (!flags) {
+      // 2026-12-12 監査 F-01: 枠を消費した後の 503 は枠を返す。
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+      return NextResponse.json({ error: "flags_unavailable" }, { status: 503 });
+    }
     return withRateLimitHeaders(NextResponse.json(flags), auth.ctx.rateLimit);
   } catch (error) {
     logServerErrorSafe("history_flags", error);
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return NextResponse.json({ error: "flags_unavailable" }, { status: 503 });
   }
 }

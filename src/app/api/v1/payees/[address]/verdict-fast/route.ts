@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress } from "@/lib/chain/client";
 import { peekPayeeScoreCache } from "@/lib/scoring/payee-engine";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -72,6 +72,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
     ));
   } catch (error) {
     logServerErrorSafe("verdict_fast", error);
+    // 2026-12-12 監査 F-01: 枠を消費した後の 503 は枠を返す（payees/[address]/score と同じ規約）。
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return NextResponse.json({ error: "verdict_unavailable" }, { status: 503 });
   }
 }
