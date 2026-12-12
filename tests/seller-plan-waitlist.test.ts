@@ -19,6 +19,12 @@ import {
   utmSourceFromWaitlistNote,
 } from "@/lib/waitlist/input";
 import { SITE_URL } from "@/lib/site-url";
+import {
+  SELLER_PLAN_PATH,
+  SELLER_PLAN_PROOF_CONFIRM_PATH,
+  SELLER_PLAN_PROOF_PATH,
+  SELLER_PLAN_WELL_KNOWN_PATH,
+} from "@/lib/billing/seller-plan-terms";
 
 const read = (rel: string) => readFileSync(rel, "utf8");
 
@@ -165,12 +171,16 @@ test("seller plan and risk data pages render the reservation and no payment mout
   const seller = renderToStaticMarkup(
     createElement(SellerPlanArticle, { initialHost: "shop.example" }),
   );
-  assert.match(seller, /\$99\/month per seller \(planned\)/);
+  assert.match(seller, /99 USDC for 30 days/);
+  assert.doesNotMatch(seller, /planned/);
+  assert.doesNotMatch(seller, /\$99\/month/);
   assert.match(seller, /Paying does not buy a better verdict/);
   assert.match(seller, /href="\/integrity#no-paid-results"/);
-  assert.match(seller, /href="\/dashboard\/seller"/);
+  assert.doesNotMatch(seller, /href="\/dashboard\/seller"/);
+  assert.match(seller, /A re-measure request for that host is taken ahead of other re-measure requests/);
   assert.match(seller, /value="shop\.example"/);
   assert.match(seller, /Record interest/);
+  assert.match(seller, /\/api\/v1\/billing\/seller-plan/);
   assert.doesNotMatch(seller, PAYMENT_MOUTH);
   // 2026-12-07 オーナー「推奨で」: 有料の口は置かず、売り手頁の優先測り直しへの案内だけを置く。
   // 2026-12-09: 止めている間（PRIORITY_RETEST_PAUSED）は止まっている文。再開後の文は tests/priority-retest.test.ts A4。
@@ -179,7 +189,12 @@ test("seller plan and risk data pages render the reservation and no payment mout
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
   assert.match(seller, /Ask for a free re-measure/);
-  assert.match(read("src/components/site/SellerPlanLine.tsx"), /Ask for a free re-measure, or see the seller plan/);
+  assert.match(read("src/components/site/SellerPlanLine.tsx"), /Ask for a free re-measure, or see 99 USDC for 30 days/);
+  const planSrc = read("src/app/sellers/plan/page.tsx");
+  assert.match(planSrc, new RegExp(SELLER_PLAN_PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!/)"));
+  assert.ok(planSrc.includes(SELLER_PLAN_PROOF_PATH));
+  assert.ok(planSrc.includes(SELLER_PLAN_PROOF_CONFIRM_PATH));
+  assert.ok(planSrc.includes(SELLER_PLAN_WELL_KNOWN_PATH));
 
   const risk = renderToStaticMarkup(createElement(RiskDataArticle, {}));
   assert.match(risk, /has not published a price/);
@@ -204,7 +219,7 @@ test("seller plan and risk data pages render the reservation and no payment mout
 
 test("seller pages and pricing link to the seller plan", () => {
   const line = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example" }));
-  assert.match(line, /Is this your listing\? Ask for a free re-measure, or see the seller plan/);
+  assert.match(line, /Is this your listing\? Ask for a free re-measure, or see 99 USDC for 30 days/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);

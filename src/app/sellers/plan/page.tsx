@@ -9,7 +9,7 @@ import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price"
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =
-  "A planned seller plan at $99/month per seller. vet402 records a reservation on this page and does not take payment here. Paying does not buy a better verdict.";
+  "A seller plan is 99 USDC for 30 days for one host. It does not renew by itself. Paying does not buy a better verdict.";
 
 export const metadata: Metadata = pageMetadata({
   title: "Seller plan",
@@ -39,8 +39,7 @@ export function SellerPlanArticle({
     <article className="sheet">
       <h1 className="page-title mt-8">Seller plan</h1>
       <p className="doc-p mt-8">
-        vet402 is taking reservations for a seller plan at $99/month per seller (planned). This page records an
-        email. vet402 does not take payment here.
+        A seller plan is 99 USDC for 30 days for one host. It does not renew by itself.
       </p>
       <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
         Paying does not buy a better verdict.{" "}
@@ -55,6 +54,35 @@ export function SellerPlanArticle({
           purchase.
         </p>
       ) : null}
+      <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
+        Pay for this host
+      </h2>
+      <p className="doc-p">
+        Prove the host, then POST{" "}
+        <code>
+          {initialHost
+            ? `/api/v1/billing/seller-plan?host=${encodeURIComponent(initialHost)}`
+            : "/api/v1/billing/seller-plan?host=<host>"}
+        </code>
+        . A request with no payment signature returns the price. A host that is not proven is refused before any charge.
+      </p>
+      <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
+        <li>
+          POST <code>/api/v1/billing/seller-plan/proof</code> with a JSON body{" "}
+          <code>{`{"host":"<host>"}`}</code>. Copy the token from the response.
+        </li>
+        <li>
+          Put that token, and no other characters, at{" "}
+          <code>https://&lt;host&gt;/.well-known/vet402-seller-plan</code>.
+        </li>
+        <li>
+          POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
+        </li>
+        <li>
+          POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. 99 USDC for 30 days.
+          It does not renew by itself.
+        </li>
+      </ol>
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>
@@ -89,18 +117,7 @@ export function SellerPlanArticle({
       )}
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
-        <li>On request, vet402 measures that listing again.</li>
-        <li>A notice within one hour after a delivery failure, by webhook or by email.</li>
-        <li>
-          Dispute handling for that seller ahead of other sellers, with the signed statement beside the record.
-        </li>
-        <li>
-          The seller dashboard at{" "}
-          <Link href="/dashboard/seller" className="doc-link">
-            /dashboard/seller
-          </Link>{" "}
-          for revenue, delivery, and disputes.
-        </li>
+        <li>A re-measure request for that host is taken ahead of other re-measure requests.</li>
       </ul>
       <h2 className="sec-head mt-10">Reserve a place</h2>
       <p className="doc-p">

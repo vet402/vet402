@@ -13,7 +13,7 @@ export function SellerPlanLine({ host }: { host: string }) {
         event="seller_plan_click"
         className="doc-link"
       >
-        Is this your listing? Ask for a free re-measure, or see the seller plan
+        Is this your listing? Ask for a free re-measure, or see 99 USDC for 30 days
       </TrackedLink>
     </p>
   );
