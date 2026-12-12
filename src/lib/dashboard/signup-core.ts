@@ -1,3 +1,7 @@
+// ============================================================
+// SIGNUP_LIMIT、SIGNUP_WINDOW_MS、signupSchema、inviteRequired、inviteValid、SignupSuccess、SignupFailure、runSignup を export する。
+// 入口: SIGNUP_LIMIT、SIGNUP_WINDOW_MS、signupSchema、inviteRequired、inviteValid、SignupSuccess、SignupFailure、runSignup。
+// ============================================================
 import { z } from "zod";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";

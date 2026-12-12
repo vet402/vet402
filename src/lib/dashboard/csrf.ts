@@ -1,3 +1,7 @@
+// ============================================================
+// validateDashboardOrigin を export する。
+// 入口: validateDashboardOrigin。
+// ============================================================
 import { getAppEnv } from "@/lib/config/env";
 
 export function validateDashboardOrigin(request: Request): boolean {

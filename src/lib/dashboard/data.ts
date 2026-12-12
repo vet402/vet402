@@ -1,3 +1,7 @@
+// ============================================================
+// getDashboardOverview、getUsageHistory、getTrustEventLogs を export する。
+// 入口: getDashboardOverview、getUsageHistory、getTrustEventLogs。
+// ============================================================
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { getPlanLimit } from "@/lib/api/auth";
 import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
