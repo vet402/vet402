@@ -1,3 +1,7 @@
+// ============================================================
+// mapWithConcurrency を export する。
+// 入口: mapWithConcurrency。
+// ============================================================
 export async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
