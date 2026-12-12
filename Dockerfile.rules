@@ -4,7 +4,8 @@
 #
 # node:24-slim is pinned by tag (not :latest). tsx is pinned to the version in
 # package-lock.json. Application dependencies are not installed.
-FROM node:24-slim
+# node:24-slim, 取得日 2026-12-12（Dockerfile は行末コメントを許さないので前の行に置く）
+FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
 WORKDIR /app
 
@@ -12,7 +13,8 @@ COPY package.json package-lock.json ./
 RUN node -e 'const fs=require("fs"); const lock=JSON.parse(fs.readFileSync("package-lock.json","utf8")); const version=lock.packages["node_modules/tsx"]&&lock.packages["node_modules/tsx"].version; if(!version) throw new Error("package-lock.json has no tsx version"); fs.writeFileSync("/tmp/tsx-version", version);' \
  && mkdir -p /opt/cli \
  && printf '%s\n' '{"name":"vet402-rules-cli","private":true}' > /opt/cli/package.json \
- && npm install --no-audit --no-fund --prefix /opt/cli "tsx@$(cat /tmp/tsx-version)"
+ && npm install --ignore-scripts --no-audit --no-fund --prefix /opt/cli "tsx@$(cat /tmp/tsx-version)" \
+ && /opt/cli/node_modules/.bin/tsx --version
 
 COPY tsconfig.json ./
 COPY src/lib/decision/rules.ts src/lib/decision/rules-version.ts src/lib/decision/types.ts src/lib/decision/
