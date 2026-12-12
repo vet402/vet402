@@ -89,8 +89,8 @@ answer is not an ALLOW.
 
 ## Setup — Claude Desktop
 
-A key is optional. Without `VOUCH_API_KEY`, `check_resource_decision`, `pay_if_trusted`, and `diagnose_x402_url` still run. The
-five score and attest tools answer `missing_api_key`. To use all eight, get a key at
+A key is optional. Without `VOUCH_API_KEY`, `check_resource_decision`, `pay_if_trusted`, `safe_pay`, and `diagnose_x402_url` still run. The
+five score and attest tools answer `missing_api_key`. To use all nine, get a key at
 [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys). Add this to `~/Library/Application Support/Claude/claude_desktop_config.json`
 (`%APPDATA%\Claude\claude_desktop_config.json` on Windows) and restart the app:
 

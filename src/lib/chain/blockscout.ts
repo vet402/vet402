@@ -1,3 +1,7 @@
+// ============================================================
+// Blockscout 読み取りクライアント（取引・トークン移転・残高）。
+// レート制限時のクールダウンと BlockscoutUnavailableError で fail-closed にする。
+// ============================================================
 import { DEFAULT_CHAIN_ID, chainById } from "./chains";
 import { createDeadline } from "@/lib/util/deadline";
 import type { Address } from "viem";

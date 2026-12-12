@@ -1,3 +1,8 @@
+// ============================================================
+// 公開 API の入口ガード: API キー認証（authenticateApiRequest）、
+// レート制限（applyRateLimit / refundRateLimitUnits）、応答ヘッダ付与。
+// route.ts は authorizeApiRequest、または authenticateApiRequest と applyRateLimit で枠を確保する。
+// ============================================================
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "./auth";
 import {
