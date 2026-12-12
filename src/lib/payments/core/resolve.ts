@@ -1,3 +1,7 @@
+// ============================================================
+// ChainResolution、ChainAuthorization、ChainResolver、applyResolution、resolveOpenRows を export する。
+// 入口: ChainResolution、ChainAuthorization、ChainResolver、applyResolution、resolveOpenRows。
+// ============================================================
 import type { AuthorizationKey } from "./identity";
 import type { FailureReason } from "./machine";
 import type { LedgerEntry, PaymentRow, PaymentStore } from "./store";

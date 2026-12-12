@@ -1,3 +1,7 @@
+// ============================================================
+// Eip3009Authorization、AuthorizationKey、authorizationKey、paymentKey、authHash を export する。
+// 入口: Eip3009Authorization、AuthorizationKey、authorizationKey、paymentKey、authHash。
+// ============================================================
 import { encodeAbiParameters, keccak256 } from "viem";
 
 /**
