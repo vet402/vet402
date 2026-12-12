@@ -102,13 +102,13 @@ test("terms and privacy: revision and last-updated dates match the November 2026
     LEGAL_TERMS_PRIVACY_DISPLAY,
     LEGAL_PRIVACY_DISPLAY,
   } = await import("@/lib/legal/document-dates");
-  for (const [f, display, dateConst] of [
-    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY"],
-    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY"],
+  for (const [f, display, dateConst, expected] of [
+    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 9, 2026"],
+    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", "December 12, 2026"],
   ] as const) {
     const src = read(f);
     assert.match(src, new RegExp(`\\{${dateConst}\\}`));
-    assert.equal(display, "December 9, 2026");
+    assert.equal(display, expected);
     for (const stale of [
       "September 29, 2026",
       "November 2, 2026",

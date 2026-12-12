@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BILLING_PLANS } from "@/lib/billing/plans";
-import { LEGAL_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
+import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED } from "@/lib/legal/document-dates";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
@@ -103,7 +103,8 @@ test("privacy: seller notices, controller identity, storage countries, security 
   assert.doesNotMatch(privacy, /plausible/i);
   assert.match(privacy, new RegExp(`Revision: <span className="text-signal">\\{LEGAL_PRIVACY_DISPLAY\\}`));
   assert.match(privacy, /Last updated: \{LEGAL_PRIVACY_DISPLAY\}/);
-  assert.equal(LEGAL_PRIVACY_DISPLAY, "December 9, 2026");
+  assert.equal(LEGAL_PRIVACY_DISPLAY, "December 12, 2026");
+  assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, "2026-12-12");
   assert.match(privacy, /<strong>Avalanche public C-Chain RPC<\/strong> \(<code>api\.avax\.network<\/code>\)/);
   assert.match(privacy, /bsc-rpc\.publicnode\.com/);
   // 2026-10-20: BNB の照合のレシート読みは BNB Chain の公開 dataseed（BNB_VERIFY_RPC_URL）。
