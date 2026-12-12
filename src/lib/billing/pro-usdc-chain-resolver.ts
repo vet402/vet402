@@ -1,3 +1,7 @@
+// ============================================================
+// Pro のチェーン照合（署名窓・reserved_block なし）を芯の ChainResolver に載せる。
+// 入口: createProUsdcChainResolver。
+// ============================================================
 import type { ChainAuthorization, ChainResolution, ChainResolver } from "@/lib/payments/core/resolve";
 import type { FailureReason } from "@/lib/payments/core/machine";
 import { resolveProUsdcAuthorization, type ProChainReader, type ProFailReason } from "./pro-usdc-confirm";

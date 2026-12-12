@@ -1,3 +1,7 @@
+// ============================================================
+// createPrepaidCheckoutSession を export する。
+// 入口: createPrepaidCheckoutSession。
+// ============================================================
 import Stripe from "stripe";
 import { PREPAID_PACKS, type PrepaidPackId } from "./plans";
 import { getStripe } from "./stripe";
