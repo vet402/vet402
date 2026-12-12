@@ -9,7 +9,7 @@ import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price"
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =
-  "A seller plan is 99 USDC for 30 days for one host. It does not renew by itself. Paying does not buy a better verdict.";
+  "vet402 sets a seller plan at $29, $99, or $299 for 30 days from Base USDC paid to the host in the last 30 days. The plan does not renew by itself. Paying does not buy a better verdict.";
 
 export const metadata: Metadata = pageMetadata({
   title: "Seller plan",
@@ -39,8 +39,35 @@ export function SellerPlanArticle({
     <article className="sheet">
       <h1 className="page-title mt-8">Seller plan</h1>
       <p className="doc-p mt-8">
-        A seller plan is 99 USDC for 30 days for one host. It does not renew by itself.
+        vet402 sets the price for 30 days from what the host was paid on Base USDC in the last 30 days. The plan does not
+        renew by itself.
       </p>
+      <table className="mt-6 w-full max-w-xl border-collapse text-left text-[0.9375rem] text-brand">
+        <thead>
+          <tr>
+            <th scope="col" className="border border-brand-deep px-3 py-2">
+              Paid to this host in the last 30 days
+            </th>
+            <th scope="col" className="border border-brand-deep px-3 py-2">
+              Price for 30 days
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td className="border border-brand-deep px-3 py-2">Under $500, including nothing counted</td>
+            <td className="border border-brand-deep px-3 py-2">$29</td>
+          </tr>
+          <tr>
+            <td className="border border-brand-deep px-3 py-2">$500 and under $5,000</td>
+            <td className="border border-brand-deep px-3 py-2">$99</td>
+          </tr>
+          <tr>
+            <td className="border border-brand-deep px-3 py-2">$5,000 or more</td>
+            <td className="border border-brand-deep px-3 py-2">$299</td>
+          </tr>
+        </tbody>
+      </table>
       <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
         Paying does not buy a better verdict.{" "}
         <Link href="/integrity#no-paid-results" className="doc-link">
@@ -79,8 +106,8 @@ export function SellerPlanArticle({
           POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
         </li>
         <li>
-          POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. 99 USDC for 30 days.
-          It does not renew by itself.
+          POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
+          for that host. 30 days. It does not renew by itself.
         </li>
       </ol>
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">

@@ -8490,20 +8490,28 @@ paths:
       summary: Buy 30 days of the seller plan for one proven host
       security: []
       description: |
-        No API key. 99 USDC for 30 days for the host in `host`. There is no
-        automatic renewal and no API key in the response. Terms are x402 v2,
-        scheme `exact`, network `eip155:8453`, asset USDC
-        `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `99000000`,
-        and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
-        A request with no `host` and no `PAYMENT-SIGNATURE` returns 402 with
-        those terms, even when the seller-plan tables are absent.
-        A host that is not proven returns 403 `host_not_proven` with
-        `charged` false and no `PAYMENT-REQUIRED` header, before settle.
+        No API key. vet402 sets the price for 30 days from Base USDC paid to
+        the host in the last 30 days. Under 500 USD the amount is `29000000`.
+        From 500 USD and under 5000 USD the amount is `99000000`. At 5000 USD
+        or more the amount is `299000000`. There is no automatic renewal and
+        no API key in the response. Terms are x402 v2, scheme `exact`, network
+        `eip155:8453`, asset USDC
+        `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payTo
+        `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
+        A request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing
+        those three amounts, even when the seller-plan tables are absent.
+        A proven host with no signature returns 402 whose accepts amount is
+        that host's tier. The body names the tier, the receipt in atomic units
+        and in USD, and the window end. When the receipt cannot be counted,
+        that request is 503 `seller_plan_not_ready` and does not name the
+        lowest price. A host that is not proven returns 403 `host_not_proven`
+        with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
         A signature with no host returns 400 `host_required` before settle.
-        A short amount, another network, or another payTo returns 402 with
-        `charged` false before settle. The same signature sent again does not
+        A payment below the tier at verification time, another network, or
+        another payTo returns 402 with `charged` false before settle. The same
+        signature sent again does not
         settle again and does not extend the period. A new signature extends
         the period by 30 days from the later of the current end and the
         current time. A settle whose result was lost returns 503

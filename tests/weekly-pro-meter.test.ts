@@ -436,6 +436,16 @@ test("売り手枠は 0 と not_applied と suppressed_lt3 を分け、Pro の�
   assert.equal(three.revenue_atomic.external, "297000000");
   assert.equal(three.own_new, 0);
 
+  const mixed = buildSellerPlanPublic({
+    payments: [
+      { isOwnWallet: false, ownKey: false, amountAtomic: "29000000", payer: "0xa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "99000000", payer: "0xb" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "299000000", payer: "0xc" },
+    ],
+    active: [{ own: false }, { own: false }, { own: false }],
+  });
+  assert.equal(mixed.revenue_atomic.external, "427000000");
+
   const omitted = buildWeeklyPro({ payments: [], active: [], usage4w: { external: "0", own: "0" } });
   assert.equal(omitted.seller_plan.external_new, "not_applied");
   const missing = buildWeeklyPro({ payments: null, active: null, usage4w: null });

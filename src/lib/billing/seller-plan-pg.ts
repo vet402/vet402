@@ -5,15 +5,17 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import { rowsOf } from "@/lib/settlements/upsert";
+import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
 
-import { SELLER_PLAN_PRICE_ATOMIC, SELLER_PLAN_ROUTE } from "./seller-plan-terms";
+import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
 import type { SellerAuthKey, SellerAuthRow, SellerAuthState, SellerGrant, SellerInsert, SellerPlanStore } from "./seller-plan-store";
+import type { SellerPlanTierName } from "./seller-plan-tiers";
 
 type Exec = { execute(q: SQL): Promise<unknown> };
 type Raw = Record<string, unknown>;
 
 const COLS = sql.raw(`network, payer, nonce, auth_hash, host, state, tx, payment_response, failure_reason,
-  fulfilled_at IS NOT NULL AS fulfilled, settle_calls, pay_to, value_atomic::text AS value_atomic, valid_after, valid_before`);
+  fulfilled_at IS NOT NULL AS fulfilled, settle_calls, pay_to, value_atomic::text AS value_atomic, tier, valid_after, valid_before`);
 
 function asIso(v: unknown): string | null {
   if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString();
@@ -44,6 +46,7 @@ function toRow(r: Raw): SellerAuthRow {
     settleCalls: Number(r.settle_calls),
     payTo: String(r.pay_to),
     valueAtomic: String(r.value_atomic),
+    tier: String(r.tier) as SellerPlanTierName,
     validAfter: Number(r.valid_after),
     validBefore: Number(r.valid_before),
   };
@@ -54,7 +57,7 @@ const keyWhere = (k: SellerAuthKey) => sql`network = ${k.network} AND payer = ${
 function ledgerFrom(upd: string, isOwnWallet: boolean) {
   return sql`
     INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, payment_key)
-    SELECT network, 'x402', payer, ${SELLER_PLAN_PRICE_ATOMIC}, tx, ${SELLER_PLAN_ROUTE}, ${isOwnWallet},
+    SELECT network, 'x402', payer, trim(to_char(value_atomic, 'FM999999999999999999')), tx, ${SELLER_PLAN_ROUTE}, ${isOwnWallet},
            network || ':' || payer || ':' || nonce
     FROM ${sql.raw(upd)}
     ON CONFLICT DO NOTHING
@@ -69,6 +72,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
   const changed = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).length === 1;
 
   return {
+    receipt: (host) => readHostReceipt(db, host),
     async proven(host) {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
       return Boolean(row);
@@ -100,10 +104,10 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
     insertReceived: (row: SellerInsert) =>
       changed(sql`
         INSERT INTO seller_plan_authorizations (
-          network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before
+          network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
         ) VALUES (
           ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, 'received',
-          ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}
+          ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
         )
         ON CONFLICT DO NOTHING
         RETURNING 1
@@ -120,7 +124,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           UPDATE seller_plan_authorizations
           SET state = 'settled', tx = ${tx}, payment_response = ${paymentResponse}, settle_calls = settle_calls + 1
           WHERE ${keyWhere(k)} AND state = 'settling'
-          RETURNING network, payer, nonce, tx
+          RETURNING network, payer, nonce, tx, value_atomic
         ),
         led AS (${ledgerFrom("upd", isOwnWallet)})
         SELECT 1 FROM upd
@@ -145,7 +149,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           UPDATE seller_plan_authorizations
           SET state = 'settled', tx = ${tx}
           WHERE ${keyWhere(k)} AND state IN ('pending', 'settling') AND tx IS NULL
-          RETURNING network, payer, nonce, tx
+          RETURNING network, payer, nonce, tx, value_atomic
         ),
         led AS (${ledgerFrom("upd", isOwnWallet)})
         SELECT 1 FROM upd
@@ -164,17 +168,20 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
             UPDATE seller_plan_authorizations
             SET fulfilled_at = now()
             WHERE ${keyWhere(k)} AND state = 'settled' AND tx IS NOT NULL AND fulfilled_at IS NULL
-            RETURNING host, payer
+            RETURNING host, payer, tier, value_atomic
           )
-          INSERT INTO seller_plan_grants (host, payer, granted_at, period_end, updated_at)
+          INSERT INTO seller_plan_grants (host, payer, granted_at, period_end, updated_at, tier, amount_atomic)
           SELECT host, payer, ${nowIso}::timestamptz,
                  ${nowIso}::timestamptz + (${days}::int * interval '1 day'),
-                 ${nowIso}::timestamptz
+                 ${nowIso}::timestamptz,
+                 tier, value_atomic
           FROM claimed
           ON CONFLICT (host) DO UPDATE SET
             period_end = GREATEST(seller_plan_grants.period_end, ${nowIso}::timestamptz) + (${days}::int * interval '1 day'),
             payer = EXCLUDED.payer,
-            updated_at = ${nowIso}::timestamptz
+            updated_at = ${nowIso}::timestamptz,
+            tier = EXCLUDED.tier,
+            amount_atomic = EXCLUDED.amount_atomic
           RETURNING to_char(period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end
         `),
       )[0];

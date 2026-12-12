@@ -1,14 +1,22 @@
 // ============================================================
-// 売り手枠の固定値（99 USDC・30日・自動更新なし）。
+// 売り手枠の固定値（3段・30日・自動更新なし）。
 // 入口: sellerPlanRequirements。呼び手: src/lib/billing/seller-plan-core.ts。
-// 注意: 値段だけが Pro と違う。payTo と network は Pro と同じ定数を読む。
+// 注意: 段の額だけが Pro と違う。payTo と network は Pro と同じ定数を読む。
 // ============================================================
 import { paymentRequirements, USDC, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
 
 import { PRO_USDC_NETWORK, PRO_USDC_PAY_TO } from "./pro-usdc-plan";
 
-/** 99 USDC（6 桁）。環境変数にしない。 */
-export const SELLER_PLAN_PRICE_ATOMIC = "99000000";
+export {
+  SELLER_PLAN_TIERS,
+  SELLER_PLAN_TIER_29,
+  SELLER_PLAN_TIER_99,
+  SELLER_PLAN_TIER_299,
+  sellerPlanTierForReceipt,
+  sellerPlanUsdFromAtomic,
+  isSellerPlanPrice,
+} from "./seller-plan-tiers";
+export type { SellerPlanTierName } from "./seller-plan-tiers";
 export const SELLER_PLAN_PERIOD_DAYS = 30;
 export const SELLER_PLAN_PATH = "/api/v1/billing/seller-plan";
 export const SELLER_PLAN_PROOF_PATH = "/api/v1/billing/seller-plan/proof";
@@ -22,8 +30,8 @@ export const SELLER_PLAN_ORIGIN = "https://vet402.com";
 export const SELLER_PLAN_NETWORK = PRO_USDC_NETWORK;
 export const SELLER_PLAN_PAY_TO = PRO_USDC_PAY_TO;
 
-export function sellerPlanRequirements(): BaseUsdcPaymentRequirements {
-  return paymentRequirements({ amount: SELLER_PLAN_PRICE_ATOMIC, payTo: SELLER_PLAN_PAY_TO });
+export function sellerPlanRequirements(amountAtomic: string): BaseUsdcPaymentRequirements {
+  return paymentRequirements({ amount: amountAtomic, payTo: SELLER_PLAN_PAY_TO });
 }
 
 export function sellerPlanAsset(): string {

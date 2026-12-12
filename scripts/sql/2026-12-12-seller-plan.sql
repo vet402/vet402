@@ -1,4 +1,4 @@
--- 売り手枠（99 USDC・30 日・2026-12-12）。本番にはまだ流さない。オーナーが本番の前に止めて見る。
+-- 売り手枠（29 / 99 / 299 USDC・30 日・2026-12-12）。本番にはまだ流さない。オーナーが本番の前に止めて見る。
 -- 追加のみ。既存の payment_authorizations は変えない（product と binding の制約を広げない）。
 -- 何度流しても同じ。表が既にあるときは CREATE を飛ばす。
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-12-seller-plan.sql
@@ -35,10 +35,14 @@ CREATE TABLE IF NOT EXISTS seller_plan_grants (
   payer text NOT NULL,
   granted_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
+  tier text NOT NULL,
+  amount_atomic numeric NOT NULL,
   CONSTRAINT seller_plan_grants_host_check CHECK (
     host ~ '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' AND position('..' in host) = 0 AND char_length(host) <= 253
   ),
-  CONSTRAINT seller_plan_grants_payer_check CHECK (payer ~ '^0x[0-9a-f]{40}$')
+  CONSTRAINT seller_plan_grants_payer_check CHECK (payer ~ '^0x[0-9a-f]{40}$'),
+  CONSTRAINT seller_plan_grants_tier_check CHECK (tier IN ('29', '99', '299')),
+  CONSTRAINT seller_plan_grants_amount_check CHECK (amount_atomic IN (29000000, 99000000, 299000000))
 );
 
 CREATE TABLE IF NOT EXISTS seller_plan_authorizations (
@@ -55,6 +59,7 @@ CREATE TABLE IF NOT EXISTS seller_plan_authorizations (
   settle_calls integer NOT NULL DEFAULT 0,
   pay_to text NOT NULL,
   value_atomic numeric NOT NULL,
+  tier text NOT NULL,
   valid_after bigint NOT NULL,
   valid_before bigint NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -69,7 +74,31 @@ CREATE TABLE IF NOT EXISTS seller_plan_authorizations (
     state IN ('received', 'settling', 'pending', 'released', 'settled', 'failed')
   ),
   CONSTRAINT seller_plan_authorizations_pay_to_check CHECK (pay_to = '0x6777e11fb0a7917b8110b7dab9188aa3f6d23986'),
-  CONSTRAINT seller_plan_authorizations_value_check CHECK (value_atomic = 99000000)
+  CONSTRAINT seller_plan_authorizations_value_check CHECK (value_atomic IN (29000000, 99000000, 299000000)),
+  CONSTRAINT seller_plan_authorizations_tier_check CHECK (tier IN ('29', '99', '299'))
 );
+
+-- 一度流した古い形（99 だけ）にも足す。CREATE を飛ばしたときのための追加だけ。
+ALTER TABLE seller_plan_authorizations ADD COLUMN IF NOT EXISTS tier text;
+ALTER TABLE seller_plan_grants ADD COLUMN IF NOT EXISTS tier text;
+ALTER TABLE seller_plan_grants ADD COLUMN IF NOT EXISTS amount_atomic numeric;
+UPDATE seller_plan_authorizations SET tier = '99' WHERE tier IS NULL;
+UPDATE seller_plan_grants SET tier = '99' WHERE tier IS NULL;
+UPDATE seller_plan_grants SET amount_atomic = 99000000 WHERE amount_atomic IS NULL;
+ALTER TABLE seller_plan_authorizations ALTER COLUMN tier SET NOT NULL;
+ALTER TABLE seller_plan_grants ALTER COLUMN tier SET NOT NULL;
+ALTER TABLE seller_plan_grants ALTER COLUMN amount_atomic SET NOT NULL;
+ALTER TABLE seller_plan_authorizations DROP CONSTRAINT IF EXISTS seller_plan_authorizations_value_check;
+ALTER TABLE seller_plan_authorizations
+  ADD CONSTRAINT seller_plan_authorizations_value_check CHECK (value_atomic IN (29000000, 99000000, 299000000));
+ALTER TABLE seller_plan_authorizations DROP CONSTRAINT IF EXISTS seller_plan_authorizations_tier_check;
+ALTER TABLE seller_plan_authorizations
+  ADD CONSTRAINT seller_plan_authorizations_tier_check CHECK (tier IN ('29', '99', '299'));
+ALTER TABLE seller_plan_grants DROP CONSTRAINT IF EXISTS seller_plan_grants_tier_check;
+ALTER TABLE seller_plan_grants
+  ADD CONSTRAINT seller_plan_grants_tier_check CHECK (tier IN ('29', '99', '299'));
+ALTER TABLE seller_plan_grants DROP CONSTRAINT IF EXISTS seller_plan_grants_amount_check;
+ALTER TABLE seller_plan_grants
+  ADD CONSTRAINT seller_plan_grants_amount_check CHECK (amount_atomic IN (29000000, 99000000, 299000000));
 
 COMMIT;

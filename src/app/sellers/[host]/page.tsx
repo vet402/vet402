@@ -50,6 +50,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import SellerRefundSection from "@/components/site/sellers/SellerRefundSection";
 import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
+import { readSellerPlanOffer } from "@/lib/sellers/seller-plan-offer";
 import RetestRequestsSection from "./RetestRequestsSection";
 import DisputesSection from "./DisputesSection";
 import DeliveryProofLine from "./DeliveryProofLine";
@@ -155,6 +156,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
     );
   }
   if (data.kind === "none") notFound();
+  const offer = await readSellerPlanOffer(host);
   // 30日の節が落ちても、頁の残りは出す。404 の host には問い合わせを走らせない。
   let lostSales: SellerLostSales | null = null;
   let lostSalesUnreadable = false;
@@ -169,7 +171,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   if (data.kind === "other_chains") {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-        <SellerPlanLine host={data.other.host} />
+        <SellerPlanLine host={data.other.host} offer={offer} />
         <SellerOtherChainsView other={data.other} lostSales={lostSales} lostSalesUnreadable={lostSalesUnreadable} />
         <DisputesSection host={data.other.host} />
         <RetestRequestsSection host={data.other.host} />
@@ -208,7 +210,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
     : [];
   return (
     <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
-      <SellerPlanLine host={detail.host} />
+      <SellerPlanLine host={detail.host} offer={offer} />
       {structuredData.map((doc, i) => (
         <script
           key={i}

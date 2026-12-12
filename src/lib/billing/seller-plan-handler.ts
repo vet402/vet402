@@ -36,7 +36,15 @@ async function schemaReady(nowMs: number): Promise<boolean> {
            AND to_regclass('public.seller_plan_proofs') IS NOT NULL
            AND to_regclass('public.seller_plan_grants') IS NOT NULL
            AND to_regclass('public.seller_plan_authorizations') IS NOT NULL
-           AND to_regclass('public.x402_overage_payments') IS NOT NULL AS ready
+           AND to_regclass('public.x402_overage_payments') IS NOT NULL
+           AND EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'seller_plan_authorizations' AND column_name = 'tier'
+           )
+           AND EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = 'public' AND table_name = 'seller_plan_grants' AND column_name = 'amount_atomic'
+           ) AS ready
       `),
     )[0];
     if (row?.ready === true) {

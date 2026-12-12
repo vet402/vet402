@@ -8,13 +8,17 @@ import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-p
 import {
   SELLER_PLAN_PATH,
   SELLER_PLAN_PERIOD_DAYS,
-  SELLER_PLAN_PRICE_ATOMIC,
   SELLER_PLAN_ROUTE,
+  SELLER_PLAN_TIER_29,
+  SELLER_PLAN_TIER_99,
+  SELLER_PLAN_TIER_299,
   SELLER_PLAN_WELL_KNOWN_PATH,
   sellerPlanResourceUrl,
+  sellerPlanTierForReceipt,
   sellerPlanWellKnownUrl,
 } from "@/lib/billing/seller-plan-terms";
 import { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } from "@/lib/billing/seller-plan-core";
+import { handleSellerPlanHttp, resetSellerPlanSchemaReadyForTest } from "@/lib/billing/seller-plan-handler";
 import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
 import type { SellerPlanDeps } from "@/lib/billing/seller-plan-core";
 import { USDC, paymentRequirements } from "@/lib/x402/base-usdc";
@@ -36,7 +40,7 @@ function payReq(host: string | null, headers: Record<string, string> = {}) {
 }
 
 async function sellerHeader(nonce: string, extra: { value?: string; to?: string; network?: string } = {}) {
-  const value = extra.value ?? SELLER_PLAN_PRICE_ATOMIC;
+  const value = extra.value ?? SELLER_PLAN_TIER_99.amountAtomic;
   const to = getAddress(extra.to ?? PRO_USDC_PAY_TO);
   const signed = await signAuthorization({
     nonce: nonce as Hex,
@@ -87,8 +91,15 @@ async function prove(deps: SellerPlanDeps, host: string) {
   return body.token as string;
 }
 
-test("seller plan price, payTo and network stay on the fixed values and do not change Pro", () => {
-  assert.equal(SELLER_PLAN_PRICE_ATOMIC, "99000000");
+test("seller plan tiers, payTo and network stay on the fixed values and do not change Pro", () => {
+  assert.equal(SELLER_PLAN_TIER_29.amountAtomic, "29000000");
+  assert.equal(SELLER_PLAN_TIER_99.amountAtomic, "99000000");
+  assert.equal(SELLER_PLAN_TIER_299.amountAtomic, "299000000");
+  assert.equal(sellerPlanTierForReceipt("0").tier, "29");
+  assert.equal(sellerPlanTierForReceipt("499990000").tier, "29");
+  assert.equal(sellerPlanTierForReceipt("500000000").tier, "99");
+  assert.equal(sellerPlanTierForReceipt("4999990000").tier, "99");
+  assert.equal(sellerPlanTierForReceipt("5000000000").tier, "299");
   assert.equal(PRO_USDC_PRICE_ATOMIC, "49000000");
   assert.equal(PRO_USDC_PAY_TO, RWA_PAY_TO);
   assert.equal(RWA_PAY_TO, "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986");
@@ -107,14 +118,29 @@ test("unsigned seller plan request is 402 and the header matches the body", asyn
   assert.equal(body.x402Version, 2);
   assert.equal(header.x402Version, 2);
   assert.deepEqual(body.accepts, header.accepts);
-  const accept = body.accepts[0];
-  assert.equal(accept.scheme, "exact");
-  assert.equal(accept.network, "eip155:8453");
-  assert.equal(accept.amount, "99000000");
-  assert.equal(accept.asset.toLowerCase(), USDC.toLowerCase());
-  assert.equal(accept.payTo.toLowerCase(), RWA_PAY_TO.toLowerCase());
+  assert.deepEqual(
+    body.accepts.map((row: { amount: string }) => row.amount),
+    ["29000000", "99000000", "299000000"],
+  );
+  for (const accept of body.accepts) {
+    assert.equal(accept.scheme, "exact");
+    assert.equal(accept.network, "eip155:8453");
+    assert.equal(accept.asset.toLowerCase(), USDC.toLowerCase());
+    assert.equal(accept.payTo.toLowerCase(), RWA_PAY_TO.toLowerCase());
+    assert.equal(accept.amount === PRO_USDC_PRICE_ATOMIC, false);
+  }
   assert.equal(body.resource.url, sellerPlanResourceUrl(null));
-  assert.equal(body.accepts[0].amount === PRO_USDC_PRICE_ATOMIC, false);
+  assert.deepEqual(
+    body.sellerPlan.tiers.map((row: { tier: string; amountAtomic: string }) => [row.tier, row.amountAtomic]),
+    [
+      ["29", "29000000"],
+      ["99", "99000000"],
+      ["299", "299000000"],
+    ],
+  );
+  assert.equal(body.sellerPlan.receivedAtomic, undefined);
+  assert.equal(body.sellerPlan.renews, false);
+  assert.equal(body.sellerPlan.periodDays, 30);
 });
 
 test("an unproven host is refused before settle and is not invoiced", async () => {
@@ -231,6 +257,110 @@ test("a lost settle response does not settle again, and a later chain read grant
   assert.equal(settles.length, 1);
   assert.equal(store.ledger.length, 1);
   assert.equal(body.extended, true);
+});
+
+test("a proven host is quoted from the receipt, and a lower price does not settle", async () => {
+  const { deps, settles, store } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const windowEnd = "2026-12-12T00:00:00.000Z";
+  store.setReceipt("0", windowEnd);
+  const quoted = await handleSellerPlan(payReq(HOST), d);
+  assert.equal(quoted.status, 402);
+  const quote = await quoted.json();
+  assert.equal(quote.accepts[0].amount, "29000000");
+  assert.equal(quote.sellerPlan.tier, "29");
+  assert.equal(quote.sellerPlan.receivedAtomic, "0");
+  assert.equal(quote.sellerPlan.receivedUsd, "0.000000");
+  assert.equal(quote.sellerPlan.windowEnd, windowEnd);
+  const headerRaw = quoted.headers.get("PAYMENT-REQUIRED");
+  assert.ok(headerRaw);
+  const header = JSON.parse(Buffer.from(headerRaw, "base64").toString("utf8"));
+  assert.equal(header.accepts[0].amount, "29000000");
+  assert.equal(header.sellerPlan.receivedAtomic, "0");
+
+  store.setReceipt("5000000000", windowEnd);
+  const paid = await handleSellerPlan(
+    payReq(HOST, { "PAYMENT-SIGNATURE": await sellerHeader(`0x${"61".repeat(32)}`, { value: "99000000" }) }),
+    d,
+  );
+  const refused = await paid.json();
+  assert.equal(paid.status, 402, JSON.stringify(refused));
+  assert.equal(refused.charged, false);
+  assert.equal(refused.accepts[0].amount, "299000000");
+  assert.equal(refused.sellerPlan.tier, "299");
+  assert.equal(refused.sellerPlan.receivedAtomic, "5000000000");
+  assert.equal(settles.length, 0);
+  assert.equal(await d.store.periodEnd(HOST), null);
+});
+
+test("a settled seller plan keeps its recorded amount when the receipt later rises", async () => {
+  const { deps, settles, store } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const windowEnd = "2026-12-12T00:00:00.000Z";
+  store.setReceipt("0", windowEnd);
+  const header = await sellerHeader(`0x${"71".repeat(32)}`, { value: SELLER_PLAN_TIER_29.amountAtomic });
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), d);
+  assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
+  const bought = await first.json();
+  const recorded = store.grantOf(HOST);
+  assert.equal(recorded?.tier, "29");
+  assert.equal(recorded?.amountAtomic, "29000000");
+  assert.equal(store.ledger[0]?.amountAtomic, "29000000");
+
+  store.setReceipt("5000000000", windowEnd);
+  const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), d);
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).period_end, bought.period_end);
+  assert.equal(settles.length, 1);
+  const kept = store.grantOf(HOST);
+  assert.equal(kept?.amountAtomic, "29000000");
+  assert.equal(kept?.tier, "29");
+  assert.equal(kept?.periodEnd, recorded?.periodEnd);
+
+  const requote = await handleSellerPlan(payReq(HOST), d);
+  const next = await requote.json();
+  assert.equal(next.accepts[0].amount, "299000000");
+  assert.equal(store.grantOf(HOST)?.amountAtomic, "29000000");
+  assert.equal(store.grantOf(HOST)?.periodEnd, recorded?.periodEnd);
+});
+
+test("a host is not offered the low tier when the receipt cannot be counted", async () => {
+  const { deps, store } = world();
+  const d = deps();
+  await prove(d, HOST);
+  store.failSchema("receipt");
+  const missingTable = await handleSellerPlan(payReq(HOST), d);
+  assert.notEqual(missingTable.status, 402);
+  assert.equal(missingTable.status, 503);
+  assert.equal(JSON.stringify(await missingTable.json()).includes("29000000"), false);
+  assert.equal(missingTable.headers.get("PAYMENT-REQUIRED"), null);
+
+  const unprovenStore = world();
+  unprovenStore.store.failSchema("proven");
+  const missingProofTable = await handleSellerPlan(payReq(HOST), unprovenStore.deps());
+  assert.notEqual(missingProofTable.status, 402);
+  assert.equal(JSON.stringify(await missingProofTable.json()).includes("29000000"), false);
+
+  const previous = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  resetSellerPlanSchemaReadyForTest();
+  try {
+    const noDb = await handleSellerPlanHttp(payReq(HOST));
+    assert.notEqual(noDb.status, 402);
+    assert.equal(noDb.status, 503);
+    assert.equal(JSON.stringify(await noDb.json()).includes("29000000"), false);
+    assert.equal(noDb.headers.get("PAYMENT-REQUIRED"), null);
+    const catalog = await handleSellerPlanHttp(payReq(null));
+    assert.equal(catalog.status, 402);
+    const catalogBody = await catalog.json();
+    assert.equal(catalogBody.sellerPlan.tiers.length, 3);
+    assert.equal(catalogBody.sellerPlan.receivedAtomic, undefined);
+  } finally {
+    if (previous === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previous;
+  }
 });
 
 test("a well-known token is not the host name, and another host's file does not prove this one", async () => {

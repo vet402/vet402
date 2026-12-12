@@ -171,7 +171,12 @@ test("seller plan and risk data pages render the reservation and no payment mout
   const seller = renderToStaticMarkup(
     createElement(SellerPlanArticle, { initialHost: "shop.example" }),
   );
-  assert.match(seller, /99 USDC for 30 days/);
+  assert.match(seller, /\$29/);
+  assert.match(seller, /\$99/);
+  assert.match(seller, /\$299/);
+  assert.match(seller, /30 days/);
+  assert.match(seller, /does not renew by itself/);
+  assert.match(seller, /vet402 sets the price for 30 days from what the host was paid on Base USDC/);
   assert.doesNotMatch(seller, /planned/);
   assert.doesNotMatch(seller, /\$99\/month/);
   assert.match(seller, /Paying does not buy a better verdict/);
@@ -189,7 +194,8 @@ test("seller plan and risk data pages render the reservation and no payment mout
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_plan"/);
   assert.match(read("src/app/sellers/plan/page.tsx"), /interest="seller_retest"/);
   assert.match(seller, /Ask for a free re-measure/);
-  assert.match(read("src/components/site/SellerPlanLine.tsx"), /Ask for a free re-measure, or see 99 USDC for 30 days/);
+  assert.match(read("src/components/site/SellerPlanLine.tsx"), /the seller plan for this host/);
+  assert.match(read("src/components/site/SellerPlanLine.tsx"), /USDC for 30 days/);
   const planSrc = read("src/app/sellers/plan/page.tsx");
   assert.match(planSrc, new RegExp(SELLER_PLAN_PATH.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?!/)"));
   assert.ok(planSrc.includes(SELLER_PLAN_PROOF_PATH));
@@ -219,7 +225,10 @@ test("seller plan and risk data pages render the reservation and no payment mout
 
 test("seller pages and pricing link to the seller plan", () => {
   const line = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example" }));
-  assert.match(line, /Is this your listing\? Ask for a free re-measure, or see 99 USDC for 30 days/);
+  assert.match(line, /Is this your listing\? Ask for a free re-measure, or see the seller plan for this host/);
+  assert.doesNotMatch(line, /USDC/);
+  const quoted = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example", offer: { tier: "299", usd: "299" } }));
+  assert.match(quoted, /tier 299 at 299 USDC for 30 days/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);

@@ -2,9 +2,13 @@
 // 売り手枠の支払いと証明の置き場。
 // 入口: SellerPlanStore。呼び手: seller-plan-core と memory / pg。
 // 注意: payment_authorizations には入れない（既存の product 制約を変えない）。
+// 受取は receipt。数えられない例外は呼び手が安い段にしない。
 // ============================================================
+import type { SellerPlanTierName } from "./seller-plan-tiers";
 
 export type SellerAuthKey = { network: string; payer: string; nonce: string };
+
+export type SellerReceipt = { receivedAtomic: string; windowEnd: string };
 
 export type SellerAuthState = "received" | "settling" | "pending" | "released" | "settled" | "failed";
 
@@ -19,6 +23,7 @@ export type SellerAuthRow = SellerAuthKey & {
   settleCalls: number;
   payTo: string;
   valueAtomic: string;
+  tier: SellerPlanTierName;
   validAfter: number;
   validBefore: number;
 };
@@ -40,6 +45,8 @@ export type SellerInsert = Omit<
 export type SellerGrant = { periodEnd: string; extended: boolean };
 
 export interface SellerPlanStore {
+  /** 直近30日の受取。表が無いときは例外（安い段の 0 を返さない）。 */
+  receipt(host: string): Promise<SellerReceipt>;
   proven(host: string): Promise<boolean>;
   issueChallenge(host: string, tokenHash: string, expiresAtIso: string): Promise<void>;
   consumeChallenge(host: string, tokenHash: string, nowIso: string): Promise<boolean>;

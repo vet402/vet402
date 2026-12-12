@@ -33,7 +33,7 @@ if (!TEST_DB) {
     const { rowsOf } = await import("@/lib/settlements/upsert");
     const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");
     const { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } = await import("@/lib/billing/seller-plan-core");
-    const { SELLER_PLAN_PATH, SELLER_PLAN_PRICE_ATOMIC, SELLER_PLAN_ROUTE, sellerPlanWellKnownUrl } = await import(
+    const { SELLER_PLAN_PATH, SELLER_PLAN_ROUTE, SELLER_PLAN_TIER_99, sellerPlanWellKnownUrl } = await import(
       "@/lib/billing/seller-plan-terms"
     );
     const { activeSellerPlanHosts } = await import("@/lib/billing/seller-plan-hosts");
@@ -93,11 +93,11 @@ if (!TEST_DB) {
         nonce,
         validAfter: Math.floor(Date.now() / 1000) - 60,
         validBefore: Math.floor(Date.now() / 1000) + 600,
-        value: SELLER_PLAN_PRICE_ATOMIC,
+        value: SELLER_PLAN_TIER_99.amountAtomic,
         to: PRO_USDC_PAY_TO,
         account,
       });
-      signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO });
+      signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_TIER_99.amountAtomic, payTo: PRO_USDC_PAY_TO });
       return headerFor(signed);
     }
 
