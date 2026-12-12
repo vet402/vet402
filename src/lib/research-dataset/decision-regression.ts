@@ -1,3 +1,7 @@
+// ============================================================
+// DECISION_REGRESSION_SCHEMA、DecisionRegressionInput、DecisionRegressionExpected、DecisionRegressionCase、DecisionRegressionDataset、runDecisionRegressionInput、assertDecisionRegressionCase を export する。
+// 入口: DECISION_REGRESSION_SCHEMA、DecisionRegressionInput、DecisionRegressionExpected、DecisionRegressionCase、DecisionRegressionDataset、runDecisionRegressionInput、assertDecisionRegressionCase。
+// ============================================================
 import { decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
 import { RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
