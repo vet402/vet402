@@ -1,3 +1,7 @@
+// ============================================================
+// MppSolanaRequest、SOLANA_USDC_DECIMALS、canonicalJson、verifyMppChallengeId、buildMppSolanaChallenge を export する。
+// 入口: MppSolanaRequest、SOLANA_USDC_DECIMALS、canonicalJson、verifyMppChallengeId、buildMppSolanaChallenge。
+// ============================================================
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import {

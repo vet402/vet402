@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_HARD_END_MS、BaseCoreResponders、BaseCoreDeps、handleBasePaidCore を export する。
+// 入口: PAID_CHECK_HARD_END_MS、BaseCoreResponders、BaseCoreDeps、handleBasePaidCore。
+// ============================================================
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";

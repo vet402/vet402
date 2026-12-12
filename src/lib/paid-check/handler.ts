@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck を export する。
+// 入口: PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { handleCheck } from "@/lib/api/check-handler";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";

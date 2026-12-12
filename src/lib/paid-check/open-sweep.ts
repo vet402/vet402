@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_OPEN_SWEEP_MAX_ROWS、PaidCheckOpenSweepResult、sweepPaidCheckOpenRows を export する。
+// 入口: PAID_CHECK_OPEN_SWEEP_MAX_ROWS、PaidCheckOpenSweepResult、sweepPaidCheckOpenRows。
+// ============================================================
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
