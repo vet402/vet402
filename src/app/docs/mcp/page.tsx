@@ -188,6 +188,7 @@ export default async function McpDocsPage() {
           </p>
           {(
             [
+              ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
               ["check_x402_seller", TOOL_TEXT.check_x402_seller],
               ["check_my_x402_endpoint", TOOL_TEXT.check_my_x402_endpoint],
               ["check_payment_proof", TOOL_TEXT.check_payment_proof],
@@ -197,7 +198,6 @@ export default async function McpDocsPage() {
               ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["get_purchase_receipts", TOOL_TEXT.get_purchase_receipts],
               ["safe_pay_plan", TOOL_TEXT.safe_pay_plan],
-              ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
             ] as const
           ).map(([name, meta]) => (
             <details key={name} className="border border-hair bg-paper">

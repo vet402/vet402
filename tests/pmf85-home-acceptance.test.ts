@@ -53,11 +53,12 @@ function assertPublicEnglishRules(text: string, label: string) {
 
 test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", () => {
   const page = read("src/app/page.tsx");
-  assert.match(page, /Know if an x402 seller delivers before your agent pays\./);
-  assert.match(
-    page,
-    /vet402 pays with its own money and publishes what\s+came back\. Measurements, not a guarantee\.[\s\S]*Paste a URL to see the record\./,
-  );
+  const copy = read("src/lib/og/home-copy.ts");
+  assert.match(page, /HOME_H1_LINES/);
+  assert.match(copy, /Your agent's first x402 call should be one that delivers\./);
+  assert.match(copy, /Find an API that delivers/);
+  assert.match(copy, /Check a seller/);
+  assert.match(page, /Paste a URL to see the record/);
   assert.match(read("src/lib/connect/snippets.ts"), /Both sides read the same purchase records\./);
   assert.doesNotMatch(read("src/app/signup/layout.tsx"), SAFE_RE);
   assert.doesNotMatch(read("src/lib/seo.ts"), SAFE_RE);
@@ -99,15 +100,18 @@ test("A-1b: pricing surfaces name the monthly quota keyed calls", () => {
   assert.doesNotMatch(apiDocs, SELLER_CHECK_MONTH, "docs/api");
 });
 
-test("item 3: hero lede states not a guarantee without a link in the hero column", () => {
+test("item 3: hero lede is the approved body and has no extra link in the hero column", () => {
   const page = read("src/app/page.tsx");
   // 2026-12-09 redesign: the hero column is s.qText and ends where the receipt starts.
+  // 2026-12-12: the approved HOME body replaces the old "not a guarantee" lede.
   const heroStart = page.indexOf("className={s.qText}");
   const heroEnd = page.indexOf("lp-record", heroStart);
   assert.ok(heroStart >= 0 && heroEnd > heroStart);
   const hero = page.slice(heroStart, heroEnd);
-  assert.match(hero, /not a guarantee/);
+  assert.match(hero, /\{description\}/);
+  assert.match(hero, /HOME_H1_LINES/);
   assert.doesNotMatch(hero, /href="\/x402\/check-a-seller"/);
+  assert.doesNotMatch(hero, /<Link /);
 });
 
 test("C-1: hero text column has no marketing link before PasteCheck", () => {

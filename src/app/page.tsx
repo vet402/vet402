@@ -1,5 +1,5 @@
 import { RelyFacts } from "@/components/site/RelyFacts";
-import type { Viewport } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { Inter } from "next/font/google";
@@ -11,7 +11,9 @@ import { HomeLivenessNote } from "@/components/site/StatusBanner";
 import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
-import { HOME_OG_DESCRIPTION, HOME_OG_TITLE } from "@/lib/og/home-copy";
+import { FindDelivered } from "@/components/site/home/FindDelivered";
+import { HOME_CHECK_BUTTON, HOME_FIND_BUTTON, HOME_H1_LINES, HOME_OG_TITLE } from "@/lib/og/home-copy";
+import { homeDescription } from "@/lib/observatory/public-settled-count";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -28,17 +30,19 @@ import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink"
 import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/metrics-glossary";
 import s from "./home.module.css";
 
-export const metadata = pageMetadata({
-  title: HOME_OG_TITLE,
-  description: HOME_OG_DESCRIPTION,
-  path: "/",
-  perRouteOgImage: true,
-  languages: {
-    en: SITE_URL,
-    ja: `${SITE_URL}/ja`,
-    "x-default": SITE_URL,
-  },
-});
+export async function generateMetadata(): Promise<Metadata> {
+  return pageMetadata({
+    title: HOME_OG_TITLE,
+    description: await homeDescription(),
+    path: "/",
+    perRouteOgImage: true,
+    languages: {
+      en: SITE_URL,
+      ja: `${SITE_URL}/ja`,
+      "x-default": SITE_URL,
+    },
+  });
+}
 
 export const viewport: Viewport = {
   themeColor: [
@@ -149,8 +153,17 @@ function VerdictStamp({ kind }: { kind: StampKind }) {
   );
 }
 
-export default async function Home() {
+type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+function oneParam(v: string | string[] | undefined): string | null {
+  const x = Array.isArray(v) ? v[0] : v;
+  return typeof x === "string" && x.trim() ? x : null;
+}
+
+export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const description = await homeDescription();
+  const findQuery = oneParam((await searchParams).q);
   const [stats, example, verdictSamples] = await Promise.all([
     getObservatoryStatsCached().catch(() => null),
     getHomeExampleCached().catch(() => null),
@@ -203,7 +216,7 @@ export default async function Home() {
     url: SITE_URL,
     applicationCategory: "DeveloperApplication",
     operatingSystem: "Web",
-    description: String(metadata.description),
+    description,
     // An Offer is a machine-readable assertion that a plan is purchasable at
     // this price — read by search engines and by the buying agents this product
     // exists to serve. The paid entries are therefore tied to whether checkout
@@ -269,18 +282,15 @@ export default async function Home() {
         <section aria-labelledby="lp-title" className={s.qHero}>
           <div className={s.qText}>
             <h1 id="lp-title" className={s.qTitle}>
-              <span>You paid.</span> <span>Did it arrive?</span>
+              <span>{HOME_H1_LINES[0]}</span> <span>{HOME_H1_LINES[1]}</span>
             </h1>
-            <p className={`${s.qLede} ${s.lede}`}>
-              Know if an x402 seller delivers before your agent pays. vet402 pays with its own money and publishes what
-              came back. Measurements, not a guarantee.
-            </p>
+            <p className={`${s.qLede} ${s.lede}`}>{description}</p>
             <div className={s.qActions}>
-              <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
-                Add to your agent
-              </TrackedLink>
+              <a href="#lp-find" className={s.btn}>
+                {HOME_FIND_BUTTON}
+              </a>
               <a href="#lp-check" className={s.btnQuiet}>
-                Check a seller
+                {HOME_CHECK_BUTTON}
               </a>
             </div>
             {ledger && readAt ? (
@@ -396,6 +406,8 @@ export default async function Home() {
           <PasteCheck cls={s} />
         </section>
 
+        <FindDelivered q={findQuery} s={s} />
+
         {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
 
         {/* 2026-12-09 オーナー「躊躇う必要がない理由もサイト上でユーザーが把握できるようにしておいて」 */}
@@ -501,6 +513,9 @@ export default async function Home() {
             <Link href="/pricing" className={s.btn}>
               See pricing
             </Link>
+            <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btnQuiet}>
+              Add to your agent
+            </TrackedLink>
             <TrackedLink href="/docs/api#packages" event="home_cta" props={{ target: "record_badge" }} className={s.btnQuiet}>
               Add a record badge
             </TrackedLink>

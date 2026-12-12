@@ -1,0 +1,40 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { DOCS_INDEX_DESCRIPTION, DOCS_INDEX_TITLE } from "@/lib/docs/docs-index";
+import { DOCS_API_OG_TITLE, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
+import { DOCS_RECEIPTS_TITLE } from "@/lib/docs/receipts-page-text";
+import { pageMetadata } from "@/lib/seo";
+
+export const metadata: Metadata = pageMetadata({
+  title: DOCS_INDEX_TITLE,
+  description: DOCS_INDEX_DESCRIPTION,
+  path: "/docs",
+});
+
+const LINKS = [
+  { href: "/docs/api", label: DOCS_API_OG_TITLE },
+  { href: "/docs/mcp", label: DOCS_MCP_OG_TITLE },
+  { href: "/docs/receipts", label: DOCS_RECEIPTS_TITLE },
+  { href: "/docs/safe-pay", label: "Payment plan" },
+  { href: "/docs/after-payment", label: "After you pay an x402 seller" },
+] as const;
+
+export default function DocsIndexPage() {
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <article className="sheet">
+        <h1 className="page-title mt-8">{DOCS_INDEX_TITLE}</h1>
+        <p className="doc-p">{DOCS_INDEX_DESCRIPTION}</p>
+        <ul className="doc-p">
+          {LINKS.map((link) => (
+            <li key={link.href}>
+              <Link href={link.href} className="doc-link">
+                {link.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </article>
+    </main>
+  );
+}

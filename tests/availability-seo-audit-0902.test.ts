@@ -47,7 +47,7 @@ test("pageMetadata は openGraph.images と twitter.images を既定で継承す
 
 const APPROVED_OG_ALT =
   "vet402: Know if an x402 seller delivers before your agent pays. Check a seller before paying. Check delivery after.";
-const APPROVED_OG_TITLE = "Know if an x402 seller delivers before your agent pays.";
+const APPROVED_OG_TITLE = "Your agent's first x402 call should be one that delivers.";
 
 test("og:image:alt と既定の og:title は、承認済みの共有画像と LP の見出しと同じ文", () => {
   const meta = pageMetadata({ title: "T", description: "D", path: "/faq" });
@@ -58,7 +58,8 @@ test("og:image:alt と既定の og:title は、承認済みの共有画像と LP
   assert.equal(/\b(we|our|us)\b/i.test(alt), false);
   assert.equal(/[;—–]/.test(alt), false);
   const homeTitle = HOME_OG_TITLE.replace(/\s*\|\s*vet402\s*$/i, "").trim();
-  assert.equal(HOME_OG_IMAGE_ALT, `${homeTitle}. ${HOME_OG_DESCRIPTION}`);
+  const joiner = homeTitle.endsWith(".") ? " " : ". ";
+  assert.equal(HOME_OG_IMAGE_ALT, `${homeTitle}${joiner}${HOME_OG_DESCRIPTION}`);
 
   const eth = pageMetadata({ title: "T", description: "D", path: "/ethonline" });
   const ethAlt = (eth.openGraph as { images: Array<{ alt?: string }> }).images[0].alt;
@@ -99,12 +100,9 @@ test("sitemap に公開・被リンクありの 4 頁が入り、孤立 3 頁は
   }
 });
 
-test("/docs は /docs/api へ 308", async () => {
+test("/docs は HTML の入口で、設定の 308 では飛ばさない", async () => {
   const redirects = await nextConfig.redirects!();
-  const hit = redirects.find((r) => r.source === "/docs");
-  assert.ok(hit, "/docs のリダイレクトが無い");
-  assert.equal(hit.destination, "/docs/api");
-  assert.equal(hit.permanent, true);
+  assert.equal(redirects.find((r) => r.source === "/docs"), undefined);
   assert.ok(!redirects.some((r) => r.source === "/agent"), "/agent は旧 URL の意味が不明なので足さない");
 });
 

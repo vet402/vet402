@@ -38,6 +38,7 @@ const OG_PAGE_DESCRIPTION: Record<string, string> = {
 };
 
 function quotedDescription(file: string): string {
+  if (file === "src/app/page.tsx") return HOME_OG_DESCRIPTION;
   const start = read(file).indexOf("export const metadata");
   assert.ok(start >= 0, file);
   const slice = read(file).slice(start, start + 900);
@@ -165,7 +166,8 @@ test("公開の meta description は 160 字以内で、トップは USDC だけ
   }
   const home = quotedDescription("src/app/page.tsx");
   assert.equal(home.includes("pays in USDC"), false);
-  assert.match(home, /include USDC/);
+  assert.match(home, /17,000\+/);
+  assert.equal(/\b(we|our|us)\b/i.test(home), false);
   assert.equal(read("src/app/layout.tsx").includes("pays in USDC"), false);
 });
 

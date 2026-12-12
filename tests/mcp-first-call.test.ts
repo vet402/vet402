@@ -62,6 +62,7 @@ test("tools/list descriptions start with required arguments", async () => {
   await post(init);
   const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
   const tools = (l.json.result as { tools: { name: string; description: string }[] }).tools;
+  assert.equal(tools[0]?.name, "find_x402_sellers");
   for (const name of [
     "check_x402_seller",
     "check_my_x402_endpoint",
@@ -77,7 +78,13 @@ test("tools/list descriptions start with required arguments", async () => {
     const t = tools.find((x) => x.name === name);
     assert.ok(t, name);
     assert.equal(t.description, TOOL_TEXT[name].description, name);
-    assert.match(t.description, /^Required/, `${name} leads with Required`);
+    if (name === "find_x402_sellers") {
+      assert.match(t.description, /^Which x402 API will actually deliver for this task\?/);
+    } else if (name === "check_x402_seller") {
+      assert.match(t.description, /^Did this x402 seller deliver when vet402 paid it\?/);
+    } else {
+      assert.match(t.description, /^Required/, `${name} leads with Required`);
+    }
   }
 });
 

@@ -1,0 +1,55 @@
+import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
+import { HOME_H1, homeBodyForSettledCount } from "@/lib/og/home-copy";
+import { SITE_URL } from "@/lib/site-url";
+
+/**
+ * A2A agent card for the well-known path.
+ * Skills name the HTTP endpoints that exist today. There is no A2A JSON-RPC
+ * transport on this host, so the card does not declare one.
+ */
+export function agentCardForSettled(settled: number | null) {
+  const site = SITE_URL;
+  return {
+    protocolVersion: "1.0.0",
+    name: "vet402",
+    description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
+    version: "2026-12-12",
+    documentationUrl: `${site}/docs`,
+    provider: {
+      organization: "vet402",
+      url: site,
+    },
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      stateTransitionHistory: false,
+    },
+    defaultInputModes: ["text/plain"],
+    defaultOutputModes: ["application/json"],
+    skills: [
+      {
+        id: "find",
+        name: "Find an API that delivers",
+        description:
+          "Which x402 API will actually deliver for this task? " +
+          `Free GET ${site}/api/v1/find?q= takes one string of 3 to 80 characters and matches it to listing URLs and descriptions. ` +
+          "A row needs a vet402 paid test in the last 30 days and a delivered rate of at least 80%. " +
+          `At most ${FIND_MAX_ALTERNATIVES} rows come back. No account and no API key. ` +
+          `find_x402_sellers at ${site}/mcp uses the same ranking and accepts a limit up to 10.`,
+        tags: ["x402", "find"],
+        examples: [`GET ${site}/api/v1/find?q=weather`],
+      },
+      {
+        id: "check",
+        name: "Check a seller",
+        description:
+          "Did this x402 seller deliver when vet402 paid it? " +
+          `Free GET ${site}/api/v1/check?url= returns ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. ` +
+          `Paid GET ${site}/api/v1/paid/check?url= is 0.002 USDC on Base, with no account. vet402 does not charge that call when it has no record of the URL. ` +
+          `check_x402_seller at ${site}/mcp reads the free record.`,
+        tags: ["x402", "check"],
+        examples: [`GET ${site}/api/v1/check?url=https://api.exa.ai/search`],
+      },
+    ],
+  };
+}

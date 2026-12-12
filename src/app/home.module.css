@@ -1993,6 +1993,14 @@
   .qText {
     display: contents;
   }
+  /* display:contents makes the heading a grid item sized to its text, which clips at 390. */
+  .qTitle,
+  .qTitle span,
+  .qLede,
+  .qActions {
+    min-width: 0;
+    max-width: calc(100vw - 48px);
+  }
   .qHero .receiptStage {
     order: 1;
   }
@@ -2049,9 +2057,13 @@
   .qActions .btnQuiet {
     flex: 1 1 0;
     width: auto;
-    padding: 0 12px;
+    min-width: 0;
+    padding: 10px 12px;
     min-height: 48px;
     font-size: 0.9375rem;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: center;
   }
   .receipt {
     padding: 18px 18px 16px;

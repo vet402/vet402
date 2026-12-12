@@ -1,7 +1,34 @@
-export const HOME_OG_TITLE = "Know if an x402 seller delivers before your agent pays | vet402";
-export const HOME_OG_DESCRIPTION =
-  "vet402 pays x402 sellers with its own money and publishes what came back. Paste a URL to see the record. Settlement assets include USDC.";
+/** Home opening copy. The visible sentences are the approved HOME lines. */
 
-/** Approved alt for the home route OG image (title line + description, same as the PNG). */
-export const HOME_OG_IMAGE_ALT =
-  "Know if an x402 seller delivers before your agent pays. vet402 pays x402 sellers with its own money and publishes what came back. Paste a URL to see the record. Settlement assets include USDC.";
+/** Heading, character for character. The two spans below join with one space to this sentence. */
+export const HOME_H1 = "Your agent's first x402 call should be one that delivers.";
+
+export const HOME_H1_LINES = ["Your agent's first x402 call", "should be one that delivers."] as const;
+
+/** Document title. 57 characters, inside the 60-character limit, same sentence as the heading. */
+export const HOME_OG_TITLE = HOME_H1;
+
+export const HOME_FIND_BUTTON = "Find an API that delivers";
+export const HOME_CHECK_BUTTON = "Check a seller";
+
+/** Show the 17,000+ sentence only when the public settled-purchase count is at least this. */
+export const HOME_SETTLED_CLAIM_MIN = 17_000;
+
+export const HOME_BODY_WITH_COUNT =
+  "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, ask which API delivered.";
+
+export const HOME_BODY_WITHOUT_COUNT =
+  "vet402 has paid x402 sellers with its own money. Before your agent pays, ask which API delivered.";
+
+/**
+ * Static share-image description. The HTML meta description uses homeBodyForSettledCount
+ * so a count under 17,000 does not keep the number.
+ */
+export const HOME_OG_DESCRIPTION = HOME_BODY_WITH_COUNT;
+
+export const HOME_OG_IMAGE_ALT = `${HOME_OG_TITLE} ${HOME_OG_DESCRIPTION}`;
+
+export function homeBodyForSettledCount(settled: number | null): string {
+  if (settled !== null && Number.isFinite(settled) && settled >= HOME_SETTLED_CLAIM_MIN) return HOME_BODY_WITH_COUNT;
+  return HOME_BODY_WITHOUT_COUNT;
+}

@@ -67,6 +67,7 @@ export const TOOL_TEXT = {
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:
+      "Did this x402 seller deliver when vet402 paid it? " +
       "Required: url (absolute https, for example https://api.exa.ai/search). " +
       "For an x402 URL whose 402 response an agent holds, this returns what happened when vet402 paid that URL. " +
       "Look up vet402's published purchase record for one x402 URL. Read-only. It does not pay. " +
@@ -97,6 +98,7 @@ export const TOOL_TEXT = {
   find_x402_sellers: {
     title: "Find x402 sellers with delivered purchases",
     description:
+      "Which x402 API will actually deliver for this task? " +
       "Required for a search: query (for example weather or search). Optional limit from 1 to 10 (default 5). An empty arguments object returns a short hint. " +
       "Which x402 listings match these words and have a strong delivered record in the last 30 days? Read-only. It does not pay. " +
       "Listings whose URL or description matches query, among those with at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. " +

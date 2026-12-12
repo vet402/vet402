@@ -1157,6 +1157,23 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
 }
 
 export function registerVet402Tools(server: McpServer, deps: McpDeps, state: McpRequestState): void {
+  if (FIND_TOOL_ENABLED) {
+    server.registerTool(
+      TOOL_NAMES.findSellers,
+      {
+        title: TOOL_TEXT.find_x402_sellers.title,
+        description: TOOL_TEXT.find_x402_sellers.description,
+        inputSchema: findSellersInput,
+        outputSchema: findSellersOutput,
+        annotations: { title: TOOL_TEXT.find_x402_sellers.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.findSellers, async () => {
+          const out = await findSellers(deps, args);
+          return out === "invalid_query" ? fail("invalid_query") : ok(out);
+        }),
+    );
+  }
   server.registerTool(
     TOOL_NAMES.checkSeller,
     {
@@ -1359,22 +1376,6 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
         return ok(safePayPlanOf(args.url, seller));
-      }),
-  );
-  if (!FIND_TOOL_ENABLED) return;
-  server.registerTool(
-    TOOL_NAMES.findSellers,
-    {
-      title: TOOL_TEXT.find_x402_sellers.title,
-      description: TOOL_TEXT.find_x402_sellers.description,
-      inputSchema: findSellersInput,
-      outputSchema: findSellersOutput,
-      annotations: { title: TOOL_TEXT.find_x402_sellers.title, ...ANNOTATIONS },
-    },
-    async (args) =>
-      guarded(state, TOOL_NAMES.findSellers, async () => {
-        const out = await findSellers(deps, args);
-        return out === "invalid_query" ? fail("invalid_query") : ok(out);
       }),
   );
 }

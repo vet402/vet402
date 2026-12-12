@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isSellersPath, sellersRateLimitResponse } from "@/lib/sellers/page-limit";
 import { isPublicScorePagePath, publicScoreRateLimitResponse } from "@/lib/scoring/public-page-limit";
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
+import { wantsDocsJson } from "@/lib/docs/docs-index";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -23,6 +24,14 @@ function generateNonce(): string {
 }
 
 export async function proxy(request: NextRequest) {
+  // /docs is an HTML index. JSON clients are rewritten to a route that returns the 308 body.
+  // A 308 from this proxy drops the body (Next replaces it with the Location path).
+  const docsPath = request.nextUrl.pathname;
+  if ((docsPath === "/docs" || docsPath === "/docs/") && wantsDocsJson(request.headers.get("accept"))) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/docs/json-redirect";
+    return NextResponse.rewrite(url);
+  }
   // 形の違う /payee/:address は、頁を描き始める前に 404 の HTML を返す。
   // 頁の notFound() はステータスを 404 にできるが、本文はフライトデータに残り、
   // スクリプト無しでは案内が出ない（A-15）。
