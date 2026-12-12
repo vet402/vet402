@@ -115,7 +115,7 @@ export const getSellerLostSalesCached: (host: string) => Promise<SellerLostSales
     if (!db) throw new SellersUnavailable("database not configured");
     return readSellerLostSales(db, host);
   },
-  ["sellers:lost-sales:v1"],
+  ["sellers:lost-sales:v2"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

@@ -71,6 +71,9 @@ if (!TEST_DB) {
     const price = await mk("lost30.example/price", "eip155:8453");
     const cdp = await mk("lost30.example/cdp", "eip155:8453");
     const delivered = await mk("lost30.example/body", "eip155:8453");
+    const deliveredUnread = await mk("lost30.example/body-unread", "eip155:8453");
+    const deliveredPaid = await mk("lost30.example/body-paid", "eip155:8453");
+    const deliveredNoCount = await mk("lost30.example/body-nocount", "eip155:8453");
     const emptyBody = await mk("lost30.example/empty", "eip155:8453");
 
     await buy(fee, {
@@ -110,6 +113,33 @@ if (!TEST_DB) {
       nonce: "nonce-del",
       spent: "1000",
       payload: true,
+      meta: { lateChainRead: { exactTransfers: 0, decided: true } },
+    });
+    await buy(deliveredUnread, {
+      status: "delivered_no_receipt",
+      http: 200,
+      network: "eip155:8453",
+      nonce: "nonce-unread",
+      spent: "1000",
+      payload: true,
+    });
+    await buy(deliveredPaid, {
+      status: "delivered_no_receipt",
+      http: 200,
+      network: "eip155:8453",
+      nonce: "nonce-paid",
+      spent: "1000",
+      payload: true,
+      meta: { lateChainRead: { exactTransfers: 2, decided: true } },
+    });
+    await buy(deliveredNoCount, {
+      status: "delivered_no_receipt",
+      http: 200,
+      network: "eip155:8453",
+      nonce: "nonce-nocount",
+      spent: "1000",
+      payload: true,
+      meta: { lateChainRead: { decided: true, by: "authorization_state" } },
     });
     await buy(emptyBody, {
       status: "delivered_no_receipt",
@@ -138,6 +168,7 @@ if (!TEST_DB) {
     assert.equal(byKind.hedera_asset_unsupported?.fix, LOST_SALE_FIX.hedera_asset_unsupported);
     assert.equal(byKind.cdp_settle_rejected?.count, 1);
     assert.equal(byKind.delivered_no_receipt?.count, 1);
+    assert.equal(byKind.delivered_no_receipt?.listings[0]?.resourceKey, "lost30.example/body");
     assert.equal(byKind.price_mismatch?.count, 1);
     assert.match(byKind.fee_payer_absent?.latest.attemptedAt ?? "", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   });

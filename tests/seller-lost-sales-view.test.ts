@@ -141,3 +141,55 @@ test("頁は Base と他チェーンの両方へ lostSales を渡す", () => {
   const hits = src.match(/lostSales=\{lostSales\}/g) ?? [];
   assert.equal(hits.length, 2);
 });
+
+test("受けそこねの読みが投げても、頁全体を Reading the ledger failed にしない", () => {
+  const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
+  const start = src.indexOf("let data: SellerPageData;");
+  const fatal = src.indexOf("Reading the ledger failed. Please reload in a minute.");
+  assert.ok(start >= 0 && fatal > start);
+  assert.doesNotMatch(src.slice(start, fatal), /getSellerLostSalesCached/);
+  assert.match(src, /lostSalesUnreadable = true/);
+});
+
+test("節が読めないとき、頁の見出しは残り、節だけ読めないと書く", () => {
+  const detail = buildSellerDetail(
+    "shop.example",
+    [{ endpointId: "b1", resourceKey: "shop.example/a", resourceUrl: "https://shop.example/a", method: "GET", priceAmount: "1000" }],
+    [facts({ endpointId: "b1" })],
+    FETCHED,
+  );
+  const html = renderToStaticMarkup(
+    createElement(SellerDetailView, {
+      detail,
+      page: 1,
+      now: Date.parse(FETCHED),
+      revalidateSec: 300,
+      lostSales: null,
+      lostSalesUnreadable: true,
+    }),
+  );
+  assert.match(html, /shop\.example/);
+  assert.match(html, /This list could not be read\. Please reload in a minute\./);
+  assert.doesNotMatch(html, /Reading the ledger failed/);
+  assert.doesNotMatch(html, /did not complete/);
+  assert.doesNotMatch(html, /Settle the payment/);
+
+  const other = buildSellerOtherChains(
+    "edge.example",
+    [
+      {
+        resourceKey: "edge.example/a",
+        catalogNetwork: "eip155:4217",
+        facts: facts({ endpointId: "g1", network: "eip155:4217", status: "settle_failed", httpStatusPaid: 500, txHash: null }),
+      },
+    ],
+    FETCHED,
+  );
+  assert.ok(other);
+  const otherHtml = renderToStaticMarkup(
+    createElement(SellerOtherChainsView, { other, lostSales: null, lostSalesUnreadable: true }),
+  );
+  assert.match(otherHtml, /edge\.example/);
+  assert.match(otherHtml, /This list could not be read\. Please reload in a minute\./);
+  assert.doesNotMatch(otherHtml, /Reading the ledger failed/);
+});

@@ -4,6 +4,10 @@
 //
 // 売り手側ではない行は集計に入れない。理由の語が無い 69 件と HTTP 308 は、vet402 の要求や待ちが原因だとは
 // 行に書いていない。その原因を書くと、行より強い断定になる。
+//
+// exactTransfers が null は未読である。0 と置かない。delivered_no_receipt の「決済して」は、記録された本数が
+// 0 の行だけ。着金あり（1 以上）と未読は売り手側にしない。宣言や accept の片側が空の price / payTo も同じで、
+// 比べる値が行に無い行は売り手側にしない。他の区分は、その文が主張する語・HTTP・受領が行にあるときだけ売り手側。
 
 export const LOST_SALES_WINDOW_DAYS = 30;
 
@@ -58,7 +62,8 @@ export interface LostSaleEvidence {
   receiptSuccess: boolean;
   hasNonce: boolean;
   spentUnits: string;
-  exactTransfers: number;
+  /** lateChainRead.exactTransfers。null は未読（無い・数字でない）。0 は読んだ結果が 0。 */
+  exactTransfers: number | null;
   /** coalesce(detail, reason, note)。選択拒否の語。raw_settlement.errorReason ではない。 */
   refusal: string | null;
   protocol: string | null;
@@ -88,9 +93,10 @@ function asNotSeller(kind: string): LostSaleClass {
   return { side: "not_seller", kind };
 }
 
-function distinct(a: string | null, b: string | null): boolean {
-  if (a === null && b === null) return false;
-  return a !== b;
+/** 両方の文字列が行にあり、違うときだけ。片側が null か空なら、違ったとは言わない。 */
+function recordedMismatch(left: string | null, right: string | null): boolean {
+  if (left === null || right === null || left === "" || right === "") return false;
+  return left !== right;
 }
 
 function spentPositive(spent: string): boolean {
@@ -108,7 +114,7 @@ function onHedera(row: LostSaleEvidence): boolean {
 
 export function classifyLostSale(row: LostSaleEvidence): LostSaleClass {
   if (row.status === "settle_failed") {
-    if (row.exactTransfers > 0) return asNotSeller("late_transfer_unlinked");
+    if (typeof row.exactTransfers === "number" && row.exactTransfers > 0) return asNotSeller("late_transfer_unlinked");
     const reason = row.errorReason ?? "";
     if (reason.startsWith(CDP_PREFIX)) {
       if (reason.includes(CDP_MESSAGE) || reason.toLowerCase().includes(CDP_HOST)) return asSeller("cdp_settle_rejected");
@@ -137,12 +143,15 @@ export function classifyLostSale(row: LostSaleEvidence): LostSaleClass {
     return asNotSeller("no_eligible_other");
   }
   if (row.status === "price_mismatch") {
-    const hit = row.accepts.some((a) => distinct(a.amount, row.declaredAmount));
+    const hit = row.accepts.some((a) => recordedMismatch(a.amount, row.declaredAmount));
     return hit ? asSeller("price_mismatch") : asNotSeller("price_evidence_missing");
   }
   if (row.status === "payto_mismatch") {
-    const declared = row.declaredPayTo === null ? null : row.declaredPayTo.toLowerCase();
-    const hit = row.accepts.some((a) => distinct(a.payTo === null ? null : a.payTo.toLowerCase(), declared));
+    const declared = row.declaredPayTo === null || row.declaredPayTo === "" ? null : row.declaredPayTo.toLowerCase();
+    const hit = row.accepts.some((a) => {
+      const payTo = a.payTo === null || a.payTo === "" ? null : a.payTo.toLowerCase();
+      return recordedMismatch(payTo, declared);
+    });
     return hit ? asSeller("payto_mismatch") : asNotSeller("payto_evidence_missing");
   }
   if (row.status === "delivered_no_receipt") {
@@ -300,7 +309,7 @@ export function evidenceFromDbRow(row: Record<string, unknown>): LostSaleEvidenc
     receiptSuccess: isTrue(row.receipt_success),
     hasNonce: isTrue(row.has_nonce),
     spentUnits: strOrNull(row.spent_units) ?? "0",
-    exactTransfers: exact === null || exact < 0 ? 0 : exact,
+    exactTransfers: exact === null || exact < 0 ? null : exact,
     refusal: strOrNull(row.refusal),
     protocol: strOrNull(row.protocol),
     catalogNetwork: strOrNull(row.catalog_network),

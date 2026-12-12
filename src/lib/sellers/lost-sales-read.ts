@@ -36,11 +36,12 @@ export async function readSellerLostSales(db: Db, host: string): Promise<SellerL
       (jsonb_typeof(pu.raw_settlement) = 'object' AND (pu.raw_settlement->>'success') = 'true') AS receipt_success,
       (pu.auth_nonce IS NOT NULL AND btrim(pu.auth_nonce) <> '') AS has_nonce,
       pu.spent_units,
+      -- 数字が lateChainRead にあるときだけ。無い行を 0 にすると、未読を着金なしと読む。
       CASE
         WHEN jsonb_typeof(pu.raw_response_meta->'lateChainRead') = 'object'
          AND (pu.raw_response_meta->'lateChainRead'->>'exactTransfers') ~ '^[0-9]{1,9}$'
         THEN (pu.raw_response_meta->'lateChainRead'->>'exactTransfers')::int
-        ELSE 0
+        ELSE NULL
       END AS exact_transfers,
       CASE WHEN jsonb_typeof(pu.raw_response_meta) = 'object'
         THEN left(coalesce(pu.raw_response_meta->>'detail', pu.raw_response_meta->>'reason', pu.raw_response_meta->>'note'), 80)

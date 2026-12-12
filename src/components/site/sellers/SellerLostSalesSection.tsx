@@ -3,6 +3,8 @@ import { LOST_SALES_WINDOW_DAYS, lostSaleRecordPath, type SellerLostSales } from
 
 export const LOST_SALES_HEADING = `Purchases vet402 tried to make in the last ${LOST_SALES_WINDOW_DAYS} days that this host did not complete`;
 
+export const LOST_SALES_UNREADABLE = "This list could not be read. Please reload in a minute.";
+
 function fmtUtc(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -10,7 +12,23 @@ function fmtUtc(iso: string): string {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
 }
 
-export function SellerLostSalesSection({ report }: { report: SellerLostSales | null }) {
+export function SellerLostSalesSection({
+  report,
+  unreadable = false,
+}: {
+  report: SellerLostSales | null;
+  unreadable?: boolean;
+}) {
+  if (unreadable) {
+    return (
+      <section aria-labelledby="lost-sales-30d">
+        <h2 id="lost-sales-30d" className="sec-head">
+          <span>Purchases vet402 tried to make in the last {LOST_SALES_WINDOW_DAYS} days</span>
+        </h2>
+        <p className="doc-p">{LOST_SALES_UNREADABLE}</p>
+      </section>
+    );
+  }
   if (!report || report.categories.length === 0) return null;
   return (
     <section aria-labelledby="lost-sales-30d">

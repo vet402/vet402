@@ -38,6 +38,7 @@ import SellerDeliveryCalendar from "@/components/site/sellers/SellerDeliveryCale
 import SellerHostBadgeSection from "@/components/site/sellers/SellerHostBadgeSection";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
 import { primaryListingUrl } from "@/lib/verdict/card-data";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import SellerRefundSection from "@/components/site/sellers/SellerRefundSection";
 import SellerErc8004Section from "@/components/site/sellers/SellerErc8004Section";
 import { SellerPlanLine } from "@/components/site/SellerPlanLine";
@@ -132,14 +133,8 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
   let data: SellerPageData;
-  let lostSales: SellerLostSales | null = null;
   try {
     data = await resolveSellerPage(host, LOADERS);
-    if (data.kind !== "none") {
-      // 頁が 404 になる host（kind none）には、30 日の問い合わせを走らせない。
-      const lostRead = await getSellerLostSalesCached(host);
-      lostSales = lostRead.ok && lostRead.categories.length > 0 ? lostRead : null;
-    }
   } catch (error) {
     // notFound() は例外で抜けるので、そのまま投げ直す（読み取りの失敗とだけ区別する）。
     if (error && typeof error === "object" && "digest" in error) throw error;
@@ -150,11 +145,22 @@ export default async function SellerPage({ params, searchParams }: Props) {
     );
   }
   if (data.kind === "none") notFound();
+  // 30日の節が落ちても、頁の残りは出す。404 の host には問い合わせを走らせない。
+  let lostSales: SellerLostSales | null = null;
+  let lostSalesUnreadable = false;
+  try {
+    const lostRead = await getSellerLostSalesCached(host);
+    lostSales = lostRead.ok && lostRead.categories.length > 0 ? lostRead : null;
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    logServerErrorSafe("sellers.lost-sales", error);
+    lostSalesUnreadable = true;
+  }
   if (data.kind === "other_chains") {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <SellerPlanLine host={data.other.host} />
-        <SellerOtherChainsView other={data.other} lostSales={lostSales} />
+        <SellerOtherChainsView other={data.other} lostSales={lostSales} lostSalesUnreadable={lostSalesUnreadable} />
         <DisputesSection host={data.other.host} />
         <RetestRequestsSection host={data.other.host} />
         <DeliveryProofLine host={data.other.host} listingUrl={null} />
@@ -220,6 +226,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
         now={Date.parse(detail.fetchedAt)}
         revalidateSec={PUBLIC_READ_REVALIDATE}
         lostSales={lostSales}
+        lostSalesUnreadable={lostSalesUnreadable}
         afterTitle={
           cardListingUrl ? (
             <div className="mx-auto mt-6 w-full max-w-[34rem]">

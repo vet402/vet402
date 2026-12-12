@@ -1347,6 +1347,7 @@ export function SellerDetailView({
   afterTitle,
   pageListings,
   lostSales = null,
+  lostSalesUnreadable = false,
 }: {
   detail: SellerDetail;
   page: number;
@@ -1360,6 +1361,8 @@ export function SellerDetailView({
   pageListings?: SellerListing[] | null;
   /** 直近30日・全網。Base の最新行とは別。空なら節を出さない。 */
   lostSales?: SellerLostSales | null;
+  /** 30日の節だけ読めなかった。頁の残りは出す。 */
+  lostSalesUnreadable?: boolean;
 }) {
   const s = detail.summary;
   const { page: p, totalPages, listings: shown } = sellerListingsOnPage(detail, page, pageListings);
@@ -1382,7 +1385,7 @@ export function SellerDetailView({
       {afterTitle}
       <SellerSummaryLines d={detail} revalidateSec={revalidateSec} />
       {afterSummary}
-      <SellerLostSalesSection report={lostSales} />
+      <SellerLostSalesSection report={lostSales} unreadable={lostSalesUnreadable} />
       {(detail.withdrawnRoutes ?? []).length > 0 && (
         <>
           <h2 className="sec-head">
@@ -1549,7 +1552,15 @@ function OtherChainResult({ l }: { l: SellerOtherChains["listings"][number] }) {
   );
 }
 
-export function SellerOtherChainsView({ other, lostSales = null }: { other: SellerOtherChains; lostSales?: SellerLostSales | null }) {
+export function SellerOtherChainsView({
+  other,
+  lostSales = null,
+  lostSalesUnreadable = false,
+}: {
+  other: SellerOtherChains;
+  lostSales?: SellerLostSales | null;
+  lostSalesUnreadable?: boolean;
+}) {
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
@@ -1565,7 +1576,7 @@ export function SellerOtherChainsView({ other, lostSales = null }: { other: Sell
         </Link>
         .
       </p>
-      <SellerLostSalesSection report={lostSales} />
+      <SellerLostSalesSection report={lostSales} unreadable={lostSalesUnreadable} />
       <TableScroll label="Listings of this seller that vet402 bought, most recent purchase first">
         <table className="fact-table">
           <caption className="sr-only">Listings of this seller that vet402 bought, most recent purchase first</caption>

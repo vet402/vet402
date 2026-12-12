@@ -233,6 +233,114 @@ test("payto_mismatch は accept の payTo が宣言と違うときだけ売り�
   notSeller(ev({ status: "payto_mismatch", hasNonce: false, spentUnits: "0", declaredPayTo: "0xabc", accepts: [] }));
 });
 
+function deliveredDb(exact: unknown, decided?: unknown): Record<string, unknown> {
+  return {
+    status: "delivered_no_receipt",
+    http_status_paid: 200,
+    error_reason: null,
+    receipt_success: false,
+    has_nonce: true,
+    spent_units: "1000",
+    exact_transfers: exact,
+    chain_read_decided: decided,
+    refusal: null,
+    protocol: null,
+    catalog_network: "eip155:8453",
+    network: "eip155:8453",
+    declared_amount: null,
+    declared_pay_to: null,
+    accepts: null,
+    payload_non_empty: true,
+    has_tx: false,
+  };
+}
+
+test("delivered_no_receipt は、記録された exactTransfers が 0 の行だけ売り手側。未読と着金ありは売り手側にしない", () => {
+  seller(evidenceFromDbRow(deliveredDb(0, true)), "delivered_no_receipt");
+  seller(evidenceFromDbRow(deliveredDb(0, false)), "delivered_no_receipt");
+  seller(evidenceFromDbRow(deliveredDb("0")), "delivered_no_receipt");
+  notSeller(evidenceFromDbRow(deliveredDb(null, false)));
+  notSeller(evidenceFromDbRow(deliveredDb(undefined, true)));
+  notSeller(evidenceFromDbRow(deliveredDb(3, true)));
+  const missing = evidenceFromDbRow(deliveredDb(null));
+  assert.equal(missing.exactTransfers, null);
+  notSeller(missing);
+});
+
+test("着金の本数が未読でも、有料 5xx は HTTP の事実で売り手側のまま", () => {
+  seller(
+    evidenceFromDbRow({
+      status: "settle_failed",
+      http_status_paid: 503,
+      error_reason: null,
+      receipt_success: false,
+      has_nonce: true,
+      spent_units: "1000",
+      exact_transfers: null,
+      chain_read_decided: false,
+      has_tx: false,
+    }),
+    "paid_5xx",
+  );
+});
+
+test("宣言か accept の額が行に無い price_mismatch と、payTo が行に無い payto_mismatch は売り手側にしない", () => {
+  notSeller(
+    ev({
+      status: "price_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredAmount: null,
+      accepts: [{ amount: "2000", payTo: "0xabc" }],
+    }),
+  );
+  notSeller(
+    ev({
+      status: "price_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredAmount: "",
+      accepts: [{ amount: "2000", payTo: "0xabc" }],
+    }),
+  );
+  notSeller(
+    ev({
+      status: "price_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredAmount: "1000",
+      accepts: [{ amount: null, payTo: "0xabc" }],
+    }),
+  );
+  notSeller(
+    ev({
+      status: "payto_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredPayTo: null,
+      accepts: [{ amount: "1000", payTo: "0xdef" }],
+    }),
+  );
+  notSeller(
+    ev({
+      status: "payto_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredPayTo: "",
+      accepts: [{ amount: "1000", payTo: "0xdef" }],
+    }),
+  );
+  notSeller(
+    ev({
+      status: "payto_mismatch",
+      hasNonce: false,
+      spentUnits: "0",
+      declaredPayTo: "0xabc",
+      accepts: [{ amount: "1000", payTo: null }],
+    }),
+  );
+});
+
 test("delivered_no_receipt は署名済み・HTTP 200・本文あり・tx 無し・着金 0 のときだけ売り手側", () => {
   seller(
     ev({
