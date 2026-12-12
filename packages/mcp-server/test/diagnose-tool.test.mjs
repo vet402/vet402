@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { resourceDecision, uncatalogued } from "../dist/resource-decision.js";
-import { fetchDiagnose } from "../dist/vouch-client.js";
+import { fetchDiagnose } from "../dist/api-client.js";
 import { sanitizeToolError } from "../dist/tool-errors.js";
-import { VouchApiError } from "../dist/vouch-client.js";
+import { VouchApiError } from "../dist/api-client.js";
 
 const SELLER = "https://seller.example/paid";
 

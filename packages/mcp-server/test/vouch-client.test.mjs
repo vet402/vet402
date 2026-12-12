@@ -15,7 +15,7 @@ import {
   fetchPayeeScore,
   fetchWalletScore,
   VouchApiError,
-} from "../dist/vouch-client.js";
+} from "../dist/api-client.js";
 
 const WALLET = "0x1111111111111111111111111111111111111111";
 const TX_HASH = `0x${"a".repeat(64)}`;
