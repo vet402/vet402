@@ -1,3 +1,7 @@
+// ============================================================
+// takeDbClientInitMs、isDatabaseConfigured、isProductionDatabaseUrl、isInsideTestRun、testRunDatabaseRefusal、__setDbForTests、getDb を export する。
+// 入口: takeDbClientInitMs、isDatabaseConfigured、isProductionDatabaseUrl、isInsideTestRun、testRunDatabaseRefusal、__setDbForTests、getDb。
+// ============================================================
 import { neon } from "@neondatabase/serverless";
 import { drizzle as drizzleNeon, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import { drizzle as drizzlePostgres, type PostgresJsDatabase } from "drizzle-orm/postgres-js";

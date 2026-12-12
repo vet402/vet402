@@ -1,3 +1,7 @@
+// ============================================================
+// getFunderClusterSize、isFundingCluster を export する。
+// 入口: getFunderClusterSize、isFundingCluster。
+// ============================================================
 import { count, eq } from "drizzle-orm";
 import { getDb } from "./client";
 import { funderWallets } from "./schema";

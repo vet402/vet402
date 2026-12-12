@@ -1,3 +1,7 @@
+// ============================================================
+// recordFunderWallet、recordFunderIndexSkip、clearFunderIndexSkip を export する。
+// 入口: recordFunderWallet、recordFunderIndexSkip、clearFunderIndexSkip。
+// ============================================================
 import { eq } from "drizzle-orm";
 import { getDb } from "./client";
 import { funderIndexSkips, funderWallets } from "./schema";
