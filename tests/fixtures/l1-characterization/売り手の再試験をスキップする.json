@@ -1,0 +1,90 @@
+{
+  "summary": {
+    "arkivRulingBlocked": 0,
+    "arkivRulingThrew": 0,
+    "arkivRulingUnread": 0,
+    "attempted": 0,
+    "attemptsByNetwork": {},
+    "budgetDenied": 0,
+    "censusCandidates": 0,
+    "censusRemaining": null,
+    "deliveredNoReceipt": 0,
+    "disabledReason": null,
+    "gatewayPostBodyUnknownActive": null,
+    "gatewayPostBodyUnknownSignSkipped": 0,
+    "haltReason": null,
+    "halted": false,
+    "laneFetchMs": {},
+    "laneFloor": {
+      "arbitrum": 0,
+      "arc": 0,
+      "arc_gateway": 0,
+      "avalanche": 0,
+      "bnb": 0,
+      "celo": 0,
+      "hedera": 0,
+      "solana": 0,
+      "stellar": 0,
+      "tempo": 0,
+      "xrpl": 0
+    },
+    "laneFloorHostCapped": {
+      "arbitrum": 0,
+      "arc": 0,
+      "arc_gateway": 0,
+      "avalanche": 0,
+      "bnb": 0,
+      "celo": 0,
+      "hedera": 0,
+      "solana": 0,
+      "stellar": 0,
+      "tempo": 0,
+      "xrpl": 0
+    },
+    "laneSkippedForTime": 0,
+    "notAttempted": 0,
+    "orphansResolved": 0,
+    "overDimeCapped": 0,
+    "overDimePoolClosed": false,
+    "payerFundsUnreadable": [],
+    "payerUnfunded": 0,
+    "payerUnfundedChains": [],
+    "pinnedActive": 0,
+    "pinnedFetchQueries": 0,
+    "primaryFetchMs": "«redacted»",
+    "retestCandidates": 0,
+    "sellerCapped": 0,
+    "sellerRequestCandidates": 1,
+    "sellerRequestSkips": [
+      {
+        "id": "char-seller-retest-skip",
+        "reason": "deadline"
+      }
+    ],
+    "settleFailed": 0,
+    "settled": 0,
+    "setupMs": "«redacted»",
+    "setupOverHalfBudget": false,
+    "skipped": 0,
+    "spentUnitsTotal": "0",
+    "stoppedForDeadline": true,
+    "unprovenCapped": 0,
+    "unprovenPoolClosed": false,
+    "unprovenPriceExcluded": 0,
+    "xrplFeeOverCap": 0,
+    "xrplLaneClosed": null
+  },
+  "writes": [
+    {
+      "params": [
+        "presign:%",
+        "presign:%",
+        "presign:%",
+        "presign:%",
+        "presign:%",
+        30
+      ],
+      "sql": "\n    UPDATE x402_l1_purchases\n    SET status = CASE WHEN (auth_nonce IS NULL OR auth_nonce LIKE $1) THEN 'request_error' ELSE 'settle_failed' END,\n        spent_units = CASE WHEN (auth_nonce IS NULL OR auth_nonce LIKE $2) THEN '0' ELSE spent_units END,\n        auth_nonce = CASE WHEN (auth_nonce IS NULL OR auth_nonce LIKE $3) THEN NULL ELSE auth_nonce END,\n        raw_response_meta = coalesce(raw_response_meta, '{}'::jsonb) || jsonb_build_object(\n          'phase', 'sweep',\n          'reason', 'orphaned_in_flight',\n          'note', CASE WHEN (auth_nonce IS NULL OR auth_nonce LIKE $4)\n            THEN 'reserved; no payment credential left vet402 (auth_nonce never written), so the reservation was released'\n            ELSE 'reserved and possibly signed; the runner died before the outcome was written' END,\n          'credentialSent', NOT (auth_nonce IS NULL OR auth_nonce LIKE $5),\n          'sweptAt', to_char(now() AT TIME ZONE 'utc', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')\n        )\n    WHERE status = 'in_flight'\n      AND attempted_at < now() - make_interval(mins => $6::int)\n    RETURNING id\n  "
+    }
+  ]
+}
