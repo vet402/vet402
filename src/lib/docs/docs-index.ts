@@ -1,3 +1,7 @@
+// ============================================================
+// DOCS_INDEX_TITLE、DOCS_INDEX_DESCRIPTION、wantsDocsJson、docsJsonRedirect を export する。
+// 入口: DOCS_INDEX_TITLE、DOCS_INDEX_DESCRIPTION、wantsDocsJson、docsJsonRedirect。
+// ============================================================
 import { NextResponse } from "next/server";
 
 export const DOCS_INDEX_TITLE = "x402 seller check and API finder docs";
