@@ -1,3 +1,7 @@
+// ============================================================
+// NEAR_AI_INFERENCE_SDK_PIN、ModelMetadata、fetchModelMetadata、isSdkAttestedModel、RunNearAiProbeOptions、runNearAiLiveProbe を export する。
+// 入口: NEAR_AI_INFERENCE_SDK_PIN、ModelMetadata、fetchModelMetadata、isSdkAttestedModel、RunNearAiProbeOptions、runNearAiLiveProbe。
+// ============================================================
 import { randomBytes } from "node:crypto";
 import { INTEL_PCS_URL, PHALA_PCCS_URL } from "@phala/dcap-qvl";
 import { fetchSameSocketReport } from "./tls-client";

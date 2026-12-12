@@ -1,3 +1,7 @@
+// ============================================================
+// VerifyQvlFn、TdQuoteFields、extractTdQuoteFields を export する。
+// 入口: VerifyQvlFn、TdQuoteFields、extractTdQuoteFields。
+// ============================================================
 import type { getCollateralAndVerify } from "@phala/dcap-qvl";
 
 export type VerifyQvlFn = (quoteBytes: Buffer) => ReturnType<typeof getCollateralAndVerify>;

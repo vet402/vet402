@@ -1,3 +1,7 @@
+// ============================================================
+// NearAiPublicModel、NearAiPublicSnapshot、buildPublicSnapshot、countStrictUpToDateMachines を export する。
+// 入口: NearAiPublicModel、NearAiPublicSnapshot、buildPublicSnapshot、countStrictUpToDateMachines。
+// ============================================================
 import type { NearAiPublicStatus } from "./publication";
 import type { NearAiProbeOutput } from "./probe-types";
 

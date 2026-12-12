@@ -1,3 +1,7 @@
+// ============================================================
+// NearAiPublicStatus、PublicationDecision、ObservedTarget、worstFailureFromCandidates、decidePublication を export する。
+// 入口: NearAiPublicStatus、PublicationDecision、ObservedTarget、worstFailureFromCandidates、decidePublication。
+// ============================================================
 import {
   isExternalVerifierUnavailable,
   isSeriousCryptoFailure,
