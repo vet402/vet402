@@ -20,6 +20,8 @@ export type Vet402ResourceCheckResult = Vet402SpanRecord & {
  * Exported for tests.
  */
 export declare function urlForVet402Lookup(resourceUrl: string): string;
+/** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
+export declare function vet402SkipsResourceLookup(resourceUrl: string, apiBase?: string): boolean;
 export declare function vet402GuardWouldBlock(result: Pick<Vet402ResourceCheckResult, "recommendation" | "degraded" | "blockedByPolicy"> & {
     verdict?: string;
 }): boolean;

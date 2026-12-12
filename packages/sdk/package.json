@@ -30,10 +30,14 @@
   "peerDependencies": {
     "@opentelemetry/api": "^1.4.0",
     "@solana/web3.js": "^1.98.4",
+    "@x402/core": "^2.34.0",
     "viem": "^2.55.1"
   },
   "peerDependenciesMeta": {
     "@opentelemetry/api": {
+      "optional": true
+    },
+    "@x402/core": {
       "optional": true
     },
     "@solana/web3.js": {

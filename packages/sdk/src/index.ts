@@ -91,12 +91,17 @@ export {
 // safePay's own fallback and its stop-after-sign rule are unchanged.
 export {
   findAndPay,
+  createFindAndPaySignatureStore,
   DEFAULT_FIND_AND_PAY_MAX_CANDIDATES,
   type FindAndPaySource,
   type FindAndPayOptions,
   type FindAndPayResult,
   type FindAndPayStatus,
   type FindAndPayUndelivered,
+  type FindAndPayEvidence,
+  type FindAndPaySignatureStore,
+  type FindAndPaySignedRecord,
+  type FindAndPaySignatureOutcome,
 } from "./find-and-pay.js";
 export {
   createMemoryPaymentJournal,
@@ -1108,6 +1113,14 @@ export {
   type Vet402BeforePayInput,
   type Vet402BeforePayOptions,
 } from "./before-pay.js";
+export {
+  vet402BeforePaymentHook,
+  vet402OnPaymentRequested,
+  type Vet402BeforePaymentHookOptions,
+  type Vet402BeforePaymentContext,
+  type Vet402BeforePaymentDecision,
+  type Vet402PaymentPolicy,
+} from "./before-payment.js";
 export {
   installVet402Guard,
   maybeInstallVet402GuardFromEnv,

@@ -110,6 +110,10 @@ function isLocalHost(hostname) {
     const [a, b] = [Number(m[1]), Number(m[2])];
     return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
+/** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
+export function vet402SkipsResourceLookup(resourceUrl, apiBase) {
+    return shouldSkipUrl(resourceUrl, apiRoot(apiBase));
+}
 function shouldSkipUrl(resourceUrl, apiRootUrl) {
     try {
         const u = new URL(resourceUrl);

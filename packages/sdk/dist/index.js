@@ -14,7 +14,7 @@ export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, } from "./pay.js";
 export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS, } from "./safe-pay.js";
 // findAndPay(): read the free find list, then safePay each row until an answer arrives.
 // safePay's own fallback and its stop-after-sign rule are unchanged.
-export { findAndPay, DEFAULT_FIND_AND_PAY_MAX_CANDIDATES, } from "./find-and-pay.js";
+export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CANDIDATES, } from "./find-and-pay.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, } from "./safe-pay-receipt.js";
 export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMatches, shapeMismatch, } from "./safe-pay-delivery.js";
@@ -326,6 +326,7 @@ export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, } from "./v
 export { checkVet402Resource, } from "./vet402-resource-check.js";
 export { vet402AfterPay, Vet402AfterPayError, vet402AfterPayWallet, vet402RefundBasis, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, } from "./before-pay.js";
+export { vet402BeforePaymentHook, vet402OnPaymentRequested, } from "./before-payment.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
 import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
 maybeInstallVet402GuardFromEnv();

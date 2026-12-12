@@ -106,6 +106,8 @@ export type SafePayAttempt = {
   paid: boolean;
   /** True when a payment authorization was signed (money may have moved even when `paid` is false). */
   signed: boolean;
+  /** EIP-3009 nonce, or the Solana memo, when this attempt signed. Null otherwise. */
+  nonce: string | null;
   txHash: string | null;
   /** USD signed in this attempt. 0 when nothing was signed. */
   amountUsd: number;
@@ -469,6 +471,14 @@ function validateOptions(options: SafePayOptions): {
   return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
 
+function authorizationNonce(result: PayResult): string | null {
+  const authorization = result.receipt?.retry.authorization;
+  if (authorization && authorization.nonce.length > 0) return authorization.nonce;
+  const memo = result.receipt?.retry.svm?.memo;
+  if (typeof memo === "string" && memo.length > 0) return memo;
+  return null;
+}
+
 export async function safePay(url: string | URL, init: RequestInit | undefined, options: SafePayOptions): Promise<SafePayResult> {
   if (typeof url !== "string" && !(url instanceof URL)) {
     throw new Error("invalid_url: pass the URL as a string or URL, and put the method, headers and body in init");
@@ -599,6 +609,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       recommendation: result.recommendation,
       paid: result.status === "paid",
       signed: result.signed,
+      nonce: authorizationNonce(result),
       txHash: result.txHash,
       amountUsd: signedMicros / USDC_UNITS,
       outcome,

@@ -300,6 +300,15 @@ function validateOptions(options) {
     }
     return { maxMicros: usdToMicrosFloor(maxUsd), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
+function authorizationNonce(result) {
+    const authorization = result.receipt?.retry.authorization;
+    if (authorization && authorization.nonce.length > 0)
+        return authorization.nonce;
+    const memo = result.receipt?.retry.svm?.memo;
+    if (typeof memo === "string" && memo.length > 0)
+        return memo;
+    return null;
+}
 export async function safePay(url, init, options) {
     if (typeof url !== "string" && !(url instanceof URL)) {
         throw new Error("invalid_url: pass the URL as a string or URL, and put the method, headers and body in init");
@@ -427,6 +436,7 @@ export async function safePay(url, init, options) {
             recommendation: result.recommendation,
             paid: result.status === "paid",
             signed: result.signed,
+            nonce: authorizationNonce(result),
             txHash: result.txHash,
             amountUsd: signedMicros / USDC_UNITS,
             outcome,

@@ -5,18 +5,21 @@
  * and it does not ask for payment. The rows come back in vet402's order.
  *
  * Each row is one `safePay` call with `fallback: "off"` and `maxAttempts: 1`. That keeps the check `safePay`
- * already runs before it signs, and it does not start `safePay`'s own alternative list. `safePay` stops once
- * a payment is signed, including when the body never arrives. This function is what moves to the next row.
+ * already runs before it signs, and it does not start `safePay`'s own alternative list.
  *
- * A row vet402 stops (nothing signed) is skipped. A row that was paid and did not deliver is kept, with the
- * transaction and the response, and the next row is tried. The same row is not paid twice. `maxUsd` is the
- * total signed in this call. `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
+ * The next row is tried only when this row was not signed, or the response shows the payment did not
+ * settle: the facilitator said so and named no transaction, or the seller answered 402 and named no
+ * transaction. A timeout, a dropped response, a body that cannot be read, an unexpected content type,
+ * or any settlement transaction stops the call. The result is `paid_outcome_unknown` or
+ * `paid_delivered_unexpected`, with the nonce, the transaction and the response facts.
  *
- * `safePay`, `pay` and `payChecked` are not changed.
+ * The same URL and request are not signed twice in one call or across calls. The record lives in
+ * memory unless the caller passes `signatureStore`. `maxUsd` is the total signed in this call.
+ * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
 import { DEFAULT_MAX_PER_TX_USD } from "./pay-or-refuse.js";
-import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
+import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 
@@ -51,7 +54,44 @@ export type FindAndPayOptions = {
   checkTimeoutMs?: number;
   receiptStore?: string;
   onUndelivered?: SafePayOptions["onUndelivered"];
+  /**
+   * Remembers a URL and request that were already signed. The default is one memory record for
+   * this process. Pass {@link createFindAndPaySignatureStore} to start a fresh job.
+   */
+  signatureStore?: FindAndPaySignatureStore;
 };
+
+/** Why a remembered signature must not be signed again. */
+export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
+
+/** One signature `findAndPay` has already made for a URL and request. */
+export type FindAndPaySignedRecord = {
+  url: string;
+  nonce: string | null;
+  txHash: string | null;
+  outcome: FindAndPaySignatureOutcome;
+  responseStatus: number | null;
+  contentType: string | null;
+  deliveryReason: string | null;
+};
+
+/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+export type FindAndPaySignatureStore = {
+  get(key: string): FindAndPaySignedRecord | undefined;
+  put(key: string, record: FindAndPaySignedRecord): void;
+};
+
+export function createFindAndPaySignatureStore(): FindAndPaySignatureStore {
+  const map = new Map<string, FindAndPaySignedRecord>();
+  return {
+    get: (key) => map.get(key),
+    put: (key, record) => {
+      map.set(key, record);
+    },
+  };
+}
+
+const defaultSignatureStore = createFindAndPaySignatureStore();
 
 /** A candidate that was paid and whose answer did not arrive. */
 export type FindAndPayUndelivered = {
@@ -66,14 +106,34 @@ export type FindAndPayUndelivered = {
   reason: string;
 };
 
-export type FindAndPayStatus = "paid" | "no_payment_required" | "failed" | "refused";
+export type FindAndPayStatus =
+  | "paid"
+  | "no_payment_required"
+  | "failed"
+  | "refused"
+  | "paid_outcome_unknown"
+  | "paid_delivered_unexpected";
+
+/** Nonce, transaction and response facts for a signed row whose outcome stopped the walk. */
+export type FindAndPayEvidence = {
+  url: string;
+  nonce: string | null;
+  txHash: string | null;
+  response: {
+    status: number | null;
+    contentType: string | null;
+    deliveryReason: string;
+  };
+};
 
 export type FindAndPayResult = {
   /**
    * "paid": a row was paid and the answer arrived, and the seller confirmed settlement.
    * "no_payment_required": a row answered with a body and did not ask for payment.
-   * "failed": a payment was signed and no confirmed answer arrived, or a body arrived without a confirmed settlement. In the second case `response` is set and no later row is tried.
+   * "failed": a body arrived without a confirmed settlement. `response` is set and no later row is tried.
    * "refused": nothing was signed and no answer arrived.
+   * "paid_outcome_unknown": a payment was signed and the outcome is not known (timeout, dropped response, unreadable body). No later row is tried.
+   * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists. No later row is tried.
    */
   status: FindAndPayStatus;
   /** The URL whose answer is in `response`. Null when none arrived. */
@@ -86,6 +146,8 @@ export type FindAndPayResult = {
   /** USD signed in this call. Never above `maxUsd`. */
   spentUsd: number;
   reasonCodes: string[];
+  /** Set when the walk stops on `paid_outcome_unknown` or `paid_delivered_unexpected`. Null otherwise. */
+  evidence: FindAndPayEvidence | null;
 };
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -164,6 +226,116 @@ function blank(status: FindAndPayStatus, reasonCodes: string[]): FindAndPayResul
     undelivered: [],
     spentUsd: 0,
     reasonCodes,
+    evidence: null,
+  };
+}
+
+function bytesKey(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i] ?? 0);
+  return btoa(binary);
+}
+
+function requestBodyKey(body: BodyInit | null | undefined): string {
+  if (body === undefined || body === null) return "";
+  if (typeof body === "string") return body;
+  if (body instanceof URLSearchParams) return body.toString();
+  if (body instanceof ArrayBuffer) return bytesKey(new Uint8Array(body));
+  if (ArrayBuffer.isView(body)) return bytesKey(new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+  return "";
+}
+
+function signatureKey(url: string, init: RequestInit | undefined): string {
+  const method = (init?.method ?? "GET").toUpperCase();
+  return `${method}\n${url}\n${requestBodyKey(init?.body)}`;
+}
+
+function signedAttempt(result: SafePayResult): SafePayAttempt | undefined {
+  return [...result.attempts].reverse().find((attempt) => attempt.signed);
+}
+
+async function settlementOf(response: Response | null): Promise<{ success: boolean; transaction: string | null } | null> {
+  if (response === null) return null;
+  const { parseSettlementResponse } = await import("./x402-pay.js");
+  return parseSettlementResponse(response.headers);
+}
+
+async function paymentDidNotEstablish(result: SafePayResult): Promise<boolean> {
+  const signed = signedAttempt(result);
+  if (!signed || signed.txHash) return false;
+  const response = result.response;
+  if (response === null) return false;
+  const settlement = await settlementOf(response);
+  if (settlement?.success === false && settlement.transaction === null) return true;
+  return response.status === 402 && (settlement === null || settlement.transaction === null);
+}
+
+function stopKind(result: SafePayResult): "paid_outcome_unknown" | "paid_delivered_unexpected" {
+  const reason = result.delivery?.reason ?? "";
+  if (reason === "content_type_mismatch") return "paid_delivered_unexpected";
+  const tx = signedAttempt(result)?.txHash ?? null;
+  if (tx && result.response !== null && reason === "status_not_2xx") return "paid_delivered_unexpected";
+  return "paid_outcome_unknown";
+}
+
+function evidenceOf(url: string, result: SafePayResult): FindAndPayEvidence {
+  const signed = signedAttempt(result);
+  return {
+    url,
+    nonce: signed?.nonce ?? null,
+    txHash: signed?.txHash ?? null,
+    response: {
+      status: result.response?.status ?? null,
+      contentType: result.response?.headers.get("content-type") ?? null,
+      deliveryReason: result.delivery?.reason ?? "no_response",
+    },
+  };
+}
+
+function remember(
+  store: FindAndPaySignatureStore,
+  key: string,
+  url: string,
+  result: SafePayResult,
+  outcome: FindAndPaySignatureOutcome,
+): void {
+  const signed = signedAttempt(result);
+  if (!signed) return;
+  store.put(key, {
+    url,
+    nonce: signed.nonce,
+    txHash: signed.txHash,
+    outcome,
+    responseStatus: result.response?.status ?? null,
+    contentType: result.response?.headers.get("content-type") ?? null,
+    deliveryReason: result.delivery?.reason ?? null,
+  });
+}
+
+function held(
+  prior: FindAndPaySignedRecord,
+  undelivered: FindAndPayUndelivered[],
+  spentMicros: number,
+  extra: string[],
+): FindAndPayResult {
+  return {
+    status: prior.outcome === "unexpected" ? "paid_delivered_unexpected" : "paid_outcome_unknown",
+    finalUrl: prior.url,
+    response: null,
+    receipt: null,
+    undelivered,
+    spentUsd: spentMicros / USDC_UNITS,
+    reasonCodes: ["already_signed", ...extra],
+    evidence: {
+      url: prior.url,
+      nonce: prior.nonce,
+      txHash: prior.txHash,
+      response: {
+        status: prior.responseStatus,
+        contentType: prior.contentType,
+        deliveryReason: prior.deliveryReason ?? "no_response",
+      },
+    },
   };
 }
 
@@ -233,6 +405,7 @@ export async function findAndPay(
 
   const undelivered: FindAndPayUndelivered[] = [];
   let spentMicros = 0;
+  const store = options.signatureStore ?? defaultSignatureStore;
 
   const payThrough: Omit<SafePayOptions, "account" | "maxUsd" | "fallback" | "maxAttempts"> = {
     ...(options.network === undefined ? {} : { network: options.network }),
@@ -254,6 +427,12 @@ export async function findAndPay(
       extra.push("budget_exhausted");
       break;
     }
+    const key = signatureKey(url, init);
+    const prior = store.get(key);
+    if (prior) {
+      if (prior.outcome === "unknown" || prior.outcome === "unexpected") return held(prior, undelivered, spentMicros, extra);
+      continue;
+    }
     const remaining = maxMicros - spentMicros;
     const result = await safePay(url, init, {
       ...payThrough,
@@ -264,10 +443,12 @@ export async function findAndPay(
     });
     const added = signedMicrosOf(result);
     if (added > 0) spentMicros += added;
-
+    const signed = signedAttempt(result);
     const bodyArrived = result.delivery?.delivered === true && result.response !== null;
-    if (bodyArrived) {
-      // A body is the answer, so no later row is paid. "paid" is only a confirmed settlement.
+    const established = signed ? !(await paymentDidNotEstablish(result)) : false;
+
+    if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || (signed && established))) {
+      if (signed) remember(store, key, url, result, result.status === "paid" ? "paid" : "unknown");
       const status: FindAndPayStatus =
         result.status === "no_payment_required" ? "no_payment_required"
         : result.status === "paid" ? "paid"
@@ -280,19 +461,47 @@ export async function findAndPay(
         undelivered,
         spentUsd: spentMicros / USDC_UNITS,
         reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
+        evidence: null,
       };
     }
 
-    if (added > 0) {
-      const signed = [...result.attempts].reverse().find((a) => a.signed);
+    if (signed && !established) {
+      remember(store, key, url, result, "declined");
       undelivered.push({
         url,
-        txHash: signed?.txHash ?? result.refundRequest?.txHash ?? null,
+        txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
         response: result.response,
         receipt: result.receipt,
         amountUsd: added / USDC_UNITS,
         reason: result.delivery?.reason ?? "undelivered",
       });
+      continue;
+    }
+
+    if (signed) {
+      const kind = stopKind(result);
+      remember(store, key, url, result, kind === "paid_delivered_unexpected" ? "unexpected" : "unknown");
+      undelivered.push({
+        url,
+        txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
+        response: result.response,
+        receipt: result.receipt,
+        amountUsd: added / USDC_UNITS,
+        reason: result.delivery?.reason ?? "undelivered",
+      });
+      const reasonCodes = [...result.reasonCodes, ...extra];
+      const deliveryReason = result.delivery?.reason;
+      if (deliveryReason && !reasonCodes.includes(deliveryReason)) reasonCodes.push(deliveryReason);
+      return {
+        status: kind,
+        finalUrl: url,
+        response: result.response,
+        receipt: result.receipt,
+        undelivered,
+        spentUsd: spentMicros / USDC_UNITS,
+        reasonCodes,
+        evidence: evidenceOf(url, result),
+      };
     }
   }
 
@@ -304,5 +513,6 @@ export async function findAndPay(
     undelivered,
     spentUsd: spentMicros / USDC_UNITS,
     reasonCodes: extra,
+    evidence: null,
   };
 }

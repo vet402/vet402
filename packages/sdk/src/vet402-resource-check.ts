@@ -127,6 +127,11 @@ function isLocalHost(hostname: string): boolean {
   return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
+/** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
+export function vet402SkipsResourceLookup(resourceUrl: string, apiBase?: string): boolean {
+  return shouldSkipUrl(resourceUrl, apiRoot(apiBase));
+}
+
 function shouldSkipUrl(resourceUrl: string, apiRootUrl: string): boolean {
   try {
     const u = new URL(resourceUrl);

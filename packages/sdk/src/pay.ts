@@ -7,9 +7,10 @@
  *
  * Transport: vet402 reads stop on {@link PayOptions.requestTimeoutMs} and caller abort. Unpaid seller
  * probes wait only for headers within that limit and close the connection when headers time out.
- * After payment is sent the seller request is not cut off. The call waits for headers up to
- * {@link PayOptions.paidResponseTimeoutMs} or caller abort, then returns failed with signed and nonce
- * if headers never arrived. Response bodies still complete once headers land.
+ * After payment is sent, the call waits for headers up to {@link PayOptions.paidResponseTimeoutMs}
+ * or caller abort. That wait owns an AbortController on the payment request, so a timeout or a
+ * caller abort cuts the request. The call then returns failed with signed and nonce if headers
+ * never arrived. Once headers have arrived, that wait no longer cuts the body.
  *
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */
@@ -292,23 +293,42 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     }
     const isPaid = headers.has("payment-signature") || headers.has("x-payment");
     // A redirect could carry the signed payment to a host nobody checked, so it is never followed.
-    // An abort that lands before the paid request leaves stops it. Once it has left, it is not cut (below).
+    // An abort that lands before the paid request leaves stops it. Once the request has left, the
+    // header wait's AbortController cuts it if that wait is interrupted. After headers arrive, the
+    // listener is removed so the body is not cut.
     if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
     if (isPaid) {
-      const paidFetchInit: RequestInit = { ...init, ...callInit, method, headers, body: init?.body, redirect: "error" };
-      delete paidFetchInit.signal;
+      const paidController = new AbortController();
+      const paidFetchInit: RequestInit = {
+        ...init,
+        ...callInit,
+        method,
+        headers,
+        body: init?.body,
+        redirect: "error",
+        signal: paidController.signal,
+      };
       const paidWaitParts: AbortSignal[] = [];
       const paidTimed = timeoutSignal(paidResponseTimeoutMs);
       if (paidTimed !== undefined) paidWaitParts.push(paidTimed);
       if (signal !== undefined) paidWaitParts.push(signal);
       const paidWaitSignal =
         paidWaitParts.length === 0 ? undefined : paidWaitParts.length === 1 ? paidWaitParts[0] : combineAbortSignals(paidWaitParts);
+      const cutPaidRequest = (): void => {
+        if (paidController.signal.aborted) return;
+        const reason = paidWaitSignal?.aborted ? paidWaitSignal.reason : undefined;
+        paidController.abort(reason ?? new DOMException("The operation was aborted", "AbortError"));
+      };
+      if (paidWaitSignal?.aborted) cutPaidRequest();
+      else paidWaitSignal?.addEventListener("abort", cutPaidRequest, { once: true });
       const paidFlight = baseFetch(resource, paidFetchInit);
       try {
         const answer = await raceAbort(paidFlight, paidWaitSignal);
+        paidWaitSignal?.removeEventListener("abort", cutPaidRequest);
         sellerAnswer = answer.clone();
         return answer;
       } catch (err) {
+        cutPaidRequest();
         paidFlight.catch(() => undefined);
         throw err;
       }

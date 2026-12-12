@@ -7,9 +7,10 @@
  *
  * Transport: vet402 reads stop on {@link PayOptions.requestTimeoutMs} and caller abort. Unpaid seller
  * probes wait only for headers within that limit and close the connection when headers time out.
- * After payment is sent the seller request is not cut off. The call waits for headers up to
- * {@link PayOptions.paidResponseTimeoutMs} or caller abort, then returns failed with signed and nonce
- * if headers never arrived. Response bodies still complete once headers land.
+ * After payment is sent, the call waits for headers up to {@link PayOptions.paidResponseTimeoutMs}
+ * or caller abort. That wait owns an AbortController on the payment request, so a timeout or a
+ * caller abort cuts the request. The call then returns failed with signed and nonce if headers
+ * never arrived. Once headers have arrived, that wait no longer cuts the body.
  *
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */

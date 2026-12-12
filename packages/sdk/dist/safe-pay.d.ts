@@ -53,6 +53,8 @@ export type SafePayAttempt = {
     paid: boolean;
     /** True when a payment authorization was signed (money may have moved even when `paid` is false). */
     signed: boolean;
+    /** EIP-3009 nonce, or the Solana memo, when this attempt signed. Null otherwise. */
+    nonce: string | null;
     txHash: string | null;
     /** USD signed in this attempt. 0 when nothing was signed. */
     amountUsd: number;

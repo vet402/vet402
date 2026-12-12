@@ -208,7 +208,7 @@ For a POST, pass the method, headers and body as the second argument, the same w
 | No record | Stops before signing | `allowUnknown: true` pays when the payee score passes |
 | BLOCK | Stops before signing | Always stops |
 
-`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, or the seller changes the price or payee after the check, nothing is signed. When `status` is `"failed"`, a payment may exist, so read `receipt` before trying again. Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent the seller request is not cut off: the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Paid and free seller bodies still complete once headers have arrived.
+`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, or the seller changes the price or payee after the check, nothing is signed. When `status` is `"failed"`, a payment may exist, so read `receipt` before trying again. Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent, the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort. That wait aborts the payment request, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Once headers have arrived, the body is not cut. Paid and free seller bodies still complete once headers have arrived.
 
 ### `createVet402Fetch`
 
@@ -274,11 +274,11 @@ What `safePay` will and will not do:
 - When vet402 is slow or cannot be read, the result is `"degraded"` and nothing more is signed. When the seller was down and vet402 cannot be read either, the result stays `"refused"` with `alternatives_unreadable` in `reasonCodes`, and nothing is signed.
 - `attempts[]` lists every `pay()` call with its URL, verdict, `paid`, `signed`, `txHash`, `amountUsd` and outcome. `spentUsd` is the total signed and never exceeds `maxUsd`.
 - Requests to the vet402 API name `vet402-sdk/<version> safePay`. Requests to sellers carry no SDK name.
-- `pay()` and `payChecked()` behave exactly as before.
+- `payChecked()` behaves exactly as before. `pay()` aborts the payment request when the wait for its headers is interrupted.
 
 ### Pay the next listing when the answer does not arrive (`findAndPay`, 0.11.0)
 
-`safePay` stops once a payment is signed, including when the seller takes the payment and sends no body. `findAndPay` is for the case where the job can be filled by another listing. It calls `GET /api/v1/find` (no key, no payment) with either the job text `q` or the URL the job started from, then calls `safePay` on each row in that order. `safePay` still checks the seller before it signs. Its own alternative list stays off for these calls, so a row vet402 stops is not paid, and a row that was paid but did not deliver does not also pay that row's alternatives.
+`safePay` stops once a payment is signed, including when the seller takes the payment and sends no body. `findAndPay` is for the case where the job can be filled by another listing. It calls `GET /api/v1/find` (no key, no payment) with either the job text `q` or the URL the job started from, then calls `safePay` on each row in that order. `safePay` still checks the seller before it signs. Its own alternative list stays off for these calls, so a row vet402 stops is not paid.
 
 ```typescript
 import { findAndPay } from "@vet402/sdk";
@@ -290,7 +290,7 @@ else console.log(result.status, result.undelivered);
 
 Pass `{ url: "https://api.example.com/v1/weather" }` instead of `{ q }` to start from a URL. Pass one of them, not both.
 
-A miss is a paid row whose answer did not arrive: no body after the 402, a 5xx, or no answer before the timeout. Each miss stays on `undelivered` with its `txHash`, `response` and `receipt`. The same row is not paid twice. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried. `pay()`, `payChecked()` and `safePay()` behave exactly as before.
+The next row is tried only when this row was not signed, or the seller showed the payment did not settle (a facilitator rejection with no transaction, or a 402 that names no transaction). A timeout, a dropped response, an unreadable body, an unexpected content type, or a settlement transaction stops the call as `paid_outcome_unknown` or `paid_delivered_unexpected`. `evidence` carries the nonce, the transaction and the response facts. The same URL and request are not signed twice. Pass `signatureStore: createFindAndPaySignatureStore()` to start a fresh job; otherwise one memory record is shared in the process. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried.
 
 ### Retrying the same job: `idempotencyKey`
 
@@ -531,6 +531,16 @@ const payer = createPayer({
 - When vet402 cannot be read, `onLookupError: "allow"` (default) lets the payment through and `"refuse"` throws.
 - The lookup sends the paid URL to vet402.com, without credential-like query names.
 
+### Before an x402 client signs (`vet402BeforePaymentHook`, 0.11.0)
+
+```typescript
+import { vet402BeforePaymentHook, vet402OnPaymentRequested } from "@vet402/sdk";
+client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", onLookupError: "allow" }));
+new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "refuse", onLookupError: "allow" }) });
+```
+
+`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. BLOCK, and terms that do not match, abort before the signature. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
+
 ## Before retrying a `failed` payment
 
 `status` reports what the seller answered. `"failed"` with `signed: true` means a signed payment exists
@@ -561,7 +571,8 @@ it once. Keep it out of logs that others can read.
 
 ### 0.11.0
 
-- Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row until an answer arrives. A row vet402 stops is not paid. A row that was paid and did not deliver stays on `undelivered` with its transaction and response, and the next row is tried. The same row is not paid twice. `maxUsd` (default 1) caps the total signed in the call. `maxCandidates` (default 2) caps how many rows are tried. `safePay`, `pay` and `payChecked` are unchanged. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
+- Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row until an answer arrives. A row vet402 stops is not paid. The next row is tried only when this row was not signed, or the response shows the payment did not settle. A timeout, a dropped response, an unreadable body, an unexpected content type, or a settlement transaction stops the call as `paid_outcome_unknown` or `paid_delivered_unexpected`. The same URL and request are not signed twice. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
+- Adds `vet402BeforePaymentHook` and `vet402OnPaymentRequested`. Both post the 402 to `/api/v1/check/presign`. `@x402/core` is an optional peer and is not imported. See [Before an x402 client signs](#before-an-x402-client-signs-vet402beforepaymenthook-0110).
 
 ### 0.10.12
 

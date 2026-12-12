@@ -32,7 +32,30 @@ export type FindAndPayOptions = {
     checkTimeoutMs?: number;
     receiptStore?: string;
     onUndelivered?: SafePayOptions["onUndelivered"];
+    /**
+     * Remembers a URL and request that were already signed. The default is one memory record for
+     * this process. Pass {@link createFindAndPaySignatureStore} to start a fresh job.
+     */
+    signatureStore?: FindAndPaySignatureStore;
 };
+/** Why a remembered signature must not be signed again. */
+export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
+/** One signature `findAndPay` has already made for a URL and request. */
+export type FindAndPaySignedRecord = {
+    url: string;
+    nonce: string | null;
+    txHash: string | null;
+    outcome: FindAndPaySignatureOutcome;
+    responseStatus: number | null;
+    contentType: string | null;
+    deliveryReason: string | null;
+};
+/** A record the caller can keep. `get` returns undefined when this URL and request have not been signed. */
+export type FindAndPaySignatureStore = {
+    get(key: string): FindAndPaySignedRecord | undefined;
+    put(key: string, record: FindAndPaySignedRecord): void;
+};
+export declare function createFindAndPaySignatureStore(): FindAndPaySignatureStore;
 /** A candidate that was paid and whose answer did not arrive. */
 export type FindAndPayUndelivered = {
     url: string;
@@ -45,13 +68,26 @@ export type FindAndPayUndelivered = {
     /** Why it did not count as delivered (`empty_body`, `status_not_2xx`, `no_response`, ...). */
     reason: string;
 };
-export type FindAndPayStatus = "paid" | "no_payment_required" | "failed" | "refused";
+export type FindAndPayStatus = "paid" | "no_payment_required" | "failed" | "refused" | "paid_outcome_unknown" | "paid_delivered_unexpected";
+/** Nonce, transaction and response facts for a signed row whose outcome stopped the walk. */
+export type FindAndPayEvidence = {
+    url: string;
+    nonce: string | null;
+    txHash: string | null;
+    response: {
+        status: number | null;
+        contentType: string | null;
+        deliveryReason: string;
+    };
+};
 export type FindAndPayResult = {
     /**
      * "paid": a row was paid and the answer arrived, and the seller confirmed settlement.
      * "no_payment_required": a row answered with a body and did not ask for payment.
-     * "failed": a payment was signed and no confirmed answer arrived, or a body arrived without a confirmed settlement. In the second case `response` is set and no later row is tried.
+     * "failed": a body arrived without a confirmed settlement. `response` is set and no later row is tried.
      * "refused": nothing was signed and no answer arrived.
+     * "paid_outcome_unknown": a payment was signed and the outcome is not known (timeout, dropped response, unreadable body). No later row is tried.
+     * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists. No later row is tried.
      */
     status: FindAndPayStatus;
     /** The URL whose answer is in `response`. Null when none arrived. */
@@ -64,5 +100,7 @@ export type FindAndPayResult = {
     /** USD signed in this call. Never above `maxUsd`. */
     spentUsd: number;
     reasonCodes: string[];
+    /** Set when the walk stops on `paid_outcome_unknown` or `paid_delivered_unexpected`. Null otherwise. */
+    evidence: FindAndPayEvidence | null;
 };
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;
