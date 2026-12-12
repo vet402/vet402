@@ -3,6 +3,7 @@ import { apiMethodNotAllowed } from "@/lib/api/method-not-allowed";
 import {
   applyRateLimit,
   authenticateApiRequest,
+  refundRateLimitUnits,
   withRateLimitHeaders,
 } from "@/lib/api/guard";
 import { isGuaranteeUnderwritingEnabled } from "@/lib/config/env";
@@ -92,6 +93,8 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("guarantee_quote", error);
+    // 2026-12-12 監査 F-01: 枠を消費した後の 503 は枠を返す（agents/[agentId]/score と同じ規約）。
+    void refundRateLimitUnits(auth.ctx, 1, limited.rateLimit);
     return NextResponse.json({ error: "guarantee_unavailable" }, { status: 503 });
   }
 }

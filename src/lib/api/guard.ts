@@ -106,7 +106,8 @@ export async function authorizeApiRequest(
 
 // 2026-08-15 (audit): credit back quota consumed by applyRateLimit()/
 // authorizeApiRequest() when the caller's own downstream work then fails.
-// Call from the `catch` branch only, after a reservation already succeeded.
+// Call from the `catch` branch, or from any other 5xx branch (for example a null result answered with 503),
+// only after a reservation already succeeded.
 export async function refundRateLimitUnits(
   ctx: AuthenticatedContext,
   units = 1,

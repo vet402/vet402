@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { computePayToGraph } from "@/lib/scoring/graph";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -25,10 +25,15 @@ export async function GET(request: NextRequest, context: RouteContext) {
   }
   try {
     const graph = await computePayToGraph(address);
-    if (!graph) return NextResponse.json({ error: "graph_unavailable" }, { status: 503 });
+    if (!graph) {
+      // 2026-12-12 監査 F-01: 枠を消費した後の 503 は枠を返す。
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+      return NextResponse.json({ error: "graph_unavailable" }, { status: 503 });
+    }
     return withRateLimitHeaders(NextResponse.json(graph), auth.ctx.rateLimit);
   } catch (error) {
     logServerErrorSafe("payto_graph", error);
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return NextResponse.json({ error: "graph_unavailable" }, { status: 503 });
   }
 }
