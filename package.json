@@ -133,6 +133,12 @@
     "ws": "^8.23.1",
     "ethers": {
       "ws": "^8.23.1"
+    },
+    "@hiero-ledger/sdk": {
+      "protobufjs": "^8.8.1",
+      "@grpc/proto-loader": {
+        "protobufjs": "^7.2.5"
+      }
     }
   }
 }
