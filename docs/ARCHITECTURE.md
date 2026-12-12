@@ -200,7 +200,7 @@ flowchart LR
 | `src/lib/db/` | Drizzle schema + writers/readers |
 | `src/lib/demo/` | `/playground` live-verification core (writes nothing) |
 | `packages/` | `@vet402/sdk`, `@vet402/middleware`, `@vet402/mcp-server` |
-| `vendor/` | root は 0.10.2 を固定（理由: オーナーが決める値（K-12）） |
+| `vendor/` | root は 0.10.2 を固定（理由: root の npm test の connect スニペット関門（C5-001）が SDK の `DECISION_FRESHNESS_SKEW_MS` を import するため。1edbdf79・2026-11-21） |
 | `examples/` | `hackathon-starter`, `agentkit-spend-guard`, `x402-trust-gate` |
 | `tests/` | `tsx --test`; DB-backed tests gate on `TEST_DATABASE_URL` |
 | `docs/` | This file, OpenAPI spec, runbooks, grant materials (`docs/applications/`) |
