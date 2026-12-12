@@ -1,3 +1,7 @@
+// ============================================================
+// authenticateRequest、getPlanLimit を export する。
+// 入口: authenticateRequest、getPlanLimit。
+// ============================================================
 import { NextResponse } from "next/server";
 import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
 import { ensureProductionConfig, isDevApiKeyEnabled } from "@/lib/config/env";

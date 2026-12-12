@@ -1,3 +1,7 @@
+// ============================================================
+// API_DOCS_URL、headFromGet、HttpMethod、apiMethodNotAllowed、exportDisallowedMethodHandlers を export する。
+// 入口: API_DOCS_URL、headFromGet、HttpMethod、apiMethodNotAllowed、exportDisallowedMethodHandlers。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 
 export const API_DOCS_URL = "https://vet402.com/docs/api" as const;
