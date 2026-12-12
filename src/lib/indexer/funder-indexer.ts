@@ -1,3 +1,7 @@
+// ============================================================
+// FunderIndexResult、collectWalletsToIndex、indexFunderWallets を export する。
+// 入口: FunderIndexResult、collectWalletsToIndex、indexFunderWallets。
+// ============================================================
 import { isNotNull } from "drizzle-orm";
 import type { Address } from "viem";
 import { isValidAddress } from "@/lib/chain/client";
