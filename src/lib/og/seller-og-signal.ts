@@ -1,3 +1,7 @@
+// ============================================================
+// loadSellerOgSignal を export する。
+// 入口: loadSellerOgSignal。
+// ============================================================
 import { formatOgDeliveryDate, sellerLatestCountedDelivered } from "@/lib/og/seller-og";
 import { getSellerDetailCached } from "@/lib/sellers/cached";
 
