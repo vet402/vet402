@@ -711,6 +711,13 @@ claims:
     check: null
     why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
     verified_at: 2026-12-08
+  - id: privacy_keyless_limit_ref_random_part_8_days
+    surface: src/app/legal/privacy/page.tsx
+    quote: "when a caller that used up the free limit pays for a call on the same UTC day"
+    means: "上限の応答の登録リンクの ref は版・出どころ・発行秒・乱数に HMAC を付けたもので、IP・UA を含まない。1回だけ数えるため乱数部分だけを ip_rate_limits の桶 keyless-limit-ref:<乱数> に8日置く（src/lib/keyless-daily/limit-ref.ts）。数えるのは client_usage_daily の keyless_limit_ref_key と keyless_limit_paid_same_day の件数だけ"
+    check: null
+    why_unverifiable: "保存の約束で、公開 GET では確かめられない。tests/keyless-limit-ref-1213.test.ts が ref に IP・UA が入らないこと、7日以内・1回限りでだけ数えること、桶の窓が8日であることを固定する（2026-12-13 オーナー承認・特命A経由）"
+    verified_at: 2026-12-13
   - id: privacy_monthly_table_relation_under_3_hides_calls
     surface: src/app/legal/privacy/page.tsx
     quote: "A labeled relation with fewer than 3 owners shows"

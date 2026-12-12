@@ -43,7 +43,7 @@ export const LIMIT_REF_MAX_AGE_SEC = 7 * 86_400;
 /** 発行時刻が今より先でも許す幅（時計のずれ）。 */
 const FUTURE_SKEW_SEC = 300;
 /** 使用済みの桶の窓。期限（7 日）より長く持つ。 */
-const USED_WINDOW_MS = 8 * 86_400_000;
+export const USED_WINDOW_MS = 8 * 86_400_000;
 const NONCE_BYTES = 12; // base64url 16 字
 const SIG_BYTES = 16; // base64url 22 字
 const TOKEN_RE = /^1([rdm])\.(\d{1,12})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22})$/;

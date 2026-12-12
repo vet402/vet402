@@ -16,7 +16,7 @@ import { handleKeylessCheckRoute } from "@/lib/api/keyless-check-route";
 import { keylessDailyMcpLimitResult } from "@/lib/keyless-daily/gate";
 import { buildKeylessDailyLimitResponse } from "@/lib/keyless-daily/limit-response";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
-import { issueLimitRef, verifyLimitRef, signupLimitRefParam, LIMIT_REF_MAX_AGE_SEC } from "@/lib/keyless-daily/limit-ref";
+import { issueLimitRef, verifyLimitRef, signupLimitRefParam, LIMIT_REF_MAX_AGE_SEC, USED_WINDOW_MS } from "@/lib/keyless-daily/limit-ref";
 import { SIGNUP_URL } from "@/lib/api/next-step";
 import { runSignup } from "@/lib/dashboard/signup-core";
 import {
@@ -573,4 +573,9 @@ test("2: /signup の頁は ?ref= を（token の形のときだけ）フォー�
   const page = readFileSync("src/app/signup/page.tsx", "utf8");
   assert.match(page, /const limitRef = signupLimitRefParam\(\(await searchParams\)\?\.ref\);/);
   assert.match(page, /limitRef=\{limitRef\}/);
+});
+
+test("プライバシーポリシーの約束: 使用済みの乱数は8日だけ置き、期限の7日より長い", () => {
+  assert.equal(USED_WINDOW_MS, 8 * 86_400_000);
+  assert.ok(USED_WINDOW_MS > LIMIT_REF_MAX_AGE_SEC * 1000);
 });
