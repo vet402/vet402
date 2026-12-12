@@ -1,3 +1,7 @@
+// ============================================================
+// OBSERVATORY_OG_TITLE、OBSERVATORY_OG_DESCRIPTION、OBSERVATORY_STATE_OG_TITLE、OBSERVATORY_STATE_OG_DESCRIPTION を export する。
+// 入口: OBSERVATORY_OG_TITLE、OBSERVATORY_OG_DESCRIPTION、OBSERVATORY_STATE_OG_TITLE、OBSERVATORY_STATE_OG_DESCRIPTION。
+// ============================================================
 export const OBSERVATORY_OG_TITLE = "x402 Observatory: which endpoints deliver when paid";
 export const OBSERVATORY_OG_DESCRIPTION =
   "The x402 catalog, measured: does each endpoint's payment wall answer a valid 402, and what came back when vet402 paid with its own money. Filter by chain.";
