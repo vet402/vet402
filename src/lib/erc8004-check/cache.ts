@@ -1,3 +1,7 @@
+// ============================================================
+// ERC8004_CHECK_CACHE_SECONDS、ERC8004_CHECK_LOG_TIMEOUT_CACHE_SECONDS、erc8004CheckCacheMaxAgeSeconds、Erc8004CheckCachedPayload、isErc8004CachedReadFresh、GetErc8004CheckCached、makeGetErc8004CheckCached、getErc8004CheckCached、ほか 1 個 を export する。
+// 入口: ERC8004_CHECK_CACHE_SECONDS、ERC8004_CHECK_LOG_TIMEOUT_CACHE_SECONDS、erc8004CheckCacheMaxAgeSeconds、Erc8004CheckCachedPayload、isErc8004CachedReadFresh、GetErc8004CheckCached、makeGetErc8004CheckCached、getErc8004CheckCached、__setErc8004CheckCacheForTests。
+// ============================================================
 import { unstable_cache } from "next/cache";
 import { isNoDataCacheError } from "@/lib/observatory/state-reads";
 import { logServerErrorSafe } from "@/lib/util/log-safe";

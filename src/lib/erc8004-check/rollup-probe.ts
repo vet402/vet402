@@ -1,3 +1,7 @@
+// ============================================================
+// ETHEREUM_USDC、ETHEREUM_ROLLUP_CHAIN、rollupEvmProbeOrder、RollupProbeResult、RollupProbeContext、probeRollupPaymentTx を export する。
+// 入口: ETHEREUM_USDC、ETHEREUM_ROLLUP_CHAIN、rollupEvmProbeOrder、RollupProbeResult、RollupProbeContext、probeRollupPaymentTx。
+// ============================================================
 import { chainById, isChainEnabled } from "@/lib/chain/chains";
 import {
   BASE_USDC_EIP712_NAME,

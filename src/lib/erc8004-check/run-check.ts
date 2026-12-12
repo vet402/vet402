@@ -1,3 +1,7 @@
+// ============================================================
+// Erc8004CheckInput、Erc8004CheckDeps、Erc8004CheckError、runErc8004Check、triStateOk を export する。
+// 入口: Erc8004CheckInput、Erc8004CheckDeps、Erc8004CheckError、runErc8004Check、triStateOk。
+// ============================================================
 import { DeadlineExceededError } from "@/lib/util/deadline";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";

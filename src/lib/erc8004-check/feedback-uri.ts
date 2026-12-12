@@ -1,3 +1,7 @@
+// ============================================================
+// FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、ほか 4 個 を export する。
+// 入口: FeedbackUriReader、FEEDBACK_URI_MAX_BYTES、assertPublicHttpsUrl、readFeedbackUri、hashFeedbackBody、ProofOfPayment、RollupTransactionRow、isVet402WeeklyRollup、extractRollupTransactionProof、extractProofOfPayment、declaredAgentPayees、enrichProofFromFeedback。
+// ============================================================
 import { safeFetch } from "@/lib/net/safe-fetch";
 import { keccak256, toBytes, type Hex } from "viem";
 import { pickRepresentativeTxRow } from "./representative-tx";
