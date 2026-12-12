@@ -85,7 +85,6 @@ import {
 import { checkOfferReceipt } from "./offer-receipt";
 import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { ARKIV_RULING_GATE_TIMEOUT_MS, checkArkivRuling as defaultCheckArkivRuling, createBatchRulingBreaker, type ArkivRulingCheck } from "./arkiv-ruling-gate";
-import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 import { Keypair } from "@solana/web3.js";
 import {
   SOLANA_MAINNET_CAIP2,
@@ -161,7 +160,6 @@ import {
   gatewayLeafFacts,
   gatewayPostBodyUnknownExcludedCountSql,
   gatewayPrimaryExclusionSql,
-  gatewaySignedStatus,
   isArcGatewayL1Enabled,
   readArcGatewayAvailable as readArcGatewayAvailableProd,
   gatewaySellerResource,
@@ -220,6 +218,7 @@ import {
   type PinnedPurchaseMeta,
 } from "./pinned-purchases";
 import { buildLedgerPayment, STELLAR_PUBNET_CAIP2 } from "./l1/build-payment";
+import { classifyPaidPurchaseResponse } from "./l1/classify-response";
 import { precheckPurchaseAccept } from "./l1/precheck";
 
 import {
@@ -5794,18 +5793,12 @@ async function purchaseOne(input: {
     // 「決済したと言うが、識別子がトランザクションIDですらない」ことの区別——
     // 後者は売り手についての所見なので、delivered_no_receipt（レシートを主張して
     // いない）に潰さず独立した status にする。
-    const claimedSettlement = settlement?.success === true && !!settlement.transaction;
-    const settlementTxWellFormed =
-      claimedSettlement &&
-      isWellFormedSettlementTx(settlement!.transaction, isSolana ? "solana" : isXrpl ? "xrpl" : isStellar ? "stellar" : isHedera ? "hedera" : "evm");
-
     // 2026-08-23 監査 C-4: ここで `settled` と名乗らない。
     // settled の定義は「我々がチェーンで確認した」であって、売り手が success:true と
     // 返したことではない。購入直後にチェーンを読みに行くと、確定を待つ間に
     // バッチのデッドラインを食い潰す（しかも確定前の tx を確認済みと刻む事故になる）。
     // だから購入は `settle_claimed` で置き、日次の照合 cron が
     // `settled` / `settle_claim_refuted` へ確定させる。
-    const claimedAndWellFormed = claimedSettlement && settlementTxWellFormed;
     // 2026-09-19（レビュー 2 巡目 W-4）: 資格情報を境界で落とした要求が 401/402 で
     // 返ってきても、**status は変えない**（`settle_failed` のまま）。
     //
@@ -5834,22 +5827,20 @@ async function purchaseOne(input: {
     // request_error にすると遅延回収（recover-late.ts は request_error を「署名していない行」として外す）
     // から外れ、売り手が後で決済した tx が台帳に結び付かない。status は常に settle_failed のままにし、
     // 我々の機械の中の失敗だったことは transportFailure.side の印だけで残す（今は印を残すだけで、読む側はまだ無い）。
-    const transportSide = !paid ? paidTransportFailureSide(paidErrorRaw) : null;
     // Gateway には支払いごとの tx が無い。応答なし・402・500 は settle_failed。
     // 200 で受領証が無い行は delivered_no_receipt。請求は照合が settled に上げる。
-    const status = isArcGateway ? gatewaySignedStatus(paid, claimedSettlement) : !paid
-      ? "settle_failed"
-      : claimedAndWellFormed
-        ? "settle_claimed"
-        : claimedSettlement
-          ? "settle_claimed_unverifiable" // 決済したと主張したが識別子が形式不正
-          : paid.status === 200
-            ? "delivered_no_receipt" // goods returned but no settlement receipt header
-            : "settle_failed";
-    // summary の互換のため「売り手が決済を主張したか」は残すが、これは
-    // settled ではない。名前で取り違えないよう別名にしてある。
-    // Gateway は売り手が tx を名乗っても、ここでは settled にしない。
-    const settled = isArcGateway ? false : claimedAndWellFormed;
+    // summary の settled はオンチェーン確認ではない。Gateway は請求があっても false。
+    const { status, settled, transportSide } = classifyPaidPurchaseResponse({
+      paid,
+      settlement,
+      isSolana,
+      isXrpl,
+      isStellar,
+      isHedera,
+      isArcGateway,
+      paidErrorRaw,
+      transportFailureSide: paidTransportFailureSide,
+    });
 
     // Resolve the reservation in place — spent_units stays exactly what was
     // reserved (signed = counted, success or not); only the outcome is filled in.
@@ -6003,7 +5994,7 @@ async function purchaseOne(input: {
       rawSettlement: safeSettlement,
       rawResponseMeta: { ...safeMeta, ...pgSanitizedMark(sanitizedFields) },
     };
-    let recordedStatus = status;
+    let recordedStatus: typeof status | "settle_claim_refuted" = status;
     // 2026-09-04 監査 P1-1: 売り手が**別の購入で既に使われた tx**をレシートとして
     // 返した。部分一意 index（x402_l1_purchases_tx_unique）が書き込みを弾いた
     // ——それ自体が売り手についての所見なので、行を in_flight のまま残さず
