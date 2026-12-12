@@ -1,0 +1,8 @@
+{
+  "name": "bigint-buffer",
+  "version": "1.1.5-vet402.0",
+  "description": "vet402: pure-JS bigint-buffer (no native addon, so no GHSA-3gc7-fjrx-p6mg overflow). Same four functions as bigint-buffer 1.1.5's JS path.",
+  "main": "index.js",
+  "license": "Apache-2.0",
+  "private": true
+}
