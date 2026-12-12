@@ -26,6 +26,7 @@ export { checkedPurchaseShare } from "./checked-share";
 export { purchaseAnswerCheckOutcome, type PurchaseAnswerCheckResult } from "./outcome";
 export { sellerDocumentFromChallenge402, storedAnswerFromPurchaseRow } from "./purchase-row";
 export { checkStoredPurchaseAnswer, type StoredPurchaseAnswerCheck } from "./run-one";
+export { runAnswerChecks } from "./run-checks";
 export {
   ANSWER_CHECK_WINDOW_DAYS,
   emptyL1AnswerCheckStats,
@@ -41,55 +42,3 @@ export {
   writeAnswerCheckMeta,
   type AnswerCheckCronResult,
 } from "./cron";
-
-import { checkBinaryKind } from "./binary-kind";
-import { checkDeclaredType } from "./declared-type";
-import { checkInputEcho } from "./input-echo";
-import { checkJsonValid } from "./json-valid";
-import type { EndpointShapeBaseline } from "./types";
-import { checkShapeDrift, judgeShapeDriftWithExternalBaseline } from "./shape-drift";
-import type { AnswerCheckName, AnswerVerdict, StoredAnswer } from "./types";
-
-const JUDGES: { fn: (a: StoredAnswer) => AnswerVerdict; check: AnswerCheckName }[] = [
-  { fn: checkJsonValid, check: "json_valid" },
-  { fn: checkDeclaredType, check: "declared_type" },
-  { fn: checkInputEcho, check: "input_echo" },
-  { fn: checkBinaryKind, check: "binary_kind" },
-];
-
-export function runAnswerChecks(
-  answers: StoredAnswer[],
-  opts?: { endpointBaselines?: Map<string, EndpointShapeBaseline> },
-): Map<string, AnswerVerdict[]> {
-  let shapeMap: Map<string, AnswerVerdict>;
-  try {
-    if (opts?.endpointBaselines) {
-      shapeMap = new Map();
-      for (const a of answers) {
-        shapeMap.set(a.purchaseId, judgeShapeDriftWithExternalBaseline(a, opts.endpointBaselines.get(a.endpointKey)));
-      }
-    } else {
-      shapeMap = checkShapeDrift(answers);
-    }
-  } catch {
-    shapeMap = new Map();
-    for (const a of answers) {
-      shapeMap.set(a.purchaseId, { check: "shape_drift", result: "not_checked", reason: "judge_error" });
-    }
-  }
-  const out = new Map<string, AnswerVerdict[]>();
-  for (const a of answers) {
-    const verdicts: AnswerVerdict[] = [];
-    for (const { fn, check } of JUDGES) {
-      try {
-        verdicts.push(fn(a));
-      } catch {
-        verdicts.push({ check, result: "not_checked", reason: "judge_error" });
-      }
-    }
-    const drift = shapeMap.get(a.purchaseId);
-    if (drift) verdicts.push(drift);
-    out.set(a.purchaseId, verdicts);
-  }
-  return out;
-}

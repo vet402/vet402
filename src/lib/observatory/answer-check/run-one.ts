@@ -1,7 +1,7 @@
 import type { EndpointShapeBaseline } from "./types";
 import { purchaseAnswerCheckOutcome, type PurchaseAnswerCheckResult } from "./outcome";
 import { storedAnswerFromPurchaseRow } from "./purchase-row";
-import { runAnswerChecks } from "./index";
+import { runAnswerChecks } from "./run-checks";
 import type { AnswerVerdict } from "./types";
 
 export type { PurchaseAnswerCheckResult } from "./outcome";

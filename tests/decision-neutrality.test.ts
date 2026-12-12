@@ -258,6 +258,7 @@ interface NetworkLine {
 const FIX_MODES = "src/lib/sellers/fix-modes.ts";
 const DELIVERY = "src/lib/observatory/delivery.ts";
 const SELLER_FACTS = "src/lib/decision/seller-facts.ts";
+const PURCHASE_INPUT = "src/lib/decision/purchase-input.ts";
 const RULES = "src/lib/decision/rules.ts";
 const WINDOW_SQL = "src/lib/decision/l1-window-purchases.ts";
 const DECIDE = "src/lib/decision/decide.ts";
@@ -356,7 +357,8 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "compares payTo on the listing's chain, as verified_pay_to_by_network does" },
   { file: SELLER_FACTS, line: "const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);", kind: "shape", why: "the same comparison after the verified payee wallets are read" },
   { file: SELLER_FACTS, line: 'import { toCaip2 } from "@/lib/observatory/chains";', kind: "carry", why: "import of the CAIP-2 normalizer" },
-  { file: SELLER_FACTS, line: "network: string | null;", kind: "carry", why: "row types", count: 3 },
+  { file: SELLER_FACTS, line: "network: string | null;", kind: "carry", why: "row types", count: 2 },
+  { file: PURCHASE_INPUT, line: "network: string | null;", kind: "carry", why: "PurchaseInput field, moved out of seller-facts" },
   { file: SELLER_FACTS, line: "lastSettled && lastSettled.txHash && lastSettled.network", kind: "shape", why: "last_purchase_id needs a network and a tx" },
   { file: SELLER_FACTS, line: "? toPurchaseId(toCaip2(lastSettled.network) ?? lastSettled.network, lastSettled.txHash)", kind: "shape", why: "last_purchase_id in CAIP-2 form" },
   { file: SELLER_FACTS, line: "return d?.txHash && d.network ? toPurchaseId(toCaip2(d.network) ?? d.network, d.txHash) : null;", kind: "shape", why: "purchase id in CAIP-2 form" },
@@ -415,7 +417,7 @@ const NETWORK_LINES: readonly NetworkLine[] = [
  * and the per-network record modules (request-query.ts, payer-balance-history.ts) are checked by behavior in
  * section 3 instead.
  */
-const CHECKED_FILES = [RULES, FIX_MODES, DELIVERY, SELLER_FACTS, WINDOW_SQL, DECIDE];
+const CHECKED_FILES = [RULES, FIX_MODES, DELIVERY, SELLER_FACTS, PURCHASE_INPUT, WINDOW_SQL, DECIDE];
 
 const NETWORK_WORD = /network|chain|caip|facilitator|eip155|solana/i;
 const RAIL_NAMES = new Set(
