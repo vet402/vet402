@@ -1,3 +1,7 @@
+// ============================================================
+// BlogPost、BLOG_POSTS、getAllPosts、getPostBySlug を export する。
+// 入口: BlogPost、BLOG_POSTS、getAllPosts、getPostBySlug。
+// ============================================================
 
 export type BlogPost = {
   slug: string;
