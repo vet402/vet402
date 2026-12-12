@@ -235,7 +235,8 @@ test("clientUsageLabel: 返る値は決まった名前だけ（UA の文字列�
   }
   assert.equal(clientUsageLabel("curl/8.7.1 " + " ".repeat(600) + "bot"), OTHER_CLIENT);
   assert.equal(clientUsageLabel("self-monitor"), OTHER_CLIENT);
-  assert.equal(FIXED_CLIENTS.length, 7);
+  // 2026-12-13: keyless_limit_ref_key・keyless_limit_paid_same_day を足した（プライバシーポリシーの列挙も要る）。
+  assert.equal(FIXED_CLIENTS.length, 9);
 });
 
 test("clientUsageOverflowLabel: 配布物の版は <名前>/other、決まった名前は自分自身", () => {

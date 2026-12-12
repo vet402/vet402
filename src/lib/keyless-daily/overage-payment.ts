@@ -14,7 +14,9 @@ import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-v
 import { claimMppSignature, recordOveragePayment } from "@/lib/paid-check/ledger";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
+import type { ClientUsageRoute } from "@/lib/api/client-usage";
 import { keylessDailyLimitFields } from "./limit-body";
+import { recordPaidSameDayIfLimited } from "./limit-ref";
 import { overagePriceAtomic } from "./config";
 import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
 
@@ -74,6 +76,11 @@ function tooSlow(): NextResponse {
     { error: "too_slow_retry", charged: false },
     { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } },
   );
+}
+
+/** 同じ日の支払いを数える route。gate の日の枠の行と同じく、呼ばれた口（台帳の名前ではない）。 */
+function paidSameDayRoute(ledgerRoute: string): ClientUsageRoute {
+  return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
 }
 
 export type OveragePaymentDeps = {
@@ -173,6 +180,8 @@ export async function handleKeylessDailyOveragePayment(
         undefined,
         ledgerRoute,
       );
+      // 2026-12-13: settle の後に、同じ日に上限に当たっていた呼び手なら数える。応答の後に走り、応答・額・ヘッダは変えない。
+      recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
     }
     return new NextResponse(await res.text(), { status: 200, headers: answerHeaders(res, extra) });
   }
@@ -220,6 +229,8 @@ export async function handleKeylessDailyOveragePayment(
       undefined,
       ledgerRoute,
     );
+    // 2026-12-13: 署名を使い切った（settle と同じ）後に数える。応答の後に走り、応答は変えない。
+    recordPaidSameDayIfLimited(request, paidSameDayRoute(ledgerRoute));
     return new NextResponse(await res.text(), {
       status: 200,
       headers: answerHeaders(res, {

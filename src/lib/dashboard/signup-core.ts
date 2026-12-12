@@ -3,6 +3,7 @@ import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";
 import { createDashboardSession } from "@/lib/dashboard/session";
 import { secureCompare } from "@/lib/util/secure-compare";
+import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
 
 // 2026-08-06 (UX audit item 7 — progressive enhancement). Signup now has TWO
 // entry points that must behave identically: the JSON API route (used by the
@@ -49,6 +50,13 @@ export type SignupFailure = {
   retryAfter?: number;
 };
 
+/** 入力の ref（日の上限の get_key_url の ?ref=）。文字列でなければ undefined。中身は limit-ref.ts が確かめる。 */
+function refOf(input: unknown): string | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+  const ref = (input as { ref?: unknown }).ref;
+  return typeof ref === "string" ? ref : undefined;
+}
+
 export async function runSignup(input: unknown, ip: string): Promise<SignupSuccess | SignupFailure> {
   const limited = await consumeIpRateLimit(`signup:${ip}`, SIGNUP_LIMIT, SIGNUP_WINDOW_MS);
   if (!limited.allowed) {
@@ -75,6 +83,9 @@ export async function runSignup(input: unknown, ip: string): Promise<SignupSucce
       keyName: parsed.data.name ?? "Signup key",
     });
     const sessionToken = await createDashboardSession(created.apiKey.id);
+    // 2026-12-13: 日の上限の get_key_url（?ref=）から来た鍵の作成を数える。応答の後に走り、作成の結果は変えない。
+    // ref は検証の schema に入れない（形が変でも登録を 400 にしない）。どちらの道（API と Server Action）もここを通る。
+    recordLimitRefKeyCreated(refOf(input));
     return {
       ok: true,
       apiKey: created.apiKey.key,

@@ -48,7 +48,8 @@ export async function keylessDailyHttpGate(
   const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay());
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
-    const res = buildKeylessDailyLimitResponse(request, rateHeaders);
+    // 2026-12-13: get_key_url に ?ref= を付ける（鍵の作成を 7 日数える・limit-ref.ts）。出どころは呼ばれた口。
+    const res = buildKeylessDailyLimitResponse(request, rateHeaders, ledgerRoute === "overage:resource-decision" ? "d" : "r");
     // 超えた応答は 1 回だけ。レールがあれば 402、無ければ 429。本文は触らない。status では落とさない。
     // 分あたりの 429 は publicRateLimit が先に返し、この分岐には来ない。支払いヘッダ付きは上の決済経路。
     recordKeylessDailyLimitClientUsage(dailyLimitUsageRoute(ledgerRoute));
@@ -66,7 +67,7 @@ export function keylessDailyMcpLimitResult(): {
   content: { type: "text"; text: string }[];
   isError: true;
 } {
-  const fields = keylessDailyLimitFields();
+  const fields = keylessDailyLimitFields(false, "m");
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify(fields) }],

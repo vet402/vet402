@@ -81,7 +81,7 @@ SELECT
   ), 0) AS keys_created,
   coalesce((
     SELECT sum(c.count) FROM client_usage_daily c
-     WHERE c.day = d.day AND c.client NOT IN ('self-monitor', 'crawler', 'site', 'keyless_daily_limit')
+     WHERE c.day = d.day AND c.client NOT IN ('self-monitor', 'crawler', 'site', 'keyless_daily_limit', 'keyless_limit_ref_key', 'keyless_limit_paid_same_day')
   ), 0) AS keyless_external_calls,
   coalesce((
     SELECT count(DISTINCT du.api_key_id) FROM decision_usage_daily du
