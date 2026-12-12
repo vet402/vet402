@@ -32,7 +32,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "description": "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
   "license": "MIT",
