@@ -1,3 +1,7 @@
+// ============================================================
+// FindDeps、FIND_RULE、handleFind を export する。
+// 入口: FindDeps、FIND_RULE、handleFind。
+// ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
