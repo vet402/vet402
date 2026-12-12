@@ -592,6 +592,83 @@ test("a sentence whose listings do not fit the job is not settled", async () => 
   }
 });
 
+test("one word q=weather and a pasted weather URL do not settle a quote-only listing", async () => {
+  const { handleFind } = await import("@/lib/find/find-handler");
+  const { searchLikePattern } = await import("@/lib/observatory/reader");
+  const quoted = {
+    observatoryId: "fizzl",
+    resourceKey: "buy.fizzl.eu/v1/find-and-buy-api",
+    url: "https://buy.fizzl.eu/v1/find-and-buy-api",
+    description: 'Find and buy an API. Say what you need ("weather forecast Amsterdam tomorrow").',
+    priceAmount: "1000",
+    network: "eip155:8453",
+    method: "GET",
+    delivered30d: 40,
+    paidAttempts30d: 40,
+    resultUnseen30d: 0,
+    lastAttemptAt: "2026-12-03T18:01:10.000Z",
+  };
+  const orbit = {
+    ...quoted,
+    observatoryId: "orbit",
+    resourceKey: "orbit-geo.orbit-builder.workers.dev/v1/weather",
+    url: "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+    description: "Weather now plus a 7-day forecast.",
+    delivered30d: 8,
+    paidAttempts30d: 10,
+    lastAttemptAt: "2026-12-11T12:02:08.000Z",
+  };
+  const find = (listings: typeof quoted[]) => (req: NextRequest) =>
+    handleFind(req, {
+      findAlternatives: async (like) => ({
+        fetchedAt: "2026-12-12T00:14:23.000Z",
+        listings: like === searchLikePattern("weather") ? listings : [],
+      }),
+    });
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  try {
+    const onlyQuote = await handlePaidFind(
+      new NextRequest("https://vet402.com/api/v1/paid/find?q=weather", {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "71".repeat(32) })) },
+      }),
+      { handleFind: find([quoted]), paymentStore: store, paymentResolver: null },
+    );
+    assert.equal(onlyQuote.status, 200);
+    const onlyBody = await onlyQuote.json();
+    assert.deepEqual(onlyBody.alternatives, []);
+    assert.equal(onlyBody.charged, false);
+    assert.equal(fx.settles().length, 0);
+
+    const pasted = await handlePaidFind(
+      new NextRequest(`https://vet402.com/api/v1/paid/find?url=${encodeURIComponent("https://seller.example/api/weather")}`, {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "72".repeat(32) })) },
+      }),
+      { handleFind: find([quoted]), paymentStore: store, paymentResolver: null },
+    );
+    assert.equal(pasted.status, 200);
+    const pastedBody = await pasted.json();
+    assert.deepEqual(pastedBody.alternatives, []);
+    assert.equal(pastedBody.charged, false);
+    assert.equal(fx.settles().length, 0);
+
+    const both = await handlePaidFind(
+      new NextRequest("https://vet402.com/api/v1/paid/find?q=weather", {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "73".repeat(32) })) },
+      }),
+      { handleFind: find([quoted, orbit]), paymentStore: store, paymentResolver: null },
+    );
+    assert.equal(both.status, 200);
+    assert.equal(both.headers.get("X-Payment-Status"), "settled");
+    const bothBody = await both.json();
+    assert.equal(bothBody.alternatives[0]?.url, orbit.url);
+    assert.equal(bothBody.alternatives.some((row: { url: string }) => row.url === quoted.url), false);
+    assert.equal(fx.settles().length, 1);
+  } finally {
+    fx.restore();
+  }
+});
+
 test("zero alternatives are not settled", async () => {
   const fx = facilitator(settled);
   const store = createMemoryPaymentStore();

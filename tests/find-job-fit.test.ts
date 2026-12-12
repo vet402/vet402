@@ -164,7 +164,7 @@ test("scrape the article text returns the page scraper, not the text diff", asyn
   const body = await ask("scrape the article text from this page");
   assert.deepEqual(body.query_terms, ["scrape", "article", "text"]);
   assert.equal(body.alternatives[0]?.url, WEB_SCRAPE.url);
-  assert.notEqual(body.alternatives[0]?.url, TEXT_DIFF.url);
+  assert.equal(body.alternatives.some((row) => row.url === TEXT_DIFF.url), false);
 });
 
 test("draw an image accepts a generate endpoint and drops a verdict that only mentions image", async () => {
@@ -186,10 +186,69 @@ test("weather in a quoted example is dropped, and a path match outranks a higher
   assert.ok(!body.alternatives.some((row) => row.url === FIZZL.url));
 });
 
-test("one word q=image still returns the Wilson leader", async () => {
+test("one word q=image uses the same gate, so a path match outranks a description", async () => {
   const body = await ask("image");
   assert.deepEqual(body.query_terms, ["image"]);
-  assert.equal(body.alternatives[0]?.url, VERDICT.url);
+  assert.equal(body.alternatives[0]?.url, DESCRIBE.url);
+  assert.equal(body.alternatives.some((row) => row.url === VERDICT.url), true);
+});
+
+const QUOTED = row(
+  "https://buy.fizzl.eu/v1/find-and-buy-api",
+  'Find and buy an API. Say what you need ("weather forecast Amsterdam tomorrow").',
+  40,
+  40,
+  "2026-12-03T18:01:10.000Z",
+);
+const PATH_WEATHER = row(
+  "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+  "Weather now plus a 7-day forecast.",
+  8,
+  10,
+  "2026-12-11T12:02:08.000Z",
+);
+
+async function askUrl(url: string, listings: FindListing[]) {
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?url=${encodeURIComponent(url)}`), {
+    findAlternatives: async (like) => ({
+      fetchedAt: AT,
+      listings: like === searchLikePattern("weather") ? listings : [],
+    }),
+  });
+  assert.equal(res.status, 200, url);
+  return (await res.json()) as { query_terms: string[]; alternatives: { url: string; rank: number }[] };
+}
+
+test("one word q=weather drops a listing whose only weather is inside quotes", async () => {
+  const body = await ask("weather", { weather: [QUOTED, PATH_WEATHER] });
+  assert.deepEqual(body.query_terms, ["weather"]);
+  assert.equal(body.alternatives[0]?.url, PATH_WEATHER.url);
+  assert.equal(body.alternatives.some((row) => row.url === QUOTED.url), false);
+});
+
+test("a pasted weather URL uses the path word and drops a quote-only listing", async () => {
+  const body = await askUrl("https://seller.example/api/weather", [QUOTED, PATH_WEATHER]);
+  assert.deepEqual(body.query_terms, ["weather"]);
+  assert.equal(body.alternatives[0]?.url, PATH_WEATHER.url);
+  assert.equal(body.alternatives.some((row) => row.url === QUOTED.url), false);
+});
+
+test("one word q=weather with only a quote-only listing returns nothing", async () => {
+  const body = await ask("weather", { weather: [QUOTED] });
+  assert.deepEqual(body.alternatives, []);
+});
+
+test("a pasted weather URL with only a quote-only listing returns nothing", async () => {
+  const body = await askUrl("https://seller.example/api/weather", [QUOTED]);
+  assert.deepEqual(body.alternatives, []);
+});
+
+test("rank 2 and 3 are full matches, so a one-sided listing is left out", async () => {
+  const body = await ask("convert this png to webp", { convert: [TIMEZONE, SLUG, CONVERTER] });
+  assert.deepEqual(
+    body.alternatives.map((row) => row.url),
+    [CONVERTER.url],
+  );
 });
 
 // 公開の GET /api/v1/find が 2026-12-12 に返した説明（応答は 200 字で切る）。支払いはしていない。
@@ -273,5 +332,11 @@ test("twenty job sentences on the public top-3 pools: first result fits or the l
   for (const job of TWENTY) {
     const body = await ask(job.q, pools);
     assert.equal(body.alternatives[0]?.url ?? null, job.first, job.q);
+    for (const alt of body.alternatives) {
+      assert.equal(alt.url === TEXT_DIFF.url, false, `${job.q} rank ${alt.rank}`);
+      assert.equal(alt.url === FIZZL.url, false, `${job.q} rank ${alt.rank}`);
+      assert.equal(alt.url === VERDICT.url, false, `${job.q} rank ${alt.rank}`);
+      assert.equal(alt.url === TIMEZONE.url, false, `${job.q} rank ${alt.rank}`);
+    }
   }
 });

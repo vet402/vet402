@@ -65,7 +65,7 @@ test("handleFind includes rules_version and Wilson rate_formula", async () => {
     [AFTER, publicRulesVersion(AFTER)] as const,
   ]) {
     const asOf = at.toISOString();
-    const res = await handleFind(new Request("http://localhost/api/v1/find?q=zzznonexistentzzz"), {
+    const res = await handleFind(new Request("http://localhost/api/v1/find?q=search"), {
       findAlternatives: async () => ({ fetchedAt: asOf, listings: [] }),
     });
     assert.equal(res.status, 200);

@@ -12,7 +12,7 @@ import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor } from "./call-with";
 import { likesOfTerms, listingsForLikes } from "./pool";
-import { jobOf, termsOfUrl } from "./terms";
+import { jobOf, jobOfPath, type ParsedJob } from "./terms";
 
 const ALLOWED_QUERY = ["url", "q"] as const;
 const FIND_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -27,7 +27,7 @@ export type FindDeps = {
 };
 
 export const FIND_RULE =
-  "A pasted URL matches the one use word from the later part of its path, or from a host label when the path has none. A job in plain words names an action, an object, or both. query_terms lists those words in the order they appear. A query of one word stays that word. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out, so a job that names none of these matches nothing. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is ranked after listings that match both, and is left out when nothing matches both. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+  "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out, so a job that names none of these matches nothing. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
 
 function json(
   request: Request,
@@ -82,7 +82,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
 
   let basis: "url" | "q";
   let input: string;
-  let queryTerms: string[];
+  let job: ParsedJob;
   let excludeUrl: string | null = null;
 
   if (hasUrl) {
@@ -98,7 +98,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     // 共有キャッシュに載る本文へ、貼った URL のクエリ・userinfo・hash を写さない（鍵やメールが入りうる）。
     input = originAndPath(urlRaw);
     excludeUrl = urlRaw;
-    queryTerms = termsOfUrl(urlRaw).slice(0, 1);
+    job = jobOfPath(urlRaw);
   } else {
     const q = (qRaw ?? "").trim();
     if (q.length < 3 || q.length > 80) {
@@ -111,8 +111,9 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     }
     basis = "q";
     input = q;
-    queryTerms = jobOf(q).terms;
+    job = jobOf(q);
   }
+  const queryTerms = job.terms;
 
   if (queryTerms.length === 0) {
     const asOf = new Date().toISOString();
@@ -160,13 +161,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
 
     const found = await listingsForLikes(likes, deps.findAlternatives);
     const asOf = found.fetchedAt;
-    const job = basis === "q" ? jobOf(input) : null;
-    const ranked = rankFindAlternatives(
-      found.listings,
-      excludeUrl,
-      undefined,
-      job?.sentence ? job : null,
-    );
+    const ranked = rankFindAlternatives(found.listings, excludeUrl, undefined, job);
 
     return signedJson(
       request,

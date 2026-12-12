@@ -1073,7 +1073,7 @@ export async function findSellers(
     seenUrl.add(row.url);
     return true;
   });
-  const ranked = rankFindAlternatives(pool.listings, null, limit, job.sentence ? job : null);
+  const ranked = rankFindAlternatives(pool.listings, null, limit, job);
   const mapSeller = (s: FindListing) => ({
     url: s.url,
     ...sellerDescriptionFields(s.description),

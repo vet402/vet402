@@ -88,11 +88,11 @@ function tokensFromHost(hostname: string): string[] {
 }
 
 /**
- * 仕事の文から動作と対象を取る（2026-12-12.2）。
- * 1語の q は今までどおりその語（語形と png/webp だけ畳む。abc も search も残す）。
- * 2語以上は動作・対象だけを残す。article と text は動作があるときだけ残す（単独だと説明の偶然に当たる）。
- * 閉じた語彙にするのは、文の中の任意の語を ILIKE に渡すと joke や osaka が無関係な掲載に当たるため。
- * 掲載が仕事に合うかの判定は fit.ts。URL を貼ったときの語の取り方は termsOfUrl のまま。
+ * 仕事の語を取る（2026-12-12.3）。
+ * 1語の q も文も、貼った URL の path も、同じ語彙に通す。
+ * article と text は動作があるときだけ残す（単独だと説明の偶然に当たる）。
+ * 閉じた語彙にするのは、任意の語を ILIKE に渡すと joke や osaka が無関係な掲載に当たるため。
+ * 掲載が仕事に合うかの判定は fit.ts。path の切り方は pathWords。
  */
 export const FIND_ACTIONS = new Set(["search", "convert", "translate", "scrape", "draw", "generate"]);
 /** 文にこれだけあっても対象になる。 */
@@ -151,18 +151,9 @@ export type ParsedJob = {
   terms: string[];
   actions: string[];
   objects: string[];
-  /** 2語以上。1語の q は照合の門を掛けない。 */
-  sentence: boolean;
 };
 
-export function jobOf(q: string): ParsedJob {
-  const raws = q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean);
-  if (raws.length === 0) return { terms: [], actions: [], objects: [], sentence: false };
-  if (raws.length === 1) {
-    const folded = foldToken(raws[0]!.toLowerCase());
-    return { terms: folded ? [folded] : [], actions: [], objects: [], sentence: false };
-  }
-  const tokens = raws.map((raw) => raw.toLowerCase());
+function rolesFromTokens(tokens: string[]): ParsedJob {
   const terms: string[] = [];
   const actions: string[] = [];
   const objects: string[] = [];
@@ -191,10 +182,14 @@ export function jobOf(q: string): ParsedJob {
       terms: terms.filter((term) => !FIND_PAIRED_OBJECTS.has(term)),
       actions,
       objects: objects.filter((term) => !FIND_PAIRED_OBJECTS.has(term)),
-      sentence: true,
     };
   }
-  return { terms, actions, objects, sentence: true };
+  return { terms, actions, objects };
+}
+
+export function jobOf(q: string): ParsedJob {
+  const raws = q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean);
+  return rolesFromTokens(raws.map((raw) => raw.toLowerCase()));
 }
 
 export function termsOfJob(q: string): string[] {
@@ -215,6 +210,11 @@ export function pathWords(url: string): string[] {
     for (const token of tokensFromPiece(seg)) out.push(token);
   }
   return out;
+}
+
+/** 貼った URL の path の語を、q と同じ仕事の語にする。ホストは見ない。 */
+export function jobOfPath(url: string): ParsedJob {
+  return rolesFromTokens(pathWords(url));
 }
 
 /** Up to two use terms from an https URL path (then host labels). */

@@ -1,9 +1,8 @@
-// 仕事の文から用途の語を取る。1語の q は今までどおり（abc も search も）その語。
-// 文は用途以外を落とし、語形と png/webp を用途へ畳む。joke は用途ではない。
+// 1語も文も、用途の語だけを残す。語形と png/webp は用途へ畳む。joke と abc は用途ではない。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { jobOf, termsOfJob } from "@/lib/find/terms";
+import { jobOf, jobOfPath, termsOfJob } from "@/lib/find/terms";
 import { handleFind } from "@/lib/find/find-handler";
 import { callWithFor, CALL_WITH_REASON_EXAMPLE_NOT_STORED, CALL_WITH_REASON_PURCHASE_VALUES_NOT_STORED } from "@/lib/find/call-with";
 import { searchLikePattern } from "@/lib/observatory/reader";
@@ -31,10 +30,13 @@ test("a sentence with no use word is empty, so it cannot match an unrelated list
   assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), []);
 });
 
-test("one word stays itself, and a spelling of a use word folds", () => {
+test("one word is read the same way as a sentence, and a spelling of a use word folds", () => {
   assert.deepEqual(termsOfJob("search"), ["search"]);
-  assert.deepEqual(termsOfJob("abc"), ["abc"]);
-  assert.deepEqual(termsOfJob("x"), ["x"]);
+  assert.deepEqual(termsOfJob("weather"), ["weather"]);
+  assert.deepEqual(jobOf("weather").objects, ["weather"]);
+  assert.deepEqual(jobOfPath("https://seller.example/api/weather").terms, ["weather"]);
+  assert.deepEqual(termsOfJob("abc"), []);
+  assert.deepEqual(termsOfJob("x"), []);
   assert.deepEqual(termsOfJob("searching"), ["search"]);
   assert.deepEqual(termsOfJob("png"), ["image"]);
   assert.deepEqual(termsOfJob("token price"), ["token price"]);
@@ -148,7 +150,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     const pool = job.terms.flatMap((term) => (fix.pools[term] ?? []).map((row) => toListing(row, term)));
     const parsed = jobOf(job.q);
     assert.equal(
-      rankFindAlternatives(pool, null, undefined, parsed.sentence ? parsed : null).alternatives.length,
+      rankFindAlternatives(pool, null, undefined, parsed).alternatives.length,
       job.after,
       job.q,
     );
@@ -169,7 +171,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.deepEqual(body.query_terms, job.terms, job.q);
     assert.equal(body.alternatives.length, job.after, job.q);
     assert.equal(calls, job.terms.length, job.q);
-    assert.equal(body.rules_version, "2026-12-12.2");
+    assert.equal(body.rules_version, job.terms.length === 0 ? "2026-12-12.3" : "2026-12-12.2", job.q);
     if (job.after === 0) {
       assert.deepEqual(body.alternatives, []);
       continue;

@@ -1764,10 +1764,9 @@ export default async function ObservatoryMethodologyPage() {
           How alternatives are ranked
         </h3>
         <p className="doc-p">
-          A pasted URL uses the one use word from the later part of its path, dropping version
-          numbers, digits and generic terms. When the path has no such word, a host label in front of
-          the last two is used instead. A job in plain words names an action, an object, or both.
-          query_terms lists those words in the order they appear. A query of one word stays that word.
+          A pasted URL and a job in plain words use the same match. Use words come from the job, or
+          from the path of the pasted URL. query_terms lists those words in the order they appear. A
+          query of one word is read the same way. A job names an action, an object, or both.
           Actions are search, convert, translate, scrape, draw and generate. draw and generate are the
           same action. Objects are image, weather, and the phrase token price. article and text count
           only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image.
@@ -1779,8 +1778,8 @@ export default async function ObservatoryMethodologyPage() {
           that action. A past participle placed before a noun, such as scraped pages, does not count.
           Words inside double quotes do not count. A listing matches an object when that word is a path
           segment, or when the description uses it as a noun. When the job names an action and an object,
-          a listing must match both. A listing that matches only one is ranked after listings that match
-          both, and is left out when nothing matches both. Order is that fit, then the 95% Wilson lower
+          a listing must match both. A listing that matches only one is left out. When the job names
+          only an action or only an object, a listing must match that one. Order is that fit, then the 95% Wilson lower
           bound on the delivered share, then deliveries, then the latest paid test. A path match ranks
           above a description-only match. Each needs at least one vet402 paid test in the last 30 days
           and a delivered rate of at least 80%. The delivered rate here is deliveries over paid tests

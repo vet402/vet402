@@ -97,10 +97,12 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   // 2026-12-09.1: 取りに行った 202 の結果に状態の語以外の中身を求め、L2 も当てる。追いかけて final の failed・gone は売り手の側の候補。
   assert.equal(rulesVersionAt(new Date("2026-12-09T00:00:00.000Z")), "2026-12-09.1");
   assert.equal(rulesVersionAt(new Date("2026-12-11T23:59:59.999Z")), "2026-12-09.1");
-  // 2026-12-12.1: find の語。2026-12-12.2: 仕事への合い方。判定の数え方は変えない。
+  // 2026-12-12.1: find の語。2026-12-12.2: 仕事への合い方。2026-12-12.3: 1語と URL も同じ門。判定の数え方は変えない。
   assert.equal(rulesVersionAt(new Date("2026-12-12T00:00:00.000Z")), "2026-12-12.1");
   assert.equal(rulesVersionAt(new Date("2026-12-12T00:00:01.000Z")), "2026-12-12.2");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-12.2");
+  assert.equal(rulesVersionAt(new Date("2026-12-12T00:59:59.000Z")), "2026-12-12.2");
+  assert.equal(rulesVersionAt(new Date("2026-12-12T01:00:00.000Z")), "2026-12-12.3");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-12.3");
 });
 
 // ------------------------------------------------------------------

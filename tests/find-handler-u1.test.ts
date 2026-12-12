@@ -72,9 +72,9 @@ test("handleFind: two words in the URL still calls findAlternatives once", async
   );
   assert.equal(res.status, 200);
   assert.equal(calls, 1);
-  assert.deepEqual(likes, [searchLikePattern("forecast")]);
+  assert.deepEqual(likes, [searchLikePattern("weather")]);
   const body = await res.json();
-  assert.deepEqual(body.query_terms, ["forecast"]);
+  assert.deepEqual(body.query_terms, ["weather"]);
   assert.equal(body.rule, FIND_RULE);
   assert.equal(body.window_days, 30);
 });
@@ -93,18 +93,27 @@ test("handleFind: q under 3 or over 80 is invalid_query without DB", async () =>
   assert.equal(calls, 0);
 });
 
-test("handleFind: q with three characters calls findAlternatives once", async () => {
+test("handleFind: a one-word use word calls findAlternatives once, and a non-use word does not", async () => {
   let calls = 0;
-  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=abc"), deps(async (like, limit) => {
+  const hit = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), deps(async (like, limit) => {
     calls++;
-    assert.equal(like, searchLikePattern("abc"));
+    assert.equal(like, searchLikePattern("search"));
     assert.equal(limit, FIND_POOL_SIZE);
     return { fetchedAt: "2026-11-10T11:00:00.000Z", listings: [] };
   }));
-  assert.equal(res.status, 200);
+  assert.equal(hit.status, 200);
   assert.equal(calls, 1);
-  const body = await res.json();
-  assert.deepEqual(body.query_terms, ["abc"]);
+  assert.deepEqual((await hit.json()).query_terms, ["search"]);
+
+  const miss = await handleFind(new Request("https://vet402.com/api/v1/find?q=abc"), deps(async () => {
+    calls++;
+    return { fetchedAt: "2026-11-10T11:00:00.000Z", listings: [] };
+  }));
+  assert.equal(miss.status, 200);
+  assert.equal(calls, 1);
+  const body = await miss.json();
+  assert.deepEqual(body.query_terms, []);
+  assert.deepEqual(body.alternatives, []);
 });
 
 test("handleFind: one call when first term already fills three slots", async () => {
@@ -117,9 +126,9 @@ test("handleFind: one call when first term already fills three slots", async () 
       return {
         fetchedAt: "2026-11-10T11:00:00.000Z",
         listings: [
-          row({ url: "https://a.example/1", resourceKey: "a.example/1", observatoryId: "1", delivered30d: 30, paidAttempts30d: 30 }),
-          row({ url: "https://a.example/2", resourceKey: "a.example/2", observatoryId: "2", delivered30d: 29, paidAttempts30d: 30 }),
-          row({ url: "https://a.example/3", resourceKey: "a.example/3", observatoryId: "3", delivered30d: 28, paidAttempts30d: 30 }),
+          row({ url: "https://a.example/1/weather", resourceKey: "a.example/1/weather", observatoryId: "1", delivered30d: 30, paidAttempts30d: 30 }),
+          row({ url: "https://a.example/2/weather", resourceKey: "a.example/2/weather", observatoryId: "2", delivered30d: 29, paidAttempts30d: 30 }),
+          row({ url: "https://a.example/3/weather", resourceKey: "a.example/3/weather", observatoryId: "3", delivered30d: 28, paidAttempts30d: 30 }),
         ],
       };
     }),
@@ -131,7 +140,7 @@ test("handleFind: one call when first term already fills three slots", async () 
 });
 
 test("handler ranking matches rankFindAlternatives on fake data", async () => {
-  const pasted = "https://api.example.com/v1/quote";
+  const pasted = "https://api.example.com/v1/search";
   const listings = [
     row({
       url: pasted,
