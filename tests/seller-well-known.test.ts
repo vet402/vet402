@@ -51,3 +51,9 @@ test("well-known が読めないホストは complete=false で delist を出さ
   assert.equal(r.complete, false);
   assert.equal(r.items.length, 0);
 });
+
+test("既定の fetchImpl は safeFetch を使う", () => {
+  const src = readFileSync(join(__dirname, "../src/lib/observatory/seller-well-known.ts"), "utf8");
+  assert.ok(src.includes('safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" })'), "default fetch must go through safeFetch");
+  assert.ok(!src.includes('redirect: "follow"'), 'redirect: "follow" must be gone');
+});

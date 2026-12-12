@@ -15,6 +15,7 @@
 import { parseCatalogItem, type CatalogFetchResult, type ParsedCatalogItem } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
 import { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS } from "./listing-sources";
+import { safeFetch } from "@/lib/net/safe-fetch";
 
 export { SELLER_WELL_KNOWN_SOURCE, SELLER_WELL_KNOWN_HOSTS };
 
@@ -77,7 +78,8 @@ export function catalogItemFrom402(url: string, body: Record<string, unknown>): 
 }
 
 async function timed(fetchImpl: FetchImpl, url: string, init?: RequestInit): Promise<Response> {
-  return fetchImpl(url, { ...init, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  // 2026-12-12 監査 F-04: リダイレクトは safeFetch が各段で公開アドレスかを確かめて追う。
+  return fetchImpl(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
 }
 
 /** 1 つの URL の 402 を取る。GET が 402 でなければ空の JSON の POST を試す（POST の売り手は GET に説明を返すことがある）。 */
@@ -92,7 +94,7 @@ async function probe402(fetchImpl: FetchImpl, url: string): Promise<Record<strin
 export async function fetchSellerWellKnown(
   options: { fetchImpl?: FetchImpl; hosts?: readonly string[] } = {},
 ): Promise<CatalogFetchResult> {
-  const fetchImpl: FetchImpl = options.fetchImpl ?? ((u, i) => fetch(u, i));
+  const fetchImpl: FetchImpl = options.fetchImpl ?? ((u, i) => safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" }));
   const hosts = options.hosts ?? SELLER_WELL_KNOWN_HOSTS;
   const items: ParsedCatalogItem[] = [];
   let totalCount = 0;
