@@ -1,3 +1,7 @@
+// ============================================================
+// KYS_DISCLAIMER、KysApiResponse、buildKysResponse を export する。
+// 入口: KYS_DISCLAIMER、KysApiResponse、buildKysResponse。
+// ============================================================
 import { attachSellerRecordReceipt } from "@/lib/receipts/verdict-receipt";
 import { sellerRecordSha256, type SellerRecordCanonicalBody } from "@/lib/kys/canonical";
 import type { KysSellerRecord } from "@/lib/kys/reader";
