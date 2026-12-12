@@ -3289,10 +3289,12 @@ paths:
       summary: Same-use x402 listings that delivered more often in the last 30 days
       description: |
         Key-less REST read of alternative listings for the same use as a pasted https URL
-        or a job in plain words. Returns up to three sellers that passed the delivery rule,
-        ranked by Wilson 95% lower bound. One find-only store read per use word aggregates paid
-        attempts, applies the 80% delivered cutoff, matches that use word on those listings, orders by
-        Wilson lower bound, then LIMITs before the handler ranks up to three. MCP `find_x402_sellers`
+        or a job in plain words. Returns up to three sellers that passed the delivery rule.
+        The handler keeps listings that fit the job and orders them by that fit, then by the
+        Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
+        store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
+        matches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool
+        before that ranking. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400
@@ -9082,7 +9084,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-12.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-12.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -9125,7 +9127,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-12.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-12.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.

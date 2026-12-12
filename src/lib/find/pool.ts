@@ -1,5 +1,5 @@
 // 用途の語ごとに find の SQL を 1 回打ち、observatory id で足す。
-// 順位は呼び出し側の rankFindAlternatives（Wilson 下限・配達率 80%・最大 3）のまま。
+// 文の順位は呼び出し側の rankFindAlternatives（仕事への合い方、Wilson 下限、最大 3）。
 import type { FindListing } from "@/lib/find/reads";
 import { FIND_POOL_SIZE } from "@/lib/find/rank";
 import { searchLikePattern } from "@/lib/observatory/reader";

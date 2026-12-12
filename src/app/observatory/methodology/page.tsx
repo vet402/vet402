@@ -1766,17 +1766,27 @@ export default async function ObservatoryMethodologyPage() {
         <p className="doc-p">
           A pasted URL uses the one use word from the later part of its path, dropping version
           numbers, digits and generic terms. When the path has no such word, a host label in front of
-          the last two is used instead. A job in plain words uses the use words in that job, in the
-          order they appear. query_terms lists those words. search, weather, image, convert, translate,
-          scrape, and the phrase token price are use words. png, webp, jpg, jpeg, gif, svg and avif count
-          as image. searching counts as search. converting counts as convert. translating counts as
-          translate. scraping counts as scrape. Other words are left out, so a job that names none of
-          these matches nothing. Listings match each use word in their URL or seller description.
-          Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at
-          least 80%. The delivered rate here is deliveries over paid tests minus those whose result vet402
-          did not see (a settled paid request that answered 202 Accepted or gave no HTTP answer, returned as
-          result_unseen_30d). Order is the 95% Wilson lower bound on that delivered share, then deliveries,
-          then the latest paid test. The pasted URL is left out. At most three are returned. rank is that
+          the last two is used instead. A job in plain words names an action, an object, or both.
+          query_terms lists those words in the order they appear. A query of one word stays that word.
+          Actions are search, convert, translate, scrape, draw and generate. draw and generate are the
+          same action. Objects are image, weather, and the phrase token price. article and text count
+          only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image.
+          searching counts as search. converting and converter count as convert. translating, translator
+          and translated count as translate. scraping and scraper count as scrape. drawing counts as draw.
+          generating and generator count as generate. articles count as article. texts count as text.
+          Other words are left out, so a job that names none of these matches nothing. A listing matches
+          an action when that word is a path segment, or when the description uses it as a verb or names
+          that action. A past participle placed before a noun, such as scraped pages, does not count.
+          Words inside double quotes do not count. A listing matches an object when that word is a path
+          segment, or when the description uses it as a noun. When the job names an action and an object,
+          a listing must match both. A listing that matches only one is ranked after listings that match
+          both, and is left out when nothing matches both. Order is that fit, then the 95% Wilson lower
+          bound on the delivered share, then deliveries, then the latest paid test. A path match ranks
+          above a description-only match. Each needs at least one vet402 paid test in the last 30 days
+          and a delivered rate of at least 80%. The delivered rate here is deliveries over paid tests
+          minus those whose result vet402 did not see (a settled paid request that answered 202 Accepted
+          or gave no HTTP answer, returned as result_unseen_30d). The pasted URL is left out. At most
+          three are returned. rank is that
           order, starting at 1. next is the rank to call when the one before it does not deliver, and is
           null on the last. call_with names the HTTP method and URL, and an example query or body when one
           is recorded. Listings with no vet402 paid test do

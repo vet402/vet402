@@ -538,6 +538,60 @@ test("a job sentence with no use word is not settled, and one that names a use w
   }
 });
 
+test("a sentence whose listings do not fit the job is not settled", async () => {
+  const { handleFind } = await import("@/lib/find/find-handler");
+  const { searchLikePattern } = await import("@/lib/observatory/reader");
+  const verdict = {
+    observatoryId: "v",
+    resourceKey: "gl1tchbased.xyz/api/x402/verdict",
+    url: "https://gl1tchbased.xyz/api/x402/verdict",
+    description: "Token verdict card. Links to a shareable image of the grade.",
+    priceAmount: "1000",
+    network: "eip155:8453",
+    method: "GET",
+    delivered30d: 3,
+    paidAttempts30d: 3,
+    resultUnseen30d: 0,
+    lastAttemptAt: "2026-12-04T12:01:38.000Z",
+  };
+  const timezone = {
+    ...verdict,
+    observatoryId: "t",
+    resourceKey: "api.vextorium.com/v1/timezone-convert",
+    url: "https://api.vextorium.com/v1/timezone-convert",
+    description: "Convert a date and time from one IANA time zone to others.",
+    delivered30d: 2,
+    paidAttempts30d: 2,
+    lastAttemptAt: "2026-11-21T18:00:32.000Z",
+  };
+  const find = (req: NextRequest) =>
+    handleFind(req, {
+      findAlternatives: async (like) => ({
+        fetchedAt: "2026-12-12T00:14:23.000Z",
+        listings: like === searchLikePattern("image") ? [verdict] : like === searchLikePattern("convert") ? [timezone] : [],
+      }),
+    });
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  try {
+    const res = await handlePaidFind(
+      new NextRequest(`https://vet402.com/api/v1/paid/find?q=${encodeURIComponent("convert this png to webp")}`, {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "63".repeat(32) })) },
+      }),
+      { handleFind: find, paymentStore: store },
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.deepEqual(body.query_terms, ["convert", "image"]);
+    assert.deepEqual(body.alternatives, []);
+    assert.equal(body.charged, false);
+    assert.equal(fx.settles().length, 0);
+    assert.equal(store.ledger.size, 0);
+  } finally {
+    fx.restore();
+  }
+});
+
 test("zero alternatives are not settled", async () => {
   const fx = facilitator(settled);
   const store = createMemoryPaymentStore();

@@ -114,7 +114,7 @@ test("要件1: 版 2026-12-09.1 は発効から。直前は 2026-12-08.2。規�
   assert.equal(ASYNC_RESULT_CONTENT_RULES_ROW.version, "2026-12-09.1");
   assert.equal(rulesVersionAt(new Date(eff - 1)), ASYNC_RESULT_RULES_ROW.version);
   assert.equal(rulesVersionAt(new Date(eff)), "2026-12-09.1");
-  assert.equal(DECISION_RULES_VERSION_SCHEDULE.at(-1)?.version, "2026-12-12.1");
+  assert.equal(DECISION_RULES_VERSION_SCHEDULE.at(-1)?.version, "2026-12-12.2");
   assert.ok(!decisionRulesTextAt(new Date(eff - 1)).includes(ASYNC_RESULT_CONTENT_RULE_TEXT));
   assert.ok(decisionRulesTextAt(new Date(eff)).includes(ASYNC_RESULT_CONTENT_RULE_TEXT));
   // 公開の文の書き方: we / our / us・em dash・セミコロンを使わない

@@ -27,12 +27,12 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-12.1 の発効の後（2026-12-13T00:00:01Z）に書き出しても、静的な面は今の正典と一致する（版の時限で古くならない）", () => {
+test("規則 2026-12-12.2 の発効の後（2026-12-13T00:00:01Z）に書き出しても、静的な面は今の正典と一致する（版の時限で古くならない）", () => {
   const at = new Date("2026-12-13T00:00:01.000Z");
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-12\.1 /);
+  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-12\.2 /);
 });
 
 test("動的な面（/docs/api・llms-full.txt・MCP の説明）は正典を import して埋め込む", () => {

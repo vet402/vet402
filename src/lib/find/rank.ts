@@ -1,4 +1,5 @@
 import type { FindListing } from "@/lib/find/reads";
+import { listingFit, type JobRoles } from "@/lib/find/fit";
 
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
@@ -65,6 +66,7 @@ export function rankFindAlternatives(
   pool: FindListing[],
   excludeUrl: string | null,
   maxAlternatives: number = FIND_MAX_ALTERNATIVES,
+  job?: JobRoles | null,
 ): RankResult {
   const dropped: RankDropped = { noPaidTest: 0, lowRate: 0, sameUrl: 0 };
   const byResourceKey = new Map<string, FindListing>();
@@ -99,6 +101,21 @@ export function rankFindAlternatives(
       continue;
     }
     eligible.push(s);
+  }
+
+  if (job && (job.actions.length > 0 || job.objects.length > 0)) {
+    const scored = eligible.map((s) => ({ s, fit: listingFit(s, job) }));
+    const needsBoth = job.actions.length > 0 && job.objects.length > 0;
+    const full = scored.filter((row) => row.fit.kind === "full");
+    // 両方を名指した仕事で、両方に合う掲載が無いとき、片方だけで埋めない。
+    // 埋めると Wilson の高い片方（説明の image など）が 1 件目になり、有料 find は settle する。
+    if (needsBoth && full.length === 0) return { alternatives: [], dropped };
+    const kept = (needsBoth ? scored.filter((row) => row.fit.kind !== "none") : full).sort((a, b) => {
+      if (a.fit.kind !== b.fit.kind) return a.fit.kind === "full" ? -1 : 1;
+      if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
+      return cmpListing(a.s, b.s);
+    });
+    return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };
   }
 
   eligible.sort(cmpListing);

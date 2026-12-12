@@ -35,7 +35,7 @@ import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
-import { termsOfJob } from "@/lib/find/terms";
+import { jobOf } from "@/lib/find/terms";
 import {
   FIND_WINDOW_DAYS,
   FIND_MIN_DELIVERED_RATE,
@@ -1045,7 +1045,8 @@ export async function findSellers(
     };
   }
   if (!query) return "invalid_query";
-  const terms = termsOfJob(query);
+  const job = jobOf(query);
+  const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
     return {
@@ -1072,7 +1073,7 @@ export async function findSellers(
     seenUrl.add(row.url);
     return true;
   });
-  const ranked = rankFindAlternatives(pool.listings, null, limit);
+  const ranked = rankFindAlternatives(pool.listings, null, limit, job.sentence ? job : null);
   const mapSeller = (s: FindListing) => ({
     url: s.url,
     ...sellerDescriptionFields(s.description),

@@ -231,7 +231,7 @@
         "image"
       ],
       "before": 0,
-      "after": 3
+      "after": 0
     },
     {
       "q": "search the web for recent papers",
@@ -260,7 +260,9 @@
     {
       "q": "scrape the article text from this page",
       "terms": [
-        "scrape"
+        "scrape",
+        "article",
+        "text"
       ],
       "before": 0,
       "after": 3
@@ -268,10 +270,11 @@
     {
       "q": "draw an image from this description",
       "terms": [
+        "draw",
         "image"
       ],
       "before": 0,
-      "after": 3
+      "after": 0
     },
     {
       "q": "get a weather forecast for tomorrow",

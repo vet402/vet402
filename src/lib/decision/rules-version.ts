@@ -43,11 +43,19 @@ export const ASYNC_RESULT_CONTENT_RULES_ROW = { version: "2026-12-09.1", effecti
  */
 export const FIND_JOB_TERMS_RULES_ROW = { version: "2026-12-12.1", effectiveAtUtc: "2026-12-12T00:00:00.000Z" } as const;
 
+/**
+ * 2026-12-12.2  find の照合だけ。判定（ALLOW / WARN / BLOCK）の数え方は変えない。
+ * 候補は仕事の動作と対象に合うものに限る。説明の偶然の語（verdict の image、text-diff の scraped）は落とす。
+ * 両方に合う掲載が無いときは 0 件で、有料 find は settle しない。順位は合い方、Wilson 下限、配達数、最新。
+ */
+export const FIND_JOB_FIT_RULES_ROW = { version: "2026-12-12.2", effectiveAtUtc: "2026-12-12T00:00:01.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
   ASYNC_RESULT_CONTENT_RULES_ROW,
   FIND_JOB_TERMS_RULES_ROW,
+  FIND_JOB_FIT_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

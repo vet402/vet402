@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { termsOfJob } from "@/lib/find/terms";
+import { jobOf, termsOfJob } from "@/lib/find/terms";
 import { handleFind } from "@/lib/find/find-handler";
 import { callWithFor, CALL_WITH_REASON_EXAMPLE_NOT_STORED, CALL_WITH_REASON_PURCHASE_VALUES_NOT_STORED } from "@/lib/find/call-with";
 import { searchLikePattern } from "@/lib/observatory/reader";
@@ -17,8 +17,8 @@ test("a job sentence keeps the use words in the order they appear", () => {
   assert.deepEqual(termsOfJob("what is the token price right now"), ["token price"]);
   assert.deepEqual(termsOfJob("searching for images"), ["search", "image"]);
   assert.deepEqual(termsOfJob("translate this paragraph into Japanese"), ["translate"]);
-  assert.deepEqual(termsOfJob("scrape the article text from this page"), ["scrape"]);
-  assert.deepEqual(termsOfJob("draw an image from this description"), ["image"]);
+  assert.deepEqual(termsOfJob("scrape the article text from this page"), ["scrape", "article", "text"]);
+  assert.deepEqual(termsOfJob("draw an image from this description"), ["draw", "image"]);
   assert.deepEqual(termsOfJob("get a weather forecast for tomorrow"), ["weather"]);
   assert.deepEqual(termsOfJob("search the web for recent papers"), ["search"]);
   assert.deepEqual(termsOfJob("Search the web for recent papers"), ["search"]);
@@ -146,7 +146,12 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.equal(job.before, 0, job.q);
     assert.deepEqual(termsOfJob(job.q), job.terms, job.q);
     const pool = job.terms.flatMap((term) => (fix.pools[term] ?? []).map((row) => toListing(row, term)));
-    assert.equal(rankFindAlternatives(pool, null).alternatives.length, job.after, job.q);
+    const parsed = jobOf(job.q);
+    assert.equal(
+      rankFindAlternatives(pool, null, undefined, parsed.sentence ? parsed : null).alternatives.length,
+      job.after,
+      job.q,
+    );
 
     let calls = 0;
     const res = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${encodeURIComponent(job.q)}`), {
@@ -164,7 +169,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.deepEqual(body.query_terms, job.terms, job.q);
     assert.equal(body.alternatives.length, job.after, job.q);
     assert.equal(calls, job.terms.length, job.q);
-    assert.equal(body.rules_version, "2026-12-12.1");
+    assert.equal(body.rules_version, "2026-12-12.2");
     if (job.after === 0) {
       assert.deepEqual(body.alternatives, []);
       continue;
