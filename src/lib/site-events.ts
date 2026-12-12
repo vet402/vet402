@@ -11,9 +11,8 @@ import { getAllPosts } from "@/lib/blog";
 import { OWN_ORIGINS } from "@/lib/decision/lookup-caller";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { sellerHostIsListed } from "@/lib/sellers/board";
 import { parseSellerHostParam } from "@/lib/sellers/host";
-import { readPurchasedHosts, readSellerBoard } from "@/lib/sellers/reader";
+import { readSellerHostListed } from "@/lib/sellers/reader";
 import { SITE_URL } from "@/lib/site-url";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
@@ -322,7 +321,8 @@ export function recordSiteEvent(payload: { event: string; path: string; source: 
 /**
  * seller_page_view だけ、生パスの host を seller_page_views_daily に足す。
  * site_events_daily の (event, path, source) は recordSiteEvent のまま。
- * 一覧に無い host は足さない。表が無い（42P01 / 42703）ときは黙って戻る。
+ * 一覧に無い host は足さない。判定はその host 1 件（readSellerHostListed）で、ボード全件は読まない。
+ * 読み取りが失敗したときと、表が無い（42P01 / 42703）ときは挿入しない。
  */
 export function recordSellerPageView(event: string, rawPath: string): void {
   try {
@@ -346,8 +346,8 @@ async function upsertSellerPageView(host: string, now: Date): Promise<void> {
   }
   if (!db) return;
   try {
-    const [board, purchasedHosts] = await Promise.all([readSellerBoard(db), readPurchasedHosts(db)]);
-    if (!sellerHostIsListed(host, board, purchasedHosts)) return;
+    const listed = await readSellerHostListed(db, host);
+    if (!listed) return;
   } catch (error) {
     if (isMissingSchemaError(error)) return;
     logAndSwallowSafe("seller_page_views.list")(error);

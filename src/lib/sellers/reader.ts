@@ -8,6 +8,7 @@
 //   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の出品詳細）。
 //   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
+//   readSellerHostListed    1 本。来訪の計器が、その host だけを見る（Base の active 出品か、公開の購入行）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。
 //   readSellerFailureDays   1 本（2026-09-29 第4巡）。seller の側の候補が最新・表示中にある出品だけ、その出品の
 //                           署名済みの行を全部読み、候補の失敗の UTC の日付を返す（2 回確定の材料）。
@@ -41,7 +42,7 @@ import { PATH_TEMPLATE_PG_REGEX } from "@/lib/observatory/path-template";
 import { dynamicPriorityIdsSql } from "@/lib/observatory/l1-priority";
 import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } from "./next-buy";
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
-import { BASE_NETWORKS, sellerHostSql } from "./host";
+import { BASE_NETWORKS, sellerHostResourceKeyWhere, sellerHostSql } from "./host";
 import { networkFilterIds } from "@/lib/observatory/chains";
 import {
   answeredHttpPredicate,
@@ -895,6 +896,28 @@ export async function readEndpointsWithDeliveredL1(db: Db, withinDays?: number):
       AND ${sql.raw(publicPurchaseVisible("pu"))}
       ${window}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
+}
+
+/**
+ * その host が売り手の一覧に居るか（sellerHostIsListed と同じ集合）。
+ * Base の active 出品か、公開の購入行が 1 件でもあるか。sellerHostResourceKeyWhere でその host だけに絞る。
+ * 読めなければ投げる。呼び手は挿入しない。
+ */
+export async function readSellerHostListed(db: Db, host: string): Promise<boolean> {
+  const raw = await db.execute(sql`
+    SELECT 1 AS listed
+    FROM x402_endpoints e
+    WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+      AND (
+        ${BASE_LISTING}
+        OR EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = e.id
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
+        )
+      )
+    LIMIT 1`);
+  return rowsOf(raw).length > 0;
 }
 
 /**
