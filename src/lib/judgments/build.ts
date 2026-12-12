@@ -1,3 +1,7 @@
+// ============================================================
+// JudgmentShardRow、BuildJudgmentDeps、buildJudgment、buildJudgmentShard を export する。
+// 入口: JudgmentShardRow、BuildJudgmentDeps、buildJudgment、buildJudgmentShard。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { decide, presentDecision } from "@/lib/decision/decide";
 import { lookupManualList } from "@/lib/db/customer-lists";
