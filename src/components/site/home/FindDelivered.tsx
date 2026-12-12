@@ -62,7 +62,7 @@ export async function FindDelivered({ q, s }: { q: string | null; s: HomeModule 
         <div className={s.pasteRow}>
           <input
             id="lp-find-q"
-            className={s.pasteInput}
+            className={`${s.pasteInput} ${s.findField}`}
             name="q"
             minLength={3}
             maxLength={80}

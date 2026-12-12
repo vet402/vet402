@@ -56,7 +56,17 @@ test("17,000+ is omitted when the public settled count is under 17,000 or unread
 
 test("the home page sends the find button to the find field and the check button to the URL check", () => {
   const page = read("src/app/page.tsx");
-  assert.match(page, /href="#lp-find"/);
+  const link = read("src/components/site/home/FindFieldLink.tsx");
+  const css = read("src/app/home.module.css");
+  assert.match(page, /<FindFieldLink/);
+  assert.match(page, /\{HOME_H1\}/);
+  assert.doesNotMatch(page, /HOME_H1_LINES/);
+  assert.match(link, /href=\{`#\$\{FIELD_ID\}`\}/);
+  assert.match(link, /const FIELD_ID = "lp-find-q"/);
+  assert.match(link, /field\.focus\(\{ preventScroll: true \}\)/);
+  const title = css.slice(css.indexOf(".qTitle {"), css.indexOf(".qLede {"));
+  assert.match(title, /text-wrap: balance;/);
+  assert.doesNotMatch(css, /\.qTitle span/);
   assert.match(page, /href="#lp-check"/);
   assert.match(page, /HOME_FIND_BUTTON/);
   assert.match(page, /HOME_CHECK_BUTTON/);

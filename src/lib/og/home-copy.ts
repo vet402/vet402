@@ -1,8 +1,9 @@
 /** Home opening copy. The visible sentences are the approved HOME lines. */
 
-/** Heading, character for character. The two spans below join with one space to this sentence. */
+/** Heading, character for character. The page renders this as one run of text. */
 export const HOME_H1 = "Your agent's first x402 call should be one that delivers.";
 
+/** The same sentence in two parts. They join with one space. The page does not break between them. */
 export const HOME_H1_LINES = ["Your agent's first x402 call", "should be one that delivers."] as const;
 
 /** Document title. 57 characters, inside the 60-character limit, same sentence as the heading. */

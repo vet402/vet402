@@ -1045,6 +1045,9 @@
   outline: 2px solid var(--lp-focus);
   outline-offset: 3px;
 }
+.findField {
+  scroll-margin-top: 6.5rem;
+}
 .pasteInput {
   flex: 1;
   min-width: 0;
@@ -1520,9 +1523,7 @@
   line-height: 0.96;
   letter-spacing: -0.04em;
   color: var(--lp-ink);
-}
-.qTitle span {
-  display: block;
+  text-wrap: balance;
 }
 .qLede {
   margin: 28px 0 0;
@@ -1995,7 +1996,6 @@
   }
   /* display:contents makes the heading a grid item sized to its text, which clips at 390. */
   .qTitle,
-  .qTitle span,
   .qLede,
   .qActions {
     min-width: 0;

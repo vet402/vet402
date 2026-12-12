@@ -27,7 +27,8 @@ test("buyer and seller links sit below the fold, not in the hero", () => {
   const hero = page.slice(page.indexOf("className={s.qHero}"), page.indexOf('id="lp-check"'));
   assert.doesNotMatch(hero, /position: "hero_buyer"/);
   assert.doesNotMatch(hero, /href="\/connect"/);
-  assert.match(hero, /href="#lp-find"/);
+  assert.match(hero, /<FindFieldLink/);
+  assert.match(readFileSync("src/components/site/home/FindFieldLink.tsx", "utf8"), /lp-find-q/);
   assert.match(hero, /href="#lp-check"/);
   const ctas = [...page.matchAll(/target: "([^"]+)" \}\}/g)].map((m) => m[1]);
   assert.deepEqual(ctas, ["connect_agent", "record_badge"]);

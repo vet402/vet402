@@ -12,7 +12,8 @@ import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
 import { FindDelivered } from "@/components/site/home/FindDelivered";
-import { HOME_CHECK_BUTTON, HOME_FIND_BUTTON, HOME_H1_LINES, HOME_OG_TITLE } from "@/lib/og/home-copy";
+import { FindFieldLink } from "@/components/site/home/FindFieldLink";
+import { HOME_CHECK_BUTTON, HOME_FIND_BUTTON, HOME_H1, HOME_OG_TITLE } from "@/lib/og/home-copy";
 import { homeDescription } from "@/lib/observatory/public-settled-count";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -282,13 +283,11 @@ export default async function Home({ searchParams }: HomeProps) {
         <section aria-labelledby="lp-title" className={s.qHero}>
           <div className={s.qText}>
             <h1 id="lp-title" className={s.qTitle}>
-              <span>{HOME_H1_LINES[0]}</span> <span>{HOME_H1_LINES[1]}</span>
+              {HOME_H1}
             </h1>
             <p className={`${s.qLede} ${s.lede}`}>{description}</p>
             <div className={s.qActions}>
-              <a href="#lp-find" className={s.btn}>
-                {HOME_FIND_BUTTON}
-              </a>
+              <FindFieldLink className={s.btn}>{HOME_FIND_BUTTON}</FindFieldLink>
               <a href="#lp-check" className={s.btnQuiet}>
                 {HOME_CHECK_BUTTON}
               </a>

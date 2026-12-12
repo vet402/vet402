@@ -58,7 +58,7 @@
   "src/app/observatory/unsubscribe/page.tsx": "2026-11-30",
   "src/app/operations/page.tsx": "2026-11-30",
   "src/app/operator-log/page.tsx": "2026-12-09",
-  "src/app/page.tsx": "2026-12-11",
+  "src/app/page.tsx": "2026-12-12",
   "src/app/partners/page.tsx": "2026-11-30",
   "src/app/payee/[address]/page.tsx": "2026-12-09",
   "src/app/payee/page.tsx": "2026-12-09",

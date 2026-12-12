@@ -54,7 +54,8 @@ function assertPublicEnglishRules(text: string, label: string) {
 test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", () => {
   const page = read("src/app/page.tsx");
   const copy = read("src/lib/og/home-copy.ts");
-  assert.match(page, /HOME_H1_LINES/);
+  assert.match(page, /HOME_H1\b/);
+  assert.doesNotMatch(page, /HOME_H1_LINES/);
   assert.match(copy, /Your agent's first x402 call should be one that delivers\./);
   assert.match(copy, /Find an API that delivers/);
   assert.match(copy, /Check a seller/);
@@ -109,7 +110,8 @@ test("item 3: hero lede is the approved body and has no extra link in the hero c
   assert.ok(heroStart >= 0 && heroEnd > heroStart);
   const hero = page.slice(heroStart, heroEnd);
   assert.match(hero, /\{description\}/);
-  assert.match(hero, /HOME_H1_LINES/);
+  assert.match(hero, /HOME_H1\b/);
+  assert.doesNotMatch(hero, /HOME_H1_LINES/);
   assert.doesNotMatch(hero, /href="\/x402\/check-a-seller"/);
   assert.doesNotMatch(hero, /<Link /);
 });
