@@ -23,7 +23,7 @@ test("署名関数は t と本文だけを HMAC し、ヘッダ名は入れな�
   assert.equal(fn.includes("Vouch-Signature"), false);
 });
 
-test("docs は Vouch-Signature の廃止日をオーナーが決める値（K-10）と書く", () => {
+test("docs は Vouch-Signature の廃止日（K-10: 2027-06-30）を書く", () => {
   const src = readFileSync("src/components/docs/ApiDocsRest.tsx", "utf8");
-  assert.match(src, /Vouch-Signature は オーナーが決める値（K-10） に廃止/);
+  assert.match(src, /Vouch-Signature will be removed on June 30, 2027\./);
 });
