@@ -1,3 +1,7 @@
+// ============================================================
+// getDataCoverage を export する。
+// 入口: getDataCoverage。
+// ============================================================
 import type { DataCoverage } from "@/lib/scoring/types";
 import { getOwnerIndexerStatus } from "@/lib/db/owner-index";
 import {

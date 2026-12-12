@@ -1,3 +1,7 @@
+// ============================================================
+// scoringProbeCacheTtlMs、ScoringProbe、resetScoringProbeCache、runScoringProbe を export する。
+// 入口: scoringProbeCacheTtlMs、ScoringProbe、resetScoringProbeCache、runScoringProbe。
+// ============================================================
 import { scoreAgentById } from "@/lib/scoring/engine";
 import { withDeadline } from "@/lib/util/deadline";
 import { classifyDegradation, describeProbeFailure, describeUnavailable } from "./probe-detail";

@@ -1,3 +1,7 @@
+// ============================================================
+// HealthStatus、HEALTH_RATE_LIMIT、HEALTH_RATE_WINDOW_MS、livenessHttpStatus、livenessPublicStatus、LivenessProbeResult、LivenessProbes、LivenessResult、ほか 1 個 を export する。
+// 入口: HealthStatus、HEALTH_RATE_LIMIT、HEALTH_RATE_WINDOW_MS、livenessHttpStatus、livenessPublicStatus、LivenessProbeResult、LivenessProbes、LivenessResult、evaluateLiveness。
+// ============================================================
 import { worstStatus } from "@/lib/scoring/payee-probe";
 import { composeDetail, probeSegment } from "./probe-detail";
 
