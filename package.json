@@ -44,6 +44,7 @@
     "db:drift": "tsx scripts/schema-drift.ts",
     "api-key:create": "tsx scripts/create-api-key.ts",
     "check:env": "tsx scripts/check-production-env.ts",
+    "check:cycles": "madge --circular --extensions ts,tsx --ts-config tsconfig.json src",
     "indexer:funders": "tsx scripts/index-funders.ts",
     "indexer:owners": "tsx scripts/index-owners.ts",
     "indexer:feedback": "tsx scripts/index-feedback.ts",
@@ -114,6 +115,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
     "jsdom": "^30.0.1",
+    "madge": "^8.0.0",
     "tailwindcss": "^4",
     "tsx": "^4.20.3",
     "typescript": "^5"

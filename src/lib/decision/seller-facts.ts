@@ -33,7 +33,7 @@ import { getDb } from "@/lib/db/client";
 import { inputShapeHash } from "@/lib/alternatives/input-shape";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { ACCEPTED_NOT_DONE_HTTP, deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
-import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
+import { classifySellerRow, ONCE_SUFFIX, type SellerRowFacts } from "@/lib/sellers/fix-modes";
 import { readRecordSides } from "@/lib/sellers/reader";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
 import { catalogDeclaresOutput, legacyL2SchemaOf, l2RequiredKeysOf } from "@/lib/observatory/l2-check";
@@ -49,25 +49,8 @@ import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import { fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
 import type { L1Timeline } from "./rules";
-
-/** raw_response_meta.l2 → PurchaseInput（responseHash が無い行は null）。 */
-export function parseL2Detail(v: unknown): PurchaseInput["l2Detail"] {
-  if (!v || typeof v !== "object") return null;
-  const o = v as Record<string, unknown>;
-  if (typeof o.responseHash !== "string") return null;
-  const live = o.liveOutputExample;
-  const liveOutputExample =
-    live && typeof live === "object" && !Array.isArray(live)
-      ? { exampleHash: typeof (live as Record<string, unknown>).exampleHash === "string" ? (live as Record<string, unknown>).exampleHash as string : null }
-      : null;
-  return {
-    missing: Array.isArray(o.missing) ? o.missing.filter((k): k is string => typeof k === "string") : [],
-    declarationHash: typeof o.declarationHash === "string" ? o.declarationHash : null,
-    responseHash: o.responseHash,
-    reason: typeof o.reason === "string" ? o.reason : null,
-  ...(liveOutputExample ? { liveOutputExample } : {}),
-  };
-}
+import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
+export { parseL2Detail, type PurchaseInput, type SellerRowView };
 
 export type ProbeInput = {
   probedAt: string;
@@ -78,65 +61,6 @@ export type ProbeInput = {
   priceAsset: string | null;
   payTo: string | null;
 };
-
-export type PurchaseInput = {
-  attemptedAt: string;
-  status: string;
-  latencyMs: number | null;
-  httpStatusPaid: number | null;
-  payloadNonEmpty: boolean | null;
-  l2Schema: string | null;
-  txHash: string | null;
-  network: string | null;
-  /** §6.3: l1-runner が raw_response_meta.l2 に残す判定材料（2026-09-02 以降の行だけ持つ）。 */
-  l2Detail?: {
-    missing: string[];
-    declarationHash: string | null;
-    responseHash: string;
-    reason?: string | null;
-    liveOutputExample?: { exampleHash: string | null } | null;
-  } | null;
-  /**
-   * 2026-09-29: 支払い付き応答の本文の先頭 500 文字（raw_response_meta.bodyHead）。L2 = mismatch の行だけ読む。
-   * 印の無い古い mismatch を読み直す材料（legacyL2SchemaOf）。公開面には出さない。
-   */
-  bodyHead?: string | null;
-  /**
-   * 2026-09-29: 帰属の判定（classifyRow）が読む raw_response_meta の部分だけ（requestBody の有無・requestQuery の値）。
-   * 無ければ null（記録なし）。
-   */
-  requestMeta?: Record<string, unknown> | null;
-  /**
-   * 2026-09-29 第2巡: 署名した額と支払ったウォレット（x402_l1_purchases.amount_units / payer）。帰属の (c)
-   * （署名時点の残高・payer-balance-history.ts）に使う。残高が価格未満だったと示せる行は vet402 の側として除く。
-   */
-  amountUnits?: string | null;
-  payer?: string | null;
-  /**
-   * 2026-09-29.2（独立レビュー）: tx の付いた settle_failed の支払いが確かめられたか。決済の索引（settlements）に
-   * その tx が在る、または照合で settlement_verified = true になった行だけ true。売り手が success:false と一緒に
-   * 返しただけの tx は false／null（支払い済みに数えない）。
-   */
-  settlementConfirmed?: boolean | null;
-  /**
-   * 2026-09-29 監査 7 周目: 同じ行の分類（fix-modes.ts classifySellerRow の結果・/sellers と記録頁が読むのと同じ 1 本
-   * readRecordSides から）。判定はこれだけを読んで「届いたか」「お金が動いたか」「誰の側か」を決める。読めなければ
-   * rowViewOf が同じ関数を行の事実だけで当てる（売り手の側は確定しない＝L1 で BLOCK にならない）。
-   */
-  sellerView?: SellerRowView | null;
-  /** 2026-09-29 監査 7 周目: 署名した EIP-3009 の nonce（遅延回収の待ちの判定・fallback 用）。 */
-  authNonce?: string | null;
-  /** 2026-09-29.3: 支払い付き応答の Content-Type（raw_response_meta.contentType・60 文字まで）。L2 の evidence に使う。 */
-  contentType?: string | null;
-  /**
-   * 2026-12-08: 202 の後に結果の URL を支払いなしの GET で取り、届いたと確かめた（raw_response_meta.asyncResult.delivered）。
-   * delivery.ts isDelivered がこれを読む。true の行は届いた行で、l1_paid_result_unseen に入らない。
-   */
-  asyncResultDelivered?: boolean | null;
-};
-
-/** 1 行の分類の要点（fix-modes.ts classifySellerRow の結果・board.ts の ShownRow から）。 */
-export type SellerRowView = { bucket: Bucket; modeKey: string | null; held: string | null; money: MoneyMoved; delivered: boolean };
 
 /**
  * 売り手の不履行として数えない理由（数える行は null）。「数える」の意味は全面で 1 つ（2026-09-29 監査 7 周目）:
