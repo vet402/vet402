@@ -1,3 +1,7 @@
+// ============================================================
+// RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、refundRateLimit、rateLimitHeaders を export する。
+// 入口: RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、refundRateLimit、rateLimitHeaders。
+// ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { prepaidConfigured } from "@/lib/billing/plans";
 import { isProduction } from "@/lib/config/env";

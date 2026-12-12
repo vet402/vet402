@@ -1,3 +1,7 @@
+// ============================================================
+// IpRateLimitResult、IP_RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC、ipBucketKey、consumeIpRateLimit、refundIpRateLimit、rateLimitPolicyHeader、ipRateLimitHeaders、sharedCacheRateLimitHeaders、ほか 1 個 を export する。
+// 入口: IpRateLimitResult、IP_RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC、ipBucketKey、consumeIpRateLimit、refundIpRateLimit、rateLimitPolicyHeader、ipRateLimitHeaders、sharedCacheRateLimitHeaders、getClientIp。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";

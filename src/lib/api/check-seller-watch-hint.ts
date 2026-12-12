@@ -1,3 +1,7 @@
+// ============================================================
+// CHECK_SELLER_WATCH_HINT_TEXT、CHECK_SELLER_WATCH_HINT、CheckSellerWatchHint、checkSellerWatchHint、withWatchHint を export する。
+// 入口: CHECK_SELLER_WATCH_HINT_TEXT、CHECK_SELLER_WATCH_HINT、CheckSellerWatchHint、checkSellerWatchHint、withWatchHint。
+// ============================================================
 import { SITE_URL } from "@/lib/site-url";
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
