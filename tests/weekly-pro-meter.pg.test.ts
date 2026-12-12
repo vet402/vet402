@@ -550,4 +550,148 @@ if (!TEST_DB) {
       }
     });
   });
+
+  test("経路の片方が3未満なら合算も伏せ、self を経路からも除き、足し引きで戻らない", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadWeeklyClientUsage } = await import("@/lib/api/client-usage-weekly");
+    const { PRO_KEYLESS_ROUTE } = await import("@/lib/billing/pro-keyless-plan");
+    const { PRO_USDC_ROUTE } = await import("@/lib/billing/pro-usdc-plan");
+    const db = getDb()!;
+    const price = 49000000n;
+    let seq = 0;
+    const uuid = () => {
+      seq += 1;
+      return `c4a40000-0000-4000-8000-${seq.toString(16).padStart(12, "0")}`;
+    };
+    const cleanup = async () => {
+      await db.execute(sql`DELETE FROM pro_usdc_grants WHERE payment_key LIKE 'pm4-%'`);
+      await db.execute(sql`DELETE FROM x402_overage_payments WHERE payer LIKE '0xpm4%'`);
+      await db.execute(sql`DELETE FROM api_keys WHERE key_hash LIKE 'pm4-%'`);
+      await db.execute(sql`DELETE FROM accounts WHERE email LIKE 'pm4-%@example.com'`);
+    };
+    t.after(cleanup);
+    await cleanup();
+
+    const published = (usage: Awaited<ReturnType<typeof loadWeeklyClientUsage>>): bigint[] => {
+      const out: bigint[] = [];
+      const take = (v: unknown) => {
+        if (typeof v === "number" && Number.isFinite(v)) out.push(BigInt(Math.trunc(v)));
+        else if (typeof v === "string" && /^-?\d+$/.test(v)) out.push(BigInt(v));
+      };
+      const path = usage.pro_usdc_30d;
+      take(path?.purchases);
+      take(path?.amount_atomic);
+      take(path?.from_keyless.purchases);
+      take(path?.from_keyless.amount_atomic);
+      take(usage.pro.external_new.usdc);
+      take(usage.pro.external_active.usdc);
+      take(usage.pro.own_new.usdc);
+      take(usage.pro.own_active.usdc);
+      take(usage.pro.revenue_atomic.usdc_external);
+      take(usage.pro.revenue_atomic.usdc_own);
+      take(usage.pro.revenue_4w_atomic);
+      take(usage.pro.revenue_4w_own_atomic);
+      return out;
+    };
+    const recovered = (nums: readonly bigint[], secret: bigint) => {
+      for (const n of nums) if (n === secret) return true;
+      for (let i = 0; i < nums.length; i++) {
+        for (let j = 0; j < nums.length; j++) {
+          if (nums[i]! + nums[j]! === secret) return true;
+          if (i !== j && nums[i]! - nums[j]! === secret) return true;
+        }
+      }
+      return false;
+    };
+
+    const cases: {
+      name: string;
+      weekStart: string;
+      keyed: number;
+      keyless: number;
+      selfOn: "none" | "keyed" | "keyless";
+      selfCount: number;
+      hiddenRoute: "keyed" | "keyless";
+      hiddenCount: number;
+    }[] = [
+      { name: "keyed3-keyless1", weekStart: "2026-05-04", keyed: 3, keyless: 1, selfOn: "none", selfCount: 0, hiddenRoute: "keyless", hiddenCount: 1 },
+      { name: "keyed1-keyless3", weekStart: "2026-05-11", keyed: 1, keyless: 3, selfOn: "none", selfCount: 0, hiddenRoute: "keyed", hiddenCount: 1 },
+      { name: "keyed3-keyless1-self", weekStart: "2026-05-18", keyed: 3, keyless: 1, selfOn: "keyed", selfCount: 3, hiddenRoute: "keyless", hiddenCount: 1 },
+      { name: "keyed1-keyless3-self", weekStart: "2026-05-25", keyed: 1, keyless: 3, selfOn: "keyless", selfCount: 3, hiddenRoute: "keyed", hiddenCount: 1 },
+      { name: "keyless-padded-by-self", weekStart: "2026-06-01", keyed: 3, keyless: 2, selfOn: "keyless", selfCount: 1, hiddenRoute: "keyless", hiddenCount: 2 },
+    ];
+
+    for (const spec of cases) {
+      const weekEndDate = new Date(`${spec.weekStart}T00:00:00.000Z`);
+      weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 7);
+      const weekEnd = weekEndDate.toISOString().slice(0, 10);
+      const settled = new Date(`${spec.weekStart}T00:00:00.000Z`);
+      settled.setUTCDate(settled.getUTCDate() + 2);
+      const until = new Date(`${weekEnd}T00:00:00.000Z`);
+      until.setUTCDate(until.getUTCDate() + 1);
+      const at = settled.toISOString();
+      const periodEnd = until.toISOString();
+      let n = 0;
+      const place = async (route: string, self: boolean) => {
+        n += 1;
+        const id = uuid();
+        const key = `pm4-${spec.name}-${n}`;
+        const payer = `0xpm4${spec.name}${n}`;
+        await db.execute(sql`
+          INSERT INTO accounts (id, email, plan) VALUES (${id}::uuid, ${"pm4-" + id + "@example.com"}, 'free')
+        `);
+        if (self) {
+          await db.execute(sql`
+            INSERT INTO api_keys (user_id, key_hash, owner_relation) VALUES (${id}::uuid, ${"pm4-" + key}, 'self')
+          `);
+        }
+        await db.execute(sql`
+          INSERT INTO x402_overage_payments
+            (network, rail, payer, amount_atomic, tx, route, is_own_wallet, settled_at, payment_key)
+          VALUES ('eip155:8453', 'x402', ${payer}, '49000000', ${"tx-" + key}, ${route}, false, ${at}::timestamptz, ${key})
+        `);
+        await db.execute(sql`
+          INSERT INTO pro_usdc_grants (payment_key, account_id, granted_at, period_end)
+          VALUES (${key}, ${id}::uuid, ${at}::timestamptz, ${periodEnd}::timestamptz)
+        `);
+      };
+      for (let i = 0; i < spec.keyed; i++) await place(PRO_USDC_ROUTE, false);
+      for (let i = 0; i < spec.keyless; i++) await place(PRO_KEYLESS_ROUTE, false);
+      for (let i = 0; i < spec.selfCount; i++) {
+        await place(spec.selfOn === "keyless" ? PRO_KEYLESS_ROUTE : PRO_USDC_ROUTE, true);
+      }
+
+      const usage = await loadWeeklyClientUsage(
+        { ok: true, weekStart: spec.weekStart, weekEnd },
+        new Date(at),
+      );
+      const path = usage.pro_usdc_30d;
+      if (!path) throw new Error(`${spec.name}: pro_usdc_30d missing`);
+      if (spec.hiddenRoute === "keyless") {
+        assert.equal(path.purchases, spec.keyed, spec.name);
+        assert.equal(path.withheld, false, spec.name);
+        assert.equal(path.from_keyless.purchases, null, spec.name);
+        assert.equal(path.from_keyless.withheld, true, spec.name);
+      } else {
+        assert.equal(path.from_keyless.purchases, spec.keyless, spec.name);
+        assert.equal(path.from_keyless.withheld, false, spec.name);
+        assert.equal(path.purchases, null, spec.name);
+        assert.equal(path.withheld, true, spec.name);
+      }
+      assert.equal(usage.pro.external_new.usdc, "suppressed_lt3", spec.name);
+      assert.equal(usage.pro.external_active.usdc, "suppressed_lt3", spec.name);
+      assert.equal(usage.pro.revenue_atomic.usdc_external, "suppressed_lt3", spec.name);
+      if (spec.selfCount >= 3) {
+        assert.equal(usage.pro.own_new.usdc, spec.selfCount, spec.name);
+        assert.equal(usage.pro.revenue_atomic.usdc_own, (price * BigInt(spec.selfCount)).toString(), spec.name);
+      }
+      const nums = published(usage);
+      const hiddenCount = BigInt(spec.hiddenCount);
+      const hiddenAmount = price * hiddenCount;
+      assert.equal(recovered(nums, hiddenCount), false, `${spec.name} count ${nums.join(",")}`);
+      assert.equal(recovered(nums, hiddenAmount), false, `${spec.name} amount ${nums.join(",")}`);
+    }
+  });
+
 }

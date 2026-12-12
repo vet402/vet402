@@ -9,6 +9,7 @@ import {
   CALLER_DAILY_FULL_WEEK_DAYS,
   KEYLESS_CALLER_DAILY_NOTE,
   PRO_PUBLIC_MIN_WALLETS,
+  assembleWeeklyProPublic,
   buildWeeklyPro,
   callerDailyWindow,
   firstFullWeekStart,
@@ -16,7 +17,12 @@ import {
   keylessDecisionCallerHash,
   splitUsdcProNew,
   summarizeCallerDailyCounts,
+  type ProPathsPublic,
+  type UsdcProPayment,
+  type WeeklyPro,
 } from "@/lib/api/weekly-pro-meter";
+import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
+import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 
 const SALT_A = "ab".repeat(32);
 const SALT_B = "cd".repeat(32);
@@ -259,6 +265,127 @@ test("財布が2つなら Pro の件数と額は suppressed_lt3、3つなら数�
   assert.equal(three.revenue_4w_atomic, "8000");
   assert.equal(three.revenue_4w_own_atomic, "2000");
   assert.equal(three.stripe, "not_applied");
+});
+
+const PRO_PRICE = "49000000";
+
+function routed(
+  route: string,
+  payer: string,
+  flags: { ownKey?: boolean; isOwnWallet?: boolean } = {},
+): UsdcProPayment & { route: string } {
+  return {
+    route,
+    payer,
+    isOwnWallet: flags.isOwnWallet ?? false,
+    ownKey: flags.ownKey ?? false,
+    amountAtomic: PRO_PRICE,
+  };
+}
+
+function buyers(prefix: string, n: number, route: string, flags: { ownKey?: boolean; isOwnWallet?: boolean } = {}) {
+  return Array.from({ length: n }, (_, i) => routed(route, `${prefix}${i}`, flags));
+}
+
+function publishedBigints(paths: ProPathsPublic, pro: WeeklyPro): bigint[] {
+  const out: bigint[] = [];
+  const take = (v: unknown) => {
+    if (typeof v === "number" && Number.isFinite(v)) out.push(BigInt(Math.trunc(v)));
+    else if (typeof v === "string" && /^-?\d+$/.test(v)) out.push(BigInt(v));
+  };
+  take(paths.purchases);
+  take(paths.amount_atomic);
+  take(paths.from_keyless.purchases);
+  take(paths.from_keyless.amount_atomic);
+  take(pro.external_new.usdc);
+  take(pro.external_active.usdc);
+  take(pro.own_new.usdc);
+  take(pro.own_active.usdc);
+  take(pro.revenue_atomic.usdc_external);
+  take(pro.revenue_atomic.usdc_own);
+  take(pro.revenue_4w_atomic);
+  take(pro.revenue_4w_own_atomic);
+  return out;
+}
+
+/** 公開された数の和と差に、伏せた件数や額が出るか。 */
+function recovered(nums: readonly bigint[], secret: bigint): boolean {
+  for (const n of nums) if (n === secret) return true;
+  for (let i = 0; i < nums.length; i++) {
+    for (let j = 0; j < nums.length; j++) {
+      if (nums[i]! + nums[j]! === secret) return true;
+      if (i !== j && nums[i]! - nums[j]! === secret) return true;
+    }
+  }
+  return false;
+}
+
+test("片方の経路が3財布未満なら合算も伏せ、足し引きで件数と額が戻らない", () => {
+  const hidden = (paths: ProPathsPublic, pro: WeeklyPro, count: bigint, amount: bigint) => {
+    const nums = publishedBigints(paths, pro);
+    assert.equal(recovered(nums, count), false, `count ${count} from ${nums.join(",")}`);
+    assert.equal(recovered(nums, amount), false, `amount ${amount} from ${nums.join(",")}`);
+    assert.equal(pro.external_new.usdc, "suppressed_lt3");
+    assert.equal(pro.external_active.usdc, "suppressed_lt3");
+    assert.equal(pro.revenue_atomic.usdc_external, "suppressed_lt3");
+    assert.notEqual(pro.external_new.usdc, 0);
+    assert.notEqual(pro.revenue_atomic.usdc_external, "0");
+  };
+  const run = (rows: (UsdcProPayment & { route: string })[]) =>
+    assembleWeeklyProPublic({ payments: rows, active: rows.map((row) => ({ own: row.isOwnWallet || row.ownKey })) });
+
+  const keyed3 = buyers("k", 3, PRO_USDC_ROUTE);
+  const keyed1 = buyers("k", 1, PRO_USDC_ROUTE);
+  const keyless3 = buyers("l", 3, PRO_KEYLESS_ROUTE);
+  const keyless1 = buyers("l", 1, PRO_KEYLESS_ROUTE);
+  const self3keyed = buyers("s", 3, PRO_USDC_ROUTE, { ownKey: true });
+  const self3keyless = buyers("s", 3, PRO_KEYLESS_ROUTE, { ownKey: true });
+
+  const openKeyed = run([...keyed3, ...keyless1]);
+  assert.equal(openKeyed.paths.purchases, 3);
+  assert.equal(openKeyed.paths.amount_atomic, "147000000");
+  assert.equal(openKeyed.paths.withheld, false);
+  assert.equal(openKeyed.paths.from_keyless.purchases, null);
+  assert.equal(openKeyed.paths.from_keyless.withheld, true);
+  hidden(openKeyed.paths, openKeyed.pro, 1n, 49000000n);
+
+  const openKeyless = run([...keyed1, ...keyless3]);
+  assert.equal(openKeyless.paths.purchases, null);
+  assert.equal(openKeyless.paths.withheld, true);
+  assert.equal(openKeyless.paths.from_keyless.purchases, 3);
+  assert.equal(openKeyless.paths.from_keyless.amount_atomic, "147000000");
+  assert.equal(openKeyless.paths.from_keyless.withheld, false);
+  hidden(openKeyless.paths, openKeyless.pro, 1n, 49000000n);
+
+  const selfOnKeyed = run([...keyed3, ...keyless1, ...self3keyed]);
+  assert.equal(selfOnKeyed.paths.purchases, 3);
+  assert.equal(selfOnKeyed.paths.amount_atomic, "147000000");
+  assert.equal(selfOnKeyed.paths.from_keyless.purchases, null);
+  assert.equal(selfOnKeyed.pro.own_new.usdc, 3);
+  assert.equal(selfOnKeyed.pro.revenue_atomic.usdc_own, "147000000");
+  hidden(selfOnKeyed.paths, selfOnKeyed.pro, 1n, 49000000n);
+
+  const selfOnKeyless = run([...keyed1, ...keyless3, ...self3keyless]);
+  assert.equal(selfOnKeyless.paths.from_keyless.purchases, 3);
+  assert.equal(selfOnKeyless.paths.from_keyless.amount_atomic, "147000000");
+  assert.equal(selfOnKeyless.paths.purchases, null);
+  assert.equal(selfOnKeyless.pro.own_new.usdc, 3);
+  hidden(selfOnKeyless.paths, selfOnKeyless.pro, 1n, 49000000n);
+
+  // self を経路の財布に数えると 3 になって公開される。除いたあとは 2 なので伏せる。
+  const padded = run([...keyed3, ...buyers("l", 2, PRO_KEYLESS_ROUTE), routed(PRO_KEYLESS_ROUTE, "selfpad", { ownKey: true })]);
+  assert.equal(padded.paths.from_keyless.withheld, true);
+  assert.equal(padded.paths.from_keyless.purchases, null);
+  assert.equal(padded.paths.purchases, 3);
+  hidden(padded.paths, padded.pro, 2n, 98000000n);
+
+  const bothOpen = run([...keyed3, ...keyless3]);
+  assert.equal(bothOpen.paths.withheld, false);
+  assert.equal(bothOpen.paths.from_keyless.withheld, false);
+  assert.equal(bothOpen.pro.external_new.usdc, 6);
+  assert.equal(bothOpen.pro.revenue_atomic.usdc_external, "294000000");
+  assert.equal(bothOpen.paths.purchases, 3);
+  assert.equal(bothOpen.paths.from_keyless.purchases, 3);
 });
 
 test("プライバシーの頁は、塩は日が変わると消え、回数の行は90日と書く", () => {

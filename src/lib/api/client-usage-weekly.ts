@@ -41,7 +41,13 @@ import { PUBLIC_USAGE_MIN_OWNERS } from "@/lib/api/decision-usage";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
-import { loadKeylessCallerDaily, loadWeeklyPro, type KeylessCallerDailyPublic, type WeeklyPro } from "@/lib/api/weekly-pro-meter";
+import {
+  loadKeylessCallerDaily,
+  loadWeeklyPro,
+  withholdCombinedUsdcWhenEitherPathWithheld,
+  type KeylessCallerDailyPublic,
+  type WeeklyPro,
+} from "@/lib/api/weekly-pro-meter";
 
 export const WEEKLY_USAGE_TABLES = ["client_usage_keyed_daily", "api_key_entry", "client_usage_paid_daily"] as const;
 export const UNATTRIBUTED_CLIENT = "unattributed";
@@ -49,7 +55,7 @@ export const WEEKLY_EXCLUDED_CLIENTS = [SELF_MONITOR_CLIENT, CRAWLER_CLIENT, SIT
 
 /** 公開の文。we/our/us・セミコロン・ダッシュを置かない。 */
 export const WEEKLY_USAGE_NOTE =
-  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned. keyed_calls and new_keys are withheld as null for a client whose keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic are withheld for a client with 1 or 2 paid calls, and for every client when fewer than 3 wallets paid that week. Withheld figures are summed in withheld_combined, and a total that would reveal a withheld figure is withheld too. pro_usdc_30d counts one-time 49 USDC Pro purchases in that week from the payment ledger. purchases counts route pro:usdc-30d. from_keyless counts route pro:keyless-30d. Those purchases are not inside paid_ledger. purchases and amount_atomic are null when fewer than 3 wallets paid route pro:usdc-30d. from_keyless.purchases and from_keyless.amount_atomic are null when fewer than 3 wallets paid route pro:keyless-30d. pro splits new and still-active Pro into buyers whose wallet vet402 pays from or whose key is labeled self, and other buyers, with USDC separate from card subscriptions. The USDC side of pro counts route pro:usdc-30d and route pro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card subscriptions are not_applied until a subscription ledger exists. A missing payment ledger is not_applied, which is different from a count of 0. Fewer than 3 wallets on a Pro count, a Pro amount, or the four week usage total is suppressed_lt3, which is different from 0 and from not_applied. revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic. keyless_caller_daily is the per-UTC-day distribution of key-less check and decision calls. The caller is a sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes. The IP address is not stored and callers cannot be tied across days. That distribution is not_applied when its table is absent.";
+  "Counts per client for one UTC week starting Monday. keyless_calls comes from client_usage_daily and keyed_calls from client_usage_keyed_daily, both counting only calls that got a 200 answer. new_keys counts API keys whose first authenticated call fell in the week, under the client of the first keyed call recorded for that key (unattributed when none was recorded). paid_calls and paid_amount_atomic count calls paid over x402 or MPP that got an answer, in USDC base units with 6 decimals. Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are left out. Client names are what callers send in their User-Agent, so they can be spoofed. No key id, owner, User-Agent or IP is returned. keyed_calls and new_keys are withheld as null for a client whose keys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic are withheld for a client with 1 or 2 paid calls, and for every client when fewer than 3 wallets paid that week. Withheld figures are summed in withheld_combined, and a total that would reveal a withheld figure is withheld too. pro_usdc_30d counts one-time 49 USDC Pro purchases in that week from the payment ledger. purchases counts route pro:usdc-30d. from_keyless counts route pro:keyless-30d. Those purchases are not inside paid_ledger. purchases and amount_atomic are null when fewer than 3 wallets paid route pro:usdc-30d. from_keyless.purchases and from_keyless.amount_atomic are null when fewer than 3 wallets paid route pro:keyless-30d. purchases and from_keyless leave out wallets vet402 pays from and keys labeled self. When either of those counts is null, pro.external_new.usdc, pro.external_active.usdc and pro.revenue_atomic.usdc_external are suppressed_lt3. pro splits new and still-active Pro into buyers whose wallet vet402 pays from or whose key is labeled self, and other buyers, with USDC separate from card subscriptions. The USDC side of pro counts route pro:usdc-30d and route pro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card subscriptions are not_applied until a subscription ledger exists. A missing payment ledger is not_applied, which is different from a count of 0. Fewer than 3 wallets on a Pro count, a Pro amount, or the four week usage total is suppressed_lt3, which is different from 0 and from not_applied. revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic. keyless_caller_daily is the per-UTC-day distribution of key-less check and decision calls. The caller is a sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes. The IP address is not stored and callers cannot be tied across days. That distribution is not_applied when its table is absent.";
 
 /** 伏せる基準（公開の応答にそのまま載せる）。 */
 export const WEEKLY_PAID_MIN_CALLS = 3;
@@ -321,12 +327,33 @@ export class WeeklyUsageNotApplied extends Error {
 
 type AppDb = NonNullable<ReturnType<typeof getDb>>;
 
+/** pro の合算と同じく、self の鍵を結べるときだけ経路別からも外す。表が無いときは外さない。 */
+async function proSelfKeyJoinReady(db: AppDb): Promise<boolean> {
+  if ((await missingTables(db, ["pro_usdc_grants", "api_keys"])).length > 0) return false;
+  const rows = rowsOf<{ n: number }>(
+    await db.execute(sql`
+      SELECT 1::int AS n FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'x402_overage_payments' AND column_name = 'payment_key'
+      LIMIT 1
+    `),
+  );
+  return rows.length > 0;
+}
+
 async function loadProUsdcWeek(
   db: AppDb,
   start: string,
   end: string,
 ): Promise<WeeklyUsage["pro_usdc_30d"]> {
   if ((await missingTables(db, ["x402_overage_payments"])).length > 0) return null;
+  const excludeSelf = await proSelfKeyJoinReady(db);
+  const selfExclusion = excludeSelf
+    ? sql`AND NOT EXISTS (
+        SELECT 1 FROM pro_usdc_grants g
+        JOIN api_keys k ON k.user_id = g.account_id
+        WHERE k.owner_relation = 'self' AND g.payment_key = x402_overage_payments.payment_key
+      )`
+    : sql``;
   const row = rowsOf<{
     purchases: number | string;
     amount: string | null;
@@ -346,6 +373,7 @@ async function loadProUsdcWeek(
       WHERE route IN (${PRO_USDC_ROUTE}, ${PRO_KEYLESS_ROUTE})
         AND settled_at >= (${start}::date::timestamp AT TIME ZONE 'UTC')
         AND settled_at < (${end}::date::timestamp AT TIME ZONE 'UTC')
+        ${selfExclusion}
     `),
   )[0];
   const purchases = intOf(row?.purchases);
@@ -486,6 +514,8 @@ export async function loadWeeklyClientUsage(
   }
   const raw = buildWeeklyClients({ keyless, keyed, newKeys, paid });
   const pub = applyWeeklyWithholding(raw.clients, owners, ledgerRow ? ledgerRow.wallets : null);
+  const proUsdc = await loadProUsdcWeek(db, start, end);
+  const pro = withholdCombinedUsdcWhenEitherPathWithheld(await loadWeeklyPro(db, start, end), proUsdc);
   // 有料の合計を伏せた週は、帳簿の合計からも戻せないように calls・額を伏せる。
   // 自社以外の財布が 1〜2 の週も、帳簿の合計はその財布の使い方になるので伏せる。
   const ledgerWithheld =
@@ -508,12 +538,12 @@ export async function loadWeeklyClientUsage(
     withheld_combined: pub.withheld_combined,
     totals: pub.totals,
     paid_ledger: paidLedger,
-    pro_usdc_30d: await loadProUsdcWeek(db, start, end),
+    pro_usdc_30d: proUsdc,
     withholding: WEEKLY_WITHHOLDING,
     excluded_clients: [...WEEKLY_EXCLUDED_CLIENTS],
     note: WEEKLY_USAGE_NOTE,
     keyless_daily_limit_calls: keylessDailyLimitCalls,
-    pro: await loadWeeklyPro(db, start, end),
+    pro,
     keyless_caller_daily: await loadKeylessCallerDaily(db, start, end, now),
   };
 }

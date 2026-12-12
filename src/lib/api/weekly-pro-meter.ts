@@ -235,6 +235,82 @@ export function buildWeeklyPro(input: {
   };
 }
 
+export type ProPathCount = {
+  purchases: number | null;
+  amount_atomic: string | null;
+  withheld: boolean;
+};
+
+/** 鍵つき経路と鍵なし経路。自社の財布と self の鍵は、合算の外部と同じく除く。 */
+export type ProPathsPublic = ProPathCount & { from_keyless: ProPathCount };
+
+function externalOnRoute(rows: readonly (UsdcProPayment & { route: string })[], route: string): UsdcProPayment[] {
+  return rows.filter((row) => row.route === route && !row.isOwnWallet && !row.ownKey);
+}
+
+function pathCount(rows: readonly UsdcProPayment[]): ProPathCount {
+  const purchases = rows.length;
+  const wallets = walletsOf(rows, () => true);
+  let amount = BigInt(0);
+  for (const row of rows) amount += atomicOf(row.amountAtomic);
+  const withheld = purchases > 0 && wallets < PRO_PUBLIC_MIN_WALLETS;
+  return {
+    purchases: withheld ? null : purchases,
+    amount_atomic: withheld ? null : amount.toString(),
+    withheld,
+  };
+}
+
+function suppressCount(value: RailCount): RailCount {
+  if (value === NOT_APPLIED || value === 0) return value;
+  return SUPPRESSED_LT3;
+}
+
+function suppressAmount(value: AtomicPublic): AtomicPublic {
+  if (value === NOT_APPLIED || value === "0") return value;
+  return SUPPRESSED_LT3;
+}
+
+/**
+ * 経路の片方が withheld のとき、合算の外部（新規・有効・額）も suppressed_lt3 にする。
+ * 有効数を残すと、その週の付与が口座ごとに 1 行のとき、公開された経路との差で伏せた件数が戻る。
+ * 0 と not_applied はそのまま（0 は少人数の隠蔽ではない）。
+ */
+export function withholdCombinedUsdcWhenEitherPathWithheld(
+  pro: WeeklyPro,
+  paths: { withheld: boolean; from_keyless: { withheld: boolean } } | null,
+): WeeklyPro {
+  if (!paths || (!paths.withheld && !paths.from_keyless.withheld)) return pro;
+  return {
+    ...pro,
+    external_new: { ...pro.external_new, usdc: suppressCount(pro.external_new.usdc) },
+    external_active: { ...pro.external_active, usdc: suppressCount(pro.external_active.usdc) },
+    revenue_atomic: { ...pro.revenue_atomic, usdc_external: suppressAmount(pro.revenue_atomic.usdc_external) },
+  };
+}
+
+/** 経路別と合算を同じ支払い行から作る。SQL の loadProUsdcWeek と同じ除外（自社財布と self）。 */
+export function assembleWeeklyProPublic(input: {
+  payments: readonly (UsdcProPayment & { route: string })[];
+  active: readonly { own: boolean }[] | null;
+  usage4w?: { external: string; own: string; externalWallets?: number; ownWallets?: number } | null;
+}): { paths: ProPathsPublic; pro: WeeklyPro } {
+  const paths: ProPathsPublic = {
+    ...pathCount(externalOnRoute(input.payments, PRO_USDC_ROUTE)),
+    from_keyless: pathCount(externalOnRoute(input.payments, PRO_KEYLESS_ROUTE)),
+  };
+  const pro = withholdCombinedUsdcWhenEitherPathWithheld(
+    buildWeeklyPro({
+      payments: input.payments,
+      active: input.active,
+      usage4w: input.usage4w === undefined ? { external: "0", own: "0", externalWallets: 0, ownWallets: 0 } : input.usage4w,
+      ownKey: "ok",
+    }),
+    paths,
+  );
+  return { paths, pro };
+}
+
 export function addUtcDays(day: string, days: number): string {
   const d = new Date(`${day}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + days);

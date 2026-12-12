@@ -7806,6 +7806,9 @@ paths:
         pro_usdc_30d counts 49 USDC Pro purchases that week (ledger route
         `pro:usdc-30d`), without vet402's own wallets, and not inside paid_ledger.
         from_keyless inside pro_usdc_30d counts ledger route `pro:keyless-30d` the same way.
+        Both counts leave out wallets vet402 pays from and keys labeled self. When either
+        count is null, pro.external_new.usdc, pro.external_active.usdc and
+        pro.revenue_atomic.usdc_external are suppressed_lt3.
         Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
         left out. Client names come from the caller's User-Agent and can be spoofed.
         The response holds no key id, owner, User-Agent or IP.
@@ -7899,7 +7902,7 @@ paths:
                       withheld: { type: boolean }
                       from_keyless:
                         type: object
-                        description: Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets are left out. Null purchases when fewer than 3 wallets paid that route.
+                        description: Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets and keys labeled self are left out. Null purchases when fewer than 3 wallets paid that route.
                         properties:
                           purchases: { type: integer, nullable: true }
                           amount_atomic: { type: string, nullable: true }
@@ -8262,8 +8265,8 @@ paths:
         again.
 
         Purchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,
-        without vet402's own wallets (`is_own_wallet`), and not in
-        `paid_ledger`.
+        without vet402's own wallets (`is_own_wallet`) and without keys labeled
+        self, and not in `paid_ledger`.
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE
@@ -8337,7 +8340,10 @@ paths:
         `GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger
         route `pro:keyless-30d`), not in `paid_ledger`, and not in
         `pro_usdc_30d.purchases`. The USDC side of pro on that response counts
-        this route together with route `pro:usdc-30d`. `revenue_4w_atomic` leaves
+        this route together with route `pro:usdc-30d`. When either route's count
+        is null because fewer than 3 wallets paid it, pro.external_new.usdc,
+        pro.external_active.usdc and pro.revenue_atomic.usdc_external are
+        suppressed_lt3. `revenue_4w_atomic` leaves
         both routes out.
       parameters:
         - in: header
