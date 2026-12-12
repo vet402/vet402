@@ -48,5 +48,8 @@ export function proKeylessLimitClause(): string {
   return ` Pay ${proUsdcWholeUnits()} USDC for ${PRO_KEYLESS_TERMS.periodDays} days of Pro with no API key at ${PRO_KEYLESS_PUBLIC_URL}.`;
 }
 
+/** Anchor of POST /api/v1/billing/pro/keyless on /docs/api. Same id function as the endpoint card. */
+export const PRO_KEYLESS_DOCS_HREF = `/docs/api#${apiEndpointId("POST", PRO_KEYLESS_PATH)}`;
+
 /** Anchor of POST /api/v1/billing/pro/usdc on /docs/api. Same id function as the endpoint card. */
 export const PRO_USDC_DOCS_HREF = `/docs/api#${apiEndpointId("POST", PRO_USDC_PATH)}`;
