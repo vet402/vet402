@@ -1,3 +1,7 @@
+// ============================================================
+// PUBLIC_CHANGE_TYPES と、削除イベント行を PublicChange に直す toPublicChange を export する。
+// 入口: PUBLIC_CHANGE_TYPES, PublicChangeType, PublicChange, DelistingEventRow, toPublicChange, verdictWordsFromProbeRows。
+// ============================================================
 import { SITE_URL } from "@/lib/site-url";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { publicProbeWord, type ProbeWord } from "@/lib/observatory/l0-verdict";

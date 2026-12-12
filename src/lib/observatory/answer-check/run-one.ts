@@ -1,3 +1,7 @@
+// ============================================================
+// 保存済みの購入行 1 件に答えチェックを走らせ、要約を返す（HTTP と DB 書き込み無し）。
+// 入口: PurchaseAnswerCheckResult, StoredPurchaseAnswerCheck, checkStoredPurchaseAnswer。
+// ============================================================
 import type { EndpointShapeBaseline } from "./types";
 import { purchaseAnswerCheckOutcome, type PurchaseAnswerCheckResult } from "./outcome";
 import { storedAnswerFromPurchaseRow } from "./purchase-row";
