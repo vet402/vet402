@@ -1,3 +1,7 @@
+// ============================================================
+// 掲載ごとの形の基準にできる保存済み応答か（completeBodyOf、2xx、パース可能な JSON の全文）。
+// 入口: qualifiesAsEndpointShapeBaseline。
+// ============================================================
 import { answerShapeOf } from "./shape-drift";
 import { completeBodyOf } from "./body";
 import type { StoredAnswer } from "./types";

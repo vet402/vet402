@@ -1,3 +1,8 @@
+// ============================================================
+// 所有者の payee 申告と、メールのドメインが売り手ホストと一致するかを見る。
+// 入口: emailDomainOf, emailDomainMatchesSellerHost, ownerHasCatalogPayToClaim, ownerEmailMatchesSellerHost, SellerSelfExclusionReason, sellerSelfExclusionForOwner, paidNotifyBlockedForOwner。
+// 注意: paidNotifyBlockedForOwner は ownerHasCatalogPayToClaim が真のとき真。
+// ============================================================
 import { eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { accounts, apiKeys, x402Endpoints, x402PayeeWatchers } from "@/lib/db/schema";

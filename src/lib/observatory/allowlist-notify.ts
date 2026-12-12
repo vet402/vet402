@@ -1,3 +1,8 @@
+// ============================================================
+// paidChangeNotifyEnabled のとき、watchlistEntries の売り手について x402DelistingEvents を読み、メールと webhook を送る。
+// 入口: formatCursor, parseCursor, AllowlistNotifySummary, NOTIFY_RETRY_ATTEMPTS, NOTIFY_RETRY_BASE_MS, setNotifySleepForTests, NOTIFY_RETRY_DEADLINE_MS, dispatchWithRetry, notifyAllowlistChanges。
+// 注意: カーソルが無い初回はデータベースの now() から始め、過去の変化は送らない。
+// ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

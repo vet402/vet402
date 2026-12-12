@@ -1,3 +1,7 @@
+// ============================================================
+// OBSERVATORY_VOCABULARY を HTML の断片にする。
+// 入口: methodologyVocabularyHtml。
+// ============================================================
 import { OBSERVATORY_VOCABULARY, VOCABULARY_GROUP_LABELS } from "@/lib/observatory/vocabulary";
 
 function esc(s: string): string {

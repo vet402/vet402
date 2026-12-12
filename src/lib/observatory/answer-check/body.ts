@@ -1,3 +1,7 @@
+// ============================================================
+// 保存した bodyHead が本文の全部のときだけ全文を返す。
+// 入口: completeBodyOf。
+// ============================================================
 import { BODY_HEAD_CHARS } from "@/lib/observatory/l2-check";
 import type { StoredAnswer } from "./types";
 

@@ -1,3 +1,7 @@
+// ============================================================
+// x402DelistingEvents を x402Endpoints と結合して読み、toPublicChange を通した配列を返す。
+// 入口: listObservatoryChanges。
+// ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

@@ -1,3 +1,7 @@
+// ============================================================
+// 決済索引の読み位置と、直近 30 日の件数をチェーンごとに組む。説明文は SETTLEMENT_INDEX_ABOUT。
+// 入口: SETTLEMENT_INDEX_ABOUT, SettlementIndexChainRow, SettlementIndexSummary, buildSettlementIndexByChain, readSettlementIndexStatus, makeSettlementIndexCachedReader, __setSettlementIndexCacheForTests, getSettlementIndexCached。
+// ============================================================
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";

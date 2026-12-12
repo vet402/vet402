@@ -1,3 +1,7 @@
+// ============================================================
+// settled の購入行のうち、answerCheck が無い、または version が ANSWER_CHECK_PAYLOAD_VERSION 未満の行に結果を書く。
+// 入口: ANSWER_CHECK_PAYLOAD_VERSION, AnswerCheckCronResult, answerCheckPayloadOf, writeAnswerCheckMeta, upgradeAnswerCheckMeta, runAnswerCheckCron。
+// ============================================================
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
 import { fetchEndpointShapeBaselines } from "./baseline-fetch";
