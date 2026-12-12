@@ -21,12 +21,13 @@
     "@types/node": "^20",
     "tsx": "^4.20.3",
     "typescript": "^5",
-    "viem": "^2.56.6"
+    "viem": "^2.58.13"
   },
   "overrides": {
     "@hono/node-server": "^2.1.6",
     "hono": "^4.13.16",
-    "jayson": "^5.0.0"
+    "jayson": "^5.0.0",
+    "ws": "^8.23.1"
   },
   "description": "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
   "license": "MIT",

@@ -7,6 +7,8 @@
 FROM node:22-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
+# package.json の @vet402/sdk（K-12）と elliptic・bigint-buffer（脆弱性の差し替え）は file:vendor/*.tgz を指す。npm ci の前に写さないと ENOENT で止まる。
+COPY vendor/ ./vendor/
 RUN npm ci
 
 FROM node:22-alpine AS build
