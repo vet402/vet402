@@ -1,3 +1,7 @@
+// ============================================================
+// ApiEndpointTocItem、apiEndpointId、API_ENDPOINT_TOC を export する。
+// 入口: ApiEndpointTocItem、apiEndpointId、API_ENDPOINT_TOC。
+// ============================================================
 export type ApiEndpointTocItem = { method: string; path: string; id: string };
 
 export function apiEndpointId(method: string, path: string): string {

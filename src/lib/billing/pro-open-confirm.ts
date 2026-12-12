@@ -1,3 +1,7 @@
+// ============================================================
+// ProOpenHold、ProGrantBody、AccountOpenDecision、ConfirmOne、confirmProOpenRow、confirmAccountOpenRows を export する。
+// 入口: ProOpenHold、ProGrantBody、AccountOpenDecision、ConfirmOne、confirmProOpenRow、confirmAccountOpenRows。
+// ============================================================
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
 import type { LedgerEntry, PaymentRow, PaymentStore, ProGrantResult } from "@/lib/payments/core/store";
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_PERIOD_DAYS } from "./pro-usdc-plan";

@@ -1,3 +1,7 @@
+// ============================================================
+// OVERAGE_SETTLE_START_BY_MS、OveragePaymentDeps、handleKeylessDailyOveragePayment を export する。
+// 入口: OVERAGE_SETTLE_START_BY_MS、OveragePaymentDeps、handleKeylessDailyOveragePayment。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import {
   BadPayment,

@@ -1,3 +1,7 @@
+// ============================================================
+// VerdictCardData、VerdictTerms、declaredUsdcAmount、termsFromCheck、primaryListingUrl、verdictCardDataFromCheck、formatVerdictTimestamp、lastDeliveredLabel、ほか 1 個 を export する。
+// 入口: VerdictCardData、VerdictTerms、declaredUsdcAmount、termsFromCheck、primaryListingUrl、verdictCardDataFromCheck、formatVerdictTimestamp、lastDeliveredLabel、evidenceLine。
+// ============================================================
 import type { CheckJson } from "@/lib/verdict/fetch-check";
 import { daysSinceIso } from "@/lib/verdict/purchase-evidence";
 import { layerVerdictsFromCheck, type LayerVerdict } from "@/lib/verdict/layers";

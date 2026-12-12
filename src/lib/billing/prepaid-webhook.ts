@@ -1,3 +1,7 @@
+// ============================================================
+// __setPrepaidLineItemPriceForTests、applyPrepaidCheckoutSession を export する。
+// 入口: __setPrepaidLineItemPriceForTests、applyPrepaidCheckoutSession。
+// ============================================================
 import type Stripe from "stripe";
 import { packFromStripePriceId } from "./plans";
 import { getStripe } from "./stripe";

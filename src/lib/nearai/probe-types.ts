@@ -1,3 +1,7 @@
+// ============================================================
+// NearAiProbeCandidate、NearAiModelProbeResult、NearAiGatewayProbe、NearAiProbeOutput を export する。
+// 入口: NearAiProbeCandidate、NearAiModelProbeResult、NearAiGatewayProbe、NearAiProbeOutput。
+// ============================================================
 export type NearAiProbeCandidate = {
   modelNameMatch?: boolean;
   reportedModelName?: string | null;

@@ -1,3 +1,7 @@
+// ============================================================
+// ProUsdcDeps、handleProUsdc を export する。
+// 入口: ProUsdcDeps、handleProUsdc。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { authenticateApiRequest } from "@/lib/api/guard";
 import { getDb } from "@/lib/db/client";

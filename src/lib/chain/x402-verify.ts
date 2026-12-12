@@ -1,3 +1,7 @@
+// ============================================================
+// x402AttestationMessage、legacyX402AttestationMessage、verifyX402Ownership、X402OwnershipResult、PayeeConfidence、X402SettlementFacts、X402VerifyResult、ReceiptLike、ほか 4 個 を export する。
+// 入口: x402AttestationMessage、legacyX402AttestationMessage、verifyX402Ownership、X402OwnershipResult、PayeeConfidence、X402SettlementFacts、X402VerifyResult、ReceiptLike、extractPayeeFromReceipt、extractSettlement、verifyX402PaymentOnChain、checkDeclaredAmount。
+// ============================================================
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { matchSignatureForm, SIGNING_DOMAIN } from "@/lib/verify-message";
 import { getPublicClient } from "./client";

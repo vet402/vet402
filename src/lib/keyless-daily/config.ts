@@ -1,3 +1,7 @@
+// ============================================================
+// KEYLESS_DAILY_FREE_LIMIT、OVERAGE_DEFAULT_PRICE_ATOMIC、OVERAGE_ROUTE_DECISION、OVERAGE_ROUTE_RESOURCE_DECISION、keylessDailyEnabled、overagePriceAtomic を export する。
+// 入口: KEYLESS_DAILY_FREE_LIMIT、OVERAGE_DEFAULT_PRICE_ATOMIC、OVERAGE_ROUTE_DECISION、OVERAGE_ROUTE_RESOURCE_DECISION、keylessDailyEnabled、overagePriceAtomic。
+// ============================================================
 export const KEYLESS_DAILY_FREE_LIMIT = 100;
 
 export const OVERAGE_DEFAULT_PRICE_ATOMIC = "2000";

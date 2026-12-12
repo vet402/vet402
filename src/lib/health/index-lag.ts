@@ -1,3 +1,7 @@
+// ============================================================
+// IndexLag、indexLag、SETTLEMENTS_INDEX_MAX_LAG_SECONDS、blockScheduleVerdict を export する。
+// 入口: IndexLag、indexLag、SETTLEMENTS_INDEX_MAX_LAG_SECONDS、blockScheduleVerdict。
+// ============================================================
 import {
   BASE_BLOCK_TIME_SCHEDULE,
   SCHEDULE_DRIFT_TOLERANCE_SECONDS,

@@ -1,3 +1,7 @@
+// ============================================================
+// AgentPayTargets、resolveAgentPayTargets、addressInPayTargets を export する。
+// 入口: AgentPayTargets、resolveAgentPayTargets、addressInPayTargets。
+// ============================================================
 import { type Address, zeroAddress } from "viem";
 import { fetchAgentIdentity } from "@/lib/chain/erc8004";
 import { ERC8004_INDEXED_CHAIN, getErc8004MatchCached } from "@/lib/observatory/erc8004-match";

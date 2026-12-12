@@ -1,3 +1,7 @@
+// ============================================================
+// DeliveryCalendarCell、DeliveryCalendarRow、DeliveryCalendar、DeliveryCalendarInputRow、buildDeliveryCalendar を export する。
+// 入口: DeliveryCalendarCell、DeliveryCalendarRow、DeliveryCalendar、DeliveryCalendarInputRow、buildDeliveryCalendar。
+// ============================================================
 import type { SellerRowFacts } from "./fix-modes";
 import { classifySellerRow, type Bucket } from "./fix-modes";
 

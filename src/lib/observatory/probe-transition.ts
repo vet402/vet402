@@ -1,3 +1,8 @@
+// ============================================================
+// L0 のプローブ行を書き、公開の判定語が変わったときは verdict_changed を同じコミットで書く。
+// 入口: ProbeWriterDb, ProbeInsert, recordVerdictChangeOnCatalogStatus, insertProbeWithTransition, afterRuleChangeProbeInsert。
+// 注意: プローブ行と変化の行は一緒に commit する。Neon の HTTP ドライバは batch、postgres-js は transaction。
+// ============================================================
 import { desc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";

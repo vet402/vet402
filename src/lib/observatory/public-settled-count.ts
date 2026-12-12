@@ -1,3 +1,8 @@
+// ============================================================
+// 公開の state 文書から l1.settled を読む。homeDescription は homeBodyForSettledCount に渡す。
+// 入口: PUBLIC_SETTLED_STATE_URL, settledFromPublicState, readProductionSettledPurchases, homeDescription。
+// 注意: readProductionSettledPurchases のコメントは No database connection。
+// ============================================================
 import { cache } from "react";
 import { homeBodyForSettledCount } from "@/lib/og/home-copy";
 

@@ -1,3 +1,7 @@
+// ============================================================
+// DeepHealthStatus、deepFailureIsCritical、DeepHealthResult、runDeepHealthChecks を export する。
+// 入口: DeepHealthStatus、deepFailureIsCritical、DeepHealthResult、runDeepHealthChecks。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { AGENT_RESOLVE_TAIL_MAX_DAYS } from "@/lib/chain/agent-resolve-window";
 import { SECONDS_PER_DAY } from "@/lib/chain/block-clock";

@@ -1,3 +1,7 @@
+// ============================================================
+// CredentialLink、Credential、AboutCredentials、CREDENTIALS、credentialAwards、credentialLines を export する。
+// 入口: CredentialLink、Credential、AboutCredentials、CREDENTIALS、credentialAwards、credentialLines。
+// ============================================================
 import raw from "./credentials.json";
 
 const KINDS = new Set(["grant", "prize", "background"]);

@@ -1,3 +1,7 @@
+// ============================================================
+// PrepaidSummary、accountIsOwnOperator、getPrepaidSummary、sumActivePrepaidRemaining、PrepaidConsumeResult、consumePrepaidCredits、refundPrepaidCredit、recordPrepaidPurchase を export する。
+// 入口: PrepaidSummary、accountIsOwnOperator、getPrepaidSummary、sumActivePrepaidRemaining、PrepaidConsumeResult、consumePrepaidCredits、refundPrepaidCredit、recordPrepaidPurchase。
+// ============================================================
 import { and, eq, gt, sql } from "drizzle-orm";
 import { PREPAID_VALIDITY_DAYS } from "@/lib/billing/plans";
 import { getDb } from "./client";

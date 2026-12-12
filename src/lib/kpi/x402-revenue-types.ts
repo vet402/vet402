@@ -1,3 +1,7 @@
+// ============================================================
+// X402_REVENUE_V、X402RevenueReadStatus、X402InboundTransfer、X402RevenueDailyRow、X402RevenueTotals、X402RevenueAggregate を export する。
+// 入口: X402_REVENUE_V、X402RevenueReadStatus、X402InboundTransfer、X402RevenueDailyRow、X402RevenueTotals、X402RevenueAggregate。
+// ============================================================
 export const X402_REVENUE_V = 1 as const;
 
 export type X402RevenueReadStatus = "ok" | "unreadable";

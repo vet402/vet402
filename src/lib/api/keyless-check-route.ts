@@ -1,3 +1,7 @@
+// ============================================================
+// KEY_STATUS_HEADER、keyStatusHeaderValue、handleKeylessCheckRoute を export する。
+// 入口: KEY_STATUS_HEADER、keyStatusHeaderValue、handleKeylessCheckRoute。
+// ============================================================
 import { NextRequest } from "next/server";
 import { handleCheck } from "@/lib/api/check-handler";
 import {

@@ -1,3 +1,7 @@
+// ============================================================
+// LOG_SCAN_ENDPOINT_COOLDOWN_MS、LogScanEndpoint、__resetLogScanFailoverForTests、getLogsWithFailover、logScanFallbackRpcUrls、isAcceptableLogScanUrl、invalidLogScanFallbackEntries を export する。
+// 入口: LOG_SCAN_ENDPOINT_COOLDOWN_MS、LogScanEndpoint、__resetLogScanFailoverForTests、getLogsWithFailover、logScanFallbackRpcUrls、isAcceptableLogScanUrl、invalidLogScanFallbackEntries。
+// ============================================================
 import { isRangeTooWideError, isRateLimitError } from "./chunked-logs";
 import { DeadlineExceededError } from "@/lib/util/deadline";
 import { logServerInfoSafe } from "@/lib/util/log-safe";

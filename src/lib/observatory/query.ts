@@ -1,3 +1,7 @@
+// ============================================================
+// /observatory の検索パラメータを ObservatoryQuery にし、頁内リンクの href を組む。
+// 入口: ObservatoryVerdict, ObservatoryQuery, parseObservatorySearchParams, observatoryRateFilters, observatoryHref。
+// ============================================================
 export type ObservatoryVerdict = "pass" | "fail" | "unverified" | "withdrawn";
 
 export type ObservatoryQuery = {

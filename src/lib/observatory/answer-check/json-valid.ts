@@ -1,3 +1,8 @@
+// ============================================================
+// checkJsonValid は check が json_valid の AnswerVerdict を返す。
+// 入口: checkJsonValid。
+// 注意: fail を出せるのは Content-Type が application/json か +json のときだけ。
+// ============================================================
 import { looksLikeJson } from "@/lib/observatory/l2-check";
 import { completeBodyOf } from "./body";
 import type { AnswerVerdict, StoredAnswer } from "./types";

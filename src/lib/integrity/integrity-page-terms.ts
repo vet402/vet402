@@ -1,3 +1,7 @@
+// ============================================================
+// IntegrityTerm、integrityTermsAt を export する。
+// 入口: IntegrityTerm、integrityTermsAt。
+// ============================================================
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
 import { integrityUserAgentTerm } from "@/lib/integrity/integrity-copy";
 

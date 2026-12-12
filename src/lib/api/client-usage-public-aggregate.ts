@@ -1,3 +1,7 @@
+// ============================================================
+// PublicApiUsageDay、isExcludedPublicClient、routeBucket、emptyPublicUsageDay、addPublicClientUsageRow、PublicApiUsageWeek、isExternalUsageRow、utcWeekStart、ほか 4 個 を export する。
+// 入口: PublicApiUsageDay、isExcludedPublicClient、routeBucket、emptyPublicUsageDay、addPublicClientUsageRow、PublicApiUsageWeek、isExternalUsageRow、utcWeekStart、weeklyExternalFromRows、PublicApiCallerWeek、top1ShareOf、callerWeek。
+// ============================================================
 import { KEYLESS_DAILY_LIMIT_CLIENT, SELF_MONITOR_CLIENT } from "@/lib/api/client-usage";
 
 export type PublicApiUsageDay = {

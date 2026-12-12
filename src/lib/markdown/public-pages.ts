@@ -1,3 +1,7 @@
+// ============================================================
+// BUCKET_ROWS、COPIED_PROSE、INTEGRITY_ABSTRACT、renderCheckASellerMarkdown、renderSellerReputationApiMarkdown、renderTrustScoreMarkdown、renderAgentPaymentSafetyMarkdown、renderGlossaryMarkdown、ほか 4 個 を export する。
+// 入口: BUCKET_ROWS、COPIED_PROSE、INTEGRITY_ABSTRACT、renderCheckASellerMarkdown、renderSellerReputationApiMarkdown、renderTrustScoreMarkdown、renderAgentPaymentSafetyMarkdown、renderGlossaryMarkdown、renderIntegrityMarkdown、renderStatisticsMarkdown、renderErc8004Markdown、renderMethodologyMarkdown。
+// ============================================================
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 import { ERC8004_FAQ, ERC8004_PAGE_DESCRIPTION, ERC8004_TERMS } from "@/app/erc-8004/page";

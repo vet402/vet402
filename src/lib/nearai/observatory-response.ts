@@ -1,3 +1,7 @@
+// ============================================================
+// NEARAI_PROBE_UTC_HOUR、NearAiNoRunYet、NearAiObservatoryBody、nextNearAiRunUtc、nearAiNoRunYet、readNearAiObservatory を export する。
+// 入口: NEARAI_PROBE_UTC_HOUR、NearAiNoRunYet、NearAiObservatoryBody、nextNearAiRunUtc、nearAiNoRunYet、readNearAiObservatory。
+// ============================================================
 import { getNearAiStore } from "./store";
 import type { NearAiPublicSnapshot } from "./read-public";
 

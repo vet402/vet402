@@ -1,3 +1,8 @@
+// ============================================================
+// 1 行分の判定結果と L2 の読み直しから、答えチェックの要約を作る（純関数）。
+// 入口: PurchaseAnswerCheckResult, purchaseAnswerCheckOutcome。
+// 注意: L2 が match でも mismatch でもない行は、他のチェックが pass でも outcome を match にしない。
+// ============================================================
 import type { AnswerCheckName, AnswerVerdict } from "./types";
 
 const SELLER_FAIL_CHECKS: ReadonlySet<AnswerCheckName> = new Set(["json_valid", "declared_type", "binary_kind"]);

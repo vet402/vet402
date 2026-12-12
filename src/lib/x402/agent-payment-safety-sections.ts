@@ -1,3 +1,7 @@
+// ============================================================
+// AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE を export する。
+// 入口: AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE。
+// ============================================================
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 
 /** First published 2026-11-29 (AI citation check: the one question with no answer page). */

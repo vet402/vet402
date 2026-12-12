@@ -1,3 +1,7 @@
+// ============================================================
+// NVIDIA_ISSUER、NVIDIA_JWKS_URL、NvidiaJwks、decodeJwks、verifyNrasJwt を export する。
+// 入口: NVIDIA_ISSUER、NVIDIA_JWKS_URL、NvidiaJwks、decodeJwks、verifyNrasJwt。
+// ============================================================
 import { createPublicKey, createVerify } from "node:crypto";
 
 export const NVIDIA_ISSUER = "https://nras.attestation.nvidia.com";

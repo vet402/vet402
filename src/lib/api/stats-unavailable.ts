@@ -1,3 +1,7 @@
+// ============================================================
+// statsDbUnavailableResponse を export する。
+// 入口: statsDbUnavailableResponse。
+// ============================================================
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db/client";
 

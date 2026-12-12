@@ -1,3 +1,7 @@
+// ============================================================
+// KeylessUsageRoute、isCountableCaller、callerHashHex、bloomBits、recordKeylessCallerVisit、keylessDailyIpHash、scheduleKeylessCallerRecord、readKeylessCallerStats を export する。
+// 入口: KeylessUsageRoute、isCountableCaller、callerHashHex、bloomBits、recordKeylessCallerVisit、keylessDailyIpHash、scheduleKeylessCallerRecord、readKeylessCallerStats。
+// ============================================================
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getClientIp } from "@/lib/api/client-ip";

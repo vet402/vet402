@@ -1,3 +1,7 @@
+// ============================================================
+// CheckJson、checkApiPath、checkApiUrl を export する。
+// 入口: CheckJson、checkApiPath、checkApiUrl。
+// ============================================================
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { SITE_URL } from "@/lib/site-url";
 

@@ -1,3 +1,7 @@
+// ============================================================
+// Client IP for rate limiting.
+// 入口: getClientIp。
+// ============================================================
 import { resolveProxyHeaderSource } from "@/lib/config/proxy-headers";
 
 /**

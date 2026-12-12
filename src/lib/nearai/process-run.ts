@@ -1,3 +1,7 @@
+// ============================================================
+// StoredModelRow、NearAiRunRecord、processProbeRun、publicModelsFromRun、snapshotFromRun を export する。
+// 入口: StoredModelRow、NearAiRunRecord、processProbeRun、publicModelsFromRun、snapshotFromRun。
+// ============================================================
 import { nearAiRowSha256 } from "./anchors";
 import { decidePublication, worstFailureFromCandidates, type NearAiPublicStatus } from "./publication";
 import type { NearAiPublicModel } from "./read-public";

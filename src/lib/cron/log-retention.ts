@@ -1,3 +1,7 @@
+// ============================================================
+// LOG_RETENTION_DAYS、PurgeLogsResult、KEYLESS_DECISION_CALLER_RETENTION_DAYS、LOOKUP_CALLER_RETENTION_DAYS、SELLER_PAGE_VIEW_RETENTION_DAYS、purgeExpiredLogs を export する。
+// 入口: LOG_RETENTION_DAYS、PurgeLogsResult、KEYLESS_DECISION_CALLER_RETENTION_DAYS、LOOKUP_CALLER_RETENTION_DAYS、SELLER_PAGE_VIEW_RETENTION_DAYS、purgeExpiredLogs。
+// ============================================================
 import { lt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { dashboardSessions, ipRateLimits } from "@/lib/db/schema";

@@ -1,3 +1,7 @@
+// ============================================================
+// ProOpenView、proRowBlocksNewPayment、proRowNeedsChainRead を export する。
+// 入口: ProOpenView、proRowBlocksNewPayment、proRowNeedsChainRead。
+// ============================================================
 import type { PaymentState } from "./machine";
 
 /** 開いた行の判定に使う、行の見え方。 */

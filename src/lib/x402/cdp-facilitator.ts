@@ -1,3 +1,7 @@
+// ============================================================
+// cdpConfigured、VerifyResult、SettleResult、SettleOutcome、MergeOptions、mergePayload、verifyPayment、settlePayment、ほか 1 個 を export する。
+// 入口: cdpConfigured、VerifyResult、SettleResult、SettleOutcome、MergeOptions、mergePayload、verifyPayment、settlePayment、payerOf。
+// ============================================================
 import { isAddress, getAddress } from "viem";
 import { cdpJwt } from "./cdp-jwt";
 import {

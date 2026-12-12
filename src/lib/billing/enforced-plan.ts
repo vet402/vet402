@@ -1,3 +1,7 @@
+// ============================================================
+// planEnforcedForKey、plansEnforcedForKeys を export する。
+// 入口: planEnforcedForKey、plansEnforcedForKeys。
+// ============================================================
 import { readAccountPlanClock } from "@/lib/db/accounts";
 import { effectivePlanForKey } from "@/lib/billing/pro-usdc-plan";
 

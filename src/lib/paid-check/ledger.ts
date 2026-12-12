@@ -1,3 +1,7 @@
+// ============================================================
+// claimMppSignature、isMppSignatureUsed、releaseMppSignature、OverageRecord、isOwnOveragePayer、recordOveragePayment を export する。
+// 入口: claimMppSignature、isMppSignatureUsed、releaseMppSignature、OverageRecord、isOwnOveragePayer、recordOveragePayment。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { rowsOf } from "@/lib/settlements/upsert";

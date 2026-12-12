@@ -1,3 +1,7 @@
+// ============================================================
+// SupportedChain、CHAINS、DEFAULT_CHAIN_ID、chainBySlug、chainById、chainClock、rpcUrlFor、isChainEnabled、ほか 1 個 を export する。
+// 入口: SupportedChain、CHAINS、DEFAULT_CHAIN_ID、chainBySlug、chainById、chainClock、rpcUrlFor、isChainEnabled、enabledChainSlugs。
+// ============================================================
 import { base, mainnet, polygon } from "viem/chains";
 import type { Chain } from "viem";
 import {

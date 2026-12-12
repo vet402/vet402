@@ -1,3 +1,7 @@
+// ============================================================
+// BILLING_PLANS、BillingPlanId、PaidPlan、webhookLimitFor、watchlistLimitFor、sellerChangeAlertsLimitFor、historyApiAllowed、billingPlanIdFromAuth、ほか 9 個 を export する。
+// 入口: BILLING_PLANS、BillingPlanId、PaidPlan、webhookLimitFor、watchlistLimitFor、sellerChangeAlertsLimitFor、historyApiAllowed、billingPlanIdFromAuth、PRO_PLANS、planFromStripePriceId、isStripeConfigured、PREPAID_VALIDITY_DAYS、ほか 5 個。
+// ============================================================
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 
 export const BILLING_PLANS = {

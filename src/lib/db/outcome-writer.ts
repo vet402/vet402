@@ -1,3 +1,7 @@
+// ============================================================
+// AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、ほか 5 個 を export する。
+// 入口: AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、NegativeReporterCorroboration、getOutcomesForWallet、getNegativeReporterCorroboration、RecordPartnerOutcomeInput、ほか 1 個。
+// ============================================================
 import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";

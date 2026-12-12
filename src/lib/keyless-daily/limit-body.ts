@@ -1,3 +1,7 @@
+// ============================================================
+// keylessDailyLimitFields を export する。
+// 入口: keylessDailyLimitFields。
+// ============================================================
 import { SIGNUP_URL } from "@/lib/api/next-step";
 import { PRO_KEYLESS_PUBLIC_URL, proKeylessLimitClause } from "@/lib/billing/pro-usdc-copy";
 import { KEYLESS_DAILY_FREE_LIMIT } from "./config";

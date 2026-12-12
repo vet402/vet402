@@ -1,3 +1,7 @@
+// ============================================================
+// ProAccount、ProCoreDeps、handleProUsdcUnsigned、handleProUsdcSigned、buildProCtx、effectiveAccountPlan を export する。
+// 入口: ProAccount、ProCoreDeps、handleProUsdcUnsigned、handleProUsdcSigned、buildProCtx、effectiveAccountPlan。
+// ============================================================
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";

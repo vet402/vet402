@@ -1,3 +1,7 @@
+// ============================================================
+// Erc8004CheckVerdict、Erc8004CheckMismatchReason、Erc8004CheckTriState、Erc8004CheckProofSource、ERC8004_UNREADABLE_REASONS、Erc8004CheckUnreadableReason、ERC8004_NO_PROOF_REASONS、Erc8004CheckNoProofReason、ほか 4 個 を export する。
+// 入口: Erc8004CheckVerdict、Erc8004CheckMismatchReason、Erc8004CheckTriState、Erc8004CheckProofSource、ERC8004_UNREADABLE_REASONS、Erc8004CheckUnreadableReason、ERC8004_NO_PROOF_REASONS、Erc8004CheckNoProofReason、Erc8004CheckChecks、Erc8004CheckSource、Erc8004FeedbackOnChain、Erc8004CheckResult。
+// ============================================================
 export type Erc8004CheckVerdict =
   | "verified"
   | "verified_payment_unlinked_client"

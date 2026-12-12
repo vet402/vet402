@@ -1,3 +1,7 @@
+// ============================================================
+// fetchAccuracyRows、fetchBenchmarkRows、fetchDeliveredBenchmarkRows を export する。
+// 入口: fetchAccuracyRows、fetchBenchmarkRows、fetchDeliveredBenchmarkRows。
+// ============================================================
 import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";

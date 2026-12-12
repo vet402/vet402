@@ -1,3 +1,7 @@
+// ============================================================
+// ComposeManagerWire、canonicalActionsJson、ComposeManagerVerifyResult、verifyComposeManagerAttestation を export する。
+// 入口: ComposeManagerWire、canonicalActionsJson、ComposeManagerVerifyResult、verifyComposeManagerAttestation。
+// ============================================================
 import { createHash } from "node:crypto";
 import type { getCollateralAndVerify } from "@phala/dcap-qvl";
 import { hexBytes, parseJsonMaybe, replayRtmr3 } from "./crypto";

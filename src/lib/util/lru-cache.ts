@@ -1,3 +1,7 @@
+// ============================================================
+// LruCache を export する。
+// 入口: LruCache。
+// ============================================================
 export class LruCache<K, V> {
   private readonly maxEntries: number;
   private readonly map = new Map<K, V>();

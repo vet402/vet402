@@ -1,3 +1,7 @@
+// ============================================================
+// CloseKeylessWeeksResult、closeCompletedKeylessWeeks を export する。
+// 入口: CloseKeylessWeeksResult、closeCompletedKeylessWeeks。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { utcWeekStart } from "@/lib/api/keyless-week";
 import { getDb } from "@/lib/db/client";

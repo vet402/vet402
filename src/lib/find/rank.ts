@@ -1,3 +1,7 @@
+// ============================================================
+// FIND_MIN_DELIVERED_RATE、FIND_MAX_ALTERNATIVES、FIND_POOL_SIZE、FIND_WINDOW_DAYS、sameListingUrl、findJudgedAttempts、wilsonLower、RankDropped、ほか 2 個 を export する。
+// 入口: FIND_MIN_DELIVERED_RATE、FIND_MAX_ALTERNATIVES、FIND_POOL_SIZE、FIND_WINDOW_DAYS、sameListingUrl、findJudgedAttempts、wilsonLower、RankDropped、RankResult、rankFindAlternatives。
+// ============================================================
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
 

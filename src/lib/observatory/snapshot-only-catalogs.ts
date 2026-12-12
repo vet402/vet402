@@ -1,3 +1,7 @@
+// ============================================================
+// 件数の写しを 1 つの出どころについて取る。取れなければ失敗の写しを残す。
+// 入口: recordSnapshotOnlyCatalog, SnapshotOnlyDeps, syncSnapshotOnlyCatalog, syncRail402Discovery。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { x402CatalogSnapshots } from "@/lib/db/schema";

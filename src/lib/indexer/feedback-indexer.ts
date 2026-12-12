@@ -1,3 +1,7 @@
+// ============================================================
+// FeedbackIndexResult、FeedbackIndexDeps、indexFeedbackEvents を export する。
+// 入口: FeedbackIndexResult、FeedbackIndexDeps、indexFeedbackEvents。
+// ============================================================
 import type { Address } from "viem";
 import { getLogsChunked } from "@/lib/chain/chunked-logs";
 import { chainById, chainClock, DEFAULT_CHAIN_ID } from "@/lib/chain/chains";

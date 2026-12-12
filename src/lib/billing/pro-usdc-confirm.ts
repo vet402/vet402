@@ -1,3 +1,7 @@
+// ============================================================
+// AUTHORIZATION_USED_EVENT、AUTHORIZATION_CANCELED_EVENT、AUTHORIZATION_USED_TOPIC、AUTHORIZATION_CANCELED_TOPIC、TRANSFER_TOPIC、PRO_BLOCK_SEARCH_MAX_READS、ProAuthorizationLog、ProReceiptLog、ほか 10 個 を export する。
+// 入口: AUTHORIZATION_USED_EVENT、AUTHORIZATION_CANCELED_EVENT、AUTHORIZATION_USED_TOPIC、AUTHORIZATION_CANCELED_TOPIC、TRANSFER_TOPIC、PRO_BLOCK_SEARCH_MAX_READS、ProAuthorizationLog、ProReceiptLog、ProReceipt、ProChainReader、ProResolveInput、ProFailReason、ほか 6 個。
+// ============================================================
 import { keccak256, numberToHex, parseAbi, parseAbiItem, toBytes, type Hex, type Log } from "viem";
 import { BASE_CHAIN_ID, USDC } from "@/lib/x402/base-usdc";
 import { getLogScanClient } from "@/lib/chain/client";

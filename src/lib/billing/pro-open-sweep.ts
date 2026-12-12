@@ -1,3 +1,7 @@
+// ============================================================
+// PRO_OPEN_SWEEP_MAX_ROWS、PRO_OPEN_SWEEP_BUDGET_MS、PRO_OPEN_NOT_HISTORICAL、ProOpenSweepResult、ProOpenSweepDeps、proOpenCronResponse、sweepProOpenRows を export する。
+// 入口: PRO_OPEN_SWEEP_MAX_ROWS、PRO_OPEN_SWEEP_BUDGET_MS、PRO_OPEN_NOT_HISTORICAL、ProOpenSweepResult、ProOpenSweepDeps、proOpenCronResponse、sweepProOpenRows。
+// ============================================================
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";

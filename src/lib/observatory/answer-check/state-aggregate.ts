@@ -1,3 +1,7 @@
+// ============================================================
+// 公開 state.l1.answerCheck の窓（ANSWER_CHECK_WINDOW_DAYS は 30）の集計を組む。
+// 入口: ANSWER_CHECK_WINDOW_DAYS, L1AnswerCheckStats, emptyL1AnswerCheckStats, l1AnswerCheckFromRowCounts, readL1AnswerCheckStats。
+// ============================================================
 import { getDb } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";

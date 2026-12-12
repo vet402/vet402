@@ -1,3 +1,7 @@
+// ============================================================
+// reputationRegistryAbi、AgentIdentity、fetchAgentIdentity、fetchReputationSummary、RecentFeedbackStats、NEW_FEEDBACK_EVENT、FetchRecentFeedbackStatsOptions、fetchRecentFeedbackStats を export する。
+// 入口: reputationRegistryAbi、AgentIdentity、fetchAgentIdentity、fetchReputationSummary、RecentFeedbackStats、NEW_FEEDBACK_EVENT、FetchRecentFeedbackStatsOptions、fetchRecentFeedbackStats。
+// ============================================================
 import { type Address, isAddress, parseAbi, parseAbiItem, zeroAddress } from "viem";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { getIndexedFeedbackWindow, type IndexedFeedbackWindow } from "@/lib/db/feedback-index";

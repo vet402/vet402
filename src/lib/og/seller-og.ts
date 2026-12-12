@@ -1,3 +1,7 @@
+// ============================================================
+// SellerOgInput、SELLER_OG_GENERIC_TITLE、SELLER_OG_GENERIC_DESCRIPTION、OgCardCopy、sellerLatestCountedDelivered、formatOgDeliveryDate、buildSellerOgCopy、sellerOgVisibleText、ほか 3 個 を export する。
+// 入口: SellerOgInput、SELLER_OG_GENERIC_TITLE、SELLER_OG_GENERIC_DESCRIPTION、OgCardCopy、sellerLatestCountedDelivered、formatOgDeliveryDate、buildSellerOgCopy、sellerOgVisibleText、SellerShareMetaInput、sellerShareText、applySellerShareMeta。
+// ============================================================
 import type { SellerDetail } from "@/lib/sellers/board";
 import { isDelivered } from "@/lib/observatory/delivery";
 import type { Bucket } from "@/lib/sellers/fix-modes";

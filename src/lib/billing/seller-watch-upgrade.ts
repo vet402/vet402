@@ -1,3 +1,7 @@
+// ============================================================
+// planUpgradeRequiredBody、freeSellerWatchUpgradeBody を export する。
+// 入口: planUpgradeRequiredBody、freeSellerWatchUpgradeBody。
+// ============================================================
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { proUsdcPayFields } from "@/lib/billing/pro-usdc-plan";
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";

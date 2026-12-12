@@ -1,3 +1,7 @@
+// ============================================================
+// JudgmentHandlerDeps、handleJudgmentFile を export する。
+// 入口: JudgmentHandlerDeps、handleJudgmentFile。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { logServerErrorSafe } from "@/lib/util/log-safe";

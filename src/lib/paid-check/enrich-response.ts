@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_HISTORY_READ_TIMEOUT_MS、PaidCheckEnrichDeps、enrichPaidCheckResponse を export する。
+// 入口: PAID_CHECK_HISTORY_READ_TIMEOUT_MS、PaidCheckEnrichDeps、enrichPaidCheckResponse。
+// ============================================================
 import { NextResponse, type NextRequest } from "next/server";
 import { sellerHostOfCanonicalUrl } from "@/lib/decision/seller-refunds";
 import { readPaidCheckSellerVerdictHistory } from "@/lib/paid-check/seller-verdict-history";

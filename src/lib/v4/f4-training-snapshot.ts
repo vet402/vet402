@@ -1,3 +1,7 @@
+// ============================================================
+// F4_TRAINING_SNAPSHOT_SOURCE、loadNamedBuyerTrainingRowsUpToSnapshot を export する。
+// 入口: F4_TRAINING_SNAPSHOT_SOURCE、loadNamedBuyerTrainingRowsUpToSnapshot。
+// ============================================================
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 

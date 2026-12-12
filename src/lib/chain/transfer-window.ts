@@ -1,3 +1,7 @@
+// ============================================================
+// TransferSource、TransferWindow、TransferWindowOptions、fetchNativeTransferWindow、fetchErc20TransferWindow を export する。
+// 入口: TransferSource、TransferWindow、TransferWindowOptions、fetchNativeTransferWindow、fetchErc20TransferWindow。
+// ============================================================
 import type { Address } from "viem";
 import {
   fetchTokenTransferWindow as blockscoutTokenWindow,

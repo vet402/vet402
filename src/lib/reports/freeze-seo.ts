@@ -1,3 +1,7 @@
+// ============================================================
+// MONTH_READING、freezeMonthPath、frozenMonthDatasetJsonLd、frozenMonthSitemapRows を export する。
+// 入口: MONTH_READING、freezeMonthPath、frozenMonthDatasetJsonLd、frozenMonthSitemapRows。
+// ============================================================
 import type { MetadataRoute } from "next";
 import type { MonthlyFreezeSummary } from "@/lib/observatory/monthly-freeze";
 import { datasetJsonLd } from "@/lib/seo";

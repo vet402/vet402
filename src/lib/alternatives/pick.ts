@@ -1,3 +1,7 @@
+// ============================================================
+// VerdictAlternativesSubject、wantsVerdictAlternatives、verdictAlternativesOf、settledVerdictAlternativesOf を export する。
+// 入口: VerdictAlternativesSubject、wantsVerdictAlternatives、verdictAlternativesOf、settledVerdictAlternativesOf。
+// ============================================================
 import type { Recommendation } from "@/lib/decision/rules";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";

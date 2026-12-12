@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_DEFAULT_PRICE_ATOMIC、PAID_CHECK_API_PATH、paidCheckApiBaseUrl、PAID_CHECK_ROUTE、PAID_CHECK_REALM、PAID_CHECK_CHALLENGE_TTL_MS、PaidCheckRails、paidCheckPriceAtomic、ほか 8 個 を export する。
+// 入口: PAID_CHECK_DEFAULT_PRICE_ATOMIC、PAID_CHECK_API_PATH、paidCheckApiBaseUrl、PAID_CHECK_ROUTE、PAID_CHECK_REALM、PAID_CHECK_CHALLENGE_TTL_MS、PaidCheckRails、paidCheckPriceAtomic、paidCheckRails、paidCheckMppPullEnabled、resetPaidCheckFeePayerKeypairCache、paidCheckMppFeeSponsorEnabled、ほか 4 個。
+// ============================================================
 import { getAddress, isAddress } from "viem";
 import { Keypair } from "@solana/web3.js";
 import { SITE_URL } from "@/lib/site-url";

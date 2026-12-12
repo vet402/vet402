@@ -1,3 +1,7 @@
+// ============================================================
+// DEFAULT_SEGMENT_BLOCKS、DEFAULT_TIME_BUDGET_MS、DEFAULT_HARD_STOP_MS、DEFAULT_WRITE_DEADLINE_MS、SegmentedScanOptions、ScanClock、SegmentRead、SegmentedScanResult、ほか 2 個 を export する。
+// 入口: DEFAULT_SEGMENT_BLOCKS、DEFAULT_TIME_BUDGET_MS、DEFAULT_HARD_STOP_MS、DEFAULT_WRITE_DEADLINE_MS、SegmentedScanOptions、ScanClock、SegmentRead、SegmentedScanResult、scanStopReason、runSegmentedScan。
+// ============================================================
 import { DeadlineExceededError, withDeadline } from "@/lib/util/deadline";
 import { redactSecretsForLog } from "@/lib/util/log-safe";
 

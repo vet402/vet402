@@ -1,3 +1,7 @@
+// ============================================================
+// FEEDBACK_INDEX_CHECKPOINT、FEEDBACK_COVERAGE_CHECKPOINT、IndexedFeedbackWindow、getIndexedFeedbackWindow、FeedbackIndexerStatus、getFeedbackIndexerStatus を export する。
+// 入口: FEEDBACK_INDEX_CHECKPOINT、FEEDBACK_COVERAGE_CHECKPOINT、IndexedFeedbackWindow、getIndexedFeedbackWindow、FeedbackIndexerStatus、getFeedbackIndexerStatus。
+// ============================================================
 import { and, eq, gte } from "drizzle-orm";
 import type { FeedbackEntry } from "@/lib/chain/feedback-window";
 import { getDb } from "./client";
