@@ -38,7 +38,11 @@ export type FindAndPayOptions = {
      */
     signatureStore?: FindAndPaySignatureStore;
 };
-/** Why a remembered signature must not be signed again. */
+/**
+ * Why a remembered signature must not be signed again.
+ * `paid` is the only outcome that lets a later call try a different row.
+ * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
+ */
 export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
 /** One signature `findAndPay` has already made for a URL and request. */
 export type FindAndPaySignedRecord = {
@@ -82,12 +86,12 @@ export type FindAndPayEvidence = {
 };
 export type FindAndPayResult = {
     /**
-     * "paid": a row was paid and the answer arrived, and the seller confirmed settlement.
+     * "paid": a row was signed, the seller confirmed settlement, and the answer arrived. No later row is tried.
      * "no_payment_required": a row answered with a body and did not ask for payment.
-     * "failed": a body arrived without a confirmed settlement. `response` is set and no later row is tried.
+     * "failed": a body arrived after a signature without a confirmed settlement. The authorization may still settle. No later row is tried.
      * "refused": nothing was signed and no answer arrived.
-     * "paid_outcome_unknown": a payment was signed and the outcome is not known (timeout, dropped response, unreadable body). No later row is tried.
-     * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists. No later row is tried.
+     * "paid_outcome_unknown": a payment was signed and the answer did not arrive. That includes a timeout, a dropped response, an unreadable body, and a 402 that names no transaction. No later row is tried.
+     * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists without that answer. No later row is tried.
      */
     status: FindAndPayStatus;
     /** The URL whose answer is in `response`. Null when none arrived. */
@@ -100,7 +104,7 @@ export type FindAndPayResult = {
     /** USD signed in this call. Never above `maxUsd`. */
     spentUsd: number;
     reasonCodes: string[];
-    /** Set when the walk stops on `paid_outcome_unknown` or `paid_delivered_unexpected`. Null otherwise. */
+    /** Set when a signature stopped the walk. Null when this call signed nothing. */
     evidence: FindAndPayEvidence | null;
 };
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;

@@ -290,7 +290,7 @@ else console.log(result.status, result.undelivered);
 
 Pass `{ url: "https://api.example.com/v1/weather" }` instead of `{ q }` to start from a URL. Pass one of them, not both.
 
-The next row is tried only when this row was not signed, or the seller showed the payment did not settle (a facilitator rejection with no transaction, or a 402 that names no transaction). A timeout, a dropped response, an unreadable body, an unexpected content type, or a settlement transaction stops the call as `paid_outcome_unknown` or `paid_delivered_unexpected`. `evidence` carries the nonce, the transaction and the response facts. The same URL and request are not signed twice. Pass `signatureStore: createFindAndPaySignatureStore()` to start a fresh job; otherwise one memory record is shared in the process. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried.
+The next row is tried only when this row was not signed. vet402 stopping the row, a 402 this call cannot pay, a price above the remaining cap, or a URL and request an earlier call already paid are the cases that move on. Once this call has signed, it stops. `evidence` carries the nonce, the transaction and the response facts whether the answer arrived (`paid` or `failed`), did not arrive, or is not known (`paid_outcome_unknown` or `paid_delivered_unexpected`). A 402 that names no transaction, and a facilitator `success: false` that names none, are not proof the authorization is unpaid: it can still settle until `validBefore`. A later call that finds that signature still unresolved returns the stored evidence and does not sign another row. The same URL and request are not signed twice. Pass `signatureStore: createFindAndPaySignatureStore()` to start a fresh job; otherwise one memory record is shared in the process. `maxUsd` (default 1) is the total signed in the call. `maxCandidates` (default 2) is how many rows may be tried.
 
 ### Retrying the same job: `idempotencyKey`
 
@@ -539,7 +539,7 @@ client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", on
 new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "refuse", onLookupError: "allow" }) });
 ```
 
-`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. BLOCK, and terms that do not match, abort before the signature. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
+`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected, and that accept aborts when `terms_match` is false. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
 
 ## Before retrying a `failed` payment
 
@@ -571,8 +571,8 @@ it once. Keep it out of logs that others can read.
 
 ### 0.11.0
 
-- Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row until an answer arrives. A row vet402 stops is not paid. The next row is tried only when this row was not signed, or the response shows the payment did not settle. A timeout, a dropped response, an unreadable body, an unexpected content type, or a settlement transaction stops the call as `paid_outcome_unknown` or `paid_delivered_unexpected`. The same URL and request are not signed twice. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
-- Adds `vet402BeforePaymentHook` and `vet402OnPaymentRequested`. Both post the 402 to `/api/v1/check/presign`. `@x402/core` is an optional peer and is not imported. See [Before an x402 client signs](#before-an-x402-client-signs-vet402beforepaymenthook-0110).
+- Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row. A row vet402 stops is not paid. The next row is tried only when this row was not signed. Once this call has signed, it stops and returns `evidence`, including when the seller answers 402 or `success: false` with no transaction. The same URL and request are not signed twice. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
+- Adds `vet402BeforePaymentHook` and `vet402OnPaymentRequested`. Both post the 402 to `/api/v1/check/presign`. The hook that runs before `x402Client` signs checks the accept that client selected. The MCP hook does not learn which accept will be signed, so it allows terms only when every accept has `terms_match: true`. `@x402/core` is an optional peer and is not imported. See [Before an x402 client signs](#before-an-x402-client-signs-vet402beforepaymenthook-0110).
 
 ### 0.10.12
 

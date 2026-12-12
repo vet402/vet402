@@ -20,7 +20,10 @@ export type Vet402BeforePaymentDecision = {
     reason: string;
 };
 export declare function vet402BeforePaymentHook(options?: Vet402BeforePaymentHookOptions): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined>;
-/** False means do not sign. True means the same check as {@link vet402BeforePaymentHook} allowed it. */
+/**
+ * False means do not sign. The MCP client does not say which accept it will pay, so terms allow
+ * the signature only when every accept has `terms_match: true`. A mix is false.
+ */
 export declare function vet402OnPaymentRequested(options?: Vet402BeforePaymentHookOptions): (ctx: {
     paymentRequired?: unknown;
 }) => Promise<boolean>;

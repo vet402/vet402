@@ -3,10 +3,13 @@
  *
  * `vet402BeforePaymentHook` returns the function those clients call with the 402 they already
  * parsed. `vet402OnPaymentRequested` returns false when the same check says not to sign.
- * Both post the 402 to `/api/v1/check/presign`. BLOCK, and a selected accept whose terms do not
- * match, abort. A URL vet402 does not list follows `onUnknown`. A read that fails follows
- * `onLookupError`. WARN is left alone. Nothing here is imported from another payment package,
- * and nothing is signed.
+ * Both post the 402 to `/api/v1/check/presign`. BLOCK aborts. When the caller names the accept
+ * it will sign, that accept aborts if `terms_match` is false. `vet402OnPaymentRequested` does not
+ * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
+ * choice can be a custom selector. The hook returns true for terms only when every accept has
+ * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
+ * that fails follows `onLookupError`. WARN is left alone. Nothing here is imported from another
+ * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
 import { vet402SkipsResourceLookup } from "./vet402-resource-check.js";
@@ -98,9 +101,12 @@ function decide(
   if (selected?.terms_match === false) {
     return { abort: true, reason: termsMessage(firstCode(selected.reason_codes, "terms_mismatch")) };
   }
-  if (!payTo && accepts.length > 0 && !accepts.some((row) => row.terms_match === true) && accepts.some((row) => row.terms_match === false)) {
-    const mismatched = accepts.find((row) => row.terms_match === false);
-    return { abort: true, reason: termsMessage(firstCode(mismatched?.reason_codes, "terms_mismatch")) };
+  if (!payTo && accepts.length > 0 && !accepts.every((row) => row.terms_match === true)) {
+    const decided = accepts.some((row) => row.terms_match === true || row.terms_match === false);
+    if (decided) {
+      const mismatched = accepts.find((row) => row.terms_match === false);
+      return { abort: true, reason: termsMessage(firstCode(mismatched?.reason_codes, "terms_mismatch")) };
+    }
   }
   if (body.not_in_catalog === true) {
     if (onUnknown === "refuse") return { abort: true, reason: unknownMessage(firstCode(body.reason_codes, "resource_uncatalogued")) };
@@ -158,7 +164,10 @@ export function vet402BeforePaymentHook(
   };
 }
 
-/** False means do not sign. True means the same check as {@link vet402BeforePaymentHook} allowed it. */
+/**
+ * False means do not sign. The MCP client does not say which accept it will pay, so terms allow
+ * the signature only when every accept has `terms_match: true`. A mix is false.
+ */
 export function vet402OnPaymentRequested(
   options: Vet402BeforePaymentHookOptions = {},
 ): (ctx: { paymentRequired?: unknown }) => Promise<boolean> {

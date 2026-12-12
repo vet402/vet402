@@ -1,6 +1,6 @@
 // findAndPay(): unit tests against a fake find and fake sellers. No network, no money.
 // These tests fail if the walk pays a blocked seller, pays one URL twice, keeps going after the
-// budget, or pays the next row after a signed outcome that is not a clear refusal.
+// budget, or pays the next row after any signature.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -92,7 +92,9 @@ test("findAndPay stops once the signed total reaches maxUsd", async () => {
     return w.fetchImpl(input, init);
   };
   const r = await findAndPay({ q: "weather" }, undefined, { account: w.signer, fetch: fetchImpl, maxUsd: 0.01, signatureStore: store() });
-  assert.equal(r.status, "failed");
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.evidence.txHash, null);
+  assert.equal(r.evidence.response.status, 402);
   assert.equal(r.undelivered.length, 1);
   assert.equal(r.undelivered[0].url, A);
   assert.equal(r.undelivered[0].response.status, 402);
@@ -113,10 +115,11 @@ test("the same candidate is not paid twice when find lists it again", async () =
     return w.fetchImpl(input, init);
   };
   const r = await findAndPay({ q: "weather" }, undefined, { account: w.signer, fetch: fetchImpl, signatureStore: store() });
-  assert.equal(r.status, "paid");
-  assert.equal(r.finalUrl, B);
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.evidence.url, A);
   assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(0)).length, 1);
-  assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(1)).length, 1);
+  assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(1)).length, 0);
+  assert.equal(w.seen.paidRequests.includes(B), false);
 });
 
 test("a candidate vet402 stops is not paid, and neither is that candidate's own alternative", async () => {
@@ -193,9 +196,10 @@ test("the default candidate cap leaves the third find row unpaid", async () => {
     return w.fetchImpl(input, init);
   };
   const r = await findAndPay({ q: "weather" }, undefined, { account: w.signer, fetch: fetchImpl, signatureStore: store() });
-  assert.equal(r.status, "failed");
-  assert.equal(r.undelivered.length, 2);
-  assert.equal(w.seen.eip3009.length, 2);
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.undelivered.length, 1);
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.equal(w.seen.seller.some((s) => s.url === B), false);
   assert.equal(w.seen.seller.some((s) => s.url === C), false);
   assert.ok(r.reasonCodes.includes("max_candidates"));
 });

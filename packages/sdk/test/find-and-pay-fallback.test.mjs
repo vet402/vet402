@@ -1,5 +1,5 @@
-// Audit scenarios 1–9 for findAndPay. No network, no chain, no real payment.
-// A signed candidate whose outcome is not a clear "payment did not happen" must stop the walk.
+// Audit scenarios for findAndPay. No network, no chain, no real payment.
+// Once a candidate is signed, this call does not sign the next one.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -172,7 +172,10 @@ test("6 a delivered answer stops the walk on that candidate", async () => {
   const r = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl));
   assert.equal(r.status, "paid");
   assert.equal(r.finalUrl, A);
-  assert.equal(r.evidence, null);
+  assert.equal(r.evidence.url, A);
+  assert.equal(r.evidence.txHash, txOf(A));
+  assert.equal(r.evidence.response.status, 200);
+  assert.equal(r.evidence.response.deliveryReason, "ok");
   assert.equal(w.seen.eip3009.length, 1);
   assert.equal(w.seen.paidRequests.includes(B), false);
 });
@@ -215,10 +218,12 @@ test("8 the same candidate URL is not signed twice in one list", async () => {
     },
   );
   const r = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl));
-  assert.equal(r.status, "paid");
-  assert.equal(r.finalUrl, B);
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.evidence.url, A);
+  assert.equal(r.evidence.txHash, null);
   assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(0)).length, 1);
-  assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(1)).length, 1);
+  assert.equal(w.seen.eip3009.filter((s) => s.to === payToOf(1)).length, 0);
+  assert.equal(w.seen.paidRequests.includes(B), false);
 });
 
 test("9 a second findAndPay call does not sign the same candidate again", async () => {
@@ -241,34 +246,74 @@ test("9 a second findAndPay call does not sign the same candidate again", async 
   assert.equal(w.seen.paidRequests.includes(B), false);
 });
 
-test("a facilitator rejection with no transaction may pay the next candidate", async () => {
+function decodeAuth(header) {
+  const body = JSON.parse(Buffer.from(header, "base64").toString());
+  const auth = body.payload?.authorization;
+  return { validBefore: Number(auth.validBefore), nonce: auth.nonce };
+}
+
+test("audit 6: a 402 with no transaction after a signature stops and does not sign the next candidate", async () => {
+  const auths = [];
   const { w, fetchImpl } = withFind({ [A]: allow(0), [B]: allow(1) }, [A, B], async (url, init) => {
     const headers = new Headers(init?.headers);
-    if (url === A && headers.has("payment-signature")) {
-      return rejectPayment(402, { success: false, errorReason: "insufficient_funds", network: "eip155:8453" });
+    const paid = headers.get("payment-signature");
+    if (url === A && paid) {
+      auths.push(decodeAuth(paid));
+      return new Response("no", { status: 402, headers: { "content-type": "application/json" } });
     }
     return undefined;
   });
-  const r = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl));
-  assert.equal(r.status, "paid");
-  assert.equal(r.finalUrl, B);
-  assert.equal(r.undelivered.length, 1);
-  assert.equal(r.undelivered[0].url, A);
-  assert.equal(r.undelivered[0].txHash, null);
-  assert.equal(r.undelivered[0].response.status, 402);
-  assert.equal(w.seen.eip3009.length, 2);
+  const opts = payOpts(w, fetchImpl, { maxUsd: 0.02 });
+  const r = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(r.status, "paid_outcome_unknown");
+  assert.equal(r.finalUrl, A);
+  assert.equal(r.spentUsd, 0.01);
+  assert.equal(r.evidence.url, A);
+  assert.equal(r.evidence.txHash, null);
+  assert.equal(r.evidence.nonce, auths[0].nonce);
+  assert.equal(r.evidence.response.status, 402);
+  assert.equal(r.evidence.response.deliveryReason, "status_not_2xx");
+  assert.equal(auths[0].validBefore > Math.floor(Date.now() / 1000), true);
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.equal(w.seen.eip3009[0].to, payToOf(0));
+  assert.equal(w.seen.paidRequests.includes(B), false);
+  const second = await findAndPay({ q: "weather" }, undefined, opts);
+  assert.equal(second.status, "paid_outcome_unknown");
+  assert.equal(second.reasonCodes.includes("already_signed"), true);
+  assert.equal(w.seen.eip3009.length, 1);
 });
 
-test("a 402 that refuses the payment and names no transaction may pay the next candidate", async () => {
+test("audit 7: success false with no transaction stops even when the body arrived", async () => {
+  const auths = [];
   const { w, fetchImpl } = withFind({ [A]: allow(0), [B]: allow(1) }, [A, B], async (url, init) => {
     const headers = new Headers(init?.headers);
-    if (url === A && headers.has("payment-signature")) return rejectPayment(402);
+    const paid = headers.get("payment-signature");
+    if (url === A && paid) {
+      auths.push(decodeAuth(paid));
+      return new Response('{"answer":1}', {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "payment-response": b64({ success: false, transaction: "", errorReason: "insufficient_funds", network: "eip155:8453" }),
+        },
+      });
+    }
     return undefined;
   });
-  const r = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl));
-  assert.equal(r.status, "paid");
-  assert.equal(r.finalUrl, B);
-  assert.equal(w.seen.eip3009.length, 2);
+  const r = await findAndPay({ q: "weather" }, undefined, payOpts(w, fetchImpl, { maxUsd: 0.02 }));
+  assert.equal(r.status, "failed");
+  assert.equal(r.finalUrl, A);
+  assert.deepEqual(await r.response.json(), { answer: 1 });
+  assert.equal(r.spentUsd, 0.01);
+  assert.equal(r.evidence.url, A);
+  assert.equal(r.evidence.txHash, null);
+  assert.equal(r.evidence.nonce, auths[0].nonce);
+  assert.equal(r.evidence.response.status, 200);
+  assert.equal(r.evidence.response.deliveryReason, "ok");
+  assert.equal(auths[0].validBefore > Math.floor(Date.now() / 1000), true);
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.equal(w.seen.paidRequests.includes(B), false);
+  assert.equal(r.undelivered.length, 0);
 });
 
 test("a settlement transaction stops the walk even when the facilitator says success is false", async () => {

@@ -1,5 +1,5 @@
 /**
- * findAndPay(source, init, options): pay down vet402's free find list until an answer arrives.
+ * findAndPay(source, init, options): pay one row from vet402's free find list.
  *
  * `GET /api/v1/find` takes either `q` (the job text) or `url` (the URL the job started from), never both,
  * and it does not ask for payment. The rows come back in vet402's order.
@@ -7,11 +7,14 @@
  * Each row is one `safePay` call with `fallback: "off"` and `maxAttempts: 1`. That keeps the check `safePay`
  * already runs before it signs, and it does not start `safePay`'s own alternative list.
  *
- * The next row is tried only when this row was not signed, or the response shows the payment did not
- * settle: the facilitator said so and named no transaction, or the seller answered 402 and named no
- * transaction. A timeout, a dropped response, a body that cannot be read, an unexpected content type,
- * or any settlement transaction stops the call. The result is `paid_outcome_unknown` or
- * `paid_delivered_unexpected`, with the nonce, the transaction and the response facts.
+ * The next row is tried only when this row was not signed: vet402 stopped it, the 402 could not be
+ * paid, the price was above the remaining cap, or an earlier call already confirmed payment for that
+ * same URL and request. Once this call has signed, it returns that row and does not sign another.
+ * The nonce, the transaction and the response facts come back on `evidence` whether the answer
+ * arrived, did not arrive, or is not known. A 402 that names no transaction, and a facilitator
+ * result of `success: false` that names none, are not proof the authorization is unpaid. It can
+ * still settle until `validBefore`. A later call that finds that signature still unresolved returns
+ * the stored evidence and does not sign a different row.
  *
  * The same URL and request are not signed twice in one call or across calls. The record lives in
  * memory unless the caller passes `signatureStore`. `maxUsd` is the total signed in this call.
@@ -61,7 +64,11 @@ export type FindAndPayOptions = {
   signatureStore?: FindAndPaySignatureStore;
 };
 
-/** Why a remembered signature must not be signed again. */
+/**
+ * Why a remembered signature must not be signed again.
+ * `paid` is the only outcome that lets a later call try a different row.
+ * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
+ */
 export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
 
 /** One signature `findAndPay` has already made for a URL and request. */
@@ -128,12 +135,12 @@ export type FindAndPayEvidence = {
 
 export type FindAndPayResult = {
   /**
-   * "paid": a row was paid and the answer arrived, and the seller confirmed settlement.
+   * "paid": a row was signed, the seller confirmed settlement, and the answer arrived. No later row is tried.
    * "no_payment_required": a row answered with a body and did not ask for payment.
-   * "failed": a body arrived without a confirmed settlement. `response` is set and no later row is tried.
+   * "failed": a body arrived after a signature without a confirmed settlement. The authorization may still settle. No later row is tried.
    * "refused": nothing was signed and no answer arrived.
-   * "paid_outcome_unknown": a payment was signed and the outcome is not known (timeout, dropped response, unreadable body). No later row is tried.
-   * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists. No later row is tried.
+   * "paid_outcome_unknown": a payment was signed and the answer did not arrive. That includes a timeout, a dropped response, an unreadable body, and a 402 that names no transaction. No later row is tried.
+   * "paid_delivered_unexpected": a payment was signed and a response arrived that is not the declared answer, or a settlement transaction exists without that answer. No later row is tried.
    */
   status: FindAndPayStatus;
   /** The URL whose answer is in `response`. Null when none arrived. */
@@ -146,7 +153,7 @@ export type FindAndPayResult = {
   /** USD signed in this call. Never above `maxUsd`. */
   spentUsd: number;
   reasonCodes: string[];
-  /** Set when the walk stops on `paid_outcome_unknown` or `paid_delivered_unexpected`. Null otherwise. */
+  /** Set when a signature stopped the walk. Null when this call signed nothing. */
   evidence: FindAndPayEvidence | null;
 };
 
@@ -252,22 +259,6 @@ function signatureKey(url: string, init: RequestInit | undefined): string {
 
 function signedAttempt(result: SafePayResult): SafePayAttempt | undefined {
   return [...result.attempts].reverse().find((attempt) => attempt.signed);
-}
-
-async function settlementOf(response: Response | null): Promise<{ success: boolean; transaction: string | null } | null> {
-  if (response === null) return null;
-  const { parseSettlementResponse } = await import("./x402-pay.js");
-  return parseSettlementResponse(response.headers);
-}
-
-async function paymentDidNotEstablish(result: SafePayResult): Promise<boolean> {
-  const signed = signedAttempt(result);
-  if (!signed || signed.txHash) return false;
-  const response = result.response;
-  if (response === null) return false;
-  const settlement = await settlementOf(response);
-  if (settlement?.success === false && settlement.transaction === null) return true;
-  return response.status === 402 && (settlement === null || settlement.transaction === null);
 }
 
 function stopKind(result: SafePayResult): "paid_outcome_unknown" | "paid_delivered_unexpected" {
@@ -430,7 +421,7 @@ export async function findAndPay(
     const key = signatureKey(url, init);
     const prior = store.get(key);
     if (prior) {
-      if (prior.outcome === "unknown" || prior.outcome === "unexpected") return held(prior, undelivered, spentMicros, extra);
+      if (prior.outcome !== "paid") return held(prior, undelivered, spentMicros, extra);
       continue;
     }
     const remaining = maxMicros - spentMicros;
@@ -445,9 +436,9 @@ export async function findAndPay(
     if (added > 0) spentMicros += added;
     const signed = signedAttempt(result);
     const bodyArrived = result.delivery?.delivered === true && result.response !== null;
-    const established = signed ? !(await paymentDidNotEstablish(result)) : false;
+    if (signed && spentMicros >= maxMicros) extra.push("budget_exhausted");
 
-    if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || (signed && established))) {
+    if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
       if (signed) remember(store, key, url, result, result.status === "paid" ? "paid" : "unknown");
       const status: FindAndPayStatus =
         result.status === "no_payment_required" ? "no_payment_required"
@@ -461,21 +452,8 @@ export async function findAndPay(
         undelivered,
         spentUsd: spentMicros / USDC_UNITS,
         reasonCodes: status === "failed" ? [...result.reasonCodes, ...extra] : extra,
-        evidence: null,
+        evidence: signed ? evidenceOf(url, result) : null,
       };
-    }
-
-    if (signed && !established) {
-      remember(store, key, url, result, "declined");
-      undelivered.push({
-        url,
-        txHash: signed.txHash ?? result.refundRequest?.txHash ?? null,
-        response: result.response,
-        receipt: result.receipt,
-        amountUsd: added / USDC_UNITS,
-        reason: result.delivery?.reason ?? "undelivered",
-      });
-      continue;
     }
 
     if (signed) {

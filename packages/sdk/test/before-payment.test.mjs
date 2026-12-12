@@ -134,8 +134,8 @@ test("a caller abort rejects the hook and is not treated as an unreadable vet402
   );
 });
 
-test("mcp onPaymentRequested returns false for BLOCK or a total terms mismatch, and true for a match", async () => {
-  const { vet402OnPaymentRequested } = await hooks();
+test("audit 10: mcp onPaymentRequested is true only when every accept matches", async () => {
+  const { vet402OnPaymentRequested, vet402BeforePaymentHook } = await hooks();
   const blocked = presign({ recommendation: "BLOCK", reason_codes: ["block"], not_in_catalog: false, accepts: [] });
   const denied = await vet402OnPaymentRequested({ apiBase: API, fetch: blocked.fetchImpl })({
     toolName: "search",
@@ -154,7 +154,7 @@ test("mcp onPaymentRequested returns false for BLOCK or a total terms mismatch, 
   });
   assert.equal(no, false);
 
-  const good = presign({
+  const mixed = presign({
     recommendation: "ALLOW",
     not_in_catalog: false,
     accepts: [
@@ -162,8 +162,59 @@ test("mcp onPaymentRequested returns false for BLOCK or a total terms mismatch, 
       { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
     ],
   });
-  const yes = await vet402OnPaymentRequested({ apiBase: API, fetch: good.fetchImpl })({
+  const mixedAnswer = await vet402OnPaymentRequested({ apiBase: API, fetch: mixed.fetchImpl })({
+    paymentRequired: challenge(),
+  });
+  assert.equal(mixedAnswer, false);
+
+  const partial = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [
+      { pay_to: OTHER, terms_match: null, reason_codes: ["resource_uncatalogued"] },
+      { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    ],
+  });
+  const partialAnswer = await vet402OnPaymentRequested({ apiBase: API, fetch: partial.fetchImpl })({
+    paymentRequired: challenge(),
+  });
+  assert.equal(partialAnswer, false);
+
+  const all = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [
+      { pay_to: OTHER, terms_match: true, reason_codes: [] },
+      { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    ],
+  });
+  const yes = await vet402OnPaymentRequested({ apiBase: API, fetch: all.fetchImpl })({
     paymentRequired: challenge(),
   });
   assert.equal(yes, true);
+
+  const unknown = presign({
+    recommendation: null,
+    not_in_catalog: true,
+    reason_codes: ["resource_uncatalogued"],
+    accepts: [{ pay_to: PAY_TO, terms_match: null, reason_codes: ["resource_uncatalogued"] }],
+  });
+  const allowed = await vet402OnPaymentRequested({ apiBase: API, fetch: unknown.fetchImpl, onUnknown: "allow" })({
+    paymentRequired: challenge(),
+  });
+  assert.equal(allowed, true);
+
+  const selected = presign({
+    recommendation: "ALLOW",
+    not_in_catalog: false,
+    accepts: [
+      { pay_to: OTHER, terms_match: false, reason_codes: ["payee_mismatch"] },
+      { pay_to: PAY_TO, terms_match: true, reason_codes: [] },
+    ],
+  });
+  const picked = await vet402BeforePaymentHook({ apiBase: API, fetch: selected.fetchImpl })({
+    paymentRequired: challenge(),
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(picked, undefined);
 });
