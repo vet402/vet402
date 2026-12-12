@@ -514,7 +514,22 @@ test("K2 pay_if_trusted: 429 rate_limited は REFUSE のまま、理由にサー
   assert.equal(r.refuse_reasons.includes("evidence_unavailable"), true, r.refuse_reasons.join(","));
   assert.equal(r.refuse_reasons.includes("rate_limited"), true, r.refuse_reasons.join(","));
   assert.match(r.summary, /rate_limited|rate limit/i);
+  assert.match(r.summary, /pro\/keyless/);
   assert.equal(r.nonce, null);
+  assert.deepEqual(w.signAccesses(), []);
+});
+
+test("K2b pay_if_trusted: keyless_daily_limit も REFUSE のまま、案内に pro/keyless を含む", async () => {
+  const w = watched();
+  const r = await payIfTrusted({
+    resourceId: "a".repeat(64),
+    signer: w.signer,
+    fetch: async () => ({ ok: false, status: 402, json: async () => ({ error: "keyless_daily_limit" }), headers: new Map() }),
+  });
+  assert.equal(r.decision, "REFUSE");
+  assert.equal(r.safe_to_pay, false);
+  assert.equal(r.refuse_reasons.includes("keyless_daily_limit"), true, r.refuse_reasons.join(","));
+  assert.match(r.summary, /pro\/keyless/);
   assert.deepEqual(w.signAccesses(), []);
 });
 

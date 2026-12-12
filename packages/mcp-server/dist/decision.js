@@ -18,6 +18,7 @@
 //   答えが無い（エラー・タイムアウト）→ 必ず REFUSE
 // 「measure できなかった」を「問題なし」に変換しない、という製品の規律そのもの。
 // ============================================================
+import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 function isExpired(cacheExpiresAt, now) {
     if (typeof cacheExpiresAt !== "string" || cacheExpiresAt.length === 0)
         return false;
@@ -91,7 +92,8 @@ export function decideFromFailure(detail) {
     // as a reason too. Everything else stays lookup_failed alone.
     if (detail === "rate_limited")
         reasons.push("rate_limited");
-    return refuse(reasons, `The trust check did not return an answer (${detail}). No answer is not an ALLOW — re-check before paying.`);
+    const limitHint = detail === "rate_limited" ? ` ${PRO_KEYLESS_LIMIT_HINT}` : "";
+    return refuse(reasons, `The trust check did not return an answer (${detail}). No answer is not an ALLOW — re-check before paying.${limitHint}`);
 }
 function refuse(reasons, summary) {
     return { decision: "REFUSE", safe_to_pay: false, refuse_reasons: reasons, summary };
