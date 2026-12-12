@@ -1,3 +1,7 @@
+// ============================================================
+// NEGATIVE_OUTCOME_TYPES、POSITIVE_OUTCOME_TYPES、REQUIRED_INDEPENDENT_REPORTERS、OutcomeTrust、EMPTY_OUTCOME_TRUST、OutcomeAdjustment、applyOutcomeAdjustment を export する。
+// 入口: NEGATIVE_OUTCOME_TYPES、POSITIVE_OUTCOME_TYPES、REQUIRED_INDEPENDENT_REPORTERS、OutcomeTrust、EMPTY_OUTCOME_TRUST、OutcomeAdjustment、applyOutcomeAdjustment。
+// ============================================================
 import type { WalletOutcomeRow } from "@/lib/db/outcome-writer";
 
 /**

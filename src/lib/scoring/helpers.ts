@@ -1,3 +1,7 @@
+// ============================================================
+// SELF_ATTESTED_CEILING、VerifiableEvidenceInputs、hasVerifiableEvidence、capForVerifiableEvidence、toRecommendation、normalizeWalletScore、scoreIdentity、scoreReputation、ほか 12 個 を export する。
+// 入口: SELF_ATTESTED_CEILING、VerifiableEvidenceInputs、hasVerifiableEvidence、capForVerifiableEvidence、toRecommendation、normalizeWalletScore、scoreIdentity、scoreReputation、dampenReputationForSybil、X402_NO_HISTORY_SCORE、scoreX402Payments、L1PurchaseStats、ほか 8 個。
+// ============================================================
 import type { Address } from "viem";
 import { SCORE_THRESHOLDS, SCORE_WEIGHTS } from "@/lib/chain/config";
 import type { Recommendation, ScoreBreakdown } from "./types";

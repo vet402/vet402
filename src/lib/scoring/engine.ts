@@ -1,3 +1,7 @@
+// ============================================================
+// reportSignalDegraded、invalidateScoreCache、scoreAgentById、scoreWallet を export する。
+// 入口: reportSignalDegraded、invalidateScoreCache、scoreAgentById、scoreWallet。
+// ============================================================
 import { type Address } from "viem";
 import { readCanonicalAgentWallet } from "@/lib/chain/agent-wallet";
 import { resolveAgentIdByWallet } from "@/lib/chain/agent-resolver";

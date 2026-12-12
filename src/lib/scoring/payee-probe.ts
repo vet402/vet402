@@ -1,3 +1,7 @@
+// ============================================================
+// payeeProbeCacheTtlMs、PayeeProbe、resetPayeeProbeCache、runPayeeProbe、worstStatus を export する。
+// 入口: payeeProbeCacheTtlMs、PayeeProbe、resetPayeeProbeCache、runPayeeProbe、worstStatus。
+// ============================================================
 import { scorePayeeWallet } from "./payee-engine";
 import { withDeadline } from "@/lib/util/deadline";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
