@@ -10,6 +10,10 @@ import { GUIDE_CHAINS } from "@/components/site/x402-guides";
 import { getAllPosts } from "@/lib/blog";
 import { OWN_ORIGINS } from "@/lib/decision/lookup-caller";
 import { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { sellerHostIsListed } from "@/lib/sellers/board";
+import { parseSellerHostParam } from "@/lib/sellers/host";
+import { readPurchasedHosts, readSellerBoard } from "@/lib/sellers/reader";
 import { SITE_URL } from "@/lib/site-url";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
@@ -197,6 +201,21 @@ export function pathGroup(pathname: string): string {
   return "other";
 }
 
+/**
+ * /sellers/<host> の生パスから、数える host を出す。
+ * track() は props を送らないので、host は pathname（body の p）にしか無い。
+ * pathGroup が /sellers/[host] に束ねる前の文字列を渡す。静的パス（/sellers/plan 等）と
+ * parseSellerHostParam が落とす形（空・253 文字超・制御文字・ポート以外の記号）は null。
+ * 小文字・前後空白・末尾の数値ポートは parseSellerHostParam が揃える。
+ */
+export function sellerPageViewHost(pathname: string): string | null {
+  const p = stripPath(pathname);
+  if (STATIC_SITE_PATHS.has(p)) return null;
+  const m = /^\/sellers\/([^/]+)$/.exec(p);
+  if (!m) return null;
+  return parseSellerHostParam(m[1]);
+}
+
 function hostSuffix(hostname: string, suffix: string): boolean {
   const h = hostname.toLowerCase();
   const s = suffix.toLowerCase();
@@ -297,5 +316,52 @@ export function recordSiteEvent(payload: { event: string; path: string; source: 
     runAfterResponse(() => upsertSiteEvent(payload.event, path, source, now));
   } catch (error) {
     logAndSwallowSafe("site_events.schedule")(error);
+  }
+}
+
+/**
+ * seller_page_view だけ、生パスの host を seller_page_views_daily に足す。
+ * site_events_daily の (event, path, source) は recordSiteEvent のまま。
+ * 一覧に無い host は足さない。表が無い（42P01 / 42703）ときは黙って戻る。
+ */
+export function recordSellerPageView(event: string, rawPath: string): void {
+  try {
+    if (event !== "seller_page_view") return;
+    const host = sellerPageViewHost(rawPath);
+    if (!host) return;
+    const now = new Date();
+    runAfterResponse(() => upsertSellerPageView(host, now));
+  } catch (error) {
+    logAndSwallowSafe("seller_page_views.schedule")(error);
+  }
+}
+
+async function upsertSellerPageView(host: string, now: Date): Promise<void> {
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("seller_page_views.record")(error);
+    return;
+  }
+  if (!db) return;
+  try {
+    const [board, purchasedHosts] = await Promise.all([readSellerBoard(db), readPurchasedHosts(db)]);
+    if (!sellerHostIsListed(host, board, purchasedHosts)) return;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("seller_page_views.list")(error);
+    return;
+  }
+  const day = now.toISOString().slice(0, 10);
+  try {
+    await db.execute(
+      sql`INSERT INTO seller_page_views_daily (day, host, count)
+          VALUES (${day}::date, ${host}, 1)
+          ON CONFLICT (day, host) DO UPDATE SET count = seller_page_views_daily.count + 1`,
+    );
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("seller_page_views.record")(error);
   }
 }

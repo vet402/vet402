@@ -13,6 +13,7 @@ import {
 import {
   homeResultStateSource,
   pathGroup,
+  recordSellerPageView,
   recordSiteEvent,
   shouldCount,
   sourceLabel,
@@ -103,6 +104,7 @@ export async function POST(request: NextRequest) {
     path: pathGroup(pathRaw),
     source,
   });
+  recordSellerPageView(event, pathRaw);
 
   return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
 }

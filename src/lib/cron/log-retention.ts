@@ -39,6 +39,11 @@ export type PurgeLogsResult = {
    * null when the tables are not in this database yet.
    */
   keylessDecisionCallerDaysDeleted: number | null;
+  /**
+   * seller_page_views_daily rows older than SELLER_PAGE_VIEW_RETENTION_DAYS (2026-12-12).
+   * null when the table does not exist yet (DDL not applied) — not the same as 0 deleted.
+   */
+  sellerPageViewsDeleted: number | null;
 };
 
 /** 日次の呼び手の回数の行を残す日数。塩は UTC の当日だけ残し、回数の行は 90 日残す。 */
@@ -46,6 +51,9 @@ export const KEYLESS_DECISION_CALLER_RETENTION_DAYS = 90;
 
 /** decision_lookup_callers の保持日数。C2 の昇格は直近 7 日の問い合わせを見るので、それより 1 日長く持つ。 */
 export const LOOKUP_CALLER_RETENTION_DAYS = 8;
+
+/** seller_page_views_daily の保持日数。これより古い UTC 日の行を消す（day < 今日 UTC − 400 日）。 */
+export const SELLER_PAGE_VIEW_RETENTION_DAYS = 400;
 
 function cutoffDate(days: number): Date {
   return new Date(Date.now() - days * MS_PER_DAY);
@@ -209,7 +217,20 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
     if (!isMissingSchemaError(error)) throw error;
   }
 
+  // 2026-12-12: /sellers/<host> の日次件数。host 名は公開の売り手名で、人には結び付かない。400 日より古い UTC 日を消す。
+  // 表がまだ無い環境（DDL 未適用）では他の掃除を落とさない——null で返す。
+  let sellerPageViewsDeleted: number | null = null;
+  try {
+    const sellerCutoff = new Date(Date.now() - SELLER_PAGE_VIEW_RETENTION_DAYS * MS_PER_DAY).toISOString().slice(0, 10);
+    sellerPageViewsDeleted = sqlDeleteCount(
+      await db.execute(sql`DELETE FROM seller_page_views_daily WHERE day < ${sellerCutoff}::date`),
+    );
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
   return {
+    sellerPageViewsDeleted,
     lookupCallersDeleted,
     keylessDecisionCallerDaysDeleted,
     keylessDailyUsageDeleted,

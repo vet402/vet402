@@ -246,7 +246,10 @@ export default async function PrivacyPage() {
               check, or the id of the copied prompt. The URL typed into the check is not part of this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
-              counts, so a count cannot be tied to a person
+              counts, so a count cannot be tied to a person. For a host on the seller list, vet402 also keeps
+              a count of visits to the seller page for that host per UTC day in <code>seller_page_views_daily</code>,
+              holding that day, the host name and the count, with no IP address, User Agent, hash, cookie
+              or identifier, and a scheduled job deletes rows older than 400 days
             </li>
             <li>
               <strong>Public usage stats</strong> (<code>/stats</code> and <code>/api/v1/stats/public</code>,

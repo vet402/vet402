@@ -2002,6 +2002,23 @@ export const siteEventsDaily = pgTable(
 );
 
 /**
+ * seller_page_views_daily（2026-12-12）— /sellers/<host> の来訪を (UTC 日, host, 件数) だけで数える。
+ * host は売り手の一覧（sellerHostIsListed）にあるものだけ。IP・User-Agent・ハッシュ・cookie は持たない。
+ * site_events_daily の path 集計とは別。公開の API には出さない。
+ * 保持は 400 日（log-retention の purge が消す）。
+ * SQL: scripts/sql/2026-12-12-seller-page-views-daily.sql
+ */
+export const sellerPageViewsDaily = pgTable(
+  "seller_page_views_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    host: text("host").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.host] }), index("seller_page_views_daily_day_idx").on(t.day)],
+);
+
+/**
  * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数。日・鍵・チェーン。
  * api_usage の課金・上限とは別の表（あちらは触らない）。鍵を消しても残るよう外部キーは置かない。
  * 公開するときは鍵 id を出さない。公開値は decision_usage_monthly_published に一度固定する。
