@@ -1,3 +1,7 @@
+// ============================================================
+// buildKeylessDailyLimitResponse を export する。
+// 入口: buildKeylessDailyLimitResponse。
+// ============================================================
 import { NextRequest, NextResponse } from "next/server";
 import { paidCheckConfigured, paidCheckRails } from "@/lib/paid-check/config";
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";

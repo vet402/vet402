@@ -1,3 +1,7 @@
+// ============================================================
+// KeylessDailySlot、tryConsumeKeylessDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp を export する。
+// 入口: KeylessDailySlot、tryConsumeKeylessDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

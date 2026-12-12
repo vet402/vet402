@@ -1,3 +1,7 @@
+// ============================================================
+// overageResource、overageX402Body、overageX402Headers、OVERAGE_EXPOSE_HEADERS、overageExposeHeaders を export する。
+// 入口: overageResource、overageX402Body、overageX402Headers、OVERAGE_EXPOSE_HEADERS、overageExposeHeaders。
+// ============================================================
 import { b64json, paymentRequirements } from "@/lib/x402/base-usdc";
 import { routeUrlOnly } from "@/lib/paid-check/bazaar";
 import { overagePriceAtomic } from "./config";
