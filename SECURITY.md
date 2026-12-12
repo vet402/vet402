@@ -13,3 +13,5 @@ Do not open a public issue for vulnerabilities in the purchase or scoring path.
 This is the same policy as the "Reporting security issues" section of
 [`CONTRIBUTING.md`](./CONTRIBUTING.md); this file exists so GitHub surfaces it in the
 repository's Security tab.
+
+elliptic 6.6.1 は既知・上流待ち・GHSA-848j-6mx2-7j84。
