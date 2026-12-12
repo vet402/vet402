@@ -1,3 +1,7 @@
+// ============================================================
+// BillingHealth、StoredPlan、CheckoutDisposition、checkoutDisposition、resolveAccountPlanFromStripe を export する。
+// 入口: BillingHealth、StoredPlan、CheckoutDisposition、checkoutDisposition、resolveAccountPlanFromStripe。
+// ============================================================
 import type { PaidPlan } from "./plans";
 
 export type BillingHealth = "ok" | "past_due" | "canceled";

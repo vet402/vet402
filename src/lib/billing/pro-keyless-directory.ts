@@ -1,3 +1,7 @@
+// ============================================================
+// KeylessDirectory、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory を export する。
+// 入口: KeylessDirectory、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory。
+// ============================================================
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
