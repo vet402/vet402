@@ -72,7 +72,6 @@ import {
   declaredPayTosFor,
   encodePaymentHeader,
   type ChallengeAccept,
-  evmChainFor,
   isArcL1Enabled,
   isArbitrumL1Enabled,
   isAvalancheL1Enabled,
@@ -146,7 +145,6 @@ import {
   isHederaL1Enabled,
   loadHederaPayer,
   readHederaExchangeRate,
-  tinybarsToLedgerUnits,
   wouldExceedHederaTotalCap,
   type HederaExchangeRate,
   type HederaNetwork,
@@ -221,6 +219,7 @@ import {
   promotePinnedPurchaseCandidates,
   type PinnedPurchaseMeta,
 } from "./pinned-purchases";
+import { buildLedgerPayment, STELLAR_PUBNET_CAIP2 } from "./l1/build-payment";
 import { precheckPurchaseAccept } from "./l1/precheck";
 
 import {
@@ -232,6 +231,7 @@ import {
   type SellerRetestRequest,
 } from "./seller-retest-requests";
 
+export { purchaseLedgerNetwork } from "./l1/build-payment";
 
 export type L1BatchSummary = {
   attempted: number;
@@ -597,20 +597,10 @@ type Candidate = {
  * 1 度でも出た endpoint にも渡さない。
  */
 /**
- * Stellar pubnet の定数。stellar402-payer.ts と同じ文字列。ここから static import しない
+ * Stellar の USDC。stellar402-payer.ts と同じ文字列。そこからは static import しない
  * （旗 OFF のとき `@x402/stellar` を読まない。署名器は loadStellarPayerModule だけが読む）。
+ * pubnet の CAIP-2 は l1/build-payment.ts の STELLAR_PUBNET_CAIP2。
  */
-const STELLAR_PUBNET_CAIP2 = "stellar:pubnet";
-
-/**
- * 行に書く network。Stellar は壁の文字列を使わない（完全一致で選んでも、表記は定数に固定する）。
- * 壁の値をそのまま書く変異は、壁が定数と違う文字列でも定数を返すことで落ちる。
- */
-export function purchaseLedgerNetwork(input: { isXrpl: boolean; isStellar: boolean; acceptNetwork: string }): string {
-  if (input.isXrpl) return XRPL_MAINNET_CAIP2;
-  if (input.isStellar) return STELLAR_PUBNET_CAIP2;
-  return input.acceptNetwork;
-}
 const STELLAR_USDC_CLASSIC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
 const STELLAR_USDC_SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 
@@ -4901,31 +4891,27 @@ async function purchaseOne(input: {
       return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_total_cap" };
     }
   }
-  const amount: bigint =
-    isHedera && hederaRate && hederaTinybars !== null
-      ? tinybarsToLedgerUnits(hederaTinybars, hederaRate)
-      : "amountUnits" in selection
-        ? (selection.amountUnits as bigint)
-        : BigInt(accept.amount);
-  // 台帳に残す Hedera の事実（照合は nativeAmount の tinybar で完全一致を見る・settlement-verify-hedera.ts）。
-  const hederaMeta =
-    isHedera && hederaRate && hederaTinybars !== null
-      ? {
-          asset: HBAR_ASSET,
-          nativeAmount: String(hederaTinybars),
-          feePayer: typeof accept.extra?.feePayer === "string" ? accept.extra.feePayer : null,
-          exchangeRate: {
-            source: "hedera_mirror_node_network_exchangerate",
-            centEquivalent: String(hederaRate.centEquivalent),
-            hbarEquivalent: String(hederaRate.hbarEquivalent),
-            expirationTime: hederaRate.expirationTime,
-          },
-        }
-      : null;
-  const amountUnitsText = String(amount);
-  // 行に書く network は定数（2026-09-17 レビュー #1）。selectXrplAccept は完全一致しか通さないので accept.network と
-  // 同じ値だが、別枠の `LIKE 'xrpl:%'` と照合の `=== "xrpl:0"` が壁の表記に依存しないことをここで固定する。
-  const ledgerNetwork = purchaseLedgerNetwork({ isXrpl, isStellar, acceptNetwork: accept.network });
+  // 額・台帳の network / asset・残高の chain。予約の DB 読み（resolveBlindPurchasePlan）より前。payTo は変えない。
+  const {
+    amount,
+    amountUnitsText,
+    hederaMeta,
+    ledgerNetwork,
+    ledgerAsset,
+    payerChain,
+  } = buildLedgerPayment({
+    isHedera,
+    isXrpl,
+    isStellar,
+    isTempo,
+    isSolana,
+    hederaRate,
+    hederaTinybars,
+    selection,
+    accept,
+    stellarUsdcClassic: STELLAR_USDC_CLASSIC,
+    stellarUsdcSac: STELLAR_USDC_SAC,
+  });
   const blindPlan = blindSampleAllowed
     ? await resolveBlindPurchasePlan({
         db,
@@ -4942,30 +4928,6 @@ async function purchaseOne(input: {
     requestUserAgentKind = "blind";
     blindRowExtras = { blindUntil: blindPlan.blindUntil, blindSalt: blindPlan.blindSalt };
   }
-  // asset も定数の大文字 hex で書く（2026-09-18 レビュー S2）: 壁が `RLUSD` リテラルや小文字 hex を名乗っても、
-  // 台帳・照合・索引（index-xrpl.ts）が同じ 1 つの表記を読む。封筒の accepted には壁の原文をそのまま返す。
-  // Arc も定数で書く（2026-09-19 レビュー N3）: selectAccept は固定 USDC と大小無視で一致した accept しか通さないので
-  // 同じアドレスだが、台帳の表記を壁の書き方に依存させない。Base は従来どおり壁の原文。
-  // Celo も定数で書く（2026-10-10・Arc と同じ理由）。
-  const ledgerAsset = isXrpl
-    ? RLUSD_CURRENCY_HEX
-    : isStellar
-      ? accept.asset === STELLAR_USDC_CLASSIC
-        ? STELLAR_USDC_CLASSIC
-        : STELLAR_USDC_SAC
-      : isHedera
-      ? HBAR_ASSET
-      : accept.network === ARC_CAIP2
-      ? ARC_CHAIN.usdc
-      : accept.network === CELO_CAIP2
-        ? CELO_CHAIN.usdc
-        : accept.network === BNB_CAIP2
-          ? BNB_CHAIN.usdc
-          : accept.network === ARBITRUM_CAIP2
-            ? ARBITRUM_CHAIN.usdc
-            : accept.network === AVALANCHE_CAIP2
-              ? AVALANCHE_CHAIN.usdc
-              : accept.asset;
   // 支払い付き POST の本文（2026-09-17 Issue #29）。売り手が 402 で宣言した input.body を
   // そのまま送り、無ければ従来どおり `{}`。規則は declared-input.ts。
   // 2026-11-22（オーナー承認）: 宣言が無いとき、operator の行だけ一覧の例の本文を送る（selectPaidRequestBody の順）。
@@ -5143,8 +5105,7 @@ async function purchaseOne(input: {
   // XRPL（2026-09-17）は独立の seed。残高は RLUSD + 手数料ぶんの XRP（payer-funds.ts）。
   // Celo（2026-10-10）も同じ: 同じ EOA だが Celo の USDC は別。ここで "celo" に分けないと、Celo の accept に署名する前に
   // **Base の残高**を見てしまう（Celo が空でも署名し、売り手の 402 を settle_failed として記録する——Issue #29 と同じ事故）。
-  const evmPayChainId = evmChainFor(accept.network)?.chainId;
-  const payerChain: PayerChain = isTempo ? "tempo" : isSolana ? "solana" : isXrpl ? "xrpl" : isStellar ? "stellar" : isHedera ? "hedera" : evmPayChainId === 5042 ? "arc" : evmPayChainId === 42220 ? "celo" : evmPayChainId === 56 ? "bnb" : evmPayChainId === 42161 ? "arbitrum" : evmPayChainId === 43114 ? "avalanche" : "base";
+  // payerChain は buildLedgerPayment（arc_gateway は含めない。Gateway の残高は直下の枝）。
   const payerOwner = isSolana
     ? solanaKeypair!.publicKey.toBase58()
     : isXrpl
