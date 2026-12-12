@@ -631,6 +631,8 @@ export interface OtherChainListing {
   chain: string;
   /** x402_endpoints.status. Absent means the row was not read as delisted. */
   catalogStatus?: string | null;
+  /** x402_endpoints.network（カタログの代表 network）。Base の頁に足す出品を選ぶのに使う。 */
+  catalogNetwork?: string | null;
   latest: ShownRow;
 }
 
@@ -661,6 +663,7 @@ export function buildSellerOtherChains(
       resourceKey: r.resourceKey,
       chain: paymentChainLabel(r.facts.network ?? r.catalogNetwork ?? ""),
       catalogStatus: r.catalogStatus ?? null,
+      catalogNetwork: r.catalogNetwork,
       latest: showRow(r.facts, undefined, nowOf(fetchedAt)),
     }))
     .sort(
@@ -668,6 +671,29 @@ export function buildSellerOtherChains(
         b.latest.facts.attemptedAt.localeCompare(a.latest.facts.attemptedAt) || a.resourceKey.localeCompare(b.resourceKey),
     );
   return { fetchedAt, host, listings };
+}
+
+const BASE_NETWORK_IDS: readonly string[] = ["eip155:8453", "base"];
+const isBaseNetworkId = (n: string | null | undefined) => !!n && BASE_NETWORK_IDS.includes(n.toLowerCase());
+
+/**
+ * Base の頁に足す、Base 以外の出品（2026-12-12）。Base の出品が 1 本でもある host の頁は Base の出品だけを出していて、
+ * 別のチェーンにだけある出品（例: Solana の出品を毎日買って届いていない）が頁のどこにも出なかった。
+ * カタログの network も最新の購入行の network も Base でない出品だけを返す（Base の出品の別チェーンの購入は
+ * 既に otherChain として Base の行に出ているので重ねない）。
+ */
+export function sellerNonBaseListings(other: SellerOtherChains | null): OtherChainListing[] {
+  if (!other) return [];
+  return other.listings.filter((l) => !isBaseNetworkId(l.catalogNetwork ?? null) && !isBaseNetworkId(l.latest.facts.network));
+}
+
+/** 題の「last bought」: Base の頁の値と、足した Base 以外の出品の最新の settled の新しい方。 */
+export function sellerLastBoughtAtWithOtherChains(baseLastBoughtAt: string | null, extra: readonly OtherChainListing[]): string | null {
+  let at = baseLastBoughtAt;
+  for (const l of extra) {
+    if (l.latest.facts.status === "settled" && (!at || l.latest.facts.attemptedAt > at)) at = l.latest.facts.attemptedAt;
+  }
+  return at;
 }
 
 export type SellerPageData =

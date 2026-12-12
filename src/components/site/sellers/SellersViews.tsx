@@ -1552,6 +1552,78 @@ function OtherChainResult({ l }: { l: SellerOtherChains["listings"][number] }) {
   );
 }
 
+/** 出品ごとの最新の購入（チェーンを問わない）。他チェーンの簡易頁と、Base の頁に足す節の両方で使う。 */
+function OtherChainListingsTable({ listings }: { listings: readonly SellerOtherChains["listings"][number][] }) {
+  return (
+  <TableScroll label="Listings of this seller that vet402 bought, most recent purchase first">
+    <table className="fact-table">
+      <caption className="sr-only">Listings of this seller that vet402 bought, most recent purchase first</caption>
+      <thead>
+        <tr>
+          <th scope="col">Listing record</th>
+          <th scope="col">Chain</th>
+          <th scope="col">Latest purchase</th>
+          <th scope="col">Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        {listings.map((l) => (
+          <tr key={l.endpointId}>
+            <td>
+              <Link href={`/observatory/e/${l.endpointId}`} className="block max-w-[14rem] break-all underline sm:max-w-[26rem]">
+                {l.resourceKey}
+              </Link>
+              <span className="block text-xs font-normal">
+                <NotifyLink endpointId={l.endpointId} />
+              </span>
+            </td>
+            <td className="whitespace-nowrap">
+              {l.chain}
+              {l.latest.facts.network ? (
+                <>
+                  {" "}
+                  <code>{l.latest.facts.network}</code>
+                </>
+              ) : null}
+            </td>
+            <td className="whitespace-nowrap">{fmtUtc(l.latest.facts.attemptedAt)}</td>
+            <td className={!purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) && l.latest.bucket !== "delivered" ? "text-block-ink font-semibold" : ""}>
+              {purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) ? (
+                <>
+                  {WITHDRAWN_FROM_CATALOG}
+                  <span className="block text-xs font-normal text-brand-lift">{withdrawnL0FailNote()}</span>
+                </>
+              ) : (
+                <OtherChainResult l={l} />
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </TableScroll>  );
+}
+
+/**
+ * Base の頁に足す節（2026-12-12）: Base 以外のチェーンにだけある出品。Base の頁は Base の出品しか出しておらず、
+ * 毎日買っている別チェーンの出品の結果が頁のどこにも無かった。
+ */
+export function SellerNonBaseListingsSection({ host, listings }: { host: string; listings: readonly SellerOtherChains["listings"][number][] }) {
+  if (listings.length === 0) return null;
+  return (
+    <section aria-labelledby="seller-other-chain-listings" className="mt-8">
+      <h2 id="seller-other-chain-listings" className="doc-h2">
+        Listings on other chains
+      </h2>
+      <p className="doc-p">
+        {host} also has listings outside Base, on {chainPhrase(listings.map((l) => l.chain))}. vet402 bought them too. The
+        latest purchase of each is below.
+      </p>
+      <OtherChainListingsTable listings={listings} />
+    </section>
+  );
+}
+
 export function SellerOtherChainsView({
   other,
   lostSales = null,
@@ -1577,53 +1649,7 @@ export function SellerOtherChainsView({
         .
       </p>
       <SellerLostSalesSection report={lostSales} unreadable={lostSalesUnreadable} />
-      <TableScroll label="Listings of this seller that vet402 bought, most recent purchase first">
-        <table className="fact-table">
-          <caption className="sr-only">Listings of this seller that vet402 bought, most recent purchase first</caption>
-          <thead>
-            <tr>
-              <th scope="col">Listing record</th>
-              <th scope="col">Chain</th>
-              <th scope="col">Latest purchase</th>
-              <th scope="col">Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {other.listings.map((l) => (
-              <tr key={l.endpointId}>
-                <td>
-                  <Link href={`/observatory/e/${l.endpointId}`} className="block max-w-[14rem] break-all underline sm:max-w-[26rem]">
-                    {l.resourceKey}
-                  </Link>
-                  <span className="block text-xs font-normal">
-                    <NotifyLink endpointId={l.endpointId} />
-                  </span>
-                </td>
-                <td className="whitespace-nowrap">
-                  {l.chain}
-                  {l.latest.facts.network ? (
-                    <>
-                      {" "}
-                      <code>{l.latest.facts.network}</code>
-                    </>
-                  ) : null}
-                </td>
-                <td className="whitespace-nowrap">{fmtUtc(l.latest.facts.attemptedAt)}</td>
-                <td className={!purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) && l.latest.bucket !== "delivered" ? "text-block-ink font-semibold" : ""}>
-                  {purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status) ? (
-                    <>
-                      {WITHDRAWN_FROM_CATALOG}
-                      <span className="block text-xs font-normal text-brand-lift">{withdrawnL0FailNote()}</span>
-                    </>
-                  ) : (
-                    <OtherChainResult l={l} />
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </TableScroll>
+      <OtherChainListingsTable listings={other.listings} />
       <p className="doc-p">
         Think a row is wrong? Open the listing&apos;s record and use &ldquo;Dispute this record&rdquo; there (
         <Link href="/observatory/methodology" className="underline">

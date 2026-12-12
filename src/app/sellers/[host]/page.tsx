@@ -8,7 +8,14 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { applySellerShareMeta } from "@/lib/og/seller-og";
 import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
-import { resolveSellerPage, sellerHeadline, sellerLastBoughtAt, type SellerPageData } from "@/lib/sellers/board";
+import {
+  resolveSellerPage,
+  sellerHeadline,
+  sellerLastBoughtAt,
+  sellerLastBoughtAtWithOtherChains,
+  sellerNonBaseListings,
+  type SellerPageData,
+} from "@/lib/sellers/board";
 import type { SellerLostSales } from "@/lib/sellers/lost-sales";
 import {
   getPurchasedHostsCached,
@@ -24,6 +31,7 @@ import { getIndexableSellerHostsCached } from "@/lib/sellers/seller-index";
 import {
   SellerDetailView,
   SellerOtherChainsView,
+  SellerNonBaseListingsSection,
   SellersNotice,
   sellerHeading,
   sellerOtherChainsTitle,
@@ -124,7 +132,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // 2026-09-28 SEO 監査: layout の template（"%s | vet402"）を通さず、長さを見て接尾辞を
   // 付けるかどうかを sellerPageTitle が決める。OG/Twitter の表題は素のまま（site_name が担う）。
   // 2026-12-08 SEO: <title> names the newest settled purchase date ("last bought"), not the newest attempt.
-  const lastBoughtAt = detailForTitle ? sellerLastBoughtAt(detailForTitle) : null;
+  // 2026-12-12: Base 以外のチェーンにだけある出品も頁に出すので、題の日付もその最新の settled を含める。
+  const extraForTitle = sellerNonBaseListings(await getSellerOtherChainsCached(host).catch(() => null));
+  const lastBoughtAt = sellerLastBoughtAtWithOtherChains(detailForTitle ? sellerLastBoughtAt(detailForTitle) : null, extraForTitle);
   return { ...meta, title: { absolute: sellerPageTitle(host, lastBoughtAt) } };
 }
 
@@ -169,6 +179,8 @@ export default async function SellerPage({ params, searchParams }: Props) {
     );
   }
   const detail = data.detail;
+  // 2026-12-12: Base の出品がある host でも、Base 以外のチェーンにだけある出品を頁に出す（読めなければ節を出さない）。
+  const nonBaseListings = sellerNonBaseListings(await getSellerOtherChainsCached(detail.host).catch(() => null));
   const indexable = await sellerIndexGateForHost(detail.host);
   const reputationSummaryHref = await loadSellerPageReputationCrossLink(detail).catch(() => null);
   const cardListingUrl = primaryListingUrl(detail);
@@ -252,6 +264,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
                 .
               </p>
             ) : null}
+            <SellerNonBaseListingsSection host={detail.host} listings={nonBaseListings} />
             <SellerCalledVsDeliveredSection host={detail.host} />
             <SellerRefundSection host={detail.host} />
             <SellerErc8004Section host={detail.host} />
