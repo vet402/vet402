@@ -1,3 +1,7 @@
+// ============================================================
+// 旧 0-100 スコアの payee（受取側ウォレット）エンジン。
+// 非推奨 API GET /api/v1/payees/{address}/score の裏側（scorePayeeWallet）。
+// ============================================================
 import { erc20Abi, type Address } from "viem";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { fetchErc20TransferWindow, fetchNativeTransferWindow } from "@/lib/chain/transfer-window";
