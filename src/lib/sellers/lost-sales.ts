@@ -5,9 +5,10 @@
 // 売り手側ではない行は集計に入れない。理由の語が無い 69 件と HTTP 308 は、vet402 の要求や待ちが原因だとは
 // 行に書いていない。その原因を書くと、行より強い断定になる。
 //
-// exactTransfers が null は未読である。0 と置かない。delivered_no_receipt の「決済して」は、記録された本数が
-// 0 の行だけ。着金あり（1 以上）と未読は売り手側にしない。宣言や accept の片側が空の price / payTo も同じで、
-// 比べる値が行に無い行は売り手側にしない。他の区分は、その文が主張する語・HTTP・受領が行にあるときだけ売り手側。
+// exactTransfers が null は未読である。0 と置かない。delivered_no_receipt は本文が届いた事実であり、
+// 着金の有無は行の売り手側の欄ではない。どの網でも受けそこねに数えず、本文がある行だけを
+// 「数えない」側へ出す。宣言や accept の片側が空の price / payTo も、比べる値が行に無い行は売り手側にしない。
+// 他の区分は、その文が主張する語・HTTP・受領が行にあるときだけ売り手側。
 
 export const LOST_SALES_WINDOW_DAYS = 30;
 
@@ -18,7 +19,6 @@ export const SELLER_LOST_KINDS = [
   "hedera_asset_unsupported",
   "price_mismatch",
   "payto_mismatch",
-  "delivered_no_receipt",
   "free_tier_exhausted",
   "worker_subrequest_limit",
   "request_failed_not_settled",
@@ -34,7 +34,6 @@ export const LOST_SALE_LABEL: Record<SellerLostKind, string> = {
   hedera_asset_unsupported: "Hedera had no exact accept vet402 signs",
   price_mismatch: "The 402 amount differed from the declared amount",
   payto_mismatch: "The 402 payTo differed from the declared address",
-  delivered_no_receipt: "HTTP 200 returned a body and no PAYMENT-RESPONSE",
   free_tier_exhausted: "The response named free_tier_exhausted",
   worker_subrequest_limit: "The response named the Worker subrequest limit",
   request_failed_not_settled: "The PAYMENT-RESPONSE named request_failed_not_settled",
@@ -48,7 +47,6 @@ export const LOST_SALE_FIX: Record<SellerLostKind, string> = {
   hedera_asset_unsupported: "On Hedera, offer an exact scheme vet402 signs: HBAR, with Blocky402 as the fee payer.",
   price_mismatch: "Make the 402 amount the same as the amount declared on the listing.",
   payto_mismatch: "Make the 402 payTo the same as the address declared for that network.",
-  delivered_no_receipt: "Settle the payment and return a PAYMENT-RESPONSE with the 200, when the route is meant to charge.",
   free_tier_exhausted: "Do not place a paid route behind the shared free tier.",
   worker_subrequest_limit: "Raise the Worker subrequest limit.",
   request_failed_not_settled: "Return the settlement transaction in the PAYMENT-RESPONSE.",
@@ -76,7 +74,23 @@ export interface LostSaleEvidence {
   hasTx: boolean;
 }
 
-export type LostSaleClass = { side: "seller"; kind: SellerLostKind } | { side: "not_seller"; kind: string };
+/** 本文が届き、受領証が無い。売り手の受けそこねには数えない。直し方は付けない。 */
+export const DELIVERED_RECEIPT_NOTE =
+  "Delivered; the receipt was missing, so vet402 checks the chain before counting it";
+
+export type LostSaleClass =
+  | { side: "seller"; kind: SellerLostKind }
+  | { side: "not_counted"; kind: "delivered_no_receipt" }
+  | { side: "not_seller"; kind: string };
+
+function asNotCounted(): LostSaleClass {
+  return { side: "not_counted", kind: "delivered_no_receipt" };
+}
+
+/** HTTP 200 で本文があり、tx が無い。status 名だけでは本文到達とは言わない。 */
+function deliveredBody(row: LostSaleEvidence): boolean {
+  return row.status === "delivered_no_receipt" && row.httpStatusPaid === 200 && row.payloadNonEmpty === true && !row.hasTx;
+}
 
 const HTTP_4XX_NOT_402 = new Set([400, 422, 404, 401, 403, 409, 415]);
 const CDP_PREFIX = "Facilitator settle failed";
@@ -97,11 +111,6 @@ function asNotSeller(kind: string): LostSaleClass {
 function recordedMismatch(left: string | null, right: string | null): boolean {
   if (left === null || right === null || left === "" || right === "") return false;
   return left !== right;
-}
-
-function spentPositive(spent: string): boolean {
-  if (!/^[0-9]+$/.test(spent)) return false;
-  return BigInt(spent) > 0n;
 }
 
 function onTempo(row: LostSaleEvidence): boolean {
@@ -155,17 +164,7 @@ export function classifyLostSale(row: LostSaleEvidence): LostSaleClass {
     return hit ? asSeller("payto_mismatch") : asNotSeller("payto_evidence_missing");
   }
   if (row.status === "delivered_no_receipt") {
-    if (
-      row.httpStatusPaid === 200 &&
-      row.payloadNonEmpty === true &&
-      !row.hasTx &&
-      row.hasNonce &&
-      spentPositive(row.spentUnits) &&
-      row.exactTransfers === 0
-    ) {
-      return asSeller("delivered_no_receipt");
-    }
-    return asNotSeller("delivered_evidence_missing");
+    return deliveredBody(row) ? asNotCounted() : asNotSeller("delivered_evidence_missing");
   }
   return asNotSeller("out_of_scope");
 }
@@ -201,20 +200,64 @@ export interface LostSaleCategory {
   latest: LostSaleLatest;
 }
 
+/** 受けそこねに数えない。fix は持たない。 */
+export interface LostSaleNotCounted {
+  kind: "delivered_no_receipt";
+  count: number;
+  note: typeof DELIVERED_RECEIPT_NOTE;
+  listings: LostSaleListing[];
+  latest: LostSaleLatest;
+}
+
 export interface SellerLostSales {
   ok: true;
   windowDays: typeof LOST_SALES_WINDOW_DAYS;
   fetchedAt: string;
   categories: LostSaleCategory[];
+  notCounted: LostSaleNotCounted[];
 }
 
 /** capped は上限を超えた読み。件数を途中まで出さない。 */
 export type SellerLostSalesRead = SellerLostSales | { ok: false; reason: "capped" };
 
+function bundle(list: readonly LostSaleAttempt[]): { listings: LostSaleListing[]; latest: LostSaleLatest } | null {
+  const byEndpoint = new Map<string, LostSaleListing>();
+  let latest = list[0];
+  if (!latest) return null;
+  for (const row of list) {
+    const cur = byEndpoint.get(row.endpointId) ?? {
+      endpointId: row.endpointId,
+      resourceKey: row.resourceKey,
+      resourceUrl: row.resourceUrl,
+      count: 0,
+    };
+    cur.count += 1;
+    byEndpoint.set(row.endpointId, cur);
+    if (row.attemptedAt > latest.attemptedAt || (row.attemptedAt === latest.attemptedAt && row.endpointId < latest.endpointId)) {
+      latest = row;
+    }
+  }
+  const listings = [...byEndpoint.values()].sort((a, b) => b.count - a.count || a.resourceKey.localeCompare(b.resourceKey));
+  return {
+    listings,
+    latest: {
+      endpointId: latest.endpointId,
+      resourceKey: latest.resourceKey,
+      resourceUrl: latest.resourceUrl,
+      attemptedAt: latest.attemptedAt,
+    },
+  };
+}
+
 export function summarizeLostSales(rows: readonly LostSaleAttempt[], fetchedAt: string): SellerLostSales {
   const groups = new Map<SellerLostKind, LostSaleAttempt[]>();
+  const aside: LostSaleAttempt[] = [];
   for (const row of rows) {
     const got = classifyLostSale(row.evidence);
+    if (got.side === "not_counted") {
+      aside.push(row);
+      continue;
+    }
     if (got.side !== "seller") continue;
     const list = groups.get(got.kind) ?? [];
     list.push(row);
@@ -222,39 +265,23 @@ export function summarizeLostSales(rows: readonly LostSaleAttempt[], fetchedAt: 
   }
   const categories: LostSaleCategory[] = [];
   for (const [kind, list] of groups) {
-    const byEndpoint = new Map<string, LostSaleListing>();
-    let latest = list[0];
-    if (!latest) continue;
-    for (const row of list) {
-      const cur = byEndpoint.get(row.endpointId) ?? {
-        endpointId: row.endpointId,
-        resourceKey: row.resourceKey,
-        resourceUrl: row.resourceUrl,
-        count: 0,
-      };
-      cur.count += 1;
-      byEndpoint.set(row.endpointId, cur);
-      if (row.attemptedAt > latest.attemptedAt || (row.attemptedAt === latest.attemptedAt && row.endpointId < latest.endpointId)) {
-        latest = row;
-      }
-    }
-    const listings = [...byEndpoint.values()].sort((a, b) => b.count - a.count || a.resourceKey.localeCompare(b.resourceKey));
+    const packed = bundle(list);
+    if (!packed) continue;
     categories.push({
       kind,
       count: list.length,
       label: LOST_SALE_LABEL[kind],
       fix: LOST_SALE_FIX[kind],
-      listings,
-      latest: {
-        endpointId: latest.endpointId,
-        resourceKey: latest.resourceKey,
-        resourceUrl: latest.resourceUrl,
-        attemptedAt: latest.attemptedAt,
-      },
+      listings: packed.listings,
+      latest: packed.latest,
     });
   }
   categories.sort((a, b) => b.count - a.count || a.kind.localeCompare(b.kind));
-  return { ok: true, windowDays: LOST_SALES_WINDOW_DAYS, fetchedAt, categories };
+  const packedAside = bundle(aside);
+  const notCounted: LostSaleNotCounted[] = packedAside
+    ? [{ kind: "delivered_no_receipt", count: aside.length, note: DELIVERED_RECEIPT_NOTE, listings: packedAside.listings, latest: packedAside.latest }]
+    : [];
+  return { ok: true, windowDays: LOST_SALES_WINDOW_DAYS, fetchedAt, categories, notCounted };
 }
 
 function strOrNull(v: unknown): string | null {
@@ -346,9 +373,18 @@ export interface LostSalesMcpCategory {
   latest_example: { at: string; url: string; record_url: string };
 }
 
+export interface LostSalesMcpNotCounted {
+  kind: "delivered_no_receipt";
+  count: number;
+  note: typeof DELIVERED_RECEIPT_NOTE;
+  listings: LostSalesMcpListing[];
+  latest_example: { at: string; url: string; record_url: string };
+}
+
 export interface LostSalesMcp {
   window_days: typeof LOST_SALES_WINDOW_DAYS;
   categories: LostSalesMcpCategory[];
+  not_counted_against_you: LostSalesMcpNotCounted[];
 }
 
 function publicListingUrl(raw: string, fallback: string): string {
@@ -361,6 +397,13 @@ function publicListingUrl(raw: string, fallback: string): string {
   return fallback;
 }
 
+function mcpListings(listings: readonly LostSaleListing[], absoluteRecord: (path: string) => string): LostSalesMcpListing[] {
+  return listings.map((l) => {
+    const record = absoluteRecord(lostSaleRecordPath(l.endpointId));
+    return { url: publicListingUrl(l.resourceUrl, record), count: l.count, record_url: record };
+  });
+}
+
 export function lostSalesMcpPayload(report: SellerLostSales, absoluteRecord: (path: string) => string): LostSalesMcp {
   return {
     window_days: report.windowDays,
@@ -371,10 +414,21 @@ export function lostSalesMcpPayload(report: SellerLostSales, absoluteRecord: (pa
         count: c.count,
         label: c.label,
         fix: c.fix,
-        listings: c.listings.map((l) => {
-          const record = absoluteRecord(lostSaleRecordPath(l.endpointId));
-          return { url: publicListingUrl(l.resourceUrl, record), count: l.count, record_url: record };
-        }),
+        listings: mcpListings(c.listings, absoluteRecord),
+        latest_example: {
+          at: c.latest.attemptedAt,
+          url: publicListingUrl(c.latest.resourceUrl, latestRecord),
+          record_url: latestRecord,
+        },
+      };
+    }),
+    not_counted_against_you: report.notCounted.map((c) => {
+      const latestRecord = absoluteRecord(lostSaleRecordPath(c.latest.endpointId, c.latest.attemptedAt));
+      return {
+        kind: c.kind,
+        count: c.count,
+        note: c.note,
+        listings: mcpListings(c.listings, absoluteRecord),
         latest_example: {
           at: c.latest.attemptedAt,
           url: publicListingUrl(c.latest.resourceUrl, latestRecord),

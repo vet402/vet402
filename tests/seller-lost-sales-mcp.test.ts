@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSellerBoard } from "@/lib/sellers/board";
-import { LOST_SALE_FIX, LOST_SALE_LABEL, type SellerLostSales } from "@/lib/sellers/lost-sales";
+import { LOST_SALE_FIX, LOST_SALE_LABEL, evidenceFromDbRow, summarizeLostSales, type LostSaleAttempt, type SellerLostSales } from "@/lib/sellers/lost-sales";
 import { checkEndpoint, type McpDeps } from "@/lib/mcp/tools";
 import { checkEndpointOutput } from "@/lib/mcp/schemas";
 
@@ -12,6 +12,7 @@ const report: SellerLostSales = {
   ok: true,
   windowDays: 30,
   fetchedAt: FETCHED,
+  notCounted: [],
   categories: [
     {
       kind: "fee_payer_absent",
@@ -57,6 +58,48 @@ function deps(lostSales?: McpDeps["lostSales"]): McpDeps {
     lostSales,
   };
 }
+
+test("check_my_x402_endpoint は整数 0 の delivered_no_receipt を直し方なしの中立文にする", async () => {
+  const row = (host: string, id: string, chain: string, decided: boolean, at: string): LostSaleAttempt => ({
+    endpointId: id,
+    resourceKey: `${host}/body`,
+    resourceUrl: `https://${host}/body`,
+    attemptedAt: at,
+    evidence: evidenceFromDbRow({
+      status: "delivered_no_receipt",
+      http_status_paid: 200,
+      has_nonce: true,
+      spent_units: "1000",
+      exact_transfers: 0,
+      chain_read_decided: decided,
+      payload_non_empty: true,
+      has_tx: false,
+      network: chain,
+      catalog_network: chain,
+    }),
+  });
+  const five = summarizeLostSales(
+    [
+      row("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-20T00:00:00Z"),
+      row("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-21T00:00:00Z"),
+      row("x402.asterpay.io", "aster-a", "eip155:42161", true, "2026-11-22T00:00:00Z"),
+      row("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-23T00:00:00Z"),
+      row("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-24T00:00:00Z"),
+    ],
+    FETCHED,
+  );
+  const out = await checkEndpoint(deps(async () => five), { url: "https://edge.goldsky.com/body" });
+  assert.notEqual(out, "invalid_host");
+  if (out === "invalid_host") return;
+  const parsed = checkEndpointOutput.safeParse(out);
+  assert.equal(parsed.success, true, parsed.success ? "" : parsed.error.message);
+  const text = JSON.stringify(out.lost_sales_30d);
+  assert.match(text, /Delivered; the receipt was missing, so vet402 checks the chain before counting it/);
+  assert.equal(out.lost_sales_30d?.not_counted_against_you[0]?.count, 5);
+  assert.deepEqual(out.lost_sales_30d?.categories, []);
+  assert.doesNotMatch(text, /Settle the payment/);
+  assert.doesNotMatch(text, /"fix"/);
+});
 
 test("check_my_x402_endpoint は同じ fix と記録リンクを返し、読み手が無いときは null", async () => {
   const out = await checkEndpoint(deps(async () => report), { url: "https://tempo.example/charge" });

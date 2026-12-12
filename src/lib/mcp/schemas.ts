@@ -523,6 +523,31 @@ export const checkEndpointOutput = z
             })
             .strict(),
         ),
+        not_counted_against_you: z.array(
+          z
+            .object({
+              kind: z.literal("delivered_no_receipt"),
+              count: z.number().int(),
+              note: z.string(),
+              listings: z.array(
+                z
+                  .object({
+                    url: z.string(),
+                    count: z.number().int(),
+                    record_url: z.string(),
+                  })
+                  .strict(),
+              ),
+              latest_example: z
+                .object({
+                  at: z.string(),
+                  url: z.string(),
+                  record_url: z.string(),
+                })
+                .strict(),
+            })
+            .strict(),
+        ),
       })
       .strict()
       .nullable(),

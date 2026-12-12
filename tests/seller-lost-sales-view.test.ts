@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SellerLostSalesSection, LOST_SALES_HEADING } from "@/components/site/sellers/SellerLostSalesSection";
 import { SellerDetailView, SellerOtherChainsView } from "@/components/site/sellers/SellersViews";
 import { buildSellerDetail, buildSellerOtherChains } from "@/lib/sellers/board";
-import { LOST_SALE_FIX, summarizeLostSales, type LostSaleEvidence } from "@/lib/sellers/lost-sales";
+import { LOST_SALE_FIX, evidenceFromDbRow, summarizeLostSales, type LostSaleAttempt, type LostSaleEvidence } from "@/lib/sellers/lost-sales";
 import type { SellerRowFacts } from "@/lib/sellers/fix-modes";
 
 const FETCHED = "2026-12-12T00:00:00.000Z";
@@ -149,6 +149,53 @@ test("受けそこねの読みが投げても、頁全体を Reading the ledger 
   assert.ok(start >= 0 && fatal > start);
   assert.doesNotMatch(src.slice(start, fatal), /getSellerLostSalesCached/);
   assert.match(src, /lostSalesUnreadable = true/);
+});
+
+test("整数 0 の 5 件は、did not complete の下に置かず、Not counted against you に中立文だけ出す", () => {
+  const network = (decided: boolean, chain: string) =>
+    evidenceFromDbRow({
+      status: "delivered_no_receipt",
+      http_status_paid: 200,
+      has_nonce: true,
+      spent_units: "1000",
+      exact_transfers: 0,
+      chain_read_decided: decided,
+      payload_non_empty: true,
+      has_tx: false,
+      network: chain,
+      catalog_network: chain,
+    });
+  const row = (host: string, id: string, chain: string, decided: boolean, at: string): LostSaleAttempt => ({
+    endpointId: id,
+    resourceKey: `${host}/body`,
+    resourceUrl: `https://${host}/body`,
+    attemptedAt: at,
+    evidence: network(decided, chain),
+  });
+  const five = summarizeLostSales(
+    [
+      row("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-20T00:00:00Z"),
+      row("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-21T00:00:00Z"),
+      row("x402.asterpay.io", "aster-a", "eip155:42161", true, "2026-11-22T00:00:00Z"),
+      row("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-23T00:00:00Z"),
+      row("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-24T00:00:00Z"),
+    ],
+    FETCHED,
+  );
+  const html = renderToStaticMarkup(createElement(SellerLostSalesSection, { report: five }));
+  assert.match(html, /Not counted against you/);
+  assert.match(html, /Delivered; the receipt was missing, so vet402 checks the chain before counting it: 5/);
+  assert.match(html, /edge\.goldsky\.com\/body/);
+  assert.match(html, /x402-api\.vybenetwork\.xyz\/body/);
+  assert.doesNotMatch(html, /did not complete/);
+  assert.doesNotMatch(html, /What to change/);
+  assert.doesNotMatch(html, /Settle the payment/);
+  assert.doesNotMatch(html, /\b(we|our|us|fraud|scam|blame|fault)\b/i);
+});
+
+test("本文だけ届いた行が売り手側 0 でも、頁はその節を渡す", () => {
+  const src = readFileSync("src/app/sellers/[host]/page.tsx", "utf8");
+  assert.match(src, /notCounted\.length/);
 });
 
 test("節が読めないとき、頁の見出しは残り、節だけ読めないと書く", () => {

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
-import { LOST_SALE_FIX } from "@/lib/sellers/lost-sales";
+import { DELIVERED_RECEIPT_NOTE, LOST_SALE_FIX } from "@/lib/sellers/lost-sales";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const CDP =
@@ -75,6 +75,7 @@ if (!TEST_DB) {
     const deliveredPaid = await mk("lost30.example/body-paid", "eip155:8453");
     const deliveredNoCount = await mk("lost30.example/body-nocount", "eip155:8453");
     const emptyBody = await mk("lost30.example/empty", "eip155:8453");
+    const sol = await mk("lost30.example/sol", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
 
     await buy(fee, {
       status: "no_eligible_accept",
@@ -149,6 +150,24 @@ if (!TEST_DB) {
       spent: "1000",
       payload: false,
     });
+    await buy(sol, {
+      status: "delivered_no_receipt",
+      http: 200,
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      nonce: "nonce-sol-1",
+      spent: "1000",
+      payload: true,
+      meta: { lateChainRead: { exactTransfers: 0, decided: false, zeroReads: 1, tries: 1 } },
+    });
+    await buy(sol, {
+      status: "delivered_no_receipt",
+      http: 200,
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      nonce: "nonce-sol-2",
+      spent: "1000",
+      payload: true,
+      meta: { lateChainRead: { exactTransfers: 0, decided: false, zeroReads: 1, tries: 1 } },
+    });
 
     const got = await readSellerLostSales(db, "lost30.example");
     assert.equal(got.ok, true);
@@ -156,7 +175,6 @@ if (!TEST_DB) {
     const byKind = Object.fromEntries(got.categories.map((c) => [c.kind, c]));
     assert.deepEqual(Object.keys(byKind).sort(), [
       "cdp_settle_rejected",
-      "delivered_no_receipt",
       "fee_payer_absent",
       "hedera_asset_unsupported",
       "paid_5xx",
@@ -167,8 +185,12 @@ if (!TEST_DB) {
     assert.equal(byKind.fee_payer_absent?.listings[0]?.resourceKey, "lost30.example/fee");
     assert.equal(byKind.hedera_asset_unsupported?.fix, LOST_SALE_FIX.hedera_asset_unsupported);
     assert.equal(byKind.cdp_settle_rejected?.count, 1);
-    assert.equal(byKind.delivered_no_receipt?.count, 1);
-    assert.equal(byKind.delivered_no_receipt?.listings[0]?.resourceKey, "lost30.example/body");
+    assert.equal(got.notCounted.length, 1);
+    assert.equal(got.notCounted[0]?.count, 6);
+    assert.equal(got.notCounted[0]?.note, DELIVERED_RECEIPT_NOTE);
+    assert.equal("fix" in (got.notCounted[0] ?? {}), false);
+    assert.equal(got.notCounted[0]?.listings.find((l) => l.resourceKey === "lost30.example/sol")?.count, 2);
+    assert.equal(got.notCounted[0]?.listings.some((l) => l.resourceKey === "lost30.example/empty"), false);
     assert.equal(byKind.price_mismatch?.count, 1);
     assert.match(byKind.fee_payer_absent?.latest.attemptedAt ?? "", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   });

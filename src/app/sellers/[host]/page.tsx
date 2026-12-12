@@ -150,7 +150,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
   let lostSalesUnreadable = false;
   try {
     const lostRead = await getSellerLostSalesCached(host);
-    lostSales = lostRead.ok && lostRead.categories.length > 0 ? lostRead : null;
+    lostSales = lostRead.ok && (lostRead.categories.length > 0 || lostRead.notCounted.length > 0) ? lostRead : null;
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
     logServerErrorSafe("sellers.lost-sales", error);

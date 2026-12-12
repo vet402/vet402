@@ -9,6 +9,7 @@ import {
   classifyLostSale,
   evidenceFromDbRow,
   summarizeLostSales,
+  type LostSaleAttempt,
   type LostSaleEvidence,
   type SellerLostKind,
 } from "@/lib/sellers/lost-sales";
@@ -255,16 +256,20 @@ function deliveredDb(exact: unknown, decided?: unknown): Record<string, unknown>
   };
 }
 
-test("delivered_no_receipt は、記録された exactTransfers が 0 の行だけ売り手側。未読と着金ありは売り手側にしない", () => {
-  seller(evidenceFromDbRow(deliveredDb(0, true)), "delivered_no_receipt");
-  seller(evidenceFromDbRow(deliveredDb(0, false)), "delivered_no_receipt");
-  seller(evidenceFromDbRow(deliveredDb("0")), "delivered_no_receipt");
-  notSeller(evidenceFromDbRow(deliveredDb(null, false)));
-  notSeller(evidenceFromDbRow(deliveredDb(undefined, true)));
-  notSeller(evidenceFromDbRow(deliveredDb(3, true)));
+function aside(row: LostSaleEvidence): void {
+  assert.deepEqual(classifyLostSale(row), { side: "not_counted", kind: "delivered_no_receipt" });
+}
+
+test("本文がある delivered_no_receipt は、着金の読みと decided を見ずに数えない側", () => {
+  aside(evidenceFromDbRow(deliveredDb(0, true)));
+  aside(evidenceFromDbRow(deliveredDb(0, false)));
+  aside(evidenceFromDbRow(deliveredDb("0")));
+  aside(evidenceFromDbRow(deliveredDb(null, false)));
+  aside(evidenceFromDbRow(deliveredDb(undefined, true)));
+  aside(evidenceFromDbRow(deliveredDb(3, true)));
   const missing = evidenceFromDbRow(deliveredDb(null));
   assert.equal(missing.exactTransfers, null);
-  notSeller(missing);
+  aside(missing);
 });
 
 test("着金の本数が未読でも、有料 5xx は HTTP の事実で売り手側のまま", () => {
@@ -341,8 +346,8 @@ test("宣言か accept の額が行に無い price_mismatch と、payTo が行�
   );
 });
 
-test("delivered_no_receipt は署名済み・HTTP 200・本文あり・tx 無し・着金 0 のときだけ売り手側", () => {
-  seller(
+test("delivered_no_receipt は HTTP 200・本文あり・tx 無しのときだけ数えない側。網と着金の読みでは分けない", () => {
+  aside(
     ev({
       status: "delivered_no_receipt",
       httpStatusPaid: 200,
@@ -351,23 +356,26 @@ test("delivered_no_receipt は署名済み・HTTP 200・本文あり・tx 無し
       hasNonce: true,
       spentUnits: "1000",
       exactTransfers: 0,
+      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      catalogNetwork: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
     }),
-    "delivered_no_receipt",
   );
-  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 200, payloadNonEmpty: false, hasNonce: true, spentUnits: "1000" }));
-  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 200, payloadNonEmpty: true, hasTx: true, hasNonce: true, spentUnits: "1000" }));
-  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 201, payloadNonEmpty: true, hasNonce: true, spentUnits: "1000" }));
-  notSeller(
+  aside(
     ev({
       status: "delivered_no_receipt",
       httpStatusPaid: 200,
       payloadNonEmpty: true,
-      hasNonce: true,
-      spentUnits: "1000",
-      exactTransfers: 1,
+      hasTx: false,
+      hasNonce: false,
+      spentUnits: "0",
+      exactTransfers: null,
+      network: "eip155:42161",
     }),
   );
-  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 200, payloadNonEmpty: true, hasNonce: false, spentUnits: "0" }));
+  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 200, payloadNonEmpty: false, hasNonce: true, spentUnits: "1000" }));
+  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 200, payloadNonEmpty: true, hasTx: true, hasNonce: true, spentUnits: "1000" }));
+  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: 201, payloadNonEmpty: true, hasNonce: true, spentUnits: "1000" }));
+  notSeller(ev({ status: "delivered_no_receipt", httpStatusPaid: null, payloadNonEmpty: true, hasNonce: true, spentUnits: "1000" }));
 });
 
 test("no_402・over_cap・request_error は受けそこねの対象外で売り手側にしない", () => {
@@ -447,6 +455,98 @@ test("DB の行から detail より reason を読み、fee_payer_absent にで�
   });
   seller(evidence, "fee_payer_absent");
   assert.equal(evidence.accepts[0]?.payTo, "0x1");
+});
+
+const DELIVERED_NOTE = "Delivered; the receipt was missing, so vet402 checks the chain before counting it";
+
+/** 監査の 5 件。整数 0。Arbitrum 3 は decided true、Solana 2 は decided false。 */
+function auditDelivered(host: string, id: string, network: string, decided: boolean, at: string): LostSaleAttempt {
+  return {
+    endpointId: id,
+    resourceKey: `${host}/body`,
+    resourceUrl: `https://${host}/body`,
+    attemptedAt: at,
+    evidence: evidenceFromDbRow({
+      status: "delivered_no_receipt",
+      http_status_paid: 200,
+      error_reason: null,
+      receipt_success: false,
+      has_nonce: true,
+      spent_units: "1000",
+      exact_transfers: 0,
+      chain_read_decided: decided,
+      refusal: null,
+      protocol: null,
+      catalog_network: network,
+      network,
+      declared_amount: null,
+      declared_pay_to: null,
+      accepts: null,
+      payload_non_empty: true,
+      has_tx: false,
+    }),
+  };
+}
+
+const AUDIT_DELIVERED: LostSaleAttempt[] = [
+  auditDelivered("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-20T00:00:00Z"),
+  auditDelivered("edge.goldsky.com", "gold-a", "eip155:42161", true, "2026-11-21T00:00:00Z"),
+  auditDelivered("x402.asterpay.io", "aster-a", "eip155:42161", true, "2026-11-22T00:00:00Z"),
+  auditDelivered("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-23T00:00:00Z"),
+  auditDelivered("x402-api.vybenetwork.xyz", "vybe-a", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", false, "2026-11-24T00:00:00Z"),
+];
+
+test("整数 0 の delivered_no_receipt 5 件は、Solana の decided false を含めて、どの網でも売り手の受けそこねにしない", () => {
+  for (const row of AUDIT_DELIVERED) {
+    const got = classifyLostSale(row.evidence);
+    assert.equal(got.side, "not_counted", `${row.resourceKey} ${got.side} ${got.kind}`);
+    assert.equal(got.kind, "delivered_no_receipt");
+  }
+  const report = summarizeLostSales(AUDIT_DELIVERED, "2026-12-12T00:00:00.000Z");
+  assert.equal(report.categories.length, 0);
+  assert.equal(report.notCounted.length, 1);
+  const note = report.notCounted[0];
+  assert.equal(note?.count, 5);
+  assert.equal(note?.note, DELIVERED_NOTE);
+  assert.equal("fix" in (note ?? {}), false);
+  assert.deepEqual(
+    note?.listings.map((l) => [l.resourceKey, l.count]),
+    [
+      ["edge.goldsky.com/body", 2],
+      ["x402-api.vybenetwork.xyz/body", 2],
+      ["x402.asterpay.io/body", 1],
+    ],
+  );
+});
+
+test("本文が空の delivered_no_receipt には Delivered と書かない", () => {
+  const empty = evidenceFromDbRow({
+    status: "delivered_no_receipt",
+    http_status_paid: 200,
+    has_nonce: true,
+    spent_units: "1000",
+    exact_transfers: 0,
+    chain_read_decided: true,
+    payload_non_empty: false,
+    has_tx: false,
+    network: "eip155:8453",
+  });
+  const got = classifyLostSale(empty);
+  assert.equal(got.side, "not_seller");
+  const report = summarizeLostSales(
+    [
+      {
+        endpointId: "empty",
+        resourceKey: "empty.example/body",
+        resourceUrl: "https://empty.example/body",
+        attemptedAt: "2026-11-20T00:00:00Z",
+        evidence: empty,
+      },
+    ],
+    "2026-12-12T00:00:00.000Z",
+  );
+  assert.equal(report.categories.length, 0);
+  assert.equal(report.notCounted.length, 0);
 });
 
 test("公開の直し方は vet402 を主語にし、we と非難の語を使わない", () => {

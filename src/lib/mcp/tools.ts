@@ -1013,7 +1013,7 @@ function shrinkLostSaleListings(out: CheckEndpointOutput): void {
   const size = () => Buffer.byteLength(JSON.stringify(out), "utf8");
   while (size() > MAX_STRUCTURED_BYTES) {
     let longest: { listings: unknown[] } | null = null;
-    for (const c of lost.categories) {
+    for (const c of [...lost.categories, ...lost.not_counted_against_you]) {
       if (!longest || c.listings.length > longest.listings.length) longest = c;
     }
     if (!longest || longest.listings.length === 0) break;
