@@ -23,7 +23,7 @@ export const PAID_CHECK_TAGS = [
  * settled purchases (Circle Gateway) have no per-purchase tx.
  */
 export const PAID_CHECK_DESCRIPTION =
-  "Before your agent pays an x402 URL, ask whether that seller actually delivered: ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. The same fields as the free GET /api/v1/check, plus published seller verdict history, without the per-IP minute cap. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
+  "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
 
 export const PAID_CHECK_ICON_URL = "https://vet402.com/icon.png";
 

@@ -2598,13 +2598,12 @@ paths:
     get:
       operationId: checkX402SellerPaid
       tags: [Observatory]
-      summary: Paid per call over x402 — before your agent pays an x402 URL, what vet402 recorded when it paid that seller
+      summary: Did this x402 seller deliver when vet402 paid it
       description: |
+        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
-        newest first), without the per-IP minute cap: ALLOW, WARN or BLOCK from
-        purchases vet402 made with its own money, with the transaction linked
-        where one exists. 0.002 USDC per answered call, no account.
+        newest first).
         Without a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`
         (base64 JSON, also the body), scheme `exact`, network `eip155:8453`,
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
@@ -3290,9 +3289,9 @@ paths:
       summary: Same-use x402 listings that delivered more often in the last 30 days
       description: |
         Key-less REST read of alternative listings for the same use as a pasted https URL
-        or a short query string. Returns up to three sellers that passed the delivery rule,
-        ranked by Wilson 95% lower bound. One find-only store read per request aggregates paid
-        attempts, applies the 80% delivered cutoff, matches the term on those listings, orders by
+        or a job in plain words. Returns up to three sellers that passed the delivery rule,
+        ranked by Wilson 95% lower bound. One find-only store read per use word aggregates paid
+        attempts, applies the 80% delivered cutoff, matches that use word on those listings, orders by
         Wilson lower bound, then LIMITs before the handler ranks up to three. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
@@ -3312,7 +3311,7 @@ paths:
           name: q
           required: false
           schema: { type: string, minLength: 3, maxLength: 80 }
-          description: A single search term (3 to 80 characters).
+          description: A job in plain words, or one word (3 to 80 characters).
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3351,6 +3350,9 @@ paths:
                         - delivered_30d
                         - paid_attempts_30d
                         - record_url
+                        - rank
+                        - next
+                        - call_with
                       properties:
                         url: { type: string, format: uri }
                         seller_description: { type: string, nullable: true }
@@ -3363,6 +3365,21 @@ paths:
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         record_url: { type: string, format: uri }
+                        rank: { type: integer, description: "Call order, starting at 1." }
+                        next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
+                        call_with:
+                          type: object
+                          description: "How to call this seller. query and body are an example from the catalog or from a vet402 purchase when that shape is recorded, otherwise null with reason."
+                          required: [method, url, query, body, source, reason]
+                          properties:
+                            method: { type: string, nullable: true }
+                            url: { type: string, format: uri }
+                            query: { type: object, nullable: true, additionalProperties: true }
+                            body:
+                              nullable: true
+                              description: "Example JSON body, or null."
+                            source: { type: string, nullable: true, enum: [purchase, catalog] }
+                            reason: { type: string, nullable: true }
                   rule: { type: string }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }
@@ -3395,13 +3412,10 @@ paths:
     get:
       operationId: findX402SellersPaid
       tags: [Observatory]
-      summary: Which x402 API should my agent call for this job
+      summary: Which x402 API will actually deliver for this task
       description: |
-        Which x402 API should my agent call for this job? The same document as
-        `GET /api/v1/find` for one `q` or one `url`. Up to three sellers vet402
-        paid with its own money, each with a delivered rate and a record URL.
-        0.002 USDC when the answer lists at least one seller, on Base, no account.
-        Not charged when no seller matches.
+        Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.
+        The same document as `GET /api/v1/find` for one `q` or one `url`.
         Without a payment header the answer is 402. x402 v2. `PAYMENT-REQUIRED`
         is base64 JSON and is also the body. Scheme `exact`, network `eip155:8453`,
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
@@ -9068,7 +9082,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-09.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-12.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -9111,7 +9125,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-09.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-12.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.

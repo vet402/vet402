@@ -159,7 +159,16 @@ test("paid/check 402 carries extensions.bazaar whose info validates against its 
   assert.equal(body.extensions.bazaar.info.output.example.recommendation, "ALLOW");
   assert.ok(body.resource.tags.length <= 5 && body.resource.tags.every((t: string) => /^[\x20-\x7e]{1,32}$/.test(t)));
   assert.equal(/each .* tx linked/i.test(body.resource.description), false, "no overclaim");
-  assert.equal(/^Before your agent pays/.test(body.resource.description), true, "reason to use comes first");
+  assert.equal(
+    body.resource.description,
+    "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
+  );
+  const openapi = readFileSync("docs/openapi.yaml", "utf8");
+  const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
+  const llms = readFileSync("public/llms.txt", "utf8");
+  assert.ok(openapi.includes(body.resource.description));
+  assert.ok(docs.includes(body.resource.description));
+  assert.ok(llms.includes(body.resource.description));
   // PAYMENT-REQUIRED header is the same document as the body.
   const hdr = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8"));
   assert.deepEqual(hdr, body);

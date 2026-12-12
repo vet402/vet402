@@ -1764,14 +1764,22 @@ export default async function ObservatoryMethodologyPage() {
           How alternatives are ranked
         </h3>
         <p className="doc-p">
-          One use word is taken from the later part of the pasted URL path, dropping version
+          A pasted URL uses the one use word from the later part of its path, dropping version
           numbers, digits and generic terms. When the path has no such word, a host label in front of
-          the last two is used instead. Listings match that word in their URL or seller description.
+          the last two is used instead. A job in plain words uses the use words in that job, in the
+          order they appear. query_terms lists those words. search, weather, image, convert, translate,
+          scrape, and the phrase token price are use words. png, webp, jpg, jpeg, gif, svg and avif count
+          as image. searching counts as search. converting counts as convert. translating counts as
+          translate. scraping counts as scrape. Other words are left out, so a job that names none of
+          these matches nothing. Listings match each use word in their URL or seller description.
           Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at
           least 80%. The delivered rate here is deliveries over paid tests minus those whose result vet402
           did not see (a settled paid request that answered 202 Accepted or gave no HTTP answer, returned as
           result_unseen_30d). Order is the 95% Wilson lower bound on that delivered share, then deliveries,
-          then the latest paid test.           The pasted URL is left out. At most three are returned. Listings with no vet402 paid test do
+          then the latest paid test. The pasted URL is left out. At most three are returned. rank is that
+          order, starting at 1. next is the rank to call when the one before it does not deliver, and is
+          null on the last. call_with names the HTTP method and URL, and an example query or body when one
+          is recorded. Listings with no vet402 paid test do
           not appear as alternatives. The term matches listings that already have a paid test in the
           window. The description is the
           seller&apos;s text. The price is the listing price. The catalog rows carry no tags, so tags are

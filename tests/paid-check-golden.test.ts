@@ -4,6 +4,8 @@
 // the handler of origin/main (df7a9c6b), before the payment core was added. Every case here must give the same
 // status, the same body and the same header set (only RateLimit-Reset, a clock value, is blanked) with and without
 // the payment core's store.
+// 2026-12-12: resource.description is the paid/check sentence. The fixture was re-recorded for that sentence
+// and the PAYMENT-REQUIRED header that carries it. Status, accepts, and the rest of each body stay as recorded.
 //
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-golden.test.ts
 import { test, beforeEach, afterEach } from "node:test";

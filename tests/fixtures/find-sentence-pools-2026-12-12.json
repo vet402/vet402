@@ -1,0 +1,291 @@
+{
+  "measured_at": "2026-12-12T00:14:23Z",
+  "source": "GET https://vet402.com/api/v1/find (public read, no payment, no settle)",
+  "note": "before is alternatives length when the whole sentence was one ILIKE. pools are the top 3 for each use word at that read. after is the ranked union of those pools.",
+  "pools": {
+    "search": [
+      {
+        "url": "https://aws-bedrock.grok.me/api/v1/search",
+        "delivered_30d": 48,
+        "paid_attempts_30d": 48,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-10T13:34:11Z",
+        "price_usd": 0.005,
+        "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+      },
+      {
+        "url": "https://api.exa.ai/search",
+        "delivered_30d": 13,
+        "paid_attempts_30d": 14,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-12T00:01:24Z",
+        "price_usd": 0.007,
+        "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+      },
+      {
+        "url": "https://api.jobsproperty-api.workers.dev/api/realestate/hemnet",
+        "delivered_30d": 3,
+        "paid_attempts_30d": 3,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-11T06:01:14Z",
+        "price_usd": 0.004,
+        "network": "eip155:8453"
+      }
+    ],
+    "weather": [
+      {
+        "url": "https://api.healthtravel-api.workers.dev/api/travel/aviationweather-metar-taf",
+        "delivered_30d": 3,
+        "paid_attempts_30d": 3,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-03T06:01:15Z",
+        "price_usd": 0.002,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://buy.fizzl.eu/v1/find-and-buy-api",
+        "delivered_30d": 2,
+        "paid_attempts_30d": 2,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-03T18:01:10Z",
+        "price_usd": 0.02,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://orbit-geo.orbit-builder.workers.dev/v1/weather",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-11T12:02:08Z",
+        "price_usd": 0.001,
+        "network": "eip155:8453"
+      }
+    ],
+    "token price": [
+      {
+        "url": "https://www.toknwrks.com/api/agent/price",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-09T18:02:27Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://mcp.hassan-bot.com/api/price-feed",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-06T18:02:10Z",
+        "price_usd": 0.005,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://coord.taifoon.dev/v1/x402/class/market.price",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-02T18:01:27Z",
+        "price_usd": 0.0012,
+        "network": "eip155:8453"
+      }
+    ],
+    "image": [
+      {
+        "url": "https://gl1tchbased.xyz/api/x402/verdict",
+        "delivered_30d": 3,
+        "paid_attempts_30d": 3,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-04T12:01:38Z",
+        "price_usd": 0.01,
+        "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+      },
+      {
+        "url": "https://api.sitecheck-api.workers.dev/api/describe-image",
+        "delivered_30d": 3,
+        "paid_attempts_30d": 3,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-11-30T12:01:26Z",
+        "price_usd": 0.003,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://x402.twit.sh/articles/by/id",
+        "delivered_30d": 3,
+        "paid_attempts_30d": 3,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-11-28T18:02:01Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      }
+    ],
+    "translate": [
+      {
+        "url": "https://x402.ochinimus.app/api/translate",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-08T06:01:01Z",
+        "price_usd": 0.04,
+        "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+      },
+      {
+        "url": "https://leetspeak-translator.underscoredone.com/translate",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-06T06:02:08Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://medien.halowerk.com/v1/msds-extract",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-02T00:02:09Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      }
+    ],
+    "scrape": [
+      {
+        "url": "https://api.vextorium.com/v1/text-diff",
+        "delivered_30d": 2,
+        "paid_attempts_30d": 2,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-11-19T12:00:58Z",
+        "price_usd": 0.003,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://api.gattycheng.cloud/v1/wechat/raw",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-09T06:02:27Z",
+        "price_usd": 0.008,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://next.moonbeam.network/api/acp/x402/class/web.scrape",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-07T12:01:48Z",
+        "price_usd": 0.001714,
+        "network": "eip155:8453"
+      }
+    ],
+    "convert": [
+      {
+        "url": "https://api.vextorium.com/v1/timezone-convert",
+        "delivered_30d": 2,
+        "paid_attempts_30d": 2,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-11-21T18:00:32Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://json-suite.underscoredone.com/json",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-11T06:02:10Z",
+        "price_usd": 0.01,
+        "network": "eip155:8453"
+      },
+      {
+        "url": "https://slug.openverbs.com/v1/create",
+        "delivered_30d": 1,
+        "paid_attempts_30d": 1,
+        "result_unseen_30d": 0,
+        "last_paid_test_at": "2026-12-11T00:02:13Z",
+        "price_usd": 0.002,
+        "network": "eip155:8453"
+      }
+    ]
+  },
+  "jobs": [
+    {
+      "q": "web search for an AI agent",
+      "terms": [
+        "search"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "get the current weather in Tokyo",
+      "terms": [
+        "weather"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "convert this png to webp",
+      "terms": [
+        "convert",
+        "image"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "search the web for recent papers",
+      "terms": [
+        "search"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "what is the token price right now",
+      "terms": [
+        "token price"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "translate this paragraph into Japanese",
+      "terms": [
+        "translate"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "scrape the article text from this page",
+      "terms": [
+        "scrape"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "draw an image from this description",
+      "terms": [
+        "image"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "get a weather forecast for tomorrow",
+      "terms": [
+        "weather"
+      ],
+      "before": 0,
+      "after": 3
+    },
+    {
+      "q": "tell me a joke",
+      "terms": [],
+      "before": 0,
+      "after": 0
+    }
+  ]
+}

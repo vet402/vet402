@@ -1,5 +1,5 @@
 // ============================================================
-// Find API — one SQL read per request (2026-11-16 U1).
+// Find API — one SQL read per use word (2026-11-16 U1, 2026-12-12.1).
 // Aggregates paid attempts first, filters by delivered rate, joins active
 // listings that match the term, orders by Wilson lower bound, then LIMIT.
 // MCP find_x402_sellers reuses readFindAlternatives and rankFindAlternatives; untested rows use readFindUntested.
@@ -12,6 +12,13 @@ import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
+/** 呼び出し側が持っているときだけ。公開の購入行からは復元しない。 */
+export type PaidRequestShape = {
+  method?: string | null;
+  query?: Record<string, string | number | boolean> | null;
+  body?: unknown;
+};
+
 export type FindListing = {
   observatoryId: string;
   resourceKey: string;
@@ -19,6 +26,12 @@ export type FindListing = {
   description: string | null;
   priceAmount: string | null;
   network: string | null;
+  /** x402_endpoints.method。無い行は null。 */
+  method?: string | null;
+  /** extensions.bazaar.info.input、またはその input オブジェクト。公開 SQL は持たない。 */
+  bazaarInput?: unknown;
+  /** vet402 が実際に買ったときの要求。あればカタログの見本より先に使う。 */
+  paidRequest?: PaidRequestShape | null;
   delivered30d: number;
   paidAttempts30d: number;
   /**
@@ -82,6 +95,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
              left(e.description, 2000) AS description,
              e.price_amount,
              e.network,
+             e.method,
              l1.delivered_30d,
              l1.paid_attempts_30d,
              l1.result_unseen_30d,
@@ -110,6 +124,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
            description,
            price_amount,
            network,
+           method,
            delivered_30d,
            paid_attempts_30d,
            result_unseen_30d,
@@ -130,6 +145,7 @@ function toListing(r: Record<string, unknown>): FindListing {
     description: str(r.description),
     priceAmount: str(r.price_amount),
     network: str(r.network),
+    method: str(r.method),
     delivered30d: Number(r.delivered_30d ?? 0),
     paidAttempts30d: Number(r.paid_attempts_30d ?? 0),
     resultUnseen30d: Number(r.result_unseen_30d ?? 0),

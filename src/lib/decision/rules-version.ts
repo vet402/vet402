@@ -17,7 +17,9 @@ export const INTEGRITY_1_3_RELEASE: Integrity13Release | null = {
 const BASE_RULES_ROW = { version: "2026-11-30.1", effectiveAtUtc: "2026-11-30T00:00:00.000Z" } as const;
 
 /**
- * Integrity 1.3 より後の版（発効 UTC の昇順）。1 行 = 判定の答えが変わる規則の変更 1 つ。
+ * Integrity 1.3 より後の版（発効 UTC の昇順）。
+ * 判定（ALLOW / WARN / BLOCK）の答えが変わる行と、find の照合だけが変わる行がある。
+ * 判定の数え方を変えるのは 2026-12-12.1 より前の行だけ。
  *   2026-12-08.1  お金が動いた 202 Accepted・HTTP の答えなしを l1_paid_not_delivered から外し、l1_paid_result_unseen（WARN）にした。
  *   2026-12-08.2  202 の結果の URL を支払いなしの GET で取り（async-result-follow.ts）、完了と確かめた行を届いたに数える。
  *                 数えるのは発効の後に取りに行った行だけ（asyncResult.fetchedAt ≥ 発効）。発効より前の判定と数は変わらない。
@@ -34,10 +36,18 @@ export const ASYNC_RESULT_RULES_ROW = { version: "2026-12-08.2", effectiveAtUtc:
  */
 export const ASYNC_RESULT_CONTENT_RULES_ROW = { version: "2026-12-09.1", effectiveAtUtc: "2026-12-09T00:00:00.000Z" } as const;
 
+/**
+ * 2026-12-12.1  find の照合だけ。判定（ALLOW / WARN / BLOCK）の数え方は変えない。
+ * 仕事の文から用途の語を取る（用途以外は落とす。語形と png/webp は用途へ畳む）。
+ * 順位は Wilson 下限、配達率 80% 以上、30 日に有料の試し、のまま。
+ */
+export const FIND_JOB_TERMS_RULES_ROW = { version: "2026-12-12.1", effectiveAtUtc: "2026-12-12T00:00:00.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
   ASYNC_RESULT_CONTENT_RULES_ROW,
+  FIND_JOB_TERMS_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

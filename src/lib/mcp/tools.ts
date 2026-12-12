@@ -22,7 +22,6 @@ import { pinnedListingMatches } from "@/lib/answer/identify";
 import type { SellerFacts } from "@/lib/decision/types";
 import { L1_WINDOW_DAYS, type Recommendation } from "@/lib/decision/rules";
 import { LISTING_SOURCES } from "@/lib/observatory/listing-sources";
-import { searchLikePattern } from "@/lib/observatory/reader";
 import { isDelivered } from "@/lib/observatory/delivery";
 import { resolveSellerPage, type SellerPageData, type ShownRow } from "@/lib/sellers/board";
 import { parseSellerHostParam } from "@/lib/sellers/host";
@@ -35,8 +34,9 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alter
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
+import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
+import { termsOfJob } from "@/lib/find/terms";
 import {
-  FIND_POOL_SIZE,
   FIND_WINDOW_DAYS,
   FIND_MIN_DELIVERED_RATE,
   findJudgedAttempts,
@@ -1045,13 +1045,33 @@ export async function findSellers(
     };
   }
   if (!query) return "invalid_query";
-  const like = searchLikePattern(query);
-  if (!like) return "invalid_query";
+  const terms = termsOfJob(query);
+  if (terms.length === 0) {
+    const asOf = (deps.now?.() ?? new Date()).toISOString();
+    return {
+      query,
+      sellers: [],
+      untested: [],
+      method_url: METHOD_URL,
+      rate_formula: FIND_RATE_FORMULA,
+      rules_version: publicRulesVersion(new Date(asOf)),
+      as_of: asOf,
+      truncated: false,
+    };
+  }
+  const likes = likesOfTerms(terms);
+  if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
-  const [pool, untested] = await Promise.all([
-    deps.findAlternatives(like, FIND_POOL_SIZE),
-    deps.findUntested(like),
+  const [pool, untestedLists] = await Promise.all([
+    listingsForLikes(likes, (like, poolLimit) => deps.findAlternatives(like, poolLimit)),
+    Promise.all(likes.map((like) => deps.findUntested(like))),
   ]);
+  const seenUrl = new Set<string>();
+  const untested = untestedLists.flat().filter((row) => {
+    if (seenUrl.has(row.url)) return false;
+    seenUrl.add(row.url);
+    return true;
+  });
   const ranked = rankFindAlternatives(pool.listings, null, limit);
   const mapSeller = (s: FindListing) => ({
     url: s.url,

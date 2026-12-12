@@ -162,7 +162,10 @@ test("unsigned GET is 402 x402 v2 exact on Base USDC to the owner payTo", async 
   assert.equal(body.accepts[0].payTo, PAYTO);
   assert.equal(body.accepts[0].amount, "2000");
   assert.equal(body.resource.description, PAID_FIND_DESCRIPTION);
-  assert.match(body.resource.description, /Which x402 API should my agent call for this job/);
+  assert.equal(
+    body.resource.description,
+    "Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.",
+  );
   const required = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED") ?? "", "base64").toString("utf8"));
   assert.equal(required.accepts[0].payTo, PAYTO);
   assert.equal(required.extensions.bazaar.info.input.method, "GET");
@@ -471,6 +474,70 @@ test("a row that stopped after settle was sent is not settled again when the cha
   assert.deepEqual(calls, ["settled"]);
 });
 
+test("a job sentence with no use word is not settled, and one that names a use word is", async () => {
+  const { handleFind } = await import("@/lib/find/find-handler");
+  const listing = {
+    observatoryId: "1",
+    resourceKey: "seller.example/search",
+    url: "https://seller.example/search",
+    description: "Search",
+    priceAmount: "5000",
+    network: "eip155:8453",
+    method: "GET",
+    delivered30d: 48,
+    paidAttempts30d: 48,
+    resultUnseen30d: 0,
+    lastAttemptAt: "2026-12-10T13:34:11.000Z",
+  };
+  let calls = 0;
+  const find = (req: NextRequest) =>
+    handleFind(req, {
+      findAlternatives: async (like) => {
+        calls += 1;
+        return {
+          fetchedAt: "2026-12-12T00:14:23.000Z",
+          listings: like.includes("search") ? [listing] : [],
+        };
+      },
+    });
+  const fx = facilitator(settled);
+  const store = createMemoryPaymentStore();
+  try {
+    const joke = await handlePaidFind(
+      new NextRequest(`https://vet402.com/api/v1/paid/find?q=${encodeURIComponent("tell me a joke")}`, {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "61".repeat(32) })) },
+      }),
+      { handleFind: find, paymentStore: store },
+    );
+    assert.equal(joke.status, 200);
+    const jokeBody = await joke.json();
+    assert.deepEqual(jokeBody.query_terms, []);
+    assert.deepEqual(jokeBody.alternatives, []);
+    assert.equal(jokeBody.charged, false);
+    assert.equal(calls, 0);
+    assert.equal(fx.settles().length, 0);
+
+    const hit = await handlePaidFind(
+      new NextRequest(`https://vet402.com/api/v1/paid/find?q=${encodeURIComponent("web search for an AI agent")}`, {
+        headers: { "PAYMENT-SIGNATURE": b64json(await signedPayment({ nonce: "0x" + "62".repeat(32) })) },
+      }),
+      { handleFind: find, paymentStore: store },
+    );
+    assert.equal(hit.status, 200);
+    assert.equal(hit.headers.get("X-Payment-Status"), "settled");
+    const hitBody = await hit.json();
+    assert.deepEqual(hitBody.query_terms, ["search"]);
+    assert.equal(hitBody.alternatives.length, 1);
+    assert.equal(hitBody.alternatives[0].rank, 1);
+    assert.equal(hitBody.alternatives[0].next, null);
+    assert.equal(hitBody.alternatives[0].call_with.method, "GET");
+    assert.equal(hitBody.alternatives[0].call_with.url, listing.url);
+    assert.equal(fx.settles().length, 1);
+  } finally {
+    fx.restore();
+  }
+});
+
 test("zero alternatives are not settled", async () => {
   const fx = facilitator(settled);
   const store = createMemoryPaymentStore();
@@ -564,19 +631,21 @@ test("the route file counts paid:find and does not edit the free find route", ()
 test("price stays 2000 and the answer cap stays the free find cap of 3", () => {
   assert.equal(PAID_FIND_PRICE_ATOMIC, "2000");
   assert.equal(FIND_MAX_ALTERNATIVES, 3);
-  assert.match(PAID_FIND_DESCRIPTION, /three/);
+  assert.match(PAID_FIND_DESCRIPTION, /up to 3/);
 });
 
 test("openapi, docs, llms.txt, and well-known name the paid find route", () => {
   const openapi = readFileSync("docs/openapi.yaml", "utf8");
   assert.match(openapi, /\/api\/v1\/paid\/find:/);
-  assert.match(openapi, /Which x402 API should my agent call for this job/);
+  assert.match(openapi, /Which x402 API will actually deliver for this task\? Ask in plain words and get up to 3 APIs/);
   const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
   assert.match(docs, /\/api\/v1\/paid\/find\?q=/);
+  assert.ok(docs.includes(PAID_FIND_DESCRIPTION));
   const llms = readFileSync("public/llms.txt", "utf8");
   assert.match(llms, /\/api\/v1\/paid\/find/);
-  assert.match(llms, /Which x402 API should my agent call/);
+  assert.ok(llms.includes(PAID_FIND_DESCRIPTION));
   const known = x402WellKnownDocument();
   assert.ok(known.resources.some((u) => u.endsWith("/api/v1/paid/find")));
   assert.match(known.instructions, /\/api\/v1\/paid\/find/);
+  assert.ok(known.instructions.includes(PAID_FIND_DESCRIPTION));
 });

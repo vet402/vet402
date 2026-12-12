@@ -4,14 +4,15 @@ import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { priceUsdOf, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import type { FindListing } from "@/lib/find/reads";
-import { searchLikePattern } from "@/lib/observatory/reader";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_POOL_SIZE, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives } from "./rank";
+import { FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives } from "./rank";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
-import { termsOfUrl } from "./terms";
+import { callWithFor } from "./call-with";
+import { likesOfTerms, listingsForLikes } from "./pool";
+import { termsOfJob, termsOfUrl } from "./terms";
 
 const ALLOWED_QUERY = ["url", "q"] as const;
 const FIND_DOCS = "https://vet402.com/docs/api#endpoints";
@@ -26,7 +27,7 @@ export type FindDeps = {
 };
 
 export const FIND_RULE =
-  "Listings match the one use word from the later part of the pasted URL path, or from a host label when the path has none, in their URL or seller description. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). Order is the 95% Wilson lower bound on that delivered share, then deliveries, then the latest paid test. The pasted URL is left out. At most three are returned.";
+  "A pasted URL matches the one use word from the later part of its path, or from a host label when the path has none. A job in plain words matches the use words in that job, in the order they appear. query_terms lists those words. search, weather, image, convert, translate, scrape, and the phrase token price are use words. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting counts as convert. translating counts as translate. scraping counts as scrape. Other words are left out, so a job that names none of these matches nothing. Listings match each use word in their URL or seller description. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). Order is the 95% Wilson lower bound on that delivered share, then deliveries, then the latest paid test. The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
 
 function json(
   request: Request,
@@ -110,7 +111,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     }
     basis = "q";
     input = q;
-    queryTerms = [q];
+    queryTerms = termsOfJob(q);
   }
 
   if (queryTerms.length === 0) {
@@ -135,16 +136,15 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   }
 
   try {
-    const term0 = queryTerms[0]!;
-    const like0 = searchLikePattern(term0);
-    if (!like0) {
+    const likes = likesOfTerms(queryTerms);
+    if (likes.length === 0) {
       const asOf = new Date().toISOString();
       return signedJson(
         request,
         {
           basis,
           input,
-          query_terms: [term0],
+          query_terms: queryTerms,
           alternatives: [],
           rule: FIND_RULE,
           method_url: FIND_METHOD_URL,
@@ -158,19 +158,17 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       );
     }
 
-    const found0 = await deps.findAlternatives(like0, FIND_POOL_SIZE);
-    const pool = found0.listings;
-    const asOf = found0.fetchedAt;
-
-    const ranked = rankFindAlternatives(pool, excludeUrl);
+    const found = await listingsForLikes(likes, deps.findAlternatives);
+    const asOf = found.fetchedAt;
+    const ranked = rankFindAlternatives(found.listings, excludeUrl);
 
     return signedJson(
       request,
       {
         basis,
         input,
-        query_terms: [term0],
-        alternatives: ranked.alternatives.map((s) => ({
+        query_terms: queryTerms,
+        alternatives: ranked.alternatives.map((s, i) => ({
           url: s.url,
           seller_description: sanitizeSellerText(s.description),
           text_source: "seller" as const,
@@ -182,6 +180,9 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
           delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
           last_paid_test_at: s.lastAttemptAt,
           record_url: recordUrlOf(s.observatoryId),
+          rank: i + 1,
+          next: i + 1 < ranked.alternatives.length ? i + 2 : null,
+          call_with: callWithFor(s),
         })),
         rule: FIND_RULE,
         method_url: FIND_METHOD_URL,
