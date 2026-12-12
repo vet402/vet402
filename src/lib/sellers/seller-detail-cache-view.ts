@@ -1,6 +1,6 @@
 import type { SellerDetail, SellerDetailCacheView } from "./board";
 import { buildSellerDetailCacheViewBase } from "./detail-cache";
-import { deliveredListings, latestDeliveredRecordId, reputationHostEvidence } from "./reputation";
+import { deliveredListings, latestDeliveredRecordId, reputationHostEvidence } from "./reputation-evidence";
 
 /** Full-host cache metadata for Data Cache trimming (loaded lazily from cached.ts to avoid import cycles). */
 export function buildSellerDetailCacheViewWithReputation(full: SellerDetail): SellerDetailCacheView {
