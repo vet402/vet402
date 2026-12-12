@@ -105,5 +105,9 @@ test("cli.js loads lint only inside the lint command, so check runs with an olde
 
 test("vet402 asks for an @vet402/sdk that has sellerLint (0.10.6 or later)", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.dependencies["@vet402/sdk"], "^0.10.6");
+  const range = pkg.dependencies["@vet402/sdk"];
+  const m = /^\^(\d+)\.(\d+)\.(\d+)$/.exec(range);
+  assert.ok(m, `expected a caret range, got ${range}`);
+  const [maj, min, pat] = m.slice(1).map(Number);
+  assert.ok(maj > 0 || min > 10 || (min === 10 && pat >= 6), `${range} must not allow an SDK older than 0.10.6`);
 });
