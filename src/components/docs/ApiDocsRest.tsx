@@ -1073,7 +1073,7 @@ User-Agent: vouch-webhooks/1
             same value.
           </p>
           <p className="mt-1 text-[0.8125rem] text-brand">
-            Vouch-Signature は オーナーが決める値（K-10） に廃止
+            Vouch-Signature will be removed on June 30, 2027. Read X-Vet402-Signature.
           </p>
           <CodeBlock
             className="mt-2"
