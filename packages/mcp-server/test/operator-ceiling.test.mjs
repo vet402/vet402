@@ -252,6 +252,7 @@ async function callTool(toolName, args, extraEnv = {}) {
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const env = { ...process.env, VOUCH_API_URL: `http://127.0.0.1:${server.address().port}/api/v1` };
   delete env.VOUCH_API_KEY;
+  delete env.VET402_API_KEY;
   delete env[MAX_PER_TX_USD_ENV];
   Object.assign(env, extraEnv);
   const lines = [

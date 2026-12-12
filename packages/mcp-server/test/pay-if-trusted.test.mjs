@@ -536,6 +536,7 @@ async function callToolKeyless(handler, toolName, args) {
   const port = server.address().port;
   const env = { ...process.env, VOUCH_API_URL: `http://127.0.0.1:${port}/api/v1` };
   delete env.VOUCH_API_KEY;
+  delete env.VET402_API_KEY;
   const lines = [
     { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "t", version: "0" } } },
     { jsonrpc: "2.0", method: "notifications/initialized" },

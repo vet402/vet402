@@ -495,7 +495,8 @@ server.tool(
       // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
       // (10/min per IP). Unset or blank → no Authorization header; the server's
       // own 401/429 words come back through the usual failure shape.
-      const rawKey = process.env.VOUCH_API_KEY;
+      // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
+      const rawKey = process.env.VET402_API_KEY ?? process.env.VOUCH_API_KEY;
       const apiKey = typeof rawKey === "string" && rawKey.trim() !== "" ? rawKey : undefined;
       const signer = await resolvePayer();
       // Solana の署名者（base58 の payee 用）。鍵と RPC は env だけから。ツール入力には存在しない。
