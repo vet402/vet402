@@ -8482,6 +8482,121 @@ paths:
           description: recovery_signature_reused.
         "503":
           description: pro_keyless_not_ready or temporarily_unavailable.
+
+  /api/v1/billing/seller-plan:
+    post:
+      operationId: buySellerPlan
+      tags: [Watchlist]
+      summary: Buy 30 days of the seller plan for one proven host
+      security: []
+      description: |
+        No API key. 99 USDC for 30 days for the host in `host`. There is no
+        automatic renewal and no API key in the response. Terms are x402 v2,
+        scheme `exact`, network `eip155:8453`, asset USDC
+        `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `99000000`,
+        and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
+        A request with no `host` and no `PAYMENT-SIGNATURE` returns 402 with
+        those terms, even when the seller-plan tables are absent.
+        A host that is not proven returns 403 `host_not_proven` with
+        `charged` false and no `PAYMENT-REQUIRED` header, before settle.
+        Prove the host with `POST /api/v1/billing/seller-plan/proof` and
+        `POST /api/v1/billing/seller-plan/proof/confirm` first.
+        A signature with no host returns 400 `host_required` before settle.
+        A short amount, another network, or another payTo returns 402 with
+        `charged` false before settle. The same signature sent again does not
+        settle again and does not extend the period. A new signature extends
+        the period by 30 days from the later of the current end and the
+        current time. A settle whose result was lost returns 503
+        `settlement_unknown` with `charged` `unknown`. Sending that same
+        signature again does not settle again. Purchases are counted on
+        `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
+        `seller:plan-30d`). They are not in `paid_ledger` and not in
+        `revenue_4w_atomic`.
+      parameters:
+        - in: query
+          name: host
+          required: false
+          schema: { type: string, description: "seller host, lowercase" }
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
+      responses:
+        "200":
+          description: >
+            Seller plan applied for the host. `renews` is false. `extended` is
+            false when the same signature is sent again.
+        "202":
+          description: The same signature is still unresolved. Do not pay again.
+        "400":
+          description: host_invalid or host_required. charged false.
+        "402":
+          description: Payment required, or the signature was refused before settle. charged false.
+        "403":
+          description: host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled.
+        "409":
+          description: payment_already_used or authorization_conflict. charged false. Not settled.
+        "503":
+          description: seller_plan_not_ready, facilitator_unconfigured, or settlement_unknown.
+
+  /api/v1/billing/seller-plan/proof:
+    post:
+      operationId: issueSellerPlanProof
+      tags: [Watchlist]
+      summary: Issue a host-proof token
+      security: []
+      description: |
+        JSON body `{ "host": "<host>" }`. Returns a token of 64 lowercase hex
+        characters, `well_known_url`, and `expires_at`. The token is not the
+        host name. Place the token, with no other characters, at that URL.
+        An unreadable host is 400 `host_invalid`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+      responses:
+        "200":
+          description: host, token, well_known_url, and expires_at.
+        "400":
+          description: host_invalid.
+        "503":
+          description: seller_plan_not_ready when the seller-plan tables are absent.
+
+  /api/v1/billing/seller-plan/proof/confirm:
+    post:
+      operationId: confirmSellerPlanProof
+      tags: [Watchlist]
+      summary: Confirm a host by reading its well-known token
+      security: []
+      description: |
+        JSON body `{ "host": "<host>" }`. vet402 reads
+        `https://<host>/.well-known/vet402-seller-plan` over HTTPS with no
+        redirect. The body must be the token issued for that host and no
+        other characters. A match records the host as proven. A mismatch, a
+        redirect, or another host's token is 403 `host_not_proven`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+      responses:
+        "200":
+          description: ok true and host.
+        "400":
+          description: host_invalid.
+        "403":
+          description: host_not_proven.
+        "503":
+          description: seller_plan_not_ready when the seller-plan tables are absent.
 components:
   headers:
     Vet402Signature:

@@ -1,0 +1,56 @@
+// ============================================================
+// 売り手枠の支払いと証明の置き場。
+// 入口: SellerPlanStore。呼び手: seller-plan-core と memory / pg。
+// 注意: payment_authorizations には入れない（既存の product 制約を変えない）。
+// ============================================================
+
+export type SellerAuthKey = { network: string; payer: string; nonce: string };
+
+export type SellerAuthState = "received" | "settling" | "pending" | "released" | "settled" | "failed";
+
+export type SellerAuthRow = SellerAuthKey & {
+  authHash: string;
+  host: string;
+  state: SellerAuthState;
+  tx: string | null;
+  paymentResponse: string | null;
+  failureReason: string | null;
+  fulfilled: boolean;
+  settleCalls: number;
+  payTo: string;
+  valueAtomic: string;
+  validAfter: number;
+  validBefore: number;
+};
+
+export type SellerLedgerRow = {
+  route: string;
+  payer: string;
+  amountAtomic: string;
+  tx: string;
+  isOwnWallet: boolean;
+  paymentKey: string;
+};
+
+export type SellerInsert = Omit<
+  SellerAuthRow,
+  "state" | "tx" | "paymentResponse" | "failureReason" | "fulfilled" | "settleCalls"
+>;
+
+export type SellerGrant = { periodEnd: string; extended: boolean };
+
+export interface SellerPlanStore {
+  proven(host: string): Promise<boolean>;
+  issueChallenge(host: string, tokenHash: string, expiresAtIso: string): Promise<void>;
+  consumeChallenge(host: string, tokenHash: string, nowIso: string): Promise<boolean>;
+  get(k: SellerAuthKey): Promise<SellerAuthRow | null>;
+  insertReceived(row: SellerInsert): Promise<boolean>;
+  markSettling(k: SellerAuthKey): Promise<boolean>;
+  finishSettled(k: SellerAuthKey, tx: string, paymentResponse: string | null, isOwnWallet: boolean): Promise<boolean>;
+  finishPending(k: SellerAuthKey, reason: string): Promise<boolean>;
+  finishReleased(k: SellerAuthKey, reason: string): Promise<boolean>;
+  resolveSettled(k: SellerAuthKey, tx: string, isOwnWallet: boolean): Promise<boolean>;
+  markFailed(k: SellerAuthKey, reason: string): Promise<boolean>;
+  grantIfNeeded(k: SellerAuthKey, nowIso: string, days: number): Promise<SellerGrant | null>;
+  periodEnd(host: string): Promise<string | null>;
+}

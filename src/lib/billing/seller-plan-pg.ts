@@ -1,0 +1,200 @@
+// ============================================================
+// 売り手枠の Postgres。支払いの芯（payment_authorizations）には入れない。
+// 入口: createPgSellerPlanStore。呼び手: seller-plan-handler。
+// ============================================================
+import { sql, type SQL } from "drizzle-orm";
+
+import { rowsOf } from "@/lib/settlements/upsert";
+
+import { SELLER_PLAN_PRICE_ATOMIC, SELLER_PLAN_ROUTE } from "./seller-plan-terms";
+import type { SellerAuthKey, SellerAuthRow, SellerAuthState, SellerGrant, SellerInsert, SellerPlanStore } from "./seller-plan-store";
+
+type Exec = { execute(q: SQL): Promise<unknown> };
+type Raw = Record<string, unknown>;
+
+const COLS = sql.raw(`network, payer, nonce, auth_hash, host, state, tx, payment_response, failure_reason,
+  fulfilled_at IS NOT NULL AS fulfilled, settle_calls, pay_to, value_atomic::text AS value_atomic, valid_after, valid_before`);
+
+function asIso(v: unknown): string | null {
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString();
+  if (v && typeof v === "object" && "toISOString" in v && typeof v.toISOString === "function") {
+    const d = v.toISOString();
+    if (typeof d === "string" && !Number.isNaN(Date.parse(d))) return new Date(d).toISOString();
+  }
+  if (typeof v === "string" && v) {
+    const normalized = /^\d{4}-\d{2}-\d{2} /.test(v) ? v.replace(" ", "T") : v;
+    const d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  return null;
+}
+
+function toRow(r: Raw): SellerAuthRow {
+  return {
+    network: String(r.network),
+    payer: String(r.payer),
+    nonce: String(r.nonce),
+    authHash: String(r.auth_hash),
+    host: String(r.host),
+    state: String(r.state) as SellerAuthState,
+    tx: (r.tx as string | null) ?? null,
+    paymentResponse: (r.payment_response as string | null) ?? null,
+    failureReason: (r.failure_reason as string | null) ?? null,
+    fulfilled: r.fulfilled === true || r.fulfilled === "t" || r.fulfilled === "true",
+    settleCalls: Number(r.settle_calls),
+    payTo: String(r.pay_to),
+    valueAtomic: String(r.value_atomic),
+    validAfter: Number(r.valid_after),
+    validBefore: Number(r.valid_before),
+  };
+}
+
+const keyWhere = (k: SellerAuthKey) => sql`network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}`;
+
+function ledgerFrom(upd: string, isOwnWallet: boolean) {
+  return sql`
+    INSERT INTO x402_overage_payments (network, rail, payer, amount_atomic, tx, route, is_own_wallet, payment_key)
+    SELECT network, 'x402', payer, ${SELLER_PLAN_PRICE_ATOMIC}, tx, ${SELLER_PLAN_ROUTE}, ${isOwnWallet},
+           network || ':' || payer || ':' || nonce
+    FROM ${sql.raw(upd)}
+    ON CONFLICT DO NOTHING
+    RETURNING 1`;
+}
+
+export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
+  const one = async (q: SQL) => {
+    const r = rowsOf<Raw>(await db.execute(q))[0];
+    return r ? toRow(r) : null;
+  };
+  const changed = async (q: SQL) => rowsOf<Raw>(await db.execute(q)).length === 1;
+
+  return {
+    async proven(host) {
+      const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
+      return Boolean(row);
+    },
+    async issueChallenge(host, tokenHash, expiresAtIso) {
+      await db.execute(sql`
+        INSERT INTO seller_plan_challenges (host, token_hash, expires_at)
+        VALUES (${host}, ${tokenHash}, ${expiresAtIso}::timestamptz)
+        ON CONFLICT (host) DO UPDATE SET token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at
+      `);
+    },
+    async consumeChallenge(host, tokenHash, nowIso) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          WITH consumed AS (
+            DELETE FROM seller_plan_challenges
+            WHERE host = ${host} AND token_hash = ${tokenHash} AND expires_at > ${nowIso}::timestamptz
+            RETURNING host
+          )
+          INSERT INTO seller_plan_proofs (host, method)
+          SELECT host, 'well_known' FROM consumed
+          ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method
+          RETURNING host
+        `),
+      )[0];
+      return Boolean(row);
+    },
+    get: (k) => one(sql`SELECT ${COLS} FROM seller_plan_authorizations WHERE ${keyWhere(k)}`),
+    insertReceived: (row: SellerInsert) =>
+      changed(sql`
+        INSERT INTO seller_plan_authorizations (
+          network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before
+        ) VALUES (
+          ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, 'received',
+          ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}
+        )
+        ON CONFLICT DO NOTHING
+        RETURNING 1
+      `),
+    markSettling: (k) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations SET state = 'settling'
+        WHERE ${keyWhere(k)} AND state = 'received'
+        RETURNING 1
+      `),
+    finishSettled: (k, tx, paymentResponse, isOwnWallet) =>
+      changed(sql`
+        WITH upd AS (
+          UPDATE seller_plan_authorizations
+          SET state = 'settled', tx = ${tx}, payment_response = ${paymentResponse}, settle_calls = settle_calls + 1
+          WHERE ${keyWhere(k)} AND state = 'settling'
+          RETURNING network, payer, nonce, tx
+        ),
+        led AS (${ledgerFrom("upd", isOwnWallet)})
+        SELECT 1 FROM upd
+      `),
+    finishPending: (k, reason) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations
+        SET state = 'pending', failure_reason = ${reason}, settle_calls = settle_calls + 1
+        WHERE ${keyWhere(k)} AND state = 'settling'
+        RETURNING 1
+      `),
+    finishReleased: (k, reason) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations
+        SET state = 'released', failure_reason = ${reason}
+        WHERE ${keyWhere(k)} AND state = 'settling'
+        RETURNING 1
+      `),
+    resolveSettled: (k, tx, isOwnWallet) =>
+      changed(sql`
+        WITH upd AS (
+          UPDATE seller_plan_authorizations
+          SET state = 'settled', tx = ${tx}
+          WHERE ${keyWhere(k)} AND state IN ('pending', 'settling') AND tx IS NULL
+          RETURNING network, payer, nonce, tx
+        ),
+        led AS (${ledgerFrom("upd", isOwnWallet)})
+        SELECT 1 FROM upd
+      `),
+    markFailed: (k, reason) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations
+        SET state = 'failed', failure_reason = ${reason}
+        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending')
+        RETURNING 1
+      `),
+    async grantIfNeeded(k, nowIso, days): Promise<SellerGrant | null> {
+      const granted = rowsOf<Raw>(
+        await db.execute(sql`
+          WITH claimed AS (
+            UPDATE seller_plan_authorizations
+            SET fulfilled_at = now()
+            WHERE ${keyWhere(k)} AND state = 'settled' AND tx IS NOT NULL AND fulfilled_at IS NULL
+            RETURNING host, payer
+          )
+          INSERT INTO seller_plan_grants (host, payer, granted_at, period_end, updated_at)
+          SELECT host, payer, ${nowIso}::timestamptz,
+                 ${nowIso}::timestamptz + (${days}::int * interval '1 day'),
+                 ${nowIso}::timestamptz
+          FROM claimed
+          ON CONFLICT (host) DO UPDATE SET
+            period_end = GREATEST(seller_plan_grants.period_end, ${nowIso}::timestamptz) + (${days}::int * interval '1 day'),
+            payer = EXCLUDED.payer,
+            updated_at = ${nowIso}::timestamptz
+          RETURNING to_char(period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end
+        `),
+      )[0];
+      const fresh = asIso(granted?.period_end);
+      if (fresh) return { periodEnd: fresh, extended: true };
+      const again = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end
+          FROM seller_plan_authorizations a
+          JOIN seller_plan_grants g ON g.host = a.host
+          WHERE a.network = ${k.network} AND a.payer = ${k.payer} AND a.nonce = ${k.nonce}
+            AND a.state = 'settled' AND a.fulfilled_at IS NOT NULL
+        `),
+      )[0];
+      const end = asIso(again?.period_end);
+      return end ? { periodEnd: end, extended: false } : null;
+    },
+    async periodEnd(host) {
+      const row = rowsOf<Raw>(await db.execute(sql`SELECT period_end FROM seller_plan_grants WHERE host = ${host}`))[0];
+      return asIso(row?.period_end);
+    },
+  };
+}

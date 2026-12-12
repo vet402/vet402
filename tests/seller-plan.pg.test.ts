@@ -1,0 +1,203 @@
+// 売り手枠を使い捨て Postgres で払う。facilitator は偽物で、チェーンには出さない。
+// TEST_DATABASE_URL が要る。シェルには DATABASE_URL を置かない。このファイルの中だけで同じ URL を代入する。
+// 台帳 x402_overage_payments は drizzle push が作る。売り手枠の表はこの試験が SQL を流す。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { NextRequest } from "next/server";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import type { Hex } from "viem";
+
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+const DAY = 86_400_000;
+const HOST = "shop.example";
+const OTHER = "other.example";
+
+if (!TEST_DB) {
+  test("seller plan pg (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+
+  test("prove, pay, replay, extend, refuse an unproven host, and count the week", async () => {
+    execFileSync(
+      "psql",
+      [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql")],
+      { stdio: "pipe" },
+    );
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/lib/settlements/upsert");
+    const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");
+    const { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } = await import("@/lib/billing/seller-plan-core");
+    const { SELLER_PLAN_PATH, SELLER_PLAN_PRICE_ATOMIC, SELLER_PLAN_ROUTE, sellerPlanWellKnownUrl } = await import(
+      "@/lib/billing/seller-plan-terms"
+    );
+    const { activeSellerPlanHosts } = await import("@/lib/billing/seller-plan-hosts");
+    const { loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const { addUtcWeeks, utcWeekStart } = await import("@/lib/api/keyless-week");
+    const { payer, signAuthorization, headerFor, facilitatorFor, FakeBaseChain } = await import("./helpers/pro-usdc-fakes");
+    const { paymentRequirements } = await import("@/lib/x402/base-usdc");
+    const { PRO_USDC_PAY_TO } = await import("@/lib/billing/pro-usdc-plan");
+
+    const db = getDb();
+    assert.ok(db);
+    const ledgerReady = rowsOf<{ present: string | null }>(
+      await db.execute(sql`SELECT to_regclass('public.x402_overage_payments')::text AS present`),
+    )[0];
+    assert.ok(ledgerReady?.present, "x402_overage_payments is missing; drizzle push the disposable database first");
+
+    const extra = [privateKeyToAccount(generatePrivateKey()), privateKeyToAccount(generatePrivateKey())];
+    await db.execute(sql`DELETE FROM seller_plan_authorizations`);
+    await db.execute(sql`DELETE FROM seller_plan_grants`);
+    await db.execute(sql`DELETE FROM seller_plan_proofs`);
+    await db.execute(sql`DELETE FROM seller_plan_challenges`);
+    await db.execute(sql`DELETE FROM x402_overage_payments WHERE route = ${SELLER_PLAN_ROUTE}`);
+
+    const chain = new FakeBaseChain(() => Math.floor(Date.now() / 1000));
+    const settles: { key: string; request: number }[] = [];
+    const pay = facilitatorFor(chain, { mode: "settled", calls: settles, request: 0 });
+    let proofBody = "missing";
+    const deps = {
+      store: createPgSellerPlanStore(db),
+      verifyPayment: pay.verifyPayment,
+      settlePayment: pay.settlePayment,
+      cdpConfigured: () => true as const,
+      isOwnWallet: async () => false,
+      resolver: null,
+      nowMs: () => Date.now(),
+      fetchImpl: async (url: string) => {
+        assert.equal(url, sellerPlanWellKnownUrl(HOST));
+        return new Response(proofBody);
+      },
+    };
+
+    const post = (path: string, headers: Record<string, string> = {}) =>
+      new NextRequest(`https://vet402.com${path}`, { method: "POST", headers });
+
+    async function prove(host: string) {
+      const issued = await handleSellerPlanProof(post("/api/v1/billing/seller-plan/proof"), deps, { host });
+      assert.equal(issued.status, 200);
+      const body = (await issued.json()) as { token: string };
+      assert.match(body.token, /^[0-9a-f]{64}$/);
+      proofBody = body.token;
+      const confirmed = await handleSellerPlanProofConfirm(post("/api/v1/billing/seller-plan/proof/confirm"), deps, { host });
+      assert.equal(confirmed.status, 200);
+    }
+
+    async function headerForPayer(nonce: Hex, account = payer) {
+      const signed = await signAuthorization({
+        nonce,
+        validAfter: Math.floor(Date.now() / 1000) - 60,
+        validBefore: Math.floor(Date.now() / 1000) + 600,
+        value: SELLER_PLAN_PRICE_ATOMIC,
+        to: PRO_USDC_PAY_TO,
+        account,
+      });
+      signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO });
+      return headerFor(signed);
+    }
+
+    const ledgerCount = async () => {
+      const row = rowsOf<{ n: string }>(
+        await db.execute(sql`SELECT count(*)::text AS n FROM x402_overage_payments WHERE route = ${SELLER_PLAN_ROUTE}`),
+      )[0];
+      return Number(row?.n ?? 0);
+    };
+
+    await prove(HOST);
+    const firstNonce = `0x${"11".repeat(32)}` as Hex;
+    const firstHeader = await headerForPayer(firstNonce);
+    const paid = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": firstHeader }), deps);
+    assert.equal(paid.status, 200);
+    const paidBody = (await paid.json()) as { period_end: string; extended: boolean; renews: boolean; days: number };
+    assert.equal(paidBody.extended, true);
+    assert.equal(paidBody.renews, false);
+    assert.equal(paidBody.days, 30);
+    const firstEnd = Date.parse(paidBody.period_end);
+    assert.ok(firstEnd - Date.now() > 29 * DAY && firstEnd - Date.now() < 31 * DAY);
+    assert.equal(settles.length, 1);
+    assert.equal(await ledgerCount(), 1);
+
+    const replay = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": firstHeader }), deps);
+    assert.equal(replay.status, 200);
+    const replayBody = (await replay.json()) as { period_end: string; extended: boolean };
+    assert.equal(replayBody.extended, false);
+    assert.equal(replayBody.period_end, paidBody.period_end);
+    assert.equal(settles.length, 1);
+    assert.equal(await ledgerCount(), 1);
+
+    const secondNonce = `0x${"22".repeat(32)}` as Hex;
+    const extended = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": await headerForPayer(secondNonce) }),
+      deps,
+    );
+    assert.equal(extended.status, 200);
+    const extendedBody = (await extended.json()) as { period_end: string; extended: boolean };
+    assert.equal(extendedBody.extended, true);
+    const gap = Date.parse(extendedBody.period_end) - Date.parse(replayBody.period_end);
+    assert.ok(Math.abs(gap - 30 * DAY) < 5000);
+    assert.equal(await ledgerCount(), 2);
+
+    const unproven = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${OTHER}`, { "PAYMENT-SIGNATURE": await headerForPayer(`0x${"33".repeat(32)}` as Hex) }),
+      deps,
+    );
+    assert.equal(unproven.status, 403);
+    assert.equal(unproven.headers.get("PAYMENT-REQUIRED"), null);
+    assert.equal(((await unproven.json()) as { error: string; charged: boolean }).error, "host_not_proven");
+    assert.equal(await ledgerCount(), 2);
+    assert.equal(settles.length, 2);
+
+    const hosts = await activeSellerPlanHosts(db);
+    assert.equal(hosts.has(HOST), true);
+
+    const weekStart = utcWeekStart(new Date());
+    const weekEnd = addUtcWeeks(weekStart, 1);
+    const hidden = await loadWeeklyPro(db, weekStart, weekEnd);
+    assert.equal(hidden.seller_plan.external_new, "suppressed_lt3");
+    assert.equal(hidden.seller_plan.own_new, 0);
+    assert.equal(hidden.seller_plan.revenue_atomic.own, "0");
+    assert.equal(hidden.revenue_4w_atomic, "0");
+
+    for (const [index, account] of extra.entries()) {
+      const nonce = `0x${String(index + 7).padStart(2, "0")}${"ab".repeat(31)}` as Hex;
+      const res = await handleSellerPlan(
+        post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": await headerForPayer(nonce, account) }),
+        deps,
+      );
+      assert.equal(res.status, 200);
+    }
+    assert.equal(await ledgerCount(), 4);
+    const shown = await loadWeeklyPro(db, weekStart, weekEnd);
+    assert.equal(shown.seller_plan.external_new, 4);
+    assert.equal(shown.seller_plan.revenue_atomic.external, "396000000");
+    assert.equal(shown.seller_plan.own_new, 0);
+    assert.equal(shown.revenue_4w_atomic, "0");
+
+    const lostSettles: { key: string; request: number }[] = [];
+    const lost = facilitatorFor(chain, { mode: "unknown_lost", calls: lostSettles, request: 0 });
+    const lostDeps = { ...deps, verifyPayment: lost.verifyPayment, settlePayment: lost.settlePayment, resolver: null };
+    const lostNonce = `0x${"55".repeat(32)}` as Hex;
+    const lostHeader = await headerForPayer(lostNonce);
+    const unknown = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": lostHeader }), lostDeps);
+    assert.equal(unknown.status, 503);
+    assert.equal(((await unknown.json()) as { charged: string }).charged, "unknown");
+    assert.equal(lostSettles.length, 1);
+    assert.equal(await ledgerCount(), 4);
+    const again = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": lostHeader }), lostDeps);
+    assert.notEqual(again.status, 200);
+    assert.equal(lostSettles.length, 1);
+    assert.equal(await ledgerCount(), 4);
+    const resolved = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${HOST}`, { "PAYMENT-SIGNATURE": lostHeader }),
+      { ...lostDeps, resolver: { resolve: async () => ({ kind: "settled" as const, tx: "0xabc" }) } },
+    );
+    assert.equal(resolved.status, 200);
+    assert.equal(lostSettles.length, 1);
+    assert.equal(await ledgerCount(), 5);
+  });
+}
