@@ -4,6 +4,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
+import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -327,14 +328,14 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
         ? sql`
             SELECT is_own_wallet, amount_atomic, payment_key, payer
             FROM x402_overage_payments
-            WHERE route = ${PRO_USDC_ROUTE}
+            WHERE route IN (${PRO_USDC_ROUTE}, ${PRO_KEYLESS_ROUTE})
               AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
               AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
           `
         : sql`
             SELECT is_own_wallet, amount_atomic, NULL::text AS payment_key, payer
             FROM x402_overage_payments
-            WHERE route = ${PRO_USDC_ROUTE}
+            WHERE route IN (${PRO_USDC_ROUTE}, ${PRO_KEYLESS_ROUTE})
               AND settled_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
               AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
           `,
@@ -372,11 +373,14 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
              count(DISTINCT lower(payer)) FILTER (WHERE is_own_wallet AND payer IS NOT NULL)::bigint AS own_wallets
       FROM x402_overage_payments
       WHERE route IS DISTINCT FROM ${PRO_USDC_ROUTE}
+        AND route IS DISTINCT FROM ${PRO_KEYLESS_ROUTE}
         AND settled_at >= (${start4}::date::timestamp AT TIME ZONE 'UTC')
         AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
     `),
   )[0];
 
+  // 鍵なしの期限内は pro_keyless_wallets には無い（財布と口座だけ）。
+  // 付与は pro_usdc_grants に同じ形で入る。表が無いときは null のままにし、0 と混ぜない。
   let active: { own: boolean }[] | null = null;
   if (present.has("pro_usdc_grants")) {
     const selfAccounts = new Set<string>();

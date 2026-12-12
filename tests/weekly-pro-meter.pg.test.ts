@@ -197,8 +197,12 @@ if (!TEST_DB) {
     psqlC("ALTER TABLE x402_overage_payments RENAME TO x402_overage_payments_pro_meter_hidden");
     const hidden = await loadWeeklyClientUsage({ ok: true, weekStart: "2026-12-07", weekEnd: "2026-12-14" }, at);
     assert.equal(hidden.pro.external_new.usdc, "not_applied");
+    assert.equal(hidden.pro.own_new.usdc, "not_applied");
+    assert.equal(hidden.pro.external_active.usdc, "not_applied");
     assert.equal(hidden.pro.revenue_4w_atomic, "not_applied");
+    assert.equal(hidden.pro.revenue_4w_own_atomic, "not_applied");
     assert.notEqual(hidden.pro.external_new.usdc, 0);
+    assert.notEqual(hidden.pro.external_active.usdc, 0);
     psqlC("ALTER TABLE x402_overage_payments_pro_meter_hidden RENAME TO x402_overage_payments");
 
     psqlC("DROP TABLE keyless_decision_caller_days");
@@ -428,5 +432,122 @@ if (!TEST_DB) {
     assert.equal(shown.pro.revenue_4w_atomic, "6000");
     assert.equal(shown.pro.revenue_4w_own_atomic, "6000");
     assert.equal(shown.pro.stripe, "not_applied");
+  });
+
+  test("鍵なし Pro の購入は USDC の pro に入り、利用収入には入らない", async (t) => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadWeeklyClientUsage } = await import("@/lib/api/client-usage-weekly");
+    const { loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const { PRO_KEYLESS_ROUTE } = await import("@/lib/billing/pro-keyless-plan");
+    const db = getDb()!;
+    const week = { ok: true as const, weekStart: "2027-06-07", weekEnd: "2027-06-14" };
+    const at = new Date("2027-06-10T00:00:00.000Z");
+    const ids = [
+      "b1111111-1111-4111-8111-111111111111",
+      "b2222222-2222-4222-8222-222222222222",
+      "b3333333-3333-4333-8333-333333333333",
+      "b4444444-4444-4444-8444-444444444444",
+      "b5555555-5555-4555-8555-555555555555",
+      "b6666666-6666-4666-8666-666666666666",
+    ];
+    const payers = ["0xpmkle1", "0xpmkle2", "0xpmkle3", "0xpmklo1", "0xpmklo2", "0xpmklo3"];
+    const cleanup = async () => {
+      await db.execute(sql`DELETE FROM pro_usdc_grants WHERE payment_key LIKE 'pmkl-%'`);
+      await db.execute(sql`DELETE FROM x402_overage_payments WHERE payer LIKE '0xpmkl%'`);
+      await db.execute(sql`DELETE FROM accounts WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`);
+    };
+    t.after(cleanup);
+    await cleanup();
+    await db.execute(sql`
+      INSERT INTO accounts (id, email, plan) VALUES
+        (${ids[0]}::uuid, 'pmkl-e1@example.com', 'free'),
+        (${ids[1]}::uuid, 'pmkl-e2@example.com', 'free'),
+        (${ids[2]}::uuid, 'pmkl-e3@example.com', 'free'),
+        (${ids[3]}::uuid, 'pmkl-o1@example.com', 'free'),
+        (${ids[4]}::uuid, 'pmkl-o2@example.com', 'free'),
+        (${ids[5]}::uuid, 'pmkl-o3@example.com', 'free')
+    `);
+    const pay = async (payer: string, own: boolean, key: string) => {
+      await db.execute(sql`
+        INSERT INTO x402_overage_payments
+          (network, rail, payer, amount_atomic, tx, route, is_own_wallet, settled_at, payment_key)
+        VALUES (
+          'eip155:8453', 'x402', ${payer}, '49000000', ${"tx-" + key}, ${PRO_KEYLESS_ROUTE}, ${own},
+          '2027-06-09T00:00:00Z'::timestamptz, ${key}
+        )
+      `);
+    };
+    const grant = async (key: string, account: string) => {
+      await db.execute(sql`
+        INSERT INTO pro_usdc_grants (payment_key, account_id, granted_at, period_end)
+        VALUES (${key}, ${account}::uuid, '2027-06-09T00:00:00Z'::timestamptz, '2027-07-09T00:00:00Z'::timestamptz)
+      `);
+    };
+
+    const empty = await loadWeeklyClientUsage(week, at);
+    assert.equal(empty.pro.external_new.usdc, 0);
+    assert.equal(empty.pro.own_new.usdc, 0);
+    assert.equal(empty.pro.external_active.usdc, 0);
+    assert.equal(empty.pro.revenue_4w_atomic, "0");
+    assert.equal(empty.pro.revenue_4w_own_atomic, "0");
+
+    await pay(payers[0]!, false, "pmkl-e1");
+    await pay(payers[1]!, false, "pmkl-e2");
+    await pay(payers[3]!, true, "pmkl-o1");
+    await pay(payers[4]!, true, "pmkl-o2");
+    const small = await loadWeeklyClientUsage(week, at);
+    assert.equal(small.pro.external_new.usdc, "suppressed_lt3");
+    assert.equal(small.pro.own_new.usdc, "suppressed_lt3");
+    assert.notEqual(small.pro.external_new.usdc, 0);
+    assert.notEqual(small.pro.external_new.usdc, "not_applied");
+    assert.equal(small.pro.revenue_4w_atomic, "0");
+    assert.equal(small.pro.revenue_4w_own_atomic, "0");
+    assert.equal(small.pro_usdc_30d?.from_keyless.withheld, true);
+    assert.equal(small.pro_usdc_30d?.from_keyless.purchases, null);
+
+    await pay(payers[2]!, false, "pmkl-e3");
+    await pay(payers[5]!, true, "pmkl-o3");
+    const counted = await loadWeeklyClientUsage(week, at);
+    assert.equal(counted.pro.external_new.usdc, 3);
+    assert.equal(counted.pro.own_new.usdc, 3);
+    assert.equal(counted.pro.revenue_atomic.usdc_external, "147000000");
+    assert.equal(counted.pro.revenue_atomic.usdc_own, "147000000");
+    assert.equal(counted.pro.revenue_4w_atomic, "0");
+    assert.equal(counted.pro.revenue_4w_own_atomic, "0");
+    assert.equal(counted.pro_usdc_30d?.from_keyless.purchases, 3);
+    assert.equal(counted.pro_usdc_30d?.from_keyless.amount_atomic, "147000000");
+    assert.equal(counted.pro_usdc_30d?.purchases, 0);
+
+    await grant("pmkl-e1", ids[0]!);
+    await grant("pmkl-e2", ids[1]!);
+    await grant("pmkl-e3", ids[2]!);
+    await grant("pmkl-o1", ids[3]!);
+    await grant("pmkl-o2", ids[4]!);
+    await grant("pmkl-o3", ids[5]!);
+    const active = await loadWeeklyClientUsage(week, at);
+    assert.equal(active.pro.external_active.usdc, 3);
+    assert.equal(active.pro.own_active.usdc, 3);
+    assert.equal(active.pro.revenue_4w_atomic, "0");
+
+    const transactional = db as unknown as {
+      transaction: <T>(
+        fn: (tx: Parameters<typeof loadWeeklyPro>[0]) => Promise<T>,
+      ) => Promise<T>;
+    };
+    await transactional.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE pro_usdc_grants RENAME TO pro_usdc_grants_pmkl_hidden`);
+      try {
+        const missing = await loadWeeklyPro(tx, week.weekStart, week.weekEnd);
+        assert.equal(missing.external_new.usdc, 3);
+        assert.equal(missing.own_new.usdc, 3);
+        assert.equal(missing.external_active.usdc, "not_applied");
+        assert.equal(missing.own_active.usdc, "not_applied");
+        assert.equal(missing.revenue_4w_atomic, "0");
+        assert.notEqual(missing.external_active.usdc, 0);
+      } finally {
+        await tx.execute(sql`ALTER TABLE pro_usdc_grants_pmkl_hidden RENAME TO pro_usdc_grants`);
+      }
+    });
   });
 }

@@ -7819,7 +7819,8 @@ paths:
         (HTTP 402 when a payment rail is configured, HTTP 429 when it is not).
         Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
         pro splits new and still-active Pro by USDC and card. Wallets vet402 pays from and keys labeled
-        self are own, and other buyers are external. Card counts stay not_applied until a subscription
+        self are own, and other buyers are external. The USDC side counts route pro:usdc-30d and route
+        pro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card counts stay not_applied until a subscription
         ledger exists. A missing payment ledger is not_applied, which is different from 0.
         revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending
         with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic.
@@ -8335,7 +8336,9 @@ paths:
         or a different payTo returns 402 and no key. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger
         route `pro:keyless-30d`), not in `paid_ledger`, and not in
-        `pro_usdc_30d.purchases`.
+        `pro_usdc_30d.purchases`. The USDC side of pro on that response counts
+        this route together with route `pro:usdc-30d`. `revenue_4w_atomic` leaves
+        both routes out.
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE
