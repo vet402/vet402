@@ -1,3 +1,7 @@
+// ============================================================
+// NAMED_BUYER_SCOPE_PHRASE_JA、NAMED_BUYER_SCOPE_PHRASE_EN、NamedBuyerTrainingRow、NamedBuyerDeliveryForecast、trainingRowsOnOrBeforeSnapshot、assertTrainingRowsOnOrBeforeSnapshot、buildNamedBuyerDeliveryForecast、buildNamedBuyerDeliveryForecastFromPinnedSnapshot を export する。
+// 入口: NAMED_BUYER_SCOPE_PHRASE_JA、NAMED_BUYER_SCOPE_PHRASE_EN、NamedBuyerTrainingRow、NamedBuyerDeliveryForecast、trainingRowsOnOrBeforeSnapshot、assertTrainingRowsOnOrBeforeSnapshot、buildNamedBuyerDeliveryForecast、buildNamedBuyerDeliveryForecastFromPinnedSnapshot。
+// ============================================================
 import { assertPublicEnglishSurface } from "./public-english";
 import { loadDeliveryHitRateYardstick } from "./delivery-hit-rate-yardstick";
 import {
