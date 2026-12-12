@@ -7825,7 +7825,7 @@ paths:
         revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending
         with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic.
         keyless_caller_daily is the distribution of key-less check and decision calls per UTC day.
-        The caller is a sha256 of a salt that is replaced when the UTC day changes, plus the IP address.
+        The caller is a sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes.
         The IP address is not stored and callers cannot be tied across days.
         Key-less. 60 requests per minute.
       security: []
@@ -10783,7 +10783,7 @@ components:
         - type: string
           description: Integer USDC base units as a decimal string.
         - type: string
-          enum: [not_applied]
+          enum: [not_applied, suppressed_lt3]
     WeeklyProRailCount:
       type: object
       required: [usdc, stripe]
@@ -10792,7 +10792,7 @@ components:
           oneOf:
             - type: integer
             - type: string
-              enum: [not_applied]
+              enum: [not_applied, suppressed_lt3]
         stripe:
           type: string
           enum: [not_applied]
