@@ -7,11 +7,11 @@ import { join } from "node:path";
 
 /** 返金しないことをオーナーが決めた route（D-1）。キーは src からの相対パス、値は理由。 */
 const QUOTA_REFUND_EXEMPT: Readonly<Record<string, string>> = {
-  "src/app/api/v1/observatory/watch/route.ts": "D-1 待ち（書き込み系: POST/DELETE を含む）",
-  "src/app/api/v1/events/[trustEventId]/outcome/route.ts": "D-1 待ち（書き込み系: POST）",
-  "src/app/api/v1/watchlist/route.ts": "D-1 待ち（書き込み系: POST）",
-  "src/app/api/v1/webhooks/route.ts": "D-1 待ち（書き込み系: POST）",
-  "src/app/api/v1/payments/x402/route.ts": "D-1 待ち（書き込み系: POST）",
+  "src/app/api/v1/observatory/watch/route.ts": "D-1=A: 書き込み後の分岐は返金しない",
+  "src/app/api/v1/events/[trustEventId]/outcome/route.ts": "D-1=A: 書き込み後の分岐は返金しない",
+  "src/app/api/v1/watchlist/route.ts": "D-1=A: 書き込み後の分岐は返金しない",
+  "src/app/api/v1/webhooks/route.ts": "D-1=A: 書き込み後の分岐は返金しない",
+  "src/app/api/v1/payments/x402/route.ts": "D-1=A: 書き込み後の分岐は返金しない",
 };
 
 /** コメント（ブロックコメントと行コメント。URL の :// は除く）を消してから数える。コメントの中の refundRateLimitUnits( は数えない。 */
@@ -73,5 +73,20 @@ for (const f of [
     const n503 = (src.match(/status:\s*503/g) ?? []).length;
     const nRefund = (src.match(/refundRateLimitUnits\(auth\.ctx, 1, (auth\.ctx|limited)\.rateLimit\)/g) ?? []).length;
     assert.equal(nRefund, n503);
+  });
+}
+
+// 書く前の 5xx の数（T-302 の分岐表）。コメントは stripComments で除いてから REFUND_CALL で数える。
+for (const [f, expected] of [
+  ["src/app/api/v1/observatory/watch/route.ts", 3],
+  ["src/app/api/v1/events/[trustEventId]/outcome/route.ts", 1],
+  ["src/app/api/v1/watchlist/route.ts", 0],
+  ["src/app/api/v1/webhooks/route.ts", 0],
+  ["src/app/api/v1/payments/x402/route.ts", 0],
+] as const) {
+  test("quota-refund: " + f + " は書き込み前の 5xx でだけ返金する", () => {
+    const src = stripComments(readFileSync(f, "utf8"));
+    const nRefund = (src.match(REFUND_CALL) ?? []).length;
+    assert.equal(nRefund, expected, f + " refunds=" + nRefund + " expected=" + expected);
   });
 }

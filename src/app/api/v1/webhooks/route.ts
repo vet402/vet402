@@ -122,6 +122,7 @@ export async function POST(request: NextRequest) {
           { status: 409 },
         );
       }
+      // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
       return NextResponse.json({ error: "webhooks_unavailable" }, { status: 503 });
     }
     return withRateLimitHeaders(
@@ -140,6 +141,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("webhooks_create", error);
+    // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
     return NextResponse.json({ error: "webhooks_unavailable" }, { status: 503 });
   }
 }

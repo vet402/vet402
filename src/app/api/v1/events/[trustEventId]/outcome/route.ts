@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress } from "@/lib/chain/client";
 import { getTrustEventById, recordPartnerOutcome } from "@/lib/db/outcome-writer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -103,6 +103,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     trustEvent = await getTrustEventById(trustEventId, auth.ctx.apiKeyId);
   } catch (error) {
     logServerErrorSafe("outcome_report_lookup", error);
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return NextResponse.json({ error: "outcome_ingest_unavailable" }, { status: 503 });
   }
 
@@ -180,6 +181,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     });
 
     if (!result) {
+      // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
       return NextResponse.json({ error: "outcome_ingest_unavailable" }, { status: 503 });
     }
 
@@ -198,6 +200,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   } catch (error) {
     logServerErrorSafe("outcome_report_ingest", error);
+    // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
     return NextResponse.json({ error: "outcome_ingest_unavailable" }, { status: 503 });
   }
 }

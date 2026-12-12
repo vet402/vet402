@@ -91,11 +91,13 @@ export async function POST(request: NextRequest) {
       if (result.error === "unsupported_target_type") {
         return NextResponse.json({ error: "invalid_request" }, { status: 400 });
       }
+      // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
       return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
     }
     return withRateLimitHeaders(NextResponse.json({ ok: true, id: result.id }, { status: 201 }), limited.rateLimit);
   } catch (error) {
     logServerErrorSafe("watchlist_add", error);
+    // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
 }
