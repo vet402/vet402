@@ -12,7 +12,7 @@ import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_T
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
 import { resourceDecision, verifiedTermsNote } from "./resource-decision.js";
-import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, } from "./vouch-client.js";
+import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, } from "./api-client.js";
 const server = new McpServer({
     name: "vouch-trust",
     version: "0.3.5",

@@ -272,7 +272,9 @@ function decryptSealedWebhookSecret(stored: string, kek: Buffer): string {
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
     throw new Error("webhook_secret_corrupt");
   }
-  const decipher = createDecipheriv("aes-256-gcm", kek, Buffer.from(parts[0], "base64url"));
+  const decipher = createDecipheriv("aes-256-gcm", kek, Buffer.from(parts[0], "base64url"), {
+    authTagLength: 16,
+  });
   decipher.setAuthTag(Buffer.from(parts[2], "base64url"));
   return Buffer.concat([
     decipher.update(Buffer.from(parts[1], "base64url")),

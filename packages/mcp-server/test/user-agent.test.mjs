@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { MCP_VERSION, MCP_USER_AGENT } from "../dist/version.js";
-import { fetchDecision, fetchPayeeScore, attestX402Payment } from "../dist/vouch-client.js";
+import { fetchDecision, fetchPayeeScore, attestX402Payment } from "../dist/api-client.js";
 import { payIfTrusted } from "../dist/pay-if-trusted.js";
 import { resolveReply } from "./helpers/resolve.mjs";
 

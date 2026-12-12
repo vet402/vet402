@@ -284,6 +284,32 @@ test("verification rejects tampering, wrong keys, and replays", () => {
   assert.equal(verifyWebhookSignature(secret, body, flipped, now), false, "bit-flipped sig");
 });
 
+test("webhooks: 短い auth tag は復号できない", () => {
+  const previous = process.env.API_KEY_PEPPER;
+  const previousKek = process.env.WEBHOOK_SECRET_KEK;
+  const previousPrev = process.env.WEBHOOK_SECRET_KEK_PREVIOUS;
+  process.env.API_KEY_PEPPER = "b".repeat(32);
+  delete process.env.WEBHOOK_SECRET_KEK;
+  delete process.env.WEBHOOK_SECRET_KEK_PREVIOUS;
+  try {
+    const sealed = sealWebhookSecret(generateWebhookSecret());
+    const parts = sealed.split(".");
+    const tagPart = parts[parts.length - 1];
+    if (typeof tagPart !== "string") assert.fail("missing tag");
+    const tag = Buffer.from(tagPart, "base64url");
+    assert.equal(tag.length, 16);
+    parts[parts.length - 1] = tag.subarray(0, 15).toString("base64url");
+    assert.throws(() => openWebhookSecret(parts.join(".")));
+  } finally {
+    if (previous === undefined) delete process.env.API_KEY_PEPPER;
+    else process.env.API_KEY_PEPPER = previous;
+    if (previousKek === undefined) delete process.env.WEBHOOK_SECRET_KEK;
+    else process.env.WEBHOOK_SECRET_KEK = previousKek;
+    if (previousPrev === undefined) delete process.env.WEBHOOK_SECRET_KEK_PREVIOUS;
+    else process.env.WEBHOOK_SECRET_KEK_PREVIOUS = previousPrev;
+  }
+});
+
 test("webhook signing secrets round-trip through at-rest sealing", () => {
   const previous = process.env.API_KEY_PEPPER;
   const previousKek = process.env.WEBHOOK_SECRET_KEK;

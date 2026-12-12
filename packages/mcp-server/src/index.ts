@@ -25,7 +25,7 @@ import {
   fetchDiagnose,
   fetchPayeeScore,
   fetchWalletScore,
-} from "./vouch-client.js";
+} from "./api-client.js";
 
 const server = new McpServer({
   name: "vouch-trust",

@@ -2,7 +2,7 @@
  * How this server names itself to vet402's API.
  *
  * `User-Agent: vet402-mcp/<version>` goes on the server's own requests to vet402
- * (`vouch-client.ts`, and the `/resolve` and `/decision` reads in
+ * (`api-client.ts`, and the `/resolve` and `/decision` reads in
  * `pay-if-trusted.ts`). The API counts key-less calls by this name
  * (`src/lib/api/client-usage.ts`, `DISTRIBUTED_CLIENTS`) and reads the version as
  * three groups of digits. The payment itself is delegated to `@vet402/sdk`, which

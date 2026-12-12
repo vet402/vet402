@@ -1,4 +1,4 @@
-import { type DecisionQuery, type DecisionResult, type ResolveEndpointRef } from "./vouch-client.js";
+import { type DecisionQuery, type DecisionResult, type ResolveEndpointRef } from "./api-client.js";
 /** 402 を読む HTTP method。診断 URL に載せる語は GET と POST だけ。 */
 export type DiagnoseHttpMethod = "GET" | "POST";
 /** 呼び手の誤り。メッセージは我々が組み立てる（上流の文字列を含まない）ので tool-errors がそのまま通す。 */

@@ -1,4 +1,4 @@
-import type { TrustScoreResult } from "./vouch-client.js";
+import type { TrustScoreResult } from "./api-client.js";
 
 export function explainTrustScore(result: TrustScoreResult): string {
   const lines = [

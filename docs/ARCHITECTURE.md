@@ -203,6 +203,7 @@ flowchart LR
 | `examples/` | `hackathon-starter`, `agentkit-spend-guard`, `x402-trust-gate` |
 | `tests/` | `tsx --test`; DB-backed tests gate on `TEST_DATABASE_URL` |
 | `docs/` | This file, OpenAPI spec, runbooks, grant materials (`docs/applications/`) |
+| `scripts/shots/` | Screenshot capture (`capture.mjs`), moved from `shots_fix2/` |
 
 ## 8. Cross-cutting principles
 
