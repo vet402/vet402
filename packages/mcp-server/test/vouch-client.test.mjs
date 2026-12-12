@@ -21,16 +21,19 @@ const WALLET = "0x1111111111111111111111111111111111111111";
 const TX_HASH = `0x${"a".repeat(64)}`;
 
 /** Swap in a fake global fetch for one test, always restoring the real one. */
+const CLIENT_ENV_KEYS = ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS", "VET402_API_KEY"];
+
 async function withFetch(fetchFn, env, body) {
   const realFetch = globalThis.fetch;
   const saved = { ...process.env };
   globalThis.fetch = fetchFn;
+  for (const key of CLIENT_ENV_KEYS) delete process.env[key];
   Object.assign(process.env, env);
   try {
     return await body();
   } finally {
     globalThis.fetch = realFetch;
-    for (const key of ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS"]) {
+    for (const key of CLIENT_ENV_KEYS) {
       if (key in saved) process.env[key] = saved[key];
       else delete process.env[key];
     }
@@ -101,6 +104,22 @@ test("an invalid tx hash is rejected before any attestation is sent", async () =
 // SKILL.md. VOUCH_API_KEY is optional. Both directions are pinned here:
 // unset → no Authorization header at all (not `Bearer undefined`);
 // set   → the bearer token, unchanged (the next test).
+test("VET402_API_KEY is sent as Bearer and wins over VOUCH_API_KEY", async () => {
+  const { calls, fetchFn } = jsonFetch({ recommendation: "ALLOW", reason_codes: [], facts: {}, evidence: [], rules_version: "t", degraded: false });
+  await withFetch(fetchFn, { ...KEY, VET402_API_KEY: "preferred-test-key" }, async () => {
+    await fetchDecision("a".repeat(64));
+  });
+  assert.equal(calls[0].init.headers.Authorization, "Bearer preferred-test-key");
+});
+
+test("VOUCH_API_KEY is used when VET402_API_KEY is unset", async () => {
+  const { calls, fetchFn } = jsonFetch({ recommendation: "ALLOW", reason_codes: [], facts: {}, evidence: [], rules_version: "t", degraded: false });
+  await withFetch(fetchFn, KEY, async () => {
+    await fetchDecision("a".repeat(64));
+  });
+  assert.equal(calls[0].init.headers.Authorization, `Bearer ${KEY.VOUCH_API_KEY}`);
+});
+
 test("no VOUCH_API_KEY: the request goes out with no Authorization header at all", async () => {
   const { calls, fetchFn } = jsonFetch({ recommendation: "ALLOW", reason_codes: [], facts: {}, evidence: [], rules_version: "t", degraded: false });
   await withFetch(fetchFn, { VOUCH_API_URL: KEY.VOUCH_API_URL }, async () => {

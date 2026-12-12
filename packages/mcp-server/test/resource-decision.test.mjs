@@ -36,12 +36,13 @@ function withRoutes(routes, body) {
   };
   process.env.VOUCH_API_URL = API;
   delete process.env.VOUCH_API_KEY;
+  delete process.env.VET402_API_KEY;
   return (async () => {
     try {
       return await body(calls);
     } finally {
       globalThis.fetch = realFetch;
-      for (const k of ["VOUCH_API_URL", "VOUCH_API_KEY"]) {
+      for (const k of ["VOUCH_API_URL", "VOUCH_API_KEY", "VET402_API_KEY"]) {
         if (k in saved) process.env[k] = saved[k];
         else delete process.env[k];
       }
