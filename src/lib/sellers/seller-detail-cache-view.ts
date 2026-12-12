@@ -1,3 +1,7 @@
+// ============================================================
+// Full-host cache metadata for Data Cache trimming (loaded lazily from cached.ts to avoid import cycles).
+// 入口: buildSellerDetailCacheViewWithReputation。
+// ============================================================
 import type { SellerDetail, SellerDetailCacheView } from "./board";
 import { buildSellerDetailCacheViewBase } from "./detail-cache";
 import { deliveredListings, latestDeliveredRecordId, reputationHostEvidence } from "./reputation";
