@@ -8339,7 +8339,10 @@ paths:
         or a different payTo returns 402 and no key. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger
         route `pro:keyless-30d`), not in `paid_ledger`, and not in
-        `pro_usdc_30d.purchases`. The USDC side of pro on that response counts
+        `pro_usdc_30d.purchases`. An open row settled later is counted on
+        route `pro:keyless-30d` when that row was received with no API key,
+        and on route `pro:usdc-30d` when it was received with an API key.
+        The USDC side of pro on that response counts
         this route together with route `pro:usdc-30d`. When either route's count
         is null because fewer than 3 wallets paid it, pro.external_new.usdc,
         pro.external_active.usdc and pro.revenue_atomic.usdc_external are
