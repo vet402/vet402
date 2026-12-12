@@ -7,6 +7,7 @@
 // ============================================================
 import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
+import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
 import { INPUT_TEXT } from "./text";
 
 export const MAX_URL_CHARS = 2048;
@@ -493,6 +494,38 @@ export const checkEndpointOutput = z
         .strict(),
     ),
     l1_purchases: z.array(l1PurchaseSchema),
+    lost_sales_30d: z
+      .object({
+        window_days: z.literal(LOST_SALES_WINDOW_DAYS),
+        categories: z.array(
+          z
+            .object({
+              kind: z.enum(SELLER_LOST_KINDS),
+              count: z.number().int(),
+              label: z.string(),
+              fix: z.string(),
+              listings: z.array(
+                z
+                  .object({
+                    url: z.string(),
+                    count: z.number().int(),
+                    record_url: z.string(),
+                  })
+                  .strict(),
+              ),
+              latest_example: z
+                .object({
+                  at: z.string(),
+                  url: z.string(),
+                  record_url: z.string(),
+                })
+                .strict(),
+            })
+            .strict(),
+        ),
+      })
+      .strict()
+      .nullable(),
     fix_first_url: z.string().nullable(),
     notes: z.array(z.string()),
     record_url: z.string().nullable(),

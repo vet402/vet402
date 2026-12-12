@@ -23,6 +23,8 @@ import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate
 import type { SellerBoard, SellerDetail, SellerOtherChains } from "./board";
 import { readHostCalledVsDelivered, type HostCalledVsDelivered } from "./called-vs-delivered";
 import { readPurchasedHosts, readSellerBoard, readSellerDetail, readSellerOtherChains } from "./reader";
+import type { SellerLostSalesRead } from "./lost-sales";
+import { readSellerLostSales } from "./lost-sales-read";
 import { readSellerErc8004Binding, type SellerErc8004Binding } from "./erc8004-binding";
 import { readSellerRefundStats } from "./refund-reader";
 import type { RefundStats } from "./refunds";
@@ -104,6 +106,16 @@ export const getSellerCalledVsDeliveredCached: (host: string) => Promise<HostCal
     return readHostCalledVsDelivered(db, host);
   },
   ["sellers:called-vs-delivered:v2"],
+  { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
+);
+
+export const getSellerLostSalesCached: (host: string) => Promise<SellerLostSalesRead> = unstable_cache(
+  async (host: string) => {
+    const db = getDb();
+    if (!db) throw new SellersUnavailable("database not configured");
+    return readSellerLostSales(db, host);
+  },
+  ["sellers:lost-sales:v1"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

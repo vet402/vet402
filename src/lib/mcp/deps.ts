@@ -15,6 +15,7 @@ import {
   getPurchasedHostsCached,
   getSellerBoardCached,
   getSellerDetailCached,
+  getSellerLostSalesCached,
   getSellerOtherChainsCached,
 } from "@/lib/sellers/cached";
 import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
@@ -83,6 +84,7 @@ export function productionMcpDeps(): McpDeps {
       otherChains: getSellerOtherChainsCached,
     },
     hostExtras: getHostExtrasCached,
+    lostSales: getSellerLostSalesCached,
     findAlternatives: (like, poolLimit) =>
       readFindAlternatives(db(), like, {
         limit: poolLimit,

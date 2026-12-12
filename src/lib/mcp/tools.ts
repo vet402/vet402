@@ -92,11 +92,13 @@ import {
   METHOD_URL,
   OUTPUT_TEXT,
   recordUrlOf,
+  SITE,
   sellerUrlOf,
   TOOL_EMPTY_HINT,
   TOOL_TEXT,
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { lostSalesMcpPayload, type SellerLostSalesRead } from "@/lib/sellers/lost-sales";
 import { getDb } from "@/lib/db/client";
 import {
   listPurchaseReceiptsByPurchase,
@@ -164,6 +166,8 @@ export type McpDeps = {
   l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
   sellerPage: SellerPageLoaders;
   hostExtras: (host: string) => Promise<HostExtras>;
+  /** 直近30日・全網の受けそこね。省略時は lost_sales_30d を null にする（読んで 0 件、とは書かない）。 */
+  lostSales?: (host: string) => Promise<SellerLostSalesRead>;
   findAlternatives: (like: string, poolLimit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
   findUntested: (like: string) => Promise<FoundListing[]>;
   /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
@@ -896,7 +900,11 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
   const hostname = hostnameOf(input.url);
   const host = hostname ? parseSellerHostParam(hostname) : null;
   if (!host) return "invalid_host";
-  const [page, extras] = await Promise.all([resolveSellerPage(host, deps.sellerPage), deps.hostExtras(host)]);
+  const [page, extras, lostRead] = await Promise.all([
+    resolveSellerPage(host, deps.sellerPage),
+    deps.hostExtras(host),
+    deps.lostSales ? deps.lostSales(host) : Promise.resolve(null),
+  ]);
   const byId = new Map(extras.listings.map((l) => [l.endpointId, l]));
 
   const known = new Map(LISTING_SOURCES.map((s) => [s.source, s]));
@@ -967,7 +975,12 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
 
   emitUsageNetwork(deps, usageNetworkFromMatchingListings(extras.listings, input.url) ?? null);
 
-  return fitBudget<CheckEndpointOutput>(
+  const lostSales30d =
+    lostRead && lostRead.ok
+      ? lostSalesMcpPayload(lostRead, (path) => `${SITE}${path}`)
+      : null;
+
+  const fitted = fitBudget<CheckEndpointOutput>(
     {
       host,
       on_record: page.kind !== "none",
@@ -979,6 +992,7 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       l1_failure_modes: modes,
       listings,
       l1_purchases: extras.purchases.slice(0, 5).map(copyPurchase),
+      lost_sales_30d: lostSales30d,
       fix_first_url: fixFirst,
       notes,
       record_url: page.kind === "none" ? null : sellerUrlOf(host),
@@ -988,6 +1002,24 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
     },
     ["listings", "l1_failure_modes", "listed_in", "l1_purchases"],
   );
+  shrinkLostSaleListings(fitted);
+  return fitted;
+}
+
+/** 出品 URL の列だけ落とす。件数・直し方・最新の例は残す。 */
+function shrinkLostSaleListings(out: CheckEndpointOutput): void {
+  const lost = out.lost_sales_30d;
+  if (!lost) return;
+  const size = () => Buffer.byteLength(JSON.stringify(out), "utf8");
+  while (size() > MAX_STRUCTURED_BYTES) {
+    let longest: { listings: unknown[] } | null = null;
+    for (const c of lost.categories) {
+      if (!longest || c.listings.length > longest.listings.length) longest = c;
+    }
+    if (!longest || longest.listings.length === 0) break;
+    longest.listings.pop();
+    out.truncated = true;
+  }
 }
 
 // ------------------------------------------------------------

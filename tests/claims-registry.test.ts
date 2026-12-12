@@ -495,6 +495,8 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/observatory/l0-verdict.ts")));
   // 2026-09-28: /sellers の失敗の分類表。各種類の「What we saw」「What to fix」を頁にそのまま出す。
   out.push(relative(ROOT, join(ROOT, "src/lib/sellers/fix-modes.ts")));
+  // 2026-12-12: /sellers の直近30日の受けそこね。直し方の文を頁と MCP がこの定数から出す。
+  out.push(relative(ROOT, join(ROOT, "src/lib/sellers/lost-sales.ts")));
   // 2026-09-29.3: 判定の理由コードの表。/docs/api#reason-codes にそのまま出す。
   out.push(relative(ROOT, join(ROOT, "src/lib/decision/reason-codes.ts")));
   // 2026-11-21: /docs/api の endpoint カード本文（初回 HTML を軽くするため page から分離）。

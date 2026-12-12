@@ -21,6 +21,8 @@ import {
   type ShownRow,
 } from "@/lib/sellers/board";
 import { otherChainSummaryLine, sellerDetailListingsTotal } from "@/lib/sellers/detail-cache";
+import type { SellerLostSales } from "@/lib/sellers/lost-sales";
+import { SellerLostSalesSection } from "@/components/site/sellers/SellerLostSalesSection";
 import {
   ATTRIBUTION_REVIEW_NOTE,
   ATTRIBUTION_UNDER_REVIEW,
@@ -1344,6 +1346,7 @@ export function SellerDetailView({
   afterSummary,
   afterTitle,
   pageListings,
+  lostSales = null,
 }: {
   detail: SellerDetail;
   page: number;
@@ -1355,6 +1358,8 @@ export function SellerDetailView({
   afterSummary?: ReactNode;
   /** When pagination is past cached listings, the slice from readSellerDetailListingsPageSlice. */
   pageListings?: SellerListing[] | null;
+  /** 直近30日・全網。Base の最新行とは別。空なら節を出さない。 */
+  lostSales?: SellerLostSales | null;
 }) {
   const s = detail.summary;
   const { page: p, totalPages, listings: shown } = sellerListingsOnPage(detail, page, pageListings);
@@ -1377,6 +1382,7 @@ export function SellerDetailView({
       {afterTitle}
       <SellerSummaryLines d={detail} revalidateSec={revalidateSec} />
       {afterSummary}
+      <SellerLostSalesSection report={lostSales} />
       {(detail.withdrawnRoutes ?? []).length > 0 && (
         <>
           <h2 className="sec-head">
@@ -1543,7 +1549,7 @@ function OtherChainResult({ l }: { l: SellerOtherChains["listings"][number] }) {
   );
 }
 
-export function SellerOtherChainsView({ other }: { other: SellerOtherChains }) {
+export function SellerOtherChainsView({ other, lostSales = null }: { other: SellerOtherChains; lostSales?: SellerLostSales | null }) {
   return (
     <article className="sheet sheet-wide">
       <WideColumn />
@@ -1559,6 +1565,7 @@ export function SellerOtherChainsView({ other }: { other: SellerOtherChains }) {
         </Link>
         .
       </p>
+      <SellerLostSalesSection report={lostSales} />
       <TableScroll label="Listings of this seller that vet402 bought, most recent purchase first">
         <table className="fact-table">
           <caption className="sr-only">Listings of this seller that vet402 bought, most recent purchase first</caption>

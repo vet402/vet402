@@ -51,6 +51,7 @@ test("check_my_x402_endpoint tools/call uses checkEndpointOutput on success obje
     l1_failure_modes: [],
     listings: [],
     l1_purchases: [],
+    lost_sales_30d: null,
     fix_first_url: null,
     notes: [],
     record_url: null,

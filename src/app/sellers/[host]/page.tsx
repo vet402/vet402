@@ -9,10 +9,12 @@ import { applySellerShareMeta } from "@/lib/og/seller-og";
 import { loadSellerOgSignal } from "@/lib/og/seller-og-signal";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { resolveSellerPage, sellerHeadline, sellerLastBoughtAt, type SellerPageData } from "@/lib/sellers/board";
+import type { SellerLostSales } from "@/lib/sellers/lost-sales";
 import {
   getPurchasedHostsCached,
   getSellerBoardCached,
   getSellerDetailCached,
+  getSellerLostSalesCached,
   getSellerOtherChainsCached,
   readSellerDetailListingsPageSlice,
 } from "@/lib/sellers/cached";
@@ -130,8 +132,14 @@ export default async function SellerPage({ params, searchParams }: Props) {
   const host = parseSellerHostParam(raw);
   if (!host) notFound();
   let data: SellerPageData;
+  let lostSales: SellerLostSales | null = null;
   try {
     data = await resolveSellerPage(host, LOADERS);
+    if (data.kind !== "none") {
+      // 頁が 404 になる host（kind none）には、30 日の問い合わせを走らせない。
+      const lostRead = await getSellerLostSalesCached(host);
+      lostSales = lostRead.ok && lostRead.categories.length > 0 ? lostRead : null;
+    }
   } catch (error) {
     // notFound() は例外で抜けるので、そのまま投げ直す（読み取りの失敗とだけ区別する）。
     if (error && typeof error === "object" && "digest" in error) throw error;
@@ -146,7 +154,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <SellerPlanLine host={data.other.host} />
-        <SellerOtherChainsView other={data.other} />
+        <SellerOtherChainsView other={data.other} lostSales={lostSales} />
         <DisputesSection host={data.other.host} />
         <RetestRequestsSection host={data.other.host} />
         <DeliveryProofLine host={data.other.host} listingUrl={null} />
@@ -211,6 +219,7 @@ export default async function SellerPage({ params, searchParams }: Props) {
         pageListings={pageListings}
         now={Date.parse(detail.fetchedAt)}
         revalidateSec={PUBLIC_READ_REVALIDATE}
+        lostSales={lostSales}
         afterTitle={
           cardListingUrl ? (
             <div className="mx-auto mt-6 w-full max-w-[34rem]">
