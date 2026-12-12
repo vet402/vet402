@@ -1,3 +1,7 @@
+// ============================================================
+// DELIVERY_HIT_RATE_YARDSTICK_PATH、MinSampleChangelogEntry、FixedAtChangelogEntry、DeliveryHitRateYardstick、loadDeliveryHitRateYardstick、validateFixedAtChangelog、validateMinSampleChangelog、validateDeliveryHitRateYardstick、ほか 3 個 を export する。
+// 入口: DELIVERY_HIT_RATE_YARDSTICK_PATH、MinSampleChangelogEntry、FixedAtChangelogEntry、DeliveryHitRateYardstick、loadDeliveryHitRateYardstick、validateFixedAtChangelog、validateMinSampleChangelog、validateDeliveryHitRateYardstick、PublicDeliveryHitRateYardstick、publicDeliveryHitRateYardstick、applyMinSampleChange。
+// ============================================================
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
