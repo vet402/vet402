@@ -24,7 +24,7 @@
   "devDependencies": {
     "@types/node": "^22.20.1",
     "ai": "^7.0.176",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "description": "Vercel AI SDK tool that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
