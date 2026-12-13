@@ -1,6 +1,6 @@
 // 売り手枠の3段。受取は使い捨て Postgres の settlements で数える。facilitator は偽物。
 // TEST_DATABASE_URL が要る。シェルには DATABASE_URL を置かない。このファイルの中だけで代入する。
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import type { Hex } from "viem";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -21,6 +22,14 @@ if (!TEST_DB) {
 } else {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
+
+  let releaseLock: (() => Promise<void>) | null = null;
+  before(async () => {
+    releaseLock = await holdPgFileLock(TEST_DB, SELLER_PLAN_PG_LOCK);
+  });
+  after(async () => {
+    await releaseLock?.();
+  });
 
   test("402 follows the 30-day Base USDC receipt, and a lower price does not settle", async () => {
     execFileSync(
@@ -41,6 +50,15 @@ if (!TEST_DB) {
     if (!found) throw new Error("db missing");
     const db = found;
     const rows = <T,>(raw: unknown): T[] => (Array.isArray(raw) ? raw : ((raw as { rows?: T[] }).rows ?? [])) as T[];
+
+    // 前の回・他のファイルの行を消してから始める（鍵を持っている間だけ）。
+    await db.execute(sql`DELETE FROM seller_plan_authorizations`);
+    await db.execute(sql`DELETE FROM seller_plan_grants`);
+    await db.execute(sql`DELETE FROM seller_plan_proofs`);
+    await db.execute(sql`DELETE FROM seller_plan_challenges`);
+    await db.execute(sql`DELETE FROM x402_overage_payments WHERE route = 'seller:plan-30d'`);
+    await db.execute(sql`DELETE FROM settlements WHERE purchase_id LIKE 'seller-plan-tier:%'`);
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE source = 'seller_plan_tier_test'`);
 
     let n = 0;
     async function endpoint(resourceKey: string): Promise<string> {
@@ -85,6 +103,8 @@ if (!TEST_DB) {
       `);
     }
 
+    // 受取 0 でも目録にある host（監査 中6: 目録に無い host は 402 を出さない）。
+    await endpoint("zero.example/pay");
     const low = await endpoint("low.example/pay");
     await settlement({ endpointId: low, amount: "499990000" });
     const mid = await endpoint("MID.example:9443/a");
@@ -124,6 +144,7 @@ if (!TEST_DB) {
       isOwnWallet: async () => false,
       resolver: null,
       nowMs: () => Date.now(),
+      rateLimit: async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 }),
       fetchImpl: async (url: string) => {
         assert.equal(url, expectedUrl);
         return new Response(proofBody);
@@ -206,6 +227,8 @@ if (!TEST_DB) {
       )[0];
       assert.equal(topGrant?.n, "0");
 
+      // 目録にある host だけが買える（監査 中6）。受取はまだ 0。
+      const holdEndpoint = await endpoint("hold.example/pay");
       await prove("hold.example");
       const beforePay = await quote("hold.example");
       assert.equal(beforePay.amountAtomic, "29000000");
@@ -239,7 +262,6 @@ if (!TEST_DB) {
       );
       assert.deepEqual(ledger.map((row) => row.amount_atomic), ["29000000"]);
 
-      const holdEndpoint = await endpoint("hold.example/pay");
       await settlement({ endpointId: holdEndpoint, amount: "5000000000" });
       const replay = await handleSellerPlan(
         post(`${SELLER_PLAN_PATH}?host=hold.example`, { "PAYMENT-SIGNATURE": holdHeader }),

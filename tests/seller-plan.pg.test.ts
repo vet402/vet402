@@ -1,7 +1,7 @@
 // 売り手枠を使い捨て Postgres で払う。facilitator は偽物で、チェーンには出さない。
 // TEST_DATABASE_URL が要る。シェルには DATABASE_URL を置かない。このファイルの中だけで同じ URL を代入する。
 // 台帳 x402_overage_payments は drizzle push が作る。売り手枠の表はこの試験が SQL を流す。
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import type { Hex } from "viem";
 
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { SELLER_PLAN_PG_LOCK, holdPgFileLock } from "./helpers/pg-file-lock";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
@@ -22,6 +23,14 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
+  let releaseLock: (() => Promise<void>) | null = null;
+  before(async () => {
+    releaseLock = await holdPgFileLock(TEST_DB, SELLER_PLAN_PG_LOCK);
+  });
+  after(async () => {
+    await releaseLock?.();
+  });
+
   test("prove, pay, replay, extend, refuse an unproven host, and count the week", async () => {
     execFileSync(
       "psql",
@@ -33,7 +42,7 @@ if (!TEST_DB) {
     const { rowsOf } = await import("@/lib/settlements/upsert");
     const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");
     const { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } = await import("@/lib/billing/seller-plan-core");
-    const { SELLER_PLAN_PATH, SELLER_PLAN_ROUTE, SELLER_PLAN_TIER_99, sellerPlanWellKnownUrl } = await import(
+    const { SELLER_PLAN_PATH, SELLER_PLAN_ROUTE, SELLER_PLAN_TIER_29, sellerPlanWellKnownUrl } = await import(
       "@/lib/billing/seller-plan-terms"
     );
     const { activeSellerPlanHosts } = await import("@/lib/billing/seller-plan-hosts");
@@ -56,6 +65,14 @@ if (!TEST_DB) {
     await db.execute(sql`DELETE FROM seller_plan_proofs`);
     await db.execute(sql`DELETE FROM seller_plan_challenges`);
     await db.execute(sql`DELETE FROM x402_overage_payments WHERE route = ${SELLER_PLAN_ROUTE}`);
+    // 目録にある host だけが買える（監査 中6）。OTHER は証明していないので目録に入れても 403 のまま。
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE source = 'seller_plan_pg_test'`);
+    for (const host of [HOST, OTHER]) {
+      await db.execute(sql`
+        INSERT INTO x402_endpoints (resource_key, resource_url, source)
+        VALUES (${`${host}/pay`}, ${`https://${host}/pay`}, 'seller_plan_pg_test')
+      `);
+    }
 
     const chain = new FakeBaseChain(() => Math.floor(Date.now() / 1000));
     const settles: { key: string; request: number }[] = [];
@@ -69,6 +86,7 @@ if (!TEST_DB) {
       isOwnWallet: async () => false,
       resolver: null,
       nowMs: () => Date.now(),
+      rateLimit: async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 }),
       fetchImpl: async (url: string) => {
         assert.equal(url, sellerPlanWellKnownUrl(HOST));
         return new Response(proofBody);
@@ -93,11 +111,11 @@ if (!TEST_DB) {
         nonce,
         validAfter: Math.floor(Date.now() / 1000) - 60,
         validBefore: Math.floor(Date.now() / 1000) + 600,
-        value: SELLER_PLAN_TIER_99.amountAtomic,
+        value: SELLER_PLAN_TIER_29.amountAtomic,
         to: PRO_USDC_PAY_TO,
         account,
       });
-      signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_TIER_99.amountAtomic, payTo: PRO_USDC_PAY_TO });
+      signed.payload.accepted = paymentRequirements({ amount: SELLER_PLAN_TIER_29.amountAtomic, payTo: PRO_USDC_PAY_TO });
       return headerFor(signed);
     }
 
@@ -174,7 +192,7 @@ if (!TEST_DB) {
     assert.equal(await ledgerCount(), 4);
     const shown = await loadWeeklyPro(db, weekStart, weekEnd);
     assert.equal(shown.seller_plan.external_new, 4);
-    assert.equal(shown.seller_plan.revenue_atomic.external, "396000000");
+    assert.equal(shown.seller_plan.revenue_atomic.external, "116000000");
     assert.equal(shown.seller_plan.own_new, 0);
     assert.equal(shown.revenue_4w_atomic, "0");
 
@@ -199,5 +217,153 @@ if (!TEST_DB) {
     assert.equal(resolved.status, 200);
     assert.equal(lostSettles.length, 1);
     assert.equal(await ledgerCount(), 5);
+  });
+
+  test("pg: open rows block a new signature, the cron grants the lost one, tokens are not overwritten, unlisted hosts are refused", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { rowsOf } = await import("@/lib/settlements/upsert");
+    const { createPgSellerPlanStore } = await import("@/lib/billing/seller-plan-pg");
+    const { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } = await import("@/lib/billing/seller-plan-core");
+    const { SELLER_PLAN_PATH, SELLER_PLAN_ROUTE, SELLER_PLAN_TIER_29, SELLER_PLAN_TIER_99 } = await import("@/lib/billing/seller-plan-terms");
+    const { handleSellerPlanOpenCron } = await import("@/app/api/cron/seller-plan-open-rows/route");
+    const { createProUsdcChainResolver } = await import("@/lib/billing/pro-usdc-chain-resolver");
+    const { signAuthorization, headerFor, facilitatorFor, FakeBaseChain } = await import("./helpers/pro-usdc-fakes");
+    const { paymentRequirements } = await import("@/lib/x402/base-usdc");
+    const { PRO_USDC_PAY_TO } = await import("@/lib/billing/pro-usdc-plan");
+
+    const db = getDb();
+    assert.ok(db);
+    const LOST = "lost.example";
+    await db.execute(sql`DELETE FROM seller_plan_authorizations WHERE host IN (${LOST}, 'unlisted.example')`);
+    await db.execute(sql`DELETE FROM seller_plan_grants WHERE host = ${LOST}`);
+    await db.execute(sql`DELETE FROM seller_plan_proofs WHERE host IN (${LOST}, 'unlisted.example')`);
+    await db.execute(sql`DELETE FROM seller_plan_challenges WHERE host IN (${LOST}, 'unlisted.example')`);
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE source = 'seller_plan_pg_test' AND resource_key = ${`${LOST}/pay`}`);
+    await db.execute(sql`
+      INSERT INTO x402_endpoints (resource_key, resource_url, source)
+      VALUES (${`${LOST}/pay`}, ${`https://${LOST}/pay`}, 'seller_plan_pg_test')
+    `);
+
+    const chain = new FakeBaseChain(() => Math.floor(Date.now() / 1000));
+    const settles: { key: string; request: number }[] = [];
+    let mode: "unknown_executed" | "settled" = "unknown_executed";
+    const pay = facilitatorFor(chain, { mode: () => mode, calls: settles, request: 0 });
+    let proofBody = "missing";
+    const store = createPgSellerPlanStore(db);
+    const deps = {
+      store,
+      verifyPayment: pay.verifyPayment,
+      settlePayment: pay.settlePayment,
+      cdpConfigured: () => true as const,
+      isOwnWallet: async () => false,
+      resolver: null,
+      nowMs: () => Date.now(),
+      rateLimit: async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 }),
+      fetchImpl: async () => new Response(proofBody),
+    };
+    const post = (path: string, headers: Record<string, string> = {}) =>
+      new NextRequest(`https://vet402.com${path}`, { method: "POST", headers });
+
+    // 中5: 持ち主のトークンの後に他人が 3 回発行しても、持ち主のトークンで証明できる。
+    const owner = (await (await handleSellerPlanProof(post("/p"), deps, { host: LOST })).json()) as { token: string };
+    for (let i = 0; i < 3; i++) await handleSellerPlanProof(post("/p"), deps, { host: LOST });
+    const live = rowsOf<{ n: string }>(
+      await db.execute(sql`SELECT count(*)::text AS n FROM seller_plan_challenges WHERE host = ${LOST}`),
+    )[0];
+    assert.equal(live?.n, "4");
+    proofBody = owner.token;
+    const confirmed = await handleSellerPlanProofConfirm(post("/c"), deps, { host: LOST });
+    assert.equal(confirmed.status, 200);
+
+    // 中6: 証明していても、目録に無い host は 402 も出さない。
+    await db.execute(sql`INSERT INTO seller_plan_proofs (host) VALUES ('unlisted.example') ON CONFLICT DO NOTHING`);
+    const unlisted = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=unlisted.example`), deps);
+    assert.equal(unlisted.status, 404);
+    assert.equal(((await unlisted.json()) as { error: string }).error, "host_not_listed");
+
+    async function header(nonce: Hex, value: string) {
+      const signed = await signAuthorization({
+        nonce,
+        validAfter: Math.floor(Date.now() / 1000) - 60,
+        validBefore: Math.floor(Date.now() / 1000) + 600,
+        value,
+        to: PRO_USDC_PAY_TO,
+      });
+      signed.payload.accepted = paymentRequirements({ amount: value, payTo: PRO_USDC_PAY_TO });
+      return headerFor(signed);
+    }
+    const ledgerFor = async () =>
+      Number(
+        rowsOf<{ n: string }>(
+          await db.execute(sql`
+            SELECT count(*)::text AS n FROM x402_overage_payments p
+            JOIN seller_plan_authorizations a ON p.payment_key = a.network || ':' || a.payer || ':' || a.nonce
+            WHERE a.host = ${LOST} AND p.route = ${SELLER_PLAN_ROUTE}
+          `),
+        )[0]?.n ?? 0,
+      );
+
+    // 高3: 29 の host に 99 は settle しない。
+    const over = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${LOST}`, { "PAYMENT-SIGNATURE": await header(`0x${"c0".repeat(32)}` as Hex, SELLER_PLAN_TIER_99.amountAtomic) }),
+      deps,
+    );
+    assert.equal(over.status, 402);
+    assert.equal(settles.length, 0);
+
+    // 高1: settle がチェーンで走ったが結果が失われた。新しい署名は settle しない。
+    const n1 = `0x${"c1".repeat(32)}` as Hex;
+    const first = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${LOST}`, { "PAYMENT-SIGNATURE": await header(n1, SELLER_PLAN_TIER_29.amountAtomic) }),
+      deps,
+    );
+    assert.equal(first.status, 503);
+    mode = "settled";
+    const second = await handleSellerPlan(
+      post(`${SELLER_PLAN_PATH}?host=${LOST}`, { "PAYMENT-SIGNATURE": await header(`0x${"c2".repeat(32)}` as Hex, SELLER_PLAN_TIER_29.amountAtomic) }),
+      deps,
+    );
+    assert.equal(second.status, 409);
+    assert.equal(settles.length, 1);
+    assert.equal(await ledgerFor(), 0);
+
+    const saved = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = "seller-plan-pg-cron";
+    try {
+      const cron = await handleSellerPlanOpenCron(
+        new NextRequest("https://vet402.com/api/cron/seller-plan-open-rows", { headers: { authorization: "Bearer seller-plan-pg-cron" } }),
+        {
+          store,
+          resolver: createProUsdcChainResolver(chain),
+          isOwnWallet: async () => false,
+          acquireLease: async () => ({ acquired: true, release: async () => {} }),
+        },
+      );
+      const body = (await cron.json()) as { settled: number; granted: number };
+      assert.equal(cron.status, 200, JSON.stringify(body));
+      assert.equal(body.settled, 1);
+      assert.equal(body.granted, 1);
+    } finally {
+      if (saved === undefined) delete process.env.CRON_SECRET;
+      else process.env.CRON_SECRET = saved;
+    }
+    assert.equal(await ledgerFor(), 1);
+    const grant = rowsOf<{ tier: string; amount: string; days: string }>(
+      await db.execute(sql`
+        SELECT tier, trim(to_char(amount_atomic, 'FM999999999999999999')) AS amount,
+               round(extract(epoch FROM period_end - now()) / 86400)::text AS days
+        FROM seller_plan_grants WHERE host = ${LOST}
+      `),
+    )[0];
+    assert.deepEqual(grant, { tier: "29", amount: "29000000", days: "30" });
+    const mismatched = rowsOf<{ n: string }>(
+      await db.execute(sql`
+        SELECT count(*)::text AS n FROM seller_plan_authorizations
+        WHERE (tier = '29' AND value_atomic <> 29000000) OR (tier = '99' AND value_atomic <> 99000000)
+           OR (tier = '299' AND value_atomic <> 299000000)
+      `),
+    )[0];
+    assert.equal(mismatched?.n, "0");
   });
 }
