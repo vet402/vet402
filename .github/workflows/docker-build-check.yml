@@ -1,0 +1,68 @@
+name: docker-build-check
+
+# Build the Dockerfiles on a pull request without publishing anything.
+# rules-image.yml publishes from main only. This checks a pinned base image or an
+# install change before it reaches main.
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - Dockerfile.rules
+      - .github/workflows/docker-build-check.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@bf8388060db527dff14f48b6a5fdbe70763c1213 # v4.4.1
+
+      - name: Build Dockerfile.rules (not pushed)
+        uses: docker/build-push-action@562e51947939164e4fe808a6eab5101977e509e0 # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.rules
+          push: false
+          load: true
+          tags: vet402-rules:pr-check
+
+      - name: Build Dockerfile (not pushed)
+        uses: docker/build-push-action@562e51947939164e4fe808a6eab5101977e509e0 # v7.4.0
+        with:
+          context: .
+          file: Dockerfile
+          push: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify fixtures in the rules image (--network none)
+        run: |
+          set -euo pipefail
+          for f in fixtures/decide/*.json; do
+            name=$(basename "$f")
+            expected=$(mktemp)
+            actual=$(mktemp)
+            env -u DATABASE_URL node --import tsx scripts/decide-cli.ts < "$f" > "$expected"
+            docker run --rm -i --network none vet402-rules:pr-check < "$f" > "$actual"
+            EXPECTED="$expected" ACTUAL="$actual" FIXTURE="$name" node --input-type=module -e "
+              import assert from 'node:assert/strict';
+              import { readFileSync } from 'node:fs';
+              const e = JSON.parse(readFileSync(process.env.EXPECTED, 'utf8'));
+              const a = JSON.parse(readFileSync(process.env.ACTUAL, 'utf8'));
+              assert.deepEqual(a, e, process.env.FIXTURE);
+              console.log('match', process.env.FIXTURE);
+            "
+            rm -f "$expected" "$actual"
+          done
