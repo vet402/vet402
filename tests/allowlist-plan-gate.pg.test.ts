@@ -144,6 +144,52 @@ if (!TEST_DB) {
     }
   });
 
+  test("flag on: scale key registers seller change alerts past 50 and stops at 500 (特命A 2026-12-13)", async () => {
+    const prevFlag = process.env.PAID_CHANGE_NOTIFY;
+    process.env.PAID_CHANGE_NOTIFY = "1";
+    try {
+      const { createApiKey } = await import("@/lib/db/api-keys");
+      const { addWatch } = await import("@/lib/watchlist");
+      const { BILLING_PLANS } = await import("@/lib/billing/plans");
+      const { getDb } = await import("@/lib/db/client");
+      const schema = await import("@/lib/db/schema");
+      const db = getDb()!;
+      await db.execute(sql`TRUNCATE api_keys, watchlist_entries, x402_endpoints CASCADE`);
+      const sellerCap = BILLING_PLANS.scale.sellerChangeAlertsLimit;
+      assert.equal(sellerCap, 500);
+      await db.insert(schema.x402Endpoints).values(
+        Array.from({ length: sellerCap + 1 }, (_, i) => ({
+          source: "circle_discovery",
+          resourceKey: `scale-seller-${i}.example/api`,
+          resourceUrl: `https://scale-seller-${i}.example/api`,
+          method: "GET",
+          network: "eip155:8453",
+          payTo: `0xscale${i}`,
+        })),
+      );
+      const key = await createApiKey({ plan: "scale", name: "scale-intermediary" });
+      const add = (i: number) =>
+        addWatch({
+          apiKeyId: key.id,
+          ownerId: key.id,
+          plan: billingPlanIdFromAuth(key.plan),
+          targetType: "seller",
+          target: `scale-seller-${i}.example`,
+        });
+      for (let i = 0; i < sellerCap; i++) {
+        const r = await add(i);
+        assert.ok("id" in r, `seller ${i + 1}`);
+      }
+      const over = await add(sellerCap);
+      assert.deepEqual(over, { error: "limit_reached" });
+      const rows = await db.select().from(schema.watchlistEntries).where(eq(schema.watchlistEntries.apiKeyId, key.id));
+      assert.equal(rows.filter((r) => r.targetType === "seller").length, sellerCap);
+    } finally {
+      if (prevFlag === undefined) delete process.env.PAID_CHANGE_NOTIFY;
+      else process.env.PAID_CHANGE_NOTIFY = prevFlag;
+    }
+  });
+
   test("flag on: downgraded to free key gets no allowlist delivery but keeps watch rows", async () => {
     const prevFlag = process.env.PAID_CHANGE_NOTIFY;
     process.env.PAID_CHANGE_NOTIFY = "1";
