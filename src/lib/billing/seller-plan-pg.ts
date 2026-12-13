@@ -6,6 +6,8 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { rowsOf } from "@/lib/settlements/upsert";
 import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
+import { sellerHostResourceKeyWhere } from "@/lib/sellers/host";
+import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
 
 import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
 import type { SellerAuthKey, SellerAuthRow, SellerAuthState, SellerGrant, SellerInsert, SellerPlanStore } from "./seller-plan-store";
@@ -77,11 +79,27 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
       return Boolean(row);
     },
-    async issueChallenge(host, tokenHash, expiresAtIso) {
+    async listed(host) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT 1 AS n FROM x402_endpoints e
+          WHERE e.status = 'active'
+            AND ${notSellerRetestRequestSourceSql()}
+            AND ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+          LIMIT 1
+        `),
+      )[0];
+      return Boolean(row);
+    },
+    async issueChallenge(host, tokenHash, expiresAtIso, nowIso) {
+      // 期限内の他のトークンは残す。上書きすると、連打した他人が持ち主の証明を消せる（2026-12-14 監査 中5）。
       await db.execute(sql`
+        WITH swept AS (
+          DELETE FROM seller_plan_challenges WHERE host = ${host} AND expires_at <= ${nowIso}::timestamptz
+        )
         INSERT INTO seller_plan_challenges (host, token_hash, expires_at)
         VALUES (${host}, ${tokenHash}, ${expiresAtIso}::timestamptz)
-        ON CONFLICT (host) DO UPDATE SET token_hash = EXCLUDED.token_hash, expires_at = EXCLUDED.expires_at
+        ON CONFLICT (host, token_hash) DO NOTHING
       `);
     },
     async consumeChallenge(host, tokenHash, nowIso) {
@@ -93,7 +111,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
             RETURNING host
           )
           INSERT INTO seller_plan_proofs (host, method)
-          SELECT host, 'well_known' FROM consumed
+          SELECT DISTINCT host, 'well_known' FROM consumed
           ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method
           RETURNING host
         `),
@@ -148,7 +166,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         WITH upd AS (
           UPDATE seller_plan_authorizations
           SET state = 'settled', tx = ${tx}
-          WHERE ${keyWhere(k)} AND state IN ('pending', 'settling') AND tx IS NULL
+          WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released') AND tx IS NULL
           RETURNING network, payer, nonce, tx, value_atomic
         ),
         led AS (${ledgerFrom("upd", isOwnWallet)})
@@ -158,7 +176,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       changed(sql`
         UPDATE seller_plan_authorizations
         SET state = 'failed', failure_reason = ${reason}
-        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending')
+        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released')
         RETURNING 1
       `),
     async grantIfNeeded(k, nowIso, days): Promise<SellerGrant | null> {
@@ -203,5 +221,34 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT period_end FROM seller_plan_grants WHERE host = ${host}`))[0];
       return asIso(row?.period_end);
     },
+    openRowsForHost: async (host, nowSec, limit) =>
+      rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT ${COLS} FROM seller_plan_authorizations
+          WHERE host = ${host}
+            AND (state IN ('received', 'settling', 'pending') OR (state = 'released' AND valid_before > ${nowSec}))
+          ORDER BY created_at ASC
+          LIMIT ${limit}
+        `),
+      ).map(toRow),
+    rowsToResolve: async (minAgeSec, limit) =>
+      rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT ${COLS} FROM seller_plan_authorizations
+          WHERE state IN ('pending', 'released')
+             OR (state IN ('received', 'settling') AND created_at <= now() - make_interval(secs => ${minAgeSec}::int))
+          ORDER BY created_at ASC
+          LIMIT ${limit}
+        `),
+      ).map(toRow),
+    settledUnfulfilled: async (limit) =>
+      rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT ${COLS} FROM seller_plan_authorizations
+          WHERE state = 'settled' AND tx IS NOT NULL AND fulfilled_at IS NULL
+          ORDER BY created_at ASC
+          LIMIT ${limit}
+        `),
+      ).map(toRow),
   };
 }

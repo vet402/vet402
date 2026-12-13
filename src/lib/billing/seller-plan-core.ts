@@ -16,6 +16,8 @@ import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { parseSellerHostParam } from "@/lib/sellers/host";
+import { getClientIp } from "@/lib/api/client-ip";
+import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
 
 import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
@@ -43,7 +45,26 @@ export type SellerPlanDeps = {
   isOwnWallet?: (payer: string) => Promise<boolean>;
   resolver?: ChainResolver | null;
   fetchImpl?: SellerFetch;
+  /** 証明の口の回数制限。既定は consumeIpRateLimit（本番は DB の枠）。 */
+  rateLimit?: (key: string, limit: number, windowMs: number) => Promise<IpRateLimitResult>;
 };
+
+/**
+ * 証明の口の回数制限（2026-12-14 監査 中5）。発行は 1 IP 1 分 5 回、確かめ（外の host へ GET を打つ）は 1 IP 1 分 5 回。
+ * host ごとには数えない（他人の連打で持ち主を止めさせない）。
+ */
+export const SELLER_PLAN_PROOF_LIMIT = 5;
+export const SELLER_PLAN_PROOF_WINDOW_MS = 60_000;
+
+async function proofLimited(request: NextRequest, deps: SellerPlanDeps, step: "issue" | "confirm"): Promise<NextResponse | null> {
+  const ip = getClientIp(request) ?? "unknown";
+  const consume = deps.rateLimit ?? consumeIpRateLimit;
+  const result = await consume(`seller-plan-proof-${step}:${ip}`, SELLER_PLAN_PROOF_LIMIT, SELLER_PLAN_PROOF_WINDOW_MS);
+  if (result.allowed) return null;
+  const retryAfter = String(result.retryAfter ?? Math.ceil(SELLER_PLAN_PROOF_WINDOW_MS / 1000));
+  if (result.unavailable) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": retryAfter });
+  return json({ error: "rate_limited", charged: false }, 429, { "Retry-After": retryAfter });
+}
 
 type Ctx = { deps: SellerPlanDeps; now: () => number; host: string };
 
@@ -134,11 +155,29 @@ async function quoteFor(store: SellerPlanStore, host: string): Promise<SellerPla
   };
 }
 
+/**
+ * 受取が数えられない（表が無い・額が数字でない・小数が残る）ときは 503 seller_plan_not_ready。請求しない。
+ * 安い段にも 503 temporarily_unavailable にもしない（openapi のとおり・2026-12-14 監査 低8）。
+ */
+export function isReceiptUncountable(error: unknown): boolean {
+  if (isMissingSchemaError(error)) return true;
+  if (error instanceof Error && (error.message === "receipt_not_atomic" || error.message === "seller_plan_receipt_unreadable")) {
+    return true;
+  }
+  if (error instanceof SyntaxError || error instanceof RangeError) return true;
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+  // 22P02 invalid_text_representation（amount::numeric が数字でない）・22003 numeric_value_out_of_range
+  return code === "22P02" || code === "22003";
+}
+
 async function loadQuote(store: SellerPlanStore, host: string): Promise<QuoteResult> {
   try {
     return { ok: true, quote: await quoteFor(store, host) };
   } catch (error) {
-    if (isMissingSchemaError(error)) return { ok: false, response: notReady() };
+    if (isReceiptUncountable(error)) {
+      if (!isMissingSchemaError(error)) logServerErrorSafe("seller_plan_receipt_uncountable", error);
+      return { ok: false, response: notReady() };
+    }
     throw error;
   }
 }
@@ -156,8 +195,12 @@ function peekAuthorizationValue(header: string): string | null {
   }
 }
 
-function priceCoversTier(paid: string, tierAmount: string): boolean {
-  return isSellerPlanPrice(paid) && BigInt(paid) >= BigInt(tierAmount);
+/**
+ * exact なので、署名の額は今の 402 で示した額と完全に一致したときだけ受ける（2026-12-14 監査 高3）。
+ * 多く払う署名も、段が変わった後の古い額の署名も settle しない（新しい 402 を返す）。行の tier と額は常に一致する。
+ */
+function priceIsQuoted(paid: string, quotedAmount: string): boolean {
+  return isSellerPlanPrice(paid) && paid === quotedAmount;
 }
 
 function readHost(request: NextRequest): { host: string | null } | { error: "host_invalid" } {
@@ -219,12 +262,15 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
   );
 }
 
+const SAME_SIGNATURE_DETAIL =
+  "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result. A new signature is refused until this payment is finished.";
+
 function waitUnknown(): NextResponse {
   return json(
     {
       error: "seller_plan_pending",
       charged: "unknown",
-      detail: "Do not pay again. Send the same signature to read the result. A new signature is a second payment.",
+      detail: SAME_SIGNATURE_DETAIL,
     },
     202,
   );
@@ -271,7 +317,11 @@ async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
   }
   if (signal.kind === "unknown") {
     await c.deps.store.finishPending(intake.key, signal.reason ?? signal.detail);
-    return json({ error: "settlement_unknown", charged: "unknown" }, 503, { "Retry-After": "2" });
+    return json(
+      { error: "settlement_unknown", charged: "unknown", detail: SAME_SIGNATURE_DETAIL },
+      503,
+      { "Retry-After": "2" },
+    );
   }
   const tx = signal.result.transaction.toLowerCase();
   const paymentResponse = b64json(signal.result);
@@ -290,11 +340,73 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.authHash !== intake.hash) return json({ error: "authorization_conflict", charged: false }, 409);
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
   if (row.state === "failed") return refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
-  if (row.state === "released") return refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
+  // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
+  if (row.state === "released") return refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
   if (row.settleCalls > 0 || row.state === "pending" || row.state === "settling") return waitUnknown();
   return claimAndSettle(c, intake);
+}
+
+/** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
+const OPEN_ROWS_PER_REQUEST = 4;
+
+/**
+ * 新しい署名を settle する前に、その host の終わっていない行をチェーンで確かめる（Pro の proRowBlocksNewPayment と
+ * confirmAccountOpenRows に当たる。2026-12-14 監査 高1）。
+ * 着金があれば枠を付けて返す（新しい署名は settle しない）。まだ使える・読めない行があれば 409 で止める。
+ * 全部 failed になったときだけ null（新しい署名へ進む）。
+ */
+async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse | null> {
+  const rows = await c.deps.store.openRowsForHost(c.host, nowSec, OPEN_ROWS_PER_REQUEST + 1);
+  if (rows.length === 0) return null;
+  let holdUntil = 0;
+  for (const row of rows.slice(0, OPEN_ROWS_PER_REQUEST)) {
+    const resolver = c.deps.resolver;
+    if (!resolver) {
+      holdUntil = Math.max(holdUntil, row.validBefore);
+      continue;
+    }
+    let resolved: Awaited<ReturnType<ChainResolver["resolve"]>>;
+    try {
+      resolved = await resolver.resolve(chainAuth(row));
+    } catch {
+      holdUntil = Math.max(holdUntil, row.validBefore);
+      continue;
+    }
+    if (resolved.kind === "settled") {
+      const tx = resolved.tx.toLowerCase();
+      await c.deps.store.resolveSettled(row, tx, await ownWallet(c.deps, getAddress(row.payer)));
+      const granted = await grantResponse(c, row, tx, null, false);
+      if (granted.status !== 200) return granted;
+      const body = (await granted.clone().json()) as Record<string, unknown>;
+      const headers = new Headers(granted.headers);
+      headers.delete("content-length");
+      return NextResponse.json(
+        { ...body, new_signature_charged: false, detail: "An earlier payment for this host settled on chain. The new signature was not used." },
+        { status: 200, headers },
+      );
+    }
+    if (resolved.kind === "failed") {
+      await c.deps.store.markFailed(row, resolved.reason);
+      continue;
+    }
+    holdUntil = Math.max(holdUntil, row.validBefore);
+  }
+  if (rows.length > OPEN_ROWS_PER_REQUEST) holdUntil = Math.max(holdUntil, nowSec + 60);
+  if (holdUntil === 0) return null;
+  const retryAfter = Math.max(2, Math.min(3600, holdUntil - nowSec));
+  return json(
+    {
+      error: "seller_plan_payment_open",
+      charged: false,
+      until: new Date(holdUntil * 1000).toISOString(),
+      detail:
+        "An earlier payment for this host is not finished. Send that same PAYMENT-SIGNATURE again to read its result. This new signature was not charged.",
+    },
+    409,
+    { "Retry-After": String(retryAfter) },
+  );
 }
 
 async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Promise<NextResponse> {
@@ -341,6 +453,8 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (read.host) {
     try {
       if (!(await deps.store.proven(read.host))) return json({ error: "host_not_proven", charged: false }, 403);
+      // 目録に無い host の枠には中身（測り直し）が無い。払う前に断る（2026-12-14 監査 中6）。
+      if (!(await deps.store.listed(read.host))) return json({ error: "host_not_listed", charged: false }, 404);
     } catch (error) {
       if (isMissingSchemaError(error)) return notReady();
       throw error;
@@ -379,17 +493,22 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
 
   const loaded = await loadQuote(deps.store, read.host);
   if (!loaded.ok) return loaded.response;
-  if (!priceCoversTier(intake.auth.value, loaded.quote.amountAtomic)) {
-    return refuse402(read.host, "amount_below_tier", loaded.quote);
+  if (!priceIsQuoted(intake.auth.value, loaded.quote.amountAtomic)) {
+    const reason = BigInt(intake.auth.value) < BigInt(loaded.quote.amountAtomic) ? "amount_below_tier" : "amount_is_not_the_quote";
+    return refuse402(read.host, reason, loaded.quote);
   }
+  const blocked = await settleOpenRowsFirst(c, nowSec);
+  if (blocked) return blocked;
   return openAndSettle(c, intake, loaded.quote);
 }
 
 export async function handleSellerPlanProof(
-  _request: NextRequest,
+  request: NextRequest,
   deps: SellerPlanDeps,
   input: { host: string },
 ): Promise<NextResponse> {
+  const limited = await proofLimited(request, deps, "issue");
+  if (limited) return limited;
   const host = parseSellerHostParam(input.host);
   if (!host) return json({ error: "host_invalid", charged: false }, 400);
   const issued = await issueSellerPlanChallenge(deps.store, host, nowOf(deps));
@@ -397,10 +516,12 @@ export async function handleSellerPlanProof(
 }
 
 export async function handleSellerPlanProofConfirm(
-  _request: NextRequest,
+  request: NextRequest,
   deps: SellerPlanDeps,
   input: { host: string },
 ): Promise<NextResponse> {
+  const limited = await proofLimited(request, deps, "confirm");
+  if (limited) return limited;
   const host = parseSellerHostParam(input.host);
   if (!host) return json({ error: "host_invalid", charged: false }, 400);
   const ok = await confirmSellerPlanChallenge(deps.store, host, nowOf(deps), deps.fetchImpl ?? sellerPlanSafeFetch);

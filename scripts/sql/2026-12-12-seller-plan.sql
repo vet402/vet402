@@ -10,9 +10,10 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 
 CREATE TABLE IF NOT EXISTS seller_plan_challenges (
-  host text PRIMARY KEY,
+  host text NOT NULL,
   token_hash text NOT NULL,
   expires_at timestamptz NOT NULL,
+  PRIMARY KEY (host, token_hash),
   CONSTRAINT seller_plan_challenges_host_check CHECK (
     host ~ '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' AND position('..' in host) = 0 AND char_length(host) <= 253
   ),
@@ -100,5 +101,10 @@ ALTER TABLE seller_plan_grants
 ALTER TABLE seller_plan_grants DROP CONSTRAINT IF EXISTS seller_plan_grants_amount_check;
 ALTER TABLE seller_plan_grants
   ADD CONSTRAINT seller_plan_grants_amount_check CHECK (amount_atomic IN (29000000, 99000000, 299000000));
+
+-- 2026-12-14 監査 中5: 1 host に期限内のトークンを複数持てるようにする（発行で他人のトークンを上書きしない）。
+-- 古い形（host だけの主キー）にも流せる。何度流しても同じ。
+ALTER TABLE seller_plan_challenges DROP CONSTRAINT IF EXISTS seller_plan_challenges_pkey;
+ALTER TABLE seller_plan_challenges ADD CONSTRAINT seller_plan_challenges_pkey PRIMARY KEY (host, token_hash);
 
 COMMIT;

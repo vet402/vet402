@@ -68,7 +68,7 @@ export async function issueSellerPlanChallenge(
 ): Promise<{ token: string; expiresAt: string; wellKnownUrl: string }> {
   const token = newSellerPlanToken();
   const expiresAt = new Date(nowMs + SELLER_PLAN_CHALLENGE_TTL_MS).toISOString();
-  await store.issueChallenge(host, sellerPlanTokenHash(token), expiresAt);
+  await store.issueChallenge(host, sellerPlanTokenHash(token), expiresAt, new Date(nowMs).toISOString());
   return { token, expiresAt, wellKnownUrl: sellerPlanWellKnownUrl(host) };
 }
 

@@ -6,6 +6,7 @@ import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
 import type { SellerAuthKey, SellerAuthRow, SellerGrant, SellerInsert, SellerLedgerRow, SellerPlanStore, SellerReceipt } from "./seller-plan-store";
 
 type Challenge = { tokenHash: string; expiresAtMs: number };
+type MemRow = SellerAuthRow & { createdAtMs: number };
 type GrantRow = { periodEnd: number; payer: string; tier: string; amountAtomic: string };
 
 function schemaMissing(): Error {
@@ -25,17 +26,35 @@ export type MemorySellerPlanStore = SellerPlanStore & {
   grantOf(host: string): { periodEnd: string; tier: string; amountAtomic: string } | null;
 };
 
-export function createMemorySellerPlanStore(): MemorySellerPlanStore {
-  const challenges = new Map<string, Challenge>();
+export type MemorySellerPlanOptions = {
+  /** 行の作成時刻に使う時計（cron の「古い行」の判定用）。既定は Date.now。 */
+  now?: () => number;
+  /** 目録にある host。省略は全部ある扱い。 */
+  listedHosts?: readonly string[];
+};
+
+export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {}): MemorySellerPlanStore {
+  const clock = options.now ?? Date.now;
+  const listedHosts = options.listedHosts ? new Set(options.listedHosts) : null;
+  const challenges = new Map<string, Challenge[]>();
   const proofs = new Set<string>();
-  const rows = new Map<string, SellerAuthRow>();
+  const rows = new Map<string, MemRow>();
   const grants = new Map<string, GrantRow>();
   const ledger: SellerLedgerRow[] = [];
   let receipt: SellerReceipt = { receivedAtomic: "0", windowEnd: "1970-01-01T00:00:00.000Z" };
   let provenFailure: Error | null = null;
   let receiptFailure: Error | null = null;
 
-  const get = async (k: SellerAuthKey) => rows.get(idOf(k)) ?? null;
+  const view = (row: MemRow): SellerAuthRow => {
+    const { createdAtMs: _created, ...rest } = row;
+    void _created;
+    return { ...rest };
+  };
+  const get = async (k: SellerAuthKey) => {
+    const row = rows.get(idOf(k));
+    return row ? view(row) : null;
+  };
+  const ordered = () => [...rows.values()].sort((a, b) => a.createdAtMs - b.createdAtMs);
 
   function rememberLedger(row: SellerAuthRow, tx: string, isOwnWallet: boolean): void {
     const paymentKey = idOf(row);
@@ -74,15 +93,22 @@ export function createMemorySellerPlanStore(): MemorySellerPlanStore {
       if (provenFailure) throw provenFailure;
       return proofs.has(host);
     },
-    async issueChallenge(host, tokenHash, expiresAtIso) {
-      challenges.set(host, { tokenHash, expiresAtMs: Date.parse(expiresAtIso) });
+    async issueChallenge(host, tokenHash, expiresAtIso, nowIso) {
+      const nowMs = Date.parse(nowIso);
+      const live = (challenges.get(host) ?? []).filter((c) => c.expiresAtMs > nowMs && c.tokenHash !== tokenHash);
+      live.push({ tokenHash, expiresAtMs: Date.parse(expiresAtIso) });
+      challenges.set(host, live);
     },
     async consumeChallenge(host, tokenHash, nowIso) {
-      const found = challenges.get(host);
-      if (!found || found.tokenHash !== tokenHash || found.expiresAtMs <= Date.parse(nowIso)) return false;
-      challenges.delete(host);
+      const list = challenges.get(host) ?? [];
+      const found = list.find((c) => c.tokenHash === tokenHash && c.expiresAtMs > Date.parse(nowIso));
+      if (!found) return false;
+      challenges.set(host, list.filter((c) => c !== found));
       proofs.add(host);
       return true;
+    },
+    async listed(host) {
+      return listedHosts === null || listedHosts.has(host);
     },
     get,
     async insertReceived(row: SellerInsert) {
@@ -90,6 +116,7 @@ export function createMemorySellerPlanStore(): MemorySellerPlanStore {
       if (rows.has(key)) return false;
       rows.set(key, {
         ...row,
+        createdAtMs: clock(),
         state: "received",
         tx: null,
         paymentResponse: null,
@@ -132,7 +159,7 @@ export function createMemorySellerPlanStore(): MemorySellerPlanStore {
     },
     async resolveSettled(k, tx, isOwnWallet) {
       const row = rows.get(idOf(k));
-      if (!row || (row.state !== "pending" && row.state !== "settling")) return false;
+      if (!row || row.tx || row.state === "settled" || row.state === "failed") return false;
       row.state = "settled";
       row.tx = tx;
       rememberLedger(row, tx, isOwnWallet);
@@ -162,6 +189,37 @@ export function createMemorySellerPlanStore(): MemorySellerPlanStore {
     async periodEnd(host) {
       const found = grants.get(host);
       return found ? new Date(found.periodEnd).toISOString() : null;
+    },
+    async openRowsForHost(host, nowSec, limit) {
+      return ordered()
+        .filter(
+          (row) =>
+            row.host === host &&
+            (row.state === "received" ||
+              row.state === "settling" ||
+              row.state === "pending" ||
+              (row.state === "released" && row.validBefore > nowSec)),
+        )
+        .slice(0, limit)
+        .map(view);
+    },
+    async rowsToResolve(minAgeSec, limit) {
+      const cutoff = clock() - minAgeSec * 1000;
+      return ordered()
+        .filter(
+          (row) =>
+            row.state === "pending" ||
+            row.state === "released" ||
+            ((row.state === "received" || row.state === "settling") && row.createdAtMs <= cutoff),
+        )
+        .slice(0, limit)
+        .map(view);
+    },
+    async settledUnfulfilled(limit) {
+      return ordered()
+        .filter((row) => row.state === "settled" && row.tx !== null && !row.fulfilled)
+        .slice(0, limit)
+        .map(view);
     },
   };
 }

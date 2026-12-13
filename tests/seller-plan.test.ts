@@ -55,9 +55,14 @@ async function sellerHeader(nonce: string, extra: { value?: string; to?: string;
   return headerFor(signed);
 }
 
+/** 証明の口の回数制限を数えない（回数制限そのものは tests/seller-plan-audit-fixes.test.ts が見る）。 */
+const allowAllProofs = async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 });
+
 function world(mode: "settled" | "unknown_lost" | "failed" = "settled") {
   const clock = { ms: T0 };
-  const store = createMemorySellerPlanStore();
+  const store = createMemorySellerPlanStore({ now: () => clock.ms });
+  // 既定の署名は 99 USDC。exact なので、host の段も 99（受取 500 USD）にそろえる（2026-12-14 監査 高3）。
+  store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");
   const chain = new FakeBaseChain(() => Math.floor(clock.ms / 1000));
   const settles: { key: string; request: number }[] = [];
   const base = facilitatorFor(chain, { mode, calls: settles, request: 0 });
@@ -70,6 +75,7 @@ function world(mode: "settled" | "unknown_lost" | "failed" = "settled") {
     isOwnWallet: async () => false,
     resolver: null,
     fetchImpl: async () => new Response("nope", { status: 404 }),
+    rateLimit: allowAllProofs,
   });
   return { clock, store, deps, settles };
 }

@@ -8508,15 +8508,25 @@ paths:
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
+        A proven host with no active listing in the vet402 catalog returns
+        404 `host_not_listed` with `charged` false, before the 402 and before
+        settle.
         A signature with no host returns 400 `host_required` before settle.
-        A payment below the tier at verification time, another network, or
-        another payTo returns 402 with `charged` false before settle. The same
-        signature sent again does not
+        The signed amount must equal the amount in the current 402 for that
+        host. Any other amount (lower or higher), another network, or another
+        payTo returns 402 with `charged` false and the current amount, before
+        settle. The same signature sent again does not
         settle again and does not extend the period. A new signature extends
         the period by 30 days from the later of the current end and the
         current time. A settle whose result was lost returns 503
-        `settlement_unknown` with `charged` `unknown`. Sending that same
-        signature again does not settle again. Purchases are counted on
+        `settlement_unknown` with `charged` `unknown`; send that same
+        signature again to read the result. Sending it again does not settle
+        again. While an earlier payment for the host is not finished, a new
+        signature returns 409 `seller_plan_payment_open` with `charged` false
+        and is not settled. When vet402 reads the earlier payment on chain as
+        paid, the plan is applied from it and the new signature is not used.
+        A cron reads unfinished payments on chain and applies the plan without
+        a resend. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
         `revenue_4w_atomic`.
@@ -8542,10 +8552,18 @@ paths:
           description: Payment required, or the signature was refused before settle. charged false.
         "403":
           description: host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled.
+        "404":
+          description: host_not_listed. charged false. No PAYMENT-REQUIRED header. Not settled.
         "409":
-          description: payment_already_used or authorization_conflict. charged false. Not settled.
+          description: >
+            payment_already_used, authorization_conflict, or
+            seller_plan_payment_open (an earlier payment for the host is not
+            finished; resend that signature). charged false. Not settled.
         "503":
-          description: seller_plan_not_ready, facilitator_unconfigured, or settlement_unknown.
+          description: >
+            seller_plan_not_ready (tables absent, or the receipt cannot be
+            counted; not charged), facilitator_unconfigured, or
+            settlement_unknown.
 
   /api/v1/billing/seller-plan/proof:
     post:
@@ -8557,7 +8575,9 @@ paths:
         JSON body `{ "host": "<host>" }`. Returns a token of 64 lowercase hex
         characters, `well_known_url`, and `expires_at`. The token is not the
         host name. Place the token, with no other characters, at that URL.
-        An unreadable host is 400 `host_invalid`.
+        Issuing another token does not cancel a token that has not expired.
+        An unreadable host is 400 `host_invalid`. Each caller may issue 5
+        tokens a minute; more is 429 `rate_limited`.
       requestBody:
         required: true
         content:
@@ -8572,6 +8592,8 @@ paths:
           description: host, token, well_known_url, and expires_at.
         "400":
           description: host_invalid.
+        "429":
+          description: rate_limited.
         "503":
           description: seller_plan_not_ready when the seller-plan tables are absent.
 
@@ -8586,7 +8608,9 @@ paths:
         `https://<host>/.well-known/vet402-seller-plan` over HTTPS with no
         redirect. The body must be the token issued for that host and no
         other characters. A match records the host as proven. A mismatch, a
-        redirect, or another host's token is 403 `host_not_proven`.
+        redirect, or another host's token is 403 `host_not_proven`. Each
+        caller may confirm 5 times a minute; more is 429 `rate_limited` and
+        vet402 does not read the host.
       requestBody:
         required: true
         content:
@@ -8603,6 +8627,8 @@ paths:
           description: host_invalid.
         "403":
           description: host_not_proven.
+        "429":
+          description: rate_limited.
         "503":
           description: seller_plan_not_ready when the seller-plan tables are absent.
 components:
