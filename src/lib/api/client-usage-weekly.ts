@@ -32,6 +32,7 @@ import { addUtcWeeks, utcWeekStart } from "@/lib/api/keyless-week";
 import {
   CRAWLER_CLIENT,
   KEYLESS_DAILY_LIMIT_CLIENT,
+  isKeylessLimitCounterClient,
   RATE_LIMITED_CLIENT,
   SELF_MONITOR_CLIENT,
   SITE_CLIENT,
@@ -95,9 +96,10 @@ export function parseWeeklyUsageQuery(raw: string | null, now: Date = new Date()
 
 export function isWeeklyExcludedClient(client: string): boolean {
   // keyless_daily_limit は 200 の keyless_calls に混ぜない。excluded_clients の配列には足さない（既存の欄の値を変えない）。
+  // 2026-12-13 の keyless_limit_ref_key・keyless_limit_paid_same_day も同じ（行を作らず、どの欄にも出さない）。
   return (
     (WEEKLY_EXCLUDED_CLIENTS as readonly string[]).includes(client) ||
-    client === KEYLESS_DAILY_LIMIT_CLIENT ||
+    isKeylessLimitCounterClient(client) ||
     isExcludedPublicClient(client)
   );
 }

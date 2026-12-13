@@ -137,6 +137,25 @@ export const RATE_LIMITED_CLIENT = "rate_limited";
  * 誰の呼び出しかは保存しない。分あたりの 429（rate_limited）とは別の行。
  */
 export const KEYLESS_DAILY_LIMIT_CLIENT = "keyless_daily_limit";
+/**
+ * 日の上限の本文の get_key_url（?ref=）から 7 日以内に鍵を作った回数（2026-12-13・src/lib/keyless-daily/limit-ref.ts）。
+ * 誰の鍵かは保存しない。公開の数（/stats・/api/v1/usage/weekly・client-usage-public）には出さない。
+ */
+export const KEYLESS_LIMIT_REF_KEY_CLIENT = "keyless_limit_ref_key";
+/** 日の無料枠を使い切った呼び手が、同じ UTC 日に上限の後の 1 回払いを settle した回数（呼び手ごとに日に 1 回まで）。公開の数には出さない。 */
+export const KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT = "keyless_limit_paid_same_day";
+/**
+ * 日の上限まわりの社内の数（呼び出しの数ではない行）。200 の呼び出しの公開の数から除く（isKeylessLimitCounterClient）。
+ * keyless_daily_limit は週の表で keyless_daily_limit_calls として別に出す。あとの 2 つはどこにも出さない。
+ */
+export const KEYLESS_LIMIT_COUNTER_CLIENTS: readonly string[] = [
+  KEYLESS_DAILY_LIMIT_CLIENT,
+  KEYLESS_LIMIT_REF_KEY_CLIENT,
+  KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT,
+];
+export function isKeylessLimitCounterClient(client: string): boolean {
+  return KEYLESS_LIMIT_COUNTER_CLIENTS.includes(client);
+}
 /** 版を持たない決まった名前。呼び手が増やせないので、1 日の種類の上限（MAX_CLIENTS_PER_DAY）の外に置く。 */
 export const FIXED_CLIENTS: readonly string[] = [
   SELF_MONITOR_CLIENT,
@@ -146,6 +165,9 @@ export const FIXED_CLIENTS: readonly string[] = [
   OTHER_CLIENT,
   RATE_LIMITED_CLIENT,
   KEYLESS_DAILY_LIMIT_CLIENT,
+  // 2026-12-13: 日の上限からの鍵の作成と同じ日の支払い。決まった名前にしないと、版つきの種類が上限に達した日に other へ寄って公開の数に混ざる。
+  KEYLESS_LIMIT_REF_KEY_CLIENT,
+  KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT,
 ];
 
 /** 版は数字 3 組の semver（各 1〜3 桁）だけ。その後ろは UA の終わりか空白・`(`・`;`。プレリリース等は other。 */

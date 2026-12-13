@@ -19,6 +19,15 @@ type KeyInfo = {
 
 type KeysData = { keys: KeyInfo[]; currentKeyId: string };
 
+function limitRefFromLocation(): { ref?: string } {
+  try {
+    const ref = new URLSearchParams(window.location.search).get("ref");
+    return ref ? { ref } : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function DashboardKeysPage() {
   const [data, setData] = useState<KeysData | null>(null);
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -55,7 +64,8 @@ export default function DashboardKeysPage() {
         "/api/dashboard/keys",
         {
           method: "POST",
-          body: JSON.stringify({ name: "Dashboard created key" }),
+          // 2026-12-13: 日の上限の get_key_url の ?ref= がこの頁の URL にあれば渡す（数えるだけ・作成の可否には使わない）。
+          body: JSON.stringify({ name: "Dashboard created key", ...limitRefFromLocation() }),
         },
       );
       setNewKey(created.key);

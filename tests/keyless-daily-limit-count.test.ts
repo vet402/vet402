@@ -341,7 +341,11 @@ test("公開の byDay は keyless_daily_limit だけの日を作らず、他の�
 
 test("site-funnel の keyless_external_calls は keyless_daily_limit を足さない", () => {
   const sql = readFileSync("docs/metrics/site-funnel.sql", "utf8");
-  assert.match(sql, /c\.client NOT IN \('self-monitor', 'crawler', 'site', 'keyless_daily_limit'\)/);
+  // 2026-12-13: 日の上限からの鍵の作成・同じ日の支払い（呼び出しではない行）も足さない。
+  assert.match(
+    sql,
+    /c\.client NOT IN \('self-monitor', 'crawler', 'site', 'keyless_daily_limit', 'keyless_limit_ref_key', 'keyless_limit_paid_same_day'\)/,
+  );
 });
 
 test("週の口の keyless_daily_limit_calls は UTC 週の合計と書く", () => {

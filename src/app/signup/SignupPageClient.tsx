@@ -67,9 +67,11 @@ const SAMPLE_WALLET = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 type SignupPageClientProps = {
   keylessDailySuccessFragment: string | null;
   keylessDailyNote?: ReactNode;
+  /** 日の上限の get_key_url の ?ref=（2026-12-13）。隠し欄で Server Action へ送る。数えるだけ。 */
+  limitRef?: string;
 };
 
-export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote }: SignupPageClientProps) {
+export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote, limitRef }: SignupPageClientProps) {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteRequired, setInviteRequired] = useState(false);
   // 2026-08-06 (L5 legal review): explicit clickwrap consent — an unticked-by-
@@ -296,6 +298,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
         }}
         className="mt-8 space-y-6 border-t border-brand-deep pt-8"
       >
+        {limitRef ? <input type="hidden" name="ref" value={limitRef} /> : null}
         {/* 2026-08-12: 入力欄の枠線は白地 3:1 を満たす階調でなければならない。
             それまでの zinc-300 (#D4D4D8) は白地 1.48:1 で、WCAG 2.2 の 1.4.11
             （非テキストコントラスト 3:1）を満たしていなかった。この枠線が入力欄の

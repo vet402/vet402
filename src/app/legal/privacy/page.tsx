@@ -187,7 +187,13 @@ export default async function PrivacyPage() {
               calls made by pages on vet402.com, <code>browser</code>, <code>other</code>, or{" "}
               <code>rate_limited</code> when a key-less call hits the per-IP limit, or{" "}
               <code>keyless_daily_limit</code> when a key-less decision is past the free limit for that
-              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). MCP
+              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not), or{" "}
+              {/* 2026-12-13 オーナー承認（特命A経由 08:42）。src/lib/keyless-daily/limit-ref.ts */}
+              <code>keyless_limit_ref_key</code> when an API key is created within 7 days from the sign-up link
+              given in that limit answer, or <code>keyless_limit_paid_same_day</code> when a caller that used up
+              the free limit pays for a call on the same UTC day (the sign-up link carries a signed random
+              reference with no IP address or User-Agent, and vet402 keeps only its random part for 8 days to
+              count it once). MCP
               calls can also get <code>cursor</code>, <code>grok-bot</code>, <code>claude</code>,{" "}
               <code>chatgpt</code> or <code>paybox</code>. vet402 reads the User-Agent header, the client
               name an MCP client sends when it connects, and for browsers whether the request came
