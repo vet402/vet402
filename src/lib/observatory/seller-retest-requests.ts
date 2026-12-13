@@ -244,6 +244,49 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-12",
     amountUnits: "40000",
   },
+  // 無料の測り直し（seller_retest・2026-12-12 17:49Z host=47.85.56.25、2026-12-13 14:56Z host=city-hour.worker.beacon.host）。
+  // どちらも目録に無い（check?url=https://<host>/ は not_in_catalog true・same_host_listings 空）。URL は申し込みの本文と
+  // 各ホストの /.well-known/x402 から。402 は 2026-12-13 21:5x UTC に直接読んだ。どれも v2 の PAYMENT-REQUIRED で、
+  // accept は Base USDC の exact 1 つ（extra.name "USD Coin" / version "2"）。docsmith の asset は大小が正規と違う
+  // （…bda02913）が、照合は小文字で比べる。payTo は EIP-55 のチェックサム一致。
+  // docsmith（47.85.56.25.sslip.io）は額の小さい順に2件（invoice/parse 10000・table/normalize 20000。text/extract も 20000）。
+  // 本文は 402 の extensions.bazaar.info.input.body（売り手の例）をそのまま。City Hour は GET で、既定の New York。
+  // 期限は依頼日の1か月後。前の依頼は全部買い終わっているので、この3件は1回の先頭10件に入る。
+  {
+    id: "docsmith-2026-12-12-invoice-parse",
+    requestedOn: "2026-12-12",
+    sellerDomain: "47.85.56.25.sslip.io",
+    url: "https://47.85.56.25.sslip.io/v1/invoice/parse",
+    method: "POST",
+    body: '{"contentBase64":"SW52b2ljZSBJTlYtMjA0MSBmcm9tIEFjbWUgTHRkLCAyMDI2LTEyLTA1LCB0b3RhbCBcLDIzNC41NiBVU0Q="}',
+    network: BASE_CAIP2,
+    payTo: "0x7D3142475b7f1E59908f44990267bA06aBEB7B8D",
+    expiresOn: "2027-01-12",
+    amountUnits: "10000",
+  },
+  {
+    id: "docsmith-2026-12-12-table-normalize",
+    requestedOn: "2026-12-12",
+    sellerDomain: "47.85.56.25.sslip.io",
+    url: "https://47.85.56.25.sslip.io/v1/table/normalize",
+    method: "POST",
+    body: '{"contentBase64":"bmFtZTthbW91bnQKQWNtZTsxIDIzNCw1MAoKQWNtZTsxIDIzNCw1MApCZXRhOw=="}',
+    network: BASE_CAIP2,
+    payTo: "0x7D3142475b7f1E59908f44990267bA06aBEB7B8D",
+    expiresOn: "2027-01-12",
+    amountUnits: "20000",
+  },
+  {
+    id: "cityhour-2026-12-13-windows",
+    requestedOn: "2026-12-13",
+    sellerDomain: "city-hour.worker.beacon.host",
+    url: "https://city-hour.worker.beacon.host/v1/windows",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x79379351f733b36FDad6cF459E7012e469a46835",
+    expiresOn: "2027-01-13",
+    amountUnits: "5000",
+  },
   {
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
     // the CDP Bazaar no longer lists it, so the catalog lane will not buy it. One purchase to record it like any seller.
