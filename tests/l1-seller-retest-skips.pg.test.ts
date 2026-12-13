@@ -253,7 +253,9 @@ if (!TEST_DB) {
     const url1113 = srq.resolveSellerRetestUrl(req1113.url, PAYER);
     state.set(url1113, { paid: false });
     const s = await runSeller({
-      sellerRetestCatalog: [req1113],
+      // 2026-12-13: req1113 の expiresOn（2026-12-12）を過ぎると候補から外れ、この試験が日付で落ちた。
+      // 見たいのは「同じ endpoint で 11-12 が settled でも 11-13 を買う」なので、期限だけ先へ延ばした写しを渡す。
+      sellerRetestCatalog: [{ ...req1113, expiresOn: "2099-12-31" }],
       fetchImpl: fetchImplCelo,
     });
     assert.equal(await paidRowsFor(BLOCKSCOUT_1113), 1, JSON.stringify(s));
