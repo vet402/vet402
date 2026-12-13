@@ -1,0 +1,213 @@
+// Unit tests for the facilitator wrapper (node:test). Run with `npm test`.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createFacilitatorGate, withVet402, toCaip2, VET402_INVALID_REASON } from "../dist/facilitator.js";
+
+const CFG = { apiUrl: "https://vet402.test/api/v1/", apiKey: "vk_test", cacheSeconds: 0 };
+const PAYTO = "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01";
+const REQ = { resource: "https://seller.example/api/x", payTo: PAYTO, network: "base" };
+
+function stub(body, { ok = true, status = 200, delayMs = 0, throwName = null } = {}) {
+  const calls = [];
+  const fn = async (url, init) => {
+    calls.push({ url, init });
+    if (delayMs) {
+      await new Promise((resolve, reject) => {
+        const t = setTimeout(resolve, delayMs);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(t);
+          const e = new Error("timeout");
+          e.name = "TimeoutError";
+          reject(e);
+        });
+      });
+    }
+    if (throwName) {
+      const e = new Error("x");
+      e.name = throwName;
+      throw e;
+    }
+    return { ok, status, json: async () => body };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+function fakeFacilitator(verifyAnswer = { isValid: true, payer: "0x1" }, settleAnswer = { success: true, transaction: "0xt" }) {
+  const f = {
+    verifyCalls: 0,
+    settleCalls: 0,
+    async verify() { f.verifyCalls += 1; return verifyAnswer; },
+    async settle() { f.settleCalls += 1; return settleAnswer; },
+  };
+  return f;
+}
+
+test("toCaip2 maps v1 names and keeps CAIP-2", () => {
+  assert.equal(toCaip2("base"), "eip155:8453");
+  assert.equal(toCaip2("base-sepolia"), "eip155:84532");
+  assert.equal(toCaip2("eip155:8453"), "eip155:8453");
+  assert.equal(toCaip2("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"), "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+  assert.equal(toCaip2("unknown-chain"), null);
+  assert.equal(toCaip2(42), null);
+});
+
+test("calls GET /check with the resource URL, CAIP-2 network and Bearer key", async () => {
+  const f = stub({ recommendation: "ALLOW", not_in_catalog: false, verified_pay_to_by_network: [] });
+  const r = await createFacilitatorGate({ ...CFG, fetch: f }).check(REQ);
+  assert.equal(r.outcome, "checked");
+  assert.equal(r.recommendation, "ALLOW");
+  const u = new URL(f.calls[0].url);
+  assert.equal(u.origin + u.pathname, "https://vet402.test/api/v1/check");
+  assert.equal(u.searchParams.get("url"), "https://seller.example/api/x");
+  assert.equal(u.searchParams.get("network"), "eip155:8453");
+  assert.equal(f.calls[0].init.headers.Authorization, "Bearer vk_test");
+});
+
+test("payToVerified: true on match (case-insensitive), false on mismatch, null when none on that network", async () => {
+  const listed = (payTo, network = "eip155:8453") => stub({
+    recommendation: "WARN", not_in_catalog: false,
+    verified_pay_to_by_network: [{ network, pay_to: payTo, purchase_id: null, verified_at: "2026-12-01T00:00:00Z" }],
+  });
+  assert.equal((await createFacilitatorGate({ ...CFG, fetch: listed(PAYTO.toLowerCase()) }).check(REQ)).payToVerified, true);
+  assert.equal((await createFacilitatorGate({ ...CFG, fetch: listed("0x" + "9".repeat(40)) }).check(REQ)).payToVerified, false);
+  assert.equal((await createFacilitatorGate({ ...CFG, fetch: listed(PAYTO, "eip155:1") }).check(REQ)).payToVerified, null);
+});
+
+test("observe (default): BLOCK leaves verify and settle untouched", async () => {
+  const fac = fakeFacilitator();
+  const results = [];
+  const w = withVet402(fac, { ...CFG, fetch: stub({ recommendation: "BLOCK" }), onResult: (r) => results.push(r) });
+  assert.deepEqual(await w.verify({}, REQ), { isValid: true, payer: "0x1" });
+  assert.deepEqual(await w.settle({}, REQ), { success: true, transaction: "0xt" });
+  assert.equal(fac.settleCalls, 1);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(results[0].wouldBlock, true);
+});
+
+test("enforce: BLOCK turns an accepted verify into vet402_blocked and settle does not call the facilitator", async () => {
+  const fac = fakeFacilitator();
+  const w = withVet402(fac, { ...CFG, mode: "enforce", fetch: stub({ recommendation: "BLOCK" }) });
+  const v = await w.verify({}, REQ);
+  assert.equal(v.isValid, false);
+  assert.equal(v.invalidReason, VET402_INVALID_REASON);
+  assert.equal(v.payer, "0x1");
+  const s = await w.settle({}, REQ);
+  assert.deepEqual(s, { success: false, errorReason: VET402_INVALID_REASON, transaction: "", network: "base" });
+  assert.equal(fac.settleCalls, 0);
+});
+
+test("enforce: WARN passes by default; blockOn can add it", async () => {
+  const fac = fakeFacilitator();
+  assert.equal((await withVet402(fac, { ...CFG, mode: "enforce", fetch: stub({ recommendation: "WARN" }) }).verify({}, REQ)).isValid, true);
+  assert.equal((await withVet402(fac, { ...CFG, mode: "enforce", blockOn: ["BLOCK", "WARN"], fetch: stub({ recommendation: "WARN" }) }).verify({}, REQ)).isValid, false);
+});
+
+test("enforce: a verify the facilitator already refused keeps its own reason", async () => {
+  const fac = fakeFacilitator({ isValid: false, invalidReason: "insufficient_funds" });
+  const v = await withVet402(fac, { ...CFG, mode: "enforce", fetch: stub({ recommendation: "BLOCK" }) }).verify({}, REQ);
+  assert.equal(v.invalidReason, "insufficient_funds");
+});
+
+test("enforce + blockOnPayToMismatch refuses a payTo vet402 has not verified on that network", async () => {
+  const f = stub({ recommendation: "ALLOW", verified_pay_to_by_network: [{ network: "eip155:8453", pay_to: "0x" + "9".repeat(40) }] });
+  const fac = fakeFacilitator();
+  assert.equal((await withVet402(fac, { ...CFG, mode: "enforce", fetch: f }).verify({}, REQ)).isValid, true);
+  assert.equal((await withVet402(fac, { ...CFG, mode: "enforce", blockOnPayToMismatch: true, fetch: f }).verify({}, REQ)).isValid, false);
+});
+
+test("fail-open: timeout, network error and 5xx never refuse, even under enforce", async () => {
+  for (const f of [stub({}, { delayMs: 500 }), stub({}, { throwName: "TypeError" }), stub({}, { ok: false, status: 503 })]) {
+    const fac = fakeFacilitator();
+    const results = [];
+    const w = withVet402(fac, { ...CFG, mode: "enforce", timeoutMs: 30, fetch: f, onResult: (r) => results.push(r) });
+    assert.equal((await w.verify({}, REQ)).isValid, true);
+    assert.equal((await w.settle({}, REQ)).success, true);
+    assert.equal(results[0].outcome, "unreadable");
+    assert.equal(results[0].wouldBlock, false);
+  }
+});
+
+test("timeout reason is vet402_timeout and the lookup stops near timeoutMs", async () => {
+  const t0 = Date.now();
+  const r = await createFacilitatorGate({ ...CFG, timeoutMs: 40, fetch: stub({}, { delayMs: 1000 }) }).check(REQ);
+  assert.equal(r.reason, "vet402_timeout");
+  assert.ok(Date.now() - t0 < 500);
+});
+
+test("failMode closed is an explicit opt-in that refuses unreadable answers under enforce", async () => {
+  const fac = fakeFacilitator();
+  const w = withVet402(fac, { ...CFG, mode: "enforce", failMode: "closed", fetch: stub({}, { ok: false, status: 500 }) });
+  assert.equal((await w.verify({}, REQ)).isValid, false);
+});
+
+test("no https resource → skipped, no call to vet402, never refuses", async () => {
+  const f = stub({ recommendation: "BLOCK" });
+  const fac = fakeFacilitator();
+  const w = withVet402(fac, { ...CFG, mode: "enforce", failMode: "closed", fetch: f });
+  assert.equal((await w.verify({}, { ...REQ, resource: "http://seller.example/x" })).isValid, true);
+  assert.equal(f.calls.length, 0);
+});
+
+test("not_in_catalog is reported and never refuses by default", async () => {
+  const fac = fakeFacilitator();
+  const results = [];
+  const w = withVet402(fac, { ...CFG, mode: "enforce", fetch: stub({ recommendation: null, not_in_catalog: true }), onResult: (r) => results.push(r) });
+  assert.equal((await w.verify({}, REQ)).isValid, true);
+  assert.equal(results[0].reason, "not_in_catalog");
+});
+
+test("cache: verify then settle for the same requirement calls vet402 once", async () => {
+  const f = stub({ recommendation: "ALLOW" });
+  const w = withVet402(fakeFacilitator(), { ...CFG, cacheSeconds: 60, fetch: f });
+  await w.verify({}, REQ);
+  await w.settle({}, REQ);
+  assert.equal(f.calls.length, 1);
+});
+
+test("an onResult that throws does not change the payment path", async () => {
+  const w = withVet402(fakeFacilitator(), { ...CFG, fetch: stub({ recommendation: "ALLOW" }), onResult: () => { throw new Error("boom"); } });
+  assert.equal((await w.verify({}, REQ)).isValid, true);
+});
+
+test("missing apiUrl or apiKey throws at construction, not on the payment path", () => {
+  assert.throws(() => createFacilitatorGate({ apiUrl: "", apiKey: "k" }));
+  assert.throws(() => createFacilitatorGate({ apiUrl: "https://x", apiKey: "" }));
+});
+
+const V2_PAYLOAD = { x402Version: 2, resource: { url: "https://seller.example/api/x" }, payload: {} };
+const V2_REQ = { scheme: "exact", network: "eip155:8453", amount: "1000", payTo: PAYTO, asset: "0xusdc", maxTimeoutSeconds: 60, extra: {} };
+
+test("x402 v2: the seller URL is read from payload.resource.url and enforce refuses BLOCK", async () => {
+  const f = stub({ recommendation: "BLOCK" });
+  const fac = fakeFacilitator();
+  const v = await withVet402(fac, { ...CFG, mode: "enforce", fetch: f }).verify(V2_PAYLOAD, V2_REQ);
+  assert.equal(v.isValid, false);
+  assert.equal(f.calls.length, 1);
+  assert.equal(new URL(f.calls[0].url).searchParams.get("url"), "https://seller.example/api/x");
+  const s = await withVet402(fac, { ...CFG, mode: "enforce", fetch: f }).settle(V2_PAYLOAD, V2_REQ);
+  assert.deepEqual(s, { success: false, errorReason: VET402_INVALID_REASON, transaction: "", network: "eip155:8453" });
+});
+
+test("observe: verify and settle return without waiting for a vet402 that never answers", async () => {
+  const never = async () => new Promise(() => {});
+  const w = withVet402(fakeFacilitator(), { ...CFG, fetch: never, timeoutMs: 5000 });
+  const t0 = Date.now();
+  assert.equal((await w.verify({}, REQ)).isValid, true);
+  assert.equal((await w.settle({}, REQ)).success, true);
+  assert.ok(Date.now() - t0 < 100, `took ${Date.now() - t0}ms`);
+});
+
+test("enforce: a fetch that ignores its AbortSignal is still cut at timeoutMs and fails open", async () => {
+  const never = async () => new Promise(() => {});
+  const w = withVet402(fakeFacilitator(), { ...CFG, mode: "enforce", fetch: never, timeoutMs: 40 });
+  const t0 = Date.now();
+  assert.equal((await w.verify({}, REQ)).isValid, true);
+  assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0}ms`);
+});
+
+test("payToVerified is null (unknown), not false, when vet402's 10-recipient list is full and has no match", async () => {
+  const full = Array.from({ length: 10 }, (_, i) => ({ network: "eip155:8453", pay_to: "0x" + String(i).repeat(40).slice(0, 40) }));
+  const r = await createFacilitatorGate({ ...CFG, fetch: stub({ recommendation: "ALLOW", verified_pay_to_by_network: full }) }).check(REQ);
+  assert.equal(r.payToVerified, null);
+});
