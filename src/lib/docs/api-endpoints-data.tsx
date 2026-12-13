@@ -1170,6 +1170,12 @@ allow:
     note: "Same handler and response as GET /api/health for monitors that assume a /api/v1/ prefix.",
     response: `Same as GET /api/health.`,
   },
+  {
+    method: "GET",
+    path: "/api/v1/spending-halt",
+    note: "A one-bit read for vet402's own monitor: whether vet402 has stopped its own purchases right now. vet402 reads the stop on every call and does not cache the answer. If the stop cannot be read, spending_halted is true. The reason for the stop is not returned. Key-less, and not counted against the keyless daily free tier. 60 requests per minute per IP. HEAD answers the same status and headers without a body.",
+    response: `HTTP 200 {"spending_halted": true|false, "as_of": ISO time} with Cache-Control no-store. HTTP 429 rate_limited and HTTP 503 temporarily_unavailable carry no spending_halted.`,
+  },
   ];
 }
 

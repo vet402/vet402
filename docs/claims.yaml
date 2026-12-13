@@ -2908,3 +2908,17 @@ claims:
     check: null
     why_unverifiable: "公開コピーの列方針。過去に列名を消した履歴があるかは、この登録では台帳の実ファイルを開いて確かめていない"
     verified_at: 2026-12-11
+  - id: api_spending_halt_read_every_call
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "vet402 reads the stop on every call and does not cache the answer"
+    means: "GET /api/v1/spending-halt は呼ばれるたびに runtime_flags の停止の行を読み（isSpendingHalted）、Cache-Control: no-store で返す。自社の見張り向けの 1 ビットの口（2026-12-14）"
+    check: null
+    why_unverifiable: "公開 GET の 1 回の答えからは「毎回読む」を判定できない。停止の行を立てて下ろした直後の読みが変わることを tests/spending-halt-public-route.pg.test.ts、no-store を tests/spending-halt-public-route.test.ts が固定する"
+    verified_at: 2026-12-14
+  - id: api_spending_halt_not_keyless_daily
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Key-less, and not counted against the keyless daily free tier"
+    means: "GET /api/v1/spending-halt は鍵不要で、keyless_daily_usage に数えない。IP ごとの分の制限（60/分）だけが掛かる"
+    check: null
+    why_unverifiable: "鍵なしの日の枠の数は公開 GET では読めない。数えないことは tests/spending-halt-public-route.pg.test.ts（keyless_daily_usage の count の和が変わらない）と同じ単体の試験（route が keyless-daily を読み込まない）が固定する"
+    verified_at: 2026-12-14
