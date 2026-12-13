@@ -359,13 +359,19 @@ export async function addSellerWatchesBulk(params: {
       results.push({ input: p.input, host: p.host, status: capHit ? "limit_reached" : "not_attempted" });
       continue;
     }
-    const r = await addWatch({
-      apiKeyId: params.apiKeyId,
-      ownerId: params.ownerId,
-      plan: params.plan,
-      targetType: "seller",
-      target: p.host!,
-    });
+    let r: Awaited<ReturnType<typeof addWatch>>;
+    try {
+      r = await addWatch({
+        apiKeyId: params.apiKeyId,
+        ownerId: params.ownerId,
+        plan: params.plan,
+        targetType: "seller",
+        target: p.host!,
+      });
+    } catch (error) {
+      logServerErrorSafe("watchlist_sellers_bulk_item", error);
+      r = { error: "store_unavailable" };
+    }
     if ("id" in r) {
       results.push({ input: p.input, host: p.host, status: "added", id: r.id });
     } else if (r.error === "limit_reached" || r.error === "plan_upgrade_required") {

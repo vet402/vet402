@@ -194,6 +194,21 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "POST",
+    path: "/api/v1/watchlist/sellers",
+    note: `Add up to 100 seller hosts to change alerts in one call, for a facilitator, marketplace or listing site that holds many sellers. Each entry may be a bare host, a resource key (host/path) or an https URL; the host is taken from it. Each host is checked like a single seller watch and counts toward the same per-key seller cap. Once the cap is reached, the rest come back as limit_reached and nothing more is written. One result per input, in request order. Each host draws one unit of the key's quota.`,
+    request: `{ "hosts": ["seller-a.example", "https://seller-b.example/api/paid", "seller-c.example/v1"] }`,
+    response: `{
+  "added": 2, "already_watched": 1, "limit_reached": 0,
+  "seller_change_alerts": { "used": 3, "limit": 50 },
+  "results": [
+    { "input": "seller-a.example", "host": "seller-a.example", "status": "added", "id": "…" },
+    { "input": "https://seller-b.example/api/paid", "host": "seller-b.example", "status": "already_watched", "id": "…" },
+    { "input": "seller-c.example/v1", "host": "seller-c.example", "status": "added", "id": "…" }
+  ]
+}`,
+  },
+  {
+    method: "POST",
     path: "/api/v1/webhooks",
     note: `Register a webhook endpoint (per plan: ${webhookCaps}). The signing secret is returned ONCE: store it. events must be a non-empty subset of the events list below. URL must be https to a public host (SSRF-guarded at registration AND at every delivery). GET /api/v1/webhooks lists your endpoints (secrets never returned); DELETE /api/v1/webhooks/:id removes one.`,
     request: `{
