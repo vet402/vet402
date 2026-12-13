@@ -159,6 +159,16 @@ export async function claimSellerRequestAuthSlot(
   }
 }
 
+/**
+ * 1 回の実行で、枠のある host の依頼を先に取る枠の数（2026-12-14 再監査 新1）。残りは手書きの並びのとおり。
+ * 枠の host の依頼が 1 回の上限（SELLER_RETEST_MAX_PER_RUN）を占め切って、他の依頼を run_limit で飛ばさないため。
+ */
+export const SELLER_PLAN_PRIORITY_SLOTS_PER_RUN = Math.ceil(SELLER_RETEST_MAX_PER_RUN / 2);
+
+/**
+ * 買える依頼を並べる。枠のある host（priorityHosts）の依頼は、host ごとに 1 件、最大 prioritySlots 件だけ先頭に置く。
+ * 残り（枠の host の 2 件目以降を含む）は依頼リストの順のまま後ろに続く。
+ */
 export function pendingSellerRetestRequests(
   catalog: readonly SellerRetestRequest[],
   completed: Set<string>,
@@ -166,23 +176,23 @@ export function pendingSellerRetestRequests(
   attemptedToday: Set<string> = new Set(),
   limit = SELLER_RETEST_MAX_PER_RUN,
   priorityHosts: ReadonlySet<string> = new Set(),
+  prioritySlots = SELLER_PLAN_PRIORITY_SLOTS_PER_RUN,
 ): SellerRetestRequest[] {
-  const ranked = catalog.map((req, index) => ({
-    req,
-    index,
-    first: priorityHosts.has(req.sellerDomain.toLowerCase()) ? 0 : 1,
-  }));
-  ranked.sort((a, b) => a.first - b.first || a.index - b.index);
-  const out: SellerRetestRequest[] = [];
-  for (const item of ranked) {
-    if (out.length >= limit) break;
-    const req = item.req;
-    if (completed.has(req.id)) continue;
-    if (attemptedToday.has(req.id)) continue;
-    if (!isSellerRetestRequestActive(req, todayUtc)) continue;
-    out.push(req);
+  const open = catalog.filter(
+    (req) => !completed.has(req.id) && !attemptedToday.has(req.id) && isSellerRetestRequestActive(req, todayUtc),
+  );
+  const first: SellerRetestRequest[] = [];
+  const hostsFirst = new Set<string>();
+  for (const req of open) {
+    if (first.length >= prioritySlots) break;
+    const host = req.sellerDomain.toLowerCase();
+    if (!priorityHosts.has(host) || hostsFirst.has(host)) continue;
+    hostsFirst.add(host);
+    first.push(req);
   }
-  return out;
+  const taken = new Set(first.map((req) => req.id));
+  const rest = open.filter((req) => !taken.has(req.id));
+  return [...first, ...rest].slice(0, limit);
 }
 
 export function sellerRequestGateOf(req: SellerRetestRequest): SellerRequestGate {

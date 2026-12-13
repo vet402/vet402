@@ -20,7 +20,7 @@ const PAY_TO = "0x1234567890abcdef1234567890abcdef12345678";
 
 test("l1-runner feeds the form requests for plan hosts into the seller lane with the plan hosts as priority", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
-  assert.match(src, /sellerPlanWaitlistRetestRequests\(db, sellerPlanHosts, handSellerCatalog, MAX_PER_PURCHASE_UNITS\)/);
+  assert.match(src, /sellerPlanWaitlistRetestRequests\(db, sellerPlanHosts, handSellerCatalog, MAX_PER_PURCHASE_UNITS, completedSeller\)/);
   assert.match(src, /const sellerCatalog = \[\.\.\.handSellerCatalog, \.\.\.planWaitlistRequests\];/);
   assert.match(src, /pendingSellerRetestRequests\(\s*sellerCatalog,[\s\S]{0,200}sellerPlanHosts,\s*\)/);
   const page = readFileSync(join(process.cwd(), "src/app/sellers/plan/page.tsx"), "utf8");
@@ -105,7 +105,30 @@ if (!TEST_DB) {
       assert.equal(req.network, "eip155:8453");
       assert.equal(req.method, "GET");
       assert.equal(req.requestedBy, "seller");
-      assert.match(req.id, /^plan-waitlist:[0-9a-f-]{36}$/);
+      // id は host と枠の期間（grant の updated_at）で決まる（申し込みやメールの数に依らない・再監査 新1）。
+      assert.match(req.id, new RegExp(`^plan-waitlist:${PLAN.replace(".", "\\.")}:[0-9]+$`));
+
+      // 新1: 同じ host に別々のメールで 20 件申し込んでも、依頼は 1 件（id も 1 つ）。
+      for (let i = 0; i < 20; i++) {
+        await db.execute(sql`
+          INSERT INTO waitlist_entries (email, interest, note)
+          VALUES (${`flood${i}@retest-waitlist.test`}, 'seller_retest', ${packWaitlistNote(PLAN, null)})
+        `);
+      }
+      const flooded = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n);
+      assert.equal(new Set(flooded.map((r) => r.id)).size, 1);
+      assert.equal(flooded[0]?.id, req.id);
+      // 買い終わった期間の分は、申し込みが増えても読まない。
+      assert.equal((await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id]))).length, 0);
+      // 枠を延ばす（次の期間）と、その期間に 1 回だけ買える。
+      await db.execute(sql`UPDATE seller_plan_grants SET updated_at = now() + interval '1 second', period_end = period_end + interval '30 days' WHERE host = ${PLAN}`);
+      const renewed = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id]));
+      assert.equal(renewed.length, 1);
+      assert.notEqual(renewed[0]?.id, req.id);
+      await db.execute(sql`UPDATE seller_plan_grants SET updated_at = now() - interval '1 second', period_end = now() + interval '30 days' WHERE host = ${PLAN}`);
+      const back = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n);
+      assert.equal(back.length, 1);
+      req.id = back[0]!.id;
 
       // 手書きの依頼が 12 件（枠の無い host）あっても、フォームの申し込みが 1 回の上限の中で先頭に来る。
       const hand = Array.from({ length: 12 }, (_, i) => ({
@@ -133,6 +156,34 @@ if (!TEST_DB) {
         1_000_000n,
       );
       assert.equal(handled.length, 0);
+      // 新1: 枠の host が 8 つあっても、1 回の上限の半分までしか先頭を取らず、手書きの依頼も同じ回に入る。
+      const manyPlan = Array.from({ length: 8 }, (_, i) => ({ ...hand[0]!, id: `plan-${i}`, sellerDomain: `p${i}.example` }));
+      const manyHosts = new Set(manyPlan.map((r) => r.sellerDomain));
+      const fair = pendingSellerRetestRequests([...hand, ...manyPlan], new Set(), today, new Set(), Number.MAX_SAFE_INTEGER, manyHosts).slice(
+        0,
+        SELLER_RETEST_MAX_PER_RUN,
+      );
+      assert.equal(fair.filter((r) => manyHosts.has(r.sellerDomain)).length, Math.ceil(SELLER_RETEST_MAX_PER_RUN / 2));
+      assert.ok(fair.filter((r) => r.id.startsWith("hand-")).length >= SELLER_RETEST_MAX_PER_RUN / 2);
+      assert.deepEqual(
+        fair.slice(0, 5).map((r) => r.id),
+        ["plan-0", "plan-1", "plan-2", "plan-3", "plan-4"],
+      );
+
+      // 新2: 枠の無い host の古い申し込みが 600 件あっても、枠の host の新しい申し込みを拾う。
+      await db.execute(sql`DELETE FROM waitlist_entries WHERE email LIKE '%@retest-waitlist.test'`);
+      await db.execute(sql`
+        INSERT INTO waitlist_entries (email, interest, note, created_at)
+        SELECT 'old' || g || '@retest-waitlist.test', 'seller_retest', ${packWaitlistNote(NO_PLAN, null)}, now() - interval '2 days'
+        FROM generate_series(1, 600) g
+      `);
+      await db.execute(sql`
+        INSERT INTO waitlist_entries (email, interest, note)
+        VALUES ('late@retest-waitlist.test', 'seller_retest', ${packWaitlistNote(PLAN, null)})
+      `);
+      const late = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n);
+      assert.deepEqual(late.map((r) => r.sellerDomain), [PLAN]);
+
       // 枠が切れたら足さない。
       await db.execute(sql`UPDATE seller_plan_grants SET period_end = now() - interval '1 second' WHERE host = ${PLAN}`);
       const expired = await sellerPlanWaitlistRetestRequests(db, await activeSellerPlanHosts(db), [], 1_000_000n);

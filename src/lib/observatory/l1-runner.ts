@@ -3570,7 +3570,7 @@ export async function runL1Batch(
     // 並びは下の pendingSellerRetestRequests が枠の host を先にする（手書きの依頼もフォームの申し込みも同じ扱い）。
     let planWaitlistRequests: SellerRetestRequest[] = [];
     try {
-      planWaitlistRequests = await sellerPlanWaitlistRetestRequests(db, sellerPlanHosts, handSellerCatalog, MAX_PER_PURCHASE_UNITS);
+      planWaitlistRequests = await sellerPlanWaitlistRetestRequests(db, sellerPlanHosts, handSellerCatalog, MAX_PER_PURCHASE_UNITS, completedSeller);
     } catch (error) {
       logServerErrorSafe("observatory.l1.seller_plan_waitlist", redactedError(error));
     }
