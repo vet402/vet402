@@ -8,7 +8,7 @@
 FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
-# package.json の @vet402/sdk は file:vendor/vet402-sdk-0.10.2.tgz（K-12）。npm ci の前に写さないと ENOENT で止まる。
+# package.json の @vet402/sdk（K-12）と elliptic・bigint-buffer（脆弱性の差し替え）は file:vendor/*.tgz を指す。npm ci の前に写さないと ENOENT で止まる。
 COPY vendor/ ./vendor/
 RUN npm ci
 
