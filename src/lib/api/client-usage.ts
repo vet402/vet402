@@ -452,7 +452,7 @@ export function recordRateLimitedClientUsage(route: ClientUsageRoute): void {
 
 /**
  * 鍵なしの呼び出しが日の枠を超えたときだけ呼ぶ（HTTP 402 でも 429 でも、MCP の isError でも 1 回）。client は常に keyless_daily_limit。
- * route は呼ばれた口（HTTP は rest:check・rest:decision・rest:presign・decision・resolve、MCP は mcp:<道具> か mcp:other_tool）。
+ * route は呼ばれた口（HTTP は上限を掛けた口: rest:decision・decision、2026-12-14 から rest:check。MCP は mcp:<道具> か mcp:other_tool）。
  * ヘッダは読まない。IP・ip_hash・UA は渡さない。
  * 失敗はログへ出して捨て、日の枠の返事には影響しない。
  */

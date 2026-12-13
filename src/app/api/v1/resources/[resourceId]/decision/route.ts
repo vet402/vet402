@@ -213,12 +213,27 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (!admitted.ok) return admitted.error;
   const { caller } = admitted;
   if (caller.kind === "keyless") {
+    // 監査5 L1: 上限の先の判定なしの記録なし 200 は、上限前の同じ問いと同じだけ数える。preview の読みが「数えるならこう数える」を
+    // 預け、gate が判定なしと決めたときだけそれを走らせる（判定なしの 200 は上限前も数えないので、預かりは空のまま）。
+    let deferredUsage: (() => void) | null = null;
     const gated = await keylessDailyHttpGate(
       request,
       caller.headers,
       OVERAGE_ROUTE_RESOURCE_DECISION,
       () => executeResourceDecisionGet(request, context, caller, t0),
       { startedAtMs },
+      {
+        preview: () => {
+          deferredUsage = null;
+          return executeResourceDecisionGet(request, context, caller, t0, {
+            preview: true,
+            deferUsage: (fn) => {
+              deferredUsage = fn;
+            },
+          });
+        },
+        recordNoVerdictUsage: () => deferredUsage?.(),
+      },
     );
     if (gated) {
       // 2026-12-07: 超過分を払って答えた 200 だけ、client の名前で有料の日次に足す（決済の経路は変えない）。
@@ -236,6 +251,8 @@ async function executeResourceDecisionGet(
   context: RouteContext,
   caller: Caller,
   t0: number,
+  /** 2026-12-14（特命A 案1）: 上限を超えた鍵なしの呼び出しで、支払いを求める前に判定の有無だけを見る読み。保存も数えもしない。 */
+  opts: { preview?: boolean; deferUsage?: (record: () => void) => void } = {},
 ): Promise<NextResponse> {
   const apiKeyId = caller.kind === "keyed" ? caller.ctx.apiKeyId : undefined;
 
@@ -402,7 +419,7 @@ async function executeResourceDecisionGet(
     // 2026-09-02: §12 の SLO（p95 < 200ms・キャッシュヒット）はサーバ内時間で測る。東京からの
     // 壁時計（0.44–0.77s）では往復が混ざるので、計算時間を Server-Timing で返す。
     // 成功応答だけ保存する（404/503 は再送で再計算してよい——直った可能性がある）。
-    if (idemHash) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS);
+    if (idemHash && !opts.preview) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS);
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。2026-11-26: network が分かるときだけ client_usage_daily_network にも足す。調べた URL やクエリは保存しない。
     // 2026-10-26: 鍵ありだけ、api_usage の課金を変えず、decision_usage_daily に鍵・日・チェーンで足す。
@@ -410,9 +427,14 @@ async function executeResourceDecisionGet(
     // 枠を戻す早期 return（400/404/503・replay）では数えない——戻した枠の分だけ書き込みを増やせるため（独立レビュー・高）。
     if (caller.kind === "keyless") {
       const chain = usageChainOf(loaded.network);
-      recordClientUsage(request.headers, "decision", chain === "" ? undefined : chain);
-      // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
-      scheduleKeylessCallerRecord(request.headers);
+      const recordKeyless = () => {
+        recordClientUsage(request.headers, "decision", chain === "" ? undefined : chain);
+        // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
+        scheduleKeylessCallerRecord(request.headers);
+      };
+      // 支払いを求める前の読み（preview）は数えず、数え方だけ gate へ預ける（402 は gate が枠超えとして数える）。
+      if (opts.preview) opts.deferUsage?.(recordKeyless);
+      else recordKeyless();
     }
     else {
       recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));

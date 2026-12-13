@@ -140,7 +140,7 @@ tags:
   - name: Usage
     description: Decision call counts for one chain and one UTC month
   - name: MCP
-    description: The hosted MCP entry at https://vet402.com/mcp (read only, free, no key)
+    description: The hosted MCP entry at https://vet402.com/mcp (read only, no key. Key-less tool calls other than check_x402_seller count toward the free daily limit)
   - name: RWA
     description: vet402 /rwa — a wallet's Stock Token track record on Robinhood Chain (4663), reconstructed from public chain data. Measurement only; no opinion field.
 
@@ -2517,8 +2517,8 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Read only, free and
-        key-less. It serves protocol revision `2025-06-18` (with `initialize`)
+        `https://vet402.com/mcp` is rewritten to this path. Read only and
+        key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
         keeps no session. The body is a single JSON-RPC 2.0 message.
 
@@ -2728,7 +2728,10 @@ paths:
         latest purchases with explorer links, `verified_terms`,
         `verified_pay_to_by_network`, `listing_sources`).
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
-        same per-IP rate limit as `GET /api/v1/resolve`. Responses are not shared
+        same per-IP rate limit as `GET /api/v1/resolve`.
+        Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
+        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
+        Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
         `url` must be an absolute https URL (up to 2048 characters), like MCP
@@ -2847,8 +2850,11 @@ paths:
       summary: Seller decision by URL, same body as GET /api/v1/check
       description: |
         Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.
-        Without a key, the first 100 calls per IP each UTC day are free. After that the call answers
-        402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base). With an API key the
+        Without a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check`
+        (and the /check page), `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller.
+        After that the call answers
+        402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
+        A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
         daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
         A keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.
         Responses are not shared across callers (`Cache-Control: private, no-store`).
@@ -2884,7 +2890,9 @@ paths:
           description: invalid_query, invalid_url, invalid_method or invalid_network.
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
-        "429": { description: Rate limited }
+        "402":
+          description: keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED.
+        "429": { description: "Rate limited, or keyless_daily_limit when no Base payment rail is configured" }
         "503": { description: Store unavailable }
 
   /api/v1/check/presign:
@@ -5212,6 +5220,10 @@ paths:
         `Idempotency-Key` and customer allow/block lists apply only to keyed
         calls. A present-but-invalid key is still 401, never anonymous.
         `DECISION_KEYLESS_READ=0` restores key-only access.
+        Without an API key, the first 100 calls per IP each UTC day are free, counted together with
+        `GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.
+        After that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.
+        A resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.
         Caller policy (2026-09-07, role=payer only): send `amount_usd` (what the
         402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or
         `min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or

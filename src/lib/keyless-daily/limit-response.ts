@@ -10,16 +10,19 @@ export function buildKeylessDailyLimitResponse(
   request: NextRequest,
   rateHeaders: Record<string, string>,
   refSource?: LimitRefSource,
+  opts: { mpp?: boolean } = {},
 ): NextResponse {
   const rails = paidCheckRails();
-  const payable = paidCheckConfigured(rails);
+  // 2026-12-14: MPP を出さない口（/check）は Base のレールがあるときだけ払える（無ければ 429）。
+  const mpp = opts.mpp ?? true;
+  const payable = mpp ? paidCheckConfigured(rails) : rails.base !== null;
   const status = payable ? 402 : 429;
   const limitFields = keylessDailyLimitFields(payable, refSource);
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
 
-  if (rails.solana) {
+  if (mpp && rails.solana) {
     headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount).wwwAuthenticate;
   }
 

@@ -18,8 +18,9 @@ npm install -g @vet402/mcp-server   # optional — the configs below use npx
 ## Hosted endpoint (no install)
 
 Since 2026-10-28 vet402 also runs an MCP server on the web at
-**`https://vet402.com/mcp`** (Streamable HTTP, stateless, read only, free, no
-key). Full setup, tools, the delivery feed, and limits:
+**`https://vet402.com/mcp`** (Streamable HTTP, stateless, read only, no
+key). Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. Past that a counted hosted tool answers isError with `keyless_daily_limit` and
+`get_key_url`, and a call with a valid API key is not counted. Full setup, tools, the delivery feed, and limits:
 **[https://vet402.com/docs/mcp](https://vet402.com/docs/mcp)**.
 
 ```json
@@ -55,6 +56,7 @@ minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
 
 Nine tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, and `diagnose_x402_url` work
 with no API key. The `/decision` route answers key-less at 10 requests a minute per IP.
+Their `/decision` calls count toward the same 100 free calls per IP each UTC day (`/resolve` is not counted); set `VOUCH_API_KEY` to leave that daily limit.
 `diagnose_x402_url` reads one unpaid 402 and does not pay. The
 other five (`check_agent_trust`, `check_wallet_trust`, `check_payee_trust`,
 `explain_trust_score`, `attest_x402_payment`) need `VOUCH_API_KEY`. Without one

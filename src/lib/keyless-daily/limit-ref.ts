@@ -34,8 +34,9 @@ import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { sql } from "drizzle-orm";
 import { KEYLESS_DAILY_FREE_LIMIT } from "./config";
 
-/** 上限を返した口。r = GET /api/v1/decision、d = resources/{id}/decision、m = MCP の道具。 */
-export type LimitRefSource = "r" | "d" | "m";
+/** 上限を返した口。r = GET /api/v1/decision、d = resources/{id}/decision、m = MCP の道具、
+ *  c = GET /api/v1/check と /check?url= のページ（2026-12-14）。 */
+export type LimitRefSource = "r" | "d" | "m" | "c";
 
 const TOKEN_VERSION = "1";
 /** 発行から数える期限。 */
@@ -46,7 +47,7 @@ const FUTURE_SKEW_SEC = 300;
 export const USED_WINDOW_MS = 8 * 86_400_000;
 const NONCE_BYTES = 12; // base64url 16 字
 const SIG_BYTES = 16; // base64url 22 字
-const TOKEN_RE = /^1([rdm])\.(\d{1,12})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22})$/;
+const TOKEN_RE = /^1([rdmc])\.(\d{1,12})\.([A-Za-z0-9_-]{16})\.([A-Za-z0-9_-]{22})$/;
 /** 読む長さの上限。これより長い ref は形を見ずに捨てる。 */
 const REF_MAX_CHARS = 128;
 
@@ -109,6 +110,7 @@ export function verifyLimitRef(raw: unknown, now: Date = new Date()): VerifiedLi
 export function limitRefRoute(source: LimitRefSource): ClientUsageRoute {
   if (source === "d") return "decision";
   if (source === "m") return "mcp:initialize";
+  if (source === "c") return "rest:check";
   return "rest:decision";
 }
 

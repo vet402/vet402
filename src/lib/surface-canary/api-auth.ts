@@ -1,8 +1,8 @@
 // ============================================================
 // 自社の見張りが vet402 の API を鍵付きで呼ぶための 1 か所（2026-12-14）。
 //
-// 鍵なしの日の無料枠（KEYLESS_DAILY_FREE_LIMIT/IP/UTC 日・src/lib/keyless-daily/）は decision の口と MCP の道具
-// （check_x402_seller を除く）を 1 つに数える（presign・resolve は数えない）。surface-consistency-canary は 1 回の実行で resources/{id}/decision を 100 回前後呼ぶので、鍵なしでは途中で
+// 鍵なしの日の無料枠（KEYLESS_DAILY_FREE_LIMIT/IP/UTC 日・src/lib/keyless-daily/）は /api/v1/check と /check のページ、
+// decision の口、MCP の道具（check_x402_seller を除く）を 1 つに数える（presign・resolve は数えない）。surface-consistency-canary は 1 回の実行で resources/{id}/decision を 100 回前後呼ぶので、鍵なしでは途中で
 // 402 になる（2026-12-12 の実行で 51 件目の decision が 402）。User-Agent や Referer は誰でも名乗れるので、それで
 // 外すことはしない（usage.ts の keylessDailyAppliesToRequest）。外すのは既存の仕組みの「有効な API キー」だけ。
 //

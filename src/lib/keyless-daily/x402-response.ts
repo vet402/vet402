@@ -8,10 +8,13 @@ import { overagePriceAtomic } from "./config";
  * (2026-12-08, same rule as the paid check).
  */
 export function overageResource(resourceUrl: string) {
+  const url = routeUrlOnly(resourceUrl);
+  // 2026-12-14: その口の名前で言う（/check は seller check、decision の 2 つの口は main と同じ文）。
+  const what = url.endsWith("/api/v1/check") ? "One key-less seller check" : "One keyless decision";
   return {
-    url: routeUrlOnly(resourceUrl),
+    url,
     description:
-      "One keyless decision after the free daily limit. Payment in USDC on Base (eip155:8453) via the CDP x402 facilitator.",
+      `${what} after the free daily limit. Payment in USDC on Base (eip155:8453) via the CDP x402 facilitator.`,
     mimeType: "application/json",
   };
 }
