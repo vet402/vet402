@@ -12,6 +12,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "POST", path: "/api/v1/payments/x402" },
   { method: "GET", path: "/api/v1/agents/:agentId/history" },
   { method: "GET", path: "/api/v1/watchlist" },
+  { method: "POST", path: "/api/v1/watchlist/sellers" },
   { method: "POST", path: "/api/v1/webhooks" },
   { method: "GET", path: "/api/v1/payees/verify?wallet=0x…&name=Acme+API" },
   { method: "POST", path: "/api/v1/payees/verify" },
