@@ -51,9 +51,10 @@ async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promis
 
 /**
  * 枠の期限内の host ごとに、依頼を最大 1 件にする（2026-12-14 再監査 新1・新2）。
- * 依頼の id は host と枠の期間（seller_plan_grants.updated_at = 最後に払って延ばした時刻）で決める。申し込みの件数や
- * メールの数に関係なく、枠の期間 1 回につき 1 回だけ買う（完了の印は台帳の sellerRequestId）。
- * 申し込みは、その期間の始まりの 30 日前より後に来たものだけを数える（古い申し込みで延長のたびに買わない）。
+ * 依頼の id は host と枠の期間の終わり（seller_plan_grants.period_end）で決める。period_end を動かすのは、払って
+ * 30 日延ばすとき（grantIfNeeded）だけで、updated_at など他の列が書き換わっても id は変わらない（2026-12-14 再監査）。
+ * 申し込みの件数やメールの数に関係なく、枠の期間 1 回につき 1 回だけ買う（完了の印は台帳の sellerRequestId）。
+ * 申し込みは、今の期間の始まり（period_end − 30 日）の 30 日前より後に来たものだけを数える。
  * 読むのは枠の期限内の host の申し込みだけ（他の host の申し込みが何件あっても取りこぼさない）。
  * 手書きの依頼（handList）に同じ host が申し込みの日以降にあれば、手で拾い済みとして足さない。
  */
@@ -70,16 +71,16 @@ export async function sellerPlanWaitlistRetestRequests(
     rows = rowsOf(
       await db.execute(sql`
         SELECT g.host,
-               (extract(epoch FROM g.updated_at) * 1000)::bigint::text AS period_key,
+               (extract(epoch FROM g.period_end) * 1000)::bigint::text AS period_key,
                to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS ends_on,
                to_char(max(w.created_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS latest_on
         FROM seller_plan_grants g
         JOIN waitlist_entries w
           ON w.interest = 'seller_retest'
          AND split_part(w.note, chr(10), 1) = 'host=' || g.host
-         AND w.created_at >= g.updated_at - interval '30 days'
+         AND w.created_at >= g.period_end - interval '60 days'
         WHERE g.period_end > now()
-        GROUP BY g.host, g.updated_at, g.period_end
+        GROUP BY g.host, g.period_end
         ORDER BY min(w.created_at) ASC
       `),
     );

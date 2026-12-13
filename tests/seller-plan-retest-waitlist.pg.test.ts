@@ -120,15 +120,23 @@ if (!TEST_DB) {
       assert.equal(flooded[0]?.id, req.id);
       // 買い終わった期間の分は、申し込みが増えても読まない。
       assert.equal((await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id]))).length, 0);
-      // 枠を延ばす（次の期間）と、その期間に 1 回だけ買える。
-      await db.execute(sql`UPDATE seller_plan_grants SET updated_at = now() + interval '1 second', period_end = period_end + interval '30 days' WHERE host = ${PLAN}`);
+      // 同じ期間の中で grant の他の列（updated_at・payer・tier・amount_atomic・granted_at）を書き換えても、id は変わらず 2 回目を買わない。
+      await db.execute(sql`
+        UPDATE seller_plan_grants
+        SET updated_at = now() + interval '5 days', granted_at = now() - interval '3 days',
+            payer = '0x4444444444444444444444444444444444444444', tier = '99', amount_atomic = 99000000
+        WHERE host = ${PLAN}
+      `);
+      const touched = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n);
+      assert.deepEqual(touched.map((r) => r.id), [req.id]);
+      assert.equal((await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id]))).length, 0);
+      // 払って延ばす（period_end が動く = 次の期間）と、その期間に 1 回だけ買える。
+      await db.execute(sql`UPDATE seller_plan_grants SET period_end = period_end + interval '30 days' WHERE host = ${PLAN}`);
       const renewed = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id]));
       assert.equal(renewed.length, 1);
       assert.notEqual(renewed[0]?.id, req.id);
-      await db.execute(sql`UPDATE seller_plan_grants SET updated_at = now() - interval '1 second', period_end = now() + interval '30 days' WHERE host = ${PLAN}`);
-      const back = await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n);
-      assert.equal(back.length, 1);
-      req.id = back[0]!.id;
+      assert.equal((await sellerPlanWaitlistRetestRequests(db, planHosts, [], 1_000_000n, new Set([req.id, renewed[0]!.id]))).length, 0);
+      req.id = renewed[0]!.id;
 
       // 手書きの依頼が 12 件（枠の無い host）あっても、フォームの申し込みが 1 回の上限の中で先頭に来る。
       const hand = Array.from({ length: 12 }, (_, i) => ({
