@@ -24,6 +24,10 @@
     "./seller": {
       "types": "./dist/seller.d.ts",
       "import": "./dist/seller.js"
+    },
+    "./facilitator": {
+      "types": "./dist/facilitator.d.ts",
+      "import": "./dist/facilitator.js"
     }
   },
   "scripts": {

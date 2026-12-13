@@ -82,6 +82,40 @@ app.use("/api/paid/*", createHonoGate({
 }));
 ```
 
+## Facilitator — one wrapper
+
+For an x402 facilitator. Wrap the object that has `verify` and `settle`; every
+payment's seller URL (x402 v1 `paymentRequirements.resource`, v2
+`paymentPayload.resource.url`) and `payTo` are looked up on vet402 with
+`GET /check`.
+
+```js
+import { withVet402 } from "@vet402/middleware/facilitator";
+
+const facilitator = withVet402(myFacilitator, {
+  apiUrl: "https://vet402.com/api/v1",
+  apiKey: process.env.VET402_API_KEY,
+  onResult: (r) => log.info({ vet402: r }),
+});
+```
+
+Defaults never stop a payment: `mode: "observe"` returns your own verify and
+settle answers unchanged and sends the vet402 result to `onResult` only. A
+vet402 timeout (150 ms), network error or non-200 is `outcome: "unreadable"`
+and never refuses (`failMode: "closed"` is an explicit opt-in). Under
+`observe` your verify and settle never wait for vet402; under `enforce` the
+lookup runs alongside your own verify and is cut at `timeoutMs`.
+
+`mode: "enforce"` refuses only `BLOCK` by default (`blockOn` to change). A
+refused verify becomes `{ isValid: false, invalidReason: "vet402_blocked" }`;
+a refused settle returns `{ success: false, errorReason: "vet402_blocked", transaction: "", network }`
+without calling your facilitator. `blockOnPayToMismatch: true` also refuses a
+`payTo` that is not among the recipients vet402 paid and confirmed delivery to
+on that network. Each result carries `recommendation`, `notInCatalog`,
+`payToVerified` and `wouldBlock`, in both modes.
+
+vet402 does not hold funds, sign or submit anything here.
+
 ## Configuration
 
 | Option | Default | Meaning |
