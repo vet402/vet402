@@ -5,7 +5,7 @@
 # node:24-slim is pinned by tag (not :latest). tsx is pinned to the version in
 # package-lock.json. Application dependencies are not installed.
 # node:24-slim, 取得日 2026-12-12（Dockerfile は行末コメントを許さないので前の行に置く）
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:26-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
 
 WORKDIR /app
 
