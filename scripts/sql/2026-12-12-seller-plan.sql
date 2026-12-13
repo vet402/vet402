@@ -3,11 +3,39 @@
 -- 何度流しても同じ。表が既にあるときは CREATE を飛ばす。
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-12-seller-plan.sql
 --
+-- 本番で流す前に打つ確認（読むだけ。2026-12-14 再監査 新6）。1 本目が auth_table NULL なら初回で、2 本目は打たなくてよい:
+--   SELECT to_regclass('public.seller_plan_authorizations') AS auth_table,
+--          to_regclass('public.seller_plan_authorizations_one_open_per_host') AS open_gate;
+--   SELECT host, count(*) AS open_rows, array_agg(state || ':' || payer || ':' || nonce) AS rows
+--   FROM seller_plan_authorizations WHERE state IN ('received', 'settling', 'pending')
+--   GROUP BY host HAVING count(*) > 1;            -- 0 行であること（1 行でもあれば下の DO が止める）
+--
 -- 値段・payTo・network はコードの固定値と同じ。payTo は packages/rwa/addresses.ts の RWA_PAY_TO。
 -- 台帳は既存の x402_overage_payments（route seller:plan-30d）。このファイルでは作らない。
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
+
+-- 2026-12-14 再監査 新6: 同じ host に開いた行（received・settling・pending）が 2 つ以上あると、下の部分一意索引が作れない。
+-- 先に数えて、あればここで止める（索引の途中のエラーより分かりやすく、何もしないで終わる）。
+DO $$
+DECLARE
+  dup_hosts text;
+BEGIN
+  IF to_regclass('public.seller_plan_authorizations') IS NOT NULL THEN
+    SELECT string_agg(host || ' (' || n || ')', ', ') INTO dup_hosts
+    FROM (
+      SELECT host, count(*) AS n FROM seller_plan_authorizations
+      WHERE state IN ('received', 'settling', 'pending')
+      GROUP BY host HAVING count(*) > 1
+    ) d;
+    IF dup_hosts IS NOT NULL THEN
+      RAISE EXCEPTION 'seller_plan: these hosts have more than one open payment row: %', dup_hosts
+        USING HINT = 'Nothing was changed. Run the cron /api/cron/seller-plan-open-rows (or read each row on chain) until each host has at most one row in received, settling or pending, then run this file again. Do not delete rows by hand: a pending row may be paid.';
+    END IF;
+  END IF;
+END
+$$;
 
 CREATE TABLE IF NOT EXISTS seller_plan_challenges (
   host text NOT NULL,

@@ -397,4 +397,57 @@ if (!TEST_DB) {
     )[0];
     assert.equal(mismatched?.n, "0");
   });
+
+  test("新5・新6: readiness needs the open-row gate, and the SQL stops with a hint when a host has two open rows", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { sellerPlanSchemaReadyOn } = await import("@/lib/billing/seller-plan-handler");
+    const db = getDb();
+    assert.ok(db);
+    const file = join(process.cwd(), "scripts/sql/2026-12-12-seller-plan.sql");
+    execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
+    assert.equal(await sellerPlanSchemaReadyOn(db), true);
+
+    // 新5: 関所の索引が無い表では払わせない（トランザクションの中で外して読み、戻す）。
+    class Rollback extends Error {}
+    await assert.rejects(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`DROP INDEX seller_plan_authorizations_one_open_per_host`);
+        assert.equal(await sellerPlanSchemaReadyOn(tx), false);
+        throw new Rollback("rollback");
+      }),
+      Rollback,
+    );
+    assert.equal(await sellerPlanSchemaReadyOn(db), true);
+
+    // 新6: 索引の無い古い表に、同じ host の開いた行が 2 つある。SQL は何も変えずに、理由と手順を出して止まる。
+    const DUP = "dup-open.example";
+    const row = (nonce: string) => sql`
+      INSERT INTO seller_plan_authorizations (network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, tier, valid_after, valid_before)
+      VALUES ('eip155:8453', '0x3333333333333333333333333333333333333333', ${nonce}, 'h', ${DUP}, 'pending',
+              '0x6777e11fb0a7917b8110b7dab9188aa3f6d23986', 29000000, '29', 0, 1)`;
+    try {
+      await db.execute(sql`DROP INDEX seller_plan_authorizations_one_open_per_host`);
+      await db.execute(row(`0x${"e1".repeat(32)}`));
+      await db.execute(row(`0x${"e2".repeat(32)}`));
+      let stderr = "";
+      try {
+        execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
+        assert.fail("the SQL should stop");
+      } catch (error) {
+        stderr = String((error as { stderr?: Buffer }).stderr ?? "");
+      }
+      assert.match(stderr, /these hosts have more than one open payment row: dup-open\.example \(2\)/);
+      assert.match(stderr, /HINT:\s+Nothing was changed\. Run the cron \/api\/cron\/seller-plan-open-rows/);
+      const { rowsOf } = await import("@/lib/settlements/upsert");
+      const gate = rowsOf<{ g: string | null }>(
+        await db.execute(sql`SELECT to_regclass('public.seller_plan_authorizations_one_open_per_host')::text AS g`),
+      );
+      assert.equal(gate[0]?.g ?? null, null);
+    } finally {
+      await db.execute(sql`DELETE FROM seller_plan_authorizations WHERE host = ${DUP}`);
+      execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", file], { stdio: "pipe" });
+    }
+    assert.equal(await sellerPlanSchemaReadyOn(db), true);
+  });
 }

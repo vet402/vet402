@@ -19,7 +19,7 @@ import { parseSellerHostParam } from "@/lib/sellers/host";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
 
-import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
+import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
 import type { SellerAuthRow, SellerPlanStore } from "./seller-plan-store";
 import { isSellerPlanPrice, normalizeReceiptAtomic, sellerPlanTierForReceipt, sellerPlanUsdFromAtomic, type SellerPlanTierName } from "./seller-plan-tiers";
@@ -348,6 +348,17 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   return claimAndSettle(c, intake);
 }
 
+/**
+ * 止めた行が新しい署名を通すようになる見込みの時刻（2026-12-14 再監査 新3）。
+ * released は valid_before を過ぎれば止めない。received・settling・pending は、チェーン時刻が
+ * valid_before + 確認待ち（PRO_USDC_CONFIRM_SEC）に届くと、未使用なら failed と読める（この口でも cron でも）。
+ * その時刻を過ぎてもまだ止まっている（チェーンが読めない等）なら、1 分後にもう一度。
+ */
+function retryAtFor(row: SellerAuthRow, nowSec: number): number {
+  const at = row.state === "released" ? row.validBefore : row.validBefore + PRO_USDC_CONFIRM_SEC;
+  return at > nowSec ? at : nowSec + 60;
+}
+
 /** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
 const OPEN_ROWS_PER_REQUEST = 4;
 
@@ -364,14 +375,14 @@ async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse
   for (const row of rows.slice(0, OPEN_ROWS_PER_REQUEST)) {
     const resolver = c.deps.resolver;
     if (!resolver) {
-      holdUntil = Math.max(holdUntil, row.validBefore);
+      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
       continue;
     }
     let resolved: Awaited<ReturnType<ChainResolver["resolve"]>>;
     try {
       resolved = await resolver.resolve(chainAuth(row));
     } catch {
-      holdUntil = Math.max(holdUntil, row.validBefore);
+      holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
       continue;
     }
     if (resolved.kind === "settled") {
@@ -391,7 +402,7 @@ async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse
       await c.deps.store.markFailed(row, resolved.reason);
       continue;
     }
-    holdUntil = Math.max(holdUntil, row.validBefore);
+    holdUntil = Math.max(holdUntil, retryAtFor(row, nowSec));
   }
   if (rows.length > OPEN_ROWS_PER_REQUEST) holdUntil = Math.max(holdUntil, nowSec + 60);
   if (holdUntil === 0) return null;
@@ -399,14 +410,15 @@ async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse
 }
 
 function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
-  const retryAfter = Math.max(2, Math.min(3600, holdUntil - nowSec));
+  const retryAfter = Math.max(2, Math.min(3700, holdUntil - nowSec));
   return json(
     {
       error: "seller_plan_payment_open",
       charged: false,
-      until: new Date(holdUntil * 1000).toISOString(),
+      retry_after_sec: retryAfter,
+      retry_at: new Date((nowSec + retryAfter) * 1000).toISOString(),
       detail:
-        "An earlier payment for this host is not finished. Send that same PAYMENT-SIGNATURE again to read its result. This new signature was not charged.",
+        "An earlier payment for this host is not finished. If it is yours, send that same PAYMENT-SIGNATURE again to read its result. Otherwise sign again after retry_at; an unused earlier payment is closed by then. This new signature was not charged.",
     },
     409,
     { "Retry-After": String(retryAfter) },

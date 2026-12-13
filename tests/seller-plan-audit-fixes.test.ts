@@ -371,3 +371,55 @@ test("再監査: two different signatures for the same host at the same time set
   assert.equal(w.settles.length, 1);
   assert.equal(w.store.ledger.length, 1);
 });
+
+test("新3: the 409 says when to sign again, and an unread pending row is closed after valid_before + 60 s", async () => {
+  const w = world(["unknown_lost", "settled"], { resolver: true });
+  await prove(w.deps);
+  const validBefore = T0 / 1000 + 600;
+  await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N1, SELLER_PLAN_TIER_29.amountAtomic, validBefore) }), w.deps);
+  // チェーンが読めない間は、cron も新しい署名も行を閉じない。
+  w.chain.faults.add("authorizationStateAt");
+  w.chain.faults.add("authorizationLogs");
+  const late = T0 / 1000 + 3000;
+  const held = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
+  const body = await held.json();
+  assert.equal(held.status, 409);
+  assert.equal(body.retry_after_sec, validBefore + 60 - T0 / 1000);
+  assert.equal(held.headers.get("Retry-After"), String(validBefore + 60 - T0 / 1000));
+  assert.equal(body.retry_at, new Date((validBefore + 60) * 1000).toISOString());
+  w.clock.ms = (validBefore + 61) * 1000;
+  const unread = await runCron(w);
+  assert.equal(unread.body.failed, 0);
+  const row = () => w.store.get({ network: "eip155:8453", payer: payer.address.toLowerCase(), nonce: N1 });
+  assert.equal((await row())?.state, "pending");
+  // 読めない間の 409 は 1 分後を示す。
+  const stillHeld = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
+  assert.equal(stillHeld.status, 409);
+  assert.equal((await stillHeld.json()).retry_after_sec, 60);
+  // 読めるようになると、cron が valid_before + 60 秒の後の行を failed で閉じ、新しい署名が通る。
+  w.chain.faults.clear();
+  const closed = await runCron(w);
+  assert.equal(closed.body.failed, 1, JSON.stringify(closed.body));
+  assert.equal((await row())?.state, "failed");
+  const ok = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N2, SELLER_PLAN_TIER_29.amountAtomic, late) }), w.deps);
+  assert.equal(ok.status, 200, JSON.stringify(await ok.clone().json()));
+  assert.equal(w.store.ledger.length, 1);
+});
+
+test("新4: a released row still inside valid_before blocks new signatures, even two at the same time", async () => {
+  const w = world(["failed", "slow_settled"], { resolver: true });
+  await prove(w.deps);
+  const released = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N1, SELLER_PLAN_TIER_29.amountAtomic) }), w.deps);
+  assert.equal(released.status, 402);
+  const hA = await sig(N2, SELLER_PLAN_TIER_29.amountAtomic);
+  const hB = await sig(N3, SELLER_PLAN_TIER_29.amountAtomic);
+  const [a, b] = await Promise.all([
+    handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": hA }), w.deps),
+    handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": hB }), w.deps),
+  ]);
+  assert.deepEqual([a.status, b.status], [409, 409]);
+  const body = await a.json();
+  assert.equal(body.retry_at, new Date((T0 / 1000 + 600) * 1000).toISOString());
+  assert.equal(w.settles.length, 1);
+  assert.equal(w.verifies(), 1);
+});

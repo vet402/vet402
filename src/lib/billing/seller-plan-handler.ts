@@ -24,30 +24,46 @@ export function resetSellerPlanSchemaReadyForTest(): void {
   notReadyUntil = 0;
 }
 
+type ReadyExec = { execute(q: ReturnType<typeof sql>): Promise<unknown> };
+
+/** 売り手枠の表・列・関所の索引・トークンの主キーがそろっているか（そろっていなければ 503 seller_plan_not_ready）。 */
+export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
+  const row = rowsOf<{ ready: boolean }>(
+    await db.execute(sql`
+      SELECT to_regclass('public.seller_plan_challenges') IS NOT NULL
+         AND to_regclass('public.seller_plan_proofs') IS NOT NULL
+         AND to_regclass('public.seller_plan_grants') IS NOT NULL
+         AND to_regclass('public.seller_plan_authorizations') IS NOT NULL
+         AND to_regclass('public.x402_overage_payments') IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'seller_plan_authorizations' AND column_name = 'tier'
+         )
+         AND EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'seller_plan_grants' AND column_name = 'amount_atomic'
+         )
+         -- 2026-12-14 再監査 新5: 同時の 2 本目を止める関所（部分一意索引）と、トークンを上書きしない主キーが無い表では払わせない。
+         AND to_regclass('public.seller_plan_authorizations_one_open_per_host') IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM information_schema.key_column_usage k
+           JOIN information_schema.table_constraints t
+             ON t.constraint_name = k.constraint_name AND t.table_schema = k.table_schema
+           WHERE t.table_schema = 'public' AND t.table_name = 'seller_plan_challenges'
+             AND t.constraint_type = 'PRIMARY KEY' AND k.column_name = 'token_hash'
+         ) AS ready
+    `),
+  )[0];
+  return row?.ready === true;
+}
+
 async function schemaReady(nowMs: number): Promise<boolean> {
   const db = getDb();
   if (!db) return false;
   if (readyAt !== null) return true;
   if (nowMs < notReadyUntil) return false;
   try {
-    const row = rowsOf<{ ready: boolean }>(
-      await db.execute(sql`
-        SELECT to_regclass('public.seller_plan_challenges') IS NOT NULL
-           AND to_regclass('public.seller_plan_proofs') IS NOT NULL
-           AND to_regclass('public.seller_plan_grants') IS NOT NULL
-           AND to_regclass('public.seller_plan_authorizations') IS NOT NULL
-           AND to_regclass('public.x402_overage_payments') IS NOT NULL
-           AND EXISTS (
-             SELECT 1 FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'seller_plan_authorizations' AND column_name = 'tier'
-           )
-           AND EXISTS (
-             SELECT 1 FROM information_schema.columns
-             WHERE table_schema = 'public' AND table_name = 'seller_plan_grants' AND column_name = 'amount_atomic'
-           ) AS ready
-      `),
-    )[0];
-    if (row?.ready === true) {
+    if (await sellerPlanSchemaReadyOn(db)) {
       readyAt = nowMs;
       return true;
     }
