@@ -922,6 +922,75 @@ paths:
         "503":
           description: Watchlist store unavailable
 
+  /api/v1/watchlist/sellers:
+    post:
+      operationId: addSellerWatchesBulk
+      tags: [Watchlist]
+      summary: Add up to 100 seller hosts to change alerts in one call
+      description: |
+        For an intermediary (facilitator, marketplace, listing site) that holds many sellers.
+        Each entry may be a bare host, a resource key (`host/path`) or a full https URL; the host
+        is taken from it. Every host goes through the same checks and the same per-key cap as a
+        single seller watch (Free 3, Pro 50, Scale 500). Once the cap is reached, the remaining
+        hosts are reported as `limit_reached` and nothing more is written. Each host in the request
+        draws one unit of the key's quota. Available when seller change alerts are enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hosts]
+              properties:
+                hosts:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, maxLength: 253 }
+      responses:
+        "200":
+          description: One result per input, in request order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added, already_watched, limit_reached, seller_change_alerts, results]
+                properties:
+                  added: { type: integer }
+                  already_watched: { type: integer }
+                  limit_reached: { type: integer }
+                  seller_change_alerts:
+                    type: object
+                    required: [used, limit]
+                    properties:
+                      used: { type: integer }
+                      limit: { type: integer }
+                  upgrade:
+                    type: object
+                    description: Present on a free key when the cap stopped some hosts; how to pay for Pro.
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [input, host, status]
+                      properties:
+                        input: { type: string }
+                        host: { type: string, nullable: true }
+                        status:
+                          type: string
+                          enum: [added, already_watched, duplicate_in_request, invalid_host, seller_not_found, seller_self_watch, limit_reached, not_attempted]
+                        id: { type: string, format: uuid }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The key's plan has no seller change alerts
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Watchlist store unavailable; `results` lists what was done before it stopped
+
   /api/v1/watchlist/{id}:
     delete:
       operationId: deleteWatch
