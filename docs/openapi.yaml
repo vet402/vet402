@@ -7887,9 +7887,19 @@ paths:
         than 3 wallets paid that week. Withheld figures are summed in withheld_combined
         under the same rule, and a total that would reveal a withheld figure is null.
         Key-less counts are shown in full.
-        keyless_daily_limit_calls counts answers past the free decision cap, summed across that UTC week
+        keyless_daily_limit_calls counts answers past the free key-less cap, summed across that UTC week
         (HTTP 402 when a payment rail is configured, HTTP 429 when it is not).
         Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
+        keyless_daily_limit_calls counts HTTP answers and leaves MCP tools out. keyless_daily_limit_by_route splits the same rows
+        by the route that answered (for example rest:decision or decision, and mcp:<tool> or mcp:other_tool
+        for MCP tools), and keyless_daily_limit_mcp_calls sums the MCP tools, which answer isError instead of an HTTP status.
+        keyless_daily_limit_check puts caller_days_over_limit_incl_uncapped (caller-days in keyless_caller_daily with more than
+        limit answers of 200) next to caller_days_used_up (caller-days that used the last free call). keyless_caller_daily also counts
+        the MCP tool check_x402_seller, which is outside the cap, so the first figure and the per-day figures below include calls the
+        cap does not count. possible_gap is true when the first goes above the second: a reason to look, not proof of a gap in the cap.
+        caller_max_by_day is, for each UTC day of the week in the distribution, the highest
+        count of 200 answers from one caller (no caller hash, no IP address), and days_with_caller_over_limit_incl_uncapped counts the days on which one
+        caller went above the limit. null means not readable, which is different from 0.
         pro splits new and still-active Pro by USDC and card. Wallets vet402 pays from and keys labeled
         self are own, and other buyers are external. The USDC side counts route pro:usdc-30d and route
         pro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card counts stay not_applied until a subscription
@@ -7914,7 +7924,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, pro, keyless_caller_daily, withholding, excluded_clients, note, keyless_daily_limit_calls]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, pro, keyless_caller_daily, withholding, excluded_clients, note, keyless_daily_limit_calls, keyless_daily_limit_by_route, keyless_daily_limit_mcp_calls, keyless_daily_limit_check]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7987,7 +7997,37 @@ paths:
                   note: { type: string }
                   keyless_daily_limit_calls:
                     type: integer
-                    description: Answers past the free decision cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                    description: Answers past the free key-less cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                  keyless_daily_limit_by_route:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: The rows of keyless_daily_limit_calls and keyless_daily_limit_mcp_calls per route for that UTC week. A route with no row is left out (0).
+                    example: { "rest:check": 12, "rest:decision": 3, "mcp:find_x402_sellers": 4 }
+                  keyless_daily_limit_mcp_calls:
+                    type: integer
+                    description: MCP tool calls answered isError keyless_daily_limit in that UTC week. Not inside keyless_daily_limit_calls.
+                  keyless_daily_limit_check:
+                    type: object
+                    required: [status, limit, caller_days_over_limit_incl_uncapped, caller_days_used_up, used_up_observed_from, possible_gap, caller_max_by_day, days_with_caller_over_limit_incl_uncapped, note]
+                    properties:
+                      status: { type: string, enum: [ok, cap_off, not_comparable] }
+                      limit: { type: integer, example: 100 }
+                      caller_days_over_limit_incl_uncapped: { type: integer, nullable: true, description: "Caller-days in keyless_caller_daily with more than limit answers of 200, check_x402_seller included. null when the distribution is not_applied or collecting." }
+                      caller_days_used_up: { type: integer, nullable: true, description: "Caller-days that used the last free call of the daily cap. null when the cap is off or the week ends before the first recorded day." }
+                      used_up_observed_from: { type: string, format: date, nullable: true }
+                      possible_gap: { type: boolean, nullable: true, description: "true when caller_days_over_limit_incl_uncapped is above caller_days_used_up. Not proof of a gap, because the first includes check_x402_seller, which the cap does not count. null when either is null." }
+                      caller_max_by_day:
+                        type: array
+                        nullable: true
+                        description: For each UTC day of the week in keyless_caller_daily, the highest count of 200 answers from one caller. No caller hash and no IP address. null when the distribution is not_applied or collecting.
+                        items:
+                          type: object
+                          required: [day, max_calls]
+                          properties:
+                            day: { type: string, format: date }
+                            max_calls: { type: integer }
+                      days_with_caller_over_limit_incl_uncapped: { type: integer, nullable: true, description: "UTC days of the week on which one caller got more than limit answers of 200. null when caller_max_by_day is null." }
+                      note: { type: string }
                   pro:
                     type: object
                     required: [external_new, external_active, own_new, own_active, revenue_atomic, revenue_4w_atomic, revenue_4w_own_atomic, stripe, own_key]

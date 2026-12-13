@@ -17,6 +17,7 @@ import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import type { ClientUsageRoute } from "@/lib/api/client-usage";
 import { keylessDailyLimitFields } from "./limit-body";
 import { recordPaidSameDayIfLimited } from "./limit-ref";
+import { dailyLimitUsageRoute } from "./limit-route";
 import { overagePriceAtomic } from "./config";
 import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
 
@@ -80,7 +81,7 @@ function tooSlow(): NextResponse {
 
 /** 同じ日の支払いを数える route。gate の日の枠の行と同じく、呼ばれた口（台帳の名前ではない）。 */
 function paidSameDayRoute(ledgerRoute: string): ClientUsageRoute {
-  return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
+  return dailyLimitUsageRoute(ledgerRoute);
 }
 
 export type OveragePaymentDeps = {

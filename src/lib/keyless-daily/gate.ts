@@ -4,18 +4,14 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { keylessDailyIpHash } from "@/lib/api/keyless-callers";
 import { utcDay } from "@/lib/api/keyless-week";
 import { TOOL_NAMES } from "@/lib/mcp/tools";
-import { recordKeylessDailyLimitClientUsage, type ClientUsageRoute } from "@/lib/api/client-usage";
+import { recordKeylessDailyLimitClientUsage } from "@/lib/api/client-usage";
 import { buildKeylessDailyLimitResponse } from "./limit-response";
 import { keylessDailyLimitFields } from "./limit-body";
 import { handleKeylessDailyOveragePayment, type OveragePaymentDeps } from "./overage-payment";
+import { LEDGER_ROUTE_SURFACE, mcpDailyLimitUsageRoute, type KeylessDailyLedgerRoute } from "./limit-route";
 import { keylessDailyAppliesToRequest, tryConsumeKeylessDailyFreeSlot } from "./usage";
 
-export type KeylessDailyLedgerRoute = "overage:decision" | "overage:resource-decision";
-
-/** 日の枠を超えた応答を数える route。台帳の名前ではなく、呼ばれた口。 */
-function dailyLimitUsageRoute(ledgerRoute: KeylessDailyLedgerRoute): ClientUsageRoute {
-  return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
-}
+export type { KeylessDailyLedgerRoute } from "./limit-route";
 
 function hasOveragePaymentHeaders(request: Request): boolean {
   if (request.headers.get("PAYMENT-SIGNATURE")) return true;
@@ -45,14 +41,15 @@ export async function keylessDailyHttpGate(
   const ipHash = await keylessDailyIpHash(ip);
   if (!ipHash) return null;
 
-  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay());
+  const surface = LEDGER_ROUTE_SURFACE[ledgerRoute];
+  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay(), surface.usage);
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
     // 2026-12-13: get_key_url に ?ref= を付ける（鍵の作成を 7 日数える・limit-ref.ts）。出どころは呼ばれた口。
-    const res = buildKeylessDailyLimitResponse(request, rateHeaders, ledgerRoute === "overage:resource-decision" ? "d" : "r");
+    const res = buildKeylessDailyLimitResponse(request, rateHeaders, surface.ref);
     // 超えた応答は 1 回だけ。レールがあれば 402、無ければ 429。本文は触らない。status では落とさない。
     // 分あたりの 429 は publicRateLimit が先に返し、この分岐には来ない。支払いヘッダ付きは上の決済経路。
-    recordKeylessDailyLimitClientUsage(dailyLimitUsageRoute(ledgerRoute));
+    recordKeylessDailyLimitClientUsage(surface.usage);
     return res;
   }
   return null;
@@ -90,9 +87,14 @@ export async function keylessDailyMcpGate(
   const ipHash = await keylessDailyIpHash(getClientIp(request));
   if (!ipHash) return null;
 
-  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay());
+  const usageRoute = mcpDailyLimitUsageRoute(toolName);
+  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay(), usageRoute);
   if (slot === "unavailable") return null;
-  if (slot === "exceeded") return keylessDailyMcpLimitResult();
+  if (slot === "exceeded") {
+    // 2026-12-14: MCP の上限も keyless_daily_limit に数える（route は道具ごと。週の口では HTTP の合計と分けて出す）。
+    recordKeylessDailyLimitClientUsage(usageRoute);
+    return keylessDailyMcpLimitResult();
+  }
   return null;
 }
 

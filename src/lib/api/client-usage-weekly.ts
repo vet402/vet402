@@ -10,6 +10,10 @@
 //   有料            client_usage_paid_daily。突き合わせ用に x402_overage_payments の週の合計も返す（client は無い）
 // 除く client: self-monitor・crawler・site・rate_limited と、公開の数から除く自社の名前（isExcludedPublicClient）。
 // 日の枠を超えた応答（client keyless_daily_limit。402 またはレール無しの 429）は keyless_calls に入れず、keyless_daily_limit_calls に出す。
+// 2026-12-14: 同じ行を口（route）ごとにも keyless_daily_limit_by_route に出す。keyless_daily_limit_calls は今までどおり HTTP の
+// 口だけの合計（MCP の isError は keyless_daily_limit_mcp_calls）。keyless_daily_limit_check は、呼び手の分布（keyless_caller_daily）で
+// 1 日に上限を超えて 200 を受けた呼び手の日の数と、無料枠を使い切った呼び手の日の数を並べ、前者が後者を超えたら possible_gap。
+// 分布は上限の外の MCP check_x402_seller も数えるので、前者には上限が数えない呼び出しが混ざる（欄の名前に _incl_uncapped）。possible_gap は見る理由で、穴の証明ではない。
 // 返すのは client の決まった名前と件数・額だけ。鍵の id・持ち主・UA・IP は返さない。
 //
 // 少人数を伏せる（2026-12-07・/stats と同じ PUBLIC_USAGE_MIN_OWNERS = 3）:
@@ -32,6 +36,7 @@ import { addUtcWeeks, utcWeekStart } from "@/lib/api/keyless-week";
 import {
   CRAWLER_CLIENT,
   KEYLESS_DAILY_LIMIT_CLIENT,
+  KEYLESS_DAILY_LIMIT_REACHED_CLIENT,
   isKeylessLimitCounterClient,
   RATE_LIMITED_CLIENT,
   SELF_MONITOR_CLIENT,
@@ -42,6 +47,7 @@ import { PUBLIC_USAGE_MIN_OWNERS } from "@/lib/api/decision-usage";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import {
   loadKeylessCallerDaily,
   loadWeeklyPro,
@@ -149,13 +155,92 @@ export type WeeklyUsage = {
   withholding: typeof WEEKLY_WITHHOLDING;
   excluded_clients: string[];
   note: string;
-  /** 日の枠を超えた件数（HTTP 402、またはレールが無いときの HTTP 429）。keyless_calls には入れない。 */
+  /** 日の枠を超えた件数（HTTP 402、またはレールが無いときの HTTP 429）。keyless_calls には入れない。HTTP の口だけの合計。 */
   keyless_daily_limit_calls: number;
+  /** 同じ行を口ごとに（2026-12-14）。HTTP の口と MCP の道具（mcp:<道具>・mcp:other_tool）の両方。行が無い口は出さない（0）。 */
+  keyless_daily_limit_by_route: Record<string, number>;
+  /** MCP の道具が日の上限で isError を返した件数（keyless_daily_limit_calls には入れない）。 */
+  keyless_daily_limit_mcp_calls: number;
+  /** 呼び手の分布と上限の食い違い（2026-12-14）。null は取れない（0 ではない）。 */
+  keyless_daily_limit_check: KeylessDailyLimitCheck;
   /** その週の Pro。USDC と Stripe を分け、自社の財布・自社の鍵を外部から外す。表が無いレールは not_applied。 */
   pro: WeeklyPro;
   /** 鍵なしの判定の、UTC 日ごとの呼び手回数の分布。IP は返さない。表が無いときは not_applied。 */
   keyless_caller_daily: KeylessCallerDailyPublic;
 };
+
+/**
+ * 上限が効いていれば、分布で 1 日に上限を超えて 200 を受けた呼び手の日は、どれも無料枠を使い切った呼び手の日でもある
+ * （分布の口は上限の口に含まれ、どちらも同じ IP で分ける）。だから over_limit が used_up を超えたら上限に穴がある。
+ * 逆向き（used_up が多い）は普通: 上限は 400 と自社の監視も数え、分布は数えない。
+ * ただし分布は MCP の check_x402_seller（上限の外）も数えるので、over_limit が多いのはその道具のことがある。
+ */
+export type KeylessDailyLimitCheck = {
+  status: "ok" | "cap_off" | "not_comparable";
+  limit: number;
+  /** keyless_caller_daily の呼び手の日のうち、200 の数が limit を超えたもの。分布が not_applied か collecting なら null。 */
+  caller_days_over_limit_incl_uncapped: number | null;
+  /** 無料枠を使い切った（limit 回目を数えた）呼び手の日。上限が止まっている・記録の前の週は null。 */
+  caller_days_used_up: number | null;
+  /** caller_days_used_up の記録の始まり（最初の行の UTC 日）。無ければ null。 */
+  used_up_observed_from: string | null;
+  /** caller_days_over_limit_incl_uncapped > caller_days_used_up のとき true。見る理由で、穴の証明ではない。どちらかが null なら null。 */
+  possible_gap: boolean | null;
+  /**
+   * 2026-12-14（特命A）: 分布の UTC 日ごとの、1 つの呼び手の最多回数（200 の数）。上位の数だけで、呼び手のハッシュも IP も出さない。
+   * 古い日から。分布が not_applied か collecting なら null。
+   */
+  caller_max_by_day: { day: string; max_calls: number }[] | null;
+  /** その週で、1 つの呼び手が limit を超えた UTC 日の数。null は取れない（0 ではない）。 */
+  days_with_caller_over_limit_incl_uncapped: number | null;
+  note: string;
+};
+
+export const KEYLESS_DAILY_LIMIT_CHECK_NOTE =
+  "caller_days_over_limit_incl_uncapped counts caller-days in keyless_caller_daily with more than limit answers of 200. caller_days_used_up counts caller-days that used the last free call of the daily cap. The cap counts every key-less call on its routes and the distribution counts 200 answers, but the distribution also counts the MCP tool check_x402_seller, which is outside the cap, so caller_days_over_limit_incl_uncapped, caller_max_by_day and days_with_caller_over_limit_incl_uncapped include calls the cap does not count. possible_gap is true when caller_days_over_limit_incl_uncapped goes above caller_days_used_up: a reason to look, not proof of a gap in the cap. caller_max_by_day gives, for each UTC day of the week in the distribution, the highest count of 200 answers from one caller, without the caller hash or the IP address. days_with_caller_over_limit_incl_uncapped counts the UTC days on which one caller went above limit. null means the figure could not be read, which is different from 0. cap_off means the daily cap is not enforced. not_comparable means one of the two figures is null.";
+
+/** 2 つの数から食い違いの欄を作る。純粋関数。 */
+export function buildKeylessDailyLimitCheck(input: {
+  capOn: boolean;
+  overLimit: number | null;
+  usedUp: number | null;
+  usedUpFrom: string | null;
+  maxByDay?: { day: string; max_calls: number }[] | null;
+}): KeylessDailyLimitCheck {
+  const maxByDay = input.maxByDay ?? null;
+  const usedUp = input.capOn ? input.usedUp : null;
+  const comparable = input.overLimit !== null && usedUp !== null;
+  return {
+    status: !input.capOn ? "cap_off" : comparable ? "ok" : "not_comparable",
+    limit: KEYLESS_DAILY_FREE_LIMIT,
+    caller_days_over_limit_incl_uncapped: input.overLimit,
+    caller_days_used_up: usedUp,
+    used_up_observed_from: input.usedUpFrom,
+    possible_gap: comparable ? input.overLimit! > usedUp! : null,
+    caller_max_by_day: maxByDay,
+    days_with_caller_over_limit_incl_uncapped: maxByDay === null ? null : maxByDay.filter((d) => d.max_calls > KEYLESS_DAILY_FREE_LIMIT).length,
+    note: KEYLESS_DAILY_LIMIT_CHECK_NOTE,
+  };
+}
+
+/** keyless_daily_limit の行を口ごとに。HTTP の口の合計と MCP の合計も返す。純粋関数。 */
+export function splitKeylessDailyLimitRows(rows: readonly { route: string; n: number | string }[]): {
+  byRoute: Record<string, number>;
+  http: number;
+  mcp: number;
+} {
+  const byRoute: Record<string, number> = {};
+  let http = 0;
+  let mcp = 0;
+  for (const r of rows) {
+    const n = intOf(r.n);
+    if (n <= 0 || typeof r.route !== "string") continue;
+    byRoute[r.route] = (byRoute[r.route] ?? 0) + n;
+    if (r.route.startsWith("mcp:")) mcp += n;
+    else http += n;
+  }
+  return { byRoute, http, mcp };
+}
 
 type CountRow = { client: string; n: number | string };
 type PaidRow = { client: string; n: number | string; amount: number | string | null };
@@ -510,10 +595,16 @@ export async function loadWeeklyClientUsage(
     };
   }
 
-  let keylessDailyLimitCalls = 0;
-  for (const r of keyless) {
-    if (r.client === KEYLESS_DAILY_LIMIT_CLIENT) keylessDailyLimitCalls += intOf(r.n);
-  }
+  // 2026-12-14: 日の上限の行を口ごとに。keyless_daily_limit_calls は HTTP の口だけ（MCP の行が入る前と同じ意味）。
+  const limitRows = rowsOf<{ route: string; n: number | string }>(
+    await db.execute(sql`
+      SELECT route, sum(count)::bigint AS n FROM client_usage_daily
+      WHERE client = ${KEYLESS_DAILY_LIMIT_CLIENT} AND day >= ${start}::date AND day < ${end}::date
+      GROUP BY route
+    `),
+  );
+  const limitSplit = splitKeylessDailyLimitRows(limitRows);
+  const callerDaily = await loadKeylessCallerDaily(db, start, end, now);
   const raw = buildWeeklyClients({ keyless, keyed, newKeys, paid });
   const pub = applyWeeklyWithholding(raw.clients, owners, ledgerRow ? ledgerRow.wallets : null);
   const proUsdc = await loadProUsdcWeek(db, start, end);
@@ -544,8 +635,66 @@ export async function loadWeeklyClientUsage(
     withholding: WEEKLY_WITHHOLDING,
     excluded_clients: [...WEEKLY_EXCLUDED_CLIENTS],
     note: WEEKLY_USAGE_NOTE,
-    keyless_daily_limit_calls: keylessDailyLimitCalls,
+    keyless_daily_limit_calls: limitSplit.http,
+    keyless_daily_limit_by_route: limitSplit.byRoute,
+    keyless_daily_limit_mcp_calls: limitSplit.mcp,
+    keyless_daily_limit_check: await loadKeylessDailyLimitCheck(db, start, end, callerDaily),
     pro,
-    keyless_caller_daily: await loadKeylessCallerDaily(db, start, end, now),
+    keyless_caller_daily: callerDaily,
   };
+}
+
+/** 食い違いの欄の 2 つの数を読む。表が無い・分布が集め始めていない・記録の前の週は null（0 にしない）。 */
+async function loadKeylessDailyLimitCheck(
+  db: AppDb,
+  start: string,
+  end: string,
+  callerDaily: KeylessCallerDailyPublic,
+): Promise<KeylessDailyLimitCheck> {
+  let overLimit: number | null = null;
+  let maxByDay: { day: string; max_calls: number }[] | null = null;
+  if ((callerDaily.status === "partial" || callerDaily.status === "ready") && callerDaily.observed_from) {
+    try {
+      // 日ごとの最多だけを読む（呼び手のハッシュは選ばない）。
+      maxByDay = rowsOf<{ day: string; max_calls: number | string }>(
+        await db.execute(sql`
+          SELECT day::text AS day, max(calls)::bigint AS max_calls FROM keyless_decision_caller_days
+          WHERE day >= ${start}::date AND day < ${end}::date
+            AND day >= ${callerDaily.observed_from}::date
+          GROUP BY day ORDER BY day
+        `),
+      ).map((r) => ({ day: r.day, max_calls: intOf(r.max_calls) }));
+      const row = rowsOf<{ n: number | string }>(
+        await db.execute(sql`
+          SELECT count(*)::bigint AS n FROM keyless_decision_caller_days
+          WHERE day >= ${start}::date AND day < ${end}::date
+            AND day >= ${callerDaily.observed_from}::date
+            AND calls > ${KEYLESS_DAILY_FREE_LIMIT}
+        `),
+      )[0];
+      overLimit = intOf(row?.n);
+    } catch (error) {
+      if (!isMissingSchemaError(error)) throw error;
+      overLimit = null;
+      maxByDay = null;
+    }
+  }
+  let usedUp: number | null = null;
+  const fromRow = rowsOf<{ first_day: string | null }>(
+    await db.execute(sql`
+      SELECT min(day)::text AS first_day FROM client_usage_daily WHERE client = ${KEYLESS_DAILY_LIMIT_REACHED_CLIENT}
+    `),
+  )[0];
+  const usedUpFrom = fromRow?.first_day ?? null;
+  // 記録が始まる前の週（最初の行が週の終わり以後）は取れない。週の途中から始まった週は、始まった日からの数。
+  if (usedUpFrom !== null && usedUpFrom < end) {
+    const row = rowsOf<{ n: number | string }>(
+      await db.execute(sql`
+        SELECT COALESCE(sum(count), 0)::bigint AS n FROM client_usage_daily
+        WHERE client = ${KEYLESS_DAILY_LIMIT_REACHED_CLIENT} AND day >= ${start}::date AND day < ${end}::date
+      `),
+    )[0];
+    usedUp = intOf(row?.n);
+  }
+  return buildKeylessDailyLimitCheck({ capOn: keylessDailyEnabled(), overLimit, usedUp, usedUpFrom, maxByDay });
 }
