@@ -395,6 +395,10 @@ async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse
   }
   if (rows.length > OPEN_ROWS_PER_REQUEST) holdUntil = Math.max(holdUntil, nowSec + 60);
   if (holdUntil === 0) return null;
+  return openPaymentRefusal(holdUntil, nowSec);
+}
+
+function openPaymentRefusal(holdUntil: number, nowSec: number): NextResponse {
   const retryAfter = Math.max(2, Math.min(3600, holdUntil - nowSec));
   return json(
     {
@@ -438,7 +442,11 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
   });
   if (!inserted) {
     const row = await c.deps.store.get(intake.key);
-    if (!row) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "1" });
+    // 同じ鍵の行が無いのに入らなかった = 同じ host の別の署名が先に開いた行を取った（同時の 2 本目）。settle しない。
+    if (!row) {
+      const nowSec = Math.floor(c.now() / 1000);
+      return openPaymentRefusal(nowSec + 60, nowSec);
+    }
     return continueRow(c, intake, row);
   }
   return claimAndSettle(c, intake);

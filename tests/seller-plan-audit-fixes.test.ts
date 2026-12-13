@@ -346,3 +346,28 @@ test("低8: a receipt that is not a whole number, not a number, or a bad cast is
     assert.equal(w.settles.length, 0);
   }
 });
+
+test("再監査: two different signatures for the same host at the same time settle once; the other is 409", async () => {
+  const w = world(["slow_settled"]);
+  await prove(w.deps);
+  // verify を遅らせ、2 本とも「開いた行なし」を読んだ後で行を入れに来る形にする。
+  const verify = w.deps.verifyPayment!;
+  const deps: SellerPlanDeps = {
+    ...w.deps,
+    verifyPayment: async (...args) => {
+      await new Promise((r) => setTimeout(r, 50));
+      return verify(...args);
+    },
+  };
+  const hA = await sig(N1, SELLER_PLAN_TIER_29.amountAtomic);
+  const hB = await sig(N2, SELLER_PLAN_TIER_29.amountAtomic);
+  const [a, b] = await Promise.all([
+    handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": hA }), deps),
+    handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": hB }), deps),
+  ]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  const refused = a.status === 409 ? a : b;
+  assert.equal((await refused.json()).error, "seller_plan_payment_open");
+  assert.equal(w.settles.length, 1);
+  assert.equal(w.store.ledger.length, 1);
+});

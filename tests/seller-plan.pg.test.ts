@@ -357,6 +357,37 @@ if (!TEST_DB) {
       `),
     )[0];
     assert.deepEqual(grant, { tier: "29", amount: "29000000", days: "30" });
+    // 再監査: 同じ host に別々の署名を同時に 2 本。部分一意索引が関所になり、settle は 1 回、もう 1 本は 409。
+    // settle を遅らせて 2 本を重ねる（1 本目が終わってから 2 本目が来るのは正しい延長で、競合ではない）。
+    const raceSettleCalls: { key: string; request: number }[] = [];
+    const slow = facilitatorFor(chain, { mode: "slow_settled", calls: raceSettleCalls, request: 0, slowMs: 300 });
+    // verify も遅らせ、2 本とも「開いた行なし」を読んだ後で INSERT に来るようにする（関所が無ければ両方 settle する形）。
+    const slowVerify = slow.verifyPayment!;
+    const raceDeps = {
+      ...deps,
+      verifyPayment: async (...args: Parameters<typeof slowVerify>) => {
+        await new Promise((r) => setTimeout(r, 200));
+        return slowVerify(...args);
+      },
+      settlePayment: slow.settlePayment,
+    };
+    const raceLedger = await ledgerFor();
+    const hA = await header(`0x${"d1".repeat(32)}` as Hex, SELLER_PLAN_TIER_29.amountAtomic);
+    const hB = await header(`0x${"d2".repeat(32)}` as Hex, SELLER_PLAN_TIER_29.amountAtomic);
+    const [ra, rb] = await Promise.all([
+      handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${LOST}`, { "PAYMENT-SIGNATURE": hA }), raceDeps),
+      handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${LOST}`, { "PAYMENT-SIGNATURE": hB }), raceDeps),
+    ]);
+    assert.deepEqual([ra.status, rb.status].sort(), [200, 409]);
+    const refused = ra.status === 409 ? ra : rb;
+    assert.equal(((await refused.json()) as { error: string }).error, "seller_plan_payment_open");
+    assert.equal(raceSettleCalls.length, 1);
+    assert.equal(await ledgerFor(), raceLedger + 1);
+    const openNow = rowsOf<{ n: string }>(
+      await db.execute(sql`SELECT count(*)::text AS n FROM seller_plan_authorizations WHERE host = ${LOST} AND state IN ('received', 'settling', 'pending')`),
+    )[0];
+    assert.equal(openNow?.n, "0");
+
     const mismatched = rowsOf<{ n: string }>(
       await db.execute(sql`
         SELECT count(*)::text AS n FROM seller_plan_authorizations

@@ -8523,7 +8523,9 @@ paths:
         signature again to read the result. Sending it again does not settle
         again. While an earlier payment for the host is not finished, a new
         signature returns 409 `seller_plan_payment_open` with `charged` false
-        and is not settled. When vet402 reads the earlier payment on chain as
+        and is not settled. Two new signatures for the same host at the same
+        time settle at most one; the other is 409 `seller_plan_payment_open`.
+        When vet402 reads the earlier payment on chain as
         paid, the plan is applied from it and the new signature is not used.
         A cron reads unfinished payments on chain and applies the plan without
         a resend. Purchases are counted on

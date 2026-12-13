@@ -107,4 +107,9 @@ ALTER TABLE seller_plan_grants
 ALTER TABLE seller_plan_challenges DROP CONSTRAINT IF EXISTS seller_plan_challenges_pkey;
 ALTER TABLE seller_plan_challenges ADD CONSTRAINT seller_plan_challenges_pkey PRIMARY KEY (host, token_hash);
 
+-- 2026-12-14 再監査: 同じ host に新しい署名が同時に 2 本来ても、開いた行（received・settling・pending）は host ごとに 1 つ。
+-- 2 本目の INSERT は ON CONFLICT DO NOTHING で入らず、settle に進まない（seller-plan-core が 409 を返す）。
+CREATE UNIQUE INDEX IF NOT EXISTS seller_plan_authorizations_one_open_per_host
+  ON seller_plan_authorizations (host) WHERE state IN ('received', 'settling', 'pending');
+
 COMMIT;

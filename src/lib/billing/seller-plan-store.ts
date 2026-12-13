@@ -54,6 +54,10 @@ export interface SellerPlanStore {
   get(k: SellerAuthKey): Promise<SellerAuthRow | null>;
   /** 有効な目録（x402_endpoints の active）にある host か。無い host の枠は中身が無いので売らない。 */
   listed(host: string): Promise<boolean>;
+  /**
+   * 行を入れる。同じ鍵の行がある、または同じ host に開いた行（received・settling・pending）があれば false。
+   * 後者は部分一意索引 seller_plan_authorizations_one_open_per_host が締める（同時の 2 本目を settle させない関所）。
+   */
   insertReceived(row: SellerInsert): Promise<boolean>;
   markSettling(k: SellerAuthKey): Promise<boolean>;
   finishSettled(k: SellerAuthKey, tx: string, paymentResponse: string | null, isOwnWallet: boolean): Promise<boolean>;

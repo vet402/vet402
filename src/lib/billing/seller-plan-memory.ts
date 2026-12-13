@@ -114,6 +114,12 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
     async insertReceived(row: SellerInsert) {
       const key = idOf(row);
       if (rows.has(key)) return false;
+      // pg の部分一意索引（host ごとに開いた行は 1 つ）と同じ。
+      for (const other of rows.values()) {
+        if (other.host === row.host && (other.state === "received" || other.state === "settling" || other.state === "pending")) {
+          return false;
+        }
+      }
       rows.set(key, {
         ...row,
         createdAtMs: clock(),
