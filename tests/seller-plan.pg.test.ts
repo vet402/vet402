@@ -58,6 +58,10 @@ if (!TEST_DB) {
       await db.execute(sql`SELECT to_regclass('public.x402_overage_payments')::text AS present`),
     )[0];
     assert.ok(ledgerReady?.present, "x402_overage_payments is missing; drizzle push the disposable database first");
+    // CI の db-tests は1つの DB を全部の pg 試験で共有する。ほかの試験が残した上限超えの支払い（overage）も
+    // revenue_4w に入るので、絶対値 "0" ではなく「売り手枠の支払いで増えない」を見る（2026-12-14 CI で '6000' !== '0'）。
+    const baselineWeek = await loadWeeklyPro(db, utcWeekStart(new Date()), addUtcWeeks(utcWeekStart(new Date()), 1));
+    const baselineRevenue4w = baselineWeek.revenue_4w_atomic;
 
     const extra = [privateKeyToAccount(generatePrivateKey()), privateKeyToAccount(generatePrivateKey())];
     await db.execute(sql`DELETE FROM seller_plan_authorizations`);
@@ -179,7 +183,7 @@ if (!TEST_DB) {
     assert.equal(hidden.seller_plan.external_new, "suppressed_lt3");
     assert.equal(hidden.seller_plan.own_new, 0);
     assert.equal(hidden.seller_plan.revenue_atomic.own, "0");
-    assert.equal(hidden.revenue_4w_atomic, "0");
+    assert.equal(hidden.revenue_4w_atomic, baselineRevenue4w);
 
     for (const [index, account] of extra.entries()) {
       const nonce = `0x${String(index + 7).padStart(2, "0")}${"ab".repeat(31)}` as Hex;
@@ -194,7 +198,7 @@ if (!TEST_DB) {
     assert.equal(shown.seller_plan.external_new, 4);
     assert.equal(shown.seller_plan.revenue_atomic.external, "116000000");
     assert.equal(shown.seller_plan.own_new, 0);
-    assert.equal(shown.revenue_4w_atomic, "0");
+    assert.equal(shown.revenue_4w_atomic, baselineRevenue4w);
 
     const lostSettles: { key: string; request: number }[] = [];
     const lost = facilitatorFor(chain, { mode: "unknown_lost", calls: lostSettles, request: 0 });
