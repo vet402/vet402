@@ -309,7 +309,7 @@ export default async function PrivacyPage() {
               <code>related</code>, <code>external</code> or <code>prezenti_grantee</code>{" "}
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from
               calls by others. A new key created later for the same account gets the label of the
-              active keys of that account, if those keys carry one and the same label. If not, the new
+              other keys of that account, revoked keys included, if those keys carry one and the same label. If not, the new
               key stays unlabeled. <code>prezenti_grantee</code> is set for an owner matched by hand to a
               public record of a Prezenti grant, such as a post on the Celo Forum. Deleting an account
               replaces the key id on these rows with a new random id, and all rows of that account

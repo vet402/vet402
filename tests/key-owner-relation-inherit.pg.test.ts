@@ -1,8 +1,9 @@
 // ============================================================
-// 新しい鍵は、同じ口座（api_keys.user_id）の有効な鍵の owner_relation を受け継ぐ（2026-12-14）。
-//   - 有効な鍵の印が 1 種類だけなら、その値を付ける（self / related / external / prezenti_grantee）
+// 新しい鍵は、同じ口座（api_keys.user_id）の鍵の owner_relation を受け継ぐ（2026-12-14）。
+//   - 鍵（失効した鍵も含む）の印が 1 種類だけなら、その値を付ける（self / related / external / prezenti_grantee）
 //   - 印の無い口座・新しい口座・user_id の無い鍵は NULL（未分類のまま）
-//   - 失効した鍵の印は見ない（有効な鍵だけ）。有効な鍵の印が食い違うときも NULL（推測しない）
+//   - 印が食い違うときは NULL（推測しない）
+//   - scripts/create-api-key.ts は --owner-relation が必須。無ければ鍵を作らずに止まる
 //   - 同時に作っても、どちらも同じ規則
 // 背景: 試験鍵に印が無く、週の判定で外部の鍵が多く見えた（2026-12-14）。
 // 鍵を作る入口は 3 つ: createApiKey（ダッシュボード・scripts/create-api-key.ts）、
@@ -10,6 +11,7 @@
 // pro-keyless の issueFirstKey（口座に鍵が 1 本も無いときだけ作る）。受け継ぐ元があり得るのは createApiKey だけ。
 // ============================================================
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { sql } from "drizzle-orm";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -59,7 +61,7 @@ if (!TEST_DB) {
     return rows[0].r;
   }
 
-  test("createApiKey は同じ口座の有効な鍵の owner_relation を受け継ぐ", async (t) => {
+  test("createApiKey は同じ口座の鍵の owner_relation を受け継ぐ", async (t) => {
     const { createApiKey } = await import("@/lib/db/api-keys");
 
     for (const relation of ["self", "related", "external", "prezenti_grantee"] as const) {
@@ -89,19 +91,31 @@ if (!TEST_DB) {
       assert.equal(await relationOf(created.id), null);
     });
 
-    await t.test("失効した self の鍵しか無い口座 → NULL（有効な鍵だけを見る）", async () => {
+    await t.test("失効した self の鍵しか無い口座 → self（失効した鍵の印も見る）", async () => {
       const uid = await account("revoked-self");
       await labeledKey(uid, "self", true);
+      const created = await createApiKey({ userId: uid });
+      assert.equal(await relationOf(created.id), "self");
+    });
+
+    await t.test("有効な self と失効した related が混ざる → NULL（食い違い）", async () => {
+      const uid = await account("active-self-revoked-related");
+      await labeledKey(uid, "self");
+      await labeledKey(uid, "related", true);
       const created = await createApiKey({ userId: uid });
       assert.equal(await relationOf(created.id), null);
     });
 
-    await t.test("失効した external と有効な self → self", async () => {
-      const uid = await account("revoked-external-active-self");
-      await labeledKey(uid, "external", true);
-      await labeledKey(uid, "self");
-      const created = await createApiKey({ userId: uid });
+    await t.test("明示した ownerRelation はそのまま付く（口座の無い鍵）", async () => {
+      const created = await createApiKey({ name: "explicit", ownerRelation: "self" });
       assert.equal(await relationOf(created.id), "self");
+    });
+
+    await t.test("ownerRelation に許されない値 → 作らずに invalid_owner_relation", async () => {
+      await assert.rejects(
+        createApiKey({ name: "bad", ownerRelation: "internal" as never }),
+        /invalid_owner_relation/,
+      );
     });
 
     await t.test("有効な self と印の無い鍵 → self（印の無い鍵は数えない）", async () => {
@@ -149,6 +163,39 @@ if (!TEST_DB) {
       const created = await createApiKey({ userId: uid, plan: "pro" });
       assert.deepEqual(Object.keys(created).sort(), ["id", "key", "plan"]);
       assert.equal(created.plan, "pro");
+    });
+  });
+
+  test("scripts/create-api-key.ts は --owner-relation が無ければ鍵を作らずに止まる", async (t) => {
+    const d = await db();
+    const countKeys = async () =>
+      Number(rowsOf<{ n: string }>(await d.execute(sql`SELECT count(*)::text AS n FROM api_keys`))[0].n);
+    const run = (args: string[]) =>
+      spawnSync(process.execPath, ["--import", "tsx", "scripts/create-api-key.ts", ...args], {
+        env: { ...process.env, DATABASE_URL: TEST_DB },
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+
+    for (const args of [[], ["--plan", "free"], ["--owner-relation"], ["--owner-relation", "internal"]]) {
+      await t.test(`引数 ${JSON.stringify(args)} → exit 1・使い方・鍵は増えない`, async () => {
+        const before = await countKeys();
+        const r = run(args);
+        assert.equal(r.status, 1);
+        assert.match(r.stderr, /--owner-relation/);
+        assert.match(r.stderr, /Usage: npm run api-key:create/);
+        assert.equal(await countKeys(), before);
+      });
+    }
+
+    await t.test("--owner-relation self → 鍵が 1 本増え、印は self", async () => {
+      const before = await countKeys();
+      const r = run(["--owner-relation", "self", "--name", "relation-inherit-cli"]);
+      assert.equal(r.status, 0, r.stderr);
+      const id = /id:\s+(\S+)/.exec(r.stdout)?.[1];
+      assert.ok(id);
+      assert.equal(await countKeys(), before + 1);
+      assert.equal(await relationOf(id), "self");
     });
   });
 }
