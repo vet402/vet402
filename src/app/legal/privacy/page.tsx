@@ -186,8 +186,13 @@ export default async function PrivacyPage() {
               the monitoring tools vet402 runs itself, <code>crawler</code>, <code>site</code> for
               calls made by pages on vet402.com, <code>browser</code>, <code>other</code>, or{" "}
               <code>rate_limited</code> when a key-less call hits the per-IP limit, or{" "}
-              <code>keyless_daily_limit</code> when a key-less decision is past the free limit for that
-              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not), or{" "}
+              <code>keyless_daily_limit</code> when a key-less call (a seller check on /api/v1/check or the /check
+              page, a decision, or an MCP tool other than check_x402_seller) is past the free limit for that
+              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not, and an MCP tool
+              error under the route <code>mcp:</code> and the tool name, or <code>mcp:other_tool</code>), or{" "}
+              {/* 2026-12-14: src/lib/keyless-daily/usage.ts の使い切りの数 */}
+              <code>keyless_daily_limit_reached</code> when a key-less caller uses the last free call of that
+              UTC day (once per caller and day, with no IP address), or{" "}
               {/* 2026-12-13 オーナー承認（特命A経由 08:42）。src/lib/keyless-daily/limit-ref.ts */}
               <code>keyless_limit_ref_key</code> when an API key is created within 7 days from the sign-up link
               given in that limit answer, or <code>keyless_limit_paid_same_day</code> when a caller that used up

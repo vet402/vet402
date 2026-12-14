@@ -1,0 +1,59 @@
+// 2026-12-14（監査 低8・N5）: 静的な公開面（openapi・listings・README 3 本・llms）は config を読めないので、
+// 鍵なしの日の無料枠の数と 1 回の値段を直書きしている。その数が keyless-daily/config.ts と同じかを照合する。
+// 値を変えたらここが落ち、直書きの全部を一緒に直すことになる。
+// 監査4 低#3: 値段は本番では環境変数 X402_OVERAGE_PRICE_ATOMIC で変えられる（overagePriceAtomic）。この試験が照合するのは
+// 既定値 OVERAGE_DEFAULT_PRICE_ATOMIC との一致だけで、環境変数で値段を変えたときの静的な面とのずれは防げない。
+// 動的な面（402 の本文・特商法・/pricing・OG）は overagePriceAtomic から作るので、ずれるのは静的な面（下の FILES）だけ。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { KEYLESS_DAILY_FREE_LIMIT, OVERAGE_DEFAULT_PRICE_ATOMIC } from "@/lib/keyless-daily/config";
+
+const FILES = [
+  "docs/openapi.yaml",
+  "data/listings/openapi.json",
+  "packages/mcp-server/README.md",
+  "packages/sdk/README.md",
+  "packages/vet402/README.md",
+  "public/llms-full-prose.txt",
+];
+
+// 日の無料枠を言う形。数の部分だけを取り出す。
+const LIMIT_PATTERNS = [
+  /the first (\d+) calls per IP each UTC day/g,
+  /the first (\d+) decision and seller-check calls per IP each UTC day/g,
+  /the same (\d+) free calls per IP each UTC day/g,
+  /free calls of the IP for the UTC day \((\d+), shared/g,
+];
+// 上限を超えた 1 回の値段を言う形（x402 の条件の中）。
+const PRICE_PATTERN = /\$(\d+\.\d+) in USDC on Base/g;
+
+test("静的な公開面の日の無料枠の数と値段は keyless-daily/config.ts と同じ", () => {
+  const price = (Number(OVERAGE_DEFAULT_PRICE_ATOMIC) / 1_000_000).toString();
+  const perFile: string[] = [];
+  let limits = 0;
+  let prices = 0;
+  for (const file of FILES) {
+    const text = readFileSync(file, "utf8");
+    let n = 0;
+    for (const re of LIMIT_PATTERNS) {
+      for (const m of text.matchAll(re)) {
+        assert.equal(Number(m[1]), KEYLESS_DAILY_FREE_LIMIT, `${file}: "${m[0]}"`);
+        n++;
+      }
+    }
+    for (const m of text.matchAll(PRICE_PATTERN)) {
+      assert.equal(m[1], price, `${file}: "${m[0]}"`);
+      prices++;
+    }
+    assert.ok(n > 0, `${file} states the daily free limit`);
+    limits += n;
+    perFile.push(`${file.split("/").slice(-2).join("/")}=${n}`);
+  }
+  // 照合が空振りしていないこと（openapi の 4 か所を含む）。
+  const yaml = readFileSync("docs/openapi.yaml", "utf8");
+  const yamlHits = LIMIT_PATTERNS.reduce((a, re) => a + [...yaml.matchAll(re)].length, 0);
+  assert.ok(yamlHits >= 4, `openapi.yaml limit statements: ${yamlHits}`);
+  assert.ok(prices >= 2, `price statements: ${prices}`);
+  console.log(`#18 static numbers: limit=${KEYLESS_DAILY_FREE_LIMIT} price=${price} statements=${limits} prices=${prices} (${perFile.join(" ")})`);
+});

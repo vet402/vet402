@@ -36,7 +36,12 @@ import {
 export type KeyedUsageRoute = Extract<ClientUsageRoute, "resolve" | "decision" | "rest:check" | "rest:decision">;
 
 /** 有料で数える route。x402_overage_payments.route と同じ語。 */
-export type PaidUsageRoute = "paid:check" | "paid:priority-retest" | "overage:decision" | "overage:resource-decision";
+export type PaidUsageRoute =
+  | "paid:check"
+  | "paid:priority-retest"
+  | "overage:decision"
+  | "overage:resource-decision"
+  | "overage:check";
 
 export type PaidRail = "x402" | "mpp";
 
