@@ -1,7 +1,7 @@
 // EIP-3009 の窓を「今」から測る（2026-12-14 特命A）。
 // 標準の x402 v2 クライアント（@x402/evm の ExactEvmScheme）は validAfter "0"、validBefore = 今 + maxTimeoutSeconds で署名する。
 // 窓の長さを validBefore − validAfter で測ると 3600 を超え、標準のクライアントの払いが全部断られていた。
-//  ① チェーン照合の範囲の始まりは max(validAfter, validBefore − PRO_USDC_MAX_WINDOW_SEC)
+//  ① チェーン照合の範囲の始まりは max(validAfter, validBefore − PRO_USDC_MAX_WINDOW_SEC − PRO_USDC_RANGE_CLOCK_SLACK_SEC)
 //  ② Pro・鍵なし Pro の窓は validBefore − max(validAfter, 今)
 //  ③ paid/check・paid/find（payment core）も validBefore ≤ 今 + 3600
 // 署名は本物のクライアントが作る（tests/helpers/x402-standard-client.ts）。facilitator は偽物（チェーンも偽物）。
@@ -23,6 +23,7 @@ import {
   PRO_USDC_CONFIRM_SEC,
   PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC,
   PRO_USDC_MAX_WINDOW_SEC,
+  PRO_USDC_RANGE_CLOCK_SLACK_SEC,
   PRO_USDC_PATH,
   PRO_USDC_PAY_TO,
   PRO_USDC_PRICE_ATOMIC,
@@ -390,7 +391,7 @@ for (const door of DOORS) {
 }
 
 // ------------------------------------------------------------
-// ① The chain resolver with validAfter 0: the range starts at validBefore − PRO_USDC_MAX_WINDOW_SEC,
+// ① The chain resolver with validAfter 0: the range starts at validBefore − PRO_USDC_MAX_WINDOW_SEC − PRO_USDC_RANGE_CLOCK_SLACK_SEC,
 // and a nonce used before that start is never settled (never granted).
 // ------------------------------------------------------------
 
@@ -429,6 +430,24 @@ test("resolver: validAfter 0 used inside the window paying payTo → settled (op
   const later = await resolveProUsdcAuthorization(x.resolve, { chain, budgetMs: 5000 });
   assert.equal(later.kind, "settled", JSON.stringify(later));
 });
+
+// The server accepts validBefore ≤ now + 3600 on its own clock. If that clock runs ahead of the chain,
+// a signature at exactly the limit can run in a block stamped before validBefore − 3600.
+for (const behindSec of [1, 60, PRO_USDC_RANGE_CLOCK_SLACK_SEC - 15]) {
+  test(`resolver: validBefore = server now + ${PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC}, used in a block at server now − ${behindSec} → settled`, async () => {
+    const serverNow = nowSec();
+    const { clock, chain } = chainAt(serverNow - behindSec);
+    const account = privateKeyToAccount(generatePrivateKey());
+    const x = input(account, `0x${"b1".repeat(32)}`, 0, serverNow + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC);
+    const used = chain.use(x.auth);
+    assert.ok(used.ok);
+    for (const at of [serverNow + 30, serverNow + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC + PRO_USDC_CONFIRM_SEC + 5]) {
+      clock.sec = at;
+      const r = await resolveProUsdcAuthorization(x.resolve, { chain, budgetMs: 5000 });
+      assert.equal(r.kind, "settled", `at +${at - serverNow}s: ${JSON.stringify(r)}`);
+    }
+  });
+}
 
 test("resolver: validAfter 0, unused, expired → failed expired_unused", async () => {
   const t0 = nowSec();

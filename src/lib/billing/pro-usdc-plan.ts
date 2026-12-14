@@ -22,6 +22,13 @@ export const PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC = 3600;
  * longest scan is about 18,000 blocks.
  */
 export const PRO_USDC_MAX_WINDOW_SEC = 3600;
+/**
+ * Slack (seconds) below validBefore − PRO_USDC_MAX_WINDOW_SEC where the recovery scan starts.
+ * The handlers check validBefore ≤ now + 3600 on the server clock, and USDC checks block.timestamp.
+ * When the server clock runs ahead of the chain, a signature at exactly that limit can be used in a
+ * block stamped before validBefore − 3600; this slack keeps such a use inside the range.
+ */
+export const PRO_USDC_RANGE_CLOCK_SLACK_SEC = 120;
 /** Chain time that must pass after validBefore before an unused authorization is called failed. */
 export const PRO_USDC_CONFIRM_SEC = 60;
 

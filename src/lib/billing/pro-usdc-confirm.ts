@@ -3,7 +3,7 @@ import { BASE_CHAIN_ID, USDC } from "@/lib/x402/base-usdc";
 import { getLogScanClient } from "@/lib/chain/client";
 import { getLogsChunked } from "@/lib/chain/chunked-logs";
 import { withDeadline } from "@/lib/util/deadline";
-import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
+import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_WINDOW_SEC, PRO_USDC_RANGE_CLOCK_SLACK_SEC } from "./pro-usdc-plan";
 
 /**
  * Decides on chain whether one Pro USDC authorization paid, without the facilitator.
@@ -14,7 +14,8 @@ import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
  * is therefore inside [the last block at or before validAfter, the first block at or after
  * validBefore + PRO_USDC_CONFIRM_SEC]. The standard x402 client signs validAfter "0"; the handlers
  * accept validBefore at most PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC (3600 s) after "now", so the start
- * is cut to validBefore − PRO_USDC_MAX_WINDOW_SEC, and a nonce already consumed at a cut start stays
+ * is cut to validBefore − PRO_USDC_MAX_WINDOW_SEC − PRO_USDC_RANGE_CLOCK_SLACK_SEC (120 s for a server
+ * clock ahead of the chain), and a nonce already consumed at a cut start stays
  * pending (not failed). Both ends come from the signed terms stored in the row
  * and from block timestamps. Nothing depends on an RPC answer captured at reservation time.
  * Base makes a block every 0.2 s since 2026-11-05 18:00 UTC, so the range is about 18,300 blocks.
@@ -362,7 +363,7 @@ async function earlierBlockWasUnused(
 /**
  * Decides one stored authorization from the chain alone, inside budgetMs. The range is the signed
  * window located by block timestamps: from a block at or before max(validAfter, validBefore −
- * PRO_USDC_MAX_WINDOW_SEC) to a block at or after
+ * PRO_USDC_MAX_WINDOW_SEC − PRO_USDC_RANGE_CLOCK_SLACK_SEC) to a block at or after
  * validBefore + PRO_USDC_CONFIRM_SEC (or the head while the window is still open). Every read is
  * pinned to a block number. settled: its AuthorizationUsed is followed by the Transfer of the
  * price to payTo. failed: unused after the window, canceled, consumed before the window, or used
@@ -400,12 +401,13 @@ export async function resolveProUsdcAuthorization(
     }
     const validBefore = BigInt(input.validBeforeSec);
     // The standard x402 client signs validAfter "0". The handlers accept validBefore at most
-    // PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC after "now", so the range starts no earlier than
-    // validBefore − PRO_USDC_MAX_WINDOW_SEC.
+    // PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC after "now" (server clock), so the range starts no earlier than
+    // validBefore − PRO_USDC_MAX_WINDOW_SEC − PRO_USDC_RANGE_CLOCK_SLACK_SEC (the slack covers a server
+    // clock ahead of the chain).
     // When this cut is in effect, a use before the range start is not impossible, so a true state at
     // the start is not proof of consumed_before_window (see below).
     const signedAfter = BigInt(input.validAfterSec);
-    const floor = validBefore - BigInt(PRO_USDC_MAX_WINDOW_SEC);
+    const floor = validBefore - BigInt(PRO_USDC_MAX_WINDOW_SEC) - BigInt(PRO_USDC_RANGE_CLOCK_SLACK_SEC);
     const rangeCut = signedAfter < floor;
     const validAfter = rangeCut ? floor : signedAfter;
     const head = await step("latest_block", () => chain.latestBlock());
