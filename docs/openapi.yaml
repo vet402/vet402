@@ -8209,6 +8209,52 @@ paths:
                         type: object
                         additionalProperties: { type: string }
 
+  /api/v1/spending-halt:
+    get:
+      operationId: getSpendingHalt
+      tags: [System]
+      summary: One-bit spending halt read for vet402's own monitor
+      description: |
+        A one-bit read for vet402's own monitor: whether vet402 has stopped its
+        own purchases right now. vet402 reads the stop on every call and does
+        not cache the answer. If the stop cannot be read, `spending_halted` is
+        true. The reason for the stop is not returned. Free, without a key,
+        and not counted against the keyless daily free tier. 60 requests per
+        minute per IP. HEAD answers the same status and headers without a body.
+      security: []
+      responses:
+        "200":
+          description: The stop as read now. `Cache-Control` is `no-store`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [spending_halted, as_of]
+                properties:
+                  spending_halted: { type: boolean }
+                  as_of: { type: string, format: date-time }
+        "429":
+          description: Over 60 requests per minute from this IP. The body does not carry `spending_halted`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error: { type: string, enum: [rate_limited] }
+        "503":
+          description: The rate limit store could not be reached. The body does not carry `spending_halted`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error: { type: string, enum: [temporarily_unavailable] }
+
   /api/v1/billing/pro/usdc:
     post:
       operationId: buyProWithUsdc
