@@ -10,6 +10,7 @@ import { computeAccuracyReport } from "@/lib/scoring/accuracy";
 import { fetchAccuracyRows } from "@/lib/db/outcome-reader";
 import { underwrite } from "@/lib/guarantee/underwriting";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 // ============================================================
 // N-20 guarantee underwriting — the API RECEPTACLE, OFF by default.
@@ -64,7 +65,7 @@ export const OPTIONS = methodNotAllowedOrHidden;
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   // Gate FIRST, before auth even runs: a disabled feature reveals nothing,
   // not even whether a valid key would have worked.
   if (!isGuaranteeUnderwritingEnabled()) {
@@ -95,3 +96,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "guarantee_unavailable" }, { status: 503 });
   }
 }
+
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:guarantee-quote", handleGET);

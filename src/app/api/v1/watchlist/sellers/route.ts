@@ -6,6 +6,7 @@ import { freeSellerWatchUpgradeBody } from "@/lib/billing/seller-watch-upgrade";
 import { addSellerWatchesBulk, BULK_SELLER_WATCH_MAX } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 // POST /api/v1/watchlist/sellers — add many seller hosts to the change alerts in one call (P1).
 // Same plan cap and checks as POST /api/v1/watchlist with targetType "seller". Each host draws one
@@ -16,7 +17,7 @@ const bodySchema = z.object({
 
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
 
@@ -70,6 +71,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
 }
+
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const POST = withKeyedUsage("rest:watchlist-sellers", handlePOST);
 
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
 export const { GET, PUT, PATCH, DELETE, OPTIONS, HEAD } = __disallowed;

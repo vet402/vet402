@@ -63,7 +63,35 @@ export type ClientUsageRoute =
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE
   | McpUsageRoute
-  | typeof MCP_OTHER_TOOL_LIMIT_ROUTE;
+  | typeof MCP_OTHER_TOOL_LIMIT_ROUTE
+  | KeyedRestUsageRoute;
+
+/**
+ * 2026-12-14: 鍵がないと通らない REST の口（guard.ts の authenticateApiRequest を通る口）。鍵つきの日次
+ * （client_usage_keyed_daily・client-usage-keyed.ts の withKeyedUsage）だけに書く。鍵なしの表には出てこない。
+ * 決まった語なので呼び手は増やせない（route の種類はこの一覧で止まる）。列は text なので migration は要らない。
+ */
+export const KEYED_REST_USAGE_ROUTES = [
+  "rest:agent-history",
+  "rest:agent-score",
+  "rest:check-batch",
+  "rest:event-outcome",
+  "rest:graph-payto",
+  "rest:guarantee-quote",
+  "rest:observatory-watch",
+  "rest:payee-history-flags",
+  "rest:payee-score",
+  "rest:payee-verdict-fast",
+  "rest:payments-x402",
+  "rest:scores-batch",
+  "rest:wallet-score",
+  "rest:watchlist",
+  "rest:watchlist-item",
+  "rest:watchlist-sellers",
+  "rest:webhooks",
+  "rest:webhook-item",
+] as const;
+export type KeyedRestUsageRoute = (typeof KEYED_REST_USAGE_ROUTES)[number];
 
 /**
  * 2026-12-14: MCP の道具が日の上限に当たった行の route。数える道具（MCP_USAGE_ROUTES）はその名前で、それ以外の道具は

@@ -8,6 +8,7 @@ import {
 } from "./rate-limit";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { quotaExceededNextStep } from "./next-step";
+import { markKeyedRequest } from "./keyed-request";
 
 const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC = 30;
 
@@ -29,6 +30,8 @@ export async function authenticateApiRequest(
   request: Request,
 ): Promise<{ ok: true; ctx: AuthenticatedContext } | { ok: false; error: NextResponse }> {
   const auth = await authenticateRequest(request);
+  // 2026-12-14: 照合の結果を要求に印として残す（withKeyedUsage が 2xx の応答のときだけ鍵つきの日次に数える）。
+  markKeyedRequest(request, auth.ok ? (auth.apiKeyId ?? null) : null);
   if (!auth.ok) {
     return { ok: false, error: auth.error! };
   }
