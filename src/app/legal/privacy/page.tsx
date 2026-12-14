@@ -223,9 +223,9 @@ export default async function PrivacyPage() {
                 鍵や口座を消すときの api_key_entry の扱いは docs/operations/account-deletion.md。 */}
             <li>
               <strong>Keyed and paid API call counts</strong> (since 2026-12-07): calls that got an
-              HTTP 200 answer are also counted under the same fixed client names in three more tables.{" "}
+              HTTP 2xx answer are also counted under the same fixed client names in three more tables.{" "}
               <code>client_usage_keyed_daily</code> holds a count per UTC day, client name and API route
-              for calls made with a valid API key. <code>client_usage_paid_daily</code> holds a count and
+              or MCP tool for calls made with a valid API key. <code>client_usage_paid_daily</code> holds a count and
               the amount paid per UTC day, client name, API route and payment rail (<code>x402</code> or{" "}
               <code>mpp</code>) for calls paid over x402 or MPP. <code>api_key_entry</code> holds one row
               per API key: the internal key id, the client name and API route of the first call made with

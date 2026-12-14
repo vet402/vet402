@@ -7877,8 +7877,8 @@ paths:
       description: |
         One UTC week starting Monday, one row per client name. keyless_calls counts
         200 answers made without an API key (client_usage_daily). keyed_calls counts
-        200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,
-        GET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).
+        2xx answers made with a valid API key on the API routes that take one (the Pro
+        purchase aside) and on MCP tool calls (client_usage_keyed_daily).
         new_keys counts API keys whose first authenticated call fell in the week, under
         the client of the first keyed call recorded for that key, or unattributed when
         none was recorded.         paid_calls and paid_amount_atomic count calls paid over x402

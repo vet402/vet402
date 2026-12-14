@@ -38,7 +38,9 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
-import { keylessDailyMcpGate, requestHasValidApiKey } from "@/lib/keyless-daily/gate";
+import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
+import { keyedRequestResult } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 export { MCP_SERVER_INFO };
@@ -52,7 +54,7 @@ const DEFAULT_SELLER_RATE_PER_MIN = 30;
 const UNAVAILABLE_RETRY_AFTER_S = 30;
 const NO_STORE = { "Cache-Control": "no-store" };
 
-const COUNTED_TOOLS: Record<string, McpUsageRoute> = {
+const COUNTED_TOOLS: Record<string, Exclude<McpUsageRoute, "mcp:initialize">> = {
   [TOOL_NAMES.checkSeller]: "mcp:check_x402_seller",
   [TOOL_NAMES.checkEndpoint]: "mcp:check_my_x402_endpoint",
   [TOOL_NAMES.findSellers]: "mcp:find_x402_sellers",
@@ -179,13 +181,20 @@ function countUsage(request: Request, rpc: Rpc, contentType: string, text: strin
   if (rpc.method === "tools/call" && typeof rpc.params?.name === "string") {
     const route = COUNTED_TOOLS[rpc.params.name];
     if (!route) return;
-    recordMcpUsage(
-      mcpClientUsageLabel(request.headers.get("user-agent"), isOwnPageRequest(request.headers)),
-      route,
-      state.usageNetwork,
-    );
+    const client = mcpClientUsageLabel(request.headers.get("user-agent"), isOwnPageRequest(request.headers));
+    recordMcpUsage(client, route, state.usageNetwork);
     // WO-1（2026-11-29）: 道具を呼んだ MCP の呼び手も週の呼び手の数に入れる（initialize は数えない）。
     if (isKeylessRequest(request.headers)) scheduleKeylessCallerRecord(request.headers);
+    if (isKeylessRequest(request.headers)) return;
+    // 2026-12-14: 鍵つきの道具の呼び出しは client_usage_keyed_daily にも同じ client・route で足す（有効な鍵のときだけ）。
+    // 日の枠の関門が既に鍵を照合していればその結果を使い、していなければ応答の後に 1 回だけ照合する。
+    const known = keyedRequestResult(request);
+    recordKeyedClientUsageAfterAuth(
+      request,
+      route,
+      (copy) => (known !== undefined ? Promise.resolve(known) : resolveValidApiKeyId(copy)),
+      client,
+    );
   }
 }
 
