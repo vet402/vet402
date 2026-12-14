@@ -64,8 +64,9 @@ if (!TEST_DB) {
     async function endpoint(resourceKey: string): Promise<string> {
       const inserted = rows<{ id: string }>(
         await db.execute(sql`
-          INSERT INTO x402_endpoints (resource_key, resource_url, source)
-          VALUES (${resourceKey}, ${`https://seller-plan-tier.invalid/${resourceKey}`}, 'seller_plan_tier_test')
+          INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset)
+          VALUES (${resourceKey}, ${`https://seller-plan-tier.invalid/${resourceKey}`}, 'seller_plan_tier_test',
+                  'GET', 'eip155:8453', '0x1234567890abcdef1234567890abcdef12345678', '10000', ${USDC})
           RETURNING id::text AS id
         `),
       );

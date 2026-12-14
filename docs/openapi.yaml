@@ -8508,9 +8508,11 @@ paths:
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
-        A proven host with no active listing in the vet402 catalog returns
-        404 `host_not_listed` with `charged` false, before the 402 and before
-        settle.
+        A proven host with no listing the plan's re-measure can buy returns
+        404 `host_not_listed` with `charged` false and a `detail`, before the
+        402 and before settle. A listing counts when it is active in the
+        vet402 catalog, paid in USDC on Base, called with GET over https, and
+        priced at or under the per-purchase ceiling.
         A signature with no host returns 400 `host_required` before settle.
         The signed amount must equal the amount in the current 402 for that
         host. Any other amount (lower or higher), another network, or another
@@ -8523,7 +8525,8 @@ paths:
         signature again to read the result. Sending it again does not settle
         again. While an earlier payment for the host is not finished, a new
         signature returns 409 `seller_plan_payment_open` with `charged` false
-        and is not settled. Two new signatures for the same host at the same
+        and is not settled. An earlier signature the facilitator refused
+        before settle holds back only new signatures from the same wallet. Two new signatures for the same host at the same
         time settle at most one; the other is 409 `seller_plan_payment_open`.
         The 409 body has `retry_after_sec` and `retry_at` (also the
         `Retry-After` header): when an earlier payment that is not yours is
@@ -8534,7 +8537,9 @@ paths:
         a resend. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
-        `revenue_4w_atomic`.
+        `revenue_4w_atomic`. Calls that name a host or carry a signature
+        are limited to 30 a minute per caller; past that the call is 429 `rate_limited` with `charged` false
+        and a `Retry-After` header, before settle.
       parameters:
         - in: query
           name: host
@@ -8558,17 +8563,20 @@ paths:
         "403":
           description: host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled.
         "404":
-          description: host_not_listed. charged false. No PAYMENT-REQUIRED header. Not settled.
+          description: host_not_listed (no listing the plan's re-measure can buy). charged false. No PAYMENT-REQUIRED header. Not settled.
         "409":
           description: >
             payment_already_used, authorization_conflict, or
             seller_plan_payment_open (an earlier payment for the host is not
             finished; resend that signature). charged false. Not settled.
+        "429":
+          description: rate_limited. charged false. Retry-After header. Not settled.
         "503":
           description: >
             seller_plan_not_ready (tables absent, or the receipt cannot be
-            counted; not charged), facilitator_unconfigured, or
-            settlement_unknown.
+            counted; not charged), facilitator_unconfigured,
+            settlement_unknown, or temporarily_unavailable (the rate limit
+            could not be read; charged false).
 
   /api/v1/billing/seller-plan/proof:
     post:

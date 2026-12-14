@@ -6,8 +6,8 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { rowsOf } from "@/lib/settlements/upsert";
 import { readHostReceipt } from "@/lib/sellers/seller-plan-offer";
-import { sellerHostResourceKeyWhere } from "@/lib/sellers/host";
-import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest-requests";
+import { sellerPlanBuyableListingWhere } from "@/lib/observatory/seller-plan-retest-waitlist";
+import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 
 import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
 import type { SellerAuthKey, SellerAuthRow, SellerAuthState, SellerGrant, SellerInsert, SellerPlanStore } from "./seller-plan-store";
@@ -79,13 +79,13 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
       return Boolean(row);
     },
+    // 枠の中身（測り直し）を届ける側が買える listing があるかだけを見る。条件は届ける側と同じ式・同じ上限
+    // （l1-runner が sellerPlanWaitlistRetestRequests に渡す MAX_PER_PURCHASE_UNITS）。2026-12-14 監査 中A。
     async listed(host) {
       const row = rowsOf<Raw>(
         await db.execute(sql`
           SELECT 1 AS n FROM x402_endpoints e
-          WHERE e.status = 'active'
-            AND ${notSellerRetestRequestSourceSql()}
-            AND ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+          WHERE ${sellerPlanBuyableListingWhere(host, MAX_PER_PURCHASE_UNITS)}
           LIMIT 1
         `),
       )[0];
@@ -221,12 +221,15 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT period_end FROM seller_plan_grants WHERE host = ${host}`))[0];
       return asIso(row?.period_end);
     },
-    openRowsForHost: async (host, nowSec, limit) =>
+    openRowsForHost: async (host, payer, nowSec, limit) =>
       rowsOf<Raw>(
         await db.execute(sql`
           SELECT ${COLS} FROM seller_plan_authorizations
           WHERE host = ${host}
-            AND (state IN ('received', 'settling', 'pending') OR (state = 'released' AND valid_before > ${nowSec}))
+            AND (
+              state IN ('received', 'settling', 'pending')
+              OR (state = 'released' AND valid_before > ${nowSec} AND payer = ${payer.toLowerCase()})
+            )
           ORDER BY created_at ASC
           LIMIT ${limit}
         `),

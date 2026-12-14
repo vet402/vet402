@@ -27,12 +27,14 @@ function rowsOf<T>(raw: unknown): T[] {
 
 type Listing = { resource_url: string; pay_to: string; price_amount: string };
 
-async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promise<Listing | null> {
-  const row = rowsOf<Listing>(
-    await db.execute(sql`
-      SELECT e.resource_url, e.pay_to, e.price_amount
-      FROM x402_endpoints e
-      WHERE e.status = 'active'
+/**
+ * 届ける側（この口）が買える listing の条件。目録で active・Base・USDC・GET（method 無しを含む）・https・
+ * payTo が 0x 40 桁・額が整数で 1 回の上限（maxUnits）以内。
+ * 売り手枠の払う前の関門（seller-plan-pg の listed）も、この式をそのまま使う。二重に書かない（2026-12-14 監査 中A）。
+ * 呼び手は x402_endpoints を e として読むこと。
+ */
+export function sellerPlanBuyableListingWhere(host: string, maxUnits: bigint): SQL {
+  return sql`e.status = 'active'
         AND ${notSellerRetestRequestSourceSql()}
         AND ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
         AND e.network = ${BASE_CAIP2}
@@ -41,7 +43,15 @@ async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promis
         AND e.pay_to ~ '^0x[0-9a-fA-F]{40}$'
         AND e.resource_url LIKE 'https://%'
         AND e.price_amount ~ '^[1-9][0-9]{0,17}$'
-        AND (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) <= ${maxUnits.toString()}::numeric
+        AND (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) <= ${maxUnits.toString()}::numeric`;
+}
+
+async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promise<Listing | null> {
+  const row = rowsOf<Listing>(
+    await db.execute(sql`
+      SELECT e.resource_url, e.pay_to, e.price_amount
+      FROM x402_endpoints e
+      WHERE ${sellerPlanBuyableListingWhere(host, maxUnits)}
       ORDER BY (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) ASC, e.resource_key ASC
       LIMIT 1
     `),

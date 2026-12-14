@@ -20,6 +20,7 @@ import {
   sellerPlanWellKnownUrl,
 } from "@/lib/billing/seller-plan-terms";
 import {
+  SELLER_PLAN_NOT_LISTED_DETAIL,
   SELLER_PLAN_PROOF_LIMIT,
   handleSellerPlan,
   handleSellerPlanProof,
@@ -321,7 +322,7 @@ test("中6: a host that is not in the catalog is refused before the quote, verif
   const paid = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(N1, SELLER_PLAN_TIER_29.amountAtomic) }), w.deps);
   const body = await paid.json();
   assert.equal(paid.status, 404);
-  assert.deepEqual(body, { error: "host_not_listed", charged: false });
+  assert.deepEqual(body, { error: "host_not_listed", charged: false, detail: SELLER_PLAN_NOT_LISTED_DETAIL });
   assert.equal(w.verifies(), 0);
   assert.equal(w.settles.length, 0);
 });

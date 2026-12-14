@@ -196,7 +196,8 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       const found = grants.get(host);
       return found ? new Date(found.periodEnd).toISOString() : null;
     },
-    async openRowsForHost(host, nowSec, limit) {
+    async openRowsForHost(host, payer, nowSec, limit) {
+      const who = payer.toLowerCase();
       return ordered()
         .filter(
           (row) =>
@@ -204,7 +205,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
             (row.state === "received" ||
               row.state === "settling" ||
               row.state === "pending" ||
-              (row.state === "released" && row.validBefore > nowSec)),
+              (row.state === "released" && row.validBefore > nowSec && row.payer === who)),
         )
         .slice(0, limit)
         .map(view);

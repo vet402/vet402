@@ -6,6 +6,7 @@ import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
+import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest";
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =
@@ -144,7 +145,17 @@ export function SellerPlanArticle({
       )}
       <h2 className="sec-head mt-10">What the plan covers</h2>
       <ul className="mt-4 list-disc space-y-2 pl-5 text-[0.9375rem] text-brand">
-        <li>A re-measure request for that host is taken ahead of other re-measure requests.</li>
+        <li>
+          A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each
+          run, for at most {SELLER_PLAN_PRIORITY_SLOTS_PER_RUN} plan hosts in each run. Requests past that are not taken
+          ahead and keep their usual place.
+        </li>
+        <li>
+          Once per plan period, a request for that host sent through the free re-measure form above, by anyone, goes
+          into the re-measure queue without waiting for a person to read it, and vet402 buys from the cheapest listing on
+          that host it can buy. Later form requests in the same period are read like any other free request. Paying
+          again moves the end date and starts a new period.
+        </li>
       </ul>
       <h2 className="sec-head mt-10">Reserve a place</h2>
       <p className="doc-p">

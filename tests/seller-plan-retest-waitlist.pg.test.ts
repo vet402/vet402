@@ -1,4 +1,4 @@
-// 売り手枠の画面「A re-measure request for that host is taken ahead of other re-measure requests.」を実装が守る
+// 売り手枠の画面「A re-measure request for that host is taken ahead of other re-measure requests, …」を実装が守る
 // （2026-12-14 監査 中4）。フォームの申し込み（waitlist_entries の seller_retest）も、手書きの依頼も、
 // 枠のある host の分が他の依頼より先に、1 回の上限（SELLER_RETEST_MAX_PER_RUN）の中で並ぶ。
 // TEST_DATABASE_URL が要る。シェルには DATABASE_URL を置かない。このファイルの中だけで代入する。
@@ -24,7 +24,8 @@ test("l1-runner feeds the form requests for plan hosts into the seller lane with
   assert.match(src, /const sellerCatalog = \[\.\.\.handSellerCatalog, \.\.\.planWaitlistRequests\];/);
   assert.match(src, /pendingSellerRetestRequests\(\s*sellerCatalog,[\s\S]{0,200}sellerPlanHosts,\s*\)/);
   const page = readFileSync(join(process.cwd(), "src/app/sellers/plan/page.tsx"), "utf8");
-  assert.match(page, /A re-measure request for that host is taken ahead of other re-measure requests\./);
+  assert.match(page, /A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each/);
+  assert.match(page, /for at most \{SELLER_PLAN_PRIORITY_SLOTS_PER_RUN\} plan hosts in each run/);
 });
 
 if (!TEST_DB) {

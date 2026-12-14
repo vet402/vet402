@@ -18,6 +18,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
+import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
@@ -56,12 +57,30 @@ export type SellerPlanDeps = {
 export const SELLER_PLAN_PROOF_LIMIT = 5;
 export const SELLER_PLAN_PROOF_WINDOW_MS = 60_000;
 
+/**
+ * 払いの口（POST /api/v1/billing/seller-plan）の回数制限（2026-12-14 監査 低E）。証明の口と同じ仕組みで 1 IP 1 分 30 回。
+ * 払う人は値段を 1 回聞き、署名を 1 回送り、結果待ちの同じ署名を Retry-After（2 秒）ごとに送り直すので、
+ * 1 分に 30 回あれば正しい払いは止まらない。断るのは settle の前で、charged は false。
+ */
+export const SELLER_PLAN_PAY_LIMIT = 30;
+export const SELLER_PLAN_PAY_WINDOW_MS = 60_000;
+
 async function proofLimited(request: NextRequest, deps: SellerPlanDeps, step: "issue" | "confirm"): Promise<NextResponse | null> {
+  return ipLimited(request, deps, `seller-plan-proof-${step}`, SELLER_PLAN_PROOF_LIMIT, SELLER_PLAN_PROOF_WINDOW_MS);
+}
+
+async function ipLimited(
+  request: NextRequest,
+  deps: SellerPlanDeps,
+  bucket: string,
+  limit: number,
+  windowMs: number,
+): Promise<NextResponse | null> {
   const ip = getClientIp(request) ?? "unknown";
   const consume = deps.rateLimit ?? consumeIpRateLimit;
-  const result = await consume(`seller-plan-proof-${step}:${ip}`, SELLER_PLAN_PROOF_LIMIT, SELLER_PLAN_PROOF_WINDOW_MS);
+  const result = await consume(`${bucket}:${ip}`, limit, windowMs);
   if (result.allowed) return null;
-  const retryAfter = String(result.retryAfter ?? Math.ceil(SELLER_PLAN_PROOF_WINDOW_MS / 1000));
+  const retryAfter = String(result.retryAfter ?? Math.ceil(windowMs / 1000));
   if (result.unavailable) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": retryAfter });
   return json({ error: "rate_limited", charged: false }, 429, { "Retry-After": retryAfter });
 }
@@ -134,6 +153,21 @@ async function refuse402(host: string, reason: string, quote: SellerPlanQuote): 
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
   return NextResponse.json({ ...body, charged: false }, { status: 402, headers });
+}
+
+function usdOfUnits(units: bigint): string {
+  const cents = units / 10_000n;
+  return `$${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+}
+
+/** 断る理由を本文で言う。条件は seller-plan-retest-waitlist の sellerPlanBuyableListingWhere と同じ。 */
+export const SELLER_PLAN_NOT_LISTED_DETAIL =
+  "The plan's re-measure buys from one listing on this host, and the vet402 catalog has none it can buy: an active " +
+  `listing paid in USDC on Base, called with GET over https, priced at or under ${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call. ` +
+  "Nothing was charged.";
+
+function hostNotListed(): NextResponse {
+  return json({ error: "host_not_listed", charged: false, detail: SELLER_PLAN_NOT_LISTED_DETAIL }, 404);
 }
 
 function notReady(): NextResponse {
@@ -367,9 +401,13 @@ const OPEN_ROWS_PER_REQUEST = 4;
  * confirmAccountOpenRows に当たる。2026-12-14 監査 高1）。
  * 着金があれば枠を付けて返す（新しい署名は settle しない）。まだ使える・読めない行があれば 409 で止める。
  * 全部 failed になったときだけ null（新しい署名へ進む）。
+ * released は同じ払い手の行だけを読む（2026-12-14 監査 中B）。別の払い手の released は facilitator が settle 前に断った
+ * 署名で、vet402 はその行を二度と settle しない（markSettling は received だけ）。チェーンに出せるのはその署名を持つ
+ * 払い手だけなので、他人の断られた署名で持ち主の購入を止めない。その行は cron がチェーンで読んで決着させる。
+ * vet402 が settle を呼ぶ行（received・settling・pending）は、払い手を問わず host ごとに 1 つのまま（一意の索引）。
  */
-async function settleOpenRowsFirst(c: Ctx, nowSec: number): Promise<NextResponse | null> {
-  const rows = await c.deps.store.openRowsForHost(c.host, nowSec, OPEN_ROWS_PER_REQUEST + 1);
+async function settleOpenRowsFirst(c: Ctx, payer: string, nowSec: number): Promise<NextResponse | null> {
+  const rows = await c.deps.store.openRowsForHost(c.host, payer, nowSec, OPEN_ROWS_PER_REQUEST + 1);
   if (rows.length === 0) return null;
   let holdUntil = 0;
   for (const row of rows.slice(0, OPEN_ROWS_PER_REQUEST)) {
@@ -466,6 +504,8 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
 
 export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
   const now = () => nowOf(deps);
+  const limited = await ipLimited(request, deps, "seller-plan-pay", SELLER_PLAN_PAY_LIMIT, SELLER_PLAN_PAY_WINDOW_MS);
+  if (limited) return limited;
   const read = readHost(request);
   if ("error" in read) return json({ error: "host_invalid", charged: false }, 400);
   const header = request.headers.get("PAYMENT-SIGNATURE");
@@ -473,8 +513,8 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (read.host) {
     try {
       if (!(await deps.store.proven(read.host))) return json({ error: "host_not_proven", charged: false }, 403);
-      // 目録に無い host の枠には中身（測り直し）が無い。払う前に断る（2026-12-14 監査 中6）。
-      if (!(await deps.store.listed(read.host))) return json({ error: "host_not_listed", charged: false }, 404);
+      // 届ける側が買える listing の無い host の枠には中身（測り直し）が無い。払う前に断る（2026-12-14 監査 中6・中A）。
+      if (!(await deps.store.listed(read.host))) return hostNotListed();
     } catch (error) {
       if (isMissingSchemaError(error)) return notReady();
       throw error;
@@ -517,7 +557,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     const reason = BigInt(intake.auth.value) < BigInt(loaded.quote.amountAtomic) ? "amount_below_tier" : "amount_is_not_the_quote";
     return refuse402(read.host, reason, loaded.quote);
   }
-  const blocked = await settleOpenRowsFirst(c, nowSec);
+  const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
   return openAndSettle(c, intake, loaded.quote);
 }

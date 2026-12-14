@@ -69,9 +69,12 @@ export interface SellerPlanStore {
   periodEnd(host: string): Promise<string | null>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
-   * received・settling・pending と、valid_before が nowSec より後の released（第三者がまだチェーンに出せる）。
+   * received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。
+   * released は、valid_before が nowSec より後で、payer（小文字）が新しい署名と同じ払い手の行だけ。
+   * 別の払い手の released は新しい署名を止めない（他人の断られた署名で持ち主を止めさせない・2026-12-14 監査 中B）。
+   * その行は cron（rowsToResolve）がチェーンで読んで決着させる。
    */
-  openRowsForHost(host: string, nowSec: number, limit: number): Promise<SellerAuthRow[]>;
+  openRowsForHost(host: string, payer: string, nowSec: number, limit: number): Promise<SellerAuthRow[]>;
   /** cron がチェーンで読み直す行。pending・released と、minAgeSec より古い received・settling。古い順。 */
   rowsToResolve(minAgeSec: number, limit: number): Promise<SellerAuthRow[]>;
   /** settled で枠がまだ付いていない行（付与の前に落ちた行）。 */
