@@ -2551,7 +2551,10 @@ paths:
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
         `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`). Those counts
         hold the UTC day, the route, the client kind and the number, with no
-        URL, User-Agent text or IP address. The IP address (an IPv6 address
+        URL, User-Agent text or IP address. A tool call that takes a `url` and
+        answers without isError also adds 1 to a count per UTC day, host name of
+        that URL and caller kind (`mcp`, or `self-monitor` for vet402's own monitors)
+        in `host_lookup_daily`, with no URL path, query or IP address. The IP address (an IPv6 address
         cut to its /64) is held in the rate-limit store for the one-minute
         window, and the daily log purge deletes the expired rows.
       security: []
@@ -2734,6 +2737,8 @@ paths:
         Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
+        Each 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in
+        `host_lookup_daily`, with no IP address, URL path, query or API key.
         `url` must be an absolute https URL (up to 2048 characters), like MCP
         `check_x402_seller`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.

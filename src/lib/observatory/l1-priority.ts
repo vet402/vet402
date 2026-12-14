@@ -11,6 +11,7 @@ import { publicPurchaseVisible } from "./blind";
 import { DELIVERED_HTTP_MAX, DELIVERED_HTTP_MIN, ACCEPTED_NOT_DONE_HTTP, deliveredHttpOnlyPredicate } from "./delivery";
 import { isPathTemplate, PATH_TEMPLATE_PG_REGEX } from "./path-template";
 import { censusHostSql } from "./retest-sellers-sql";
+import { censusHostOfResourceKey } from "./census-host";
 
 /**
  * Sellers with independently verified organic demand (要件定義v2 2026-08-14
@@ -123,7 +124,7 @@ export const payToNormSql = (col: SQL) => sql`(CASE WHEN ${col} ILIKE '0x%' THEN
 
 /** censusHostSql の JS 版（resource_key の最初の `/` の前・末尾の `:ポート` を落として小文字）。 */
 export function sellerHostOfResourceKey(resourceKey: string): string {
-  return resourceKey.split("/")[0].replace(/:[0-9]+$/, "").toLowerCase();
+  return censusHostOfResourceKey(resourceKey);
 }
 
 /**

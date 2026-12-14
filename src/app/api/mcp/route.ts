@@ -27,6 +27,7 @@
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
 import { createMcpHandler } from "mcp-handler";
+import { recordMcpHostLookup } from "@/lib/api/host-lookup";
 import { AFTER_PAY_KEYLESS_LIMIT, PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
 import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
 import { configuredPositiveInt, mcpBucketLimit, mcpBucketWindowMs } from "@/lib/mcp/public-limits";
@@ -275,6 +276,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
   if (ct) headers.set("Content-Type", ct);
   for (const [k, v] of Object.entries(gate.headers)) headers.set(k, v);
   if (res.status === 200 && rpc && !Array.isArray(rpc)) countUsage(request, rpc, ct ?? "", body, state);
+  if (res.status === 200) recordMcpHostLookup(request.headers, rpc, ct ?? "", body);
   return new Response(body, { status: res.status, headers });
 }
 

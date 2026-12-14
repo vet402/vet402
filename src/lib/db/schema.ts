@@ -2037,6 +2037,27 @@ export const sellerPageViewsDaily = pgTable(
 );
 
 /**
+ * host_lookup_daily（2026-12-14）— 調べられた先の host ごとに、(UTC 日, host, 呼び手の種類, 件数) だけを足す。
+ * 数える口は /api/v1/check・/check の頁・/api/v1/decision・/api/v1/resources/{id}/decision・MCP の url を受ける道具
+ * （src/lib/api/host-lookup.ts）。host は censusHostSql と同じ規則。caller_kind は self-monitor・keyed・mcp・crawler・site・
+ * browser・other の 7 語だけ。IP・その hash・URL のパス・クエリ・鍵 id・user_id は持たない。
+ * SQL: scripts/sql/2026-12-14-host-lookup-daily.sql
+ */
+export const hostLookupDaily = pgTable(
+  "host_lookup_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    host: text("host").notNull(),
+    callerKind: text("caller_kind").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "host_lookup_daily_pk", columns: [t.day, t.host, t.callerKind] }),
+    index("host_lookup_daily_host_day_idx").on(t.host, t.day),
+  ],
+);
+
+/**
  * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数。日・鍵・チェーン。
  * api_usage の課金・上限とは別の表（あちらは触らない）。鍵を消しても残るよう外部キーは置かない。
  * 公開するときは鍵 id を出さない。公開値は decision_usage_monthly_published に一度固定する。

@@ -29,6 +29,7 @@ import {
 import type { KeylessDailyLedgerRoute } from "@/lib/keyless-daily/limit-route";
 import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
 import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
+import { recordCheckRouteHostLookup } from "@/lib/api/host-lookup";
 
 /**
  * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
@@ -228,6 +229,7 @@ export async function handleKeylessCheckRoute(
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
       await settleQuota(daily.status, headers, jsonBody(rawBody));
+      recordCheckRouteHostLookup(request, usageRoute, daily.status, hasValidKey);
       const out = new Response(rawBody, { status: daily.status, headers });
       return usageRoute === "rest:check" ? withCheckCors(out, true) : out;
     }
@@ -265,6 +267,7 @@ export async function handleKeylessCheckRoute(
     }
   }
   await settleQuota(res.status, headers, parsedBody);
+  recordCheckRouteHostLookup(request, usageRoute, res.status, res.status === 200 && tracksKeyedDecision && (await loadKeyId()) !== null);
   const out = new Response(rawBody, { status: res.status, headers });
   return usageRoute === "rest:check" ? applyPublicReadCors(out) : out;
 }
