@@ -13,6 +13,7 @@ import { checkApiUrl } from "@/lib/verdict/fetch-check";
 import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
 import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
+import { recordRestHostLookup } from "@/lib/api/host-lookup";
 
 /**
  * /check?url=<x402 URL>[&method=] — the seller check as a page whose verdict is in the server HTML
@@ -80,6 +81,8 @@ export default async function CheckPage({ searchParams }: Props) {
   const reads = limited.allowed && !isPathTemplate(url);
   const daily = reads ? await keylessDailyCheckPageGate(new Request("http://internal", { headers: reqHeaders })) : { kind: "off" as const };
   const initial = reads && daily.kind !== "exceeded" ? await readRecordPageCheck(url, { method }) : null;
+  // 2026-12-14: サーバーで判定を読めたときだけ、調べられた host を数える（読めずにブラウザが /api/v1/check を呼んだ分はそちらで数える）。
+  if (initial) recordRestHostLookup(reqHeaders, url, false);
   const host = (() => {
     try {
       return new URL(url).host;
