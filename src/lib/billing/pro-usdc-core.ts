@@ -509,7 +509,7 @@ export async function handleProUsdcSigned(c: Ctx, header: string): Promise<NextR
   if (pastValidity) return refuse402(c, "valid_before_too_soon");
   if (intake.auth.validBefore && Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC)
     return refuse402(c, "valid_before_too_late");
-  if (Number(intake.auth.validBefore) - Number(intake.auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC)
+  if (Number(intake.auth.validBefore) - Math.max(Number(intake.auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC)
     return refuse402(c, "authorization_window_too_long");
   if (account.plan === "scale") return attachChargedFalse(json({ error: "already_on_plan", plan: "scale" }, 409), c.request);
   if (compedPro(account)) return attachChargedFalse(json({ error: "already_on_plan", plan: "pro" }, 409), c.request);
