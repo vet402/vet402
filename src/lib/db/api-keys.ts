@@ -151,10 +151,28 @@ export async function createApiKey(params: {
       plan,
       name: params.name ?? null,
       userId: params.userId ?? null,
+      ownerRelation: params.userId ? inheritedOwnerRelationSql(params.userId) : null,
     })
     .returning();
 
   return { id: row.id, key, plan: normalizePlan(row.plan) };
+}
+
+/**
+ * 2026-12-14: 新しい鍵は、同じ口座（user_id）の有効な鍵に付いた owner_relation を受け継ぐ。印の付け忘れで、
+ * vet402 自身の鍵が外部として数えられるのを止める（docs/operations/api-key-owner-relation.md）。
+ * - 見るのは失効していない鍵だけ。失効した鍵の印は、いま運用者が見ている印とは限らないので使わない。
+ * - 印（NULL 以外）が 1 種類だけのときその値。印が無い・食い違うときは NULL（未分類。推測しない）。
+ * INSERT と同じ 1 文の中で読む（別の SELECT を挟まない）。同時に 2 本作っても、どちらも同じ規則で決まる。
+ */
+function inheritedOwnerRelationSql(userId: string) {
+  return sql`(
+    SELECT CASE WHEN count(DISTINCT k.owner_relation) = 1 THEN min(k.owner_relation) END
+    FROM api_keys k
+    WHERE k.user_id = ${userId}::uuid
+      AND k.revoked_at IS NULL
+      AND k.owner_relation IS NOT NULL
+  )`;
 }
 
 export async function getApiKeyById(id: string) {
