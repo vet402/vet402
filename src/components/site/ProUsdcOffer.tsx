@@ -1,5 +1,11 @@
 import Link from "next/link";
-import { PRO_KEYLESS_DOCS_HREF, PRO_USDC_DOCS_HREF, proKeylessOfferSentence, proUsdcOfferSentence } from "@/lib/billing/pro-usdc-copy";
+import {
+  PRO_KEYLESS_DOCS_HREF,
+  PRO_USDC_DOCS_HREF,
+  proKeylessOfferSentence,
+  proUsdcClientCapNote,
+  proUsdcOfferSentence,
+} from "@/lib/billing/pro-usdc-copy";
 
 /**
  * Lines under the Pro price: pay in USDC with no API key (keyless, 2026-12-12 on /pricing), or with the key you
@@ -21,6 +27,9 @@ export function ProUsdcOffer({ className = "doc-p mt-4" }: { className?: string 
           API reference
         </Link>
         .
+      </p>
+      <p className={className} data-testid="pro-usdc-client-cap">
+        {proUsdcClientCapNote()}
       </p>
     </>
   );

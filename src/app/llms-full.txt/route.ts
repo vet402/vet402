@@ -13,7 +13,13 @@ import { FRESHNESS_LEAD, freshnessLines } from "@/lib/observatory/freshness";
 import { LLM_QUESTIONS } from "@/components/site/x402-answers";
 import { GUIDE_CHAINS } from "@/components/site/x402-guides";
 import { CREDENTIALS, credentialLines } from "@/lib/about/credentials";
-import { PRO_KEYLESS_PUBLIC_URL, PRO_USDC_DOCS_HREF, proKeylessOfferSentence, proUsdcOfferSentence } from "@/lib/billing/pro-usdc-copy";
+import {
+  PRO_KEYLESS_PUBLIC_URL,
+  PRO_USDC_DOCS_HREF,
+  proKeylessOfferSentence,
+  proUsdcClientCapNote,
+  proUsdcOfferSentence,
+} from "@/lib/billing/pro-usdc-copy";
 
 export const dynamic = "force-static";
 
@@ -90,6 +96,7 @@ ${blog}
 
 - ${proKeylessOfferSentence()} ${PRO_KEYLESS_PUBLIC_URL}
 - ${proUsdcOfferSentence()} ${SITE_URL}${PRO_USDC_DOCS_HREF}
+- ${proUsdcClientCapNote()}
 
 ## Machine endpoints
 

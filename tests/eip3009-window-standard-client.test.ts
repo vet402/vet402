@@ -14,7 +14,14 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type LocalAccount } from "viem/accounts";
-import { b64json } from "@/lib/x402/base-usdc";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { b64json, paymentRequirements } from "@/lib/x402/base-usdc";
+import { proUsdcClientCapNote, proUsdcClientCapSetting, proUsdcClientCapSnippet } from "@/lib/billing/pro-usdc-copy";
+import { ProUsdcOffer } from "@/components/site/ProUsdcOffer";
+import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
+import { GET as llmsFullGET } from "@/app/llms-full.txt/route";
 import { handleProUsdc, type ProUsdcDeps } from "@/lib/billing/pro-usdc-handler";
 import { handleProKeyless, type ProKeylessDeps } from "@/lib/billing/pro-keyless-core";
 import type { KeylessDirectory } from "@/lib/billing/pro-keyless-directory";
@@ -45,6 +52,7 @@ import {
 } from "./helpers/pro-usdc-fakes";
 import { STANDARD_CLIENT_EVM_VERSION, authorizationIn, standardPaymentSignature } from "./helpers/x402-standard-client";
 
+const ROOT = join(__dirname, "..");
 const BASE_PAYTO = "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986";
 const ACCOUNT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
 const KEY_ID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
@@ -504,4 +512,67 @@ test("resolver: a signed validAfter inside the cut keeps its old proofs (consume
   clock.sec = t0 + 1200 + PRO_USDC_CONFIRM_SEC + 5;
   const r = await resolveProUsdcAuthorization(x.resolve, { chain, budgetMs: 5000 });
   assert.deepEqual(r, { kind: "failed", reason: "consumed_before_window" });
+});
+
+// ------------------------------------------------------------
+// Buyer-side cap (2026-12-14): the x402Client refuses 49 USDC at its default $1 cap. The public line names the
+// setting, and the setting it names lets the real client pay Pro.
+// ------------------------------------------------------------
+
+const CAP_NOTE_FIXED =
+  'The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment above $1 by default, so a buyer paying 49 USDC for Pro raises that cap in the client config: spendControls: { maxAmountPerPayment: "$49" }.';
+
+test("client cap: the public line is the fixed text, built from the Pro price", () => {
+  assert.equal(proUsdcClientCapNote(), CAP_NOTE_FIXED);
+  assert.equal(proUsdcClientCapSetting(), 'spendControls: { maxAmountPerPayment: "$49" }');
+  assert.ok(proUsdcClientCapSnippet().includes(proUsdcClientCapSetting()));
+  assert.doesNotMatch(CAP_NOTE_FIXED, /\b(we|our|us)\b/i);
+});
+
+for (const door of DOORS.slice(0, 2)) {
+  test(`client cap, ${door.name}: the client's default cap refuses to sign; the named setting signs and the payment settles`, async () => {
+    const w = door.make();
+    const required = (await w.unsigned()).headers.get("PAYMENT-REQUIRED")!;
+    const account = privateKeyToAccount(generatePrivateKey());
+    await assert.rejects(standardPaymentSignature(required, account, "default"), /maxAmountPerPayment/);
+    await assert.rejects(standardPaymentSignature(required, account, { maxAmountPerPayment: "$48" }), /maxAmountPerPayment/);
+    const header = await standardPaymentSignature(required, account, { maxAmountPerPayment: "$49" });
+    const res = await w.pay(header);
+    assert.equal(res.status, 200, await res.text());
+    assert.equal(w.settles.length, 1);
+  });
+
+  test(`client cap, ${door.name}: the 402 body and PAYMENT-REQUIRED carry the line in resource.description; accepts unchanged`, async () => {
+    const w = door.make();
+    const res = await w.unsigned();
+    const body = (await res.json()) as { resource: { description: string }; accepts: unknown[] };
+    const header = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8")) as typeof body;
+    assert.ok(body.resource.description.endsWith(` ${CAP_NOTE_FIXED}`), body.resource.description);
+    assert.equal(header.resource.description, body.resource.description);
+    assert.deepEqual(body.accepts, [paymentRequirements({ amount: PRO_USDC_PRICE_ATOMIC, payTo: PRO_USDC_PAY_TO })]);
+  });
+}
+
+test("client cap: the line is on /pricing, llms.txt, llms-full.txt, /docs/api and openapi (both Pro routes)", async () => {
+  const html = renderToStaticMarkup(ProUsdcOffer());
+  assert.ok(html.includes('data-testid="pro-usdc-client-cap"'));
+  assert.ok(html.replace(/&quot;/g, '"').includes(CAP_NOTE_FIXED));
+  assert.ok(readFileSync(join(ROOT, "public/llms.txt"), "utf8").includes(`- ${CAP_NOTE_FIXED}\n`));
+  const full = await llmsFullGET().text();
+  assert.ok(full.includes(`- ${CAP_NOTE_FIXED}\n`));
+  for (const path of ["/api/v1/billing/pro/usdc", "/api/v1/billing/pro/keyless"]) {
+    const card = apiDocEndpoints().find((e) => e.method === "POST" && e.path === path);
+    assert.ok(card && typeof card.note === "string" && card.note.endsWith(` ${CAP_NOTE_FIXED}`), path);
+  }
+  const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");
+  const flat = (t: string) => t.replace(/\s+/g, " ");
+  for (const [start, end] of [
+    ["  /api/v1/billing/pro/usdc:", "  /api/v1/billing/pro/keyless:"],
+    ["  /api/v1/billing/pro/keyless:", "  /api/v1/billing/pro/keyless/recover:"],
+  ]) {
+    const block = openapi.slice(openapi.indexOf(start), openapi.indexOf(end));
+    assert.ok(block.length > 0, start);
+    assert.ok(flat(block).includes(flat(CAP_NOTE_FIXED.replace(proUsdcClientCapSetting(), `\`${proUsdcClientCapSetting()}\``))), start);
+    for (const line of proUsdcClientCapSnippet().split("\n").filter(Boolean)) assert.ok(block.includes(line), `${start}: ${line}`);
+  }
 });

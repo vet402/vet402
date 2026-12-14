@@ -18,6 +18,7 @@ import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import { confirmAccountOpenRows, type AccountOpenDecision, type ProOpenHold } from "./pro-open-confirm";
 import {
   PRO_USDC_AFTER_SETTLE_MS,
@@ -210,7 +211,8 @@ function challenge(error?: string) {
     resource: {
       url: `https://vet402.com${PRO_USDC_PATH}`,
       description:
-        "30 days of vet402 Pro for the account that owns this API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal.",
+        "30 days of vet402 Pro for the account that owns this API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
+        ` ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },

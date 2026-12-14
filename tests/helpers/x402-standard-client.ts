@@ -13,7 +13,7 @@ import type { LocalAccount } from "viem/accounts";
 
 type CoreClient = {
   x402Client: {
-    fromConfig(config: { schemes: { network: string; client: unknown }[]; spendControls?: false }): {
+    fromConfig(config: { schemes: { network: string; client: unknown }[]; spendControls?: false | { maxAmountPerPayment?: string | false } }): {
       createPaymentPayload(paymentRequired: unknown): Promise<unknown>;
     };
   };
@@ -49,14 +49,21 @@ const lib = load();
 /** The @x402/evm version that signs in these tests. */
 export const STANDARD_CLIENT_EVM_VERSION = lib.evmVersion;
 
-/** PAYMENT-REQUIRED (base64) → the standard client's PAYMENT-SIGNATURE (base64), signed by `account`. */
-export async function standardPaymentSignature(paymentRequiredHeader: string, account: LocalAccount): Promise<string> {
+/**
+ * PAYMENT-REQUIRED (base64) → the standard client's PAYMENT-SIGNATURE (base64), signed by `account`.
+ * spendControls defaults to false: the client's default $1 cap per payment would refuse Pro (49 USDC) before
+ * signing. It is a client-side policy and does not change the signed authorization. Pass "default" to leave
+ * the client's own default in place, or an object to set it.
+ */
+export async function standardPaymentSignature(
+  paymentRequiredHeader: string,
+  account: LocalAccount,
+  spendControls: false | "default" | { maxAmountPerPayment?: string | false } = false,
+): Promise<string> {
   const paymentRequired = lib.http.decodePaymentRequiredHeader(paymentRequiredHeader);
-  // spendControls: the client's default $1 cap per payment would refuse Pro (49 USDC) before signing.
-  // It is a client-side policy and does not change the signed authorization.
   const client = lib.core.x402Client.fromConfig({
     schemes: [{ network: "eip155:*", client: new lib.evm.ExactEvmScheme(account) }],
-    spendControls: false,
+    ...(spendControls === "default" ? {} : { spendControls }),
   });
   const payload = await client.createPaymentPayload(paymentRequired);
   return lib.http.encodePaymentSignatureHeader(payload);
