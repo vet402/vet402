@@ -336,7 +336,8 @@ test("L3: a received row resent with its value in hex is a fixed 400, not an int
   const text = await res.text();
   assert.equal(res.status, 400, text);
   assert.doesNotMatch(text, INTERNAL_TEXT);
-  assert.equal((JSON.parse(text) as Record<string, unknown>).charged, false);
+  // 受けたが settle 前の行は、払われていないとは言えない（④ で charged:false から "unknown" に）。
+  assert.equal((JSON.parse(text) as Record<string, unknown>).charged, "unknown");
   assert.equal(w.settles.length, 0);
 });
 
@@ -371,5 +372,99 @@ test("L4: when the row store cannot be read, a new, a resent, and a forged signa
       assert.doesNotMatch(text, /connection terminated/);
     }
   }
+  assert.equal(w.settles.length, 1);
+});
+
+// ④（2026-12-16 再監査）: 不正な value の 400 でも、charged は既存の行の実際の値にする（払い済みに false と言わない）。
+async function insertReceivedFor(store: ReturnType<typeof createMemorySellerPlanStore>, header: string) {
+  const auth = (JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { authorization: Eip3009Authorization } })
+    .payload.authorization;
+  await store.insertReceived({
+    ...authorizationKey(SELLER_PLAN_NETWORK, auth),
+    authHash: authHash(auth),
+    host: HOST,
+    payTo: auth.to.toLowerCase(),
+    valueAtomic: auth.value,
+    tier: "29",
+    validAfter: Number(auth.validAfter),
+    validBefore: Number(auth.validBefore),
+  });
+  return auth;
+}
+
+test("④: a paid authorization resent with its value in hex is 400 with charged true, and no settle", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("b1"));
+  assert.equal((await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps)).status, 200);
+  const hex = `0x${BigInt(SELLER_PLAN_TIER_29.amountAtomic).toString(16)}`;
+  for (const listedNow of [true, false]) {
+    w.listed.now = listedNow;
+    for (const value of [hex, Number(SELLER_PLAN_TIER_29.amountAtomic)]) {
+      const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, value) }), w.deps);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.equal(body.error, "authorization_value_invalid");
+      assert.equal(body.charged, true, `${JSON.stringify(value)} ${JSON.stringify(body)}`);
+    }
+  }
+  const limited = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, hex) }), { ...w.deps, rateLimit: denyAll });
+  assert.equal(limited.status, 429);
+  assert.equal(((await limited.json()) as Record<string, unknown>).charged, true);
+  assert.equal(w.settles.length, 1);
+});
+
+test("④: an unresolved row resent with a hex value is 400 charged unknown; no row is charged false; unreadable is unknown", async () => {
+  const w = world(["unknown_lost"]);
+  await prove(w.deps);
+  const header = await sig(nonce("b2"));
+  assert.equal((await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps)).status, 503);
+  const hex = `0x${BigInt(SELLER_PLAN_TIER_29.amountAtomic).toString(16)}`;
+  const pending = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, hex) }), w.deps);
+  assert.equal(pending.status, 400);
+  assert.equal(((await pending.json()) as Record<string, unknown>).charged, "unknown");
+
+  // 受けたが settle 前の行も結果待ちと同じく "unknown"（チェーンを読まずには払われていないと言えない）。
+  // host ごとに開いた行は 1 つなので、別の world で作る。
+  const w2 = world(["settled"]);
+  await prove(w2.deps);
+  const received = await sig(nonce("b3"));
+  await insertReceivedFor(w2.store, received);
+  assert.equal((await w2.store.get(authorizationKey(SELLER_PLAN_NETWORK, (JSON.parse(Buffer.from(received, "base64").toString("utf8")) as { payload: { authorization: Eip3009Authorization } }).payload.authorization)))?.state, "received");
+  const r = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(received, hex) }), w2.deps);
+  assert.equal(r.status, 400);
+  assert.equal(((await r.json()) as Record<string, unknown>).charged, "unknown");
+  assert.equal(w2.settles.length, 0);
+
+  const none = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(await sig(nonce("b4")), hex) }), w.deps);
+  assert.equal(none.status, 400);
+  assert.equal(((await none.json()) as Record<string, unknown>).charged, false);
+
+  const broken: SellerPlanDeps = {
+    ...w.deps,
+    store: { ...w.deps.store, get: async () => { throw new Error("connection terminated unexpectedly"); } },
+  };
+  const unreadable = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, hex) }), broken);
+  const ub = await unreadable.text();
+  assert.equal(unreadable.status, 400);
+  assert.equal((JSON.parse(ub) as Record<string, unknown>).charged, "unknown");
+  assert.doesNotMatch(ub, /connection terminated/);
+  assert.equal(w.settles.length, 1);
+});
+
+test("④: a forged signature on a paid from and nonce with a hex value does not read charged true", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("b5"));
+  assert.equal((await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps)).status, 200);
+  const decoded = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { signature: string; authorization: { value: unknown } } };
+  const s = decoded.payload.signature;
+  decoded.payload.signature = `${s.slice(0, -4)}${s.slice(-4) === "0000" ? "1111" : "0000"}`;
+  decoded.payload.authorization.value = `0x${BigInt(SELLER_PLAN_TIER_29.amountAtomic).toString(16)}`;
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify(decoded)).toString("base64") }), w.deps);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(res.status, 400);
+  assert.notEqual(body.charged, true);
+  assert.equal(body.tx, undefined);
   assert.equal(w.settles.length, 1);
 });

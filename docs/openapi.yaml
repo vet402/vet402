@@ -8570,8 +8570,11 @@ paths:
             host_invalid, host_required, or authorization_value_invalid
             (`payload.authorization.value` is not a decimal string of a
             positive integer, for example hex, a JSON number, negative, or
-            with a fraction). Body `{ "error", "charged": false, "detail" }`.
-            Not settled.
+            with a fraction). Body `{ "error", "charged", "detail" }`. Not
+            settled by this call. `charged` is false unless vet402 already
+            received the same `from` and `nonce` for the host: then true if
+            that payment settled, `unknown` if it is not finished or the
+            records cannot be read.
         "402":
           description: >
             Payment required, or the signature was refused before settle.

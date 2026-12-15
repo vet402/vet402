@@ -99,22 +99,11 @@ const SAME_SIGNATURE_LIMITED_DETAIL =
  * 制限は settle の前なので、新しい署名・壊れた署名・偽の署名・別の host の行は false のまま。制限中は settle もチェーンも読まない（行を 1 つ読み、署名を確かめるだけ）。
  */
 async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promise<LimitedCharge> {
-  const no: LimitedCharge = { charged: false };
   const header = request.headers.get("PAYMENT-SIGNATURE");
-  if (!header) return no;
+  if (!header) return { charged: false };
   const read = readHost(request);
-  if ("error" in read || !read.host) return no;
-  try {
-    // 既存の行と同じ認可で、署名がその from のものと確かめられたときだけ行を読む（2026-12-16 再監査 H1 と同じ照合）。
-    const resent = await receivedRow(deps.store, header);
-    const row = resent?.row;
-    if (!row || row.host !== read.host) return no;
-    if (row.state === "settled") return { charged: true, received: true };
-    if (row.state === "failed") return no;
-    return { charged: "unknown", received: true };
-  } catch {
-    return { charged: "unknown" };
-  }
+  if ("error" in read || !read.host) return { charged: false };
+  return chargeOfHeader(deps.store, header, read.host);
 }
 
 /**
@@ -125,30 +114,82 @@ async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promi
  * 偽の from・nonce では null（今までどおりの検査へ進む）。
  */
 async function receivedRow(store: SellerPlanStore, header: string): Promise<{ intake: Intake; row: SellerAuthRow } | null> {
-  if (authorizationValueMalformed(header)) return null;
-  let payment: BasePaymentPayload;
-  let auth: Eip3009Authorization;
+  const match = await matchRow(store, header);
+  return match.kind === "matched" ? { intake: match.intake, row: match.row } : null;
+}
+
+/**
+ * ヘッダの from・nonce で引いた行と、ヘッダの照合結果。
+ * none: 行が無い（または from・nonce が読めない）。matched: 認可が行と同じ（authHash）で署名もその from のもの。
+ * forged: value は読めたが、認可か署名が行と合わない（この署名の持ち主の払いではない）。
+ * unverified: 行はあるが、value が整数として読めず照合できない（2026-12-16 再監査 ④）。
+ * store が読めないときは RowStoreUnreadable を投げる。
+ */
+type RowMatch =
+  | { kind: "none" }
+  | { kind: "matched"; intake: Intake; row: SellerAuthRow }
+  | { kind: "forged"; row: SellerAuthRow }
+  | { kind: "unverified"; row: SellerAuthRow };
+
+/** 10 進・hex の文字列、安全な整数の数値を、10 進の文字列に揃える。正の整数でなければ null。 */
+function decimalValueOf(value: unknown): string | null {
+  let n: bigint;
+  if (typeof value === "string" && /^(\d+|0x[0-9a-fA-F]+)$/.test(value)) n = BigInt(value);
+  else if (typeof value === "number" && Number.isSafeInteger(value)) n = BigInt(value);
+  else return null;
+  return n > 0n ? n.toString() : null;
+}
+
+async function matchRow(store: SellerPlanStore, header: string): Promise<RowMatch> {
+  let raw: { payload?: { authorization?: Record<string, unknown>; signature?: unknown } } & Record<string, unknown>;
   try {
-    payment = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as BasePaymentPayload;
-    const pl = (payment as { payload?: { authorization?: Eip3009Authorization; signature?: unknown } }).payload;
-    const a = pl?.authorization;
-    if (!a || typeof a.from !== "string" || typeof a.nonce !== "string" || typeof pl?.signature !== "string") return null;
-    auth = a;
+    raw = JSON.parse(Buffer.from(header, "base64").toString("utf8"));
   } catch {
-    return null;
+    return { kind: "none" };
   }
+  const pl = raw?.payload;
+  const a = pl?.authorization;
+  if (!a || typeof a.from !== "string" || typeof a.nonce !== "string") return { kind: "none" };
   let key: AuthorizationKey;
-  let hash: string;
   try {
-    key = authorizationKey(SELLER_PLAN_NETWORK, auth);
-    hash = authHash(auth);
+    key = authorizationKey(SELLER_PLAN_NETWORK, { from: a.from, nonce: a.nonce });
   } catch {
-    return null;
+    return { kind: "none" };
   }
   const row = await readRow(store, key);
-  if (!row || row.authHash !== hash) return null;
-  if (!(await checkSignature(payment))) return null;
-  return { intake: { payment, auth, key, hash }, row };
+  if (!row) return { kind: "none" };
+  const value = decimalValueOf(a.value);
+  if (value === null || typeof pl?.signature !== "string") return { kind: "unverified", row };
+  const auth = { ...a, value } as Eip3009Authorization;
+  let hash: string;
+  try {
+    hash = authHash(auth);
+  } catch {
+    return { kind: "unverified", row };
+  }
+  if (row.authHash !== hash) return { kind: "forged", row };
+  const payment = { ...raw, payload: { ...pl, authorization: auth } } as unknown as BasePaymentPayload;
+  if (!(await checkSignature(payment))) return { kind: "forged", row };
+  return { kind: "matched", intake: { payment, auth, key, hash }, row };
+}
+
+/**
+ * 断り（429・400）に書く charged を、既存の行の実際の値にする（2026-12-16 再監査 N2・④）。
+ * settled は true、failed は false、それ以外（結果待ち・settle 前・released）は "unknown"。
+ * 行が無い・別の host の行・偽の署名は false。照合できない・store が読めないときは "unknown"。
+ */
+async function chargeOfHeader(store: SellerPlanStore, header: string, host: string): Promise<LimitedCharge> {
+  let match: RowMatch;
+  try {
+    match = await matchRow(store, header);
+  } catch {
+    return { charged: "unknown" };
+  }
+  if (match.kind === "none" || match.kind === "forged" || match.row.host !== host) return { charged: false };
+  if (match.kind === "unverified") return { charged: "unknown" };
+  if (match.row.state === "settled") return { charged: true, received: true };
+  if (match.row.state === "failed") return { charged: false };
+  return { charged: "unknown", received: true };
 }
 
 /** 行を読む store が落ちている（2026-12-16 再監査 L4）。呼び出し側は settle せず 503 charged "unknown" を返す。 */
@@ -204,11 +245,11 @@ function authorizationValueMalformed(header: string): boolean {
   }
 }
 
-function authorizationValueInvalid(): NextResponse {
+function authorizationValueInvalid(charge: LimitedCharge): NextResponse {
   return json(
     {
       error: "authorization_value_invalid",
-      charged: false,
+      charged: charge.charged,
       detail: "authorization.value must be the price in USDC atomic units as a decimal string, such as \"29000000\". Nothing was settled by this call.",
     },
     400,
@@ -676,7 +717,8 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (!read.host) return json({ error: "host_required", charged: false }, 400);
 
   const nowSec = Math.floor(now() / 1000);
-  if (authorizationValueMalformed(header)) return authorizationValueInvalid();
+  // 400 でも settle はしない。charged は、同じ from・nonce の既存の行の実際の値（2026-12-16 再監査 ④）。
+  if (authorizationValueMalformed(header)) return authorizationValueInvalid(await chargeOfHeader(deps.store, header, read.host));
   let resent: Awaited<ReturnType<typeof receivedRow>>;
   try {
     resent = await receivedRow(deps.store, header);
