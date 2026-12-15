@@ -11,6 +11,7 @@ import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
 import { recoveryMessageHash } from "./pro-keyless-directory";
+import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -67,7 +68,8 @@ function challenge(error?: string) {
     resource: {
       url: `https://vet402.com${PRO_KEYLESS_PATH}`,
       description:
-        "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal.",
+        "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
+        ` ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -258,7 +260,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
     return refuse402(request, "valid_before_too_late");
   }
-  if (Number(auth.validBefore) - Number(auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC) {
+  if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
     return refuse402(request, "authorization_window_too_long");
   }
   if (!(await checkSignature(payment))) return refuse402(request, "signature_does_not_match_from");

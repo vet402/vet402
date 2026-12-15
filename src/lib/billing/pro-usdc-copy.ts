@@ -53,3 +53,31 @@ export const PRO_KEYLESS_DOCS_HREF = `/docs/api#${apiEndpointId("POST", PRO_KEYL
 
 /** Anchor of POST /api/v1/billing/pro/usdc on /docs/api. Same id function as the endpoint card. */
 export const PRO_USDC_DOCS_HREF = `/docs/api#${apiEndpointId("POST", PRO_USDC_PATH)}`;
+
+/**
+ * Buyer-side cap (2026-12-14). The x402Client in @x402/core refuses to sign a payment above $1 by default
+ * (DEFAULT_MAX_AMOUNT_PER_PAYMENT "$1"; option spendControls.maxAmountPerPayment: Money | false; checked in
+ * @x402/core 2.27.0 and 2.31.0, README "Spend controls"). @x402/fetch's wrapFetchWithPaymentFromConfig takes the
+ * same config. tests/eip3009-window-standard-client.test.ts signs Pro with the real client at this cap.
+ */
+export function proUsdcClientCapSetting(): string {
+  return `spendControls: { maxAmountPerPayment: "$${proUsdcWholeUnits()}" }`;
+}
+
+/** One public line next to the Pro payment terms. No we/our/us. */
+export function proUsdcClientCapNote(): string {
+  return `The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment above $1 by default, so a buyer paying ${proUsdcWholeUnits()} USDC for Pro raises that cap in the client config: ${proUsdcClientCapSetting()}.`;
+}
+
+/** The client config as one code sample for the docs. */
+export function proUsdcClientCapSnippet(): string {
+  return [
+    `import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";`,
+    `import { ExactEvmScheme } from "@x402/evm/exact/client";`,
+    ``,
+    `const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {`,
+    `  schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],`,
+    `  ${proUsdcClientCapSetting()},`,
+    `});`,
+  ].join("\n");
+}
