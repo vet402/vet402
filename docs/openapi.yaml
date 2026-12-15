@@ -8537,9 +8537,16 @@ paths:
         a resend. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
-        `revenue_4w_atomic`. Calls that name a host or carry a signature
-        are limited to 30 a minute per caller; past that the call is 429 `rate_limited` with `charged` false
-        and a `Retry-After` header, before settle.
+        `revenue_4w_atomic`. Every call to this route (the catalog, a host's
+        price, and a signature) is limited to 30 a minute per caller; past that
+        the call is 429 `rate_limited` with a `Retry-After` header, before
+        settle. `charged` is false, except when the call resends a signature
+        vet402 already received for that host: then `charged` is true if it
+        settled or `unknown` if it is not finished; send that same signature
+        again after `Retry-After` to read the result. When vet402 cannot read
+        its records for a signed call, `charged` is `unknown`. A host that is not in
+        the catalog is 404 `host_not_listed` for a new signature; a signature
+        already received for it still returns its result.
       parameters:
         - in: query
           name: host
@@ -8555,7 +8562,9 @@ paths:
             Seller plan applied for the host. `renews` is false. `extended` is
             false when the same signature is sent again.
         "202":
-          description: The same signature is still unresolved. Do not pay again.
+          description: >
+            The same signature is still unresolved. Do not pay again. Send the
+            same signature again after the `Retry-After` header (2 seconds).
         "400":
           description: host_invalid or host_required. charged false.
         "402":

@@ -1,0 +1,175 @@
+// 売り手枠の差分監査（2026-12-16）の N1・N2 を固定する。
+// N1 払い済みの署名の再送は、host が目録から外れていても既存の行の結果を返す（404「Nothing was charged」にしない）。
+//    新しい署名で目録に無い host は、これまでどおり 404。
+// N2 回数制限に当たった既存の署名の再送に charged:false と言わない。結果待ちの 202 には Retry-After がある。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import type { Hex } from "viem";
+import { getAddress } from "viem";
+
+import { PRO_USDC_PAY_TO } from "@/lib/billing/pro-usdc-plan";
+import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
+import { SELLER_PLAN_NETWORK, SELLER_PLAN_PATH, SELLER_PLAN_TIER_29 } from "@/lib/billing/seller-plan-terms";
+import { authHash, authorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
+import {
+  handleSellerPlan,
+  handleSellerPlanProof,
+  handleSellerPlanProofConfirm,
+  type SellerPlanDeps,
+} from "@/lib/billing/seller-plan-core";
+import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
+import { paymentRequirements } from "@/lib/x402/base-usdc";
+import { FakeBaseChain, facilitatorFor, headerFor, signAuthorization, type SettleMode } from "./helpers/pro-usdc-fakes";
+
+const T0 = Date.parse("2026-12-12T00:00:00.000Z");
+const HOST = "shop.example";
+const nonce = (b: string) => `0x${b.repeat(32)}` as Hex;
+const allowAll = async (_key: string, limit: number) => ({ allowed: true, limit, remaining: limit, resetAt: 0 });
+const denyAll = async (_key: string, limit: number) => ({ allowed: false, limit, remaining: 0, resetAt: 0, retryAfter: 17 });
+
+function post(path: string, headers: Record<string, string> = {}) {
+  return new NextRequest(`https://vet402.com${path}`, { method: "POST", headers });
+}
+const payReq = (host: string, headers: Record<string, string> = {}) => post(`${SELLER_PLAN_PATH}?host=${host}`, headers);
+
+async function sig(n: Hex) {
+  const to = getAddress(PRO_USDC_PAY_TO);
+  const value = SELLER_PLAN_TIER_29.amountAtomic;
+  const s = await signAuthorization({ nonce: n, validAfter: T0 / 1000 - 600, validBefore: T0 / 1000 + 600, value, to });
+  s.payload.accepted = paymentRequirements({ amount: value, payTo: to });
+  return headerFor(s);
+}
+
+function world(modes: SettleMode[]) {
+  const clock = { ms: T0 };
+  const store = createMemorySellerPlanStore({ now: () => clock.ms });
+  const chain = new FakeBaseChain(() => Math.floor(clock.ms / 1000));
+  const settles: { key: string; request: number }[] = [];
+  let i = 0;
+  const f = facilitatorFor(chain, { mode: () => modes[Math.min(i++, modes.length - 1)]!, calls: settles, request: 0 });
+  const listed = { now: true };
+  const deps: SellerPlanDeps = {
+    // 目録から外れる（listed が後から false になる）ことを表す。ほかは同じ memory store。
+    store: { ...store, listed: async () => listed.now },
+    nowMs: () => clock.ms,
+    verifyPayment: f.verifyPayment as unknown as SellerPlanDeps["verifyPayment"],
+    settlePayment: f.settlePayment as unknown as SellerPlanDeps["settlePayment"],
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: createProUsdcChainResolver(chain),
+    rateLimit: allowAll,
+  };
+  return { store, chain, settles, deps, listed, clock };
+}
+
+async function prove(deps: SellerPlanDeps, host = HOST) {
+  const issued = await (await handleSellerPlanProof(post("/p"), deps, { host })).json();
+  const ok = await handleSellerPlanProofConfirm(
+    post("/c"),
+    { ...deps, fetchImpl: async () => new Response(issued.token as string, { status: 200 }) },
+    { host },
+  );
+  assert.equal(ok.status, 200);
+}
+
+test("N1: a paid signature sent again after the host left the catalog returns the existing result, not 404", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("d1"));
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(first.status, 200, JSON.stringify(await first.clone().json()));
+  assert.equal(w.settles.length, 1);
+
+  w.listed.now = false;
+  const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  const body = (await again.json()) as Record<string, unknown>;
+  assert.notEqual(again.status, 404, JSON.stringify(body));
+  assert.equal(again.status, 200, JSON.stringify(body));
+  assert.notEqual(body.error, "host_not_listed");
+  assert.doesNotMatch(JSON.stringify(body), /Nothing was charged/);
+  assert.equal(body.extended, false);
+  assert.equal(w.settles.length, 1);
+});
+
+test("N1: a received row that was never settled is not settled for a host that left the catalog", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("d6"));
+  const auth = (JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { authorization: Eip3009Authorization } })
+    .payload.authorization;
+  assert.equal(
+    await w.store.insertReceived({
+      ...authorizationKey(SELLER_PLAN_NETWORK, auth),
+      authHash: authHash(auth),
+      host: HOST,
+      payTo: auth.to.toLowerCase(),
+      valueAtomic: auth.value,
+      tier: "29",
+      validAfter: Number(auth.validAfter),
+      validBefore: Number(auth.validBefore),
+    }),
+    true,
+  );
+  w.listed.now = false;
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(res.status, 404, JSON.stringify(body));
+  assert.equal(body.charged, false);
+  assert.equal(w.settles.length, 0);
+});
+
+test("N1: a new signature for a host that is not in the catalog is still 404 before settle", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  w.listed.now = false;
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(nonce("d2")) }), w.deps);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(res.status, 404, JSON.stringify(body));
+  assert.equal(body.error, "host_not_listed");
+  assert.equal(body.charged, false);
+  // 壊れた署名でも、目録に無い host に値段（402）を見せない。
+  const broken = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": "bm90LWpzb24=" }), w.deps);
+  assert.equal(broken.status, 404);
+  const noSig = await handleSellerPlan(payReq(HOST), w.deps);
+  assert.equal(noSig.status, 404);
+  assert.equal(w.settles.length, 0);
+});
+
+test("N2: a rate limited resend of a paid signature does not say charged false; a new signature still does", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("d3"));
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(first.status, 200);
+
+  const limitedDeps: SellerPlanDeps = { ...w.deps, rateLimit: denyAll };
+  const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), limitedDeps);
+  const body = (await again.json()) as Record<string, unknown>;
+  assert.equal(again.status, 429);
+  assert.equal(again.headers.get("Retry-After"), "17");
+  assert.equal(body.error, "rate_limited");
+  assert.equal(body.charged, true, JSON.stringify(body));
+
+  const fresh = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": await sig(nonce("d4")) }), limitedDeps);
+  assert.equal(fresh.status, 429);
+  assert.deepEqual(await fresh.json(), { error: "rate_limited", charged: false });
+  assert.equal(w.settles.length, 1);
+});
+
+test("N2: an unresolved signature sent again is 202 with Retry-After, and a rate limited resend of it says charged unknown", async () => {
+  const w = world(["unknown_lost"]);
+  await prove(w.deps);
+  const header = await sig(nonce("d5"));
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(first.status, 503, JSON.stringify(await first.clone().json()));
+
+  const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(again.status, 202, JSON.stringify(await again.clone().json()));
+  assert.equal(again.headers.get("Retry-After"), "2");
+
+  const limited = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), { ...w.deps, rateLimit: denyAll });
+  const body = (await limited.json()) as Record<string, unknown>;
+  assert.equal(limited.status, 429);
+  assert.equal(body.charged, "unknown", JSON.stringify(body));
+});

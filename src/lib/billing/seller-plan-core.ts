@@ -75,17 +75,61 @@ async function ipLimited(
   bucket: string,
   limit: number,
   windowMs: number,
+  chargedOf: () => Promise<LimitedCharge> = async () => ({ charged: false }),
 ): Promise<NextResponse | null> {
   const ip = getClientIp(request) ?? "unknown";
   const consume = deps.rateLimit ?? consumeIpRateLimit;
   const result = await consume(`${bucket}:${ip}`, limit, windowMs);
   if (result.allowed) return null;
   const retryAfter = String(result.retryAfter ?? Math.ceil(windowMs / 1000));
-  if (result.unavailable) return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": retryAfter });
-  return json({ error: "rate_limited", charged: false }, 429, { "Retry-After": retryAfter });
+  const { charged, received } = await chargedOf();
+  const detail = received ? { detail: SAME_SIGNATURE_LIMITED_DETAIL } : {};
+  if (result.unavailable) return json({ error: "temporarily_unavailable", charged, ...detail }, 503, { "Retry-After": retryAfter });
+  return json({ error: "rate_limited", charged, ...detail }, 429, { "Retry-After": retryAfter });
 }
 
-type Ctx = { deps: SellerPlanDeps; now: () => number; host: string };
+/** received: その署名を前に受けた行を読めた。読めなかった（store の失敗）ときは charged "unknown" で、received は付けない。 */
+type LimitedCharge = { charged: boolean | "unknown"; received?: boolean };
+
+const SAME_SIGNATURE_LIMITED_DETAIL =
+  "This signature was received before. Do not pay again. Send the same PAYMENT-SIGNATURE after Retry-After to read the result.";
+
+/**
+ * 回数制限に当たった払いの口の呼び出しが、すでに受けた署名の再送なら、その行の charged を返す（2026-12-16 差分監査 N2）。
+ * 制限は settle の前なので、新しい署名・壊れた署名・別の host の行は false のまま。制限中は settle もチェーンも読まない（行を 1 つ読むだけ）。
+ */
+async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promise<LimitedCharge> {
+  const no: LimitedCharge = { charged: false };
+  const header = request.headers.get("PAYMENT-SIGNATURE");
+  if (!header) return no;
+  const read = readHost(request);
+  if ("error" in read || !read.host) return no;
+  let auth: Eip3009Authorization;
+  let key: AuthorizationKey;
+  let hash: string;
+  try {
+    const parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload?: { authorization?: Eip3009Authorization } };
+    const a = parsed.payload?.authorization;
+    if (!a || typeof a.from !== "string" || typeof a.nonce !== "string") return no;
+    auth = a;
+    key = authorizationKey(SELLER_PLAN_NETWORK, auth);
+    hash = authHash(auth);
+  } catch {
+    return no;
+  }
+  try {
+    const row = await deps.store.get(key);
+    if (!row || row.host !== read.host || row.authHash !== hash) return no;
+    if (row.state === "settled") return { charged: true, received: true };
+    if (row.state === "failed") return no;
+    return { charged: "unknown", received: true };
+  } catch {
+    return { charged: "unknown" };
+  }
+}
+
+/** listed: host が今も目録にあるか。false のとき、既存の行は結果を返すだけで、新しく settle しない（2026-12-16 差分監査 N1）。 */
+type Ctx = { deps: SellerPlanDeps; now: () => number; host: string; listed?: boolean };
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string };
 
@@ -307,6 +351,7 @@ function waitUnknown(): NextResponse {
       detail: SAME_SIGNATURE_DETAIL,
     },
     202,
+    { "Retry-After": "2" },
   );
 }
 
@@ -322,6 +367,7 @@ async function chainDecision(c: Ctx, row: SellerAuthRow): Promise<NextResponse |
   const resolved = await resolver.resolve(chainAuth(row));
   if (resolved.kind === "failed") {
     await c.deps.store.markFailed(row, resolved.reason);
+    if (c.listed === false) return hostNotListed();
     return refuseWithQuote(c.deps.store, c.host, resolved.reason);
   }
   if (resolved.kind !== "settled") return null;
@@ -373,12 +419,15 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.host !== c.host) return json({ error: "payment_already_used", charged: false }, 409);
   if (row.authHash !== intake.hash) return json({ error: "authorization_conflict", charged: false }, 409);
   if (row.state === "settled" && row.tx) return grantResponse(c, intake.key, row.tx, row.paymentResponse, false);
-  if (row.state === "failed") return refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
+  const unlisted = c.listed === false;
+  if (row.state === "failed") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_failed");
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
-  if (row.state === "released") return refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
+  if (row.state === "released") return unlisted ? hostNotListed() : refuseWithQuote(c.deps.store, c.host, row.failureReason ?? "payment_released");
   if (row.settleCalls > 0 || row.state === "pending" || row.state === "settling") return waitUnknown();
+  // まだ settle を呼んでいない行（settle 前に落ちた等）。目録に無い host では新しく settle しない（何も引かれていない）。
+  if (unlisted) return hostNotListed();
   return claimAndSettle(c, intake);
 }
 
@@ -504,22 +553,29 @@ async function openAndSettle(c: Ctx, intake: Intake, quote: SellerPlanQuote): Pr
 
 export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
   const now = () => nowOf(deps);
-  const limited = await ipLimited(request, deps, "seller-plan-pay", SELLER_PLAN_PAY_LIMIT, SELLER_PLAN_PAY_WINDOW_MS);
+  const limited = await ipLimited(request, deps, "seller-plan-pay", SELLER_PLAN_PAY_LIMIT, SELLER_PLAN_PAY_WINDOW_MS, () =>
+    limitedCharged(request, deps),
+  );
   if (limited) return limited;
   const read = readHost(request);
   if ("error" in read) return json({ error: "host_invalid", charged: false }, 400);
   const header = request.headers.get("PAYMENT-SIGNATURE");
   if (!header && !read.host) return sellerPlanPaymentRequired(null);
+  // 届ける側が買える listing の無い host の枠には中身（測り直し）が無い。新しい払いは settle の前に断る（2026-12-14 監査 中6・中A）。
+  // ただし、すでに受けた署名の再送は、host が後から目録を外れても既存の行の結果を返す（2026-12-16 差分監査 N1）。
+  // そのため listed は先に読むだけにし、断るのは既存の行を読んだ後（新しい行だけ）。それまでの断りも、目録に無い host には値段（402）でなく 404 を返す。
+  let hostListed = true;
   if (read.host) {
     try {
       if (!(await deps.store.proven(read.host))) return json({ error: "host_not_proven", charged: false }, 403);
-      // 届ける側が買える listing の無い host の枠には中身（測り直し）が無い。払う前に断る（2026-12-14 監査 中6・中A）。
-      if (!(await deps.store.listed(read.host))) return hostNotListed();
+      hostListed = await deps.store.listed(read.host);
     } catch (error) {
       if (isMissingSchemaError(error)) return notReady();
       throw error;
     }
   }
+  if (read.host && !hostListed && !header) return hostNotListed();
+  const refuse = (host: string, reason: string) => (hostListed ? refuseWithQuote(deps.store, host, reason) : hostNotListed());
   if (!header) {
     const loaded = await loadQuote(deps.store, read.host!);
     if (!loaded.ok) return loaded.response;
@@ -535,21 +591,22 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
     payment = parsePaymentHeader(header, nowSec, sellerPlanRequirements(peeked));
   } catch (error) {
     const reason = error instanceof Error ? error.message : "payment_invalid";
-    return refuseWithQuote(deps.store, read.host, reason);
+    return refuse(read.host, reason);
   }
   const intake = intakeOf(payment);
   const auth = intake.auth;
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
-    return refuseWithQuote(deps.store, read.host, "valid_before_too_late");
+    return refuse(read.host, "valid_before_too_late");
   }
   if (Number(auth.validBefore) - Number(auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC) {
-    return refuseWithQuote(deps.store, read.host, "authorization_window_too_long");
+    return refuse(read.host, "authorization_window_too_long");
   }
-  if (!(await checkSignature(payment))) return refuseWithQuote(deps.store, read.host, "signature_does_not_match_from");
+  if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
 
-  const c: Ctx = { deps, now, host: read.host };
+  const c: Ctx = { deps, now, host: read.host, listed: hostListed };
   const existing = await deps.store.get(intake.key);
   if (existing) return continueRow(c, intake, existing);
+  if (!hostListed) return hostNotListed();
 
   const loaded = await loadQuote(deps.store, read.host);
   if (!loaded.ok) return loaded.response;
