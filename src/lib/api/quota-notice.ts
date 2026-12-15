@@ -214,11 +214,46 @@ export function clearQuotaNotice(rateLimit: object): void {
   byResult.delete(rateLimit);
 }
 
+/**
+ * プロセス内の記憶: 鍵・月・段ごとに「もう決まった」（印を取った・印が既にあった・self だった）。
+ * 決まった後の 429 は、鍵の読み取りも INSERT もしない（DB の往復を足さない）。
+ * インスタンスが替われば 1 回だけ読み直す（INSERT が衝突して決まる）。大きくなりすぎたら丸ごと捨てる。
+ */
+const decided = new Set<string>();
+const DECIDED_MAX = 50_000;
+
+function memoKey(level: QuotaRef, apiKeyId: string, period: string): string {
+  return `${level}|${apiKeyId}|${period}`;
+}
+
+/** 返金で印を戻したとき、その鍵の記憶も消す（次にまたいだ回で出す）。 */
+export function forgetQuotaNoticeMemo(level: QuotaRef, apiKeyId: string, period: string): void {
+  decided.delete(memoKey(level, apiKeyId, period));
+}
+
+/** 試験だけが使う（別のインスタンスを模す）。 */
+export function __resetQuotaNoticeMemoForTest(): void {
+  decided.clear();
+}
+
 async function claimOnce(level: QuotaRef, apiKeyId: string, deps: ClaimDeps): Promise<QuotaMark | null> {
+  const period = deps.period();
+  const memo = memoKey(level, apiKeyId, period);
+  if (decided.has(memo)) return null;
   const key = await deps.loadKey(apiKeyId);
-  if (!key || key.ownerRelation === "self") return null;
-  const mark = { level, accountId: key.userId ?? apiKeyId, period: deps.period() };
-  return (await deps.markOnce(mark.level, mark.accountId, mark.period)) ? mark : null;
+  if (!key) return null;
+  const remember = () => {
+    if (decided.size >= DECIDED_MAX) decided.clear();
+    decided.add(memo);
+  };
+  if (key.ownerRelation === "self") {
+    remember();
+    return null;
+  }
+  const mark = { level, accountId: key.userId ?? apiKeyId, period };
+  const won = await deps.markOnce(mark.level, mark.accountId, mark.period);
+  remember();
+  return won ? mark : null;
 }
 
 function freeMonthly(plan: string, apiKeyId: string): boolean {

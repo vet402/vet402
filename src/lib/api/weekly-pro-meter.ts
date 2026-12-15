@@ -49,8 +49,6 @@ export type WeeklyPro = {
   stripe: NotApplied;
   /** 自社の鍵（owner_relation=self）を支払いへ結び付けられたか。 */
   own_key: "ok" | NotApplied;
-  /** 2026-12-16: 月の枠の通知（80%・100%）を受けた口座と、そのうち 30 日以内に Pro を買った口座。loadWeeklyPro だけが付ける。 */
-  quota_notice?: QuotaNoticeFunnelPublic;
 };
 
 /** 通知から Pro の購入までを数える窓（日）。 */
@@ -58,32 +56,6 @@ export const QUOTA_NOTICE_PRO_WINDOW_DAYS = 30;
 
 export type QuotaNoticeLevelCount = { notified: number; pro_within_30d: number };
 export type QuotaNoticeFunnelRaw = { quota80: QuotaNoticeLevelCount; quota100: QuotaNoticeLevelCount };
-export type QuotaNoticeLevelPublic = { notified: RailCount; pro_within_30d: RailCount };
-export type QuotaNoticeFunnelPublic =
-  | NotApplied
-  | { quota80: QuotaNoticeLevelPublic; quota100: QuotaNoticeLevelPublic; window_days: number; note: string };
-
-export const QUOTA_NOTICE_FUNNEL_NOTE =
-  "Accounts on the free plan that got the monthly quota notice in this week: quota80 at 80% of the quota, quota100 at the first 429 of the month. pro_within_30d counts those accounts that started Pro within 30 days after the notice. vet402's own accounts are left out. For notices less than 30 days old the window is still open. A count of 1 or 2 is shown as suppressed_lt3.";
-
-/** 段ごとに。口座が 1〜2 のときは数を出さない（購入の数も一緒に伏せる）。 */
-export function gateQuotaNoticeFunnel(raw: QuotaNoticeFunnelRaw | null): QuotaNoticeFunnelPublic {
-  if (!raw) return NOT_APPLIED;
-  const level = (c: QuotaNoticeLevelCount): QuotaNoticeLevelPublic => {
-    const hidden = c.notified > 0 && c.notified < PRO_PUBLIC_MIN_WALLETS;
-    return {
-      notified: hidden ? SUPPRESSED_LT3 : c.notified,
-      pro_within_30d: hidden ? SUPPRESSED_LT3 : gateCount(c.pro_within_30d, c.pro_within_30d),
-    };
-  };
-  return {
-    quota80: level(raw.quota80),
-    quota100: level(raw.quota100),
-    window_days: QUOTA_NOTICE_PRO_WINDOW_DAYS,
-    note: QUOTA_NOTICE_FUNNEL_NOTE,
-  };
-}
-
 export type CallerDailySummary = {
   top10: { n: number; p50: number | null; p90: number | null; max: number | null };
   rank: { "1": number | null; "5": number | null; "10": number | null };
@@ -426,6 +398,7 @@ async function columnPresent(db: AppDb, table: string, column: string): Promise<
 }
 
 /**
+ * 社内向け（特命の集計）。公開の /api/v1/usage/weekly には出さない。読むのは scripts/quota-notice-weekly.ts だけ。
  * 週（notified_at が [weekStart, weekEnd)）に通知を受けた口座と、そのうち通知の後 30 日以内（granted_at が
  * notified_at より後で notified_at + 30 日以下）に Pro の付与（pro_usdc_grants）があった口座を段ごとに数える。
  * self の鍵を持つ口座は数えない。quota_notices か pro_usdc_grants が無ければ null（0 と混ぜない）。
@@ -469,11 +442,6 @@ export async function loadQuotaNoticeFunnel(db: AppDb, weekStart: string, weekEn
 }
 
 export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: string): Promise<WeeklyPro> {
-  const pro = await loadWeeklyProCore(db, weekStart, weekEnd);
-  return { ...pro, quota_notice: gateQuotaNoticeFunnel(await loadQuotaNoticeFunnel(db, weekStart, weekEnd)) };
-}
-
-async function loadWeeklyProCore(db: AppDb, weekStart: string, weekEnd: string): Promise<WeeklyPro> {
   const present = await presentTables(db, ["x402_overage_payments", "pro_usdc_grants", "api_keys"]);
   if (!present.has("x402_overage_payments")) {
     return buildWeeklyPro({ payments: null, active: null, usage4w: null });

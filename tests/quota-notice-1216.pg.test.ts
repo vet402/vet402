@@ -158,18 +158,18 @@ if (!TEST_DB) {
   test("weekly funnel: purchase 29 days after the notice counts, 31 days does not; 80% and 100% are separate; self is out", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
-    const { loadQuotaNoticeFunnel, loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const { loadQuotaNoticeFunnel } = await import("@/lib/api/weekly-pro-meter");
     const db = getDb()!;
-    const WEEK = "2030-01-07";
-    const END = "2030-01-14";
-    const T = "2030-01-08T12:00:00Z";
+    const WEEK = "2026-11-30";
+    const END = "2026-12-07";
+    const T = "2026-12-01T12:00:00Z";
     const day = 86_400_000;
     const at = (d: number) => new Date(Date.parse(T) + d * day).toISOString();
     const acct = async (rel: "self" | "external", level: string, grantDay: number | null) => {
       const { userId } = await seed(rel, 0);
       await db.execute(sql`
         INSERT INTO quota_notices (account_id, period, level, notified_at)
-        VALUES (${userId}::uuid, '2030-01', ${level}, ${T}::timestamptz)
+        VALUES (${userId}::uuid, '2026-12', ${level}, ${T}::timestamptz)
       `);
       if (grantDay !== null) {
         await db.execute(sql`
@@ -192,14 +192,20 @@ if (!TEST_DB) {
       quota80: { notified: 3, pro_within_30d: 1 },
       quota100: { notified: 4, pro_within_30d: 2 },
     });
-    const pro = await loadWeeklyPro(db, WEEK, END);
-    const qn = pro.quota_notice as Exclude<typeof pro.quota_notice, "not_applied" | undefined>;
-    assert.ok(qn && typeof qn === "object");
-    {
-      assert.deepEqual(qn.quota80, { notified: 3, pro_within_30d: "suppressed_lt3" });
-      assert.deepEqual(qn.quota100, { notified: 4, pro_within_30d: "suppressed_lt3" });
-      assert.equal(qn.window_days, 30);
-    }
+    // 社内向けの集計（スクリプト）は同じ数を出す。
+    const { readQuotaNoticeWeeks } = await import("../scripts/quota-notice-weekly");
+    const weeks = await readQuotaNoticeWeeks(WEEK, 1);
+    assert.deepEqual(weeks, [{ week_start: WEEK, week_end: END, ...raw! }]);
+    // 公開の /api/v1/usage/weekly には、この欄が無い。
+    const { GET } = await import("@/app/api/v1/usage/weekly/route");
+    const { NextRequest } = await import("next/server");
+    const res = await GET(new NextRequest(`https://vet402.com/api/v1/usage/weekly?week=${WEEK}`));
+    const text = await res.text();
+    assert.equal(res.status, 200, text.slice(0, 300));
+    const body = JSON.parse(text);
+    assert.ok(body.pro && typeof body.pro === "object");
+    assert.equal("quota_notice" in body.pro, false);
+    assert.doesNotMatch(text, /quota_notice|quota80|quota100/);
   });
 
   test("without quota_notices: the 80% notice still comes once, the weekly field is not_applied", async () => {
@@ -207,7 +213,7 @@ if (!TEST_DB) {
     const { join } = await import("node:path");
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
-    const { loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const { loadQuotaNoticeFunnel } = await import("@/lib/api/weekly-pro-meter");
     const db = getDb()!;
     await db.execute(sql`DROP TABLE IF EXISTS quota_notices`);
     try {
@@ -220,7 +226,7 @@ if (!TEST_DB) {
       assert.equal(c.body.quota_notice?.level, "quota80");
       const d = await call(key2);
       assert.equal(d.body.quota_notice, undefined);
-      assert.equal((await loadWeeklyPro(db, "2030-01-07", "2030-01-14")).quota_notice, "not_applied");
+      assert.equal(await loadQuotaNoticeFunnel(db, "2026-11-30", "2026-12-07"), null);
     } finally {
       await db.execute(sql.raw(readFileSync(join(process.cwd(), "scripts/sql/2026-12-16-quota-notices.sql"), "utf8")));
     }
@@ -312,5 +318,71 @@ if (!TEST_DB) {
       delete process.env.STRIPE_PRICE_PACK_20;
       delete process.env.STRIPE_SECRET_KEY;
     }
+  });
+
+  test("after the month's mark is known, later 429s read no key and insert nothing", async () => {
+    const guard = await import("@/lib/api/guard");
+    const base = guard.__defaultQuotaNoticeDepsForTest();
+    const n = { loadKey: 0, markOnce: 0 };
+    guard.__setQuotaNoticeDepsForTest({
+      ...base,
+      loadKey: (id) => (n.loadKey++, base.loadKey(id)),
+      markOnce: (l, a, p) => (n.markOnce++, base.markOnce(l, a, p)),
+    });
+    try {
+      const { key } = await seed("external", 3_000);
+      const first = await call(key);
+      assert.equal(first.status, 429);
+      assert.equal(first.headers.get("X-Vet402-Quota-Notice"), "quota100");
+      assert.deepEqual(n, { loadKey: 1, markOnce: 1 });
+      for (let i = 0; i < 3; i++) {
+        const r = await call(key);
+        assert.equal(r.status, 429);
+        assert.equal(r.headers.get("X-Vet402-Quota-Notice"), null);
+      }
+      assert.deepEqual(n, { loadKey: 1, markOnce: 1 }, "no extra round trips after the mark is known");
+      // 別のインスタンス（記憶なし）でも、INSERT が衝突して 1 回で決まり、その後は増えない。
+      const { __resetQuotaNoticeMemoForTest } = await import("@/lib/api/quota-notice");
+      __resetQuotaNoticeMemoForTest();
+      const other = await call(key);
+      assert.equal(other.headers.get("X-Vet402-Quota-Notice"), null);
+      await call(key);
+      assert.deepEqual(n, { loadKey: 2, markOnce: 2 });
+    } finally {
+      guard.__setQuotaNoticeDepsForTest(null);
+    }
+  });
+
+  test("table created mid-month: a mark already in the bucket is recorded, not notified again", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { currentUsagePeriod } = await import("@/lib/api/rate-limit");
+    const { __resetQuotaNoticeMemoForTest } = await import("@/lib/api/quota-notice");
+    const db = getDb()!;
+    const { key, userId } = await seed("external", 2_399);
+    await db.execute(sql`DROP TABLE IF EXISTS quota_notices`);
+    try {
+      const a = await call(key); // 表が無い: 桶で 1 回だけ
+      assert.equal(a.body.quota_notice?.level, "quota80");
+    } finally {
+      await db.execute(sql.raw(readFileSync(join(process.cwd(), "scripts/sql/2026-12-16-quota-notices.sql"), "utf8")));
+    }
+    __resetQuotaNoticeMemoForTest(); // 別のインスタンス
+    await db.execute(sql`
+      UPDATE owner_usage SET count = 2399 WHERE user_id = ${userId}::uuid AND period = ${currentUsagePeriod()}
+    `);
+    const b = await call(key); // 表ができた後に、また 2,400 をまたぐ
+    assert.equal(b.headers.get("X-RateLimit-Used"), "2400");
+    assert.equal(b.body.quota_notice, undefined);
+    assert.equal(b.headers.get("X-Vet402-Quota-Notice"), null);
+    const raw = await db.execute(sql`
+      SELECT level, (now() - notified_at) < interval '1 hour' AS recent FROM quota_notices WHERE account_id = ${userId}::uuid
+    `);
+    const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows) as { level: string; recent: boolean }[];
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].level, "quota80");
+    assert.equal(rows[0].recent, true);
   });
 }

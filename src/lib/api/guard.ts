@@ -17,6 +17,7 @@ import {
   claimQuota100Notice,
   claimQuota80Notice,
   clearQuotaNotice,
+  forgetQuotaNoticeMemo,
   quotaNoticeMark,
   quotaNoticeThreshold,
   quota100NoticeHeaders,
@@ -53,7 +54,26 @@ const defaultQuotaNoticeDeps: ClaimDeps = {
   markOnce: async (level, accountId, period) => {
     const db = getDb();
     if (!db) return false;
+    const bucket = ipBucketKey(quotaMarkKey(level, accountId, period));
     try {
+      // 表を月の途中で作ったとき: 表が無い間に桶で通知を出していたら、表に記録するだけで通知は出さない。
+      // 時刻は桶の作られた時刻（reset_at − 窓）。
+      const prior = rowsOf<{ at: string }>(
+        await db.execute(sql`
+          SELECT (reset_at - make_interval(secs => ${QUOTA_NOTICE_MARK_WINDOW_MS / 1000}))::text AS at
+          FROM ip_rate_limits
+          WHERE bucket_key = ${bucket} AND reset_at > now() AND count >= 1
+          LIMIT 1
+        `),
+      );
+      if (prior.length > 0) {
+        await db.execute(sql`
+          INSERT INTO quota_notices (account_id, period, level, notified_at)
+          VALUES (${accountId}::uuid, ${period}, ${level}, ${prior[0].at}::timestamptz)
+          ON CONFLICT (account_id, period, level) DO NOTHING
+        `);
+        return false;
+      }
       const raw = await db.execute(sql`
         INSERT INTO quota_notices (account_id, period, level)
         VALUES (${accountId}::uuid, ${period}, ${level})
@@ -76,8 +96,9 @@ const defaultQuotaNoticeDeps: ClaimDeps = {
       `);
     } catch (error) {
       if (!isMissingSchemaError(error)) throw error;
-      await db.delete(ipRateLimits).where(eq(ipRateLimits.bucketKey, ipBucketKey(quotaMarkKey(level, accountId, period))));
     }
+    // 表が無かった間の桶も消す（表を作った後に、桶を見て通知を出さない、にならないように）。
+    await db.delete(ipRateLimits).where(eq(ipRateLimits.bucketKey, ipBucketKey(quotaMarkKey(level, accountId, period))));
   },
   prepaidRemaining: async (accountId) => {
     if (!prepaidConfigured()) return 0;
@@ -95,6 +116,11 @@ let quotaNoticeDeps: ClaimDeps = defaultQuotaNoticeDeps;
 /** 試験だけが使う。null で既定に戻す。 */
 export function __setQuotaNoticeDepsForTest(deps: ClaimDeps | null): void {
   quotaNoticeDeps = deps ?? defaultQuotaNoticeDeps;
+}
+
+/** 試験だけが使う（既定の deps を包んで数えるため）。 */
+export function __defaultQuotaNoticeDepsForTest(): ClaimDeps {
+  return defaultQuotaNoticeDeps;
 }
 
 export type AuthorizedContext = {
@@ -234,6 +260,7 @@ export async function refundRateLimitUnits(
     const mark = notice ? quotaNoticeMark(notice) : undefined;
     if (mark && rateLimit.usage - units < quotaNoticeThreshold(rateLimit.limit)) {
       clearQuotaNotice(rateLimit);
+      forgetQuotaNoticeMemo(mark.level, ctx.apiKeyId, mark.period);
       try {
         await quotaNoticeDeps.releaseMark(mark.level, mark.accountId, mark.period);
       } catch (error) {
