@@ -323,7 +323,9 @@ curl -L -H "Authorization: Bearer $DEV_API_KEY" \
 npm run db:push
 
 # Create a production API key
-npm run api-key:create -- --plan free --name "my app"
+# --owner-relation is required: self | related | external | prezenti_grantee
+# (docs/operations/api-key-owner-relation.md)
+npm run api-key:create -- --owner-relation self --plan free --name "my app"
 ```
 
 **Production:** set `APP_ENV=production` explicitly (do not rely on `NODE_ENV` alone).

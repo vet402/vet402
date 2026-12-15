@@ -300,7 +300,9 @@ export default async function PrivacyPage() {
             {/* 2026-10-26 Takeshi 承認。レビュー: 公開は持ち主の人数。締まった月だけを、
                 翌月 3 日 00:00 UTC 以降の最初の読み取りで固定する。削除すると鍵 id は新しい
                 uuid に替わり、relation_snapshot と日ごとの件数は残る。api_usage は課金の記録として残る。
-                2026-12-03: 鍵つきの seller check（GET /api/v1/check と GET /api/v1/decision）も同じ表。課金は変えない。 */}
+                2026-12-03: 鍵つきの seller check（GET /api/v1/check と GET /api/v1/decision）も同じ表。課金は変えない。
+                2026-12-16: 除く鍵の説明は実装どおり。NULL は self 扱いしない。public-stats.ts と client-usage-weekly.ts は
+                owner_relation IS DISTINCT FROM 'self'（self だけ除く）、月次（decision-usage.ts freezeMonthlyDecisionUsage）は何も除かず区分ごと。 */}
             <li>
               <strong>Keyed decision counts</strong> (<code>decision_usage_daily</code>): for decision
               answers made with an API key, a count per key, per UTC day and per chain of the listing
@@ -310,7 +312,14 @@ export default async function PrivacyPage() {
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from
               calls by others. A new key created later for the same account gets the label of the
               other keys of that account, revoked keys included, if those keys carry one and the same label. If not, the new
-              key stays unlabeled. <code>prezenti_grantee</code> is set for an owner matched by hand to a
+              key stays unlabeled. An unlabeled key is not treated as <code>self</code>. Where a public count
+              leaves keys out, it leaves out keys labeled <code>self</code>: <code>/stats</code> and{" "}
+              <code>/api/v1/stats/public</code> leave them out of keyed call totals, key counts and paid plan
+              counts, and <code>/api/v1/usage/weekly</code> leaves them out when it counts key owners for the
+              fewer-than-3 rule and when it counts Pro purchases. Keys labeled <code>related</code>,{" "}
+              <code>external</code> or <code>prezenti_grantee</code> and unlabeled keys are counted there. The
+              public monthly table below leaves no relation out: each relation has its own row, and unlabeled
+              keys are in the unclassified row. <code>prezenti_grantee</code> is set for an owner matched by hand to a
               public record of a Prezenti grant, such as a post on the Celo Forum. Deleting an account
               replaces the key id on these rows with a new random id, and all rows of that account
               share one new random owner id, so the account still counts as one owner. The relation

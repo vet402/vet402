@@ -19,6 +19,12 @@ async function main() {
     } else if (args[i] === "--name" && args[i + 1]) {
       name = args[++i];
     } else if (args[i] === "--owner-relation") {
+      // 2 回渡されたら止める（黙って最後の値を使うと、打ち間違いの印が付く）。
+      if (ownerRelation !== null) {
+        console.error("--owner-relation was given more than once. No key was created.");
+        console.error(USAGE);
+        process.exit(1);
+      }
       const value = args[i + 1];
       if (!isOwnerRelation(value)) {
         console.error(`Invalid or missing --owner-relation value. Use: ${OWNER_RELATIONS.join(", ")}`);

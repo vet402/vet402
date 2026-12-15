@@ -12,7 +12,7 @@
 // ============================================================
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
@@ -32,10 +32,29 @@ if (!TEST_DB) {
     return getDb()!;
   }
 
+  // 後始末（2026-12-16 監査）: この試験が作った口座と鍵を消す。残すと prezenti_grantee の鍵が残り、後に流れる
+  // decision-usage.pg.test.ts（owner_relation の CHECK を prezenti_grantee 抜きで張り直す）が落ちる。どの順でも通るようにする。
+  // 口座はメールの末尾で、口座の無い鍵は作った id で拾う。
+  const EMAIL_SUFFIX = "@relation-inherit.test";
+  const ownerlessKeyIds = new Set<string>();
+  const trackOwnerless = (id: string) => {
+    ownerlessKeyIds.add(id);
+    return id;
+  };
+  after(async () => {
+    const d = await db();
+    await d.execute(sql`
+      DELETE FROM api_keys
+      WHERE user_id IN (SELECT id FROM accounts WHERE email LIKE ${`%${EMAIL_SUFFIX}`})
+    `);
+    for (const id of ownerlessKeyIds) await d.execute(sql`DELETE FROM api_keys WHERE id = ${id}::uuid`);
+    await d.execute(sql`DELETE FROM accounts WHERE email LIKE ${`%${EMAIL_SUFFIX}`}`);
+  });
+
   async function account(label: string): Promise<string> {
     const d = await db();
     const rows = rowsOf<{ id: string }>(
-      await d.execute(sql`INSERT INTO accounts (email) VALUES (${`${label}-${crypto.randomUUID()}@relation-inherit.test`}) RETURNING id::text AS id`),
+      await d.execute(sql`INSERT INTO accounts (email) VALUES (${`${label}-${crypto.randomUUID()}${EMAIL_SUFFIX}`}) RETURNING id::text AS id`),
     );
     return rows[0].id;
   }
@@ -88,6 +107,7 @@ if (!TEST_DB) {
 
     await t.test("user_id の無い鍵（scripts/create-api-key.ts）→ NULL", async () => {
       const created = await createApiKey({ name: "no-owner" });
+      trackOwnerless(created.id);
       assert.equal(await relationOf(created.id), null);
     });
 
@@ -108,6 +128,7 @@ if (!TEST_DB) {
 
     await t.test("明示した ownerRelation はそのまま付く（口座の無い鍵）", async () => {
       const created = await createApiKey({ name: "explicit", ownerRelation: "self" });
+      trackOwnerless(created.id);
       assert.equal(await relationOf(created.id), "self");
     });
 
@@ -177,7 +198,15 @@ if (!TEST_DB) {
         timeout: 60_000,
       });
 
-    for (const args of [[], ["--plan", "free"], ["--owner-relation"], ["--owner-relation", "internal"]]) {
+    for (const args of [
+      [],
+      ["--plan", "free"],
+      ["--owner-relation"],
+      ["--owner-relation", "internal"],
+      // 2 回渡したら、値が同じでも違っても止まる（黙って最後の値を使わない）。
+      ["--owner-relation", "self", "--owner-relation", "external"],
+      ["--owner-relation", "self", "--owner-relation", "self"],
+    ]) {
       await t.test(`引数 ${JSON.stringify(args)} → exit 1・使い方・鍵は増えない`, async () => {
         const before = await countKeys();
         const r = run(args);
@@ -194,6 +223,7 @@ if (!TEST_DB) {
       assert.equal(r.status, 0, r.stderr);
       const id = /id:\s+(\S+)/.exec(r.stdout)?.[1];
       assert.ok(id);
+      trackOwnerless(id);
       assert.equal(await countKeys(), before + 1);
       assert.equal(await relationOf(id), "self");
     });
