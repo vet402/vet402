@@ -187,6 +187,7 @@ export const apiKeys = pgTable(
     firstUsedAt: timestamp("first_used_at", { withTimezone: true }),
     /**
      * 鍵の持ち主と vet402 の関係。運用者が手で付ける。NULL は未分類。
+     * 2026-12-14: createApiKey は同じ user_id の鍵（失効した鍵も含む）の値（1 種類のときだけ）を新しい鍵に写す（api-keys.ts）。
      * self / related / external / prezenti_grantee。メールからは推測しない。
      * scripts/sql/2026-10-26-decision-usage-chain.sql・prezenti_grantee は 2026-10-28-owner-relation-prezenti-grantee.sql
      */

@@ -80,7 +80,7 @@ curl -H "Authorization: Bearer $ADMIN_SECRET" \
   "https://your-domain.com/api/health?deep=1"
 
 # Create first API key (CLI against Neon)
-npm run api-key:create -- --plan free --name "ops"
+npm run api-key:create -- --owner-relation self --plan free --name "ops"
 
 # Or use /signup (public β) / invite-gated signup (closed β)
 ```
@@ -170,7 +170,9 @@ Set `BETA_INVITE_CODE` in Vercel. Users must enter the code on `/signup`.
 Distribute keys manually via:
 
 ```bash
-npm run api-key:create -- --plan free --name "beta-user-1"
+# --owner-relation is required. Use external only when the owner is confirmed unrelated to vet402
+# (docs/operations/api-key-owner-relation.md).
+npm run api-key:create -- --owner-relation external --plan free --name "beta-user-1"
 ```
 
 ## 9. Public beta (Stripe)

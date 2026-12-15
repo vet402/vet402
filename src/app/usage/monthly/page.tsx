@@ -135,7 +135,9 @@ export default async function UsageMonthlyPage({
           number of calls. Fewer than 3 owners shows &lt;3 and leaves the call count off this page. An unclassified
           relation leaves the call count off this page. This table lists keyed decision answers. Key-less call
           counts by network are kept in client_usage_daily_network and are not listed on this page. Relation is
-          a label an operator sets by hand. The prezenti_grantee relation marks an owner matched by hand to a public
+          a label an operator sets by hand. A new key of the same account takes the label its other keys already
+          share, revoked keys included. This table leaves no relation out. Keys labeled self and related have their own
+          rows, and an unlabeled key is counted as unclassified. The prezenti_grantee relation marks an owner matched by hand to a public
           record of a Prezenti grant, such as a post on the Celo Forum. Keys marked prezenti_grantee are counted in their
           own row. Published chains: {PUBLIC_USAGE_CHAINS.join(", ")}.
         </p>
