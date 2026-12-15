@@ -391,23 +391,70 @@ if (!TEST_DB) {
       }
     });
 
-    // ---- N1（中）: 区切り（cut）は出品の行ごと。兄弟の失敗はその兄弟の後の配達で消え、行をまたいで消さない ----
-    await t.test("N1: 主行は購入なし、兄弟 500@30h → 200@2h: 主行も兄弟自身と同じ ALLOW・l1_paid_not_delivered なし", async () => {
+    // ---- 規則（2026-12-16 監査 3 回目）: 兄弟の購入は「良い方の材料」だけ。兄弟の失敗は数えず、主行の失敗も消さない ----
+    await t.test("N1: 主行は購入なし、兄弟 500@30h → 200@2h: ALLOW・l1_paid_not_delivered なし", async () => {
       const r = rid("4");
       const p = await mkEndpoint(r, "cdp_bazaar");
       await probePass(p);
       const sib = await mkEndpoint(r, "seller_retest_request");
       await buy(sib, 30, 500);
       await buy(sib, 2, 200);
-      await probePass(sib);
-      const own = await decidePayer(sib);
       const got = await decidePayer(p);
-      assert.equal(own.recommendation, "ALLOW", `兄弟自身=${own.reason_codes.join(",")}`);
-      assert.equal(got.recommendation, own.recommendation, `主行=${got.reason_codes.join(",")}`);
+      assert.equal(got.recommendation, "ALLOW", `主行=${got.reason_codes.join(",")}`);
+      assert.ok(!got.reason_codes.includes("l1_paid_not_delivered"), `主行=${got.reason_codes.join(",")}`);
+    });
+    await t.test("M1: 主行 200@2h、兄弟 500@30h: 主行だけと同じ ALLOW", async () => {
+      const r = rid("3");
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      await buy(p, 2, 200);
+      const sib = await mkEndpoint(r, "seller_retest_request");
+      await buy(sib, 30, 500);
+      const got = await decidePayer(p);
+      assert.equal(got.recommendation, "ALLOW", `主行=${got.reason_codes.join(",")}`);
+    });
+    await t.test("兄弟 A の失敗と兄弟 B の配達（主行は購入なし）: ALLOW（兄弟の失敗は数えない）", async () => {
+      const r = rid("2");
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      const a = await mkEndpoint(r, "seller_retest_request");
+      await buy(a, 30, 500);
+      const b = await mkEndpoint(r, "pay_skills");
+      await buy(b, 2, 200);
+      const got = await decidePayer(p);
+      assert.equal(got.recommendation, "ALLOW", `主行=${got.reason_codes.join(",")}`);
+    });
+    await t.test("P_NOT_ATTEMPTED: 主行は購入なし、兄弟 200@2h: ALLOW", async () => {
+      const r = rid("1");
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      const sib = await mkEndpoint(r, "seller_retest_request");
+      await buy(sib, 2, 200);
+      const got = await decidePayer(p);
+      assert.equal(got.recommendation, "ALLOW", `主行=${got.reason_codes.join(",")}`);
+    });
+    await t.test("P_STALE: 主行の配達は 40 日前（窓の外）、兄弟 200@2h: ALLOW", async () => {
+      const r = rid("0");
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      await buy(p, 24 * 40, 200);
+      const sib = await mkEndpoint(r, "seller_retest_request");
+      await buy(sib, 2, 200);
+      const got = await decidePayer(p);
+      assert.equal(got.recommendation, "ALLOW", `主行=${got.reason_codes.join(",")}`);
+    });
+    await t.test("兄弟の失敗だけ（主行は購入なし）: 主行だけと同じ l1_not_attempted（兄弟は判定を悪くしない）", async () => {
+      const r = "ab".repeat(32);
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      const sib = await mkEndpoint(r, "seller_retest_request");
+      await buy(sib, 30, 500);
+      const got = await decidePayer(p);
+      assert.ok(got.reason_codes.includes("l1_not_attempted"), `主行=${got.reason_codes.join(",")}`);
       assert.ok(!got.reason_codes.includes("l1_paid_not_delivered"), `主行=${got.reason_codes.join(",")}`);
     });
 
-    // 兄弟の売り手の側（確定）の失敗が同じ兄弟の後の配達で消える場合は、分類の材料を直接与える unit 試験
+    // 兄弟の売り手の側（確定）の失敗が主行を BLOCK にしないことは、分類の材料を直接与える unit 試験
     // （tests/decision-sibling-timeline.test.ts）で固定する。DB で確定の分類を作るには支払いの記録一式が要るため。
   });
 }

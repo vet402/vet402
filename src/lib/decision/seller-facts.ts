@@ -536,23 +536,15 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
   const rows = signedViews(input, now);
   const counted = rows.filter((x) => x.reason === null);
   const lastDeliveredInWindow = rows.find((x) => x.v.delivered) ?? null;
-  // 2026-12-16: 「払ったのに届かなかった」などを打ち消す区切り（cut）は、出品の行（endpoint_id）ごとに決める。
-  // ある行の失敗を打ち消せるのは、同じ行の、それより後の配達だけ。行をまたいで打ち消さない:
-  // 兄弟行（買い直しなど・siblingListing）の配達は売り手が選んだ URL と本文で買うので、主行の失敗を打ち消すと
-  // 通りやすい要求で WARN を外せてしまう。逆に兄弟の中で失敗のあとに配達があれば、その兄弟の失敗は消える
-  // （兄弟自身の判定と食い違わない）。「最新の数えた試行」はこの出品自身の行だけで決める。
-  const rowKey = (p: PurchaseInput): string => (isOwnListingPurchase(p) ? "" : `s:${p.endpointId ?? "?"}`);
-  const cutByRow = new Map<string, number>();
-  // rows は新しい順。行ごとに最初に出る配達が、その行の最後の配達（今までの rows.find と同じ選び方）。
-  for (const x of rows) {
-    if (!x.v.delivered) continue;
-    const k = rowKey(x.p);
-    if (!cutByRow.has(k)) cutByRow.set(k, x.t);
-  }
-  // 同じ行の最後の配達より**後**（同時刻は後に数えない）。その行に配達が無ければ窓の中の全部。
+  // 2026-12-16: 兄弟行（買い直しなど・siblingListing）の購入は「良い方の材料」だけ: loadSellerFacts が兄弟の行を
+  // 配達だけに絞って渡す（失敗・払ったのに届かなかった・決済が未確定・結果を見届けていない・売り手の側の失敗は主行の行だけ）。
+  // 「払ったのに届かなかった」を打ち消す区切り（cut）と「最新の数えた試行」も主行の行だけで決める。兄弟の配達は売り手が
+  // 選んだ URL と本文で買うので、主行の失敗を打ち消すと通りやすい要求で WARN を外せてしまう。
+  const lastOwnDeliveredInWindow = rows.find((x) => x.v.delivered && isOwnListingPurchase(x.p)) ?? null;
+  const cut = lastOwnDeliveredInWindow ? lastOwnDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
+  // 最後の配達より**後**（同時刻は後に数えない）。配達が無ければ窓の中の全部。
   // 時刻が読めない行は数える（払う側に慎重: 読めないことを理由に BLOCK・WARN を逃さない）。
-  const afterCut = (x: { p: PurchaseInput; t: number }): boolean =>
-    !Number.isFinite(x.t) || x.t > (cutByRow.get(rowKey(x.p)) ?? Number.NEGATIVE_INFINITY);
+  const afterCut = (x: { t: number }): boolean => !Number.isFinite(x.t) || x.t > cut;
   const paidUndelivered = rows.filter((x) => isPaidUndelivered(x.v, x.p));
   const paidSince = paidUndelivered.filter(afterCut);
   const latest = counted.find((x) => isOwnListingPurchase(x.p)) ?? null;
@@ -964,6 +956,20 @@ export function verifiedPayToByNetworkOf(
 const PURCHASE_SIBLING_LIMIT = 50;
 
 /**
+ * 2026-12-16: 判定が読む兄弟行の購入は「良い方の材料」だけ。この出品自身の行は全部残し、兄弟の行（siblingListing）は
+ * 配達（rowViewOf の delivered・/sellers と同じ分類）だけを残す。兄弟の失敗・払ったのに届かなかった・決済が未確定・
+ * 結果を見届けていない・売り手の側の失敗（確定）は数えない。兄弟は判定を悪くせず、主行の失敗も消さない
+ * （区切りは l1TimelineOf が主行の配達だけで決める）。純関数。
+ */
+export function siblingDeliveriesOnly(
+  purchases: readonly PurchaseInput[],
+  endpoint: { method: string | null; declaredSchema: unknown; declaredInput?: unknown },
+  now: number = Date.now(),
+): PurchaseInput[] {
+  return purchases.filter((p) => p.siblingListing !== true || rowViewOf(p, endpoint, now).delivered);
+}
+
+/**
  * 2026-12-16: 根拠（verified_terms・facts.l1.last_purchase_id）が兄弟行の購入を指すとき、その行の id。
  * 自分の購入・読めないときは null（根拠の URL はこの出品のまま）。
  */
@@ -1043,7 +1049,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   if (!ep) return null;
   // 自分は必ず入れる（resource_id 等が無い出品は配列が空）。
   const purchaseEndpointIds = [...new Set([ep.id, ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : [])])];
-  const purchaseEp = (alias: string) => endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
+  // 2026-12-16: 兄弟の行は配達だけを読む（「良い方の材料」だけ・失敗は主行の行だけから数える）。
+  const purchaseEp = (alias: string) =>
+    purchaseEndpointIds.length > 1
+      ? sql`(${sql.raw(alias)}.endpoint_id = ${ep.id}::uuid OR (${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds)} AND ${sql.raw(deliveredPredicate(alias))}))`
+      : endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
 
   const probeRowsP = db.execute(sql`
     SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent,
@@ -1055,7 +1065,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
     ORDER BY probed_at DESC LIMIT 200
   `);
-  const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds);
+  const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds, { siblingsDeliveredOnlyFor: ep.id });
   const sidesP = readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
     logServerErrorSafe("decision.seller_view", error);
     return null;
@@ -1166,7 +1176,11 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     l0HasProbeBeforeWindow = hasBefore;
   }
 
-  const purchases = purchaseRows.map<PurchaseInput>((r) => purchaseInputFromL1WindowRow(r, sides, ep.id));
+  // 2026-12-16: 兄弟の行は配達だけ（SQL でも絞っている。分類（sides）で配達でないと読めた行もここで外す）。
+  const purchases = siblingDeliveriesOnly(
+    purchaseRows.map<PurchaseInput>((r) => purchaseInputFromL1WindowRow(r, sides, ep.id)),
+    { method: ep.raw_method, declaredSchema: ep.declared_schema ?? null, declaredInput: ep.declared_input ?? null },
+  );
 
   const lastAttemptSigned = rowsOf<{
     attempted_at: string | null;

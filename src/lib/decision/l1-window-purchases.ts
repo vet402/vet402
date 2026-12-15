@@ -9,7 +9,13 @@ import { recordRowKey } from "@/lib/sellers/board";
 import type { RecordSides } from "@/lib/sellers/board";
 import { feedL1WindowClassifyColumnsSql } from "@/lib/sellers/reader";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
-import { asyncFinalMetaPairsSql, asyncMetaDeliveredSql, asyncResultDeliveredPredicate, deliveredHttpOnlyPredicate } from "@/lib/observatory/delivery";
+import {
+  asyncFinalMetaPairsSql,
+  asyncMetaDeliveredSql,
+  asyncResultDeliveredPredicate,
+  deliveredHttpOnlyPredicate,
+  deliveredPredicate,
+} from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
 
@@ -120,11 +126,26 @@ function rowsFrom(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
-export async function fetchL1WindowPurchaseRows(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown>[]> {
+export async function fetchL1WindowPurchaseRows(
+  db: Db,
+  endpointIds: PurchaseEndpointIds,
+  opts: {
+    /**
+     * 2026-12-16: 兄弟の集合で読むとき、この id 以外（兄弟）の行は配達（deliveredPredicate）だけを読む
+     * （兄弟は「良い方の材料」だけ・seller-facts loadSellerFacts）。
+     */
+    siblingsDeliveredOnlyFor?: string;
+  } = {},
+): Promise<Record<string, unknown>[]> {
+  const many = typeof endpointIds !== "string" && new Set(endpointIds).size > 1;
+  const siblingScope =
+    many && opts.siblingsDeliveredOnlyFor
+      ? sql` AND (p.endpoint_id = ${opts.siblingsDeliveredOnlyFor}::uuid OR ${sql.raw(deliveredPredicate("p"))})`
+      : sql``;
   return rowsFrom(
     await db.execute(sql`
     SELECT ${purchaseColumnsFor(endpointIds)}
-    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)} AND attempted_at > now() - ${WINDOW_INTERVAL}
+    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)}${siblingScope} AND attempted_at > now() - ${WINDOW_INTERVAL}
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT}
   `),
