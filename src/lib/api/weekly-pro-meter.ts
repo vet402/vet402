@@ -51,6 +51,11 @@ export type WeeklyPro = {
   own_key: "ok" | NotApplied;
 };
 
+/** 通知から Pro の購入までを数える窓（日）。 */
+export const QUOTA_NOTICE_PRO_WINDOW_DAYS = 30;
+
+export type QuotaNoticeLevelCount = { notified: number; pro_within_30d: number };
+export type QuotaNoticeFunnelRaw = { quota80: QuotaNoticeLevelCount; quota100: QuotaNoticeLevelCount };
 export type CallerDailySummary = {
   top10: { n: number; p50: number | null; p90: number | null; max: number | null };
   rank: { "1": number | null; "5": number | null; "10": number | null };
@@ -390,6 +395,50 @@ async function columnPresent(db: AppDb, table: string, column: string): Promise<
     `),
   );
   return rows.length > 0;
+}
+
+/**
+ * 社内向け（特命の集計）。公開の /api/v1/usage/weekly には出さない。読むのは scripts/quota-notice-weekly.ts だけ。
+ * 週（notified_at が [weekStart, weekEnd)）に通知を受けた口座と、そのうち通知の後 30 日以内（granted_at が
+ * notified_at より後で notified_at + 30 日以下）に Pro の付与（pro_usdc_grants）があった口座を段ごとに数える。
+ * self の鍵を持つ口座は数えない。quota_notices か pro_usdc_grants が無ければ null（0 と混ぜない）。
+ */
+export async function loadQuotaNoticeFunnel(db: AppDb, weekStart: string, weekEnd: string): Promise<QuotaNoticeFunnelRaw | null> {
+  const present = await presentTables(db, ["quota_notices", "pro_usdc_grants", "api_keys"]);
+  if (!present.has("quota_notices") || !present.has("pro_usdc_grants") || !present.has("api_keys")) return null;
+  try {
+    const rows = rowsOf<{ level: string; notified: number | string; bought: number | string }>(
+      await db.execute(sql`
+        SELECT n.level,
+               count(DISTINCT n.account_id)::bigint AS notified,
+               count(DISTINCT n.account_id) FILTER (WHERE EXISTS (
+                 SELECT 1 FROM pro_usdc_grants g
+                 WHERE g.account_id = n.account_id
+                   AND g.granted_at > n.notified_at
+                   AND g.granted_at <= n.notified_at + make_interval(days => ${QUOTA_NOTICE_PRO_WINDOW_DAYS})
+               ))::bigint AS bought
+        FROM quota_notices n
+        WHERE n.notified_at >= (${weekStart}::date::timestamp AT TIME ZONE 'UTC')
+          AND n.notified_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
+          AND NOT EXISTS (
+            SELECT 1 FROM api_keys k WHERE k.user_id = n.account_id AND k.owner_relation = 'self'
+          )
+        GROUP BY n.level
+      `),
+    );
+    const out: QuotaNoticeFunnelRaw = {
+      quota80: { notified: 0, pro_within_30d: 0 },
+      quota100: { notified: 0, pro_within_30d: 0 },
+    };
+    for (const r of rows) {
+      if (r.level !== "quota80" && r.level !== "quota100") continue;
+      out[r.level] = { notified: intOf(r.notified), pro_within_30d: intOf(r.bought) };
+    }
+    return out;
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+    return null;
+  }
 }
 
 export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: string): Promise<WeeklyPro> {

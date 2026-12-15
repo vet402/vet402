@@ -20,6 +20,7 @@
 // 規則は client-usage.ts と同じ: 書き込みは応答の後（runAfterResponse）、失敗はログへ出して捨てる（表が無くても応答は
 // 変わらない）、数えるのは 200 だけ。1 日の版つきの client の種類は MAX_CLIENTS_PER_DAY で止める。
 // ============================================================
+import { withQuotaNoticeBody } from "./quota-notice";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { runAfterResponse } from "@/lib/util/after-response";
@@ -239,7 +240,8 @@ export function withKeyedUsage<Q extends Request, A extends unknown[], R extends
   handler: (request: Q, ...args: A) => Promise<R>,
 ): (request: Q, ...args: A) => Promise<R> {
   return async (request: Q, ...args: A): Promise<R> => {
-    const res = await handler(request, ...args);
+    // 2026-12-16: 月の枠の 80% の通知（guard.applyRateLimit が要求に結んだもの）を、ヘッダと JSON の欄に載せる。
+    const res = await withQuotaNoticeBody(request, await handler(request, ...args));
     try {
       if (res.status >= 200 && res.status < 300) {
         const apiKeyId = keyedRequestResult(request);
