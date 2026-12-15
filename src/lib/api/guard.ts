@@ -9,10 +9,18 @@ import {
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { quotaExceededNextStep } from "./next-step";
 import { markKeyedRequest } from "./keyed-request";
-import { consumeIpRateLimit } from "./ip-rate-limit";
+import { consumeIpRateLimit, ipBucketKey } from "./ip-rate-limit";
+import { prepaidConfigured } from "@/lib/billing/plans";
+import { sumActivePrepaidRemaining } from "@/lib/db/prepaid";
 import { currentUsagePeriod } from "./rate-limit";
 import {
+  claimQuota100Notice,
   claimQuota80Notice,
+  clearQuotaNotice,
+  quotaNoticeMark,
+  quotaNoticeThreshold,
+  quota100NoticeHeaders,
+  quotaMarkKey,
   quotaExceededProFields,
   quotaNoticeForResult,
   quotaNoticeHeaders,
@@ -20,9 +28,11 @@ import {
   setQuotaNotice,
   type ClaimDeps,
 } from "./quota-notice";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { rowsOf } from "@/lib/settlements/upsert";
 import { getDb } from "@/lib/db/client";
-import { apiKeys } from "@/lib/db/schema";
+import { apiKeys, ipRateLimits } from "@/lib/db/schema";
 
 const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC = 30;
 
@@ -40,7 +50,43 @@ const defaultQuotaNoticeDeps: ClaimDeps = {
       .limit(1);
     return rows[0] ?? null;
   },
-  consumeMark: async (key) => (await consumeIpRateLimit(key, 1, QUOTA_NOTICE_MARK_WINDOW_MS)).allowed,
+  markOnce: async (level, accountId, period) => {
+    const db = getDb();
+    if (!db) return false;
+    try {
+      const raw = await db.execute(sql`
+        INSERT INTO quota_notices (account_id, period, level)
+        VALUES (${accountId}::uuid, ${period}, ${level})
+        ON CONFLICT (account_id, period, level) DO NOTHING
+        RETURNING 1 AS n
+      `);
+      return rowsOf<{ n: number }>(raw).length > 0;
+    } catch (error) {
+      // 表（scripts/sql/2026-12-16-quota-notices.sql）が無い間は、1 回だけを ip_rate_limits の桶で持つ。
+      if (!isMissingSchemaError(error)) throw error;
+      return (await consumeIpRateLimit(quotaMarkKey(level, accountId, period), 1, QUOTA_NOTICE_MARK_WINDOW_MS)).allowed;
+    }
+  },
+  releaseMark: async (level, accountId, period) => {
+    const db = getDb();
+    if (!db) return;
+    try {
+      await db.execute(sql`
+        DELETE FROM quota_notices WHERE account_id = ${accountId}::uuid AND period = ${period} AND level = ${level}
+      `);
+    } catch (error) {
+      if (!isMissingSchemaError(error)) throw error;
+      await db.delete(ipRateLimits).where(eq(ipRateLimits.bucketKey, ipBucketKey(quotaMarkKey(level, accountId, period))));
+    }
+  },
+  prepaidRemaining: async (accountId) => {
+    if (!prepaidConfigured()) return 0;
+    try {
+      return await sumActivePrepaidRemaining(accountId);
+    } catch {
+      return null;
+    }
+  },
   period: currentUsagePeriod,
 };
 
@@ -104,6 +150,12 @@ export async function applyRateLimit(
     if (rateLimit.retryAfter) {
       headers["Retry-After"] = String(rateLimit.retryAfter);
     }
+    // 2026-12-16: その月の最初の上限の 429（無料・self を除く）に、100% の通知の印を 1 回だけ残す。
+    const first100 = await claimQuota100Notice(
+      { apiKeyId: ctx.apiKeyId, plan: ctx.plan, usage: rateLimit.usage, limit: rateLimit.limit, units },
+      quotaNoticeDeps,
+    );
+    if (first100) Object.assign(headers, quota100NoticeHeaders());
 
     return {
       ok: false,
@@ -176,6 +228,19 @@ export async function refundRateLimitUnits(
     rateLimit?.source,
     rateLimit?.prepaidCreditId,
   );
+  // 2026-12-16: 80% の通知を出した回の枠を戻し、使用量が閾値の下へ戻ったら印も戻す（次にまたいだ回で出す）。
+  if (rateLimit) {
+    const notice = quotaNoticeForResult(rateLimit);
+    const mark = notice ? quotaNoticeMark(notice) : undefined;
+    if (mark && rateLimit.usage - units < quotaNoticeThreshold(rateLimit.limit)) {
+      clearQuotaNotice(rateLimit);
+      try {
+        await quotaNoticeDeps.releaseMark(mark.level, mark.accountId, mark.period);
+      } catch (error) {
+        logServerErrorSafe("quota_notice.release", error);
+      }
+    }
+  }
 }
 
 export function withRateLimitHeaders(

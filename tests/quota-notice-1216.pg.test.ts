@@ -51,7 +51,7 @@ if (!TEST_DB) {
   }
 
   test("2,400th call of a free key carries the 80% notice once; 2,401st does not", async () => {
-    const { key } = await seed("external", 2_398);
+    const { key, userId } = await seed("external", 2_398);
     const a = await call(key); // 2,399
     assert.equal(a.status, 200);
     assert.equal(a.body.quota_notice, undefined);
@@ -70,6 +70,12 @@ if (!TEST_DB) {
     assert.equal(c.headers.get("X-RateLimit-Used"), "2401");
     assert.equal(c.body.quota_notice, undefined);
     assert.equal(c.headers.get("X-Vet402-Quota-Notice"), null);
+
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const raw = await getDb()!.execute(sql`SELECT level FROM quota_notices WHERE account_id = ${userId}::uuid`);
+    const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows) as { level: string }[];
+    assert.deepEqual(rows.map((r) => r.level), ["quota80"]);
   });
 
   test("a refund that re-crosses 2,400 does not notify a second time", async () => {
@@ -131,5 +137,180 @@ if (!TEST_DB) {
     assert.equal("ownerRelation" in (a.apiKey ?? {}), false);
     const b = await getDashboardOverview(await idOf(self.userId));
     assert.equal(b.quotaNotice, null);
+  });
+
+  test("first monthly 429 records the 100% notice once and sends its header once", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { key, userId } = await seed("external", 3_000);
+    const a = await call(key);
+    assert.equal(a.status, 429);
+    assert.equal(a.headers.get("X-Vet402-Quota-Notice"), "quota100");
+    const b = await call(key);
+    assert.equal(b.status, 429);
+    assert.equal(b.headers.get("X-Vet402-Quota-Notice"), null);
+    assert.ok(b.body.pro, "the Pro fields stay on every free 429");
+    const raw = await getDb()!.execute(sql`SELECT level FROM quota_notices WHERE account_id = ${userId}::uuid`);
+    const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows) as { level: string }[];
+    assert.deepEqual(rows.map((r) => r.level), ["quota100"]);
+  });
+
+  test("weekly funnel: purchase 29 days after the notice counts, 31 days does not; 80% and 100% are separate; self is out", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadQuotaNoticeFunnel, loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const db = getDb()!;
+    const WEEK = "2030-01-07";
+    const END = "2030-01-14";
+    const T = "2030-01-08T12:00:00Z";
+    const day = 86_400_000;
+    const at = (d: number) => new Date(Date.parse(T) + d * day).toISOString();
+    const acct = async (rel: "self" | "external", level: string, grantDay: number | null) => {
+      const { userId } = await seed(rel, 0);
+      await db.execute(sql`
+        INSERT INTO quota_notices (account_id, period, level, notified_at)
+        VALUES (${userId}::uuid, '2030-01', ${level}, ${T}::timestamptz)
+      `);
+      if (grantDay !== null) {
+        await db.execute(sql`
+          INSERT INTO pro_usdc_grants (payment_key, account_id, granted_at, period_end)
+          VALUES (${`qn-${userId}`}, ${userId}::uuid, ${at(grantDay)}::timestamptz, ${at(grantDay + 30)}::timestamptz)
+        `);
+      }
+    };
+    await acct("external", "quota80", 29); // 数える
+    await acct("external", "quota80", 31); // 数えない
+    await acct("external", "quota80", null);
+    await acct("self", "quota80", 1); // self は数えない
+    await acct("external", "quota100", 29);
+    await acct("external", "quota100", 1);
+    await acct("external", "quota100", 31);
+    await acct("external", "quota100", -1); // 通知より前の購入は数えない
+
+    const raw = await loadQuotaNoticeFunnel(db, WEEK, END);
+    assert.deepEqual(raw, {
+      quota80: { notified: 3, pro_within_30d: 1 },
+      quota100: { notified: 4, pro_within_30d: 2 },
+    });
+    const pro = await loadWeeklyPro(db, WEEK, END);
+    const qn = pro.quota_notice as Exclude<typeof pro.quota_notice, "not_applied" | undefined>;
+    assert.ok(qn && typeof qn === "object");
+    {
+      assert.deepEqual(qn.quota80, { notified: 3, pro_within_30d: "suppressed_lt3" });
+      assert.deepEqual(qn.quota100, { notified: 4, pro_within_30d: "suppressed_lt3" });
+      assert.equal(qn.window_days, 30);
+    }
+  });
+
+  test("without quota_notices: the 80% notice still comes once, the weekly field is not_applied", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { loadWeeklyPro } = await import("@/lib/api/weekly-pro-meter");
+    const db = getDb()!;
+    await db.execute(sql`DROP TABLE IF EXISTS quota_notices`);
+    try {
+      const { key } = await seed("external", 2_399);
+      const a = await call(key);
+      assert.equal(a.body.quota_notice?.level, "quota80");
+      const { key: key2 } = await seed("external", 2_398);
+      await call(key2);
+      const c = await call(key2);
+      assert.equal(c.body.quota_notice?.level, "quota80");
+      const d = await call(key2);
+      assert.equal(d.body.quota_notice, undefined);
+      assert.equal((await loadWeeklyPro(db, "2030-01-07", "2030-01-14")).quota_notice, "not_applied");
+    } finally {
+      await db.execute(sql.raw(readFileSync(join(process.cwd(), "scripts/sql/2026-12-16-quota-notices.sql"), "utf8")));
+    }
+  });
+
+  test("signed body (Vet402-Signature) stays verifiable at the notice call; the notice goes in headers only", async () => {
+    const { generateKeyPairSync } = await import("node:crypto");
+    const sig = await import("@/lib/signing/response-signature");
+    const { authorizeApiRequest } = await import("@/lib/api/guard");
+    const { withQuotaNoticeBody } = await import("@/lib/api/quota-notice");
+    const prev = process.env.VET402_RESPONSE_SIGNING_KEY;
+    const { privateKey } = generateKeyPairSync("ed25519");
+    process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    sig.resetResponseSigningCacheForTests();
+    try {
+      const { key } = await seed("external", 2_399);
+      const request = new Request("https://vet402.com/api/v1/check/batch", {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}` },
+      });
+      const auth = await authorizeApiRequest(request, 1);
+      assert.ok(auth.ok);
+      const signed = sig.signedJson(request, { results: [{ ok: true }] });
+      assert.ok(signed.headers.get("Vet402-Signature"));
+      const out = await withQuotaNoticeBody(request, signed);
+      assert.equal(out.headers.get("X-Vet402-Quota-Notice"), "quota80");
+      const body = await out.json();
+      assert.equal(body.quota_notice, undefined);
+      assert.equal(
+        sig.verifyResponseSignature(out.headers.get("Vet402-Signature"), "/api/v1/check/batch", body, sig.getResponseSigningJwks()),
+        true,
+      );
+    } finally {
+      if (prev === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+      else process.env.VET402_RESPONSE_SIGNING_KEY = prev;
+      sig.resetResponseSigningCacheForTests();
+    }
+  });
+
+  test("refunding the notice call below 2,400 gives the mark back; the next crossing notifies", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { authorizeApiRequest, refundRateLimitUnits } = await import("@/lib/api/guard");
+    const { withQuotaNoticeBody } = await import("@/lib/api/quota-notice");
+    const { NextResponse } = await import("next/server");
+    const { key, userId } = await seed("external", 2_399);
+    const request = req(key);
+    const auth = await authorizeApiRequest(request, 1);
+    assert.ok(auth.ok);
+    await refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+    const raw = await getDb()!.execute(sql`SELECT level FROM quota_notices WHERE account_id = ${userId}::uuid`);
+    const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows) as unknown[];
+    assert.equal(rows.length, 0);
+    const out = await withQuotaNoticeBody(request, NextResponse.json({ ok: true }));
+    assert.equal((await out.json()).quota_notice, undefined);
+    assert.equal(out.headers.get("X-Vet402-Quota-Notice"), null);
+    const again = await call(key);
+    assert.equal(again.headers.get("X-RateLimit-Used"), "2400");
+    assert.equal(again.body.quota_notice?.level, "quota80");
+  });
+
+  test("an account with prepaid lookups left is not told that 3,000 means 429", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    process.env.STRIPE_PRICE_PACK_5 = "price_pack5_test";
+    process.env.STRIPE_PRICE_PACK_20 = "price_pack20_test";
+    process.env.STRIPE_SECRET_KEY = "sk_test_x";
+    try {
+      const { recordPrepaidPurchase } = await import("@/lib/db/prepaid");
+      const { key, userId } = await seed("external", 2_399);
+      await recordPrepaidPurchase({
+        userId,
+        stripeSessionId: `cs_test_${randomUUID()}`,
+        priceId: "price_pack5_test",
+        credits: 50,
+        amountUsdCents: 500,
+        isOwnAccount: false,
+        purchasedAt: new Date(),
+      });
+      const r = await call(key);
+      const msg: string = r.body.quota_notice?.message ?? "";
+      assert.match(msg, /reached 80% of its monthly quota \(2,400 of 3,000 calls used\)/);
+      assert.match(msg, /draw on the 50 prepaid lookups left/);
+      assert.doesNotMatch(msg, /calls return 429/);
+      void getDb;
+      void sql;
+    } finally {
+      delete process.env.STRIPE_PRICE_PACK_5;
+      delete process.env.STRIPE_PRICE_PACK_20;
+      delete process.env.STRIPE_SECRET_KEY;
+    }
   });
 }

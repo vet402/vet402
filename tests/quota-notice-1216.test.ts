@@ -12,6 +12,8 @@ import {
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { quotaExceededNextStep } from "@/lib/api/next-step";
 import {
+  quota80Notice,
+  claimQuota100Notice,
   claimQuota80Notice,
   crossesQuotaNoticeThreshold,
   proOffer,
@@ -56,11 +58,16 @@ test("80% of 3,000 is crossed at the 2,400th call only", () => {
 function deps(rel: string | null, marks = new Set<string>()): ClaimDeps {
   return {
     loadKey: async () => ({ userId: "u1", ownerRelation: rel }),
-    consumeMark: async (key) => {
+    markOnce: async (level, accountId, period) => {
+      const key = `${level}/${accountId}/${period}`;
       if (marks.has(key)) return false;
       marks.add(key);
       return true;
     },
+    releaseMark: async (level, accountId, period) => {
+      marks.delete(`${level}/${accountId}/${period}`);
+    },
+    prepaidRemaining: async () => 0,
     period: () => "2026-12",
   };
 }
@@ -73,8 +80,20 @@ test("claim: once per month, not for self, not for paid plans, not for prepaid, 
   assert.equal(await claimQuota80Notice(base, deps("self")), null);
   assert.equal(await claimQuota80Notice({ ...base, plan: "pro", limit: 50_000, usage: 40_000 }, deps(null)), null);
   assert.equal(await claimQuota80Notice({ ...base, source: "prepaid" }, deps(null)), null);
-  const broken: ClaimDeps = { ...deps(null), consumeMark: async () => Promise.reject(new Error("db down")) };
+  const broken: ClaimDeps = { ...deps(null), markOnce: async () => Promise.reject(new Error("db down")) };
   assert.equal(await claimQuota80Notice(base, broken), null);
+});
+
+test("claim 100%: first monthly 429 of a free key once; separate from 80%; not for self or paid", async () => {
+  const marks = new Set<string>();
+  const at = { apiKeyId: "k1", plan: "free", usage: 3_000, limit: 3_000, units: 1 };
+  assert.equal(await claimQuota80Notice({ ...at, usage: 2_400, source: "monthly" }, deps("external", marks)) !== null, true);
+  assert.equal(await claimQuota100Notice(at, deps("external", marks)), true);
+  assert.equal(await claimQuota100Notice(at, deps("external", marks)), false);
+  assert.equal(await claimQuota100Notice(at, deps("self")), false);
+  assert.equal(await claimQuota100Notice({ ...at, plan: "pro" }, deps(null)), false);
+  // 枠を数えられなかった 429（usage 0）は数えない
+  assert.equal(await claimQuota100Notice({ ...at, usage: 0 }, deps(null)), false);
 });
 
 // ---- Pro の入口（ref つきの URL）が既存の Pro の試験と同じスタブで 200 を返す ----
@@ -113,3 +132,15 @@ for (const ref of ["quota80", "quota100"] as const) {
     assert.equal(body.plan, "pro");
   });
 }
+
+test("80% message states the real usage and is true for prepaid accounts", () => {
+  const plain = quota80Notice(2_405, 3_000, 0).message;
+  assert.match(plain, /^This account has reached 80% of its monthly quota \(2,405 of 3,000 calls used\)\./);
+  assert.match(plain, /At 3,000, calls return 429 until the month resets\./);
+  const prepaid = quota80Notice(2_400, 3_000, 120).message;
+  assert.match(prepaid, /draw on the 120 prepaid lookups left, then return 429/);
+  assert.doesNotMatch(prepaid, /calls return 429 until/);
+  const unknown = quota80Notice(2_400, 3_000, null).message;
+  assert.doesNotMatch(unknown, /429/);
+  assert.match(unknown, /Pro is 49 USDC on Base for 30 days, 50,000 calls/);
+});

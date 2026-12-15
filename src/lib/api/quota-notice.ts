@@ -3,10 +3,13 @@
 //
 // - 値は決済の経路の定数（pro-usdc-plan.ts）と枠の定数（plans.ts）から引く。ここで値を書かない。決済の経路は変えない。
 // - 80% の通知は、月の枠（owner_usage）がその回で 80% をまたいだときに 1 回だけ出す。
-//   「1 回だけ」は既存の ip_rate_limits の桶（上限 1）で持つ（limit-ref.ts の使用済みの印と同じ型）。DB の変更は要らない。
-//   桶が取れない（DB 不通・表が無い）ときは出さない方へ倒れる。
+//   100% の通知は、その月の最初の上限の 429。どちらも口座・月・段ごとに 1 回だけの印を quota_notices に残す
+//   （週次の Pro の集計が、通知から 30 日以内の Pro の購入を数える）。表が無い間は ip_rate_limits の桶（上限 1・40 日）
+//   で 1 回だけを持つ（limit-ref.ts の使用済みの印と同じ型）。印が取れない（DB 不通）ときは出さない方へ倒れる。
 // - 自社の鍵（api_keys.owner_relation = 'self'）には出さない。無料（plan=free）以外にも出さない。
 // - 応答への載せ方: ヘッダは withRateLimitHeaders と withKeyedUsage、JSON の欄は withKeyedUsage（2xx の JSON の最上位）。
+//   本文に署名（Vet402-Signature）がある応答は本文を変えず、ヘッダだけ。
+// - 枠を返金して閾値の下へ戻ったら、80% の印も戻す（guard.refundRateLimitUnits）。
 // ============================================================
 import { BILLING_PLANS, billingPlanIdFromAuth } from "@/lib/billing/plans";
 import {
@@ -85,16 +88,26 @@ export type QuotaNotice = {
   pro: ProOffer;
 };
 
-export function quota80Notice(used: number, limit: number): QuotaNotice {
+/**
+ * prepaidRemaining: 前払いの残り。0 なら上限で 429 になると書く。1 以上なら前払いから引かれると書く。
+ * null（分からない）なら上限の後の文を書かない（事実でないことを書かない）。
+ */
+export function quota80Notice(used: number, limit: number, prepaidRemaining: number | null = 0): QuotaNotice {
   const pro = proOffer("quota80");
-  const t = quotaNoticeThreshold(limit).toLocaleString("en-US");
+  const u = used.toLocaleString("en-US");
   const l = limit.toLocaleString("en-US");
+  const after =
+    prepaidRemaining === null
+      ? ""
+      : prepaidRemaining > 0
+        ? `At ${l}, calls draw on the ${prepaidRemaining.toLocaleString("en-US")} prepaid lookups left, then return 429 until the month resets. `
+        : `At ${l}, calls return 429 until the month resets. `;
   return {
     level: "quota80",
     used,
     limit,
     message:
-      `This account has used ${t} of its ${l} calls this month. At ${l}, calls return 429 until the month resets. ` +
+      `This account has reached 80% of its monthly quota (${u} of ${l} calls used). ${after}` +
       `Pro is ${pro.price_usdc} USDC on Base for ${pro.period_days} days, ${pro.monthly_limit.toLocaleString("en-US")} calls, ` +
       `no card and no renewal: POST ${PRO_USDC_PATH} with this key (see /pricing).`,
     pro,
@@ -112,19 +125,21 @@ export function dashboardQuotaNotice(input: {
   used: number;
   limit: number;
   ownerRelation: string | null | undefined;
+  prepaidRemaining: number | null;
 }): QuotaNotice | null {
   if (input.plan !== "free" || input.ownerRelation === "self") return null;
   if (input.used < quotaNoticeThreshold(input.limit)) return null;
-  return quota80Notice(input.used, input.limit);
+  return quota80Notice(input.used, input.limit, input.prepaidRemaining);
 }
 
 // ---- 応答へ載せる印（要求ごと・結果ごと）----
 const byResult = new WeakMap<object, QuotaNotice>();
-const byRequest = new WeakMap<object, QuotaNotice>();
+/** 要求 → 通知を結んだ結果。返金で通知を外したら（clearQuotaNotice）本文にも載らない。 */
+const byRequest = new WeakMap<object, object>();
 
 export function setQuotaNotice(rateLimit: object, notice: QuotaNotice, request?: object | null): void {
   byResult.set(rateLimit, notice);
-  if (request) byRequest.set(request, notice);
+  if (request) byRequest.set(request, rateLimit);
 }
 
 export function quotaNoticeForResult(rateLimit: object): QuotaNotice | undefined {
@@ -132,7 +147,12 @@ export function quotaNoticeForResult(rateLimit: object): QuotaNotice | undefined
 }
 
 export function quotaNoticeForRequest(request: object): QuotaNotice | undefined {
-  return byRequest.get(request);
+  const result = byRequest.get(request);
+  return result ? byResult.get(result) : undefined;
+}
+
+export function quota100NoticeHeaders(): Record<string, string> {
+  return { [QUOTA_NOTICE_HEADER]: "quota100", [QUOTA_NOTICE_PRO_URL_HEADER]: proPayUrl("quota100") };
 }
 
 export function quotaNoticeHeaders(notice: QuotaNotice | undefined): Record<string, string> {
@@ -147,6 +167,8 @@ export async function withQuotaNoticeBody<R extends Response>(request: object, r
   try {
     for (const [k, v] of Object.entries(quotaNoticeHeaders(notice))) res.headers.set(k, v);
     if (res.status < 200 || res.status >= 300) return res;
+    // 本文に署名（Vet402-Signature）が掛かった応答は本文を変えない（署名が合わなくなる）。ヘッダだけで知らせる。
+    if (res.headers.has("Vet402-Signature")) return res;
     if (!(res.headers.get("content-type") ?? "").includes("application/json")) return res;
     const body: unknown = await res.clone().json();
     if (!body || typeof body !== "object" || Array.isArray(body)) return res;
@@ -163,16 +185,45 @@ export async function withQuotaNoticeBody<R extends Response>(request: object, r
   }
 }
 
-/** 1 回だけの印の桶の名前。ipBucketKey は 2 つ目の ":" 以降を IP として丸めるので、":" は 1 つだけにする。 */
-export function quota80MarkKey(userId: string, period: string): string {
-  return `quota-notice-80:${userId}_${period}`;
+/** 表が無い間の 1 回だけの印の桶の名前。ipBucketKey は 2 つ目の ":" 以降を IP として丸めるので、":" は 1 つだけにする。 */
+export function quotaMarkKey(level: QuotaRef, userId: string, period: string): string {
+  return `quota-notice-${level === "quota80" ? "80" : "100"}:${userId}_${period}`;
 }
 
 export type ClaimDeps = {
   loadKey: (apiKeyId: string) => Promise<{ userId: string | null; ownerRelation: string | null } | null>;
-  consumeMark: (key: string) => Promise<boolean>;
+  /** 口座・月・段の印を 1 回だけ取る。取れたら true。 */
+  markOnce: (level: QuotaRef, accountId: string, period: string) => Promise<boolean>;
+  /** 取った印を戻す（枠を返金して閾値の下へ戻ったとき）。 */
+  releaseMark: (level: QuotaRef, accountId: string, period: string) => Promise<void>;
+  /** 前払いの残り。分からなければ null。 */
+  prepaidRemaining: (accountId: string) => Promise<number | null>;
   period: () => string;
 };
+
+export type QuotaMark = { level: QuotaRef; accountId: string; period: string };
+const markOf = new WeakMap<object, QuotaMark>();
+
+/** この通知が取った印。返金で戻すときに使う。 */
+export function quotaNoticeMark(notice: object): QuotaMark | undefined {
+  return markOf.get(notice);
+}
+
+/** 結果に結んだ通知を外す（ヘッダを付けない）。 */
+export function clearQuotaNotice(rateLimit: object): void {
+  byResult.delete(rateLimit);
+}
+
+async function claimOnce(level: QuotaRef, apiKeyId: string, deps: ClaimDeps): Promise<QuotaMark | null> {
+  const key = await deps.loadKey(apiKeyId);
+  if (!key || key.ownerRelation === "self") return null;
+  const mark = { level, accountId: key.userId ?? apiKeyId, period: deps.period() };
+  return (await deps.markOnce(mark.level, mark.accountId, mark.period)) ? mark : null;
+}
+
+function freeMonthly(plan: string, apiKeyId: string): boolean {
+  return billingPlanIdFromAuth(plan) === "free" && plan === "free" && apiKeyId !== "dev";
+}
 
 /**
  * 枠を引いた直後に呼ぶ。この回で 80% をまたいだ無料の鍵（self を除く）に、月に 1 回だけ通知を返す。
@@ -183,16 +234,38 @@ export async function claimQuota80Notice(
   deps: ClaimDeps,
 ): Promise<QuotaNotice | null> {
   try {
-    if (billingPlanIdFromAuth(input.plan) !== "free" || input.plan !== "free") return null;
+    if (!freeMonthly(input.plan, input.apiKeyId)) return null;
     if (input.source !== "monthly") return null;
-    if (input.apiKeyId === "dev") return null;
     if (!crossesQuotaNoticeThreshold(input.usage, input.units, input.limit)) return null;
-    const key = await deps.loadKey(input.apiKeyId);
-    if (!key || key.ownerRelation === "self") return null;
-    const owner = key.userId ?? input.apiKeyId;
-    if (!(await deps.consumeMark(quota80MarkKey(owner, deps.period())))) return null;
-    return quota80Notice(input.usage, input.limit);
+    const mark = await claimOnce("quota80", input.apiKeyId, deps);
+    if (!mark) return null;
+    let prepaid: number | null = null;
+    try {
+      prepaid = await deps.prepaidRemaining(mark.accountId);
+    } catch {
+      prepaid = null;
+    }
+    const notice = quota80Notice(input.usage, input.limit, prepaid);
+    markOf.set(notice, mark);
+    return notice;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 月の枠の 429 のときに呼ぶ。その月の最初の上限の 429 なら true（100% の通知の印を残した）。
+ * 無料の鍵だけ、self を除く。枠を数えられなかった 429（usage が 0）は数えない。例外は外へ出さない。
+ */
+export async function claimQuota100Notice(
+  input: { apiKeyId: string; plan: string; usage: number; limit: number; units: number },
+  deps: ClaimDeps,
+): Promise<boolean> {
+  try {
+    if (!freeMonthly(input.plan, input.apiKeyId)) return false;
+    if (input.usage <= 0 || input.usage + input.units <= input.limit) return false;
+    return (await claimOnce("quota100", input.apiKeyId, deps)) !== null;
+  } catch {
+    return false;
   }
 }
