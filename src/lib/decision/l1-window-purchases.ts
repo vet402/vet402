@@ -144,17 +144,18 @@ export async function fetchL1WindowPurchaseRows(
   if (ids.length > 1 && own) {
     const siblings = ids.filter((id) => id !== own);
     const cols = purchaseColumnsFor(endpointIds);
-    const windowAndVisible = sql`p.attempted_at > now() - ${WINDOW_INTERVAL} AND ${sql.raw(publicPurchaseVisible("p"))}`;
     const rows = rowsFrom(
       await db.execute(sql`
       SELECT * FROM (
         (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
-         FROM x402_l1_purchases p WHERE p.endpoint_id = ${own}::uuid AND ${windowAndVisible}
+         FROM x402_l1_purchases p WHERE p.endpoint_id = ${own}::uuid AND p.attempted_at > now() - ${WINDOW_INTERVAL}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
         UNION ALL
         (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
          FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, siblings)} AND ${sql.raw(deliveredPredicate("p"))}
-           AND ${windowAndVisible}
+           AND p.attempted_at > now() - ${WINDOW_INTERVAL}
+           AND ${sql.raw(publicPurchaseVisible("p"))}
          ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
       ) u
       ORDER BY u.ord_at DESC, u.ord_id DESC
