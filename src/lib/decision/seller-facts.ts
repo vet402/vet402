@@ -536,16 +536,25 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
   const rows = signedViews(input, now);
   const counted = rows.filter((x) => x.reason === null);
   const lastDeliveredInWindow = rows.find((x) => x.v.delivered) ?? null;
-  // 2026-12-16: 「払ったのに届かなかった」を打ち消す区切り（cut）と「最新の数えた試行」は、この出品自身の行だけで決める。
-  // 兄弟行（買い直しなど・siblingListing）の配達は売り手が選んだ URL と本文で買うので、通りやすい要求で WARN を外せてしまう。
-  // 兄弟の配達で動いてよいのは件数・時刻（l1_not_attempted / l1_stale）と verified_terms・verified_pay_to だけ。
-  const lastOwnDeliveredInWindow = rows.find((x) => x.v.delivered && isOwnListingPurchase(x.p)) ?? null;
-  const cut = lastOwnDeliveredInWindow ? lastOwnDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
-  // 最後の配達より**後**（同時刻は後に数えない）。配達が無ければ窓の中の全部。
+  // 2026-12-16: 「払ったのに届かなかった」などを打ち消す区切り（cut）は、出品の行（endpoint_id）ごとに決める。
+  // ある行の失敗を打ち消せるのは、同じ行の、それより後の配達だけ。行をまたいで打ち消さない:
+  // 兄弟行（買い直しなど・siblingListing）の配達は売り手が選んだ URL と本文で買うので、主行の失敗を打ち消すと
+  // 通りやすい要求で WARN を外せてしまう。逆に兄弟の中で失敗のあとに配達があれば、その兄弟の失敗は消える
+  // （兄弟自身の判定と食い違わない）。「最新の数えた試行」はこの出品自身の行だけで決める。
+  const rowKey = (p: PurchaseInput): string => (isOwnListingPurchase(p) ? "" : `s:${p.endpointId ?? "?"}`);
+  const cutByRow = new Map<string, number>();
+  // rows は新しい順。行ごとに最初に出る配達が、その行の最後の配達（今までの rows.find と同じ選び方）。
+  for (const x of rows) {
+    if (!x.v.delivered) continue;
+    const k = rowKey(x.p);
+    if (!cutByRow.has(k)) cutByRow.set(k, x.t);
+  }
+  // 同じ行の最後の配達より**後**（同時刻は後に数えない）。その行に配達が無ければ窓の中の全部。
   // 時刻が読めない行は数える（払う側に慎重: 読めないことを理由に BLOCK・WARN を逃さない）。
-  const afterCut = (t: number): boolean => !Number.isFinite(t) || t > cut;
+  const afterCut = (x: { p: PurchaseInput; t: number }): boolean =>
+    !Number.isFinite(x.t) || x.t > (cutByRow.get(rowKey(x.p)) ?? Number.NEGATIVE_INFINITY);
   const paidUndelivered = rows.filter((x) => isPaidUndelivered(x.v, x.p));
-  const paidSince = paidUndelivered.filter((x) => afterCut(x.t));
+  const paidSince = paidUndelivered.filter(afterCut);
   const latest = counted.find((x) => isOwnListingPurchase(x.p)) ?? null;
   const newer = (a: string | null | undefined, b: string | null | undefined): string | null => {
     const ta = epoch(a);
@@ -559,8 +568,8 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
     n_paid_undelivered: l1SettledNotDeliveredCount(input, now),
     n_paid_undelivered_since_delivery: paidSince.length,
     n_paid_undelivered_seller_side_since_delivery: paidSince.filter((x) => x.v.bucket === "seller").length,
-    n_settlement_unknown_since_delivery: rows.filter((x) => x.reason === "settlement_unknown" && afterCut(x.t)).length,
-    n_paid_result_unseen_since_delivery: rows.filter((x) => isPaidResultUnseen(x.v, x.p) && afterCut(x.t)).length,
+    n_settlement_unknown_since_delivery: rows.filter((x) => x.reason === "settlement_unknown" && afterCut(x)).length,
+    n_paid_result_unseen_since_delivery: rows.filter((x) => isPaidResultUnseen(x.v, x.p) && afterCut(x)).length,
     n_paid_result_unseen: rows.filter((x) => isPaidResultUnseen(x.v, x.p)).length,
     // 公開面は ISO8601 UTC（::text の "2026-09-16 00:00:10.94+00" をそのまま出さない）。
     latest_counted: latest ? { at: toIsoUtc(latest.p.attemptedAt) ?? latest.p.attemptedAt, delivered: latest.v.delivered } : null,

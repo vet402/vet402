@@ -390,5 +390,24 @@ if (!TEST_DB) {
         mocked.mock.restore();
       }
     });
+
+    // ---- N1（中）: 区切り（cut）は出品の行ごと。兄弟の失敗はその兄弟の後の配達で消え、行をまたいで消さない ----
+    await t.test("N1: 主行は購入なし、兄弟 500@30h → 200@2h: 主行も兄弟自身と同じ ALLOW・l1_paid_not_delivered なし", async () => {
+      const r = rid("4");
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      const sib = await mkEndpoint(r, "seller_retest_request");
+      await buy(sib, 30, 500);
+      await buy(sib, 2, 200);
+      await probePass(sib);
+      const own = await decidePayer(sib);
+      const got = await decidePayer(p);
+      assert.equal(own.recommendation, "ALLOW", `兄弟自身=${own.reason_codes.join(",")}`);
+      assert.equal(got.recommendation, own.recommendation, `主行=${got.reason_codes.join(",")}`);
+      assert.ok(!got.reason_codes.includes("l1_paid_not_delivered"), `主行=${got.reason_codes.join(",")}`);
+    });
+
+    // 兄弟の売り手の側（確定）の失敗が同じ兄弟の後の配達で消える場合は、分類の材料を直接与える unit 試験
+    // （tests/decision-sibling-timeline.test.ts）で固定する。DB で確定の分類を作るには支払いの記録一式が要るため。
   });
 }
