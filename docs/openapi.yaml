@@ -8566,9 +8566,17 @@ paths:
             The same signature is still unresolved. Do not pay again. Send the
             same signature again after the `Retry-After` header (2 seconds).
         "400":
-          description: host_invalid or host_required. charged false.
+          description: >
+            host_invalid, host_required, or authorization_value_invalid
+            (`payload.authorization.value` is not a decimal string of a
+            positive integer, for example hex, a JSON number, negative, or
+            with a fraction). Body `{ "error", "charged": false, "detail" }`.
+            Not settled.
         "402":
-          description: Payment required, or the signature was refused before settle. charged false.
+          description: >
+            Payment required, or the signature was refused before settle.
+            charged false. `error` is a fixed reason code, never an internal
+            error message.
         "403":
           description: host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled.
         "404":
@@ -8579,13 +8587,21 @@ paths:
             seller_plan_payment_open (an earlier payment for the host is not
             finished; resend that signature). charged false. Not settled.
         "429":
-          description: rate_limited. charged false. Retry-After header. Not settled.
+          description: >
+            rate_limited. Retry-After header. Not settled by this call.
+            charged false, or true / unknown when the call resends a signature
+            already received for the host.
         "503":
           description: >
             seller_plan_not_ready (tables absent, or the receipt cannot be
             counted; not charged), facilitator_unconfigured,
-            settlement_unknown, or temporarily_unavailable (the rate limit
-            could not be read; charged false).
+            settlement_unknown, or temporarily_unavailable. When the rate
+            limit cannot be read, charged is as on 429. When vet402 cannot
+            read its payment records for a signed call, the body is
+            `{ "error": "temporarily_unavailable", "charged": "unknown",
+            "detail" }` with `Retry-After: 2`: nothing was settled by this
+            call, but an earlier call with the same signature may have been;
+            send the same signature again and do not sign a new payment.
 
   /api/v1/billing/seller-plan/proof:
     post:

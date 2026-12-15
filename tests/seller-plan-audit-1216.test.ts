@@ -285,3 +285,91 @@ test("H1: a forged signature naming a paid from and nonce gets neither the resul
   assert.deepEqual(await limited.json(), { error: "rate_limited", charged: false });
   assert.equal(w.settles.length, 1);
 });
+
+// L3（2026-12-16 再監査）: 不正な形の value は決まった文の 400 で、内部の例外文をどの断りにも出さない。
+// L4（同）: 行を読む store が落ちていたら、settle せずに 503・Retry-After・charged "unknown"。
+const INTERNAL_TEXT = /paymentRequirements|must be a positive integer string|Error:|at [A-Za-z]/;
+
+function withValue(header: string, value: unknown): string {
+  const decoded = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { authorization: { value: unknown } } };
+  decoded.payload.authorization.value = value;
+  return Buffer.from(JSON.stringify(decoded)).toString("base64");
+}
+
+test("L3: a malformed authorization value is a fixed 400 with charged false, and no internal error text", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("f1"));
+  for (const listedNow of [true, false]) {
+    w.listed.now = listedNow;
+    for (const value of ["0x1ba8140", 29000000, "-29000000", "29000000.5", "029000000", ""]) {
+      const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, value) }), w.deps);
+      const text = await res.text();
+      assert.equal(res.status, 400, `${JSON.stringify(value)} ${text}`);
+      const body = JSON.parse(text) as Record<string, unknown>;
+      assert.equal(body.error, "authorization_value_invalid");
+      assert.equal(body.charged, false);
+      assert.doesNotMatch(text, INTERNAL_TEXT);
+    }
+  }
+  assert.equal(w.settles.length, 0);
+});
+
+test("L3: a received row resent with its value in hex is a fixed 400, not an internal error in a 402", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("f2"));
+  const auth = (JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { authorization: Eip3009Authorization } })
+    .payload.authorization;
+  await w.store.insertReceived({
+    ...authorizationKey(SELLER_PLAN_NETWORK, auth),
+    authHash: authHash(auth),
+    host: HOST,
+    payTo: auth.to.toLowerCase(),
+    valueAtomic: auth.value,
+    tier: "29",
+    validAfter: Number(auth.validAfter),
+    validBefore: Number(auth.validBefore),
+  });
+  const hex = `0x${BigInt(auth.value).toString(16)}`;
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": withValue(header, hex) }), w.deps);
+  const text = await res.text();
+  assert.equal(res.status, 400, text);
+  assert.doesNotMatch(text, INTERNAL_TEXT);
+  assert.equal((JSON.parse(text) as Record<string, unknown>).charged, false);
+  assert.equal(w.settles.length, 0);
+});
+
+test("L4: when the row store cannot be read, a new, a resent, and a forged signature all get 503 charged unknown without settle", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const paid = await sig(nonce("f3"));
+  assert.equal((await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": paid }), w.deps)).status, 200);
+  const decoded = JSON.parse(Buffer.from(paid, "base64").toString("utf8")) as { payload: { signature: string } };
+  const s = decoded.payload.signature;
+  decoded.payload.signature = `${s.slice(0, -4)}${s.slice(-4) === "0000" ? "1111" : "0000"}`;
+  const forged = Buffer.from(JSON.stringify(decoded)).toString("base64");
+
+  const broken: SellerPlanDeps = {
+    ...w.deps,
+    store: { ...w.deps.store, get: async () => { throw new Error("connection terminated unexpectedly"); } },
+  };
+  const cases: [string, string][] = [
+    ["new", await sig(nonce("f4"))],
+    ["resent", paid],
+    ["forged", forged],
+  ];
+  for (const listedNow of [true, false]) {
+    w.listed.now = listedNow;
+    for (const [name, header] of cases) {
+      const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), broken);
+      const text = await res.text();
+      assert.equal(res.status, 503, `${name} ${text}`);
+      assert.equal(res.headers.get("Retry-After"), "2", name);
+      const body = JSON.parse(text) as Record<string, unknown>;
+      assert.equal(body.charged, "unknown", name);
+      assert.doesNotMatch(text, /connection terminated/);
+    }
+  }
+  assert.equal(w.settles.length, 1);
+});

@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
 
-import { b64json, checkSignature, parsePaymentHeader, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { BadPayment, b64json, checkSignature, parsePaymentHeader, type BasePaymentPayload } from "@/lib/x402/base-usdc";
 import { cdpConfigured, settlePayment, verifyPayment, type SettleOutcome, type VerifyResult } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
@@ -125,6 +125,7 @@ async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promi
  * 偽の from・nonce では null（今までどおりの検査へ進む）。
  */
 async function receivedRow(store: SellerPlanStore, header: string): Promise<{ intake: Intake; row: SellerAuthRow } | null> {
+  if (authorizationValueMalformed(header)) return null;
   let payment: BasePaymentPayload;
   let auth: Eip3009Authorization;
   try {
@@ -144,10 +145,74 @@ async function receivedRow(store: SellerPlanStore, header: string): Promise<{ in
   } catch {
     return null;
   }
-  const row = await store.get(key);
+  const row = await readRow(store, key);
   if (!row || row.authHash !== hash) return null;
   if (!(await checkSignature(payment))) return null;
   return { intake: { payment, auth, key, hash }, row };
+}
+
+/** 行を読む store が落ちている（2026-12-16 再監査 L4）。呼び出し側は settle せず 503 charged "unknown" を返す。 */
+class RowStoreUnreadable extends Error {
+  constructor() {
+    super("seller_plan_row_unreadable");
+  }
+}
+
+async function readRow(store: SellerPlanStore, key: AuthorizationKey): Promise<SellerAuthRow | null> {
+  try {
+    return await store.get(key);
+  } catch (error) {
+    logServerErrorSafe("seller_plan_row_unreadable", error);
+    throw new RowStoreUnreadable();
+  }
+}
+
+/**
+ * 行を読めないときの答え。この呼び出しでは settle していないが、同じ署名が前の呼び出しで払われたか、
+ * 新しい署名に前の行が無いかを確かめられないので charged は "unknown"。
+ */
+function rowStoreUnavailable(): NextResponse {
+  return json(
+    {
+      error: "temporarily_unavailable",
+      charged: "unknown",
+      detail: "vet402 could not read its payment records. Nothing was settled by this call. Send the same PAYMENT-SIGNATURE again after Retry-After; do not sign a new payment.",
+    },
+    503,
+    { "Retry-After": "2" },
+  );
+}
+
+/**
+ * 断りの理由に出すのは、決まった語（BadPayment の理由）だけ。内部の例外文は出さない（2026-12-16 再監査 L3）。
+ */
+function reasonOf(error: unknown): string {
+  return error instanceof BadPayment ? error.reason : "payment_invalid";
+}
+
+const DECIMAL_VALUE = /^[1-9]\d*$/;
+
+/** ヘッダに authorization があり、その value が 10 進の正の整数の文字列でない（hex・数値・負・小数・先頭 0）。 */
+function authorizationValueMalformed(header: string): boolean {
+  try {
+    const parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload?: { authorization?: { value?: unknown } } };
+    const auth = parsed?.payload?.authorization;
+    if (!auth || typeof auth !== "object") return false;
+    return typeof auth.value !== "string" || !DECIMAL_VALUE.test(auth.value);
+  } catch {
+    return false;
+  }
+}
+
+function authorizationValueInvalid(): NextResponse {
+  return json(
+    {
+      error: "authorization_value_invalid",
+      charged: false,
+      detail: "authorization.value must be the price in USDC atomic units as a decimal string, such as \"29000000\". Nothing was settled by this call.",
+    },
+    400,
+  );
 }
 
 /** listed: host が今も目録にあるか。false のとき、既存の行は結果を返すだけで、新しく settle しない（2026-12-16 差分監査 N1）。 */
@@ -611,25 +676,31 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (!read.host) return json({ error: "host_required", charged: false }, 400);
 
   const nowSec = Math.floor(now() / 1000);
-  const resent = await receivedRow(deps.store, header);
+  if (authorizationValueMalformed(header)) return authorizationValueInvalid();
+  let resent: Awaited<ReturnType<typeof receivedRow>>;
+  try {
+    resent = await receivedRow(deps.store, header);
+  } catch (error) {
+    if (error instanceof RowStoreUnreadable) return rowStoreUnavailable();
+    throw error;
+  }
   if (resent) {
     // 既存の行の結果を返す。今のヘッダが新しい settle に足りないとき（期限切れ間近など）は、その理由を持たせて settle だけ止める。
     let settleRefusal: string | undefined;
     try {
       parsePaymentHeader(header, nowSec, sellerPlanRequirements(resent.intake.auth.value));
     } catch (error) {
-      settleRefusal = error instanceof Error ? error.message : "payment_invalid";
+      settleRefusal = reasonOf(error);
     }
     return continueRow({ deps, now, host: read.host, listed: hostListed, settleRefusal }, resent.intake, resent.row);
   }
   const peeked = peekAuthorizationValue(header);
   let payment: BasePaymentPayload;
   try {
-    if (!peeked) throw new Error("payment_header_shape");
+    if (!peeked) throw new BadPayment("payment_header_shape");
     payment = parsePaymentHeader(header, nowSec, sellerPlanRequirements(peeked));
   } catch (error) {
-    const reason = error instanceof Error ? error.message : "payment_invalid";
-    return refuse(read.host, reason);
+    return refuse(read.host, reasonOf(error));
   }
   const intake = intakeOf(payment);
   const auth = intake.auth;
@@ -642,7 +713,13 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
 
   const c: Ctx = { deps, now, host: read.host, listed: hostListed };
-  const existing = await deps.store.get(intake.key);
+  let existing: SellerAuthRow | null;
+  try {
+    existing = await readRow(deps.store, intake.key);
+  } catch (error) {
+    if (error instanceof RowStoreUnreadable) return rowStoreUnavailable();
+    throw error;
+  }
   if (existing) return continueRow(c, intake, existing);
   if (!hostListed) return hostNotListed();
 
