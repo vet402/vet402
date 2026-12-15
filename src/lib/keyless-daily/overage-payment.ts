@@ -11,23 +11,32 @@ import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402
 import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
-import { claimMppSignature, recordOveragePayment } from "@/lib/paid-check/ledger";
+import { claimMppSignature, recordMppUnusedPrepaid, recordOveragePayment, releaseMppSignature } from "@/lib/paid-check/ledger";
+import type { MppVerifyOk } from "@/lib/paid-check/mpp-verify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import type { ClientUsageRoute } from "@/lib/api/client-usage";
 import { keylessDailyLimitFields } from "./limit-body";
 import { recordPaidSameDayIfLimited } from "./limit-ref";
+import { dailyLimitUsageRoute, overageAcceptsMpp, overageLimitSurface } from "./limit-route";
 import { overagePriceAtomic } from "./config";
 import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
 
-function payment402(request: NextRequest, rateHeaders: Record<string, string>, error?: string): NextResponse {
+function payment402(
+  request: NextRequest,
+  rateHeaders: Record<string, string>,
+  error: string | undefined,
+  ledgerRoute: string,
+): NextResponse {
   const rails = paidCheckRails();
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
-  const limitFields = keylessDailyLimitFields(true);
+  // 監査4 低#1: 払い方を載せる 402 のときだけ「この応答の払い方で払える」と言う。
+  const payable = rails.base !== null || (overageAcceptsMpp(ledgerRoute) && rails.solana !== null);
+  const limitFields = keylessDailyLimitFields(payable, undefined, overageLimitSurface(ledgerRoute));
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
 
-  if (rails.solana) {
+  if (overageAcceptsMpp(ledgerRoute) && rails.solana) {
     headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount).wwwAuthenticate;
   }
 
@@ -80,7 +89,7 @@ function tooSlow(): NextResponse {
 
 /** 同じ日の支払いを数える route。gate の日の枠の行と同じく、呼ばれた口（台帳の名前ではない）。 */
 function paidSameDayRoute(ledgerRoute: string): ClientUsageRoute {
-  return ledgerRoute === "overage:resource-decision" ? "decision" : "rest:decision";
+  return dailyLimitUsageRoute(ledgerRoute);
 }
 
 export type OveragePaymentDeps = {
@@ -91,7 +100,86 @@ export type OveragePaymentDeps = {
   settlePayment?: typeof settlePayment;
   recordOverage?: typeof recordOveragePayment;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
+  recordUnusedPrepaid?: typeof recordMppUnusedPrepaid;
 };
+
+/** 特商法の連絡先（未使用の先払いの返金の申し出先）。 */
+const REFUND_CONTACT_URL = "https://vet402.com/legal/notice#contact";
+
+/**
+ * 2026-12-14（特命A 案1）: MPP は先払い。判定を返せなかった（5xx・時間切れ・判定なし・例外）支払いは、署名を使い済みにして
+ * mpp_unused_prepaid に 1 行残し、申し出により手で返金する（自動では送金しない）。行を書けない（表が無い等）ときは署名を元に戻し、
+ * main と同じく challenge の期限まで同じ署名で送り直せる形に残す。返すのは記録できたかどうか。
+ */
+async function keepUnusedPrepaid(
+  verified: MppVerifyOk,
+  ledgerRoute: string,
+  reason: string,
+  mppDeps: MppVerifyDeps,
+  deps: OveragePaymentDeps,
+): Promise<KeptPrepaid> {
+  const claim = mppDeps.claimSignature ?? claimMppSignature;
+  let claimed: boolean;
+  try {
+    claimed = await claim(verified.signature);
+  } catch (err) {
+    // 差分監査 N3: 署名を使い済みにできなかった（DB の例外）。使い済みにはしないまま、送り直しを言わず返金の案内を返す。
+    logServerErrorSafe("mpp_unused_prepaid_claim", err);
+    return "claim_failed";
+  }
+  if (!claimed) return "already_used";
+  const ok = await (deps.recordUnusedPrepaid ?? recordMppUnusedPrepaid)({
+    signature: verified.signature,
+    network: verified.network,
+    payer: verified.payer,
+    recipient: verified.recipient,
+    amountAtomic: verified.amount,
+    route: ledgerRoute,
+    reason,
+  }).catch((err: unknown) => {
+    logServerErrorSafe("mpp_unused_prepaid_record", err);
+    return false;
+  });
+  if (ok) return "recorded";
+  try {
+    await (mppDeps.releaseSignature ?? releaseMppSignature)(verified.signature);
+  } catch (err) {
+    // 監査5 M2: 行も書けず署名も戻せなかった。送り直しは通らない（使い済みのまま）ので「送り直せ」と言わず、返金の案内を返す。
+    logServerErrorSafe("mpp_unused_prepaid_release", err);
+    return "unreleased";
+  }
+  return "not_recorded";
+}
+
+type KeptPrepaid = "recorded" | "already_used" | "not_recorded" | "unreleased" | "claim_failed";
+
+/** 返金の案内を付ける（送り直しを誘わない）答えか。 */
+function refundsOnRequest(kept: KeptPrepaid): boolean {
+  return kept === "recorded" || kept === "unreleased" || kept === "claim_failed";
+}
+
+/** 判定を返せなかった MPP の答え。本文に先払いの扱いを足す（決済の額・宛先は変えない）。 */
+async function unusedPrepaidAnswer(res: Response, verified: MppVerifyOk, kept: KeptPrepaid): Promise<NextResponse> {
+  const body = await res.clone().json().catch(() => ({}));
+  const refund = refundsOnRequest(kept);
+  const prepaid =
+    refund
+      ? { status: "unused", transaction: verified.signature, amount: verified.amount, refund: "on_request", contact_url: REFUND_CONTACT_URL }
+      : kept === "not_recorded"
+        ? { status: "not_used_retry_same_payment", transaction: verified.signature }
+        : { status: "already_used", transaction: verified.signature };
+  const base = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  // 差分監査 N1・N2: 返金の案内を付ける答えでは、送り直しを誘う語（too_slow_retry）と Retry-After を出さない。
+  if (refund && base.error === "too_slow_retry") base.error = "too_slow";
+  const merged = { ...base, charged: false, prepaid };
+  const headers = new Headers(res.headers);
+  if (refund) headers.delete("Retry-After");
+  headers.delete("content-length");
+  headers.delete("Vet402-Signature");
+  headers.set("Cache-Control", "no-store");
+  headers.set("X-Payment-Status", refund ? "unused_prepaid" : "not_settled");
+  return NextResponse.json(merged, { status: res.status, headers });
+}
 
 export async function handleKeylessDailyOveragePayment(
   request: NextRequest,
@@ -116,12 +204,12 @@ export async function handleKeylessDailyOveragePayment(
     try {
       payment = parsePaymentHeader(paymentSig!, undefined, req);
     } catch (err) {
-      if (err instanceof BadPayment) return payment402(request, rateHeaders, err.reason);
+      if (err instanceof BadPayment) return payment402(request, rateHeaders, err.reason, ledgerRoute);
       throw err;
     }
 
     if (!(await checkSignature(payment))) {
-      return payment402(request, rateHeaders, "signature_does_not_match_from");
+      return payment402(request, rateHeaders, "signature_does_not_match_from", ledgerRoute);
     }
 
     if (!cdpConfigured()) {
@@ -139,7 +227,7 @@ export async function handleKeylessDailyOveragePayment(
     try {
       const verified = await (deps.verifyPayment ?? verifyPayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
       if (!verified.isValid) {
-        return payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid");
+        return payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid", ledgerRoute);
       }
     } catch (err) {
       logServerErrorSafe("keyless_daily_verify", err);
@@ -158,7 +246,7 @@ export async function handleKeylessDailyOveragePayment(
     if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
     const outcome = await (deps.settlePayment ?? settlePayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
     if (outcome.kind === "failed") {
-      return payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed");
+      return payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed", ledgerRoute);
     }
 
     if (outcome.kind === "unknown") {
@@ -186,7 +274,8 @@ export async function handleKeylessDailyOveragePayment(
     return new NextResponse(await res.text(), { status: 200, headers: answerHeaders(res, extra) });
   }
 
-  if (hasMpp && rails.solana) {
+  // 2026-12-14: /check の 402 は MPP を出さないので、MPP の支払いも受けない（payment_rail_mismatch の 402）。
+  if (hasMpp && rails.solana && overageAcceptsMpp(ledgerRoute)) {
     const mppDeps =
       deps.mppVerifyDeps?.(rails) ??
       ({
@@ -197,17 +286,34 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
-      return payment402(request, rateHeaders, verified.error);
+      return payment402(request, rateHeaders, verified.error, ledgerRoute);
     }
 
-    const res = await answer();
-    if (res.status !== 200 || (await isNoRecordAnswer(res))) {
-      return (await attachChargedFalse(res)) as NextResponse;
+    let res: Response;
+    try {
+      res = await answer();
+    } catch (err) {
+      // 監査5 L2: 行を残し、呼び手には tx と返金の案内を含む 5xx の JSON を返す（例外をそのまま route へ投げない）。
+      logServerErrorSafe("keyless_daily_mpp_answer", err);
+      const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+      return unusedPrepaidAnswer(
+        NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+        verified,
+        kept,
+      );
+    }
+    const noVerdict = res.status === 200 && (await isNoRecordAnswer(res));
+    if (res.status !== 200 || noVerdict) {
+      const kept = await keepUnusedPrepaid(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
+      return unusedPrepaidAnswer(res, verified, kept);
     }
     // The signature is used up only now, with the answer ready (same as the paid check).
-    if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
+    if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
+      const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
+      return unusedPrepaidAnswer(tooSlow(), verified, kept);
+    }
     if (!(await (mppDeps.claimSignature ?? claimMppSignature)(verified.signature))) {
-      return payment402(request, rateHeaders, "signature_reused");
+      return payment402(request, rateHeaders, "signature_reused", ledgerRoute);
     }
 
     const receipt = {
@@ -240,5 +346,5 @@ export async function handleKeylessDailyOveragePayment(
     });
   }
 
-  return payment402(request, rateHeaders, "payment_rail_mismatch");
+  return payment402(request, rateHeaders, "payment_rail_mismatch", ledgerRoute);
 }

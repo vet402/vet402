@@ -5,6 +5,7 @@ import { isValidAddress } from "@/lib/chain/client";
 import { getTrustEventById, recordPartnerOutcome } from "@/lib/db/outcome-writer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -68,7 +69,7 @@ type RouteContext = { params: Promise<{ trustEventId: string }> };
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest, context: RouteContext) {
+async function handlePOST(request: NextRequest, context: RouteContext) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
 
@@ -201,5 +202,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "outcome_ingest_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const POST = withKeyedUsage("rest:event-outcome", handlePOST);
+
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
 export const { GET, HEAD, PUT, PATCH, DELETE, OPTIONS } = __disallowed;

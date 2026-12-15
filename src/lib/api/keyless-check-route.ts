@@ -20,8 +20,37 @@ import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
-import { OVERAGE_ROUTE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
-import { applyPublicReadCors } from "@/lib/api/public-read-cors";
+import {
+  OVERAGE_ROUTE_CHECK,
+  OVERAGE_ROUTE_DECISION,
+  keylessDailyEnabled,
+  overagePriceAtomic,
+} from "@/lib/keyless-daily/config";
+import type { KeylessDailyLedgerRoute } from "@/lib/keyless-daily/limit-route";
+import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
+import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
+
+/**
+ * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
+ * 同じ 1 日の枠 1 つ（resources/{id}/decision・MCP の道具とも共有）。presign・resolve・check_x402_seller は数えない（特命A 12/14）。
+ * 台帳の既存の overage:decision は変えない。
+ */
+const DAILY_LEDGER_ROUTE: Partial<Record<ClientUsageRoute, KeylessDailyLedgerRoute>> = {
+  "rest:check": OVERAGE_ROUTE_CHECK,
+  "rest:decision": OVERAGE_ROUTE_DECISION,
+};
+
+/** /check の CORS は公開の読みの形。日の上限の 402 と払った 200 は、払うのに要るヘッダも読めるように足す。 */
+function withCheckCors(res: Response, overage: boolean): Response {
+  const out = applyPublicReadCors(res);
+  if (overage) {
+    out.headers.set(
+      "Access-Control-Expose-Headers",
+      `${PUBLIC_READ_CORS_HEADERS["Access-Control-Expose-Headers"]}, ${OVERAGE_EXPOSE_HEADERS}`,
+    );
+  }
+  return out;
+}
 
 warmResponseSigningKey();
 
@@ -172,27 +201,38 @@ export async function handleKeylessCheckRoute(
       : keyNotice && handler === handleCheck
         ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true })
         : handler(request, deps);
-  if (usageRoute === "rest:decision" && keylessDailyEnabled()) {
+  // 監査5 L1: 上限の先の判定なしの記録なし 200 も、下の handler の後の 200 と同じに数える（client_usage_daily・network・週の呼び手）。
+  // 2 か所は同じ 3 行（keyless・usage.network・check と decision だけ週に入れる）。片方を変えたら両方を変える（#20 が一致を確かめる）。
+  const recordKeylessFreeUsage = () => {
+    if (!keyless) return;
+    recordClientUsage(request.headers, usageRoute, usage.network);
+    if (usageRoute === "rest:check" || usageRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
+  };
+  const dailyLedgerRoute = DAILY_LEDGER_ROUTE[usageRoute];
+  if (dailyLedgerRoute && keylessDailyEnabled()) {
+    // 有効な鍵だけが日の枠の外。照合して拒んだ鍵・照合できなかった鍵・MPP の Authorization は鍵なしと同じに数える。
     const hasValidKey = (await loadKeyId()) !== null;
     const daily = await keylessDailyHttpGate(
       request,
       withPolicy(gate.headers),
-      OVERAGE_ROUTE_DECISION,
+      dailyLedgerRoute,
       runHandler,
       { startedAtMs },
-      { hasValidKey },
+      { hasValidKey, recordNoVerdictUsage: recordKeylessFreeUsage },
     );
     if (daily) {
       // 2026-12-07: 超過分を払って答えた 200 だけ、client の名前で有料の日次に足す（決済の経路は変えない・応答のヘッダだけ読む）。
       const rawBody = await daily.text();
-      recordPaidClientUsage(request.headers, OVERAGE_ROUTE_DECISION, daily, overagePriceAtomic());
+      recordPaidClientUsage(request.headers, dailyLedgerRoute, daily, overagePriceAtomic());
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
       await settleQuota(daily.status, headers, jsonBody(rawBody));
-      return new Response(rawBody, { status: daily.status, headers });
+      const out = new Response(rawBody, { status: daily.status, headers });
+      return usageRoute === "rest:check" ? withCheckCors(out, true) : out;
     }
-  } else if (tracksKeyedDecision) {
+  }
+  if (tracksKeyedDecision) {
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く。
     void loadKeyId();
   }

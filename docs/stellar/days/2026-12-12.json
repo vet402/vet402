@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-12",
+  "day": 20799,
+  "count": 2,
+  "root": "6e630dc24ed352f64283bb43aea63af3e6db3ccc8a74087967c2e180903d696f",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-12T12:01:54Z",
+        "resource_key": "agent402.tools/api/skill/fixed-income-desk",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "13000",
+        "spent_units": "13000",
+        "tx_hash": "66c7bfcc6bf209c0e9774f8e90416f2d048f32591781177bb090d3403279d2a9",
+        "http_status_paid": "200",
+        "latency_ms": "7786",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "586e5e8fc1b74169e859a416d6164f28b0bbbea30995f374ad24fd34ffb7960e",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "13000",
+        "purchase_id": "1eb0e05a-6028-4b3d-92d7-71d80ff8ad85",
+        "l2_reading": "match",
+        "response_sha256": "a8c20f65bfb43de54c9fbfc0a0c699c09563395b9b55e0b3d0d94f88e0670730",
+        "response_bytes": "2100"
+      },
+      "digest": "96764984e66494a89066c67e606166292be5ba0a3561c86c6cf8f5bfd5265393",
+      "proof": [
+        "bb6df77f4f60836c5c20713005929cc52adc85ccfdb0c6a6be44fc620138bfe8"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-12T06:01:21Z",
+        "resource_key": "api.webintel-api.workers.dev/api/search/reuters-articles",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "c156ec29056151a82f3fed043f18877c3d09e1b9bc54731f6f63499415176f39",
+        "http_status_paid": "200",
+        "latency_ms": "12757",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "4106bf4c81194e3d3f8405d4a63df7e72f4d12f97014ad72108a321e58bb7194",
+        "confirmed_units": "2000",
+        "purchase_id": "705dd511-648e-4342-be93-9ea134fd94f2",
+        "l2_reading": "match",
+        "response_sha256": "7d41cf909ef446cae62d8b0d224b949f95b875a281062ff99366d4aaaea5c33f",
+        "response_bytes": "1468"
+      },
+      "digest": "924da34390cd5a74126c8f353edc43e01069b9bdc63e680705d0ac81d86afb14",
+      "proof": [
+        "95dad9569f6946e050a87b2cae41c46129bf48f8b7e7b79ed57cfe1ad081ae8c"
+      ]
+    }
+  ]
+}

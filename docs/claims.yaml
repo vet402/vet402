@@ -735,10 +735,31 @@ claims:
   - id: docs_decision_url_keyed_daily_cap_monthly_unit
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "With an API key the daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota"
-    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 100 回まで無料で、その後は 402 keyless_daily_limit。有効な鍵があれば日の上限は効かず、判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200（not_in_catalog・network_unmatched）は戻す（2026-12-05 PR #395、2026-12-11 判定なしは無課金）"
+    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 100 回まで無料（2026-12-14 から /check と /check?url= のページ・resources/{id}/decision・check_x402_seller 以外の MCP の道具と同じ 1 つの枠。presign・resolve は数えない）で、その後は 402 keyless_daily_limit。有効な鍵があれば日の上限は効かず、判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200（not_in_catalog・network_unmatched）は戻す（2026-12-05 PR #395、2026-12-11 判定なしは無課金）"
     check: null
     why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で月の枠を引くことを固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
     verified_at: 2026-12-05
+  - id: notice_keyless_daily_overage_row
+    surface: src/app/legal/notice/page.tsx
+    quote: "Key-less check past the free daily limit"
+    means: "特商法の表の行と返金の欄。鍵なしの呼び出しは IP ごとに UTC 日 100 回まで無料で、その先は 1 回 0.002 USDC（overagePriceAtomic 2000）を x402 の Base（eip155:8453）で払う。x402 の支払いは判定のある 200 のときだけ settle し、200 以外・時間切れ・目録に無い・判定なしでは settle しない。支払いを求めるのは判定のある問いだけで、判定の無い問いは上限の先も無料の記録なし 200。MPP（decision だけ）は先払いで、判定を返せなかった支払いは申し出により返金する。判定を買った支払いは返金しない。旗 KEYLESS_DAILY_X402 が閉じていれば出さない"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts が /check と decision の両方で、判定なし・目録に無い・5xx・例外・時間切れのとき settle 0 回、判定のある 200 で 1 回を固定し、tests/keyless-daily-scope-1214.pg.test.ts が 101 回目の 402 の額 2000・network eip155:8453 と MPP を出さないことを固定する"
+    verified_at: 2026-12-14
+  - id: notice_keyless_daily_overage_payment_method
+    surface: src/app/legal/notice/page.tsx
+    quote: "/api/v1/check takes USDC on Base (eip155:8453) over x402"
+    means: "上限を超えた 1 回払いの支払方法。/api/v1/check は x402 の Base だけ（402 に MPP を出さず、MPP の支払いは payment_rail_mismatch）。decision の 2 つの口は x402 の Base と、Solana のレールがあるときは MPP の Solana。/check のページは払わせない（鍵の案内を出す）"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts の #15 が /check の 402 に WWW-Authenticate が無く MPP の支払いが payment_rail_mismatch、decision の 402 には MPP があることを固定し、tests/keyless-daily-scope-1214.pg.test.ts の #8 がページは判定を読まず鍵の案内を出すことを固定する"
+    verified_at: 2026-12-14
+  - id: notice_keyless_daily_overage_mpp_prepaid_retry
+    surface: src/app/legal/notice/page.tsx
+    quote: "Over MPP the USDC is sent before the call"
+    means: "decision の MPP（Solana）は先払い。支払いを求める（402）のは判定のある問いだけ（gate.ts が先に答えを引く）。判定を返せなかった支払い（5xx・時間切れ・判定なし・例外）は署名を使い済みにして mpp_unused_prepaid に 1 行残し、申し出により手で返金する（自動では送金しない）。表に書けないときは署名を戻し、同じ支払いで送り直せる。表にも書けず署名も戻せないときは、署名は mpp_used_signatures に使い済みで残り、本文は送り直しを言わず tx と返金の連絡先（refund: on_request）を返す。答えが例外を投げたときも行を残し、tx と返金の案内を含む 5xx の JSON を返す。判定を買った支払いは返金しない"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts の #17 が 5xx・500・判定なし・例外・時間切れで未使用の行が残り同じ署名は signature_reused、表に書けないときは署名を戻して送り直せること、表も署名の戻しも失敗したときは retry を言わず tx と連絡先を返すこと、例外は 5xx の JSON（tx と返金の案内）になることを固定し、tests/keyless-daily-scope-1214.pg.test.ts の #11 が本物の表に 1 行（署名・額・recipient・route・理由・時刻）残ることを固定する"
+    verified_at: 2026-12-14
   - id: privacy_monthly_table_unclassified_omits_calls
     surface: src/app/legal/privacy/page.tsx
     quote: "An unclassified relation shows the number of owners and leaves the call count out."
@@ -2873,6 +2894,13 @@ claims:
     check: null
     why_unverifiable: "methodology_l1_identity_seller_plan_from_ua と同じ"
     verified_at: 2026-12-08
+  - id: pricing_keyless_daily_limit_check
+    surface: src/components/site/PricingPageDetails.tsx
+    quote: "and the /check page share a daily limit with the decision routes"
+    means: "鍵なしの GET /api/v1/check と /check のページは decision の口と同じ日の枠（KEYLESS_DAILY_FREE_LIMIT/IP/UTC 日）を使い、KEYLESS_DAILY_FREE_LIMIT+1 回目から /api/v1/check は 402（overagePriceAtomic を USDC・Base・x402）、レールが無ければ 429。鍵付きは枠の外。数と値段は keyless-daily/config.ts から作り、旗が閉じていれば出さない"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-daily-scope-1214.pg.test.ts の #1（101 回目 402・額 2000・Base）・#2（429）・#5（鍵付きは 200）・#8（ページは同じ数を使う）が固定する"
+    verified_at: 2026-12-14
   - id: pricing_paid_plan_adds_watch_webhooks_history
     surface: src/components/site/PricingSection.tsx
     quote: "A paid plan adds more watched agents and wallets"
@@ -2908,3 +2936,17 @@ claims:
     check: null
     why_unverifiable: "公開コピーの列方針。過去に列名を消した履歴があるかは、この登録では台帳の実ファイルを開いて確かめていない"
     verified_at: 2026-12-11
+  - id: api_spending_halt_read_every_call
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "vet402 reads the stop on every call and does not cache the answer"
+    means: "GET /api/v1/spending-halt は呼ばれるたびに runtime_flags の停止の行を読み（isSpendingHalted）、Cache-Control: no-store で返す。自社の見張り向けの 1 ビットの口（2026-12-14）"
+    check: null
+    why_unverifiable: "公開 GET の 1 回の答えからは「毎回読む」を判定できない。停止の行を立てて下ろした直後の読みが変わることを tests/spending-halt-public-route.pg.test.ts、no-store を tests/spending-halt-public-route.test.ts が固定する"
+    verified_at: 2026-12-14
+  - id: api_spending_halt_not_keyless_daily
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Key-less, and not counted against the keyless daily free tier"
+    means: "GET /api/v1/spending-halt は鍵不要で、keyless_daily_usage に数えない。IP ごとの分の制限（60/分）だけが掛かる"
+    check: null
+    why_unverifiable: "鍵なしの日の枠の数は公開 GET では読めない。数えないことは tests/spending-halt-public-route.pg.test.ts（keyless_daily_usage の count の和が変わらない）と同じ単体の試験（route が keyless-daily を読み込まない）が固定する"
+    verified_at: 2026-12-14

@@ -5,6 +5,8 @@
 // 鍵なしは client_usage_daily（client-usage.ts）。ここは別の表に分ける（同じ表に足すと鍵なしの公開の数が変わる）:
 //   client_usage_keyed_daily (day, client, route, count)
 //       … 有効な鍵で 200 を返した呼び出し。route は decision・resolve・rest:check・rest:decision（safePay は rest:safepay）
+//         2026-12-14 から、鍵で通る他の口（KEYED_REST_USAGE_ROUTES・2xx）と、鍵つきの MCP の道具の呼び出し（mcp:<道具>・
+//         鍵なしと同じ数える道具だけ）も足す。前者は withKeyedUsage がルートの出口で 1 か所で数える。
 //   api_key_entry (api_key_id, client, route, first_day)
 //       … 鍵ごとの入口。この記録を始めた後の、その鍵の最初の鍵つきの呼び出しの client を 1 回だけ書く
 //         （ON CONFLICT DO NOTHING）。「その週に初めて使われた鍵」は api_keys.first_used_at の週で数え、
@@ -30,13 +32,24 @@ import {
   isOwnPageRequest,
   usageRouteFor,
   type ClientUsageRoute,
+  type KeyedRestUsageRoute,
+  type McpUsageRoute,
 } from "@/lib/api/client-usage";
+import { keyedRequestResult } from "@/lib/api/keyed-request";
 
 /** 鍵つきで数える route。鍵なしの route 名と同じ語を使う（表が別なので混ざらない）。 */
-export type KeyedUsageRoute = Extract<ClientUsageRoute, "resolve" | "decision" | "rest:check" | "rest:decision">;
+export type KeyedUsageRoute =
+  | Extract<ClientUsageRoute, "resolve" | "decision" | "rest:check" | "rest:decision">
+  | KeyedRestUsageRoute
+  | Exclude<McpUsageRoute, "mcp:initialize">;
 
 /** 有料で数える route。x402_overage_payments.route と同じ語。 */
-export type PaidUsageRoute = "paid:check" | "paid:priority-retest" | "overage:decision" | "overage:resource-decision";
+export type PaidUsageRoute =
+  | "paid:check"
+  | "paid:priority-retest"
+  | "overage:decision"
+  | "overage:resource-decision"
+  | "overage:check";
 
 export type PaidRail = "x402" | "mpp";
 
@@ -161,11 +174,12 @@ export function upsertPaidClientUsage(
  * 有効な鍵で 200 を返した呼び出しのときだけ、ルートが呼ぶ。apiKeyId は認証で確かめた鍵の内部 id。
  * 応答の後に、鍵つきの日次に 1 件と、鍵の入口（初回だけ）を書く。同期的に返り、例外を外へ出さない。
  */
-export function recordKeyedClientUsage(headers: Headers, route: KeyedUsageRoute, apiKeyId: string): void {
+export function recordKeyedClientUsage(headers: Headers, route: KeyedUsageRoute, apiKeyId: string, clientName?: string): void {
   try {
     if (!UUID_RE.test(apiKeyId)) return;
     const userAgent = headers.get("user-agent");
-    const client = clientUsageLabel(userAgent, isOwnPageRequest(headers));
+    // clientName は MCP の道具の呼び出しだけが渡す（鍵なしの MCP と同じ mcpClientUsageLabel の名前）。
+    const client = clientName ?? clientUsageLabel(userAgent, isOwnPageRequest(headers));
     const counted = usageRouteFor(userAgent, route);
     const now = new Date();
     runAfterResponse(async () => {
@@ -185,6 +199,7 @@ export function recordKeyedClientUsageAfterAuth(
   request: Request,
   route: KeyedUsageRoute,
   resolveKeyId: (request: Request) => Promise<string | null>,
+  clientName?: string,
 ): void {
   try {
     const auth = (request.headers.get("authorization") ?? "").trim();
@@ -192,7 +207,7 @@ export function recordKeyedClientUsageAfterAuth(
     // 応答の後に読むので、ヘッダを写しておく（本文は読まない）。
     const copy = new Request(request.url, { headers: new Headers(request.headers) });
     const userAgent = copy.headers.get("user-agent");
-    const client = clientUsageLabel(userAgent, isOwnPageRequest(copy.headers));
+    const client = clientName ?? clientUsageLabel(userAgent, isOwnPageRequest(copy.headers));
     const counted = usageRouteFor(userAgent, route);
     const now = new Date();
     runAfterResponse(async () => {
@@ -210,6 +225,31 @@ export function recordKeyedClientUsageAfterAuth(
   } catch (error) {
     logAndSwallowSafe("client_usage_keyed.schedule")(error);
   }
+}
+
+/**
+ * 鍵で通る口（guard.ts の authenticateApiRequest を通る口）のハンドラを包む（2026-12-14）。応答を返す時点で、
+ * 状態が 2xx で、同じ要求を authenticateApiRequest が有効な鍵と照合していたときだけ、鍵つきの日次に 1 件と鍵の入口を足す。
+ * 鍵なし・無効な鍵・4xx/5xx・ハンドラの例外は数えない。応答は変えずにそのまま返す。記録の失敗は応答に響かない
+ * （recordKeyedClientUsage が例外を握り、書き込みは応答の後）。
+ * 既に自分で数えている口（check・decision・resolve・resources の decision）には使わない（二重に数える）。
+ */
+export function withKeyedUsage<Q extends Request, A extends unknown[], R extends Response>(
+  route: KeyedRestUsageRoute,
+  handler: (request: Q, ...args: A) => Promise<R>,
+): (request: Q, ...args: A) => Promise<R> {
+  return async (request: Q, ...args: A): Promise<R> => {
+    const res = await handler(request, ...args);
+    try {
+      if (res.status >= 200 && res.status < 300) {
+        const apiKeyId = keyedRequestResult(request);
+        if (apiKeyId) recordKeyedClientUsage(request.headers, route, apiKeyId);
+      }
+    } catch (error) {
+      logAndSwallowSafe("client_usage_keyed.wrap")(error);
+    }
+    return res;
+  };
 }
 
 /** Payment-Receipt（base64url の JSON）の amount。無い・形が違うときは null。 */

@@ -1710,6 +1710,24 @@ export const mppUsedSignatures = pgTable("mpp_used_signatures", {
 });
 
 /**
+ * 2026-12-14（特命A 案1）: 鍵なしの上限を超えた decision の MPP（Solana・先払い）で、判定を返せなかった支払い。
+ * 申し出により手で返金する（自動では送金しない）。返金したら refunded_at と refund_tx を埋める。
+ * SQL: scripts/sql/2026-12-14-mpp-unused-prepaid.sql
+ */
+export const mppUnusedPrepaid = pgTable("mpp_unused_prepaid", {
+  signature: text("signature").primaryKey(),
+  network: text("network").notNull(),
+  payer: text("payer"),
+  recipient: text("recipient").notNull(),
+  amountAtomic: text("amount_atomic").notNull(),
+  route: text("route").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  refundTx: text("refund_tx"),
+});
+
+/**
  * Paid routes and future anonymous overage revenue (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql
  * 2026-12-11 D1 B1: 一意キーは payment_key（network:payer:nonce）。payment_key が NULL の行どうしだけ tx で一意。
  * SQL: scripts/sql/2026-12-11-ledger-payment-key.sql

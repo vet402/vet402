@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-07",
+  "day": 20794,
+  "count": 2,
+  "root": "e1ceaba02fbc2c8e830c416104482082df47a6777a0820e0866f0e78938eff6f",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-07T12:01:35Z",
+        "resource_key": "api.agentweather.io/v1/pulse/providers",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "3000",
+        "spent_units": "3000",
+        "tx_hash": "b5eb64d035cc969e828682410495a34f2e820a9358e115bfa42941663750f4ad",
+        "http_status_paid": "200",
+        "latency_ms": "10510",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "3000",
+        "purchase_id": "0d3a45b9-1982-41da-a77f-d4586fde4a51",
+        "l2_reading": "match",
+        "response_sha256": "509edd6adc66f6ef34a470420ec57bdd7445fec7248a7f63c51bb5ffb1320ad0",
+        "response_bytes": "7640"
+      },
+      "digest": "8d5fcf5ec362180a1a9d36669b8c5141ddb7457746ddb94f5542787c25940919",
+      "proof": [
+        "ad09b99ba30112a88ca6f958f4d3d2a9f9bc9d8480b64f1ce728c0b8406a91b8"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-07T00:01:38Z",
+        "resource_key": "ichimoku-signal.fizzl.eu/alert",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "50000",
+        "spent_units": "50000",
+        "tx_hash": "c57ec7fa1cb6a4c9e5a39c60472c0622a13c96bf83942bdaafd1c334c319bcdc",
+        "http_status_paid": "200",
+        "latency_ms": "14155",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "893f3d6cd46b76842b8dbd2f56c1337884a393c9cb2a86d40c6d259ccdbc1a3c",
+        "confirmed_units": "50000",
+        "purchase_id": "3c8c2933-de3f-4b97-823a-c47c8d627e1b",
+        "l2_reading": "match",
+        "response_sha256": "d2b6168f51b16ad4883fa36a1184ff9e137c9149ea27604a74c481f5f01b5480",
+        "response_bytes": "1073"
+      },
+      "digest": "d104313aa4fbf3f0a4c2d6730f53673a4a6153f01fa4fb470fbf12cfcb959588",
+      "proof": [
+        "b91feb93e74d2e1afe8da86e2e7437373c66178998db62b099ab17a2a32632b1"
+      ]
+    }
+  ]
+}
