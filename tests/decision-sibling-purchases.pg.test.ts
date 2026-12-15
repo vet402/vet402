@@ -454,6 +454,43 @@ if (!TEST_DB) {
       assert.ok(!got.reason_codes.includes("l1_paid_not_delivered"), `主行=${got.reason_codes.join(",")}`);
     });
 
+    // ---- H1（高）: 兄弟の配達が多くても、主行の新しい失敗が窓の 200 行から押し出されない ----
+    for (const n of [200, 500]) {
+      await t.test(`H1: 主行 200@100h・500@20h ＋ 兄弟の配達 ${n} 件（20h より新しい）でも WARN・l1_paid_not_delivered`, async () => {
+        const r = (n === 200 ? "c1" : "c2").repeat(32);
+        const p = await mkEndpoint(r, "cdp_bazaar");
+        await probePass(p);
+        await buy(p, 100, 200);
+        await buy(p, 20, 500);
+        const sib = await mkEndpoint(r, "vet402_evm_lane");
+        const rows = Array.from({ length: n }, (_, i) => {
+          seq++;
+          return {
+            endpointId: sib,
+            attemptedAt: hoursAgo(19 - (i * 18) / n),
+            status: "settled",
+            httpStatusPaid: 200,
+            payloadNonEmpty: true,
+            txHash: `0x${seq.toString(16).padStart(64, "0")}`,
+            network: NET,
+            payTo: PAY_LOWER,
+            asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
+            amountUnits: "1000",
+          };
+        });
+        await db.insert(schema.x402L1Purchases).values(rows);
+        // 主行の行の読める件数は、兄弟を読まないときと同じ。
+        const { fetchL1WindowPurchaseRows } = await import("@/lib/decision/l1-window-purchases");
+        const ownOnly = await fetchL1WindowPurchaseRows(db, p);
+        const merged = await fetchL1WindowPurchaseRows(db, [p, sib], { siblingsDeliveredOnlyFor: p });
+        assert.equal(merged.filter((x) => x.endpoint_id === p).length, ownOnly.length);
+        assert.equal(merged.filter((x) => x.endpoint_id === sib).length, Math.min(n, 200));
+        const got = await decidePayer(p);
+        assert.equal(got.recommendation, "WARN", `主行=${got.reason_codes.join(",")}`);
+        assert.ok(got.reason_codes.includes("l1_paid_not_delivered"), `主行=${got.reason_codes.join(",")}`);
+      });
+    }
+
     // 兄弟の売り手の側（確定）の失敗が主行を BLOCK にしないことは、分類の材料を直接与える unit 試験
     // （tests/decision-sibling-timeline.test.ts）で固定する。DB で確定の分類を作るには支払いの記録一式が要るため。
   });

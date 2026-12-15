@@ -132,20 +132,40 @@ export async function fetchL1WindowPurchaseRows(
   opts: {
     /**
      * 2026-12-16: 兄弟の集合で読むとき、この id 以外（兄弟）の行は配達（deliveredPredicate）だけを読む
-     * （兄弟は「良い方の材料」だけ・seller-facts loadSellerFacts）。
+     * （兄弟は「良い方の材料」だけ・seller-facts loadSellerFacts）。この出品の行と兄弟の配達は**別々に** 200 行で切ってから
+     * 合わせる（合わせてから切ると、兄弟の配達が多いときにこの出品の新しい失敗が押し出される・2026-12-16 監査 H1）。
+     * この出品の行の読める件数は、兄弟を読まないときと同じ 200。
      */
     siblingsDeliveredOnlyFor?: string;
   } = {},
 ): Promise<Record<string, unknown>[]> {
-  const many = typeof endpointIds !== "string" && new Set(endpointIds).size > 1;
-  const siblingScope =
-    many && opts.siblingsDeliveredOnlyFor
-      ? sql` AND (p.endpoint_id = ${opts.siblingsDeliveredOnlyFor}::uuid OR ${sql.raw(deliveredPredicate("p"))})`
-      : sql``;
+  const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
+  const own = opts.siblingsDeliveredOnlyFor;
+  if (ids.length > 1 && own) {
+    const siblings = ids.filter((id) => id !== own);
+    const cols = purchaseColumnsFor(endpointIds);
+    const windowAndVisible = sql`p.attempted_at > now() - ${WINDOW_INTERVAL} AND ${sql.raw(publicPurchaseVisible("p"))}`;
+    const rows = rowsFrom(
+      await db.execute(sql`
+      SELECT * FROM (
+        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
+         FROM x402_l1_purchases p WHERE p.endpoint_id = ${own}::uuid AND ${windowAndVisible}
+         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
+        UNION ALL
+        (SELECT ${cols}, p.attempted_at AS ord_at, p.id AS ord_id
+         FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, siblings)} AND ${sql.raw(deliveredPredicate("p"))}
+           AND ${windowAndVisible}
+         ORDER BY p.attempted_at DESC, p.id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT})
+      ) u
+      ORDER BY u.ord_at DESC, u.ord_id DESC
+    `),
+    );
+    return rows.map(({ ord_at: _a, ord_id: _b, ...r }) => r);
+  }
   return rowsFrom(
     await db.execute(sql`
     SELECT ${purchaseColumnsFor(endpointIds)}
-    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)}${siblingScope} AND attempted_at > now() - ${WINDOW_INTERVAL}
+    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)} AND attempted_at > now() - ${WINDOW_INTERVAL}
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT}
   `),
