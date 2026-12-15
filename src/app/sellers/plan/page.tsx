@@ -6,7 +6,7 @@ import { breadcrumbJsonLd, pageMetadata, webPageJsonLd } from "@/lib/seo";
 import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
-import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest";
+import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest-requests";
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =

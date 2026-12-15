@@ -23,6 +23,14 @@ export const SELLER_RETEST_REQUEST_SOURCE = "seller_retest_request";
 /** 1 回の L1 バッチで処理する依頼の上限（census / retest の枠とは別）。 */
 export const SELLER_RETEST_MAX_PER_RUN = 10;
 
+/**
+ * 1 回の実行で、枠のある host の依頼を先に取る枠の数（2026-12-14 再監査 新1）。残りは手書きの並びのとおり。
+ * 枠の host の依頼が 1 回の上限（SELLER_RETEST_MAX_PER_RUN）を占め切って、他の依頼を run_limit で飛ばさないため。
+ * 売り手枠の頁（src/app/sellers/plan）も読むので、支払いのモジュールを import しないこのファイルに置く
+ * （tests/sellers-no-payment-imports.test.ts）。seller-retest.ts はここから再輸出する。
+ */
+export const SELLER_PLAN_PRIORITY_SLOTS_PER_RUN = Math.ceil(SELLER_RETEST_MAX_PER_RUN / 2);
+
 /** 依頼 URL / クエリ / 本文中のプレースホルダ（実行時に L1 の Base 支払い元などへ置換）。 */
 export const SELLER_RETEST_PAYER_PLACEHOLDER = "__VET402_BASE_PAYER__";
 export const SELLER_RETEST_USDC_PLACEHOLDER = "__BASE_USDC__";

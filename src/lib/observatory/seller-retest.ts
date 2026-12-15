@@ -10,6 +10,7 @@ import { x402Endpoints } from "@/lib/db/schema";
 import { utcDayStart } from "@/lib/db/utc-day";
 import { normalizeResourceKey } from "./catalog-source";
 import {
+  SELLER_PLAN_PRIORITY_SLOTS_PER_RUN,
   SELLER_REQUEST_PRESIGN_PREFIX,
   SELLER_RETEST_MAX_PER_RUN,
   SELLER_RETEST_REQUEST_SOURCE,
@@ -19,7 +20,7 @@ import {
 } from "./seller-retest-requests";
 import { BASE_CAIP2, BASE_USDC, CELO_CAIP2, CELO_USDC, MAX_PER_PURCHASE_UNITS, type ParsedChallenge } from "./x402-payer";
 
-export { SELLER_RETEST_REQUEST_SOURCE, SELLER_RETEST_MAX_PER_RUN };
+export { SELLER_RETEST_REQUEST_SOURCE, SELLER_RETEST_MAX_PER_RUN, SELLER_PLAN_PRIORITY_SLOTS_PER_RUN };
 
 export type SellerRequestGate = {
   id: string;
@@ -159,11 +160,6 @@ export async function claimSellerRequestAuthSlot(
   }
 }
 
-/**
- * 1 回の実行で、枠のある host の依頼を先に取る枠の数（2026-12-14 再監査 新1）。残りは手書きの並びのとおり。
- * 枠の host の依頼が 1 回の上限（SELLER_RETEST_MAX_PER_RUN）を占め切って、他の依頼を run_limit で飛ばさないため。
- */
-export const SELLER_PLAN_PRIORITY_SLOTS_PER_RUN = Math.ceil(SELLER_RETEST_MAX_PER_RUN / 2);
 
 /**
  * 買える依頼を並べる。枠のある host（priorityHosts）の依頼は、host ごとに 1 件、最大 prioritySlots 件だけ先頭に置く。
