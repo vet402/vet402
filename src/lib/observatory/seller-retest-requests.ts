@@ -445,6 +445,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "3600",
   },
   {
+    // Not in the Celo facilitator feed (re-checked 2026-12-16); already bought once, so kept as the record.
     id: "celofeed-2026-12-14-usebuy-x-posts-search",
     requestedBy: "vet402",
     requestedOn: "2026-12-14",
@@ -596,6 +597,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
     expiresOn: "2027-01-14",
     amountUnits: "16753",
+  },
+  {
+    // Missed from the 2026-12-14 block: in the Celo facilitator feed (Celo USDC 5000, same payTo); unpaid 402 re-checked 2026-12-16.
+    id: "celofeed-2026-12-16-usebuy-x-post-comments",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-16",
+    sellerDomain: "gateway.usebuy.ai",
+    url: "https://gateway.usebuy.ai/v1/social/x/tools/tikhub-api-v1-twitter-web-fetch-post-comments",
+    method: "POST",
+    body: '{"queryParams":{"tweet_id":"example"}}',
+    network: CELO_CAIP2,
+    payTo: "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+    expiresOn: "2027-01-16",
+    amountUnits: "5000",
   },
   {
     // 2026-11-17 vet402.com: not a seller request. Brave launched x402 Search on Base (Base announced 11/13);
