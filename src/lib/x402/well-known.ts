@@ -1,7 +1,7 @@
 // Body of /.well-known/x402 (src/app/.well-known/x402/route.ts). Kept out of the route
 // file, which may only export route handlers and config.
 import { PRO_KEYLESS_PATH } from "@/lib/billing/pro-keyless-plan";
-import { proKeylessOfferSentence } from "@/lib/billing/pro-usdc-copy";
+import { proKeylessOfferSentence, proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { PAID_CHECK_DESCRIPTION } from "@/lib/paid-check/bazaar";
 import { PAID_FIND_DESCRIPTION } from "@/lib/paid-find/bazaar";
 import { SITE_URL } from "@/lib/site-url";
@@ -21,6 +21,6 @@ export function x402WellKnownDocument(site: string = SITE_URL) {
     ],
     instructions:
       `GET /api/v1/paid/check?url=<seller URL>: ${PAID_CHECK_DESCRIPTION} GET /api/v1/paid/find?q=<job>: ${PAID_FIND_DESCRIPTION} The free key-less copy of the seller check is GET /api/v1/check. The RWA routes return Robinhood Chain Stock Token facts for one wallet. Full spec: ` +
-      `${site}/openapi.json ${proKeylessOfferSentence()}`,
+      `${site}/openapi.json ${proKeylessOfferSentence()} ${proUsdcClientCapNote()}`,
   };
 }

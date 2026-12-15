@@ -19,6 +19,8 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { b64json, paymentRequirements } from "@/lib/x402/base-usdc";
 import { proUsdcClientCapNote, proUsdcClientCapSetting, proUsdcClientCapSnippet } from "@/lib/billing/pro-usdc-copy";
+import { freeSellerWatchUpgradeBody } from "@/lib/billing/seller-watch-upgrade";
+import { x402WellKnownDocument } from "@/lib/x402/well-known";
 import { ProUsdcOffer } from "@/components/site/ProUsdcOffer";
 import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { GET as llmsFullGET } from "@/app/llms-full.txt/route";
@@ -575,4 +577,9 @@ test("client cap: the line is on /pricing, llms.txt, llms-full.txt, /docs/api an
     assert.ok(flat(block).includes(flat(CAP_NOTE_FIXED.replace(proUsdcClientCapSetting(), `\`${proUsdcClientCapSetting()}\``))), start);
     for (const line of proUsdcClientCapSnippet().split("\n").filter(Boolean)) assert.ok(block.includes(line), `${start}: ${line}`);
   }
+});
+
+test("client cap: the line is in /.well-known/x402 instructions and the free seller-watch upgrade detail", () => {
+  assert.ok(x402WellKnownDocument().instructions.endsWith(` ${CAP_NOTE_FIXED}`));
+  assert.ok(freeSellerWatchUpgradeBody().detail.endsWith(` ${CAP_NOTE_FIXED}`));
 });
