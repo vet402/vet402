@@ -1,4 +1,5 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
+import { dashboardQuotaNotice } from "@/lib/api/quota-notice";
 import { getPlanLimit } from "@/lib/api/auth";
 import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { currentUsagePeriod } from "@/lib/api/rate-limit";
@@ -22,6 +23,7 @@ export async function getDashboardOverview(apiKeyId: string) {
         plan: apiKeys.plan,
         createdAt: apiKeys.createdAt,
         lastUsedAt: apiKeys.lastUsedAt,
+        ownerRelation: apiKeys.ownerRelation,
       })
       .from(apiKeys)
       .where(eq(apiKeys.id, apiKeyId))
@@ -44,10 +46,16 @@ export async function getDashboardOverview(apiKeyId: string) {
 
   const usageHistory = await getUsageHistory(userId, 12);
 
+  const row = key[0];
+  const ownerRelation = row?.ownerRelation ?? null;
   return {
-    apiKey: key[0] ? { ...key[0], plan } : null,
+    apiKey: row
+      ? { id: row.id, name: row.name, plan, createdAt: row.createdAt, lastUsedAt: row.lastUsedAt }
+      : null,
     plan,
     usage: { period, count: usage, limit, remaining: Math.max(0, limit - usage) },
+    // 2026-12-16: 無料の鍵（self を除く）が今月 80% 以上なら、Pro（USDC）の案内（quota-notice.ts）。
+    quotaNotice: dashboardQuotaNotice({ plan, used: usage, limit, ownerRelation }),
     usageHistory,
     totalQueries: recentEvents[0]?.value ?? 0,
     settlementAttestations,

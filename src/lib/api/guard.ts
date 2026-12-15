@@ -9,8 +9,47 @@ import {
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { quotaExceededNextStep } from "./next-step";
 import { markKeyedRequest } from "./keyed-request";
+import { consumeIpRateLimit } from "./ip-rate-limit";
+import { currentUsagePeriod } from "./rate-limit";
+import {
+  claimQuota80Notice,
+  quotaExceededProFields,
+  quotaNoticeForResult,
+  quotaNoticeHeaders,
+  QUOTA_NOTICE_MARK_WINDOW_MS,
+  setQuotaNotice,
+  type ClaimDeps,
+} from "./quota-notice";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { apiKeys } from "@/lib/db/schema";
 
 const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC = 30;
+
+/** authenticateApiRequest が返した ctx → その要求。applyRateLimit が 80% の通知を要求へ結ぶ（withKeyedUsage が本文に載せる）。 */
+const ctxRequest = new WeakMap<object, Request>();
+
+const defaultQuotaNoticeDeps: ClaimDeps = {
+  loadKey: async (apiKeyId) => {
+    const db = getDb();
+    if (!db) return null;
+    const rows = await db
+      .select({ userId: apiKeys.userId, ownerRelation: apiKeys.ownerRelation })
+      .from(apiKeys)
+      .where(eq(apiKeys.id, apiKeyId))
+      .limit(1);
+    return rows[0] ?? null;
+  },
+  consumeMark: async (key) => (await consumeIpRateLimit(key, 1, QUOTA_NOTICE_MARK_WINDOW_MS)).allowed,
+  period: currentUsagePeriod,
+};
+
+let quotaNoticeDeps: ClaimDeps = defaultQuotaNoticeDeps;
+
+/** 試験だけが使う。null で既定に戻す。 */
+export function __setQuotaNoticeDepsForTest(deps: ClaimDeps | null): void {
+  quotaNoticeDeps = deps ?? defaultQuotaNoticeDeps;
+}
 
 export type AuthorizedContext = {
   apiKeyId: string;
@@ -36,10 +75,9 @@ export async function authenticateApiRequest(
     return { ok: false, error: auth.error! };
   }
 
-  return {
-    ok: true,
-    ctx: { apiKeyId: auth.apiKeyId!, ownerId: auth.ownerId, plan: auth.plan! },
-  };
+  const ctx: AuthenticatedContext = { apiKeyId: auth.apiKeyId!, ownerId: auth.ownerId, plan: auth.plan! };
+  ctxRequest.set(ctx, request);
+  return { ok: true, ctx };
 }
 
 export async function applyRateLimit(
@@ -77,11 +115,27 @@ export async function applyRateLimit(
           limit: rateLimit.limit,
           // 2026-11-29: 行き止まりにしない。語と既存の欄は変えずに、次の一手と URL を足す。
           ...quotaExceededNextStep(rateLimit.limit, ctx.plan),
+          // 2026-12-16: 無料の鍵だけ、Pro（USDC）の入口と中身を機械が読める欄で足す（ref=quota100）。
+          ...quotaExceededProFields(ctx.plan),
         },
         { status: 429, headers },
       ),
     };
   }
+
+  // 2026-12-16: 無料の鍵がこの回で月の枠の 80% をまたいだら、月に 1 回だけ通知を結ぶ（quota-notice.ts）。
+  const notice = await claimQuota80Notice(
+    {
+      apiKeyId: ctx.apiKeyId,
+      plan: ctx.plan,
+      usage: rateLimit.usage,
+      limit: rateLimit.limit,
+      units,
+      source: rateLimit.source,
+    },
+    quotaNoticeDeps,
+  );
+  if (notice) setQuotaNotice(rateLimit, notice, ctxRequest.get(ctx) ?? null);
 
   return { ok: true, rateLimit };
 }
@@ -129,6 +183,9 @@ export function withRateLimitHeaders(
   rateLimit: RateLimitResult,
 ): NextResponse {
   for (const [key, value] of Object.entries(rateLimitHeaders(rateLimit))) {
+    response.headers.set(key, value);
+  }
+  for (const [key, value] of Object.entries(quotaNoticeHeaders(quotaNoticeForResult(rateLimit)))) {
     response.headers.set(key, value);
   }
   return response;

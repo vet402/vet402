@@ -20,6 +20,7 @@ import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-
 import { keylessDailyHttpGate, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
+import { quotaNoticeForResult, quotaNoticeHeaders } from "@/lib/api/quota-notice";
 import {
   OVERAGE_ROUTE_CHECK,
   OVERAGE_ROUTE_DECISION,
@@ -176,6 +177,8 @@ export async function handleKeylessCheckRoute(
     if (!quota) return;
     if (status === 200 && !isNoVerdictAnswer(body)) {
       for (const [k, v] of Object.entries(rateLimitHeaders(quota.rateLimit))) headers.set(k, v);
+      // 2026-12-16: 月の枠の 80% の通知（ヘッダだけ。本文はこの経路では変えない）。
+      for (const [k, v] of Object.entries(quotaNoticeHeaders(quotaNoticeForResult(quota.rateLimit)))) headers.set(k, v);
     } else {
       await refundRateLimitUnits(quota.ctx, 1, quota.rateLimit);
     }

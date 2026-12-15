@@ -12,6 +12,11 @@ type Overview = {
   apiKey: { id: string; name: string | null; plan: string } | null;
   plan: string;
   usage: { period: string; count: number; limit: number; remaining: number };
+  quotaNotice?: {
+    level: string;
+    message: string;
+    pro: { pay_url: string; price_usdc: string; period_days: number; monthly_limit: number };
+  } | null;
   usageHistory: { period: string; count: number }[];
   totalQueries: number;
   settlementAttestations: number;
@@ -92,7 +97,13 @@ export default function DashboardOverviewPage() {
           <div className="h-full bg-brand-deep" style={{ width: `${usagePct}%` }} />
         </div>
         <p className="mt-3 text-xs text-zinc-600">Period: {data.usage.period}</p>
-        {data.usage.remaining <= Math.max(50, Math.floor(data.usage.limit * 0.1)) && (
+        {data.quotaNotice && (
+          <div data-quota-notice={data.quotaNotice.level} className="mt-3 text-[0.8125rem] text-zinc-700">
+            <p>{data.quotaNotice.message}</p>
+            <p className="mt-1 break-all font-mono text-xs text-zinc-600">POST {data.quotaNotice.pro.pay_url}</p>
+          </div>
+        )}
+        {!data.quotaNotice && data.usage.remaining <= Math.max(50, Math.floor(data.usage.limit * 0.1)) && (
           <p className="mt-3 text-[0.8125rem] text-zinc-700">
             Quota is running low.{" "}
             <Link href="/dashboard/billing" className="font-medium text-zinc-900 underline">
