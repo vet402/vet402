@@ -23,6 +23,7 @@ import {
   compareEndpointRowsForResourcePick,
   compareRowsForPrimaryPick,
   type EndpointPickKey,
+  pickPrimaryListing,
   type PrimaryPickOpts,
 } from "@/lib/answer/pick";
 import { identifyUrlRow, pickPrimaryAmongSiblings } from "@/lib/answer/identify";
@@ -112,7 +113,22 @@ export type ResolveResult = {
    * ときだけ載せ、endpoints は空配列で必ず返す。
    */
   not_found?: NotInCatalog;
+  /**
+   * 2026-12-16: GET /api/v1/resolve?method=X だけが載せる（route が methodFallback を渡したときだけ）。X の行が無く、
+   * 同じ正規化 URL に別の method の行があるとき、その行をここに入れる。トップレベルの resource は無いまま
+   * （SDK の payOrRefuse と MCP の pay_if_trusted は resource.resource_id を払う method の id として判定に使うので、
+   * 別の method の行をそこへ出すと、その判定で払ってしまう）。check・presign・diagnose は載せない。
+   */
+  method_fallback?: MethodFallback;
   disclaimer: string;
+};
+
+export type MethodFallback = {
+  /** 目録に載っている method（行の method）。 */
+  matched_method: string;
+  /** 問いの method（大文字）。 */
+  requested_method: string;
+  resource: EndpointRef;
 };
 
 /**
@@ -352,6 +368,44 @@ export function pickListingForQueryUrl<
     if (better) best = { row, size, methodRank };
   }
   return best?.row ?? null;
+}
+
+/**
+ * method_fallback の選び方（純関数・試験あり）。`rows` は問いと同じ resource_key の出品。問いの method 以外で、
+ * 行の resource_id が「行の method ＋ 問いの正規化 URL」の id と一致するもの（＝同じ正規化 URL の別 method）だけ。
+ * method は 掲載中 → 最初に載った時刻（古い方）→ id の順の先頭の行で決め、その method の行から主を
+ * pickPrimaryListing（無ければ同じ順の先頭）で 1 行選ぶ。当たりが無ければ null。
+ */
+export function pickMethodFallbackRow<
+  R extends EndpointPickKey & { method: string; resource_id: string | null; network: string | null },
+>(rows: readonly R[], canonical: string, requestedMethod: string, pickOpts: PrimaryPickOpts = {}): R | null {
+  const requested = requestedMethod.toUpperCase();
+  const candidates = rows.filter((r) => {
+    const m = r.method.toUpperCase();
+    return m !== requested && r.resource_id !== null && r.resource_id === toResourceId(m, canonical);
+  });
+  const first = pickBestEndpointRow(candidates);
+  if (!first) return null;
+  const sameResource = candidates.filter((r) => r.resource_id === first.resource_id);
+  return pickPrimaryListing(sameResource, pickOpts) ?? pickBestEndpointRow(sameResource);
+}
+
+async function methodFallbackFor(canonical: string, requestedMethod: string, pickOpts: PrimaryPickOpts): Promise<MethodFallback | null> {
+  const db = getDb();
+  if (!db) return null;
+  const parts = canonicalParts(canonical);
+  if (!parts) return null;
+  const key = normalizeResourceKey(parts.base);
+  const requested = requestedMethod.toUpperCase();
+  const rows = rowsOf<EndpointRow>(
+    await timedDbExecute(() =>
+      db.execute(
+        sql`${ENDPOINT_SELECT} WHERE resource_key = ${key} AND upper(coalesce(method, 'GET')) <> ${requested} ORDER BY ${ENDPOINT_PICK_ORDER} LIMIT 200`,
+      ),
+    ),
+  );
+  const row = pickMethodFallbackRow(rows, canonical, requested, pickOpts);
+  return row ? { matched_method: row.method.toUpperCase(), requested_method: requested, resource: toRef(row) } : null;
 }
 
 /** 規則 2 の DB 読み。問いにクエリが無いときは読まない（完全一致の外れはそのまま外れ）。 */
@@ -617,6 +671,11 @@ export type ResolveOpts = {
   skipDomainEndpointsOnResourceHit?: boolean;
   /** usageChainOf 済み CAIP-2。組の主の選び（§8）に使う。 */
   network?: string;
+  /**
+   * GET /api/v1/resolve の route だけが true を渡す（2026-12-16）。method があって resource が当たらないとき、
+   * 同じ正規化 URL の別 method の行を method_fallback に載せる。トップレベルの resource は変えない。
+   */
+  methodFallback?: boolean;
 };
 
 export async function resolve(q: string, opts: ResolveOpts = {}): Promise<ResolveResult> {
@@ -662,6 +721,9 @@ async function resolveRaw(q: string, opts: ResolveOpts): Promise<ResolveRaw> {
       if (hit) {
         out.resource = hit.ref;
         usageNetwork = usageNetworkOfEndpoint(hit.network);
+      } else if (opts.method && opts.methodFallback) {
+        const fallback = await methodFallbackFor(c.url, opts.method, pickOpts);
+        if (fallback) out.method_fallback = fallback;
       }
       out.endpoints = endpoints;
       return { out, usageNetwork };

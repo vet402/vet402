@@ -4612,6 +4612,13 @@ paths:
             method only (case-insensitive) instead of GET then POST. A caller that
             is about to pay uses it to get the canonical `resource_id` of the
             method it will pay with. Anything but 1–10 letters is 400 `invalid_method`.
+            Since 2026-12-16: when no row exists for this method but the same
+            canonical URL is listed under another method, `resource` stays absent
+            and `method_fallback` carries that row (`matched_method`,
+            `requested_method`, `resource`). When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under another
+            method only. Do not use that listing's decision as is for a payment with
+            the method you asked for (for example a POST payment).
         - in: query
           name: network
           required: false
@@ -10505,6 +10512,24 @@ components:
           type: array
           items: { $ref: "#/components/schemas/PayeeRef" }
         settlement: { $ref: "#/components/schemas/SettlementRef" }
+        method_fallback:
+          type: object
+          description: >-
+            Since 2026-12-16. Present only on `GET /api/v1/resolve` with a
+            `method` and a URL `q`, when no row exists for that method and
+            the same canonical URL is listed under another method. `resource`
+            stays absent. When several other-method rows exist, the row is
+            picked in a fixed order: listed first, then the earliest first
+            seen, then the row id. When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under
+            another method only. Do not use that listing's decision as is for
+            a payment with the requested method (for example a POST payment).
+            `/api/v1/check`, presign and the MCP tools do not use this key.
+          required: [matched_method, requested_method, resource]
+          properties:
+            matched_method: { type: string, description: The method the catalog lists this URL under. }
+            requested_method: { type: string, description: The `method` of the query, upper case. }
+            resource: { $ref: "#/components/schemas/EndpointRef" }
         settlement_not_found:
           type: object
           description: >-
