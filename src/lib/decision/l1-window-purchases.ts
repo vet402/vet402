@@ -1,6 +1,7 @@
 // ============================================================
 // loadSellerFacts と配達フィードが共有する L1 窓の購入行（2026-10-28 点検 H1）。
 // 30 日・attempted_at DESC・200 行（署名前の行も 200 に数える）。列と PurchaseInput の組み立ては 1 本。
+// 2026-12-16: 読む出品は 1 つでも、同じ resource_id の兄弟の集合でもよい（PurchaseEndpointIds）。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
@@ -80,15 +81,31 @@ const PURCHASE_INPUT_COLUMNS = sql`
              (settlement_verified IS TRUE OR EXISTS (SELECT 1 FROM settlements s WHERE s.tx_hash IN (p.tx_hash, lower(p.tx_hash))))
            END AS settlement_confirmed`;
 
+/**
+ * 2026-12-16: 購入を読む出品の id の集合。1 つでも、同じ resource_id の兄弟（pay_to・network が同じ・
+ * seller-facts の purchaseEndpointIds）でもよい。空なら何も当たらない。
+ */
+export type PurchaseEndpointIds = string | readonly string[];
+
+/** `<column> IN (...)` の SQL。id は uuid に直す（列の索引を使う）。 */
+export function endpointIdInSql(column: SQL, ids: PurchaseEndpointIds): SQL {
+  const list = typeof ids === "string" ? [ids] : [...new Set(ids)];
+  if (list.length === 0) return sql`false`;
+  return sql`${column} IN (${sql.join(
+    list.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  )})`;
+}
+
 function rowsFrom(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
-export async function fetchL1WindowPurchaseRows(db: Db, endpointId: string): Promise<Record<string, unknown>[]> {
+export async function fetchL1WindowPurchaseRows(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown>[]> {
   return rowsFrom(
     await db.execute(sql`
     SELECT ${PURCHASE_INPUT_COLUMNS}
-    FROM x402_l1_purchases p WHERE endpoint_id = ${endpointId}::uuid AND attempted_at > now() - ${WINDOW_INTERVAL}
+    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)} AND attempted_at > now() - ${WINDOW_INTERVAL}
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT}
   `),
@@ -101,11 +118,11 @@ export async function fetchL1WindowPurchaseRows(db: Db, endpointId: string): Pro
  * 2026-12-09.1: 取りに行って届き、結果の本文に L2 を当てた 202（raw_response_meta.l2 がある）は読む（seller-facts isL2ReadableDelivery と同じ）。
  * 無ければ null。
  */
-export async function fetchLastDeliveredPurchaseRow(db: Db, endpointId: string): Promise<Record<string, unknown> | null> {
+export async function fetchLastDeliveredPurchaseRow(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown> | null> {
   const rows = rowsFrom(
     await db.execute(sql`
     SELECT ${PURCHASE_INPUT_COLUMNS}
-    FROM x402_l1_purchases p WHERE endpoint_id = ${endpointId}::uuid
+    FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)}
       AND (${sql.raw(deliveredHttpOnlyPredicate())}
            OR (${sql.raw(asyncResultDeliveredPredicate())} AND jsonb_typeof(raw_response_meta->'l2') = 'object'
                AND coalesce(raw_response_meta->'l2'->>'reason', '') <> 'async_result_shape_unverified'))

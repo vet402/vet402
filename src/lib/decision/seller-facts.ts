@@ -34,7 +34,7 @@ import { inputShapeHash } from "@/lib/alternatives/input-shape";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { ACCEPTED_NOT_DONE_HTTP, deliveredPredicate, isDelivered, isDeliveryHttp, isInconclusive, isUnwatchedPaidAnswer } from "@/lib/observatory/delivery";
 import { classifySellerRow, ONCE_SUFFIX, type Bucket, type MoneyMoved, type SellerRowFacts } from "@/lib/sellers/fix-modes";
-import { readRecordSides } from "@/lib/sellers/reader";
+import { readRecordSidesForEndpoints } from "@/lib/sellers/reader";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publishedVerdict } from "@/lib/observatory/l0-probe";
 import { catalogDeclaresOutput, legacyL2SchemaOf, l2RequiredKeysOf } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
@@ -47,7 +47,7 @@ import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
-import { fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
+import { endpointIdInSql, fetchL1WindowPurchaseRows, fetchLastDeliveredPurchaseRow, purchaseInputFromL1WindowRow } from "./l1-window-purchases";
 import type { L1Timeline } from "./rules";
 
 /** raw_response_meta.l2 → PurchaseInput（responseHash が無い行は null）。 */
@@ -925,7 +925,22 @@ export function verifiedPayToByNetworkOf(
     .slice(0, max);
 }
 
-/** endpoint uuid から 30 日分の事実を組む。無ければ null。 */
+/**
+ * 2026-12-16: 購入を読む兄弟の上限。本番の同じ resource_id の行は多くて数行。
+ */
+const PURCHASE_SIBLING_LIMIT = 50;
+
+/**
+ * endpoint uuid から 30 日分の事実を組む。無ければ null。
+ *
+ * 購入（x402_l1_purchases）は、この出品と、同じ resource_id で pay_to と network が同じ兄弟行の購入をまとめて読む
+ * （2026-12-16）。買い直し（observatory/seller-retest.ts の ensureSellerRetestEndpoint が作る seller_retest_request 行）や
+ * 別の取り込み口（pay_skills・vet402_evm_lane など）の行に付いた購入を、主行の判定が見落として
+ * l1_not_attempted / l1_stale の誤った WARN を出していた（本番 39 件）。pay_to が違う兄弟は別の売り手の配達なので
+ * 混ぜない。EVM（0x）の pay_to は大小を区別しない（取り込み口でチェックサム表記と小文字が混ざる）。network は
+ * 文字列の一致。resource_id・pay_to・network のどれかが無い出品は自分だけを読む。盲検（publicPurchaseVisible）は
+ * 今までどおり。L0（プローブ）と決済の窓（settlements）は出品ごとのまま。
+ */
 export async function loadSellerFacts(endpointUuid: string): Promise<SellerFactsLoaded | null> {
   const db = getDb();
   if (!db) return null;
@@ -942,16 +957,27 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     raw_method: string | null;
     declared_input: unknown | null;
     listing_status: string | null;
+    purchase_endpoint_ids: string[] | null;
   }>(
     await db.execute(sql`
       SELECT id::text AS id, resource_id, endpoint_hash, coalesce(canonical_url, resource_url) AS canonical_url,
              coalesce(method, 'GET') AS method, pay_to, network, payee_id, declared_schema,
-             method AS raw_method, declared_input, status AS listing_status
+             method AS raw_method, declared_input, status AS listing_status,
+             ARRAY(
+               SELECT s.id::text FROM x402_endpoints s
+               WHERE s.resource_id = x402_endpoints.resource_id AND s.network = x402_endpoints.network
+                 AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
+                   = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
+               ORDER BY (s.id = x402_endpoints.id) DESC, s.id LIMIT ${PURCHASE_SIBLING_LIMIT}
+             ) AS purchase_endpoint_ids
       FROM x402_endpoints WHERE id = ${endpointUuid}::uuid LIMIT 1
     `),
   );
   const ep = eps[0];
   if (!ep) return null;
+  // 自分は必ず入れる（resource_id 等が無い出品は配列が空）。
+  const purchaseEndpointIds = [...new Set([ep.id, ...(Array.isArray(ep.purchase_endpoint_ids) ? ep.purchase_endpoint_ids : [])])];
+  const purchaseEp = (alias: string) => endpointIdInSql(sql.raw(`${alias}.endpoint_id`), purchaseEndpointIds);
 
   const probeRowsP = db.execute(sql`
     SELECT probed_at::text AS probed_at, verdict, dialect, fail_reason, price_consistent, metadata_consistent,
@@ -963,8 +989,8 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
     ORDER BY probed_at DESC LIMIT 200
   `);
-  const purchaseRowsP = fetchL1WindowPurchaseRows(db, endpointUuid);
-  const sidesP = readRecordSides(db, endpointUuid).catch((error) => {
+  const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds);
+  const sidesP = readRecordSidesForEndpoints(db, purchaseEndpointIds).catch((error) => {
     logServerErrorSafe("decision.seller_view", error);
     return null;
   });
@@ -976,12 +1002,12 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     FROM (
       SELECT max(attempted_at) FILTER (WHERE status IN (${sql.raw(SIGNED_STATUS_SQL_LIST)}))::text AS last_signed,
              max(attempted_at) FILTER (WHERE ${sql.raw(DELIVERED_ROW_SQL)})::text AS last_delivered
-      FROM x402_l1_purchases WHERE endpoint_id = ${endpointUuid}::uuid
+      FROM x402_l1_purchases WHERE ${purchaseEp("x402_l1_purchases")}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
     ) agg
     LEFT JOIN LATERAL (
       SELECT attempted_at::text AS attempted_at, status
-      FROM x402_l1_purchases WHERE endpoint_id = ${endpointUuid}::uuid
+      FROM x402_l1_purchases WHERE ${purchaseEp("x402_l1_purchases")}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
       ORDER BY attempted_at DESC LIMIT 1
     ) la ON true
@@ -990,7 +1016,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
     SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at,
            (raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp
     FROM x402_l1_purchases
-    WHERE endpoint_id = ${endpointUuid}::uuid
+    WHERE ${purchaseEp("x402_l1_purchases")}
       AND ${sql.raw(DELIVERED_ROW_SQL)}
       AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
       AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
@@ -1001,7 +1027,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
       SELECT DISTINCT ON (network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END)
              tx_hash, pay_to, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts
       FROM x402_l1_purchases
-      WHERE endpoint_id = ${endpointUuid}::uuid
+      WHERE ${purchaseEp("x402_l1_purchases")}
         AND ${sql.raw(DELIVERED_ROW_SQL)}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
         AND pay_to IS NOT NULL AND network IS NOT NULL
@@ -1104,7 +1130,7 @@ export async function loadSellerFacts(endpointUuid: string): Promise<SellerFacts
   const declaredSchema = ep.declared_schema ?? null;
   let lastDeliveryOutsideWindow: PurchaseInput | null = null;
   if (l2NeedsDeliveryOutsideWindow({ purchases, declaredSchema, lastDeliveredAt })) {
-    const row = await fetchLastDeliveredPurchaseRow(db, endpointUuid);
+    const row = await fetchLastDeliveredPurchaseRow(db, purchaseEndpointIds);
     lastDeliveryOutsideWindow = row ? purchaseInputFromL1WindowRow(row, null) : null;
   }
   const factsInput = {
