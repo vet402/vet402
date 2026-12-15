@@ -173,3 +173,115 @@ test("N2: an unresolved signature sent again is 202 with Retry-After, and a rate
   assert.equal(limited.status, 429);
   assert.equal(body.charged, "unknown", JSON.stringify(body));
 });
+
+// H1（2026-12-16 再監査）: 期限まで 60 秒を切った再送でも、受けた署名は既存の行の結果を返す。
+// 新しい署名で期限の近いものは今までどおり断る。偽の署名では既存の行の結果も settle も渡さない。
+const NEAR_EXPIRY_MS = T0 + 570_000; // sig() の validBefore は T0 + 600 秒。残り 30 秒。
+
+async function sigWith(n: Hex, opts: { validBefore: number }) {
+  const to = getAddress(PRO_USDC_PAY_TO);
+  const value = SELLER_PLAN_TIER_29.amountAtomic;
+  const s = await signAuthorization({ nonce: n, validAfter: T0 / 1000 - 600, validBefore: opts.validBefore, value, to });
+  s.payload.accepted = paymentRequirements({ amount: value, payTo: to });
+  return headerFor(s);
+}
+
+for (const listedNow of [true, false]) {
+  const where = listedNow ? "listed" : "unlisted";
+  test(`H1: a settled signature sent again with under 60 seconds left returns its result (${where})`, async () => {
+    const w = world(["settled"]);
+    await prove(w.deps);
+    const header = await sig(nonce("e1"));
+    const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+    assert.equal(first.status, 200);
+    w.clock.ms = NEAR_EXPIRY_MS;
+    w.listed.now = listedNow;
+    const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+    const body = (await again.json()) as Record<string, unknown>;
+    assert.equal(again.status, 200, JSON.stringify(body));
+    assert.notEqual(body.charged, false);
+    assert.equal(body.extended, false);
+    assert.equal(w.settles.length, 1);
+  });
+
+  test(`H1: a pending signature sent again with under 60 seconds left is 202, not charged false (${where})`, async () => {
+    const w = world(["unknown_lost"]);
+    await prove(w.deps);
+    const header = await sig(nonce("e2"));
+    const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+    assert.equal(first.status, 503);
+    w.clock.ms = NEAR_EXPIRY_MS;
+    w.listed.now = listedNow;
+    const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+    const body = (await again.json()) as Record<string, unknown>;
+    assert.equal(again.status, 202, JSON.stringify(body));
+    assert.equal(body.charged, "unknown");
+    assert.equal(again.headers.get("Retry-After"), "2");
+    assert.equal(w.settles.length, 1);
+  });
+}
+
+test("H1: a new signature with under 60 seconds left is still refused before settle", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sigWith(nonce("e3"), { validBefore: T0 / 1000 + 30 });
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(res.status, 402, JSON.stringify(body));
+  assert.equal(body.error, "valid_before_too_soon");
+  assert.equal(body.charged, false);
+  w.listed.now = false;
+  const unlisted = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(unlisted.status, 404);
+  assert.equal(w.settles.length, 0);
+});
+
+test("H1: a received row that was never settled is not settled by a resend with under 60 seconds left", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("e4"));
+  const auth = (JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { authorization: Eip3009Authorization } })
+    .payload.authorization;
+  await w.store.insertReceived({
+    ...authorizationKey(SELLER_PLAN_NETWORK, auth),
+    authHash: authHash(auth),
+    host: HOST,
+    payTo: auth.to.toLowerCase(),
+    valueAtomic: auth.value,
+    tier: "29",
+    validAfter: Number(auth.validAfter),
+    validBefore: Number(auth.validBefore),
+  });
+  w.clock.ms = NEAR_EXPIRY_MS;
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  const body = (await res.json()) as Record<string, unknown>;
+  assert.equal(res.status, 402, JSON.stringify(body));
+  assert.equal(body.charged, false);
+  assert.equal(w.settles.length, 0);
+});
+
+test("H1: a forged signature naming a paid from and nonce gets neither the result nor a settle", async () => {
+  const w = world(["settled"]);
+  await prove(w.deps);
+  const header = await sig(nonce("e5"));
+  const first = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
+  assert.equal(first.status, 200);
+  const decoded = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload: { signature: string } };
+  const sigHex = decoded.payload.signature;
+  decoded.payload.signature = `${sigHex.slice(0, -4)}${sigHex.slice(-4) === "0000" ? "1111" : "0000"}`;
+  const forged = Buffer.from(JSON.stringify(decoded)).toString("base64");
+  for (const ms of [T0, NEAR_EXPIRY_MS]) {
+    w.clock.ms = ms;
+    for (const listedNow of [true, false]) {
+      w.listed.now = listedNow;
+      const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": forged }), w.deps);
+      const body = (await res.json()) as Record<string, unknown>;
+      assert.notEqual(res.status, 200, JSON.stringify(body));
+      assert.equal(body.tx, undefined);
+      assert.equal(res.headers.get("PAYMENT-RESPONSE"), null);
+    }
+  }
+  const limited = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": forged }), { ...w.deps, rateLimit: denyAll });
+  assert.deepEqual(await limited.json(), { error: "rate_limited", charged: false });
+  assert.equal(w.settles.length, 1);
+});

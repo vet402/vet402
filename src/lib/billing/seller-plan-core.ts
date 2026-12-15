@@ -96,7 +96,7 @@ const SAME_SIGNATURE_LIMITED_DETAIL =
 
 /**
  * 回数制限に当たった払いの口の呼び出しが、すでに受けた署名の再送なら、その行の charged を返す（2026-12-16 差分監査 N2）。
- * 制限は settle の前なので、新しい署名・壊れた署名・別の host の行は false のまま。制限中は settle もチェーンも読まない（行を 1 つ読むだけ）。
+ * 制限は settle の前なので、新しい署名・壊れた署名・偽の署名・別の host の行は false のまま。制限中は settle もチェーンも読まない（行を 1 つ読み、署名を確かめるだけ）。
  */
 async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promise<LimitedCharge> {
   const no: LimitedCharge = { charged: false };
@@ -104,22 +104,11 @@ async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promi
   if (!header) return no;
   const read = readHost(request);
   if ("error" in read || !read.host) return no;
-  let auth: Eip3009Authorization;
-  let key: AuthorizationKey;
-  let hash: string;
   try {
-    const parsed = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as { payload?: { authorization?: Eip3009Authorization } };
-    const a = parsed.payload?.authorization;
-    if (!a || typeof a.from !== "string" || typeof a.nonce !== "string") return no;
-    auth = a;
-    key = authorizationKey(SELLER_PLAN_NETWORK, auth);
-    hash = authHash(auth);
-  } catch {
-    return no;
-  }
-  try {
-    const row = await deps.store.get(key);
-    if (!row || row.host !== read.host || row.authHash !== hash) return no;
+    // 既存の行と同じ認可で、署名がその from のものと確かめられたときだけ行を読む（2026-12-16 再監査 H1 と同じ照合）。
+    const resent = await receivedRow(deps.store, header);
+    const row = resent?.row;
+    if (!row || row.host !== read.host) return no;
     if (row.state === "settled") return { charged: true, received: true };
     if (row.state === "failed") return no;
     return { charged: "unknown", received: true };
@@ -128,8 +117,45 @@ async function limitedCharged(request: NextRequest, deps: SellerPlanDeps): Promi
   }
 }
 
+/**
+ * すでに受けた署名の再送を、期限と形の検査より前に見つける（2026-12-16 再監査 H1）。
+ * 期限まで 60 秒を切った再送を parsePaymentHeader に通すと valid_before_too_soon で charged:false と断ってしまい、
+ * 払い済み・結果待ちの行に嘘をつく（買い手が署名し直すと二重に払う）。
+ * 行を返すのは、ヘッダの認可が行と同じ（authHash＝署名される 6 つの値）で、署名がその from のものと確かめられたときだけ。
+ * 偽の from・nonce では null（今までどおりの検査へ進む）。
+ */
+async function receivedRow(store: SellerPlanStore, header: string): Promise<{ intake: Intake; row: SellerAuthRow } | null> {
+  let payment: BasePaymentPayload;
+  let auth: Eip3009Authorization;
+  try {
+    payment = JSON.parse(Buffer.from(header, "base64").toString("utf8")) as BasePaymentPayload;
+    const pl = (payment as { payload?: { authorization?: Eip3009Authorization; signature?: unknown } }).payload;
+    const a = pl?.authorization;
+    if (!a || typeof a.from !== "string" || typeof a.nonce !== "string" || typeof pl?.signature !== "string") return null;
+    auth = a;
+  } catch {
+    return null;
+  }
+  let key: AuthorizationKey;
+  let hash: string;
+  try {
+    key = authorizationKey(SELLER_PLAN_NETWORK, auth);
+    hash = authHash(auth);
+  } catch {
+    return null;
+  }
+  const row = await store.get(key);
+  if (!row || row.authHash !== hash) return null;
+  if (!(await checkSignature(payment))) return null;
+  return { intake: { payment, auth, key, hash }, row };
+}
+
 /** listed: host が今も目録にあるか。false のとき、既存の行は結果を返すだけで、新しく settle しない（2026-12-16 差分監査 N1）。 */
-type Ctx = { deps: SellerPlanDeps; now: () => number; host: string; listed?: boolean };
+/**
+ * settleRefusal: 今のヘッダでは新しく settle できない理由（期限まで 60 秒を切った再送など）。
+ * あるときは、まだ settle を呼んでいない行を settle せず、その理由で断る（何も引かれていない）。2026-12-16 再監査 H1。
+ */
+type Ctx = { deps: SellerPlanDeps; now: () => number; host: string; listed?: boolean; settleRefusal?: string };
 
 type Intake = { payment: BasePaymentPayload; auth: Eip3009Authorization; key: AuthorizationKey; hash: string };
 
@@ -428,6 +454,7 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   if (row.settleCalls > 0 || row.state === "pending" || row.state === "settling") return waitUnknown();
   // まだ settle を呼んでいない行（settle 前に落ちた等）。目録に無い host では新しく settle しない（何も引かれていない）。
   if (unlisted) return hostNotListed();
+  if (c.settleRefusal) return refuseWithQuote(c.deps.store, c.host, c.settleRefusal);
   return claimAndSettle(c, intake);
 }
 
@@ -584,6 +611,17 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (!read.host) return json({ error: "host_required", charged: false }, 400);
 
   const nowSec = Math.floor(now() / 1000);
+  const resent = await receivedRow(deps.store, header);
+  if (resent) {
+    // 既存の行の結果を返す。今のヘッダが新しい settle に足りないとき（期限切れ間近など）は、その理由を持たせて settle だけ止める。
+    let settleRefusal: string | undefined;
+    try {
+      parsePaymentHeader(header, nowSec, sellerPlanRequirements(resent.intake.auth.value));
+    } catch (error) {
+      settleRefusal = error instanceof Error ? error.message : "payment_invalid";
+    }
+    return continueRow({ deps, now, host: read.host, listed: hostListed, settleRefusal }, resent.intake, resent.row);
+  }
   const peeked = peekAuthorizationValue(header);
   let payment: BasePaymentPayload;
   try {
