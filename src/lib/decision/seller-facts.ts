@@ -139,6 +139,8 @@ export type PurchaseInput = {
    * 宣言で測ったもの。買い直しの行には宣言が無い）。省略・false はこの出品自身の行。
    */
   siblingListing?: boolean;
+  /** 2026-12-16: 兄弟行の購入のときだけ、その行の id（根拠の URL を兄弟の購入の頁へ向けるため）。 */
+  endpointId?: string;
 };
 
 /** この出品自身の購入行か（兄弟行の購入は L2 の材料にしない・2026-12-16）。 */
@@ -534,13 +536,17 @@ export function l1TimelineOf(input: L1Input, now: number = Date.now()): L1Timeli
   const rows = signedViews(input, now);
   const counted = rows.filter((x) => x.reason === null);
   const lastDeliveredInWindow = rows.find((x) => x.v.delivered) ?? null;
-  const cut = lastDeliveredInWindow ? lastDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
+  // 2026-12-16: 「払ったのに届かなかった」を打ち消す区切り（cut）と「最新の数えた試行」は、この出品自身の行だけで決める。
+  // 兄弟行（買い直しなど・siblingListing）の配達は売り手が選んだ URL と本文で買うので、通りやすい要求で WARN を外せてしまう。
+  // 兄弟の配達で動いてよいのは件数・時刻（l1_not_attempted / l1_stale）と verified_terms・verified_pay_to だけ。
+  const lastOwnDeliveredInWindow = rows.find((x) => x.v.delivered && isOwnListingPurchase(x.p)) ?? null;
+  const cut = lastOwnDeliveredInWindow ? lastOwnDeliveredInWindow.t : Number.NEGATIVE_INFINITY;
   // 最後の配達より**後**（同時刻は後に数えない）。配達が無ければ窓の中の全部。
   // 時刻が読めない行は数える（払う側に慎重: 読めないことを理由に BLOCK・WARN を逃さない）。
   const afterCut = (t: number): boolean => !Number.isFinite(t) || t > cut;
   const paidUndelivered = rows.filter((x) => isPaidUndelivered(x.v, x.p));
   const paidSince = paidUndelivered.filter((x) => afterCut(x.t));
-  const latest = counted[0] ?? null;
+  const latest = counted.find((x) => isOwnListingPurchase(x.p)) ?? null;
   const newer = (a: string | null | undefined, b: string | null | undefined): string | null => {
     const ta = epoch(a);
     const tb = epoch(b);
@@ -846,6 +852,11 @@ export type SellerFactsLoaded = {
   l2ContentType?: string | null;
   /** 2026-11-02.2: L2 を決めた購入の ID（l2PurchaseIdOf）。L2 の evidence の purchase_id。 */
   l2PurchaseId?: string | null;
+  /**
+   * 2026-12-16: 根拠が兄弟行の購入を指すときの、その行の id（判定の includeSiblingPurchases のときだけ立つ）。
+   * verifiedTerms は verified_terms の購入、lastPurchase は facts.l1.last_purchase_id の購入。この出品自身の購入なら null。
+   */
+  siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null };
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
   /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
@@ -943,6 +954,25 @@ export function verifiedPayToByNetworkOf(
  */
 const PURCHASE_SIBLING_LIMIT = 50;
 
+/**
+ * 2026-12-16: 根拠（verified_terms・facts.l1.last_purchase_id）が兄弟行の購入を指すとき、その行の id。
+ * 自分の購入・読めないときは null（根拠の URL はこの出品のまま）。
+ */
+function siblingEvidenceEndpointIdsOf(
+  ownId: string,
+  verifiedTermsRow: Record<string, unknown> | null,
+  purchases: readonly PurchaseInput[],
+  lastPurchaseId: string | null,
+): { verifiedTerms: string | null; lastPurchase: string | null } {
+  const vt = typeof verifiedTermsRow?.endpoint_id === "string" ? verifiedTermsRow.endpoint_id : null;
+  const tx = lastPurchaseId ? lastPurchaseId.slice(lastPurchaseId.lastIndexOf(":") + 1) : null;
+  const last = tx ? purchases.find((p) => p.siblingListing === true && p.txHash?.toLowerCase() === tx.toLowerCase()) : undefined;
+  return {
+    verifiedTerms: vt !== null && vt !== ownId ? vt : null,
+    lastPurchase: last?.endpointId ?? null,
+  };
+}
+
 export type LoadSellerFactsOptions = {
   /**
    * 2026-12-16: 判定（decide.ts）だけが true にする。同じ resource_id で pay_to・network が同じ兄弟行の購入も
@@ -991,7 +1021,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
                  AND (CASE WHEN s.pay_to ~* '^0x' THEN lower(s.pay_to) ELSE s.pay_to END)
                    = (CASE WHEN x402_endpoints.pay_to ~* '^0x' THEN lower(x402_endpoints.pay_to) ELSE x402_endpoints.pay_to END)
                ORDER BY (s.id = x402_endpoints.id) DESC,
-                        (SELECT max(pu.attempted_at) FROM x402_l1_purchases pu WHERE pu.endpoint_id = s.id) DESC NULLS LAST,
+                        (SELECT max(pu.attempted_at) FROM x402_l1_purchases pu
+                          WHERE pu.endpoint_id = s.id AND pu.attempted_at > now() - interval '30 days'
+                            AND ${sql.raw(publicPurchaseVisible("pu"))}) DESC NULLS LAST,
                         s.id
                LIMIT ${PURCHASE_SIBLING_LIMIT}
              )` : sql`NULL::text[]`} AS purchase_endpoint_ids
@@ -1039,6 +1071,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   `);
   const verifiedTermsP = db.execute(sql`
     SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at,
+           endpoint_id::text AS endpoint_id,
            (raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp
     FROM x402_l1_purchases
     WHERE ${purchaseEp("x402_l1_purchases")}
@@ -1079,6 +1112,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedPayToP,
     settlements30dP,
   ]);
+  // 2026-12-16: 分類（sides）を読めなかったとき、兄弟行の購入をこの出品の宣言で分類しない。兄弟を合わせずに読み直す
+  // （この出品だけで読むのと同じ結果。sides が読めないのは稀で、読み直しはそのときだけ）。
+  if (sides === null && purchaseEndpointIds.length > 1) return loadSellerFacts(endpointUuid);
   const { demandRows: demandShapeRows, ...settlements30d } = settlementWindow;
 
   const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
@@ -1188,6 +1224,12 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     verifiedPayToByNetwork,
     l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow),
     l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow),
+    siblingEvidenceEndpointIds: siblingEvidenceEndpointIdsOf(
+      ep.id,
+      rowsOf<Record<string, unknown>>(verifiedTermsRows)[0] ?? null,
+      purchases,
+      facts.l1.last_purchase_id,
+    ),
     paytoChange,
     inputShapeHash: inputShapeHash(declaredSchema, ep.raw_method),
     endpoint: {

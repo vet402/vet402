@@ -278,5 +278,117 @@ if (!TEST_DB) {
       const merged = await loadSellerFacts(primary, { includeSiblingPurchases: true });
       assert.equal(merged?.facts.l1.n_settled, 2, "判定だけが兄弟を合わせる");
     });
+
+    // ---- 再監査 1（中）: 兄弟の配達で、主行の「払ったのに届かなかった」を打ち消さない ----
+    const probePass = async (ep: string) => {
+      for (const hr of [1, 3, 5]) {
+        await db.insert(schema.x402L0Probes).values({
+          endpointId: ep,
+          probedAt: hoursAgo(hr),
+          verdict: "pass",
+          method: "GET",
+          dialect: "x402v2",
+          httpStatus: 402,
+          has402Challenge: true,
+          acceptsValid: true,
+          priceConsistent: true,
+          metadataConsistent: true,
+        } as never);
+      }
+    };
+    const buy = async (ep: string, h: number, http: number) => {
+      seq++;
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: ep,
+        attemptedAt: hoursAgo(h),
+        status: "settled",
+        httpStatusPaid: http,
+        payloadNonEmpty: true,
+        txHash: `0x${seq.toString(16).padStart(64, "0")}`,
+        network: NET,
+        payTo: PAY_LOWER,
+        asset: "0xceba9300f2b948710d2653dd7b07f33a8b32118c",
+        amountUnits: "1000",
+      });
+      return `0x${seq.toString(16).padStart(64, "0")}`;
+    };
+    const paidFailureCase = async (withSibling: boolean) => {
+      const r = (withSibling ? "7" : "8").repeat(64);
+      const p = await mkEndpoint(r, "cdp_bazaar");
+      await probePass(p);
+      await buy(p, 100, 200); // 主行の古い配達
+      await buy(p, 30, 500); // 主行の、払ったのに届かなかった 2 回
+      await buy(p, 20, 500);
+      let siblingId: string | null = null;
+      if (withSibling) {
+        siblingId = await mkEndpoint(r, "seller_retest_request");
+        await buy(siblingId, 2, 200); // 兄弟（買い直し）の新しい配達
+      }
+      return { p, siblingId };
+    };
+    await t.test("再監査1: 主行 200@100h・500@30h・500@20h ＋ 兄弟 200@2h でも WARN・l1_paid_not_delivered のまま", async () => {
+      const base = await paidFailureCase(false);
+      const baseline = await decidePayer(base.p);
+      assert.equal(baseline.recommendation, "WARN");
+      assert.ok(baseline.reason_codes.includes("l1_paid_not_delivered"), `baseline=${baseline.reason_codes.join(",")}`);
+      const sib = await paidFailureCase(true);
+      const got = await decidePayer(sib.p);
+      assert.equal(got.recommendation, "WARN", `reason_codes=${got.reason_codes.join(",")}`);
+      assert.ok(got.reason_codes.includes("l1_paid_not_delivered"), `reason_codes=${got.reason_codes.join(",")}`);
+    });
+
+    // ---- 再監査 2（低）: 根拠が兄弟の購入なら、URL はその兄弟の購入の頁 ----
+    await t.test("再監査2: verified_terms と L1 の根拠が兄弟の購入なら、URL は /endpoints/{兄弟id}/purchases", async () => {
+      const primary = await mkEndpoint(rid("6"), "celo_discovery");
+      await probePass(primary);
+      const sibling = await mkEndpoint(rid("6"), "seller_retest_request");
+      const tx = await buy(sibling, 3, 200);
+      const d = await decidePayer(primary);
+      const delivered = d.reasons.find((r) => r.code === "l1_delivered");
+      assert.ok(delivered, `reason_codes=${d.reason_codes.join(",")}`);
+      const purchaseRef = delivered.evidence.find((e) => e.kind === "purchase");
+      assert.ok(purchaseRef, JSON.stringify(delivered.evidence));
+      assert.equal(purchaseRef.id, `${NET}:${tx}`);
+      assert.ok(purchaseRef.url?.endsWith(`/endpoints/${sibling}/purchases`), purchaseRef.url ?? "null");
+      const l1Ev = (d as unknown as { evidence: { level?: string; url?: string }[] }).evidence.find((e) => e.level === "L1");
+      assert.ok(l1Ev?.url?.endsWith(`/endpoints/${sibling}/purchases`), l1Ev?.url ?? "no L1 evidence");
+    });
+
+    // ---- 再監査 3（低）: 分類（sides）が読めないとき、兄弟の購入を主行の宣言で分類しない ----
+    await t.test("再監査3: sides の読み込みに失敗したら、主行だけで読むのと同じ結果", async () => {
+      const primary = await mkEndpoint(rid("5"), "celo_discovery");
+      await buy(primary, 40, 500);
+      const sibling = await mkEndpoint(rid("5"), "seller_retest_request");
+      await buy(sibling, 3, 200);
+      const ownOnly = await loadSellerFacts(primary);
+      const textOf = (q: unknown): string => {
+        const parts: string[] = [];
+        const walk = (node: unknown, depth: number) => {
+          if (node == null || depth > 8) return;
+          if (typeof node === "string") return void parts.push(node);
+          if (Array.isArray(node)) return void node.forEach((x) => walk(x, depth + 1));
+          if (typeof node === "object") {
+            const o = node as { value?: unknown; queryChunks?: unknown };
+            if (Array.isArray(o.value)) parts.push(o.value.filter((v) => typeof v === "string").join(""));
+            if (o.queryChunks) walk(o.queryChunks, depth + 1);
+          }
+        };
+        walk((q as { queryChunks?: unknown }).queryChunks ?? q, 0);
+        return parts.join(" ");
+      };
+      const original = db.execute.bind(db);
+      const mocked = t.mock.method(db, "execute", (q: Parameters<typeof db.execute>[0]) => {
+        if (textOf(q).includes("AS row_id")) return Promise.reject(new Error("sides read failed (test)"));
+        return original(q);
+      });
+      try {
+        const merged = await loadSellerFacts(primary, { includeSiblingPurchases: true });
+        assert.ok(merged && ownOnly);
+        assert.deepEqual(merged.facts.l1, ownOnly.facts.l1, "兄弟を外して主行だけの L1");
+        assert.equal(merged.lastAttempt.at, ownOnly.lastAttempt.at);
+      } finally {
+        mocked.mock.restore();
+      }
+    });
   });
 }

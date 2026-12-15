@@ -66,7 +66,7 @@ export function purchaseInputFromL1WindowRow(
     asyncResultDelivered:
       typeof r.request_meta === "object" && r.request_meta !== null && (r.request_meta as Record<string, unknown>).asyncDelivered === true,
     ...(ownEndpointId !== undefined && typeof r.endpoint_id === "string" && r.endpoint_id !== ownEndpointId
-      ? { siblingListing: true }
+      ? { siblingListing: true, endpointId: r.endpoint_id }
       : {}),
   };
 }
