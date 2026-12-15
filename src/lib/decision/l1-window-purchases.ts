@@ -29,8 +29,15 @@ function sellerViewOfRow(r: Record<string, unknown>, sides: RecordSides | null |
     : null;
 }
 
-/** DB 行 → PurchaseInput（loadSellerFacts と同じ。sellerView は readRecordSides から）。 */
-export function purchaseInputFromL1WindowRow(r: Record<string, unknown>, sides: RecordSides | null | undefined): PurchaseInput {
+/**
+ * DB 行 → PurchaseInput（loadSellerFacts と同じ。sellerView は readRecordSides から）。
+ * ownEndpointId を渡すと、別の出品（兄弟行）の行に siblingListing を立てる（L2 の材料にしない・2026-12-16）。
+ */
+export function purchaseInputFromL1WindowRow(
+  r: Record<string, unknown>,
+  sides: RecordSides | null | undefined,
+  ownEndpointId?: string,
+): PurchaseInput {
   let authNonce: string | null = null;
   if (typeof r.auth_nonce === "string" && r.auth_nonce !== "") authNonce = r.auth_nonce;
   else if (r.has_nonce === true || r.has_nonce === "t") authNonce = "1";
@@ -58,6 +65,9 @@ export function purchaseInputFromL1WindowRow(r: Record<string, unknown>, sides: 
     // 2026-12-08: 202 の結果を後で取りに行って届いたと確かめた行（request_meta.asyncDelivered・delivery.ts isDelivered）。
     asyncResultDelivered:
       typeof r.request_meta === "object" && r.request_meta !== null && (r.request_meta as Record<string, unknown>).asyncDelivered === true,
+    ...(ownEndpointId !== undefined && typeof r.endpoint_id === "string" && r.endpoint_id !== ownEndpointId
+      ? { siblingListing: true }
+      : {}),
   };
 }
 
@@ -97,6 +107,15 @@ export function endpointIdInSql(column: SQL, ids: PurchaseEndpointIds): SQL {
   )})`;
 }
 
+/**
+ * 2026-12-16: 兄弟の集合で読むときだけ endpoint_id を足す（どの行が兄弟の購入かを purchaseInputFromL1WindowRow が見分ける）。
+ * 1 出品で読むときの行の形は変えない（l1-window-purchases-parity.pg.test.ts の旧 SELECT と同じ）。
+ */
+function purchaseColumnsFor(ids: PurchaseEndpointIds): SQL {
+  const many = typeof ids !== "string" && new Set(ids).size > 1;
+  return many ? sql`p.endpoint_id::text AS endpoint_id, ${PURCHASE_INPUT_COLUMNS}` : PURCHASE_INPUT_COLUMNS;
+}
+
 function rowsFrom(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
@@ -104,7 +123,7 @@ function rowsFrom(raw: unknown): Record<string, unknown>[] {
 export async function fetchL1WindowPurchaseRows(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown>[]> {
   return rowsFrom(
     await db.execute(sql`
-    SELECT ${PURCHASE_INPUT_COLUMNS}
+    SELECT ${purchaseColumnsFor(endpointIds)}
     FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)} AND attempted_at > now() - ${WINDOW_INTERVAL}
       AND ${sql.raw(publicPurchaseVisible("p"))}
     ORDER BY attempted_at DESC, id DESC LIMIT ${L1_WINDOW_PURCHASE_LIMIT}
@@ -121,7 +140,7 @@ export async function fetchL1WindowPurchaseRows(db: Db, endpointIds: PurchaseEnd
 export async function fetchLastDeliveredPurchaseRow(db: Db, endpointIds: PurchaseEndpointIds): Promise<Record<string, unknown> | null> {
   const rows = rowsFrom(
     await db.execute(sql`
-    SELECT ${PURCHASE_INPUT_COLUMNS}
+    SELECT ${purchaseColumnsFor(endpointIds)}
     FROM x402_l1_purchases p WHERE ${endpointIdInSql(sql`p.endpoint_id`, endpointIds)}
       AND (${sql.raw(deliveredHttpOnlyPredicate())}
            OR (${sql.raw(asyncResultDeliveredPredicate())} AND jsonb_typeof(raw_response_meta->'l2') = 'object'

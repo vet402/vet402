@@ -464,7 +464,8 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
     return r.value;
   };
   const tOutcomes = req.missTiming ? performance.now() : 0;
-  const loaded = await loadSellerFacts(req.observatoryId);
+  // 2026-12-16: 判定だけ、同じ resource_id で pay_to・network が同じ兄弟行の購入も L1 に数える（L2 はこの行だけ）。
+  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true });
   if (req.missTiming) req.missTiming.db_outcomes = performance.now() - tOutcomes;
   if (!loaded) return null;
   const subject = subjectOf(loaded);
