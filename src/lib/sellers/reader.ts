@@ -13,6 +13,7 @@
 //   readSellerFailureDays   1 本（2026-09-29 第4巡）。seller の側の候補が最新・表示中にある出品だけ、その出品の
 //                           署名済みの行を全部読み、候補の失敗の UTC の日付を返す（2 回確定の材料）。
 //   readRecordSides         1 本（同）。記録頁とバッジ用。1 出品の購入行を全部読んで同じ語で分類する。
+//   readRecordSidesForEndpoints 1 本（2026-12-16）。判定用。同じ resource_id の兄弟の出品の集合で同じ読みをする。
 //   readSellerExport        3 本（2026-09-29 監査 5 周目）。/api/v1/sellers/export.csv 用。board と同じ形の問い合わせ。
 // 頁はさらに cached.ts（Data Cache・PUBLIC_READ_REVALIDATE 秒）を通して読む。
 // ============================================================
@@ -855,10 +856,23 @@ export async function readSellerFailureDays(db: Db, endpointIds: readonly string
  * 分類する（board.ts の buildRecordSides）。行が無ければ空。
  */
 export async function readRecordSides(db: Db, endpointId: string): Promise<RecordSides> {
+  return readRecordSidesForEndpoints(db, [endpointId]);
+}
+
+/**
+ * 2026-12-16: readRecordSides を出品の集合で読む。判定（seller-facts loadSellerFacts）が、同じ resource_id で
+ * pay_to・network が同じ兄弟行の購入まで読むときに使う。行ごとの分類は readRecordSides と同じ（各行は自分の出品に JOIN）。
+ */
+export async function readRecordSidesForEndpoints(db: Db, endpointIds: readonly string[]): Promise<RecordSides> {
+  const ids = [...new Set(endpointIds)];
+  if (ids.length === 0) return buildRecordSides([]);
   const raw = await db.execute(sql`
     SELECT ${ROW_COLUMNS}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE pu.endpoint_id = ${endpointId}::uuid
+    WHERE pu.endpoint_id IN (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC, pu.id DESC`);
   return buildRecordSides(rowsOf(raw).map(toRowFacts));

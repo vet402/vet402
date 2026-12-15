@@ -376,6 +376,8 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "purchase_id: tx ? toPurchaseId(network, tx) : null,", kind: "shape", why: "purchase id" },
   { file: SELLER_FACTS, line: "const key = `${network}\\u0000${payTo}`;", kind: "shown", why: "one entry per network and pay_to" },
   { file: SELLER_FACTS, line: "coalesce(method, 'GET') AS method, pay_to, network, payee_id, declared_schema,", kind: "shape", why: "SQL column list of the listing" },
+  // 2026-12-16: 同じ resource_id の兄弟行の購入を読む。network は等しいかだけを見る（どの鎖でも同じ規則・分岐なし）。
+  { file: SELLER_FACTS, line: "WHERE s.resource_id = x402_endpoints.resource_id AND s.network = x402_endpoints.network", kind: "shape", why: "reads purchases of sibling listings with the same resource_id, network and pay_to; equality only, the same on every network" },
   { file: SELLER_FACTS, line: "SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at,", kind: "shape", why: "SQL column list for verified_terms" },
   { file: SELLER_FACTS, line: "(raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp", kind: "shown", why: "labels verified_terms as mpp/charge" },
   { file: SELLER_FACTS, line: "AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL", kind: "shape", why: "verified_terms needs every column" },
