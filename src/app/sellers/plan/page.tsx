@@ -7,6 +7,9 @@ import { reservationHostFromQuery } from "@/lib/waitlist/input";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
 import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest-requests";
+import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/max-purchase-units";
+import { SELLER_PLAN_BRACKET_LABEL, sellerPlanPriceLabel } from "@/lib/sellers/seller-plan-labels";
+import { readSellerPlanHostStatus, type SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
 const PATH = "/sellers/plan";
 const DESCRIPTION =
@@ -20,6 +23,79 @@ export const metadata: Metadata = pageMetadata({
 
 type Props = { searchParams: Promise<{ host?: string | string[] }> };
 
+function usdOfUnits(units: bigint): string {
+  const cents = units / 10_000n;
+  return `$${cents / 100n}.${(cents % 100n).toString().padStart(2, "0")}`;
+}
+
+/** 払う口を出さない理由の1行。条件は 402 の関門（seller-plan-pg の listed）と同じ式・同じ上限。 */
+export function sellerPlanNotBuyableReason(status: SellerPlanHostStatus): string | null {
+  if (status.buyable === "no_listing") {
+    return `vet402 does not sell a seller plan for ${status.host}: the host is not in the vet402 catalog, so the plan would have nothing to re-measure.`;
+  }
+  if (status.buyable === "not_buyable") {
+    return (
+      `vet402 does not sell a seller plan for ${status.host}: the catalog has no listing on it that vet402 can buy for a ` +
+      `re-measure (active, paid in USDC on Base, GET over https, at or under ${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call).`
+    );
+  }
+  return null;
+}
+
+/**
+ * 2026-12-16: ?host= の最初の画面。段・受取の区分・次の一手。買えない host には理由の1行。枠が有効なら期限。
+ * 段は 402 と同じ読み取り（seller-plan-status）。読めないものは出さない。
+ */
+function HostPlanSummary({ status }: { status: SellerPlanHostStatus }) {
+  const reason = sellerPlanNotBuyableReason(status);
+  const label = `Seller plan for ${status.host}`;
+  const active = status.activeUntil ? (
+    <p className="mt-2">
+      Seller plan active until {status.activeUntil} UTC.{" "}
+      <Link href="#free-remeasure" className="doc-link">
+        Ask for the next re-measure
+      </Link>
+    </p>
+  ) : null;
+  if (reason) {
+    return (
+      <section aria-label={label} className="doc-p mt-6 border border-brand-deep px-4 py-3">
+        {active}
+        <p className="mt-2">{reason} Nothing can be paid for this host here.</p>
+      </section>
+    );
+  }
+  if (!status.offer && !active) {
+    if (status.buyable !== "yes") return null;
+    return (
+      <section aria-label={label} className="doc-p mt-6 border border-brand-deep px-4 py-3">
+        <p>vet402 could not read what {status.host} was paid just now, so this page shows no price. Try again in a minute.</p>
+      </section>
+    );
+  }
+  return (
+    <section aria-label={label} className="doc-p mt-6 border border-brand-deep px-4 py-3">
+      {status.offer ? (
+        <>
+          <p className="font-semibold text-brand-deep">
+            {status.host}: {sellerPlanPriceLabel(status.offer.usd)}
+          </p>
+          <p className="mt-2">
+            Paid to this host in Base USDC in the last 30 days: {SELLER_PLAN_BRACKET_LABEL[status.offer.tier]}.
+          </p>
+        </>
+      ) : null}
+      {active}
+      <p className="mt-2">
+        {status.activeUntil ? "To add 30 days: " : "Next: "}prove you run {status.host} (steps 1 to 3), then pay (step 4).{" "}
+        <Link href="#pay" className="doc-link">
+          How to pay for this host
+        </Link>
+      </p>
+    </section>
+  );
+}
+
 /**
  * 2026-12-09: 有料の優先測り直しの案内は PRIORITY_RETEST_PAUSED（priority-retest-price.ts の 1 か所）で切り替える。止めている間は
  * 止まっている文、再開したら再開後の文。priorityRetestPaused は試験が両方の文を描くためだけの口。
@@ -27,10 +103,16 @@ type Props = { searchParams: Promise<{ host?: string | string[] }> };
 export function SellerPlanArticle({
   initialHost = "",
   priorityRetestPaused = PRIORITY_RETEST_PAUSED,
+  status = null,
 }: {
   initialHost?: string;
   priorityRetestPaused?: boolean;
+  /** ?host= の状態。null は読まなかった・読めなかったで、頁は今までどおり。 */
+  status?: SellerPlanHostStatus | null;
 }) {
+  const hostStatus = status && initialHost && status.host === initialHost ? status : null;
+  // 買えない host（402 の関門が断る host）には払う口を出さない。読めないときは今までどおり出す。
+  const payOpen = !hostStatus || sellerPlanNotBuyableReason(hostStatus) === null;
   const sellerPage = (
     <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
       {initialHost ? `the page for ${initialHost}` : "find your seller page"}
@@ -39,6 +121,7 @@ export function SellerPlanArticle({
   return (
     <article className="sheet">
       <h1 className="page-title mt-8">Seller plan</h1>
+      {hostStatus ? <HostPlanSummary status={hostStatus} /> : null}
       <p className="doc-p mt-8">
         vet402 sets the price for 30 days from what the host was paid on Base USDC in the last 30 days. The plan does not
         renew by itself.
@@ -82,35 +165,39 @@ export function SellerPlanArticle({
           purchase.
         </p>
       ) : null}
-      <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
-        Pay for this host
-      </h2>
-      <p className="doc-p">
-        Prove the host, then POST{" "}
-        <code>
-          {initialHost
-            ? `/api/v1/billing/seller-plan?host=${encodeURIComponent(initialHost)}`
-            : "/api/v1/billing/seller-plan?host=<host>"}
-        </code>
-        . A request with no payment signature returns the price. A host that is not proven is refused before any charge.
-      </p>
-      <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
-        <li>
-          POST <code>/api/v1/billing/seller-plan/proof</code> with a JSON body{" "}
-          <code>{`{"host":"<host>"}`}</code>. Copy the token from the response.
-        </li>
-        <li>
-          Put that token, and no other characters, at{" "}
-          <code>https://&lt;host&gt;/.well-known/vet402-seller-plan</code>.
-        </li>
-        <li>
-          POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
-        </li>
-        <li>
-          POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
-          for that host. 30 days. It does not renew by itself.
-        </li>
-      </ol>
+      {payOpen ? (
+        <>
+          <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
+            Pay for this host
+          </h2>
+          <p className="doc-p">
+            Prove the host, then POST{" "}
+            <code>
+              {initialHost
+                ? `/api/v1/billing/seller-plan?host=${encodeURIComponent(initialHost)}`
+                : "/api/v1/billing/seller-plan?host=<host>"}
+            </code>
+            . A request with no payment signature returns the price. A host that is not proven is refused before any charge.
+          </p>
+          <ol className="mt-4 list-decimal space-y-2 pl-5 text-[0.9375rem] text-brand">
+            <li>
+              POST <code>/api/v1/billing/seller-plan/proof</code> with a JSON body{" "}
+              <code>{`{"host":"<host>"}`}</code>. Copy the token from the response.
+            </li>
+            <li>
+              Put that token, and no other characters, at{" "}
+              <code>https://&lt;host&gt;/.well-known/vet402-seller-plan</code>.
+            </li>
+            <li>
+              POST <code>/api/v1/billing/seller-plan/proof/confirm</code> with the same JSON body.
+            </li>
+            <li>
+              POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
+              for that host. 30 days. It does not renew by itself.
+            </li>
+          </ol>
+        </>
+      ) : null}
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>
@@ -168,6 +255,9 @@ export function SellerPlanArticle({
 
 export default async function SellerPlanPage({ searchParams }: Props) {
   const query = await searchParams;
+  const initialHost = reservationHostFromQuery(query.host);
+  // 2026-12-16: 表示のために読むだけ。段は 402 と同じ読み取り。読めないものは null（頁は壊さない）。
+  const status = initialHost ? await readSellerPlanHostStatus(initialHost) : null;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -188,7 +278,7 @@ export default async function SellerPlanPage({ searchParams }: Props) {
         suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: safeJsonLd(webPage) }}
       />
-      <SellerPlanArticle initialHost={reservationHostFromQuery(query.host)} />
+      <SellerPlanArticle initialHost={initialHost} status={status} />
     </main>
   );
 }

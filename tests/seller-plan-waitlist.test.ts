@@ -228,7 +228,7 @@ test("seller pages and pricing link to the seller plan", () => {
   assert.match(line, /Is this your listing\? Ask for a free re-measure, or see the seller plan for this host/);
   assert.doesNotMatch(line, /USDC/);
   const quoted = renderToStaticMarkup(createElement(SellerPlanLine, { host: "Shop.Example", offer: { tier: "299", usd: "299" } }));
-  assert.match(quoted, /tier 299 at 299 USDC for 30 days/);
+  assert.match(quoted, /Seller plan: 299 USDC for 30 days/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example"/);
 
   assert.match(read("src/app/sellers/[host]/page.tsx"), /<SellerPlanLine host=/);
