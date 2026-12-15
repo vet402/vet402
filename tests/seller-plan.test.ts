@@ -276,14 +276,18 @@ test("a proven host is quoted from the receipt, and a lower price does not settl
   const quote = await quoted.json();
   assert.equal(quote.accepts[0].amount, "29000000");
   assert.equal(quote.sellerPlan.tier, "29");
-  assert.equal(quote.sellerPlan.receivedAtomic, "0");
-  assert.equal(quote.sellerPlan.receivedUsd, "0.000000");
+  // 2026-12-16: 公開の応答は区分だけ。正確な受取額（atomic・USD）は載せない。
+  assert.equal(quote.sellerPlan.receivedBracket, "Under $500, including nothing counted");
+  assert.equal(quote.sellerPlan.receivedAtomic, undefined);
+  assert.equal(quote.sellerPlan.receivedUsd, undefined);
   assert.equal(quote.sellerPlan.windowEnd, windowEnd);
   const headerRaw = quoted.headers.get("PAYMENT-REQUIRED");
   assert.ok(headerRaw);
   const header = JSON.parse(Buffer.from(headerRaw, "base64").toString("utf8"));
   assert.equal(header.accepts[0].amount, "29000000");
-  assert.equal(header.sellerPlan.receivedAtomic, "0");
+  assert.equal(header.sellerPlan.receivedBracket, "Under $500, including nothing counted");
+  assert.equal(header.sellerPlan.receivedAtomic, undefined);
+  assert.equal(header.sellerPlan.receivedUsd, undefined);
 
   store.setReceipt("5000000000", windowEnd);
   const paid = await handleSellerPlan(
@@ -295,7 +299,9 @@ test("a proven host is quoted from the receipt, and a lower price does not settl
   assert.equal(refused.charged, false);
   assert.equal(refused.accepts[0].amount, "299000000");
   assert.equal(refused.sellerPlan.tier, "299");
-  assert.equal(refused.sellerPlan.receivedAtomic, "5000000000");
+  assert.equal(refused.sellerPlan.receivedBracket, "$5,000 or more");
+  assert.equal(refused.sellerPlan.receivedAtomic, undefined);
+  assert.doesNotMatch(JSON.stringify(refused), /5000000000|5000\.000000/);
   assert.equal(settles.length, 0);
   assert.equal(await d.store.periodEnd(HOST), null);
 });

@@ -8,7 +8,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { PRIORITY_RETEST_PAUSED } from "@/lib/observatory/priority-retest-price";
 import { SELLER_PLAN_PRIORITY_SLOTS_PER_RUN } from "@/lib/observatory/seller-retest-requests";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/max-purchase-units";
-import { SELLER_PLAN_BRACKET_LABEL, sellerPlanPriceLabel } from "@/lib/sellers/seller-plan-labels";
+import { sellerPlanBracketLabel, sellerPlanPriceLabel } from "@/lib/sellers/seller-plan-labels";
 import { readSellerPlanHostStatus, type SellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
 const PATH = "/sellers/plan";
@@ -81,7 +81,7 @@ function HostPlanSummary({ status }: { status: SellerPlanHostStatus }) {
             {status.host}: {sellerPlanPriceLabel(status.offer.usd)}
           </p>
           <p className="mt-2">
-            Paid to this host in Base USDC in the last 30 days: {SELLER_PLAN_BRACKET_LABEL[status.offer.tier]}.
+            Paid to this host in Base USDC in the last 30 days: {sellerPlanBracketLabel(status.offer.tier)}.
           </p>
         </>
       ) : null}
@@ -113,6 +113,14 @@ export function SellerPlanArticle({
   const hostStatus = status && initialHost && status.host === initialHost ? status : null;
   // 買えない host（402 の関門が断る host）には払う口を出さない。読めないときは今までどおり出す。
   const payOpen = !hostStatus || sellerPlanNotBuyableReason(hostStatus) === null;
+  // 2026-12-16: 止まっているのは1回払いの優先の測り直しだけ。売り手枠の先頭の扱いは止まっていない。
+  // ?host= のときは、売り手枠の箱と並んで「枠も止まっている」と読まれないよう、払う口の節より下に置く。
+  const pausedBox = priorityRetestPaused ? (
+    <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
+      The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests
+      that a seller plan gives is not affected. The free re-measure below stays open.
+    </p>
+  ) : null;
   const sellerPage = (
     <Link href={initialHost ? `/sellers/${encodeURIComponent(initialHost)}` : "/sellers"} className="doc-link">
       {initialHost ? `the page for ${initialHost}` : "find your seller page"}
@@ -158,13 +166,7 @@ export function SellerPlanArticle({
           Integrity Terms
         </Link>
       </p>
-      {priorityRetestPaused ? (
-        <p className="doc-p mt-6 border border-brand-deep px-4 py-3 font-semibold text-brand-deep">
-          Paid priority re-measure is paused. No payment is taken. The free re-measure below stays open. Need a sooner
-          purchase? The paid priority re-measure on each seller page is paused while vet402 fixes how it schedules the
-          purchase.
-        </p>
-      ) : null}
+      {initialHost ? null : pausedBox}
       {payOpen ? (
         <>
           <h2 id="pay" className="sec-head mt-10 scroll-mt-24">
@@ -198,6 +200,7 @@ export function SellerPlanArticle({
           </ol>
         </>
       ) : null}
+      {initialHost ? pausedBox : null}
       <h2 id="free-remeasure" className="sec-head mt-10 scroll-mt-24">
         Ask for a free re-measure
       </h2>

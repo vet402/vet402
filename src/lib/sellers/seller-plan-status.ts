@@ -16,7 +16,7 @@ import { notSellerRetestRequestSourceSql } from "@/lib/observatory/seller-retest
 import { parseSellerHostParam, sellerHostResourceKeyWhere } from "./host";
 import { readSellerPlanOffer, type SellerPlanOffer } from "./seller-plan-offer";
 
-export { SELLER_PLAN_BRACKET_LABEL, sellerPlanPriceLabel } from "./seller-plan-labels";
+export { sellerPlanBracketLabel, sellerPlanPriceLabel } from "./seller-plan-labels";
 
 type Exec = { execute(q: SQL): Promise<unknown> };
 
@@ -29,7 +29,7 @@ export type SellerPlanHostStatus = {
   offer: SellerPlanOffer | null;
   /** 読めないときは null（払う口の出し分けをしない）。 */
   buyable: SellerPlanBuyable | null;
-  /** 有効な枠の終わり（YYYY-MM-DD, UTC）。枠が無い・表が無い・読めないときは null。 */
+  /** 有効な枠の終わり（YYYY-MM-DD HH:MM, UTC）。枠が無い・表が無い・読めないときは null。 */
   activeUntil: string | null;
 };
 
@@ -57,12 +57,12 @@ export async function readSellerPlanBuyable(db: Exec, host: string): Promise<Sel
   return isTrue(row?.listed) ? "not_buyable" : "no_listing";
 }
 
-/** 期限の中の枠の終わり（UTC の日付）。表が無いときは null。 */
+/** 期限の中の枠の終わり（UTC の日付と時刻・分まで）。表が無いときは null。 */
 export async function readSellerPlanActiveUntil(db: Exec, host: string): Promise<string | null> {
   try {
     const row = rowsOf<{ ends_on: string | null }>(
       await db.execute(sql`
-        SELECT to_char(period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS ends_on
+        SELECT to_char(period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS ends_on
         FROM seller_plan_grants
         WHERE host = ${host} AND period_end > now()
       `),

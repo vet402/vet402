@@ -17,6 +17,7 @@ const PAYEE = "0x1111111111111111111111111111111111111111";
 const PAYER = "0x2222222222222222222222222222222222222222";
 const SOURCE = "seller_plan_page_test";
 
+const t0 = (html: string) => html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 
 if (!TEST_DB) {
@@ -107,10 +108,18 @@ if (!TEST_DB) {
       const confirmed = await handleSellerPlanProofConfirm(post("/api/v1/billing/seller-plan/proof/confirm"), deps, { host });
       assert.equal(confirmed.status, 200, host);
     }
-    async function priceOf402(host: string): Promise<{ status: number; tier?: string; amount?: string }> {
+    async function priceOf402(host: string): Promise<{ status: number; tier?: string; amount?: string; bracket?: string; raw: string }> {
       const res = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`), deps);
-      const body = (await res.json()) as { accepts?: { amount: string }[]; sellerPlan?: { tier: string } };
-      return { status: res.status, tier: body.sellerPlan?.tier, amount: body.accepts?.[0]?.amount };
+      const raw = await res.text();
+      const body = JSON.parse(raw) as { accepts?: { amount: string }[]; sellerPlan?: { tier: string; receivedBracket?: string } };
+      const header = res.headers.get("PAYMENT-REQUIRED");
+      return {
+        status: res.status,
+        tier: body.sellerPlan?.tier,
+        amount: body.accepts?.[0]?.amount,
+        bracket: body.sellerPlan?.receivedBracket,
+        raw: raw + (header ? Buffer.from(header, "base64").toString("utf8") : ""),
+      };
     }
     const page = async (host: string) => {
       const status = await readSellerPlanHostStatus(host);
@@ -140,6 +149,10 @@ if (!TEST_DB) {
         assert.equal(quoted.status, 402, host);
         assert.equal(quoted.tier, before.status?.offer?.tier, host);
         assert.equal(quoted.amount, before.status?.offer?.amountAtomic, host);
+        // 公開の 402 は区分だけを載せ、その言葉は頁と同じ。正確な受取額（600000000 / 600.000000 など）は無い。
+        assert.ok(quoted.bracket, host);
+        assert.ok(t0(before.html).includes(`in the last 30 days: ${quoted.bracket}.`), `${host} page bracket = 402 bracket`);
+        assert.doesNotMatch(quoted.raw, /receivedAtomic|receivedUsd|600000000|5000000000|600\.000000|5000\.000000/, host);
         const t = text(before.html);
         assert.match(t, new RegExp(`${host.replace(/\./g, "\\.")}: Seller plan: ${usd} USDC for 30 days`), host);
         assert.match(t, /Paid to this host in Base USDC in the last 30 days: /, host);
@@ -173,13 +186,13 @@ if (!TEST_DB) {
                ('top.page.example', now() - interval '1 day', ${PAYER}, '299', 299000000)
       `);
       const active = await page("mid.page.example");
-      assert.equal(active.status?.activeUntil, "2099-01-15");
-      assert.match(text(active.html), /Seller plan active until 2099-01-15 UTC\. Ask for the next re-measure/);
+      assert.equal(active.status?.activeUntil, "2099-01-15 12:00");
+      assert.match(t0(active.html), /Seller plan active until 2099-01-15 12:00 UTC\. Ask for the next re-measure/);
       assert.match(active.html, /href="#free-remeasure"/);
       const line = renderToStaticMarkup(
         createElement(SellerPlanLine, { host: "mid.page.example", offer: active.status?.offer ?? null, activeUntil: active.status?.activeUntil }),
       );
-      assert.match(text(line), /plan active until 2099-01-15 UTC/);
+      assert.match(t0(line), /plan active until 2099-01-15 12:00 UTC/);
       assert.match(line, /href="\/sellers\/plan\?host=mid\.page\.example#free-remeasure"/);
       const expired = await readSellerPlanHostStatus("top.page.example");
       assert.equal(expired?.activeUntil, null);

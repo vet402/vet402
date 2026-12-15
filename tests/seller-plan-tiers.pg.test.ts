@@ -45,6 +45,8 @@ if (!TEST_DB) {
     const { signAuthorization, headerFor, facilitatorFor, FakeBaseChain } = await import("./helpers/pro-usdc-fakes");
     const { paymentRequirements } = await import("@/lib/x402/base-usdc");
     const { PRO_USDC_PAY_TO } = await import("@/lib/billing/pro-usdc-plan");
+    const { sellerPlanBracketLabel } = await import("@/lib/sellers/seller-plan-labels");
+    const { sellerPlanTierForReceipt } = await import("@/lib/billing/seller-plan-tiers");
 
     const found = getDb();
     if (!found) throw new Error("db missing");
@@ -177,14 +179,19 @@ if (!TEST_DB) {
       const res = await handleSellerPlan(post(`${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`), deps);
       const body = (await res.json()) as {
         accepts: { amount: string }[];
-        sellerPlan: { tier: string; amountAtomic: string; receivedAtomic: string; receivedUsd: string; windowEnd: string };
+        sellerPlan: { tier: string; amountAtomic: string; receivedBracket: string; receivedAtomic?: string; receivedUsd?: string; windowEnd: string };
       };
       assert.equal(res.status, 402, `${host} ${JSON.stringify(body)}`);
       const raw = res.headers.get("PAYMENT-REQUIRED");
       assert.ok(raw, host);
       const header = JSON.parse(Buffer.from(raw, "base64").toString("utf8")) as typeof body;
       assert.equal(header.accepts[0].amount, body.accepts[0].amount, host);
-      assert.equal(header.sellerPlan.receivedAtomic, body.sellerPlan.receivedAtomic, host);
+      assert.equal(header.sellerPlan.receivedBracket, body.sellerPlan.receivedBracket, host);
+      // 2026-12-16: 公開の応答に正確な受取額は無い（本文にもヘッダにも）。
+      assert.equal(body.sellerPlan.receivedAtomic, undefined, host);
+      assert.equal(body.sellerPlan.receivedUsd, undefined, host);
+      assert.equal(header.sellerPlan.receivedAtomic, undefined, host);
+      assert.equal(header.sellerPlan.receivedUsd, undefined, host);
       assert.equal(body.accepts[0].amount, body.sellerPlan.amountAtomic, host);
       const end = Date.parse(body.sellerPlan.windowEnd);
       assert.ok(Math.abs(Date.now() - end) < 120_000, `${host} window ${body.sellerPlan.windowEnd}`);
@@ -197,8 +204,9 @@ if (!TEST_DB) {
         const got = await quote(host);
         assert.equal(got.tier, tier, host);
         assert.equal(got.amountAtomic, price, host);
-        assert.equal(got.receivedAtomic, received, host);
-        assert.equal(got.receivedUsd, usd, host);
+        // 正確な額は公開しない。区分は額から決まる段の区分（頁と同じ sellerPlanBracketLabel）。
+        assert.equal(got.receivedBracket, sellerPlanBracketLabel(sellerPlanTierForReceipt(received).tier), host);
+        assert.ok(!JSON.stringify(got).includes(usd), `${host} leaks ${usd}`);
       };
 
       await expectQuote("zero.example", "29", "29000000", "0", "0.000000");
@@ -281,7 +289,7 @@ if (!TEST_DB) {
       const after = await quote("hold.example");
       assert.equal(after.tier, "299");
       assert.equal(after.amountAtomic, "299000000");
-      assert.equal(after.receivedAtomic, "5000000000");
+      assert.equal(after.receivedBracket, "$5,000 or more");
       const still = await grant();
       assert.equal(still?.amount_atomic, "29000000");
       assert.equal(still?.period_end, firstGrant?.period_end);

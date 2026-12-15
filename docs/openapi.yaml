@@ -8599,8 +8599,10 @@ paths:
         A request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing
         those three amounts, even when the seller-plan tables are absent.
         A proven host with no signature returns 402 whose accepts amount is
-        that host's tier. The body names the tier, the receipt in atomic units
-        and in USD, and the window end. When the receipt cannot be counted,
+        that host's tier. The body names the tier, the bracket of what the host
+        was paid in the last 30 days (`receivedBracket`, for example
+        "$500 and under $5,000"), and the window end. It does not give the
+        exact amount. When the receipt cannot be counted,
         that request is 503 `seller_plan_not_ready` and does not name the
         lowest price. A host that is not proven returns 403 `host_not_proven`
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.

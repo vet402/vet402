@@ -17,6 +17,7 @@ import { MAX_PER_PURCHASE_UNITS as PAGE_CAP } from "@/lib/observatory/max-purcha
 const PAYMENT_MOUTH = /stripe|checkout|x402|pay now|subscribe|buy now/i;
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 const HOST = "shop.example";
+const flat = (html: string) => html.replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 
 function status(over: Partial<SellerPlanHostStatus>): SellerPlanHostStatus {
   return { host: HOST, offer: { tier: "99", usd: "99", amountAtomic: "99000000" }, buyable: "yes", activeUntil: null, ...over };
@@ -65,14 +66,14 @@ test("the page's cap is the payer's cap (same binding, not a copy)", () => {
 });
 
 test("an active plan shows its end date and the way to the next re-measure, on both pages", () => {
-  const html = render(status({ activeUntil: "2027-01-15" }));
-  assert.match(text(html), /Seller plan active until 2027-01-15 UTC\. Ask for the next re-measure/);
+  const html = render(status({ activeUntil: "2027-01-14 00:30" }));
+  assert.match(flat(html), /Seller plan active until 2027-01-14 00:30 UTC\. Ask for the next re-measure/);
   assert.match(html, /href="#free-remeasure"/);
   assert.match(text(html), /To add 30 days: prove you run/);
   const line = renderToStaticMarkup(
-    createElement(SellerPlanLine, { host: HOST, offer: { tier: "99", usd: "99" }, activeUntil: "2027-01-15" }),
+    createElement(SellerPlanLine, { host: HOST, offer: { tier: "99", usd: "99" }, activeUntil: "2027-01-14 00:30" }),
   );
-  assert.match(text(line), /Seller plan active until 2027-01-15 UTC\. Ask for the next re-measure/);
+  assert.match(flat(line), /Seller plan active until 2027-01-14 00:30 UTC\. Ask for the next re-measure/);
   assert.match(line, /href="\/sellers\/plan\?host=shop\.example#free-remeasure"/);
 });
 
@@ -120,4 +121,49 @@ test("no 'tier N at N USDC' wording is left in src", () => {
   assert.ok(files.length > 100);
   const hits = files.filter((f) => /tier \$\{[^}]+\} at \$\{|tier \d+ at \d+ USDC/.test(readFileSync(f, "utf8")));
   assert.deepEqual(hits, []);
+});
+
+test("the paused box names the one-off re-measure, says the plan's place is not affected, and sits below the pay steps on ?host=", () => {
+  const withHost = flat(render(status({})));
+  const box = "The one-off paid priority re-measure is paused. No payment is taken for it. The place ahead of other requests that a seller plan gives is not affected.";
+  assert.ok(withHost.includes(box));
+  assert.doesNotMatch(withHost, /Paid priority re-measure is paused/);
+  const payAt = withHost.indexOf("Pay for this host");
+  assert.ok(payAt > 0 && withHost.indexOf(box) > payAt, "below the pay section");
+  assert.ok(withHost.indexOf(box) < withHost.indexOf("Ask for a free re-measure"), "above the free re-measure");
+  // 買えない host（払う口なし）でも、売り手枠の箱のすぐ下には来ない。
+  const refused = flat(render(status({ buyable: "no_listing" })));
+  assert.ok(refused.indexOf(box) > refused.indexOf("The plan does not renew by itself"));
+  // host なしの頁は今までの位置（表の下）。
+  const plain = flat(renderToStaticMarkup(createElement(SellerPlanArticle, {})));
+  assert.ok(plain.indexOf(box) > 0 && plain.indexOf(box) < plain.indexOf("Pay for this host"));
+  for (const f of ["src/app/sellers/[host]/PriorityRetestLine.tsx", "src/app/sellers/page.tsx"]) {
+    const src = readFileSync(f, "utf8").replace(/\s+/g, " ");
+    assert.match(src, /The one-off paid priority re-measure is paused/, f);
+    assert.ok(src.includes("The place ahead of other requests that a seller plan gives is not affected."), f);
+  }
+});
+
+test("the public 402 names the bracket in the page's words and no exact receipt", async () => {
+  const { sellerPlanPaymentRequired } = await import("@/lib/billing/seller-plan-core");
+  const { sellerPlanBracketLabel } = await import("@/lib/sellers/seller-plan-labels");
+  const quote = {
+    tier: "99" as const,
+    amountAtomic: "99000000",
+    receivedAtomic: "612345678",
+    receivedUsd: "612.345678",
+    windowEnd: "2026-12-16T00:00:00.000Z",
+  };
+  const res = sellerPlanPaymentRequired(HOST, undefined, quote);
+  const raw = await res.text();
+  const header = Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8");
+  for (const doc of [raw, header]) {
+    const body = JSON.parse(doc) as { sellerPlan: Record<string, unknown>; accepts: { amount: string }[] };
+    assert.equal(body.sellerPlan.receivedBracket, "$500 and under $5,000");
+    assert.equal(body.sellerPlan.receivedBracket, sellerPlanBracketLabel("99"));
+    assert.equal(body.accepts[0].amount, "99000000");
+    assert.doesNotMatch(doc, /receivedAtomic|receivedUsd|612345678|612\.345678/);
+  }
+  // 頁の区分の行は同じ言葉。
+  assert.ok(flat(render(status({}))).includes(`in the last 30 days: ${sellerPlanBracketLabel("99")}.`));
 });

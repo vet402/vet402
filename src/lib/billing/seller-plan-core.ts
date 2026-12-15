@@ -23,6 +23,7 @@ import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
 import type { SellerAuthRow, SellerPlanStore } from "./seller-plan-store";
+import { sellerPlanBracketLabel } from "@/lib/sellers/seller-plan-labels";
 import { isSellerPlanPrice, normalizeReceiptAtomic, sellerPlanTierForReceipt, sellerPlanUsdFromAtomic, type SellerPlanTierName } from "./seller-plan-tiers";
 import {
   SELLER_PLAN_NETWORK,
@@ -310,8 +311,9 @@ function challengeBody(host: string | null, quote: SellerPlanQuote | null, error
       : {
           tier: quote!.tier,
           amountAtomic: quote!.amountAtomic,
-          receivedAtomic: quote!.receivedAtomic,
-          receivedUsd: quote!.receivedUsd,
+          // 2026-12-16: 公開の応答には正確な受取額を載せず、区分だけ（頁と同じ sellerPlanBracketLabel）。
+          // 段・額・照合（priceIsQuoted）は quote の正確な値のまま。
+          receivedBracket: sellerPlanBracketLabel(quote!.tier),
           windowEnd: quote!.windowEnd,
         },
   };
