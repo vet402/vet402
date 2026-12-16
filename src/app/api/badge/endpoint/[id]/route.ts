@@ -20,7 +20,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  * 2026-09-04 監査 D・P2: force-dynamic の下で効かない `revalidate = 600` を消した。
  */
 
-const BADGE_LIMIT = 60;
+// 2026-12-16 特命の決定: 一覧に載るバッジは鍵なし・回数の上限なしで無料。CDN（s-maxage=600）が大半を返すので、
+// 元に届く分だけを IP ごとに毎分 600 で止める（乱用の歯止めで、値段の枠ではない。1 頁に出品が数百並ぶ一覧を通す）。
+const BADGE_LIMIT = 600;
 const BADGE_WINDOW_MS = 60_000;
 
 /**

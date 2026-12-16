@@ -1137,8 +1137,14 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/badge/listing",
+    note: "Receipt badge for one x402 listing URL, for catalogs that hold URLs, not vet402 ids. Query url (required), method, network (base, celo, arc or a CAIP-2 id; the Base listing first when omitted) and to=record. Answers 302 to /api/badge/endpoint/:id.svg or, with to=record, to the record page. A URL vet402 has not measured gets the not-yet-measured badge, never another listing's badge. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer. Examples: /docs/catalogs.",
+    response: `302 redirect or image/svg+xml`,
+  },
+  {
+    method: "GET",
     path: "/api/badge/endpoint/:id.svg",
-    note: "SVG receipt badge for one x402 endpoint. The text states paid attempts that settled against paid attempts. An unknown endpoint still answers HTTP 200 with a not-yet-measured badge. The .svg suffix is part of the path. Key-less. 60 requests per minute per IP.",
+    note: "SVG receipt badge for one x402 endpoint. The text states paid attempts that settled against paid attempts. An unknown endpoint still answers HTTP 200 with a not-yet-measured badge. The .svg suffix is part of the path. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer.",
     response: `image/svg+xml`,
   },
   {
