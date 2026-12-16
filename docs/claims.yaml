@@ -3013,3 +3013,10 @@ claims:
     check: null
     why_unverifiable: "鍵なしの日の枠の数は公開 GET では読めない。数えないことは tests/spending-halt-public-route.pg.test.ts（keyless_daily_usage の count の和が変わらない）と同じ単体の試験（route が keyless-daily を読み込まない）が固定する"
     verified_at: 2026-12-14
+  - id: seller_plan_weekly_paid_test_on_public_record
+    surface: src/app/sellers/plan/page.tsx
+    quote: "vet402 queues an automatic paid test of your host about once per week when vet402 has not bought that host in the last 7 days with a purchase that is already on the public record"
+    means: "/sellers/plan の「What the plan covers」。売り手枠の期限内の host で、直近 7 日に公開記録に見える購入試行が無く、同じ L1 回にその host の依頼（手書き・待ちリスト・週次）が無く、買える listing（週次は $0.25 上限）があるとき、サーバー側の盲検財布鍵を塩に含めた host・periodKey・weekIndex から決める UTC 日とその日の L1 起動回（鍵が無い環境では載せない）以降に週番号付き id で定時 L1 の売り手依頼レーンに週次の自動依頼を載せる（seller-plan-weekly-retest.ts・l1-runner.ts）。7 日の buyer-facing 日付を保証する文言は出さない。週次の購入は手動の売り手依頼と同様に盲検の標本に入りうる（有料の優先測り直しだけは従来どおり標本外）。1 回の実行で載せる件数は SELLER_PLAN_PRIORITY_SLOTS_PER_RUN を超えない。既存の購入経路・上限・枠の課金は変えない"
+    check: null
+    why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts が選ぶ規則を固定する"
+    verified_at: 2026-12-16
