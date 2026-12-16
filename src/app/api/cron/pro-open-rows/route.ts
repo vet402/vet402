@@ -10,6 +10,7 @@ import { PRO_OPEN_SWEEP_BUDGET_MS, proOpenCronResponse, sweepProOpenRows } from 
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_NETWORK, PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -26,6 +27,8 @@ export type ProOpenCronDeps = {
   store?: PaymentStore | null;
   resolver?: ChainResolver;
   ledgerFor?: (row: PaymentRow) => Promise<LedgerEntry>;
+  /** 既定の ledgerFor が使う自社の財布の一覧。省くと loadOwnWalletContext で読む。 */
+  ownWalletContext?: OwnWalletContext | null;
   acquireLease?: (name: string, ttlSeconds: number) => Promise<FailClosedLease>;
   now?: () => number;
 };
@@ -46,9 +49,11 @@ export function proOpenLedgerRoute(row: Pick<PaymentRow, "apiKeyId">): string {
   return row.apiKeyId === null ? PRO_KEYLESS_ROUTE : PRO_USDC_ROUTE;
 }
 
-async function defaultLedger(row: PaymentRow): Promise<LedgerEntry> {
-  const isOwn = await isOwnOveragePayer({ network: PRO_USDC_NETWORK, payer: row.payer }, null);
-  return { rail: "x402", payer: row.payer, route: proOpenLedgerRoute(row), isOwnWallet: isOwn };
+function defaultLedger(ownCtx: OwnWalletContext | null | undefined) {
+  return async (row: PaymentRow): Promise<LedgerEntry> => {
+    const isOwn = await isOwnOveragePayer({ network: PRO_USDC_NETWORK, payer: row.payer }, ownCtx);
+    return { rail: "x402", payer: row.payer, route: proOpenLedgerRoute(row), isOwnWallet: isOwn };
+  };
 }
 
 export async function handleProOpenCron(request: NextRequest, deps: ProOpenCronDeps = {}): Promise<NextResponse> {
@@ -71,7 +76,7 @@ export async function handleProOpenCron(request: NextRequest, deps: ProOpenCronD
     const summary = await sweepProOpenRows({
       store,
       resolver: deps.resolver ?? createProUsdcChainResolver(),
-      ledgerFor: deps.ledgerFor ?? defaultLedger,
+      ledgerFor: deps.ledgerFor ?? defaultLedger(deps.ownWalletContext),
       now: deps.now,
       budgetMs: PRO_OPEN_SWEEP_BUDGET_MS,
     });

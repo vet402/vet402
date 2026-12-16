@@ -8,6 +8,7 @@ import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
 import { recoveryMessageHash } from "./pro-keyless-directory";
@@ -40,6 +41,8 @@ export type ProKeylessDeps = {
   settlePayment?: typeof settlePayment;
   cdpConfigured?: () => boolean;
   isOwnWallet?: (payer: string) => Promise<boolean>;
+  /** 自社の財布の一覧。省くと台帳を書くときに loadOwnWalletContext で読む（null を入れると一覧は空になる）。 */
+  ownWalletContext?: OwnWalletContext | null;
   /** settle の結果が DB に残る前に応答が落ちたとき、チェーンを読む。無ければ再 settle はしない。 */
   resolver?: ChainResolver | null;
 };
@@ -98,7 +101,7 @@ function resourceUrl(request: NextRequest): string {
 async function ledgerFor(c: Ctx, payer: string): Promise<LedgerEntry> {
   const isOwn = c.deps.isOwnWallet
     ? await c.deps.isOwnWallet(payer)
-    : await isOwnOveragePayer({ network: PRO_KEYLESS_TERMS.network, payer }, null);
+    : await isOwnOveragePayer({ network: PRO_KEYLESS_TERMS.network, payer }, c.deps.ownWalletContext);
   return { rail: "x402", payer, route: PRO_KEYLESS_ROUTE, isOwnWallet: isOwn };
 }
 

@@ -18,7 +18,7 @@ export const maxDuration = 60;
 const LEASE_TTL_SECONDS = 90;
 
 async function defaultLedger(row: PaymentRow): Promise<LedgerEntry> {
-  const isOwn = await isOwnOveragePayer({ network: X402_NETWORK, payer: row.payer }, null);
+  const isOwn = await isOwnOveragePayer({ network: X402_NETWORK, payer: row.payer });
   return { rail: "x402", payer: row.payer, route: PAID_CHECK_ROUTE, isOwnWallet: isOwn };
 }
 
