@@ -42,6 +42,80 @@ test("parseIndex402Service: x402 かつ https だけ通す", () => {
   assert.equal(parseIndex402Service({ url: "https://ok.example/x", protocol: "mpp" }), null);
 });
 
+test("parseIndex402Service: SSRF 向き URL と過長 URL は弾く", () => {
+  assert.equal(parseIndex402Service({ url: "https://127.0.0.1/x", protocol: "x402" }), null);
+  assert.equal(parseIndex402Service({ url: "https://metadata.google.internal/x", protocol: "x402" }), null);
+  assert.equal(parseIndex402Service({ url: `https://evil.example/${"a".repeat(2040)}`, protocol: "x402" }), null);
+});
+
+test("fetch402IndexDiscovery: 内部向き URL にはプローブを出さない", async () => {
+  let probes = 0;
+  const r = await fetch402IndexDiscovery({
+    maxPages: 1,
+    maxProbes: 5,
+    fetchImpl: async (url) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/services")) {
+        return new Response(
+          JSON.stringify({
+            services: [
+              { url: "https://127.0.0.1/evil", protocol: "x402", http_method: "GET" },
+              PAGE.services[0],
+            ],
+            total: 2,
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      probes++;
+      return mock402(url);
+    },
+  });
+  assert.equal(probes, 1);
+  assert.ok(r.items.every((i) => !i.resourceUrl.includes("127.0.0.1")));
+});
+
+test("fetch402IndexDiscovery: プローブ上限は失敗試行も数える", async () => {
+  const probedUrls = new Set<string>();
+  const many = Array.from({ length: 6 }, (_, i) => ({
+    url: `https://probe-fail-${i}.example/x`,
+    protocol: "x402",
+    http_method: "GET",
+  }));
+  await fetch402IndexDiscovery({
+    maxPages: 1,
+    maxProbes: 3,
+    fetchImpl: async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname.endsWith("/services")) {
+        return new Response(JSON.stringify({ services: many, total: many.length }), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if ((init?.method ?? "GET").toUpperCase() === "GET") probedUrls.add(url);
+      return new Response("nope", { status: 404 });
+    },
+  });
+  assert.equal(probedUrls.size, 3);
+});
+
+test("fetch402IndexDiscovery: total 欠落やページ失敗では complete を真にしない", async () => {
+  const noTotal = await fetch402IndexDiscovery({
+    maxPages: 1,
+    maxProbes: 0,
+    fetchImpl: async (url) => {
+      if (new URL(url).pathname.endsWith("/services")) {
+        return new Response(JSON.stringify({ services: PAGE.services.slice(0, 1) }), {
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("", { status: 500 });
+    },
+  });
+  assert.equal(noTotal.complete, false);
+  assert.ok(noTotal.stoppedBecause);
+});
+
 test("fetch402IndexDiscovery: ページ上限とプローブ上限を守る", async () => {
   let pages = 0;
   let probes = 0;

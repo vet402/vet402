@@ -14,7 +14,7 @@ import {
 } from "@/lib/observatory/l1-402index-priority";
 import { INDEX402_DISCOVERY_SOURCE } from "@/lib/observatory/listing-sources";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
-import { pickCensusRows } from "@/lib/observatory/l1-runner";
+import { pickCensusRows, pickIndex402Picked, censusHostOf, laneHostOf } from "@/lib/observatory/l1-runner";
 import { operatorExclusionPredicate } from "@/lib/observatory/operator-sql";
 
 const ROOT = process.cwd();
@@ -31,6 +31,16 @@ test("掲載数の多い unbought host 順・host ごと最安 1 件・上限 N 
   const purchases = [{ endpointId: "x", host: "paid.example", spentUnits: 1n }];
   const ids = selectIndex402PriorityIds({ endpoints, purchases, index402Keys: keys, hostsPerRun: 2 });
   assert.deepEqual(ids, ["b-cheap", "s1"]);
+});
+
+test("価格 0 は候補に入れない", () => {
+  const keys = ["zero.example/x"];
+  const endpoints = [
+    { id: "z", resourceUrl: "https://zero.example/x", network: "eip155:8453", priceAmount: "0", priceAsset: baseUsdc, status: "active", source: INDEX402_DISCOVERY_SOURCE },
+  ];
+  assert.deepEqual(selectIndex402PriorityIds({ endpoints, purchases: [], index402Keys: keys }), []);
+  const core = readFileSync(join(ROOT, "src/lib/observatory/l1-402index-priority.ts"), "utf8");
+  assert.match(core, /price_amount.*::numeric > 0/s);
 });
 
 test("$0.25 超と Base USDC 以外は入れない", () => {
@@ -60,10 +70,34 @@ test("index402HostListingCounts は resource_key の host を数える", () => {
   assert.equal(m.get("b.example"), 1);
 });
 
+test("402 Index 枠は同じ回の他列と host が被れば入れない", () => {
+  const lane = { id: "lane-1", resourceUrl: "https://shared.example/lane", isPriority: false } as const;
+  const fair = { id: "fair-1", resourceUrl: "https://fair-only.example/x", isPriority: false } as const;
+  const index402 = { id: "idx-dup", resourceUrl: "https://shared.example/cheap", isPriority: false } as const;
+  const index402Ok = { id: "idx-ok", resourceUrl: "https://fresh.example/y", isPriority: false } as const;
+  const picked = pickIndex402Picked([index402, index402Ok], {
+    laneIds: new Set([lane.id]),
+    priorityIds: new Set<string>(),
+    otherHeads: [lane, fair],
+  });
+  assert.deepEqual(
+    picked.map((c) => c.id),
+    ["idx-ok"],
+  );
+  assert.equal(censusHostOf(laneHostOf(lane.resourceUrl)), censusHostOf(laneHostOf(index402.resourceUrl)));
+});
+
+test("index402TargetsSql は purchaseWhere を掛ける", () => {
+  const runner = readFileSync(join(ROOT, "src/lib/observatory/l1-runner.ts"), "utf8");
+  const m = /const index402TargetsSql[\s\S]*?LIMIT \$\{pickLimit\}/.exec(runner);
+  assert.ok(m, "index402TargetsSql block");
+  assert.match(m![0], /\$\{purchaseWhere\}/);
+});
+
 test("l1-runner の並びに index402 枠と selection 定数があり、予算・盲検の支払い経路は触っていない", () => {
   const runner = readFileSync(join(ROOT, "src/lib/observatory/l1-runner.ts"), "utf8");
   assert.match(runner, /INDEX402_DISCOVERY_SELECTION/);
-  assert.match(runner, /index402Picked/);
+  assert.match(runner, /pickIndex402Picked/);
   assert.match(runner, /index402TargetsSql/);
   assert.equal(INDEX402_PRIORITY_HOSTS_PER_RUN, 5);
   const budget = readFileSync(join(ROOT, "src/lib/observatory/budget.ts"), "utf8");

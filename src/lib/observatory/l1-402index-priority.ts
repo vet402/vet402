@@ -172,6 +172,7 @@ export function index402PriorityCoreWhere(endpointAlias = "e"): SQL {
     AND ${col(endpointAlias, "network")} IN ('eip155:8453', 'base')
     AND lower(${col(endpointAlias, "price_asset")}) = ${BASE_USDC.toLowerCase()}
     AND ${col(endpointAlias, "price_amount")} ~ '^[0-9]{1,30}$'
+    AND ${col(endpointAlias, "price_amount")}::numeric > 0
     AND ${col(endpointAlias, "price_amount")}::numeric <= ${String(INDEX402_PRIORITY_MAX_PRICE_UNITS)}
     AND ${col(endpointAlias, "pay_to")} IS NOT NULL AND ${col(endpointAlias, "pay_to")} <> ''
     AND lower(${col(endpointAlias, "resource_url")}) LIKE 'https://%'

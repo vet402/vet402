@@ -2761,7 +2761,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
   `;
   /**
    * 402 Index の未購入 host 枠（2026-12-16）。host ごとに最安 1 件を取り、402index 掲載数の多い順に pickLimit ホストまで。
-   * purchaseWhere は掛けない（host 未購入が目的）。coreWhere は主候補と同じ（L0 pass は l0PassJoin）。
+   * host 未購入が目的だが、購入可能条件（purchaseWhere）は他の目録候補と同じく掛ける。coreWhere は主候補と同じ（L0 pass は l0PassJoin）。
    */
   const index402TargetsSql = (pickLimit: number) => sql`
     SELECT d.* FROM (
@@ -2771,6 +2771,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${l0PassJoin}
       WHERE ${index402PriorityCoreWhere("e")}
         AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+        ${purchaseWhere}
         ${primaryExtra}
       ORDER BY ${CENSUS_HOST_SQL}, e.price_amount::numeric ASC, e.id ASC
     ) d
@@ -3435,12 +3436,17 @@ export async function runL1Batch(
   // （planCensusAndRetest）。1 回のバッチが実際に回せるのは 50〜70 件なので、後ろに置くと枠があっても買われない。
   const fairHead = plan.head;
   // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
+  const priorityForDedup = candidates.filter((c) => c.isPriority && !laneIds.has(c.id));
   const priorityHead =
     fairHead.length > 0 || refreshHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
-      ? candidates.filter((c) => c.isPriority && !laneIds.has(c.id))
+      ? priorityForDedup
       : [];
   const priorityIds = new Set(priorityHead.map((c) => c.id));
-  const index402Picked = index402Head.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const index402Picked = pickIndex402Picked(index402Head, {
+    laneIds,
+    priorityIds,
+    otherHeads: [...laneHead.head, ...fairHead, ...refreshHead, ...tierAggHead, ...priorityForDedup],
+  });
   const index402Ids = new Set(index402Picked.map((c) => c.id));
   const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
   const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
@@ -4407,6 +4413,24 @@ export async function planCensusAndRetest(input: {
     }),
   );
   return { head: [...l2Stale, ...reserved, ...retest, ...rest], censusCount: reserved.length + rest.length, retestCount: l2Stale.length + retest.length };
+}
+
+/** 402 Index 枠: 同じ回のレーン・fair・週次・tier_agg と host が被る行は入れない（endpoint id だけでは足りない）。 */
+export function pickIndex402Picked(
+  index402Head: readonly Candidate[],
+  input: {
+    laneIds: ReadonlySet<string>;
+    priorityIds: ReadonlySet<string>;
+    otherHeads: readonly Candidate[];
+  },
+): Candidate[] {
+  const occupiedHosts = new Set(input.otherHeads.map((c) => censusHostOf(laneHostOf(c.resourceUrl))));
+  return index402Head.filter(
+    (c) =>
+      !input.laneIds.has(c.id) &&
+      !input.priorityIds.has(c.id) &&
+      !occupiedHosts.has(censusHostOf(laneHostOf(c.resourceUrl))),
+  );
 }
 
 /** censusCandidates の選び方（純関数・DB 無しで固定するため公開）。 */

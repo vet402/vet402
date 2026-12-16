@@ -19,6 +19,7 @@ import {
   type ParsedCatalogItem,
 } from "./catalog-source";
 import { syncCatalog, type SyncSummary } from "./catalog-sync";
+import { createSafeFetchImpl, isPublicHostUrl } from "@/lib/net/safe-fetch";
 import { catalogItemFrom402, probe402 } from "./seller-well-known";
 import { INDEX402_DISCOVERY_SOURCE, INDEX402_DISCOVERY_URL } from "./listing-sources";
 
@@ -32,6 +33,8 @@ export const INDEX402_MAX_PAGES_PER_RUN = 3;
 export const INDEX402_MAX_PROBES_PER_RUN = 40;
 export const INDEX402_PROBE_TIMEOUT_MS = 8_000;
 export const INDEX402_FETCH_DEADLINE_MS = 25_000;
+/** 観測の外向き GET/POST と同じ上限（priority-retest・MCP と揃える）。 */
+export const INDEX402_MAX_RESOURCE_URL_CHARS = 2048;
 
 type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -51,7 +54,14 @@ export type Index402ServiceRow = {
 export function parseIndex402Service(raw: unknown): Index402ServiceRow | null {
   const rec = asRecord(raw);
   const url = typeof rec?.url === "string" ? rec.url.trim() : "";
-  if (!isImportableResourceUrl(url) || !url.toLowerCase().startsWith("https://")) return null;
+  if (
+    !isImportableResourceUrl(url) ||
+    !url.toLowerCase().startsWith("https://") ||
+    url.length > INDEX402_MAX_RESOURCE_URL_CHARS ||
+    !isPublicHostUrl(url)
+  ) {
+    return null;
+  }
   if (rec?.protocol !== "x402") return null;
   const method = typeof rec.http_method === "string" ? rec.http_method.toUpperCase() : null;
   const priceUsd = typeof rec.price_usd === "number" && Number.isFinite(rec.price_usd) ? rec.price_usd : null;
@@ -118,7 +128,9 @@ export async function fetch402IndexDiscovery(
     now?: () => number;
   } = {},
 ): Promise<CatalogFetchResult> {
-  const fetchImpl: FetchImpl = options.fetchImpl ?? ((u, i) => fetch(u, i));
+  const pageFetch: FetchImpl = options.fetchImpl ?? ((u, i) => fetch(u, i));
+  /** 本番だけ SSRF 関門（L0 と同じ createSafeFetchImpl）。試験は fetchImpl を差し替えてプローブだけ叩く。 */
+  const probeFetch: FetchImpl = options.fetchImpl ?? createSafeFetchImpl();
   const baseUrl = options.baseUrl ?? INDEX402_DISCOVERY_URL;
   const maxPages = options.maxPages ?? INDEX402_MAX_PAGES_PER_RUN;
   const maxProbes = options.maxProbes ?? INDEX402_MAX_PROBES_PER_RUN;
@@ -141,7 +153,7 @@ export async function fetch402IndexDiscovery(
   const url = pageUrl(baseUrl, INDEX402_PAGE_LIMIT, offset);
     let body: unknown;
     try {
-      const res = await timedFetch(fetchImpl, url);
+      const res = await timedFetch(pageFetch, url);
       if (!res.ok) {
         lastPageError = String(res.status);
         stoppedBecause = "page_failed";
@@ -170,14 +182,13 @@ export async function fetch402IndexDiscovery(
     if (totalCount > 0 && offset + list.length >= totalCount) break;
   }
 
-  if (totalCount === 0 && services.length > 0) totalCount = services.length;
-
   const byKey = new Map<string, ParsedCatalogItem>();
   for (const row of services) byKey.set(normalizeResourceKey(row.url), stubCatalogItem(row));
 
-  let probes = 0;
+  let probeAttempts = 0;
+  let lastProbeError: string | undefined;
   for (const row of index402ProbeOrder(services)) {
-    if (probes >= maxProbes) break;
+    if (probeAttempts >= maxProbes) break;
     if (now() - started >= deadlineMs) {
       stoppedBecause = stoppedBecause ?? "deadline";
       break;
@@ -185,30 +196,34 @@ export async function fetch402IndexDiscovery(
     const key = normalizeResourceKey(row.url);
     const existing = byKey.get(key);
     if (existing?.payTo) continue;
+    probeAttempts++;
     try {
-      const body = await probe402(async (u, init) => timedFetch(fetchImpl, u, init), row.url);
+      const body = await probe402(async (u, init) => timedFetch(probeFetch, u, init), row.url);
       if (!body) {
-        lastPageError = "not_402";
+        lastProbeError = "not_402";
         continue;
       }
       const parsed = catalogItemFrom402(row.url, body);
       if (parsed.resourceKey && parsed.payTo) {
         byKey.set(key, parsed);
-        probes++;
       }
     } catch {
-      lastPageError = "network_or_timeout";
+      lastProbeError = "network_or_timeout";
     }
   }
 
   const items = [...byKey.values()];
-  const complete = totalCount > 0 && fetchedCount >= totalCount;
+  const pagesComplete =
+    totalCount > 0 && fetchedCount >= totalCount && stoppedBecause !== "page_failed" && stoppedBecause !== "deadline";
+  const complete = pagesComplete;
+  const failureError = stoppedBecause ? lastPageError : totalCount === 0 && services.length > 0 ? "no_total" : undefined;
+  const logError = failureError ?? lastProbeError;
   return {
     items,
     totalCount,
     fetchedCount,
     complete,
-    ...(complete ? {} : { stoppedBecause: stoppedBecause ?? "page_failed", lastPageError }),
+    ...(complete ? {} : { stoppedBecause: stoppedBecause ?? (totalCount === 0 ? "page_shape" : "page_failed"), lastPageError: logError }),
   };
 }
 
