@@ -237,11 +237,12 @@ test("seller pages and pricing link to the seller plan", () => {
   const priced = renderToStaticMarkup(
     PricingSection({ titleId: "seller-plan-pricing", sellerPlanLine: true }),
   );
-  assert.match(priced, /Seller plan, reservations open/);
+  assert.match(priced, /Seller plan for x402 hosts: \$29, \$99, or \$299 for 30 days/);
+  assert.match(priced, /It does not renew by itself\./);
+  assert.doesNotMatch(priced, /reservations open|planned|\/month per seller/);
   assert.match(priced, /href="\/sellers\/plan"/);
-  assert.match(priced, /\$99\/month per seller \(planned\)/);
   const plain = renderToStaticMarkup(PricingSection({ titleId: "seller-plan-plain" }));
-  assert.doesNotMatch(plain, /Seller plan, reservations open/);
+  assert.doesNotMatch(plain, /Seller plan for x402 hosts/);
   assert.match(read("src/app/pricing/page.tsx"), /sellerPlanLine/);
 });
 
