@@ -122,6 +122,41 @@ allow_phrases:
     why: "x402 auth-capture scheme wording on /x402, paraphrasing the protocol spec rather than a vet402 measurement"
 
 claims:
+  - id: catalogs_badge_no_key_no_daily_limit
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 pays x402 sellers with its own wallets and records whether each payment settled and whether the seller answered. A catalog that lists x402 sellers can show that record next to each listing. All it needs is the listing URL it already has. The badge and the record link need no API key and have no daily limit."
+    means: "/api/badge/listing と /api/badge/endpoint は鍵を求めず、日の枠（keylessDailyHttpGate）を通らない。IP ごとの毎分 600 の乱用の歯止めだけ（2026-12-16 特命の決定）"
+    check: null
+    why_unverifiable: "日の上限が無いことは公開 GET の数で返らない。tests/listing-badge.test.ts が route の作り（getCheckSellerCached を直に呼ぶ・consumeIpRateLimit だけ）を固定している"
+    verified_at: 2026-12-16
+  - id: catalogs_badge_never_other_listing
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 never shows the badge of a different listing in its place."
+    means: "出品が決まらない URL は「まだ測っていない」バッジ。別の出品 id へは送らない（src/lib/badge/listing-badge.ts）"
+    check: null
+    why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が null の時に送り先を組まないことを固定している"
+    verified_at: 2026-12-16
+  - id: catalogs_buys_on_celo_and_arc_every_day
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 buys on Celo and Arc every day, like on Base."
+    means: "x402_l1_purchases に eip155:42220 と eip155:5042 の購入が毎 UTC 日ある（2026-12-16 本番読み取りで直近15日すべて）"
+    check: null
+    why_unverifiable: "チェーン別の日ごとの購入数を返す公開 GET が無い。日次の記録（records の delivery records と Solana・EVM の日次 root）に網ごとの購入が載る"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_card
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "A URL vet402 has not measured gets the not-yet-measured badge, never another listing's badge. Key-less, no daily limit."
+    means: "/api/badge/listing の作り（上の2件と同じ）"
+    check: null
+    why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が固定している"
+    verified_at: 2026-12-16
+  - id: api_endpoint_badge_no_daily_limit
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "The .svg suffix is part of the path. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer."
+    means: "/api/badge/endpoint は鍵を求めず、日の枠を通らない。IP ごとの毎分 600（BADGE_LIMIT）"
+    check: null
+    why_unverifiable: "日の上限が無いことは公開 GET の数で返らない。route のコードと tests/badge-cache-declarations.test.ts"
+    verified_at: 2026-12-16
   - id: rely_every_check_answer_names_reason
     surface: src/components/site/RelyFacts.tsx
     quote: "Every check answer names its reason, how many paid calls it rests on, and the date of the last one."
