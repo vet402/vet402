@@ -2231,6 +2231,7 @@
             "description": "Stable machine-readable error code. Request/body validation failures\n(malformed JSON, failed schema checks, empty/oversized batches, etc.)\nalways use `invalid_request`.\n",
             "enum": [
               "chain_unreadable",
+              "invalid_to",
               "invalid_item",
               "too_many_items",
               "invalid_host",
@@ -4798,7 +4799,7 @@
     },
     "/api/badge/endpoint/{id}.svg": {
       "get": {
-        "description": "States the measured settlement of L1 real purchases against one\nendpoint — e.g. \"vet402: 3/5 settled\" — for a seller to embed on their\nown site. Facts only: no trust judgment and no green/red. The\ndenominator is the paid attempts of /observatory/state minus the\nattempts on vet402's side, which the badge names as `vet402 side N`, so\nit can be lower than attemptCount on /purchases. An unknown or not-yet-measured endpoint renders\nan honest \"not yet measured\" badge (still HTTP 200) rather than a\nbroken image. The `.svg` suffix is part of the path. 60 requests per\nminute per IP; embeds are served from the CDN and rarely reach the\nlimiter.\n",
+        "description": "States the measured settlement of L1 real purchases against one\nendpoint — e.g. \"vet402: 3/5 settled\" — for a seller to embed on their\nown site. Facts only: no trust judgment and no green/red. The\ndenominator is the paid attempts of /observatory/state minus the\nattempts on vet402's side, which the badge names as `vet402 side N`, so\nit can be lower than attemptCount on /purchases. An unknown or not-yet-measured endpoint renders\nan honest \"not yet measured\" badge (still HTTP 200) rather than a\nbroken image. The `.svg` suffix is part of the path. No key and no\ndaily limit. 600 requests per minute per IP on requests the CDN does\nnot answer; embeds are served from the CDN and rarely reach the\nlimiter.\n",
         "operationId": "getEndpointReceiptBadge",
         "parameters": [
           {
@@ -4875,6 +4876,76 @@
         "tags": [
           "Badges"
         ]
+      }
+    },
+    "/api/badge/listing": {
+      "get": {
+        "description": "For catalogs that hold listing URLs, not vet402 ids. Picks the listing the same way `/api/v1/check` does (the Base listing first when `network` is not named) and answers 302 to `/api/badge/endpoint/{id}.svg`, or to the record page with `to=record`. HTTP 200 with the \"not yet measured\" badge when the URL is off catalog or has no stored L0 probe and no paid attempts; HTTP 302 to `/api/badge/endpoint/{id}.svg` when the listing is on catalog (paid receipt, or \"offer checked · not bought · L0 {pass|fail|unverified|withdrawn}\" when there are no paid attempts but a free L0 probe is on record). `to=record` off catalog goes to /check. It never shows the badge of a different listing. No key and no daily limit. 600 requests per minute per IP on requests the CDN does not answer.",
+        "operationId": "getListingBadge",
+        "parameters": [
+          {
+            "description": "Absolute https URL of the listing.",
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "HTTP method of the listing, such as GET or POST.",
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "CAIP-2 id or a published slug such as base, celo or arc.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "enum": [
+                "badge",
+                "record"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Not-yet-measured badge."
+          },
+          "302": {
+            "description": "Redirect to the endpoint badge or the record page."
+          },
+          "400": {
+            "description": "Invalid url, method, network or to."
+          },
+          "429": {
+            "description": "Rate limited."
+          }
+        },
+        "security": [],
+        "summary": "Receipt badge for one x402 listing URL (for catalogs)"
       }
     },
     "/api/badge/{address}": {

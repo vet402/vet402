@@ -7665,6 +7665,57 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /api/badge/listing:
+    get:
+      operationId: getListingBadge
+      summary: Receipt badge for one x402 listing URL (for catalogs)
+      description: >-
+        For catalogs that hold listing URLs, not vet402 ids. Picks the listing
+        the same way `/api/v1/check` does (the Base listing first when
+        `network` is not named) and answers 302 to
+        `/api/badge/endpoint/{id}.svg`, or to the record page with
+        `to=record`. HTTP 200 with the "not yet measured" badge when the URL
+        is off catalog or has no stored L0 probe and no paid attempts; HTTP
+        302 to `/api/badge/endpoint/{id}.svg` when the listing is on catalog
+        (paid receipt, or "offer checked · not bought · L0
+        {pass|fail|unverified|withdrawn}" when there are no paid attempts but
+        a free L0 probe is on record). `to=record` off catalog goes to /check.
+        It never shows the badge of a different listing. No key and no daily
+        limit. 600 requests per minute per IP on requests the CDN does not
+        answer.
+      security: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: Absolute https URL of the listing.
+          schema: { type: string }
+        - name: method
+          in: query
+          required: false
+          description: HTTP method of the listing, such as GET or POST.
+          schema: { type: string }
+        - name: network
+          in: query
+          required: false
+          description: CAIP-2 id or a published slug such as base, celo or arc.
+          schema: { type: string }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, enum: [badge, record] }
+      responses:
+        "200":
+          description: Not-yet-measured badge.
+          content:
+            image/svg+xml:
+              schema: { type: string }
+        "302":
+          description: Redirect to the endpoint badge or the record page.
+        "400":
+          description: Invalid url, method, network or to.
+        "429":
+          description: Rate limited.
   /api/badge/endpoint/{id}.svg:
     get:
       operationId: getEndpointReceiptBadge
@@ -7678,8 +7729,9 @@ paths:
         attempts on vet402's side, which the badge names as `vet402 side N`, so
         it can be lower than attemptCount on /purchases. An unknown or not-yet-measured endpoint renders
         an honest "not yet measured" badge (still HTTP 200) rather than a
-        broken image. The `.svg` suffix is part of the path. 60 requests per
-        minute per IP; embeds are served from the CDN and rarely reach the
+        broken image. The `.svg` suffix is part of the path. No key and no
+        daily limit. 600 requests per minute per IP on requests the CDN does
+        not answer; embeds are served from the CDN and rarely reach the
         limiter.
       security: []
       parameters:
@@ -11283,6 +11335,7 @@ components:
             always use `invalid_request`.
           enum:
             - chain_unreadable
+            - invalid_to
             - invalid_item
             - too_many_items
             - invalid_host

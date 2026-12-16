@@ -122,6 +122,69 @@ allow_phrases:
     why: "x402 auth-capture scheme wording on /x402, paraphrasing the protocol spec rather than a vet402 measurement"
 
 claims:
+  - id: catalogs_badge_no_key_no_daily_limit
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 pays x402 sellers with its own wallets and records whether each payment settled and whether the seller answered. A catalog that lists x402 sellers can show that record next to each listing. All it needs is the listing URL it already has. The badge and the record link need no API key and have no daily limit."
+    means: "/api/badge/listing と /api/badge/endpoint は鍵を求めず、日の枠（keylessDailyHttpGate）を通らない。IP ごとの毎分 600 の乱用の歯止めだけ（2026-12-16 特命の決定）"
+    check: null
+    why_unverifiable: "日の上限が無いことは公開 GET の数で返らない。tests/listing-badge.test.ts が route の作り（getCheckSellerCached を直に呼ぶ・consumeIpRateLimit だけ）を固定している"
+    verified_at: 2026-12-16
+  - id: catalogs_badge_never_other_listing
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 never shows the badge of a different listing in its place."
+    means: "出品が決まらない URL は「まだ測っていない」バッジ。別の出品 id へは送らない（src/lib/badge/listing-badge.ts）"
+    check: null
+    why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が null の時に送り先を組まないことを固定している"
+    verified_at: 2026-12-16
+  - id: catalogs_buys_on_celo_and_arc_every_day
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "vet402 buys on Celo and Arc every day, like on Base."
+    means: "x402_l1_purchases に eip155:42220 と eip155:5042 の購入が毎 UTC 日ある（2026-12-16 本番読み取りで直近15日すべて）"
+    check: null
+    why_unverifiable: "チェーン別の日ごとの購入数を返す公開 GET が無い。日次の記録（records の delivery records と Solana・EVM の日次 root）に網ごとの購入が載る"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_card
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Never another listing's badge. Key-less, no daily limit."
+    means: "/api/badge/listing の作り（上の2件と同じ）"
+    check: null
+    why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が固定している"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_l0_offer_state
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "offer checked not bought with the published L0 word when there are no paid attempts but a stored L0 probe"
+    means: "目録で有料0・L0プローブありのとき /api/badge/endpoint が L0 オファーバッジを描く（src/lib/badge/l0-offer-badge.ts）"
+    check: null
+    why_unverifiable: "tests/listing-badge-l0.test.ts がラベルと route を固定している"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_off_catalog_not_measured
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Off catalog: HTTP 200 not-yet-measured badge. In catalog with neither L0 nor paid attempts: 302 to that listing's own not-yet-measured badge. Never another listing's badge. Key-less, no daily limit."
+    means: "/api/badge/listing は目録外なら HTTP 200 の not yet measured、目録内で L0 も有料も無ければその出品自身の endpoint バッジへ 302。別出品へ送らない（listing-badge.ts）"
+    check: null
+    why_unverifiable: "設計と tests/listing-badge.test.ts"
+    verified_at: 2026-12-16
+  - id: catalogs_badge_three_states
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "Offer checked · not bought:"
+    means: "目録出品で有料0件かつ L0 プローブありのとき endpoint バッジは offer checked · not bought · L0 {公開語}. 有料ありは従来の settled バッジ。目録外または L0 も有料も無しは not yet measured（tests/listing-badge-l0.test.ts）"
+    check: null
+    why_unverifiable: "設計と tests/listing-badge-l0.test.ts が固定している"
+    verified_at: 2026-12-16
+  - id: record_host_crosslink_not_listing_counts
+    surface: src/app/observatory/e/[id]/page.tsx
+    quote: "Host purchase record for"
+    means: "記録頁のホスト導線は GET /api/v1/kys と同じ host 単位の l1.all_time の attempts/settled を使い、この出品単体の数を言わない（src/lib/sellers/record-host-crosslink.ts）"
+    check: null
+    why_unverifiable: "tests/listing-badge-l0.test.ts が文言を固定している"
+    verified_at: 2026-12-16
+  - id: api_endpoint_badge_no_daily_limit
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "The .svg suffix is part of the path. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer."
+    means: "/api/badge/endpoint は鍵を求めず、日の枠を通らない。IP ごとの毎分 600（BADGE_LIMIT）"
+    check: null
+    why_unverifiable: "日の上限が無いことは公開 GET の数で返らない。route のコードと tests/badge-cache-declarations.test.ts"
+    verified_at: 2026-12-16
   - id: rely_every_check_answer_names_reason
     surface: src/components/site/RelyFacts.tsx
     quote: "Every check answer names its reason, how many paid calls it rests on, and the date of the last one."

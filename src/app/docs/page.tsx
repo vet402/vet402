@@ -17,6 +17,7 @@ const LINKS = [
   { href: "/docs/receipts", label: DOCS_RECEIPTS_TITLE },
   { href: "/docs/safe-pay", label: "Payment plan" },
   { href: "/docs/after-payment", label: "After you pay an x402 seller" },
+  { href: "/docs/catalogs", label: "Show vet402 receipts on an x402 catalog" },
 ] as const;
 
 export default function DocsIndexPage() {
