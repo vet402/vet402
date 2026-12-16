@@ -18,7 +18,7 @@ function parseJson(text: string): unknown {
 }
 
 /** parseChallenge が採用する文書（ヘッダ優先・次に本文）を、同じ関数で決める。 */
-function challengeDocument(input: { bodyText: string; headers: Headers }): unknown {
+export function challengeDocumentFrom402(input: { bodyText: string; headers: Headers }): unknown {
   const headerB64 = input.headers.get("PAYMENT-REQUIRED");
   if (headerB64) {
     const headerOnly = parseChallenge({ bodyText: "", headers: input.headers });
@@ -37,9 +37,9 @@ function challengeDocument(input: { bodyText: string; headers: Headers }): unkno
 }
 
 export function declaredRequestBody(input: { bodyText: string; headers: Headers }): DeclaredRequestBody {
-  return declaredRequestBodyFromDoc(challengeDocument(input));
+  return declaredRequestBodyFromDoc(challengeDocumentFrom402(input));
 }
 
 export function declaredRequestUrl(input: { resourceUrl: string; bodyText: string; headers: Headers }): DeclaredRequestUrl {
-  return declaredRequestUrlFromDoc({ resourceUrl: input.resourceUrl, document: challengeDocument(input) });
+  return declaredRequestUrlFromDoc({ resourceUrl: input.resourceUrl, document: challengeDocumentFrom402(input) });
 }

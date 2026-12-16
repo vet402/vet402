@@ -17,6 +17,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { publicL1Summary, type L1BatchSummary } from "@/lib/observatory/l1-runner";
+import { emptyRequiredInputSkipSummary } from "@/lib/observatory/required-input-skip";
 import { __setDbForTests } from "@/lib/db/client";
 
 const HALTED: L1BatchSummary = {
@@ -54,6 +55,7 @@ const HALTED: L1BatchSummary = {
   laneSkippedForTime: 4,
   gatewayPostBodyUnknownActive: 2,
   gatewayPostBodyUnknownSignSkipped: 0,
+  ...emptyRequiredInputSkipSummary(),
   setupMs: 61_234,
   pinnedActive: 0,
   pinnedFetchQueries: 0,

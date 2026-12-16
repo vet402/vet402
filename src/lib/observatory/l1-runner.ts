@@ -118,7 +118,21 @@ import {
   normalizedPayTo,
   payToNormSql,
 } from "./l1-priority";
-import { declaredRequestBody, declaredRequestUrl, selectPaidRequestBody, type RequestBodySource, type RequestQuerySource } from "./declared-input";
+import {
+  challengeDocumentFrom402,
+  declaredRequestBody,
+  declaredRequestUrl,
+  selectPaidRequestBody,
+  type RequestBodySource,
+  type RequestQuerySource,
+} from "./declared-input";
+import {
+  bumpRequiredInputSkipSummary,
+  emptyRequiredInputSkipSummary,
+  endpointHadPriorMissingRequiredInputFailure,
+  requiredInputSkipDecision,
+  type RequiredInputSkip,
+} from "./required-input-skip";
 import type { RequestUserAgentKind } from "./request-user-agent-kind";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
@@ -389,6 +403,12 @@ export type L1BatchSummary = {
    * gatewayPostBodyUnknownActive とは別（目録と 402 の食い違い）。
    */
   gatewayPostBodyUnknownSignSkipped: number;
+  /** 必須入力が送れない／過去の入力 missing 422 で署名前に見送った件数（2026-12-16）。購入行は書かない。 */
+  requiredInputSignSkipped: number;
+  /** 上の見送りをホストごとに数えたもの（cron の応答・公開口には出さない）。 */
+  requiredInputSignSkippedByHost: Record<string, number>;
+  /** 見送りごとの理由（required_input_unfilled 時は項目名付き）。公開の購入行には載せない。 */
+  requiredInputSignSkips: import("./required-input-skip").RequiredInputSignSkipRecord[];
   /**
    * 実行の開始から候補ループに入るまでのミリ秒（2026-10-27）。鍵・停止スイッチ・台帳・レーンの別枠・
    * 候補 SQL（主・レーン枠・census / retest）の合計。ループに入る前に返った実行（旗 off・停止など）は null。
@@ -468,6 +488,9 @@ export type PublicL1BatchSummary = Omit<
   | "laneSkippedForTime"
   | "gatewayPostBodyUnknownActive"
   | "gatewayPostBodyUnknownSignSkipped"
+  | "requiredInputSignSkipped"
+  | "requiredInputSignSkippedByHost"
+  | "requiredInputSignSkips"
   | "setupMs"
   | "pinnedActive"
   | "pinnedFetchQueries"
@@ -2956,6 +2979,7 @@ export async function runL1Batch(
     laneSkippedForTime: 0,
     gatewayPostBodyUnknownActive: null,
     gatewayPostBodyUnknownSignSkipped: 0,
+    ...emptyRequiredInputSkipSummary(),
     setupMs: null,
     pinnedActive: 0,
     pinnedFetchQueries: 0,
@@ -4154,6 +4178,9 @@ export async function runL1Batch(
             summary.index402Discovery.skipReasons.push(outcome.skipReason);
           }
         }
+        if (outcome.requiredInputSkip) {
+          bumpRequiredInputSkipSummary(summary, laneHostOf(candidate.resourceUrl), outcome.requiredInputSkip);
+        }
       }
     } catch (error) {
       logServerErrorSafe("observatory.l1.purchase", error);
@@ -4709,6 +4736,8 @@ async function purchaseOne(input: {
   retryBase?: boolean;
   /** kind が attempted 以外のとき、飛ばした理由（snake_case 英語・売り手依頼レーンの記録用）。 */
   skipReason?: string;
+  /** 必須入力で署名前に見送ったときの内訳（購入行は書かない）。 */
+  requiredInputSkip?: RequiredInputSkip;
 }> {
   const { candidate, preferNetworks, xrplLanePreferred, stellarLanePreferred, arcGatewayPreferred, account, solanaKeypair, getSolanaBlockhash, xrplPayer, xrplWallet, getXrplSigningInputs, stellarPayer, stellarAddress, createStellarPayment, hederaAccountId, createHederaPayment, readHederaRate, hederaTotal, fetchImpl, timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs, db, spentToday, payerFunds, onPayerUnfunded, tempoEnabled, mppxCharge, readArcGatewayAvailable, commitArcGateway, signArcGateway } = input;
   // 空の method は GET（SQL の候補の条件 nullif(e.method, '') と揃える。'' のままだと Request が投げる）。
@@ -5329,6 +5358,29 @@ async function purchaseOne(input: {
     declaredQueryEnabled(accept.network) && !isTempo
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
+
+  // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。retest を含む全列に同じ判定。
+  const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
+  const priorMissingRequiredInput = await endpointHadPriorMissingRequiredInputFailure(db, candidate.id);
+  const requiredInputSkip = requiredInputSkipDecision({
+    challengeDocument: challengeDoc,
+    catalogDeclaredSchema: candidate.declaredSchema,
+    resourceUrl: candidate.resourceUrl,
+    method,
+    paidRequestBody: paidRequestBody
+      ? { body: paidRequestBody.body, source: paidRequestBody.source }
+      : null,
+    paidRequestUrl: paidRequestUrl ?? { url: candidate.resourceUrl, source: "empty", query: null },
+    sellerRequestBody: candidate.sellerRequestUnpaid?.body ?? null,
+    priorMissingRequiredFailure: priorMissingRequiredInput,
+  });
+  if (requiredInputSkip) {
+    const skipReason =
+      requiredInputSkip.kind === "prior_missing_required_input"
+        ? "prior_missing_required_input"
+        : "required_input_unfilled";
+    return { kind: "skipped", settled: false, spent: 0n, skipReason, requiredInputSkip };
+  }
 
   // 買い直しの枠（2026-11-29・l1-refresh.ts）: 402 の額がこの回の枠の残りを超えるなら、署名しない・行も書かない。
   // 共有の日次枠の内側のさらに狭い上限（下の checkL1Budget と reserveSpend はそのまま掛かる）。
