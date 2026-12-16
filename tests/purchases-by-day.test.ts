@@ -70,6 +70,19 @@ test("assemblePurchasesByDay with network filter returns one chain and zero-fill
   });
 });
 
+test("assemblePurchasesByDay folds the celo alias and eip155:42220 into one chain, filtered or not", () => {
+  const rows = [
+    { day: "2026-12-16", network: "celo", attempts: 7, settled: 3, delivered: 3 },
+    { day: "2026-12-16", network: "eip155:42220", attempts: 4, settled: 2, delivered: 1 },
+  ];
+  for (const filter of [null, "eip155:42220"]) {
+    const body = assemblePurchasesByDay(rows, ["2026-12-16"], filter, "2026-12-16T00:00:00.000Z", 1);
+    assert.equal(body.networks.length, 1);
+    assert.equal(body.networks[0]!.network, "eip155:42220");
+    assert.deepEqual(body.networks[0]!.daily[0], { date: "2026-12-16", attempts: 11, settled: 5, delivered: 4 });
+  }
+});
+
 test("GET route: invalid network and invalid days return 400", async () => {
   const { GET } = await import("@/app/api/v1/observatory/purchases-by-day/route");
   const badNet = await GET(new NextRequest("http://localhost/api/v1/observatory/purchases-by-day?network=foo"));

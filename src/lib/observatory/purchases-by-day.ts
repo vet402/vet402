@@ -14,7 +14,7 @@ import {
   notDeliveryLedgerPurchaseSql,
 } from "@/lib/observatory/l1-public-aggregate";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
-import { chainIdentity, chainLabel, toCaip2 } from "@/lib/observatory/chains";
+import { canonicalNetworkId, chainIdentity, chainLabel, toCaip2 } from "@/lib/observatory/chains";
 import { shiftDay, utcDayString } from "@/lib/observatory/metrics-rollup";
 import { rowsOf } from "@/lib/settlements/upsert";
 
@@ -91,7 +91,9 @@ function emptyCounts(): DayCounts {
 }
 
 function foldChainKey(network: string | null): string {
-  return chainLabel(toCaip2(network));
+  // 別名（celo・base・arc）と CAIP-2 を同じ鎖に畳む。読めない値はそのまま toCaip2 に渡す
+  const canonical = canonicalNetworkId((network ?? "").trim());
+  return chainLabel(toCaip2(canonical || network));
 }
 
 function networksMatchFilter(chainKey: string, filterNetwork: string): boolean {
