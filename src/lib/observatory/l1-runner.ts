@@ -139,6 +139,14 @@ import {
   type L1TierAggSummary,
   type TierAggUsage,
 } from "./l1-tier-agg";
+import {
+  INDEX402_DISCOVERY_SELECTION,
+  INDEX402_PRIORITY_HOSTS_PER_RUN,
+  index402ListingCountSql,
+  index402PriorityCoreWhere,
+  LOG_TAG_INDEX402_PRIORITY,
+  type L1Index402DiscoverySummary,
+} from "./l1-402index-priority";
 import { createPayerFunds, defaultPayerUsdcBalance, type PayerChain, type PayerFunds, type PayerUsdcBalanceReader } from "./payer-funds";
 // Hedera（2026-11-27）: この module は SDK を top-level で読まない（@x402/hedera は署名の中で動的に読む）。
 import {
@@ -411,6 +419,8 @@ export type L1BatchSummary = {
   refresh?: L1RefreshSummary;
   /** tier_agg 枠（l1-tier-agg.ts）の内訳。枠が無効の回は載せない。 */
   tierAgg?: L1TierAggSummary;
+  /** 402 Index 未購入 host の優先枠（2026-12-16）。 */
+  index402Discovery?: L1Index402DiscoverySummary;
 };
 
 /**
@@ -1467,7 +1477,8 @@ export type CensusSelection =
   | "seller_request"
   | "pinned_purchase"
   | typeof REFRESH_SELECTION
-  | typeof TIER_AGG_SELECTION;
+  | typeof TIER_AGG_SELECTION
+  | typeof INDEX402_DISCOVERY_SELECTION;
 
 /** 宣言本文を送り始めた時刻（正典は request-body.ts・既存の呼び手のための再公開）。 */
 export { DECLARED_BODY_SENT_SINCE } from "./request-body";
@@ -2748,7 +2759,25 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     ORDER BY el.rk ASC
     LIMIT ${pickLimit}
   `;
-  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql };
+  /**
+   * 402 Index の未購入 host 枠（2026-12-16）。host ごとに最安 1 件を取り、402index 掲載数の多い順に pickLimit ホストまで。
+   * purchaseWhere は掛けない（host 未購入が目的）。coreWhere は主候補と同じ（L0 pass は l0PassJoin）。
+   */
+  const index402TargetsSql = (pickLimit: number) => sql`
+    SELECT d.* FROM (
+      SELECT DISTINCT ON (${CENSUS_HOST_SQL}) ${baseColumns},
+        ${index402ListingCountSql("e")} AS index402_listings
+      FROM x402_endpoints e
+      ${l0PassJoin}
+      WHERE ${index402PriorityCoreWhere("e")}
+        AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+        ${primaryExtra}
+      ORDER BY ${CENSUS_HOST_SQL}, e.price_amount::numeric ASC, e.id ASC
+    ) d
+    ORDER BY d.index402_listings DESC, d.price_amount::numeric ASC, d.id ASC
+    LIMIT ${pickLimit}
+  `;
+  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql, index402TargetsSql };
 }
 
 /** Gateway 専用・POST・目録本文不明の active 行数。DB 障害時は null。 */
@@ -3140,7 +3169,7 @@ export async function runL1Batch(
   // 2026-09-19 最終確認 Note: 読み取り経路の逐語コピーは operator-sql.ts へ寄せた。
   // 買い手側に残っていたこの 1 箇所も同じ述語を通す（denylist が空なら `AND true` で、
   // 以前の「句ごと空」と結果は同じ。違いは、空なら 1 回鳴ること）。
-  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql } = l1TargetsSqlBuilders({
+  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, tierAggTargetsSql, index402TargetsSql } = l1TargetsSqlBuilders({
     limit,
     onlyEndpointId,
     laneExclusions,
@@ -3316,6 +3345,35 @@ export async function runL1Batch(
       refreshLeft = null;
     }
   }
+  // 3.655 402 Index の未購入 host（2026-12-16）。レーン枠の直後・tier_agg の前。払う経路は purchaseOne のまま。
+  let index402Head: Candidate[] = [];
+  if (!onlyEndpointId) {
+    const index402Summary: L1Index402DiscoverySummary = {
+      candidates: 0,
+      paid: 0,
+      skipped: 0,
+      skipReason: null,
+      skipReasons: [],
+    };
+    summary.index402Discovery = index402Summary;
+    if (fairBudgetUnits <= 0n) {
+      index402Summary.skipReason = "daily_budget_empty";
+      logServerErrorSafe(LOG_TAG_INDEX402_PRIORITY, new Error("index402_discovery_skipped: daily_budget_empty"));
+    } else {
+      try {
+        const raw = await withDailyFallback(
+          async () => await db.execute(index402TargetsSql(INDEX402_PRIORITY_HOSTS_PER_RUN)),
+          async () => await db.execute(index402TargetsSql(INDEX402_PRIORITY_HOSTS_PER_RUN)),
+        );
+        index402Head = rowsOf(raw).map((r) => ({ ...rowToCandidate(r), selection: INDEX402_DISCOVERY_SELECTION }));
+        index402Summary.candidates = index402Head.length;
+        if (index402Head.length === 0) index402Summary.skipReason = "no_eligible_hosts";
+      } catch (error) {
+        logServerErrorSafe(LOG_TAG_INDEX402_PRIORITY, redactedError(error));
+        index402Summary.skipReason = "read_failed";
+      }
+    }
+  }
   // 3.66 tier_agg の枠（2026-12-03・l1-tier-agg.ts）。旗 ON かつ設定が有効な日だけ、決済インデックス上位を候補の先頭へ。
   // 払う経路は purchaseOne → reserveSpend（共有の日次・停止・lease はそのまま）。playground の 1 件指定では使わない。
   const tierAggConfig = onlyEndpointId ? null : tierAggActive();
@@ -3378,20 +3436,25 @@ export async function runL1Batch(
   const fairHead = plan.head;
   // tier_agg（3.66）はレーンの直後・優先ホストの前。買い直し（3.65）は従来どおり優先の後。
   const priorityHead =
-    fairHead.length > 0 || refreshHead.length > 0 || tierAggHead.length > 0
+    fairHead.length > 0 || refreshHead.length > 0 || tierAggHead.length > 0 || index402Head.length > 0
       ? candidates.filter((c) => c.isPriority && !laneIds.has(c.id))
       : [];
   const priorityIds = new Set(priorityHead.map((c) => c.id));
-  const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const index402Picked = index402Head.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id));
+  const index402Ids = new Set(index402Picked.map((c) => c.id));
+  const tierAggPicked = tierAggHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !index402Ids.has(c.id));
   const tierAggIds = new Set(tierAggPicked.map((c) => c.id));
-  const refreshPicked = refreshHead.filter((c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id));
+  const refreshPicked = refreshHead.filter(
+    (c) => !laneIds.has(c.id) && !priorityIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id),
+  );
   const refreshIds = new Set(refreshPicked.map((c) => c.id));
   const head = [
     ...laneHead.head,
+    ...index402Picked,
     ...tierAggPicked,
     ...priorityHead,
     ...refreshPicked,
-    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id) && !tierAggIds.has(c.id)),
+    ...fairHead.filter((c) => !priorityIds.has(c.id) && !refreshIds.has(c.id) && !tierAggIds.has(c.id) && !index402Ids.has(c.id)),
   ];
   if (head.length > 0) {
     // 主候補にも入っていた行は先頭へ移す（同じ売り手を 1 回のバッチで 2 度買わない）。
@@ -3956,6 +4019,9 @@ export async function runL1Batch(
           summary.tierAgg.spentUnits = String(tierAggUsed.spentUnits);
         }
       }
+      if (candidate.selection === INDEX402_DISCOVERY_SELECTION && summary.index402Discovery) {
+        if (outcome.spent > 0n) summary.index402Discovery.paid++;
+      }
       // バッチ内のレーン支出を加算する（署名した額。決済は非同期なので使ったとみなす）。
       const outcomeLane = outcome.capChain ?? (outcome.network ? cappedChainFor(outcome.network) : null);
       if (outcomeLane !== null && outcome.spent > 0n) laneSpent.set(outcomeLane, (laneSpent.get(outcomeLane) ?? 0n) + outcome.spent);
@@ -4041,11 +4107,21 @@ export async function runL1Batch(
         if (candidate.selection === TIER_AGG_SELECTION && outcome.skipReason && summary.tierAgg) {
           summary.tierAgg.skipReasons.push(outcome.skipReason);
         }
+        if (candidate.selection === INDEX402_DISCOVERY_SELECTION && summary.index402Discovery) {
+          summary.index402Discovery.skipped++;
+          if (outcome.skipReason) summary.index402Discovery.skipReasons.push(outcome.skipReason);
+        }
         // Budget exhausted for anything at this price — later candidates may
         // be cheaper, so keep walking rather than break (prices vary 100x).
       } else {
         summary.skipped++;
         if (outcome.gatewayPostBodyUnknownAtSign) summary.gatewayPostBodyUnknownSignSkipped++;
+        if (candidate.selection === INDEX402_DISCOVERY_SELECTION && summary.index402Discovery) {
+          summary.index402Discovery.skipped++;
+          if ("skipReason" in outcome && typeof outcome.skipReason === "string") {
+            summary.index402Discovery.skipReasons.push(outcome.skipReason);
+          }
+        }
       }
     } catch (error) {
       logServerErrorSafe("observatory.l1.purchase", error);

@@ -40,6 +40,10 @@ export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
 /** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
 export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
 
+/** 402 Index の公開 API（2026-12-16）。x402_endpoints.source に入る値とベース URL。 */
+export const INDEX402_DISCOVERY_SOURCE = "402index";
+export const INDEX402_DISCOVERY_URL = "https://402index.io/api/v1/services";
+
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
 export const BLOCKY402_DISCOVERY_URL = "https://api.blocky402.com/discovery/resources";
@@ -125,6 +129,13 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Celo の後に取る（2026-12-10）。
     sync_times_utc: ["01:30"],
   },
+  {
+    source: INDEX402_DISCOVERY_SOURCE,
+    name: "402 Index x402 catalog",
+    url: INDEX402_DISCOVERY_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
 ];
 
 /** 取り込みの cron の経路。テストが vercel.json と突き合わせる。 */
@@ -135,6 +146,7 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   blocky402_discovery: "/api/cron/catalog-sync-aux",
   celo_discovery: "/api/cron/catalog-sync-aux",
   seller_well_known: "/api/cron/catalog-sync-aux",
+  [INDEX402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
 };
 
 /** /faq の節の id。resolver の documentation はここを指す。 */
