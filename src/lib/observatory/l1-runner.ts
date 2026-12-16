@@ -4718,7 +4718,10 @@ async function purchaseOne(input: {
   }
 
   // 有料の優先測り直しの購入は盲検の標本に入れない（毎時 :17 に来る購入で、盲検の財布と UA を見分けさせない）。
-  const blindSampleAllowed = !candidate.priorityRetestId;
+  // 週次（plan-weekly:）は売り手依頼と同じく盲検の標本に入りうる（財布・UA・額の見え方を他の購入と揃える）。
+  const blindSampleAllowed =
+    !candidate.priorityRetestId ||
+    candidate.priorityRetestId.startsWith(SELLER_PLAN_WEEKLY_REQUEST_PREFIX);
   if (
     blindSampleAllowed &&
     blindPurchasesBaseEligible() &&

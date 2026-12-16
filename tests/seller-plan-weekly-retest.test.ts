@@ -15,12 +15,30 @@ import {
   SELLER_PLAN_WEEKLY_PERIOD_MS,
   SELLER_PLAN_WEEKLY_REQUEST_PREFIX,
   SELLER_PLAN_WEEKLY_MAX_UNITS,
+  sellerPlanWeeklyBuyDueToday,
+  sellerPlanWeeklyDayOffsetInWeek,
+  sellerPlanWeeklyWeekStartMs,
 } from "@/lib/observatory/seller-plan-weekly-retest";
 
 const HOST_A = "alpha.example";
 const HOST_B = "beta.example";
 const HOST_C = "gamma.example";
 const TODAY = "2026-12-16";
+const PERIOD_START_MS = Date.parse("2026-01-01T00:00:00.000Z");
+const PERIOD_KEY = String(PERIOD_START_MS + 30 * 24 * 60 * 60 * 1000);
+
+/** 週次の抽選日以降になる UTC 日（モックの grant と nowMs に合わせる）。 */
+function weeklyDueTodayUtc(periodStartMs: number, nowMs: number, host: string, periodKey: string): string {
+  const weekIndex = sellerPlanWeeklyWeekIndex(periodStartMs, nowMs);
+  const weekEnd = sellerPlanWeeklyWeekStartMs(periodStartMs, weekIndex) + SELLER_PLAN_WEEKLY_PERIOD_MS;
+  const lastDayMs = weekEnd - 24 * 60 * 60 * 1000 + 12 * 60 * 60 * 1000;
+  const day = new Date(lastDayMs).toISOString().slice(0, 10);
+  assert.ok(
+    sellerPlanWeeklyBuyDueToday({ host, periodKey, weekIndex, periodStartMs, todayUtc: day }),
+    "test helper must land on a due day",
+  );
+  return day;
+}
 
 function hand(id: string, host: string): SellerRetestRequest {
   return {
@@ -101,8 +119,8 @@ test("sellerPlanWeeklyRetestRequests picks the cheapest buyable listing", async 
         return [
           {
             host: HOST_A,
-            period_key: "1735689600000",
-            period_start_ms: "1733011200000",
+            period_key: PERIOD_KEY,
+            period_start_ms: String(PERIOD_START_MS),
             ends_on: "2027-01-01",
           },
         ];
@@ -116,7 +134,12 @@ test("sellerPlanWeeklyRetestRequests picks the cheapest buyable listing", async 
       ];
     },
   };
-  const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS);
+  const nowMs = Date.parse("2026-06-15T12:00:00.000Z");
+  const todayUtc = weeklyDueTodayUtc(PERIOD_START_MS, nowMs, HOST_A, PERIOD_KEY);
+  const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS, new Set(), {
+    nowMs,
+    todayUtc,
+  });
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.url, `https://${HOST_A}/cheap`);
   assert.equal(rows[0]!.amountUnits, "2500");
@@ -135,8 +158,8 @@ test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 week
         return [
           {
             host: HOST_A,
-            period_key: "1735689600000",
-            period_start_ms: "1733011200000",
+            period_key: PERIOD_KEY,
+            period_start_ms: String(PERIOD_START_MS),
             ends_on: "2027-01-01",
           },
         ];
@@ -150,7 +173,11 @@ test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 week
       ];
     },
   };
-  const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS);
+  const nowMs = Date.parse("2026-06-15T12:00:00.000Z");
+  const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS, new Set(), {
+    nowMs,
+    todayUtc: weeklyDueTodayUtc(PERIOD_START_MS, nowMs, HOST_A, PERIOD_KEY),
+  });
   assert.equal(SELLER_PLAN_WEEKLY_MAX_UNITS, 250_000n);
   assert.equal(rows.length, 0);
 });
@@ -179,7 +206,13 @@ test("sellerPlanWeeklyRetestRequests respects SELLER_PLAN_PRIORITY_SLOTS_PER_RUN
       ];
     },
   };
-  const rows = await sellerPlanWeeklyRetestRequests(db, new Set(hosts), [], MAX_PER_PURCHASE_UNITS);
+  const periodStartMs = 1_690_000_000_000;
+  const nowMs = Date.parse("2026-06-15T12:00:00.000Z");
+  const todayUtc = weeklyDueTodayUtc(periodStartMs, nowMs, hosts[0]!, String(1_700_000_000_000));
+  const rows = await sellerPlanWeeklyRetestRequests(db, new Set(hosts), [], MAX_PER_PURCHASE_UNITS, new Set(), {
+    nowMs,
+    todayUtc,
+  });
   assert.equal(rows.length, SELLER_PLAN_PRIORITY_SLOTS_PER_RUN);
   assert.equal(n, 2 + SELLER_PLAN_PRIORITY_SLOTS_PER_RUN);
 });
@@ -226,6 +259,7 @@ test("sellerPlanWeeklyRetestRequests: completing week 0 does not block week 1 in
   };
   const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS, new Set([week0]), {
     nowMs: week1Now,
+    todayUtc: weeklyDueTodayUtc(periodStart, week1Now, HOST_A, periodKey),
   });
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.id, sellerPlanWeeklyRequestId(HOST_A, periodKey, 1));
@@ -284,16 +318,64 @@ test("sellerPlanWeeklyRetestRequests fills slots from later hosts when earlier a
       return [];
     },
   };
-  const rows = await sellerPlanWeeklyRetestRequests(db, new Set(hosts), [], MAX_PER_PURCHASE_UNITS);
+  const periodStartMs = 1_690_000_000_000;
+  const nowMs = Date.parse("2026-06-15T12:00:00.000Z");
+  const rows = await sellerPlanWeeklyRetestRequests(db, new Set(hosts), [], MAX_PER_PURCHASE_UNITS, new Set(), {
+    nowMs,
+    todayUtc: weeklyDueTodayUtc(periodStartMs, nowMs, "zzz5.example", String(1_700_000_000_005)),
+  });
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.sellerDomain, "zzz5.example");
 });
 
-test("l1-runner tags weekly seller purchases like priority retest for blind sampling", () => {
+test("sellerPlanWeeklyDayOffsetInWeek: week index changes the due day within the period week", () => {
+  const host = HOST_A;
+  const periodKey = PERIOD_KEY;
+  const off0 = sellerPlanWeeklyDayOffsetInWeek(host, periodKey, 0);
+  const off1 = sellerPlanWeeklyDayOffsetInWeek(host, periodKey, 1);
+  assert.ok(off0 >= 0 && off0 < 7);
+  assert.ok(off1 >= 0 && off1 < 7);
+  assert.notEqual(off0, off1);
+});
+
+test("sellerPlanWeeklyBuyDueToday: not due on the first UTC day of the plan week when offset is later", () => {
+  const periodStart = PERIOD_START_MS;
+  const periodKey = PERIOD_KEY;
+  let weekIndex = 0;
+  let offset = sellerPlanWeeklyDayOffsetInWeek(HOST_A, periodKey, weekIndex);
+  while (offset === 0 && weekIndex < 12) {
+    weekIndex++;
+    offset = sellerPlanWeeklyDayOffsetInWeek(HOST_A, periodKey, weekIndex);
+  }
+  assert.ok(offset > 0, "fixture host should have a non-zero offset in some week");
+  const weekStart = sellerPlanWeeklyWeekStartMs(periodStart, weekIndex);
+  const firstUtc = new Date(weekStart).toISOString().slice(0, 10);
+  assert.equal(
+    sellerPlanWeeklyBuyDueToday({ host: HOST_A, periodKey, weekIndex, periodStartMs: periodStart, todayUtc: firstUtc }),
+    false,
+  );
+});
+
+test("l1-runner: plan-weekly purchases may enter blind sample; paid priority retest still cannot", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
   const lane = src.slice(src.indexOf("planWeeklyRequests"), src.indexOf("// END seller_request_lane"));
   assert.match(lane, /SELLER_PLAN_WEEKLY_REQUEST_PREFIX/);
   assert.match(lane, /priorityRetestId/);
+  const blind = src.slice(src.indexOf("const blindSampleAllowed"), src.indexOf("const blindSampleAllowed") + 320);
+  assert.match(blind, /SELLER_PLAN_WEEKLY_REQUEST_PREFIX/);
+});
+
+test("l1-runner: catalog purchases still use blind sampling (unchanged by weekly seller-plan lane)", () => {
+  const src = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
+  const purchaseOne = src.slice(src.indexOf("async function purchaseOne"), src.indexOf("async function purchaseOne") + 12_000);
+  assert.match(purchaseOne, /blindSampleHit/);
+});
+
+test("decision facts do not special-case plan-weekly vs blind purchases", () => {
+  const sellerFacts = readFileSync(join(process.cwd(), "src/lib/decision/seller-facts.ts"), "utf8");
+  const l1Window = readFileSync(join(process.cwd(), "src/lib/decision/l1-window-purchases.ts"), "utf8");
+  assert.doesNotMatch(sellerFacts, /plan-weekly/);
+  assert.doesNotMatch(l1Window, /plan-weekly/);
 });
 
 test("sellerPlanWeeklyRetestRequests does not add weekly when a manual request is still open on that host", async () => {
