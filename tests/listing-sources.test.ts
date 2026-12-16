@@ -16,6 +16,7 @@ import { join } from "node:path";
 import {
   CIRCLE_DISCOVERY_SOURCE,
   CIRCLE_DISCOVERY_URL,
+  INDEX402_DISCOVERY_SOURCE,
   LISTING_SOURCES,
   LISTING_SYNC_CRON_PATHS,
   NOT_LISTED_DOC_URL,
@@ -62,6 +63,7 @@ test("cron の経路は、その出どころの取り込みを呼ぶ", () => {
     blocky402_discovery: /await syncBlocky402Discovery\(\)/,
     celo_discovery: /await syncCeloDiscovery\(\)/,
     seller_well_known: /await syncSellerWellKnown\(\)/,
+    [INDEX402_DISCOVERY_SOURCE]: /await sync402IndexDiscovery\(\)/,
   };
   for (const src of LISTING_SOURCES) {
     const route = readFileSync(join(ROOT, "src/app", LISTING_SYNC_CRON_PATHS[src.source], "route.ts"), "utf8");
@@ -92,7 +94,7 @@ test("出どころの URL と source は取り込みのコードの定数と一�
   assert.equal(circleSrc.includes("keepLearnedPayTo"), false);
   assert.deepEqual(
     LISTING_SOURCES.map((s) => s.source).sort(),
-    [CATALOG_SOURCE, CIRCLE_DISCOVERY_SOURCE, MPP_DIRECTORY_SOURCE, "blocky402_discovery", "celo_discovery", "seller_well_known"].sort(),
+    [CATALOG_SOURCE, CIRCLE_DISCOVERY_SOURCE, MPP_DIRECTORY_SOURCE, "blocky402_discovery", "celo_discovery", "seller_well_known", INDEX402_DISCOVERY_SOURCE].sort(),
   );
 });
 

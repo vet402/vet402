@@ -3,6 +3,7 @@ import { authorizeCron } from "@/lib/cron/auth";
 import { syncBlocky402Discovery, syncBlocky402TestnetDiscovery } from "@/lib/observatory/blocky402-discovery";
 import { syncCeloDiscovery } from "@/lib/observatory/celo-discovery";
 import { syncSellerWellKnown } from "@/lib/observatory/seller-well-known";
+import { sync402IndexDiscovery } from "@/lib/observatory/402index-discovery";
 import { syncCircleDiscovery } from "@/lib/observatory/circle-discovery";
 import { syncMppDirectory } from "@/lib/observatory/mpp-directory";
 import { syncOperatorListings } from "@/lib/observatory/operator-sync";
@@ -84,6 +85,21 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.seller-well-known", error);
     sellerWellKnown = { error: "seller_well_known_failed" };
   }
+  let index402Discovery: unknown = null;
+  try {
+    const ix = await sync402IndexDiscovery();
+    index402Discovery = {
+      totalCount: ix.totalCount,
+      fetchedCount: ix.fetchedCount,
+      complete: ix.complete,
+      upserted: ix.upserted,
+      skipped: ix.skipped,
+      delisted: ix.events.filter((e) => e.eventType === "delisted").length,
+    };
+  } catch (error) {
+    logServerErrorSafe("cron.catalog-sync-aux.402index-discovery", error);
+    index402Discovery = { error: "402index_discovery_failed" };
+  }
   let operatorListings: unknown = null;
   try {
     const o = await syncOperatorListings();
@@ -107,7 +123,7 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.rail402-discovery", error);
     rail402Discovery = { error: "rail402_discovery_failed" };
   }
-  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, operatorListings, paySkillsListings, rail402Discovery });
+  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, index402Discovery, operatorListings, paySkillsListings, rail402Discovery });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
