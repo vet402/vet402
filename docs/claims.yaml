@@ -145,7 +145,7 @@ claims:
     verified_at: 2026-12-16
   - id: api_listing_badge_card
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "never another listing's badge. Key-less, no daily limit."
+    quote: "Never another listing's badge. Key-less, no daily limit."
     means: "/api/badge/listing の作り（上の2件と同じ）"
     check: null
     why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が固定している"
@@ -159,8 +159,8 @@ claims:
     verified_at: 2026-12-16
   - id: api_listing_badge_off_catalog_not_measured
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "Off catalog or with neither L0 nor paid attempts: HTTP 200 not-yet-measured badge, never another listing's badge. Key-less, no daily limit."
-    means: "/api/badge/listing の off catalog・未測定は HTTP 200 not yet measured。別出品へ送らない（listing-badge.ts）"
+    quote: "Off catalog: HTTP 200 not-yet-measured badge. In catalog with neither L0 nor paid attempts: 302 to that listing's own not-yet-measured badge. Never another listing's badge. Key-less, no daily limit."
+    means: "/api/badge/listing は目録外なら HTTP 200 の not yet measured、目録内で L0 も有料も無ければその出品自身の endpoint バッジへ 302。別出品へ送らない（listing-badge.ts）"
     check: null
     why_unverifiable: "設計と tests/listing-badge.test.ts"
     verified_at: 2026-12-16

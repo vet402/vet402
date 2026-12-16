@@ -1138,7 +1138,7 @@ allow:
   {
     method: "GET",
     path: "/api/badge/listing",
-    note: "Receipt badge for one x402 listing URL, for catalogs that hold URLs, not vet402 ids. Query url (required), method, network (base, celo, arc or a CAIP-2 id. The Base listing comes first when omitted) and to=record. Answers 302 to /api/badge/endpoint/:id.svg (paid receipt, or offer checked not bought with the published L0 word when there are no paid attempts but a stored L0 probe) or, with to=record, to the record page. Off catalog or with neither L0 nor paid attempts: HTTP 200 not-yet-measured badge, never another listing's badge. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer. Examples: /docs/catalogs.",
+    note: "Receipt badge for one x402 listing URL, for catalogs that hold URLs, not vet402 ids. Query url (required), method, network (base, celo, arc or a CAIP-2 id. The Base listing comes first when omitted) and to=record. Answers 302 to /api/badge/endpoint/:id.svg (paid receipt, or offer checked not bought with the published L0 word when there are no paid attempts but a stored L0 probe) or, with to=record, to the record page. Off catalog: HTTP 200 not-yet-measured badge. In catalog with neither L0 nor paid attempts: 302 to that listing's own not-yet-measured badge. Never another listing's badge. Key-less, no daily limit. 600 requests per minute per IP on requests the CDN does not answer. Examples: /docs/catalogs.",
     response: `302 redirect or image/svg+xml`,
   },
   {
