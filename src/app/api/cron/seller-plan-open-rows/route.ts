@@ -49,7 +49,7 @@ export async function handleSellerPlanOpenCron(request: NextRequest, deps: Selle
     const summary = await sweepSellerPlanOpenRows({
       store,
       resolver: deps.resolver ?? createProUsdcChainResolver(),
-      isOwnWallet: deps.isOwnWallet ?? ((payer) => isOwnOveragePayer({ network: SELLER_PLAN_NETWORK, payer }, null)),
+      isOwnWallet: deps.isOwnWallet ?? ((payer) => isOwnOveragePayer({ network: SELLER_PLAN_NETWORK, payer })),
       now: deps.now,
       budgetMs: SELLER_PLAN_SWEEP_BUDGET_MS,
     });
