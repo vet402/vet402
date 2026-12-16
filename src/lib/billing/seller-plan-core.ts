@@ -435,7 +435,7 @@ function intakeOf(payment: BasePaymentPayload): Intake {
 
 async function ownWallet(deps: SellerPlanDeps, payer: string): Promise<boolean> {
   if (deps.isOwnWallet) return deps.isOwnWallet(payer);
-  return isOwnOveragePayer({ network: SELLER_PLAN_NETWORK, payer }, null);
+  return isOwnOveragePayer({ network: SELLER_PLAN_NETWORK, payer });
 }
 
 function chainAuth(row: SellerAuthRow): ChainAuthorization {
