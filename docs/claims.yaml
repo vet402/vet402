@@ -2950,3 +2950,10 @@ claims:
     check: null
     why_unverifiable: "鍵なしの日の枠の数は公開 GET では読めない。数えないことは tests/spending-halt-public-route.pg.test.ts（keyless_daily_usage の count の和が変わらない）と同じ単体の試験（route が keyless-daily を読み込まない）が固定する"
     verified_at: 2026-12-14
+  - id: seller_plan_weekly_paid_test_on_public_record
+    surface: src/app/sellers/plan/page.tsx
+    quote: "A paid test of your host every week for the 30 days, on the public record, so the date buyers see stays within"
+    means: "/sellers/plan の「What the plan covers」。売り手枠の期限内の host で、直近 7 日にその host への購入試行が無く、手で開いている測り直し依頼も無いとき、定時 L1 の売り手依頼レーンに週次の自動依頼を載せる（src/lib/observatory/seller-plan-weekly-retest.ts・l1-runner.ts）。1 回の実行で載せる host 数は SELLER_PLAN_PRIORITY_SLOTS_PER_RUN を超えない。買う listing は sellerPlanBuyableListingWhere で一番安い 1 件。既存の購入経路・上限・枠の課金は変えない"
+    check: null
+    why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts が選ぶ規則を固定する"
+    verified_at: 2026-12-16

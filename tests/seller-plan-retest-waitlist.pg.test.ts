@@ -21,7 +21,8 @@ const PAY_TO = "0x1234567890abcdef1234567890abcdef12345678";
 test("l1-runner feeds the form requests for plan hosts into the seller lane with the plan hosts as priority", () => {
   const src = readFileSync(join(process.cwd(), "src/lib/observatory/l1-runner.ts"), "utf8");
   assert.match(src, /sellerPlanWaitlistRetestRequests\(db, sellerPlanHosts, handSellerCatalog, MAX_PER_PURCHASE_UNITS, completedSeller\)/);
-  assert.match(src, /const sellerCatalog = \[\.\.\.handSellerCatalog, \.\.\.planWaitlistRequests\];/);
+  assert.match(src, /sellerPlanWeeklyRetestRequests\(/);
+  assert.match(src, /const sellerCatalog = \[\.\.\.handSellerCatalog, \.\.\.planWaitlistRequests, \.\.\.planWeeklyRequests\];/);
   assert.match(src, /pendingSellerRetestRequests\(\s*sellerCatalog,[\s\S]{0,200}sellerPlanHosts,\s*\)/);
   const page = readFileSync(join(process.cwd(), "src/app/sellers/plan/page.tsx"), "utf8");
   assert.match(page, /A re-measure request for that host is taken ahead of other re-measure requests, one request per host in each/);

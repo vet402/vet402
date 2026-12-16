@@ -40,6 +40,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { activeSellerPlanHosts } from "@/lib/billing/seller-plan-hosts";
 import { sellerPlanWaitlistRetestRequests } from "./seller-plan-retest-waitlist";
+import { sellerPlanWeeklyRetestRequests } from "./seller-plan-weekly-retest";
 import { utcDayStart } from "@/lib/db/utc-day";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
@@ -3574,7 +3575,20 @@ export async function runL1Batch(
     } catch (error) {
       logServerErrorSafe("observatory.l1.seller_plan_waitlist", redactedError(error));
     }
-    const sellerCatalog = [...handSellerCatalog, ...planWaitlistRequests];
+    let planWeeklyRequests: SellerRetestRequest[] = [];
+    try {
+      planWeeklyRequests = await sellerPlanWeeklyRetestRequests(
+        db,
+        sellerPlanHosts,
+        handSellerCatalog,
+        MAX_PER_PURCHASE_UNITS,
+        completedSeller,
+        { attemptedToday },
+      );
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.seller_plan_weekly", redactedError(error));
+    }
+    const sellerCatalog = [...handSellerCatalog, ...planWaitlistRequests, ...planWeeklyRequests];
     const sellerPendingAll = pendingSellerRetestRequests(
       sellerCatalog,
       completedSeller,

@@ -246,6 +246,10 @@ export function SellerPlanArticle({
           that host it can buy. Later form requests in the same period are read like any other free request. Paying
           again moves the end date and starts a new period.
         </li>
+        <li>
+          A paid test of your host every week for the 30 days, on the public record, so the date buyers see stays within
+          7 days.
+        </li>
       </ul>
       <h2 className="sec-head mt-10">Reserve a place</h2>
       <p className="doc-p">
