@@ -22,8 +22,9 @@ export default function PriorityRetestLine({ host, paused = PRIORITY_RETEST_PAUS
   if (paused) {
     return (
       <p className="doc-p mt-4 scroll-mt-24 border border-brand-deep px-4 py-3 font-semibold text-brand-deep" id="priority-re-measure">
-        Paid priority re-measure is paused. No payment is taken. Need a sooner re-measure? The paid priority re-measure
-        is paused while vet402 fixes how it schedules the purchase. {free} stays open. {VERDICT_LINE}{" "}
+        The one-off paid priority re-measure is paused. No payment is taken for it. Need a sooner re-measure? It is
+        paused while vet402 fixes how it schedules the purchase. {free} stays open. The place ahead of other requests
+        that a seller plan gives is not affected. {VERDICT_LINE}{" "}
         <Link className="underline" href="/docs/api">
           API reference
         </Link>

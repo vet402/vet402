@@ -10,6 +10,7 @@ import {
   KEYLESS_CALLER_DAILY_NOTE,
   PRO_PUBLIC_MIN_WALLETS,
   assembleWeeklyProPublic,
+  buildSellerPlanPublic,
   buildWeeklyPro,
   callerDailyWindow,
   firstFullWeekStart,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/api/weekly-pro-meter";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
+import { SELLER_PLAN_ROUTE } from "@/lib/billing/seller-plan-terms";
 
 const SALT_A = "ab".repeat(32);
 const SALT_B = "cd".repeat(32);
@@ -397,4 +399,62 @@ test("プライバシーの頁は、塩は日が変わると消え、回数の�
   assert.match(li, /Count rows older than 90 days are deleted/);
   assert.doesNotMatch(li, /salts older than 90 days/);
   assert.doesNotMatch(li, /\b(we|our|us)\b/i);
+});
+
+test("売り手枠は 0 と not_applied と suppressed_lt3 を分け、Pro の集計からは外す", () => {
+  assert.equal(buildSellerPlanPublic(null).external_new, "not_applied");
+  assert.equal(buildSellerPlanPublic(null).revenue_atomic.external, "not_applied");
+  const empty = buildSellerPlanPublic({ payments: [], active: [] });
+  assert.equal(empty.external_new, 0);
+  assert.equal(empty.own_new, 0);
+  assert.equal(empty.external_active, 0);
+  assert.equal(empty.own_active, 0);
+  assert.equal(empty.revenue_atomic.external, "0");
+  assert.equal(empty.revenue_atomic.own, "0");
+
+  const one = buildSellerPlanPublic({
+    payments: [{ isOwnWallet: false, ownKey: false, amountAtomic: "99000000", payer: "0xaaa" }],
+    active: [{ own: false }],
+  });
+  assert.equal(one.external_new, "suppressed_lt3");
+  assert.equal(one.own_new, 0);
+  assert.equal(one.external_active, "suppressed_lt3");
+  assert.equal(one.revenue_atomic.external, "suppressed_lt3");
+  assert.equal(one.revenue_atomic.own, "0");
+
+  const three = buildSellerPlanPublic({
+    payments: ["0xa", "0xb", "0xc"].map((payer) => ({
+      isOwnWallet: false,
+      ownKey: false,
+      amountAtomic: "99000000",
+      payer,
+    })),
+    active: [{ own: false }, { own: false }, { own: false }],
+  });
+  assert.equal(three.external_new, 3);
+  assert.equal(three.external_active, 3);
+  assert.equal(three.revenue_atomic.external, "297000000");
+  assert.equal(three.own_new, 0);
+
+  const mixed = buildSellerPlanPublic({
+    payments: [
+      { isOwnWallet: false, ownKey: false, amountAtomic: "29000000", payer: "0xa" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "99000000", payer: "0xb" },
+      { isOwnWallet: false, ownKey: false, amountAtomic: "299000000", payer: "0xc" },
+    ],
+    active: [{ own: false }, { own: false }, { own: false }],
+  });
+  assert.equal(mixed.revenue_atomic.external, "427000000");
+
+  const omitted = buildWeeklyPro({ payments: [], active: [], usage4w: { external: "0", own: "0" } });
+  assert.equal(omitted.seller_plan.external_new, "not_applied");
+  const missing = buildWeeklyPro({ payments: null, active: null, usage4w: null });
+  assert.equal(missing.seller_plan.external_new, "not_applied");
+
+  const weekly = readFileSync(join(process.cwd(), "src/lib/api/weekly-pro-meter.ts"), "utf8");
+  const usage = readFileSync(join(process.cwd(), "src/lib/api/client-usage-weekly.ts"), "utf8");
+  assert.ok(weekly.includes("SELLER_PLAN_ROUTE"));
+  assert.ok(usage.includes("SELLER_PLAN_ROUTE"));
+  assert.ok(usage.includes(SELLER_PLAN_ROUTE));
+  assert.match(usage, /Those purchases stay out of paid_ledger and out of revenue_4w_atomic/);
 });

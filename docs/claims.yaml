@@ -2883,10 +2883,10 @@ claims:
   - id: methodology_l1_identity_seller_plan_from_ua
     surface: src/lib/observatory/methodology-l1-identity-copy.ts
     quote: "If vet402 bought from your endpoint, you can ask for a free re-measure at /sellers/plan, which also links to the seller search."
-    means: "方法論 §7 の UA の段落（売り手が自分のログの UA から辿って来る所）。/sellers/plan は seller_retest のフォームで無料の測り直しを受け付け（支払いの手順は無い）、host が無いときは /sellers（売り手頁の検索）へ、?host= があればその売り手頁へリンクする。リンクは ?utm_source=l1-ua 付きで、waitlist の note に utm_source=l1-ua が残る"
+    means: "方法論 §7 の UA の段落（売り手が自分のログの UA から辿って来る所）。/sellers/plan は seller_retest のフォームで無料の測り直しを受け付け、同じ頁に host の証明と、その host の直近30日の Base USDC 受取で決まる 29・99・299 USDC の3段・30 日の支払い口がある（src/lib/billing/seller-plan-tiers.ts）。host が無いときは /sellers（売り手頁の検索）へ、?host= があればその売り手頁へリンクする。リンクは ?utm_source=l1-ua 付きで、waitlist の note に utm_source=l1-ua が残る"
     check: null
-    why_unverifiable: "頁の構成とリンク先の主張で、公開 GET が数値で返す種類ではない。tests/seller-plan-waitlist.test.ts が plan 頁の seller_retest フォームとリンク、方法論の段落のリンク先を固定する"
-    verified_at: 2026-12-08
+    why_unverifiable: "頁の構成とリンク先の主張で、公開 GET が数値で返す種類ではない。tests/seller-plan-waitlist.test.ts が plan 頁の seller_retest フォームとリンク、方法論の段落のリンク先を固定する。3段の額は tests/seller-plan.test.ts が固定する"
+    verified_at: 2026-12-14
   - id: methodology_l1_identity_seller_plan_from_ua_jsx
     surface: src/components/observatory/MethodologyL1IdentityParagraph.tsx
     quote: "If vet402 bought from your endpoint, you can ask for a free re-measure at"

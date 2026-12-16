@@ -13,6 +13,7 @@ import { x402Endpoints } from "@/lib/db/schema";
 import { utcDayStart } from "@/lib/db/utc-day";
 import { normalizeResourceKey } from "./catalog-source";
 import {
+  SELLER_PLAN_PRIORITY_SLOTS_PER_RUN,
   SELLER_REQUEST_PRESIGN_PREFIX,
   SELLER_RETEST_MAX_PER_RUN,
   SELLER_RETEST_REQUEST_SOURCE,
@@ -22,7 +23,7 @@ import {
 } from "./seller-retest-requests";
 import { BASE_CAIP2, BASE_USDC, CELO_CAIP2, CELO_USDC, MAX_PER_PURCHASE_UNITS, type ParsedChallenge } from "./x402-payer";
 
-export { SELLER_RETEST_REQUEST_SOURCE, SELLER_RETEST_MAX_PER_RUN };
+export { SELLER_RETEST_REQUEST_SOURCE, SELLER_RETEST_MAX_PER_RUN, SELLER_PLAN_PRIORITY_SLOTS_PER_RUN };
 
 export type SellerRequestGate = {
   id: string;
@@ -162,22 +163,35 @@ export async function claimSellerRequestAuthSlot(
   }
 }
 
+
+/**
+ * 買える依頼を並べる。枠のある host（priorityHosts）の依頼は、host ごとに 1 件、最大 prioritySlots 件だけ先頭に置く。
+ * 残り（枠の host の 2 件目以降を含む）は依頼リストの順のまま後ろに続く。
+ */
 export function pendingSellerRetestRequests(
   catalog: readonly SellerRetestRequest[],
   completed: Set<string>,
   todayUtc: string,
   attemptedToday: Set<string> = new Set(),
   limit = SELLER_RETEST_MAX_PER_RUN,
+  priorityHosts: ReadonlySet<string> = new Set(),
+  prioritySlots = SELLER_PLAN_PRIORITY_SLOTS_PER_RUN,
 ): SellerRetestRequest[] {
-  const out: SellerRetestRequest[] = [];
-  for (const req of catalog) {
-    if (out.length >= limit) break;
-    if (completed.has(req.id)) continue;
-    if (attemptedToday.has(req.id)) continue;
-    if (!isSellerRetestRequestActive(req, todayUtc)) continue;
-    out.push(req);
+  const open = catalog.filter(
+    (req) => !completed.has(req.id) && !attemptedToday.has(req.id) && isSellerRetestRequestActive(req, todayUtc),
+  );
+  const first: SellerRetestRequest[] = [];
+  const hostsFirst = new Set<string>();
+  for (const req of open) {
+    if (first.length >= prioritySlots) break;
+    const host = req.sellerDomain.toLowerCase();
+    if (!priorityHosts.has(host) || hostsFirst.has(host)) continue;
+    hostsFirst.add(host);
+    first.push(req);
   }
-  return out;
+  const taken = new Set(first.map((req) => req.id));
+  const rest = open.filter((req) => !taken.has(req.id));
+  return [...first, ...rest].slice(0, limit);
 }
 
 export function sellerRequestGateOf(req: SellerRetestRequest): SellerRequestGate {

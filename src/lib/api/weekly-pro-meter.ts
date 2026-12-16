@@ -6,6 +6,8 @@ import { sql } from "drizzle-orm";
 import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
+import { SELLER_PLAN_ROUTE } from "@/lib/billing/seller-plan-terms";
+import { loadSellerPlanWeek } from "@/lib/billing/seller-plan-weekly";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
@@ -49,6 +51,24 @@ export type WeeklyPro = {
   stripe: NotApplied;
   /** 自社の鍵（owner_relation=self）を支払いへ結び付けられたか。 */
   own_key: "ok" | NotApplied;
+  /** 売り手枠。表が無いときは not_applied。0 とは違う。 */
+  seller_plan: SellerPlanWeekPublic;
+};
+
+export type SellerPlanWeekPublic = {
+  external_new: RailCount;
+  own_new: RailCount;
+  external_active: RailCount;
+  own_active: RailCount;
+  revenue_atomic: { external: AtomicPublic; own: AtomicPublic };
+};
+
+const SELLER_PLAN_NOT_APPLIED: SellerPlanWeekPublic = {
+  external_new: NOT_APPLIED,
+  own_new: NOT_APPLIED,
+  external_active: NOT_APPLIED,
+  own_active: NOT_APPLIED,
+  revenue_atomic: { external: NOT_APPLIED, own: NOT_APPLIED },
 };
 
 /** 通知から Pro の購入までを数える窓（日）。 */
@@ -179,11 +199,38 @@ export function grantCoversWeekEnd(grantedAt: Date, periodEnd: Date, weekEnd: Da
   return grantedAt.getTime() < weekEnd.getTime() && periodEnd.getTime() > weekEnd.getTime();
 }
 
+/** 売り手枠の公開。null は表が無い（not_applied）。空の配列は 0。 */
+export function buildSellerPlanPublic(
+  input: { payments: readonly UsdcProPayment[]; active: readonly { own: boolean }[] } | null,
+): SellerPlanWeekPublic {
+  if (!input) return SELLER_PLAN_NOT_APPLIED;
+  const split = splitUsdcProNew(input.payments);
+  const externalWallets = walletsOf(input.payments, (row) => !row.isOwnWallet && !row.ownKey);
+  const ownWallets = walletsOf(input.payments, (row) => row.isOwnWallet || row.ownKey);
+  let externalActive = 0;
+  let ownActive = 0;
+  for (const row of input.active) {
+    if (row.own) ownActive += 1;
+    else externalActive += 1;
+  }
+  return {
+    external_new: gateCount(split.external_new, externalWallets),
+    own_new: gateCount(split.own_new, ownWallets),
+    external_active: gateCount(externalActive, externalActive),
+    own_active: gateCount(ownActive, ownActive),
+    revenue_atomic: {
+      external: gateAmount(atomicOf(split.external_revenue_atomic), externalWallets),
+      own: gateAmount(atomicOf(split.own_revenue_atomic), ownWallets),
+    },
+  };
+}
+
 export function buildWeeklyPro(input: {
   payments: readonly UsdcProPayment[] | null;
   active: readonly { own: boolean }[] | null;
   usage4w: { external: string; own: string; externalWallets?: number; ownWallets?: number } | null;
   ownKey?: "ok" | NotApplied;
+  sellerPlan?: { payments: readonly UsdcProPayment[]; active: readonly { own: boolean }[] } | null;
 }): WeeklyPro {
   const stripe = NOT_APPLIED;
   const ownKey = input.payments === null ? NOT_APPLIED : (input.ownKey ?? "ok");
@@ -203,6 +250,7 @@ export function buildWeeklyPro(input: {
       revenue_4w_own_atomic: NOT_APPLIED,
       stripe,
       own_key: NOT_APPLIED,
+      seller_plan: SELLER_PLAN_NOT_APPLIED,
     };
   }
   const split = splitUsdcProNew(input.payments);
@@ -237,6 +285,7 @@ export function buildWeeklyPro(input: {
     revenue_4w_own_atomic: input.usage4w ? gateAmount(atomicOf(input.usage4w.own), usageOwnWallets) : NOT_APPLIED,
     stripe,
     own_key: ownKey,
+    seller_plan: buildSellerPlanPublic(input.sellerPlan === undefined ? null : input.sellerPlan),
   };
 }
 
@@ -499,6 +548,7 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
       FROM x402_overage_payments
       WHERE route IS DISTINCT FROM ${PRO_USDC_ROUTE}
         AND route IS DISTINCT FROM ${PRO_KEYLESS_ROUTE}
+        AND route IS DISTINCT FROM ${SELLER_PLAN_ROUTE}
         AND settled_at >= (${start4}::date::timestamp AT TIME ZONE 'UTC')
         AND settled_at < (${weekEnd}::date::timestamp AT TIME ZONE 'UTC')
     `),
@@ -567,6 +617,7 @@ export async function loadWeeklyPro(db: AppDb, weekStart: string, weekEnd: strin
       ownWallets: intOf(usage?.own_wallets),
     },
     ownKey,
+    sellerPlan: await loadSellerPlanWeek(db, weekStart, weekEnd),
   });
 }
 
