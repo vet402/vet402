@@ -114,7 +114,18 @@ import {
   normalizedPayTo,
   payToNormSql,
 } from "./l1-priority";
-import { declaredRequestBody, declaredRequestUrl, selectPaidRequestBody, type RequestBodySource, type RequestQuerySource } from "./declared-input";
+import {
+  challengeDocumentFrom402,
+  declaredRequestBody,
+  declaredRequestUrl,
+  selectPaidRequestBody,
+  type RequestBodySource,
+  type RequestQuerySource,
+} from "./declared-input";
+import {
+  endpointHadPriorMissingRequiredInputFailure,
+  requiredInputSkipDecision,
+} from "./required-input-skip";
 import type { RequestUserAgentKind } from "./request-user-agent-kind";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
@@ -5200,6 +5211,39 @@ async function purchaseOne(input: {
     declaredQueryEnabled(accept.network) && !isTempo
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
+
+  // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。判定・集計は変えない。
+  const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
+  const priorMissingRequiredInput = await endpointHadPriorMissingRequiredInputFailure(db, candidate.id);
+  const requiredInputSkip = requiredInputSkipDecision({
+    challengeDocument: challengeDoc,
+    catalogDeclaredSchema: candidate.declaredSchema,
+    resourceUrl: candidate.resourceUrl,
+    method,
+    paidRequestBody: paidRequestBody
+      ? { body: paidRequestBody.body, source: paidRequestBody.source }
+      : null,
+    paidRequestUrl: paidRequestUrl ?? { url: candidate.resourceUrl, source: "empty", query: null },
+    sellerRequestBody: candidate.sellerRequestUnpaid?.body ?? null,
+    priorMissingRequiredFailure: priorMissingRequiredInput,
+  });
+  if (requiredInputSkip) {
+    const skipReason =
+      requiredInputSkip.kind === "prior_missing_required_input"
+        ? "prior_missing_required_input"
+        : "required_input_unfilled";
+    await record({
+      status: "no_eligible_accept",
+      rawResponseMeta: tagMeta({
+        phase: "unpaid",
+        reason: skipReason,
+        ...(requiredInputSkip.kind === "required_input_unfilled"
+          ? { missingWhere: requiredInputSkip.where, missingFields: requiredInputSkip.missing }
+          : {}),
+      }),
+    });
+    return { kind: "skipped", settled: false, spent: 0n, skipReason };
+  }
 
   // 買い直しの枠（2026-11-29・l1-refresh.ts）: 402 の額がこの回の枠の残りを超えるなら、署名しない・行も書かない。
   // 共有の日次枠の内側のさらに狭い上限（下の checkL1Budget と reserveSpend はそのまま掛かる）。
