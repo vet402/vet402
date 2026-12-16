@@ -10,6 +10,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { sellerHostSql } from "@/lib/sellers/host";
 
+import { BLIND_WALLET_KEY_ENV, normalizeObservatoryPrivateKey } from "./blind-purchase";
 import { publicPurchaseVisible } from "./blind";
 import { sellerPlanBuyableListingWhere } from "./seller-plan-retest-waitlist";
 import { sellerRequestReservationReleasedSql, isSellerRetestRequestActive } from "./seller-retest";
@@ -26,6 +27,9 @@ export const SELLER_PLAN_WEEKLY_REQUEST_PREFIX = "plan-weekly:";
 export const SELLER_PLAN_WEEKLY_STALE_DAYS = 7;
 export const SELLER_PLAN_WEEKLY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 const MS_PER_UTC_DAY = 24 * 60 * 60 * 1000;
+
+/** 同一 UTC 日に l1-purchase が複数回走るときの粗い時間帯（定時 + 管理側の追加起動）。 */
+export const SELLER_PLAN_WEEKLY_L1_RUN_SLOTS_PER_UTC_DAY = 8;
 
 function rowsOf<T>(raw: unknown): T[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[];
@@ -63,30 +67,88 @@ export function sellerPlanWeeklyWeekStartMs(periodStartMs: number, weekIndex: nu
   return periodStartMs + weekIndex * SELLER_PLAN_WEEKLY_PERIOD_MS;
 }
 
-/** 枠週のうち初めて買いに行ってよい UTC 日（0..6 日目）。host・periodKey・weekIndex のハッシュで週ごとに変わる。 */
-export function sellerPlanWeeklyDayOffsetInWeek(host: string, periodKey: string, weekIndex: number): number {
-  const digest = createHash("sha256")
-    .update(`seller-plan-weekly:v1:${host.toLowerCase()}:${periodKey}:${weekIndex}`, "utf8")
+/** 週次の購入日を決める塩（盲検財布鍵・ログや応答に出さない）。無ければ週次は載せない。 */
+export function sellerPlanWeeklySchedulingPepper(
+  env: NodeJS.ProcessEnv = process.env,
+  override?: string | null,
+): string | null {
+  if (override !== undefined) return override;
+  return normalizeObservatoryPrivateKey(env[BLIND_WALLET_KEY_ENV]?.trim() ?? "");
+}
+
+function sellerPlanWeeklySchedulingDigest(
+  schedulingPepper: string,
+  host: string,
+  periodKey: string,
+  weekIndex: number,
+): Buffer {
+  return createHash("sha256")
+    .update(
+      `seller-plan-weekly:v2:${host.toLowerCase()}:${periodKey}:${weekIndex}:${schedulingPepper}`,
+      "utf8",
+    )
     .digest();
+}
+
+/** 枠週のうち初めて買いに行ってよい UTC 日（0..6 日目）。pepper 無しは null。 */
+export function sellerPlanWeeklyDayOffsetInWeek(
+  host: string,
+  periodKey: string,
+  weekIndex: number,
+  schedulingPepper: string | null,
+): number | null {
+  if (!schedulingPepper) return null;
+  const digest = sellerPlanWeeklySchedulingDigest(schedulingPepper, host, periodKey, weekIndex);
   return digest.readUInt32BE(0) % 7;
 }
 
-/** その UTC 日に週次の自動依頼をレーンに載せてよいか（週内の抽選日以降・週が終わる前）。 */
-export function sellerPlanWeeklyBuyDueToday(input: {
+/** 抽選 UTC 日のうち、どの L1 起動回に載せるか（0 .. SLOTS-1）。pepper 無しは null。 */
+export function sellerPlanWeeklyRunSlotOnDueDay(
+  host: string,
+  periodKey: string,
+  weekIndex: number,
+  schedulingPepper: string | null,
+): number | null {
+  if (!schedulingPepper) return null;
+  const digest = sellerPlanWeeklySchedulingDigest(schedulingPepper, host, periodKey, weekIndex);
+  return digest.readUInt32BE(4) % SELLER_PLAN_WEEKLY_L1_RUN_SLOTS_PER_UTC_DAY;
+}
+
+export function sellerPlanWeeklyL1RunSlotIndex(nowMs: number): number {
+  const d = new Date(nowMs);
+  const minuteOfDay = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const slotMinutes = (24 * 60) / SELLER_PLAN_WEEKLY_L1_RUN_SLOTS_PER_UTC_DAY;
+  const slot = Math.floor(minuteOfDay / slotMinutes);
+  return Math.min(SELLER_PLAN_WEEKLY_L1_RUN_SLOTS_PER_UTC_DAY - 1, Math.max(0, slot));
+}
+
+/**
+ * その UTC 日・この L1 起動回に週次の自動依頼を載せてよいか。
+ * pepper が無い環境では常に false。抽選日以降の週内後日はどの回でも可（取りこぼし救済）。
+ */
+export function sellerPlanWeeklyBuyDue(input: {
   host: string;
   periodKey: string;
   weekIndex: number;
   periodStartMs: number;
   todayUtc: string;
+  nowMs: number;
+  schedulingPepper: string | null;
 }): boolean {
-  const { host, periodKey, weekIndex, periodStartMs, todayUtc } = input;
+  const { host, periodKey, weekIndex, periodStartMs, todayUtc, nowMs, schedulingPepper } = input;
+  const dayOffset = sellerPlanWeeklyDayOffsetInWeek(host, periodKey, weekIndex, schedulingPepper);
+  if (dayOffset === null) return false;
   const weekStart = sellerPlanWeeklyWeekStartMs(periodStartMs, weekIndex);
   const weekEnd = weekStart + SELLER_PLAN_WEEKLY_PERIOD_MS;
-  const todayMs = Date.parse(`${todayUtc}T12:00:00.000Z`);
-  if (!Number.isFinite(todayMs) || todayMs < weekStart) return false;
-  if (todayMs >= weekEnd) return false;
-  const firstDueMs = weekStart + sellerPlanWeeklyDayOffsetInWeek(host, periodKey, weekIndex) * MS_PER_UTC_DAY;
-  return todayMs >= firstDueMs;
+  const todayStartMs = Date.parse(`${todayUtc}T00:00:00.000Z`);
+  if (!Number.isFinite(todayStartMs) || todayStartMs < weekStart) return false;
+  if (todayStartMs >= weekEnd) return false;
+  const dueDayStartMs = weekStart + dayOffset * MS_PER_UTC_DAY;
+  if (todayStartMs < dueDayStartMs) return false;
+  if (todayStartMs > dueDayStartMs) return true;
+  const runSlot = sellerPlanWeeklyRunSlotOnDueDay(host, periodKey, weekIndex, schedulingPepper);
+  if (runSlot === null) return false;
+  return sellerPlanWeeklyL1RunSlotIndex(nowMs) === runSlot;
 }
 
 /** 手動の依頼で、まだ完了も今日の試行も無く期限内の host。 */
@@ -229,6 +291,8 @@ export async function sellerPlanWeeklyRetestRequests(
     /** 同じ L1 回に並ぶ依頼（手書き＋待ちリストなど）。省略時は handList のみ。 */
     catalogInRun?: readonly SellerRetestRequest[];
     nowMs?: number;
+    /** 試験用。未指定なら盲検財布鍵から塩を読む。null なら週次を載せない。 */
+    schedulingPepper?: string | null;
   } = {},
 ): Promise<SellerRetestRequest[]> {
   const todayUtc = opts.todayUtc ?? new Date().toISOString().slice(0, 10);
@@ -236,6 +300,8 @@ export async function sellerPlanWeeklyRetestRequests(
   const maxHostsPerRun = opts.maxHostsPerRun ?? SELLER_PLAN_PRIORITY_SLOTS_PER_RUN;
   const nowMs = opts.nowMs ?? Date.now();
   const catalogInRun = opts.catalogInRun ?? handList;
+  const schedulingPepper = sellerPlanWeeklySchedulingPepper(process.env, opts.schedulingPepper);
+  if (!schedulingPepper) return [];
 
   const recent = await sellerPlanHostsWithRecentPurchaseAttempt(db, planHosts);
   const hostsWithRequestInRun = hostsWithSellerRetestRequestInRun(
@@ -268,12 +334,14 @@ export async function sellerPlanWeeklyRetestRequests(
     const id = sellerPlanWeeklyRequestId(host, grant.period_key, weekIndex);
     if (completed.has(id) || attemptedToday.has(id)) continue;
     if (
-      !sellerPlanWeeklyBuyDueToday({
+      !sellerPlanWeeklyBuyDue({
         host,
         periodKey: grant.period_key,
         weekIndex,
         periodStartMs: periodStart,
         todayUtc: requestedOn,
+        nowMs,
+        schedulingPepper,
       })
     ) {
       continue;
