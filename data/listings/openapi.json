@@ -4880,7 +4880,7 @@
     },
     "/api/badge/listing": {
       "get": {
-        "description": "For catalogs that hold listing URLs, not vet402 ids. Picks the listing the same way `/api/v1/check` does (the Base listing first when `network` is not named) and answers 302 to `/api/badge/endpoint/{id}.svg`, or to the record page with `to=record`. A URL vet402 has not measured renders the \"not yet measured\" badge (HTTP 200), and `to=record` sends it to the /check page. It never shows the badge of a different listing. No key and no daily limit. 600 requests per minute per IP on requests the CDN does not answer.",
+        "description": "For catalogs that hold listing URLs, not vet402 ids. Picks the listing the same way `/api/v1/check` does (the Base listing first when `network` is not named) and answers 302 to `/api/badge/endpoint/{id}.svg`, or to the record page with `to=record`. HTTP 200 with the \"not yet measured\" badge when the URL is off catalog or has no stored L0 probe and no paid attempts; HTTP 302 to `/api/badge/endpoint/{id}.svg` when the listing is on catalog (paid receipt, or \"offer checked · not bought · L0 {pass|fail|unverified|withdrawn}\" when there are no paid attempts but a free L0 probe is on record). `to=record` off catalog goes to /check. It never shows the badge of a different listing. No key and no daily limit. 600 requests per minute per IP on requests the CDN does not answer.",
         "operationId": "getListingBadge",
         "parameters": [
           {

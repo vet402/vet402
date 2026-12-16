@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
+import { endpointHasL0Probe, endpointL0OfferBadge } from "@/lib/badge/l0-offer-badge";
 import { endpointReceiptBadge, renderReceiptBadgeSvg } from "@/lib/badge/receipt-badge";
-import { getEndpointPurchases } from "@/lib/observatory/reader";
+import { getEndpointL0BadgeSummary, getEndpointPurchases } from "@/lib/observatory/reader";
+import { publicProbeWord } from "@/lib/observatory/l0-verdict";
 import { getDb } from "@/lib/db/client";
 import { readRecordSides } from "@/lib/sellers/reader";
 import { scheduleBadgeFetch } from "@/lib/badge/fetch-stats";
@@ -88,6 +90,26 @@ export async function GET(
       scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
       return svgResponse(renderReceiptBadgeSvg(badge), "public, max-age=60");
     }
+    const subject = badgeSubject(record.resourceUrl, record.endpointId);
+    if (record.attemptCount === 0) {
+      const l0 = await getEndpointL0BadgeSummary(clean);
+      if (l0 && endpointHasL0Probe(l0.probeVerdictsNewestFirst)) {
+        const measuredOn = l0.lastProbedAt ? l0.lastProbedAt.toISOString().slice(0, 10) : null;
+        const badge = endpointL0OfferBadge({
+          publishedWord: publicProbeWord(l0.catalogStatus, l0.probeVerdictsNewestFirst),
+          subject,
+          measuredOn,
+        });
+        scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
+        return svgResponse(
+          renderReceiptBadgeSvg(badge),
+          "public, s-maxage=600, stale-while-revalidate=1200",
+        );
+      }
+      const badge = endpointReceiptBadge({ attemptCount: 0, settledCount: 0, subject, measuredOn: null });
+      scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
+      return svgResponse(renderReceiptBadgeSvg(badge), "public, max-age=60");
+    }
     // 2026-09-29 第4巡: vet402 の側の失敗を分母から外す（記録頁と同じ分類・src/lib/sellers）。読めなければ従来どおり。
     const db = getDb();
     const sides = db ? await readRecordSides(db, clean).catch(() => null) : null;
@@ -106,7 +128,7 @@ export async function GET(
       // 2026-09-17 Issue #29: 保留は settled の外にもある。delivered の上限に使うのは settled の分だけ。
       inconclusiveSettledCount: record.inconclusiveSettledCount,
       // 2026-09-05: 誰の・いつの数字かをバッジ自身に焼き込む（落として固定できないように）。
-      subject: badgeSubject(record.resourceUrl, record.endpointId),
+      subject,
       measuredOn: lastMeasuredOn(record.purchases),
     });
     scheduleBadgeFetch(request.headers.get("referer"), "endpoint");
