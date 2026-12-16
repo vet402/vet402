@@ -90,7 +90,7 @@ export function receiptBadgeEmbedStaleClause(input: {
     return "It carries the host it is about and the date it was last measured, so a saved copy cannot pass itself off as current. ";
   }
   if (hasHost) {
-    return "It carries the host it is about, so a saved copy cannot pass itself off as current. ";
+    return "It carries the host it is about, so a saved copy cannot pass itself off as another host. ";
   }
   if (hasDate) {
     return "It carries the date it was last measured, so a saved copy cannot pass itself off as current. ";
