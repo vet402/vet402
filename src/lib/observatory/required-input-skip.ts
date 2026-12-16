@@ -1,13 +1,13 @@
 // ============================================================
 // L1: 必須の入力が送れない出品は、署名の前に買わない（2026-12-16）。
 //
-// 読む情報源は既存の送る規則と同じ:
-//   - 402 と同じ文書の extensions.bazaar（schema・info.input）
-//   - フォールバックとしてカタログの declared_schema
-//   - accepts[].outputSchema.input の見本値（v1 形）
-// スキーマの required と、実際に送れる値（見本・既定・URL）だけを照合する。値の注入規則は変えない。
+// ルール1（宣言された必須の入力が埋められない）:
+//   - required の宣言は 402 申し出だけ（extensions.bazaar の schema、または accepts[].outputSchema.input の見本）。
+//   - カタログだけの required では止めない。
+//   - 送れる値の照合は既存の送る規則と同じ源（掲載 URL・paidRequestUrl・売り手の無償要求・402 の info.input・見本・既定）。
+//   - 売り手の無償 POST 本文が JSON オブジェクトでないときは body の required では止めない。
 //
-// 申し出に required が無くても、過去 30 日の有料 400/422 が「入力の必須不足」と読めるときは買わない（保守的）。
+// ルール2: 402 に required 宣言が無くても、直近 30 日の有料 missing 422/400 のあと届いた購入が無ければ買わない（retest 含む全列）。
 // 見送りは購入行を書かない（公開の売り手記録に載せない）。件数と理由は L1 batch summary にだけ残す。
 // ============================================================
 import { and, desc, eq, gte, inArray, isNotNull, not, or, sql } from "drizzle-orm";
@@ -40,7 +40,12 @@ export function inputJsonSchemaFromDocument(document: unknown): unknown {
   return b?.schema ?? rec(rec(b?.info)?.schema) ?? null;
 }
 
-/** 402 文書を先に、無ければカタログのスキーマ。 */
+/** 402 申し出だけの入力スキーマ（ルール1用。カタログは含めない）。 */
+export function inputJsonSchemaFromOffer(challengeDocument: unknown): unknown {
+  return inputJsonSchemaFromDocument(challengeDocument);
+}
+
+/** 402 文書を先に、無ければカタログのスキーマ（仕分け・L2 など既存のフォールバック）。 */
 export function resolveInputJsonSchema(challengeDocument: unknown, catalogDeclaredSchema: unknown): unknown {
   return inputJsonSchemaFromDocument(challengeDocument) ?? catalogDeclaredSchema ?? null;
 }
@@ -108,6 +113,11 @@ function bodyObjectKeys(bodyText: string | null | undefined): Set<string> {
     /* ignore */
   }
   return new Set();
+}
+
+function isJsonObjectBodyText(bodyText: string | null | undefined): boolean {
+  if (!bodyText) return false;
+  return bodyObjectKeys(bodyText).size > 0 || (bodyText.trim() === "{}");
 }
 
 export function hasRequiredInputDeclaration(declaredSchema: unknown): boolean {
@@ -185,15 +195,16 @@ export function missingRequiredInputFields(input: {
   paidRequestUrl: DeclaredRequestUrl | null;
   sellerRequestBody?: string | null;
 }): { where: "query" | "body"; missing: string[] } | null {
-  const declaredSchema = resolveInputJsonSchema(input.challengeDocument, input.catalogDeclaredSchema);
-  const decl = declarationFromSchema(declaredSchema);
+  const offerSchema = inputJsonSchemaFromOffer(input.challengeDocument);
+  if (!hasRequiredInputDeclaration(offerSchema)) return null;
+  const decl = declarationFromSchema(offerSchema);
   const acceptExamples = exampleInputFromAccepts(input.challengeDocument);
   const missingQuery = decl.required.query.filter(
     (name) =>
       !queryParamHasSendableValue(name, {
         resourceUrl: input.resourceUrl,
         document: input.challengeDocument,
-        declaredSchema,
+        declaredSchema: offerSchema,
         paidRequestUrl: input.paidRequestUrl,
         acceptExamples,
       }),
@@ -201,11 +212,15 @@ export function missingRequiredInputFields(input: {
   if (missingQuery.length > 0) return { where: "query", missing: missingQuery };
   const m = (input.method || "GET").toUpperCase();
   if (m === "POST") {
+    const sellerBody = input.sellerRequestBody;
+    if (typeof sellerBody === "string" && sellerBody !== "" && !isJsonObjectBodyText(sellerBody)) {
+      return null;
+    }
     const missingBody = decl.required.body.filter(
       (name) =>
         !bodyFieldHasSendableValue(name, {
           document: input.challengeDocument,
-          declaredSchema,
+          declaredSchema: offerSchema,
           paidRequestBody: input.paidRequestBody,
           sellerRequestBody: input.sellerRequestBody,
           acceptExamples,
@@ -451,10 +466,10 @@ export function requiredInputSkipDecision(input: {
   sellerRequestBody?: string | null;
   priorMissingRequiredFailure: boolean;
 }): RequiredInputSkip | null {
-  const declaredSchema = resolveInputJsonSchema(input.challengeDocument, input.catalogDeclaredSchema);
   const missing = missingRequiredInputFields(input);
   if (missing) return { kind: "required_input_unfilled", ...missing };
-  if (!hasRequiredInputDeclaration(declaredSchema) && input.priorMissingRequiredFailure) {
+  const offerSchema = inputJsonSchemaFromOffer(input.challengeDocument);
+  if (!hasRequiredInputDeclaration(offerSchema) && input.priorMissingRequiredFailure) {
     return { kind: "prior_missing_required_input" };
   }
   return null;

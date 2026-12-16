@@ -8,6 +8,7 @@ import {
   emptyRequiredInputSkipSummary,
   endpointShouldBlockForPriorMissingInput,
   hasRequiredInputDeclaration,
+  inputJsonSchemaFromOffer,
   missingRequiredInputFields,
   paidResponseIndicatesMissingRequiredInput,
   plannedRequestPayloadFromChallenge,
@@ -257,6 +258,97 @@ test("api.aisa.one（Circle フィクスチャ）: 宣言スキーマが無い�
   assert.equal(hasRequiredInputDeclaration(schema), false);
 });
 
+test("カタログだけ required・402 は accepts のみ（retest qa/qf 形）→ ルール1では止めない", () => {
+  const catalogOnlyQuerySchema = {
+    type: "object",
+    properties: {
+      input: {
+        type: "object",
+        properties: {
+          queryParams: {
+            type: "object",
+            properties: { q: { type: "string" } },
+            required: ["q"],
+          },
+        },
+      },
+    },
+  };
+  const doc = { x402Version: 2, accepts: [{ scheme: "exact", network: "eip155:8453", amount: "1800" }] };
+  assert.equal(hasRequiredInputDeclaration(inputJsonSchemaFromOffer(doc)), false);
+  const { paidRequestBody, paidRequestUrl } = plannedRequestPayloadFromChallenge({
+    resourceUrl: "https://qa.example/get",
+    challengeDocument: doc,
+    method: "GET",
+  });
+  assert.equal(
+    missingRequiredInputFields({
+      challengeDocument: doc,
+      catalogDeclaredSchema: catalogOnlyQuerySchema,
+      resourceUrl: "https://qa.example/get",
+      method: "GET",
+      paidRequestBody,
+      paidRequestUrl,
+    }),
+    null,
+  );
+});
+
+test("ルール2: 402 に required 無し・過去 missing 422 → retest 列でも止める（prior フラグ）", () => {
+  const doc = bazaarDoc({});
+  const { paidRequestBody, paidRequestUrl } = plannedRequestPayloadFromChallenge({
+    resourceUrl: "https://api.aisa.one/x",
+    challengeDocument: doc,
+    method: "GET",
+  });
+  assert.equal(
+    requiredInputSkipDecision({
+      challengeDocument: doc,
+      catalogDeclaredSchema: SCHEMA_BRAND_REQUIRED,
+      resourceUrl: "https://api.aisa.one/x",
+      method: "GET",
+      paidRequestBody,
+      paidRequestUrl,
+      priorMissingRequiredFailure: true,
+    })?.kind,
+    "prior_missing_required_input",
+  );
+});
+
+test("ルール2: カタログだけ required でも prior missing なら止める（aisa の brand_ids 本体）", () => {
+  const doc = { x402Version: 2, accepts: [{ scheme: "exact", network: "eip155:8453", amount: "1000" }] };
+  const { paidRequestBody, paidRequestUrl } = plannedRequestPayloadFromChallenge({
+    resourceUrl: "https://api.aisa.one/x",
+    challengeDocument: doc,
+    method: "GET",
+  });
+  assert.equal(hasRequiredInputDeclaration(inputJsonSchemaFromOffer(doc)), false);
+  assert.equal(
+    requiredInputSkipDecision({
+      challengeDocument: doc,
+      catalogDeclaredSchema: SCHEMA_BRAND_REQUIRED,
+      resourceUrl: "https://api.aisa.one/x",
+      method: "GET",
+      paidRequestBody,
+      paidRequestUrl,
+      priorMissingRequiredFailure: true,
+    })?.kind,
+    "prior_missing_required_input",
+  );
+});
+
+test("l1-runner: retest でも署名前ゲートを掛ける（61798783 の全面免除なし）", () => {
+  const src = readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
+  assert.ok(
+    !src.includes('candidate.selection === "retest"\n      ? null'),
+    "retest must not bypass requiredInputSkipDecision",
+  );
+  assert.ok(
+    !src.includes('candidate.selection === "retest" ? false : await endpointHadPriorMissingRequiredInputFailure'),
+    "retest must not skip prior-missing DB check",
+  );
+});
+
 test("api.aisa.one フィクスチャ群: ルール1で見送れる割合（コードからの推定）", () => {
   const page = JSON.parse(readFileSync("tests/fixtures/circle-x402-discovery-page.json", "utf8")) as {
     items: unknown[];
@@ -267,7 +359,7 @@ test("api.aisa.one フィクスチャ群: ルール1で見送れる割合（コ�
   assert.ok(aisa.length > 0, "fixture should include aisa listings");
   const blocked = aisa.filter((it) => {
     const doc = { x402Version: 2, accepts: it.rawAccepts };
-    return hasRequiredInputDeclaration(resolveInputJsonSchema(doc, it.declaredSchema));
+    return hasRequiredInputDeclaration(inputJsonSchemaFromOffer(doc));
   });
   const pct = Math.round((blocked.length / aisa.length) * 100);
   console.log(`aisa_rule1_fraction fixture_n=${aisa.length} would_declare_required=${blocked.length} pct=${pct}`);

@@ -5230,27 +5230,21 @@ async function purchaseOne(input: {
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
 
-  // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。判定・集計は変えない。
-  // 公平な買い直し（selection = retest）だけは掛けない: 候補は (b)(c) など「こちらの落ち度」で既に絞っており、
-  // 見送ると購入行が残らず同じ出品が候補に残り続ける。主候補・census には従来どおり掛ける。
+  // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。retest を含む全列に同じ判定。
   const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
-  const priorMissingRequiredInput =
-    candidate.selection === "retest" ? false : await endpointHadPriorMissingRequiredInputFailure(db, candidate.id);
-  const requiredInputSkip =
-    candidate.selection === "retest"
-      ? null
-      : requiredInputSkipDecision({
-          challengeDocument: challengeDoc,
-          catalogDeclaredSchema: candidate.declaredSchema,
-          resourceUrl: candidate.resourceUrl,
-          method,
-          paidRequestBody: paidRequestBody
-            ? { body: paidRequestBody.body, source: paidRequestBody.source }
-            : null,
-          paidRequestUrl: paidRequestUrl ?? { url: candidate.resourceUrl, source: "empty", query: null },
-          sellerRequestBody: candidate.sellerRequestUnpaid?.body ?? null,
-          priorMissingRequiredFailure: priorMissingRequiredInput,
-        });
+  const priorMissingRequiredInput = await endpointHadPriorMissingRequiredInputFailure(db, candidate.id);
+  const requiredInputSkip = requiredInputSkipDecision({
+    challengeDocument: challengeDoc,
+    catalogDeclaredSchema: candidate.declaredSchema,
+    resourceUrl: candidate.resourceUrl,
+    method,
+    paidRequestBody: paidRequestBody
+      ? { body: paidRequestBody.body, source: paidRequestBody.source }
+      : null,
+    paidRequestUrl: paidRequestUrl ?? { url: candidate.resourceUrl, source: "empty", query: null },
+    sellerRequestBody: candidate.sellerRequestUnpaid?.body ?? null,
+    priorMissingRequiredFailure: priorMissingRequiredInput,
+  });
   if (requiredInputSkip) {
     const skipReason =
       requiredInputSkip.kind === "prior_missing_required_input"
