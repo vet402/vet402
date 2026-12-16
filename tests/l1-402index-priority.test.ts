@@ -70,11 +70,15 @@ test("index402HostListingCounts は resource_key の host を数える", () => {
   assert.equal(m.get("b.example"), 1);
 });
 
+function censusHead(id: string, resourceUrl: string, censusHost: string) {
+  return pickCensusRows([{ id, resource_url: resourceUrl, census_price: "10000", census_host: censusHost }], 1)[0]!;
+}
+
 test("402 Index 枠は同じ回の他列と host が被れば入れない", () => {
-  const lane = { id: "lane-1", resourceUrl: "https://shared.example/lane", isPriority: false } as const;
-  const fair = { id: "fair-1", resourceUrl: "https://fair-only.example/x", isPriority: false } as const;
-  const index402 = { id: "idx-dup", resourceUrl: "https://shared.example/cheap", isPriority: false } as const;
-  const index402Ok = { id: "idx-ok", resourceUrl: "https://fresh.example/y", isPriority: false } as const;
+  const lane = censusHead("lane-1", "https://shared.example/lane", "shared.example");
+  const fair = censusHead("fair-1", "https://fair-only.example/x", "fair-only.example");
+  const index402 = censusHead("idx-dup", "https://shared.example/cheap", "shared.example");
+  const index402Ok = censusHead("idx-ok", "https://fresh.example/y", "fresh.example");
   const picked = pickIndex402Picked([index402, index402Ok], {
     laneIds: new Set([lane.id]),
     priorityIds: new Set<string>(),
@@ -87,11 +91,19 @@ test("402 Index 枠は同じ回の他列と host が被れば入れない", () =
   assert.equal(censusHostOf(laneHostOf(lane.resourceUrl)), censusHostOf(laneHostOf(index402.resourceUrl)));
 });
 
-test("index402TargetsSql は purchaseWhere を掛ける", () => {
-  const runner = readFileSync(join(ROOT, "src/lib/observatory/l1-runner.ts"), "utf8");
-  const m = /const index402TargetsSql[\s\S]*?LIMIT \$\{pickLimit\}/.exec(runner);
-  assert.ok(m, "index402TargetsSql block");
-  assert.match(m![0], /\$\{purchaseWhere\}/);
+test("index402TargetsSql は主候補と同じ購入可能条件を掛けて組み立てられる", async () => {
+  const { l1TargetsSqlBuilders } = await import("@/lib/observatory/l1-runner");
+  const { PgDialect } = await import("drizzle-orm/pg-core");
+  const dialect = new PgDialect();
+  const ctx = { limit: 1, laneExclusions: [], firstPurchasesSelectable: true, censusFirstSelectable: true, primaryLazyWalk: false };
+  const b = l1TargetsSqlBuilders(ctx);
+  const indexSql = dialect.sqlToQuery(b.index402TargetsSql(5)).sql;
+  const primarySql = dialect.sqlToQuery(b.targetsSql(true)).sql;
+  assert.match(indexSql, /pu\.attempted_at > now\(\) - make_interval/);
+  assert.match(indexSql, /settle_claim_refuted/);
+  assert.match(primarySql, /pu\.attempted_at > now\(\) - make_interval/);
+  const index402Only = indexSql.replace(/\s+/g, " ");
+  assert.ok(!/\bpurchaseWhere\b/.test(index402Only), "purchaseWhere は実行時参照ではなく SQL に展開される");
 });
 
 test("l1-runner の並びに index402 枠と selection 定数があり、予算・盲検の支払い経路は触っていない", () => {

@@ -2474,23 +2474,11 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${sellerCapExclusionSql(sellerCapAddUnits)}
       -- 実績のない売り手の上限（budget.ts UNPROVEN_*）。締めるのは reserveSpend の同じ 1 文。
       ${unprovenExclusionSql(ctx.unprovenGate)}`;
-  const targetsSql = (
-    daily: boolean,
-    lane?: { chain: CappedChain; networkLike: string; limit: number },
-    census?: CensusSelection,
-    retest?: RetestParams,
-    extraWhere: SQL = gatewayPrimaryExclusionSql(),
-    exclusions: SQL[] = laneExclusions,
-  ) => {
-    // Celo と Avalanche だけ、ORDER BY / LIMIT を外してホスト幅の包みに渡す。他レーンの並びの文は下のまま。
-    const celoLane = celoLaneUsesHostSpread(lane, census !== undefined);
-    const avalancheLane = avalancheLaneUsesHostSpread(lane, census !== undefined);
-    // 主候補（レーン枠でも census でもない文）だけ、重い判定を並びの順に必要な行まで遅らせる（lazyPrimaryTargetsSql）。
-    const lazyPrimary = primaryLazyWalk && lane === undefined && census === undefined;
-    const coreWhere = coreWhereOf(lane, census, retest, exclusions);
-    // 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補の文（lazyPrimaryTargetsSql）は、購入行の無い
-    // エンドポイントではこの 3 つを評価しない（答えが決まっているので）ため、coreWhere と分けて渡す。
-    const purchaseWhere = sql`
+  /** 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補・402 Index 枠などで共用。 */
+  const purchaseWhereSql = (
+    census: CensusSelection | undefined,
+    lane: { chain: CappedChain; networkLike: string; limit: number } | undefined,
+  ): SQL => sql`
       ${
         // 初回購入の枠を使い切った日は、購入行がまだ無いエンドポイントを外す
         // （買い直しは続く）。行を書かないので、翌 UTC 日にまた候補へ戻る。
@@ -2556,6 +2544,23 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                  WHERE recent.status IN ('settled', 'settle_claimed')
                ) = 0
       )`;
+  const targetsSql = (
+    daily: boolean,
+    lane?: { chain: CappedChain; networkLike: string; limit: number },
+    census?: CensusSelection,
+    retest?: RetestParams,
+    extraWhere: SQL = gatewayPrimaryExclusionSql(),
+    exclusions: SQL[] = laneExclusions,
+  ) => {
+    // Celo と Avalanche だけ、ORDER BY / LIMIT を外してホスト幅の包みに渡す。他レーンの並びの文は下のまま。
+    const celoLane = celoLaneUsesHostSpread(lane, census !== undefined);
+    const avalancheLane = avalancheLaneUsesHostSpread(lane, census !== undefined);
+    // 主候補（レーン枠でも census でもない文）だけ、重い判定を並びの順に必要な行まで遅らせる（lazyPrimaryTargetsSql）。
+    const lazyPrimary = primaryLazyWalk && lane === undefined && census === undefined;
+    const coreWhere = coreWhereOf(lane, census, retest, exclusions);
+    // 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補の文（lazyPrimaryTargetsSql）は、購入行の無い
+    // エンドポイントではこの 3 つを評価しない（答えが決まっているので）ため、coreWhere と分けて渡す。
+    const purchaseWhere = purchaseWhereSql(census, lane);
     if (lazyPrimary) {
       return lazyPrimaryTargetsSql({ daily, baseColumns, coreWhere, purchaseWhere, extraWhere, limit, firstPurchasesSelectable, l0PassJoin });
     }
@@ -2771,7 +2776,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${l0PassJoin}
       WHERE ${index402PriorityCoreWhere("e")}
         AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
-        ${purchaseWhere}
+        ${purchaseWhereSql(undefined, undefined)}
         ${primaryExtra}
       ORDER BY ${CENSUS_HOST_SQL}, e.price_amount::numeric ASC, e.id ASC
     ) d
