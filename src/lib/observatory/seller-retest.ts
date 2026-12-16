@@ -1,8 +1,11 @@
 // ============================================================
 // 売り手依頼の 1 回きり L1 買い直し（2026-10-30）。
 //
-// 目録に無い URL 用の x402_endpoints 行（source = seller_retest_request）を用意し、
+// 依頼の URL ごとに x402_endpoints 行（source = seller_retest_request）を用意し、
 // 402 を読んで payTo / network / 上限を照合してから既存の purchaseOne へ渡す。
+// 2026-12-16 注: この行は目録に同じ URL（同じ resource_id）の掲載があっても作る（resource_key と source で 1 行）。
+// 購入はこの行に付き、目録の行（判定の主行）には付かない。判定（decision/seller-facts.ts loadSellerFacts）は、
+// 同じ resource_id で pay_to・network が同じ兄弟行の購入も読む。
 // ============================================================
 import { eq, sql } from "drizzle-orm";
 import { canonicalUrl, endpointHash, payeeId, resourceId } from "@/lib/ids/canonical";

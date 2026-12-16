@@ -191,6 +191,7 @@ function evidenceForCode(
     basis: L1Basis | null;
     observatoryId: string;
     verifiedTerms: VerifiedTerms | null;
+    verifiedTermsObservatoryId?: string | null;
     l2: SellerFacts["l2"] | null;
     l2PurchaseId: string | null;
     sellerHost?: string | null;
@@ -219,7 +220,8 @@ function evidenceForCode(
     if (!basis || !verifiedTerms?.purchase_id) return purchasesRecord;
     if (!sameInstant(verifiedTerms.verified_at, basis.last_delivered_at)) return purchasesRecord;
     if (code === "l1_delivered" && !deliveryInWindow(basis)) return purchasesRecord;
-    return purchaseAndTxRefs(verifiedTerms.purchase_id, verifiedTerms.network, observatoryId);
+    // 2026-12-16: 判定が兄弟行の購入を読んだとき、その購入はその行の購入の頁にある。
+    return purchaseAndTxRefs(verifiedTerms.purchase_id, verifiedTerms.network, input.verifiedTermsObservatoryId ?? observatoryId);
   }
 
   if (code.startsWith("l0_unverified")) {
@@ -274,6 +276,8 @@ export function explainReasons(input: {
   basis: L1Basis | null;
   observatoryId: string;
   verifiedTerms: VerifiedTerms | null;
+  /** 2026-12-16: verifiedTerms の購入が兄弟行のものなら、その行の id（根拠の URL をその行の購入の頁にする）。 */
+  verifiedTermsObservatoryId?: string | null;
   l2: SellerFacts["l2"] | null;
   l2PurchaseId: string | null;
   /** J4: seller_refunded_failures の根拠リンク先（/sellers/[host]）。 */

@@ -4612,6 +4612,13 @@ paths:
             method only (case-insensitive) instead of GET then POST. A caller that
             is about to pay uses it to get the canonical `resource_id` of the
             method it will pay with. Anything but 1–10 letters is 400 `invalid_method`.
+            Since 2026-12-16: when no row exists for this method but the same
+            canonical URL is listed under another method, `resource` stays absent
+            and `method_fallback` carries that row (`matched_method`,
+            `requested_method`, `resource`). When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under another
+            method only. Do not use that listing's decision as is for a payment with
+            the method you asked for (for example a POST payment).
         - in: query
           name: network
           required: false
@@ -8321,8 +8328,9 @@ paths:
         `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. Sign a fresh EIP-3009
         authorization with any nonce the payer chooses, as the standard
         `@x402/evm` client does. The value must equal the amount, `validBefore`
-        must be at most 3600 seconds ahead and `validBefore` minus `validAfter`
-        at most 3600 seconds (`authorization_window_too_long`): otherwise 402,
+        must be at most 3600 seconds ahead and `validBefore` minus the later of
+        `validAfter` and now at most 3600 seconds (`authorization_window_too_long`;
+        the standard client signs `validAfter` `0`): otherwise 402,
         `charged: false`, and it is not settled here. A settled payment makes
         the account Pro for 30 days, without renewal; paying again adds 30 days
         from the current end (from now once it has passed). When it has passed
@@ -8408,9 +8416,25 @@ paths:
         `valid_before` as UTC ISO-8601), and a detail that says to check the
         result in a few tens of seconds.
 
+        The x402Client in @x402/core (used by @x402/fetch) refuses to sign a
+        payment above $1 by default, so a buyer paying 49 USDC for Pro raises
+        that cap in the client config: `spendControls: { maxAmountPerPayment: "$49" }`.
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+          spendControls: { maxAmountPerPayment: "$49" },
+        });
+        ```
+
         Open rows are decided on chain without a second settle. USDC runs an
         authorization only while validAfter < block time < validBefore, so the
-        server reads blocks from validAfter to validBefore + 60 seconds, found
+        server reads blocks from the later of validAfter and validBefore − 3720
+        seconds (3600 plus 120 seconds of clock slack) to validBefore + 60
+        seconds, found
         by block timestamp (a block every 0.2 s on Base), and
         `authorizationState` at fixed block numbers. Pro needs a receipt where
         `AuthorizationUsed` for this payer and nonce is followed by its 49 USDC
@@ -8515,6 +8539,20 @@ paths:
         pro.external_active.usdc and pro.revenue_atomic.usdc_external are
         suppressed_lt3. `revenue_4w_atomic` leaves
         both routes out.
+
+        The x402Client in @x402/core (used by @x402/fetch) refuses to sign a
+        payment above $1 by default, so a buyer paying 49 USDC for Pro raises
+        that cap in the client config: `spendControls: { maxAmountPerPayment: "$49" }`.
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+          spendControls: { maxAmountPerPayment: "$49" },
+        });
+        ```
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE
@@ -10666,6 +10704,24 @@ components:
           type: array
           items: { $ref: "#/components/schemas/PayeeRef" }
         settlement: { $ref: "#/components/schemas/SettlementRef" }
+        method_fallback:
+          type: object
+          description: >-
+            Since 2026-12-16. Present only on `GET /api/v1/resolve` with a
+            `method` and a URL `q`, when no row exists for that method and
+            the same canonical URL is listed under another method. `resource`
+            stays absent. When several other-method rows exist, the row is
+            picked in a fixed order: listed first, then the earliest first
+            seen, then the row id. When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under
+            another method only. Do not use that listing's decision as is for
+            a payment with the requested method (for example a POST payment).
+            `/api/v1/check`, presign and the MCP tools do not use this key.
+          required: [matched_method, requested_method, resource]
+          properties:
+            matched_method: { type: string, description: The method the catalog lists this URL under. }
+            requested_method: { type: string, description: The `method` of the query, upper case. }
+            resource: { $ref: "#/components/schemas/EndpointRef" }
         settlement_not_found:
           type: object
           description: >-

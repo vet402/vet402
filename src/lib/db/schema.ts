@@ -73,6 +73,26 @@ export const ownerUsage = pgTable(
   (t) => [uniqueIndex("owner_usage_user_period_unique").on(t.userId, t.period)],
 );
 
+/**
+ * 無料の鍵の月の枠の通知（2026-12-16）。口座・月・段（quota80 / quota100）ごとに 1 行、最初の 1 回だけ。
+ * 週次の Pro の集計（weekly-pro-meter.ts）が、通知から 30 日以内の Pro の購入を口座ごとに数える。
+ * 持つのは口座の id・月・段・時刻だけ。SQL: scripts/sql/2026-12-16-quota-notices.sql
+ */
+export const quotaNotices = pgTable(
+  "quota_notices",
+  {
+    accountId: uuid("account_id").notNull(),
+    period: text("period").notNull(),
+    level: text("level").notNull(),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "quota_notices_pk", columns: [t.accountId, t.period, t.level] }),
+    index("quota_notices_notified_idx").on(t.notifiedAt),
+    check("quota_notices_level_check", sql`${t.level} IN ('quota80', 'quota100')`),
+  ],
+);
+
 export const ipRateLimits = pgTable("ip_rate_limits", {
   bucketKey: text("bucket_key").primaryKey(),
   count: bigint("count", { mode: "number" }).notNull().default(0),
@@ -187,6 +207,7 @@ export const apiKeys = pgTable(
     firstUsedAt: timestamp("first_used_at", { withTimezone: true }),
     /**
      * 鍵の持ち主と vet402 の関係。運用者が手で付ける。NULL は未分類。
+     * 2026-12-14: createApiKey は同じ user_id の鍵（失効した鍵も含む）の値（1 種類のときだけ）を新しい鍵に写す（api-keys.ts）。
      * self / related / external / prezenti_grantee。メールからは推測しない。
      * scripts/sql/2026-10-26-decision-usage-chain.sql・prezenti_grantee は 2026-10-28-owner-relation-prezenti-grantee.sql
      */
