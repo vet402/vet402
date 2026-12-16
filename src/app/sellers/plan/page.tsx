@@ -247,8 +247,10 @@ export function SellerPlanArticle({
           again moves the end date and starts a new period.
         </li>
         <li>
-          A paid test of your host every week for the 30 days, on the public record, so the date buyers see stays within
-          7 days.
+          While your plan is active, vet402 queues an automatic paid test of your host about once per week when vet402 has
+          not bought that host in the last 7 days with a purchase that is already on the public record, no open re-measure
+          request is waiting for that host, and vet402 can buy a listing at or under $0.25 on that run. That purchase is on
+          the public record once vet402 can show it; vet402 does not promise that the buyer-facing date stays within 7 days.
         </li>
       </ul>
       <h2 className="sec-head mt-10">Reserve a place</h2>

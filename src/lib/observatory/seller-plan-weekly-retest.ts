@@ -9,6 +9,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { sellerHostSql } from "@/lib/sellers/host";
 
+import { publicPurchaseVisible } from "./blind";
 import { sellerPlanBuyableListingWhere } from "./seller-plan-retest-waitlist";
 import { sellerRequestReservationReleasedSql, isSellerRetestRequestActive } from "./seller-retest";
 import {
@@ -22,6 +23,7 @@ const BASE_CAIP2 = "eip155:8453";
 
 export const SELLER_PLAN_WEEKLY_REQUEST_PREFIX = "plan-weekly:";
 export const SELLER_PLAN_WEEKLY_STALE_DAYS = 7;
+export const SELLER_PLAN_WEEKLY_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
 
 function rowsOf<T>(raw: unknown): T[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[];
@@ -45,6 +47,16 @@ async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promis
 /** 週1回の自動の測り直しで1回に払う上限（$0.25・特命 2026-12-16 の決定）。全体の上限 maxUnits より小さい方を使う。 */
 export const SELLER_PLAN_WEEKLY_MAX_UNITS = 250_000n;
 
+/** 枠の付与からの週番号（0 始まり）。同じ週は同じ id、次の週は新しい id。 */
+export function sellerPlanWeeklyWeekIndex(periodStartMs: number, nowMs: number): number {
+  if (nowMs < periodStartMs) return 0;
+  return Math.floor((nowMs - periodStartMs) / SELLER_PLAN_WEEKLY_PERIOD_MS);
+}
+
+export function sellerPlanWeeklyRequestId(host: string, periodKey: string, weekIndex: number): string {
+  return `${SELLER_PLAN_WEEKLY_REQUEST_PREFIX}${host}:${periodKey}:${weekIndex}`;
+}
+
 /** 手動の依頼で、まだ完了も今日の試行も無く期限内の host。 */
 export function openHandRetestHosts(
   handList: readonly SellerRetestRequest[],
@@ -62,8 +74,25 @@ export function openHandRetestHosts(
   return out;
 }
 
+/** 同じ L1 回に既に並ぶ依頼（手書き・待ちリスト・週次）がある host。 */
+export function hostsWithSellerRetestRequestInRun(
+  catalog: readonly SellerRetestRequest[],
+  completed: ReadonlySet<string>,
+  attemptedToday: ReadonlySet<string>,
+  todayUtc: string,
+): Set<string> {
+  const out = new Set<string>();
+  for (const req of catalog) {
+    const host = req.sellerDomain.toLowerCase();
+    if (completed.has(req.id) || attemptedToday.has(req.id)) continue;
+    if (!isSellerRetestRequestActive(req, todayUtc)) continue;
+    out.add(host);
+  }
+  return out;
+}
+
 /**
- * 週次の自動測り直しを載せる host（純粋）。並びは host 名の昇順で枠数まで。
+ * 週次の自動測り直しを載せる host（純粋）。並びは host 名の昇順。
  * planHosts は小文字の枠期限内 host のみ。hostsWithPurchaseWithinWindow は 7 日以内に購入試行があった host。
  */
 export function pickSellerPlanWeeklyRetestHosts(input: {
@@ -84,6 +113,22 @@ export function pickSellerPlanWeeklyRetestHosts(input: {
   return eligible.slice(0, maxHosts);
 }
 
+/** 公開記録に見える購入だけを数える（盲検中の行は除外）。 */
+export function allSellerPlanWeeklyRetestHostCandidates(input: {
+  planHosts: readonly string[];
+  hostsWithPurchaseWithinWindow: ReadonlySet<string>;
+  hostsWithRequestInRun: ReadonlySet<string>;
+}): string[] {
+  const { planHosts, hostsWithPurchaseWithinWindow, hostsWithRequestInRun } = input;
+  return [...planHosts]
+    .map((h) => h.toLowerCase())
+    .filter(
+      (host) =>
+        !hostsWithPurchaseWithinWindow.has(host) && !hostsWithRequestInRun.has(host),
+    )
+    .sort((a, b) => a.localeCompare(b));
+}
+
 /** 枠の host のうち、直近 windowDays 日に endpoint への購入試行があった host（署名前に解放した依頼行は除く）。 */
 export async function sellerPlanHostsWithRecentPurchaseAttempt(
   db: Exec,
@@ -100,6 +145,7 @@ export async function sellerPlanHostsWithRecentPurchaseAttempt(
         JOIN x402_endpoints e ON e.id = pu.endpoint_id
         WHERE pu.attempted_at > now() - (${String(windowDays)}::int * interval '1 day')
           AND NOT ${sellerRequestReservationReleasedSql("pu")}
+          AND ${sql.raw(publicPurchaseVisible("pu"))}
           AND lower(${sellerHostSql(sql`e.resource_key`)}) IN (${sql.join(
             hosts.map((h) => sql`${h}`),
             sql`, `,
@@ -113,7 +159,7 @@ export async function sellerPlanHostsWithRecentPurchaseAttempt(
   }
 }
 
-type GrantRow = { host: string; period_key: string; ends_on: string };
+type GrantRow = { host: string; period_key: string; period_start_ms: string; ends_on: string };
 
 async function activePlanGrantRows(db: Exec, planHosts: ReadonlySet<string>): Promise<GrantRow[]> {
   if (planHosts.size === 0) return [];
@@ -122,6 +168,7 @@ async function activePlanGrantRows(db: Exec, planHosts: ReadonlySet<string>): Pr
       await db.execute(sql`
         SELECT lower(host) AS host,
                (extract(epoch FROM period_end) * 1000)::bigint::text AS period_key,
+               (extract(epoch FROM (period_end - interval '30 days')) * 1000)::bigint::text AS period_start_ms,
                to_char(period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS ends_on
         FROM seller_plan_grants
         WHERE period_end > now()
@@ -147,33 +194,46 @@ export async function sellerPlanWeeklyRetestRequests(
     attemptedToday?: ReadonlySet<string>;
     todayUtc?: string;
     maxHostsPerRun?: number;
+    /** 同じ L1 回に並ぶ依頼（手書き＋待ちリストなど）。省略時は handList のみ。 */
+    catalogInRun?: readonly SellerRetestRequest[];
+    nowMs?: number;
   } = {},
 ): Promise<SellerRetestRequest[]> {
   const todayUtc = opts.todayUtc ?? new Date().toISOString().slice(0, 10);
   const attemptedToday = opts.attemptedToday ?? new Set<string>();
   const maxHostsPerRun = opts.maxHostsPerRun ?? SELLER_PLAN_PRIORITY_SLOTS_PER_RUN;
+  const nowMs = opts.nowMs ?? Date.now();
+  const catalogInRun = opts.catalogInRun ?? handList;
 
   const recent = await sellerPlanHostsWithRecentPurchaseAttempt(db, planHosts);
-  const openHand = openHandRetestHosts(handList, completed, attemptedToday, todayUtc);
-  const picked = pickSellerPlanWeeklyRetestHosts({
+  const hostsWithRequestInRun = hostsWithSellerRetestRequestInRun(
+    catalogInRun,
+    completed,
+    attemptedToday,
+    todayUtc,
+  );
+  const hostOrder = allSellerPlanWeeklyRetestHostCandidates({
     planHosts: [...planHosts],
     hostsWithPurchaseWithinWindow: recent,
-    openHandHosts: openHand,
-    maxHosts: maxHostsPerRun,
+    hostsWithRequestInRun,
   });
-  if (picked.length === 0) return [];
+  if (hostOrder.length === 0 || maxHostsPerRun <= 0) return [];
 
   const grantByHost = new Map(
     (await activePlanGrantRows(db, planHosts)).map((row) => [row.host.toLowerCase(), row] as const),
   );
   const out: SellerRetestRequest[] = [];
   const requestedOn = todayUtc;
-  for (const host of picked) {
+  const cap = maxUnits < SELLER_PLAN_WEEKLY_MAX_UNITS ? maxUnits : SELLER_PLAN_WEEKLY_MAX_UNITS;
+
+  for (const host of hostOrder) {
+    if (out.length >= maxHostsPerRun) break;
     const grant = grantByHost.get(host);
     if (!grant) continue;
-    const id = `${SELLER_PLAN_WEEKLY_REQUEST_PREFIX}${host}:${grant.period_key}`;
-    if (completed.has(id)) continue;
-    const cap = maxUnits < SELLER_PLAN_WEEKLY_MAX_UNITS ? maxUnits : SELLER_PLAN_WEEKLY_MAX_UNITS;
+    const periodStartMs = Number(grant.period_start_ms);
+    const weekIndex = sellerPlanWeeklyWeekIndex(Number.isFinite(periodStartMs) ? periodStartMs : 0, nowMs);
+    const id = sellerPlanWeeklyRequestId(host, grant.period_key, weekIndex);
+    if (completed.has(id) || attemptedToday.has(id)) continue;
     const listing = await cheapestListing(db, host, cap);
     // SQL の絞り込みに加えてここでも上限を確かめる（価格が数で読めない行・上限超えは入れない）
     if (!listing || !/^[1-9][0-9]{0,17}$/.test(listing.price_amount) || BigInt(listing.price_amount) > cap) continue;
