@@ -7,10 +7,10 @@
 //   - accepts[].outputSchema.input の見本値（v1 形）
 // スキーマの required と、実際に送れる値（見本・既定・URL）だけを照合する。値の注入規則は変えない。
 //
-// 申し出に required が無くても、過去の有料 400/422 が「必須入力不足」と読めるときは買わない（保守的）。
-// 判定・集計の語彙は触らない。status は no_eligible_accept のまま。
+// 申し出に required が無くても、過去 30 日の有料 400/422 が「入力の必須不足」と読めるときは買わない（保守的）。
+// 見送りは購入行を書かない（公開の売り手記録に載せない）。件数と理由は L1 batch summary にだけ残す。
 // ============================================================
-import { and, eq, inArray, isNotNull, not, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, not, or, sql } from "drizzle-orm";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import * as schema from "@/lib/db/schema";
@@ -27,7 +27,6 @@ import {
   type DeclaredRequestUrl,
 } from "./declared-input";
 import { declaredInputProperty } from "./request-body";
-import { paidAnswerNamesInputError } from "@/lib/sellers/seller-fixable-input";
 
 function rec(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -217,12 +216,72 @@ export function missingRequiredInputFields(input: {
   return null;
 }
 
+const INPUT_BAD_ROOT = new Set(["header", "headers", "cookie", "cookies", "payment", "x402", "signature", "authorization"]);
+const INPUT_SEG_OK = /^[A-Za-z0-9_]+$/;
+const INPUT_AUTH_SEG = /auth|secret|password|credential|bearer|jwt|session|key$/i;
+const MISSING_REQUIRED_MSG = /field required|missing required/i;
+
+function inputLocOk(segments: string[]): boolean {
+  if (segments.length < 2) return false;
+  const first = segments[0].toLowerCase();
+  if (first !== "body" && first !== "query" && first !== "path") return false;
+  return segments.every((seg) => {
+    if (!INPUT_SEG_OK.test(seg)) return false;
+    const lower = seg.toLowerCase();
+    if (INPUT_BAD_ROOT.has(lower)) return false;
+    if (INPUT_AUTH_SEG.test(lower)) return false;
+    return true;
+  });
+}
+
+function pydanticDetailItemMissingInput(d: Record<string, unknown>): boolean {
+  if (!Array.isArray(d.loc) || typeof d.msg !== "string") return false;
+  const segments = d.loc.map(String);
+  if (!inputLocOk(segments)) return false;
+  if (d.type === "missing") return true;
+  if (MISSING_REQUIRED_MSG.test(d.msg)) return true;
+  return false;
+}
+
+function zodIssuesMissingInput(arr: unknown[]): boolean {
+  for (const it of arr) {
+    const z = rec(it);
+    if (!z || !Array.isArray(z.path) || typeof z.code !== "string") continue;
+    const segments = z.path.map(String);
+    if (!inputLocOk(segments)) continue;
+    if (z.code === "invalid_type" && z.received === "undefined") return true;
+    if (typeof z.message === "string" && MISSING_REQUIRED_MSG.test(z.message)) return true;
+  }
+  return false;
+}
+
+function genericErrorsMissingInput(arr: unknown[]): boolean {
+  for (const it of arr) {
+    const e = rec(it);
+    if (!e) continue;
+    let scope: string | null = null;
+    if (typeof e.in === "string") scope = e.in.toLowerCase();
+    else if (typeof e.location === "string") scope = e.location.toLowerCase();
+    if (scope !== "body" && scope !== "query") continue;
+    let tail: string[] | null = null;
+    if (Array.isArray(e.path)) tail = e.path.map(String);
+    else if (typeof e.path === "string") tail = [e.path];
+    else if (typeof e.field === "string") tail = [e.field];
+    else if (typeof e.param === "string") tail = [e.param];
+    if (!tail) continue;
+    const segments = [scope, ...tail];
+    if (!inputLocOk(segments)) continue;
+    const msg = typeof e.msg === "string" ? e.msg : typeof e.message === "string" ? e.message : "";
+    if (e.type === "missing" || MISSING_REQUIRED_MSG.test(msg)) return true;
+  }
+  return false;
+}
+
 /**
- * 有料 400/422 の本文が「必須の入力が無い」系と読めるか（保守的）。
- * 構造化された pydantic/zod の missing を優先し、自由文だけでは真にしない。
+ * 有料 400/422 の本文が「入力（query/body/path）の必須不足」と読めるか。
+ * header・認証の欠落は数えない。
  */
 export function paidResponseIndicatesMissingRequiredInput(meta: unknown): boolean {
-  if (!paidAnswerNamesInputError(meta)) return false;
   const head = rec(meta)?.bodyHead;
   if (typeof head !== "string") return false;
   let parsed: unknown;
@@ -232,14 +291,104 @@ export function paidResponseIndicatesMissingRequiredInput(meta: unknown): boolea
     return false;
   }
   const o = rec(parsed);
-  if (Array.isArray(o?.detail)) {
+  if (!o) return false;
+  if (Array.isArray(o.detail) && o.detail.length > 0) {
     for (const it of o.detail) {
       const d = rec(it);
-      if (d?.type === "missing") return true;
-      if (typeof d?.msg === "string" && /field required/i.test(d.msg)) return true;
+      if (d && pydanticDetailItemMissingInput(d)) return true;
     }
+    return false;
+  }
+  if (Array.isArray(o.issues) && o.issues.length > 0) {
+    return zodIssuesMissingInput(o.issues);
+  }
+  const nestedIssues = rec(o.error)?.issues;
+  if (Array.isArray(nestedIssues) && nestedIssues.length > 0) {
+    return zodIssuesMissingInput(nestedIssues);
+  }
+  if (Array.isArray(o.errors) && o.errors.length > 0) {
+    return genericErrorsMissingInput(o.errors);
   }
   return false;
+}
+
+export function paidAttempt400422Row(r: {
+  httpStatusPaid: number | null;
+  status: string;
+  rawResponseMeta: unknown;
+  authNonce?: string | null;
+}): boolean {
+  if (r.httpStatusPaid !== 400 && r.httpStatusPaid !== 422) return false;
+  if ((UNSIGNED_STATUSES as readonly string[]).includes(r.status)) return false;
+  const nonce = r.authNonce ?? null;
+  if (nonce === null || nonce === "" || nonce.startsWith("presign:")) return false;
+  return true;
+}
+
+/** 直近の missing 失敗のあとに settled かつ 2xx（202 以外）が無ければ買わない。 */
+export function endpointShouldBlockForPriorMissingInput(
+  rows: readonly {
+    attemptedAt: Date | null;
+    httpStatusPaid: number | null;
+    status: string;
+    rawResponseMeta: unknown;
+    authNonce?: string | null;
+  }[],
+): boolean {
+  let latestMissingAt: Date | null = null;
+  for (const r of rows) {
+    if (!paidAttempt400422Row(r)) continue;
+    if (!paidResponseIndicatesMissingRequiredInput(r.rawResponseMeta)) continue;
+    const at = r.attemptedAt;
+    if (!at) continue;
+    if (latestMissingAt === null || at > latestMissingAt) latestMissingAt = at;
+  }
+  if (latestMissingAt === null) return false;
+  for (const r of rows) {
+    if (r.status !== "settled") continue;
+    const http = r.httpStatusPaid;
+    if (http === null || http === 202 || http < 200 || http >= 300) continue;
+    const at = r.attemptedAt;
+    if (!at || at <= latestMissingAt) continue;
+    return false;
+  }
+  return true;
+}
+
+export type RequiredInputSignSkipRecord = {
+  host: string;
+  reason: "required_input_unfilled" | "prior_missing_required_input";
+  missingWhere?: "query" | "body";
+  missingFields?: string[];
+};
+
+export type RequiredInputSignSkipSummaryFields = {
+  requiredInputSignSkipped: number;
+  requiredInputSignSkippedByHost: Record<string, number>;
+  requiredInputSignSkips: RequiredInputSignSkipRecord[];
+};
+
+export function emptyRequiredInputSkipSummary(): RequiredInputSignSkipSummaryFields {
+  return { requiredInputSignSkipped: 0, requiredInputSignSkippedByHost: {}, requiredInputSignSkips: [] };
+}
+
+export function bumpRequiredInputSkipSummary(
+  summary: RequiredInputSignSkipSummaryFields,
+  host: string,
+  skip: RequiredInputSkip,
+): void {
+  summary.requiredInputSignSkipped++;
+  summary.requiredInputSignSkippedByHost[host] = (summary.requiredInputSignSkippedByHost[host] ?? 0) + 1;
+  if (skip.kind === "required_input_unfilled") {
+    summary.requiredInputSignSkips.push({
+      host,
+      reason: "required_input_unfilled",
+      missingWhere: skip.where,
+      missingFields: skip.missing,
+    });
+  } else {
+    summary.requiredInputSignSkips.push({ host, reason: "prior_missing_required_input" });
+  }
 }
 
 const UNSIGNED_STATUSES = [
@@ -260,20 +409,36 @@ export async function endpointHadPriorMissingRequiredInputFailure(
   endpointId: string,
 ): Promise<boolean> {
   const rows = await db
-    .select({ rawResponseMeta: x402L1Purchases.rawResponseMeta })
+    .select({
+      attemptedAt: x402L1Purchases.attemptedAt,
+      httpStatusPaid: x402L1Purchases.httpStatusPaid,
+      status: x402L1Purchases.status,
+      rawResponseMeta: x402L1Purchases.rawResponseMeta,
+      authNonce: x402L1Purchases.authNonce,
+    })
     .from(x402L1Purchases)
     .where(
       and(
         eq(x402L1Purchases.endpointId, endpointId),
-        inArray(x402L1Purchases.httpStatusPaid, [400, 422]),
-        not(inArray(x402L1Purchases.status, [...UNSIGNED_STATUSES])),
-        or(isNotNull(x402L1Purchases.txHash), eq(x402L1Purchases.status, "settle_failed")),
+        gte(x402L1Purchases.attemptedAt, sql`now() - interval '30 days'`),
         isNotNull(x402L1Purchases.authNonce),
         not(sql`coalesce(${x402L1Purchases.authNonce}, '') LIKE 'presign:%'`),
+        or(
+          and(
+            inArray(x402L1Purchases.httpStatusPaid, [400, 422]),
+            not(inArray(x402L1Purchases.status, [...UNSIGNED_STATUSES])),
+            or(isNotNull(x402L1Purchases.txHash), eq(x402L1Purchases.status, "settle_failed")),
+          ),
+          and(
+            eq(x402L1Purchases.status, "settled"),
+            sql`${x402L1Purchases.httpStatusPaid} >= 200 AND ${x402L1Purchases.httpStatusPaid} < 300`,
+            not(eq(x402L1Purchases.httpStatusPaid, 202)),
+          ),
+        ),
       ),
     )
-    .limit(20);
-  return rows.some((r) => paidResponseIndicatesMissingRequiredInput(r.rawResponseMeta));
+    .orderBy(desc(x402L1Purchases.attemptedAt));
+  return endpointShouldBlockForPriorMissingInput(rows);
 }
 
 export function requiredInputSkipDecision(input: {

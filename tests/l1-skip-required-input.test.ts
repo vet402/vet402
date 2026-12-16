@@ -4,6 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  bumpRequiredInputSkipSummary,
+  emptyRequiredInputSkipSummary,
+  endpointShouldBlockForPriorMissingInput,
   hasRequiredInputDeclaration,
   missingRequiredInputFields,
   paidResponseIndicatesMissingRequiredInput,
@@ -14,6 +17,8 @@ import {
 import { parseCatalogItem } from "@/lib/observatory/catalog-source";
 
 const PYDANTIC_MISSING = `{"detail":[{"type":"missing","loc":["query","brand_ids"],"msg":"Field required","input":{}}]}`;
+const HEADER_MISSING = `{"detail":[{"type":"missing","loc":["header","authorization"],"msg":"Field required","input":{}}]}`;
+const MIXED_QUERY_AND_HEADER = `{"detail":[{"type":"missing","loc":["query","brand_ids"],"msg":"Field required"},{"type":"missing","loc":["header","x-api-key"],"msg":"Field required"}]}`;
 const BEST_MATCH_400 = `{"error":"Model 'best_match' is not supported"}`;
 
 function bazaarDoc(input: {
@@ -126,6 +131,92 @@ test("過去の missing 422 → 次は買わない（required 宣言が無くて
     })?.kind,
     "prior_missing_required_input",
   );
+});
+
+test("header / 認証の missing は prior 判定に数えない", () => {
+  assert.equal(paidResponseIndicatesMissingRequiredInput({ bodyHead: HEADER_MISSING, phase: "paid" }), false);
+});
+
+test("query missing が混在していれば prior 判定に数える", () => {
+  assert.equal(paidResponseIndicatesMissingRequiredInput({ bodyHead: MIXED_QUERY_AND_HEADER, phase: "paid" }), true);
+});
+
+test("必須入力見送りは購入行を書かない（refreshMaxUnits と同じ）", () => {
+  const src = readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
+  const start = src.indexOf("if (requiredInputSkip) {");
+  assert.ok(start >= 0);
+  const end = src.indexOf("if (candidate.refreshMaxUnits !== undefined", start);
+  assert.ok(end > start);
+  const block = src.slice(start, end);
+  assert.ok(!block.includes("await record("), "required-input skip must not call record()");
+});
+
+test("prior missing: 直近30日の 400/422 のみ・missing の後に settled 2xx があれば止めない", () => {
+  const t0 = new Date("2026-12-10T12:00:00Z");
+  const t1 = new Date("2026-12-11T12:00:00Z");
+  const missing = { bodyHead: PYDANTIC_MISSING, phase: "paid" };
+  const fail422 = {
+    attemptedAt: t0,
+    httpStatusPaid: 422,
+    status: "settle_failed",
+    rawResponseMeta: missing,
+    authNonce: "n1",
+  };
+  assert.equal(
+    endpointShouldBlockForPriorMissingInput([
+      {
+        attemptedAt: t1,
+        httpStatusPaid: 200,
+        status: "settled",
+        rawResponseMeta: { phase: "paid" },
+        authNonce: "n2",
+      },
+      fail422,
+    ]),
+    false,
+  );
+  assert.equal(endpointShouldBlockForPriorMissingInput([fail422]), true);
+  assert.equal(
+    endpointShouldBlockForPriorMissingInput([
+      fail422,
+      {
+        attemptedAt: t1,
+        httpStatusPaid: 202,
+        status: "settled",
+        rawResponseMeta: { phase: "paid" },
+        authNonce: "n3",
+      },
+    ]),
+    true,
+    "202 は回復に数えない",
+  );
+});
+
+test("summary: host ごとの必須入力見送り件数と理由（項目名）を残す", () => {
+  const summary = emptyRequiredInputSkipSummary();
+  bumpRequiredInputSkipSummary(summary, "seller.example", {
+    kind: "required_input_unfilled",
+    where: "query",
+    missing: ["brand_ids"],
+  });
+  bumpRequiredInputSkipSummary(summary, "seller.example", { kind: "prior_missing_required_input" });
+  bumpRequiredInputSkipSummary(summary, "other.example", {
+    kind: "required_input_unfilled",
+    where: "body",
+    missing: ["prompt"],
+  });
+  assert.equal(summary.requiredInputSignSkipped, 3);
+  assert.deepEqual(summary.requiredInputSignSkippedByHost, {
+    "seller.example": 2,
+    "other.example": 1,
+  });
+  assert.equal(summary.requiredInputSignSkips.length, 3);
+  assert.deepEqual(summary.requiredInputSignSkips[0], {
+    host: "seller.example",
+    reason: "required_input_unfilled",
+    missingWhere: "query",
+    missingFields: ["brand_ids"],
+  });
 });
 
 test("missing でない 400 → 今までどおり（過去フラグだけでは止めない）", () => {
