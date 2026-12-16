@@ -1,11 +1,13 @@
 import { Fragment } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { endpointHasL0Probe, endpointL0OfferBadge } from "@/lib/badge/l0-offer-badge";
 import {
   RECEIPT_BADGE_HEIGHT,
   endpointReceiptBadge,
   receiptBadgeWidth,
 } from "@/lib/badge/receipt-badge";
+import { recordHostCrosslinkSentence } from "@/lib/sellers/record-host-crosslink";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
@@ -136,7 +138,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   const data = await getRecordPageDataCached(id);
   if (!data) notFound();
 
-  const { detail, sides } = data;
+  const { detail, sides, host: recordHost, hostL1AllTime } = data;
   const { endpoint, probes, events, publishedVerdict, l1, purchases } = detail;
   const disputePurchase = purchaseParam((await searchParams)?.purchase);
   // D-03: フォーム異議が L0 の優先の列に入る出品か（掲載中でパステンプレート以外）。入らない頁では「次の実行で」を言わない。
@@ -144,27 +146,6 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   const showWithdrawn =
     publishedVerdict === "withdrawn" || purchases.some((p) => purchaseShownAsWithdrawn(endpoint.status, p.status));
   const shownSides = purchases.map((p) => sides?.rows.get(recordRowKey(p.attemptedAt, p.status, p.txHash)) ?? null);
-  // バッジの文言は 1 箇所（receipt-badge.ts）から出す。ここで組み直すと、
-  // 埋め込まれる SVG と、その隣で「バッジはこう読める」と説明する散文がずれる。
-  const badge = endpointReceiptBadge({
-    attemptCount: l1.attempts,
-    settledCount: l1.settled,
-    deliveredCount: l1.delivered,
-    inconclusiveCount: l1.inconclusive,
-    inconclusiveSettledCount: l1.inconclusiveSettled,
-    // 2026-09-29 第4巡: vet402 の側の失敗は分母から外し「vet402 side N」と書き分ける（src/lib/sellers の分類）。
-    vet402Side: sides
-      ? { count: sides.vet402Side, settled: sides.vet402SideSettled, held: sides.vet402SideHeld, heldSettled: sides.vet402SideHeldSettled }
-      : undefined,
-    subject: (() => {
-      try {
-        return new URL(endpoint.resourceUrl).host;
-      } catch {
-        return endpoint.id.slice(0, 8);
-      }
-    })(),
-    measuredOn: purchases.find((p) => p.attemptedAt)?.attemptedAt?.toISOString().slice(0, 10) ?? null,
-  });
   const endpointHost = (() => {
     try {
       return new URL(endpoint.resourceUrl).host;
@@ -172,6 +153,34 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
       return endpoint.id.slice(0, 8);
     }
   })();
+  const probeVerdicts = probes.map((p) => p.verdict);
+  const l0MeasuredOn = probes[0]?.probedAt?.toISOString().slice(0, 10) ?? null;
+  // バッジの文言は receipt-badge.ts / l0-offer-badge.ts から出す。ここで組み直すと SVG と散文がずれる。
+  const badge =
+    l1.attempts === 0 && endpointHasL0Probe(probeVerdicts)
+      ? endpointL0OfferBadge({
+          publishedWord: publishedVerdict,
+          subject: endpointHost,
+          measuredOn: l0MeasuredOn,
+        })
+      : endpointReceiptBadge({
+          attemptCount: l1.attempts,
+          settledCount: l1.settled,
+          deliveredCount: l1.delivered,
+          inconclusiveCount: l1.inconclusive,
+          inconclusiveSettledCount: l1.inconclusiveSettled,
+          vet402Side: sides
+            ? {
+                count: sides.vet402Side,
+                settled: sides.vet402SideSettled,
+                held: sides.vet402SideHeld,
+                heldSettled: sides.vet402SideHeldSettled,
+              }
+            : undefined,
+          subject: endpointHost,
+          measuredOn: purchases.find((p) => p.attemptedAt)?.attemptedAt?.toISOString().slice(0, 10) ?? null,
+        });
+  const showReceiptBadgeEmbed = l1.settled > 0 || (l1.attempts === 0 && endpointHasL0Probe(probeVerdicts));
   // 6 decimals の USDC と分かる資産のときだけ換算する。不明な資産は base units のまま。
   const declaredUsdc = declaredUsdcAmount(endpoint.priceAmount, endpoint.network, endpoint.priceAsset);
   const lastProbedAt = probes[0]?.probedAt ?? null;
@@ -222,6 +231,12 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             {/* 2026-09-02 UX 監査: 「毎日プローブ」と読まれないよう、この記録の鮮度を
                 doc-head で明示する。日付は UTC、日数は表示時点との差。 */}
             <span className="doc-asof">Last probed: {lastProbed}</span>
+            <span>
+              {recordHostCrosslinkSentence(hostL1AllTime)}{" "}
+              <Link href={`/sellers/${encodeURIComponent(recordHost)}`} className="underline">
+                Host purchase record for {recordHost}
+              </Link>
+            </span>
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
@@ -640,16 +655,23 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 </tbody>
               </table>
             </TableScroll>
-            {l1.settled > 0 && (
+            {showReceiptBadgeEmbed && (
               <div className="mt-6">
                 <p className="doc-caption">Add this badge to your docs</p>
                 <p className="doc-p mt-2 text-brand-lift">
-                  Run this endpoint? Show the settle-through record vet402 measured: the badge
-                  reads{" "}
-                  <span className="whitespace-nowrap">{badge.label}</span>{" "}
-                  and updates as the record grows. It carries the host it is about and the date it
-                  was last measured, so a saved copy cannot pass itself off as current. It states a
-                  measurement, not a rating.
+                  {l1.settled > 0 ? (
+                    <>
+                      Run this endpoint? Show the settle-through record vet402 measured: the badge reads{" "}
+                      <span className="whitespace-nowrap">{badge.label}</span> and updates as the record grows.
+                    </>
+                  ) : (
+                    <>
+                      Show the free L0 probe result for this listing: the badge reads{" "}
+                      <span className="whitespace-nowrap">{badge.label}</span>. It is not a paid receipt.
+                    </>
+                  )}{" "}
+                  It carries the host it is about and the date it was last measured, so a saved copy cannot pass itself
+                  off as current. It states a measurement, not a rating.
                 </p>
                 <p className="mt-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}

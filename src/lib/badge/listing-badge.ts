@@ -3,7 +3,7 @@
 //
 // 一覧は vet402 の出品 id を知らず、出品の URL だけを持っている。/api/v1/check と同じ選び方
 // （network を名乗らなければ Base を先に・名乗れば Celo や Arc の出品）で出品を1つ決め、
-// 既存の /api/badge/endpoint/<id>.svg と記録の頁へ送る。描画はここで持たない（バッジは1種類のまま）。
+// 既存の /api/badge/endpoint/<id>.svg と記録の頁へ送る。描画は endpoint バッジが持つ（有料／L0 のみ／未測定）。
 // 目録に無い・選べない URL は「まだ測っていない」バッジと /check の頁へ送る（別の出品の判定へ落とさない）。
 // ============================================================
 import { UUID_RE } from "@/lib/validation/uuid";

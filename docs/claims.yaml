@@ -145,10 +145,38 @@ claims:
     verified_at: 2026-12-16
   - id: api_listing_badge_card
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "A URL vet402 has not measured gets the not-yet-measured badge, never another listing's badge. Key-less, no daily limit."
+    quote: "never another listing's badge. Key-less, no daily limit."
     means: "/api/badge/listing の作り（上の2件と同じ）"
     check: null
     why_unverifiable: "設計上の性質。tests/listing-badge.test.ts が固定している"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_l0_offer_state
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "offer checked not bought with the published L0 word when there are no paid attempts but a stored L0 probe"
+    means: "目録で有料0・L0プローブありのとき /api/badge/endpoint が L0 オファーバッジを描く（src/lib/badge/l0-offer-badge.ts）"
+    check: null
+    why_unverifiable: "tests/listing-badge-l0.test.ts がラベルと route を固定している"
+    verified_at: 2026-12-16
+  - id: api_listing_badge_off_catalog_not_measured
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Off catalog or with neither L0 nor paid attempts: HTTP 200 not-yet-measured badge, never another listing's badge. Key-less, no daily limit."
+    means: "/api/badge/listing の off catalog・未測定は HTTP 200 not yet measured。別出品へ送らない（listing-badge.ts）"
+    check: null
+    why_unverifiable: "設計と tests/listing-badge.test.ts"
+    verified_at: 2026-12-16
+  - id: catalogs_badge_three_states
+    surface: src/app/docs/catalogs/page.tsx
+    quote: "Offer checked · not bought:"
+    means: "目録出品で有料0件かつ L0 プローブありのとき endpoint バッジは offer checked · not bought · L0 {公開語}. 有料ありは従来の settled バッジ。目録外または L0 も有料も無しは not yet measured（tests/listing-badge-l0.test.ts）"
+    check: null
+    why_unverifiable: "設計と tests/listing-badge-l0.test.ts が固定している"
+    verified_at: 2026-12-16
+  - id: record_host_crosslink_not_listing_counts
+    surface: src/app/observatory/e/[id]/page.tsx
+    quote: "Host purchase record for"
+    means: "記録頁のホスト導線は GET /api/v1/kys と同じ host 単位の l1.all_time の attempts/settled を使い、この出品単体の数を言わない（src/lib/sellers/record-host-crosslink.ts）"
+    check: null
+    why_unverifiable: "tests/listing-badge-l0.test.ts が文言を固定している"
     verified_at: 2026-12-16
   - id: api_endpoint_badge_no_daily_limit
     surface: src/lib/docs/api-endpoints-data.tsx

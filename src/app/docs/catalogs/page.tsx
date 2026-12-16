@@ -53,10 +53,25 @@ export default async function CatalogsPage() {
         <h2 className="sec-head">One image per listing</h2>
         <p className="doc-p">
           <code>/api/badge/listing?url=</code> picks the listing the same way <code>/api/v1/check</code> does and sends
-          the image of its receipt badge, for example &quot;3/5 settled · 3 delivered&quot;. With <code>to=record</code>{" "}
-          it sends the reader to the full record of that listing. A URL vet402 has not measured shows &quot;not yet
-          measured&quot;. vet402 never shows the badge of a different listing in its place.
+          the image of its receipt badge. With <code>to=record</code> it sends the reader to the full record of that
+          listing. vet402 never shows the badge of a different listing in its place.
         </p>
+        <ul className="doc-ul list-disc pl-5">
+          <li>
+            <strong>Bought:</strong> a paid receipt, for example &quot;3/5 settled · 3 delivered&quot;, when vet402 has
+            recorded paid attempts for that listing.
+          </li>
+          <li>
+            <strong>Offer checked · not bought:</strong> for example &quot;offer checked · not bought · L0 pass&quot;, when
+            the listing is in the catalog, vet402 has run a free L0 probe, and there are no paid attempts yet. The L0
+            word is the published probe result (<code>pass</code>, <code>fail</code>, <code>unverified</code>, or{" "}
+            <code>withdrawn</code>).
+          </li>
+          <li>
+            <strong>Not yet measured:</strong> when the URL is not in the catalog or vet402 has neither a stored L0 probe
+            nor a paid attempt for that listing.
+          </li>
+        </ul>
         <CodeBlock label="Markdown" code={MARKDOWN} />
         <CodeBlock label="HTML" code={HTML} />
 

@@ -762,6 +762,41 @@ export type EndpointPurchases = {
  * the page and the public API can never disagree. Returns null for an unknown
  * id and for a malformed id (never touches the DB on the latter).
  */
+export type EndpointL0BadgeSummary = {
+  catalogStatus: string;
+  probeVerdictsNewestFirst: string[];
+  lastProbedAt: Date | null;
+};
+
+/** L0 facts for the receipt badge when there are no paid attempts. null if the endpoint is unknown. */
+export async function getEndpointL0BadgeSummary(id: string): Promise<EndpointL0BadgeSummary | null> {
+  if (!UUID_RE.test(id)) return null;
+  const db = getDb();
+  if (!db) return null;
+  try {
+    const [e] = await db
+      .select({ status: x402Endpoints.status })
+      .from(x402Endpoints)
+      .where(eq(x402Endpoints.id, id))
+      .limit(1);
+    if (!e) return null;
+    const probes = await db
+      .select({ verdict: x402L0Probes.verdict, probedAt: x402L0Probes.probedAt })
+      .from(x402L0Probes)
+      .where(eq(x402L0Probes.endpointId, id))
+      .orderBy(desc(x402L0Probes.probedAt))
+      .limit(30);
+    return {
+      catalogStatus: e.status,
+      probeVerdictsNewestFirst: probes.map((p) => p.verdict),
+      lastProbedAt: probes[0]?.probedAt ?? null,
+    };
+  } catch (error) {
+    if (isMissingSchemaError(error)) return null;
+    throw error;
+  }
+}
+
 export async function getEndpointPurchases(id: string): Promise<EndpointPurchases> {
   if (!UUID_RE.test(id)) return null;
   const db = getDb();
