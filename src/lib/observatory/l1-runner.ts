@@ -40,6 +40,10 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { activeSellerPlanHosts } from "@/lib/billing/seller-plan-hosts";
 import { sellerPlanWaitlistRetestRequests } from "./seller-plan-retest-waitlist";
+import {
+  SELLER_PLAN_WEEKLY_REQUEST_PREFIX,
+  sellerPlanWeeklyRetestRequests,
+} from "./seller-plan-weekly-retest";
 import { utcDayStart } from "@/lib/db/utc-day";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
@@ -3574,7 +3578,23 @@ export async function runL1Batch(
     } catch (error) {
       logServerErrorSafe("observatory.l1.seller_plan_waitlist", redactedError(error));
     }
-    const sellerCatalog = [...handSellerCatalog, ...planWaitlistRequests];
+    let planWeeklyRequests: SellerRetestRequest[] = [];
+    try {
+      planWeeklyRequests = await sellerPlanWeeklyRetestRequests(
+        db,
+        sellerPlanHosts,
+        handSellerCatalog,
+        MAX_PER_PURCHASE_UNITS,
+        completedSeller,
+        {
+          attemptedToday,
+          catalogInRun: [...handSellerCatalog, ...planWaitlistRequests],
+        },
+      );
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.seller_plan_weekly", redactedError(error));
+    }
+    const sellerCatalog = [...handSellerCatalog, ...planWaitlistRequests, ...planWeeklyRequests];
     const sellerPendingAll = pendingSellerRetestRequests(
       sellerCatalog,
       completedSeller,
@@ -3651,6 +3671,7 @@ export async function runL1Batch(
           selection: extras.selection,
           sellerRequest: extras.sellerRequest,
           sellerRequestUnpaid: extras.sellerRequestUnpaid,
+          ...(req.id.startsWith(SELLER_PLAN_WEEKLY_REQUEST_PREFIX) ? { priorityRetestId: req.id } : {}),
         };
         const purchaseInput = {
           candidate,
@@ -4697,7 +4718,10 @@ async function purchaseOne(input: {
   }
 
   // 有料の優先測り直しの購入は盲検の標本に入れない（毎時 :17 に来る購入で、盲検の財布と UA を見分けさせない）。
-  const blindSampleAllowed = !candidate.priorityRetestId;
+  // 週次（plan-weekly:）は売り手依頼と同じく盲検の標本に入りうる（財布・UA・額の見え方を他の購入と揃える）。
+  const blindSampleAllowed =
+    !candidate.priorityRetestId ||
+    candidate.priorityRetestId.startsWith(SELLER_PLAN_WEEKLY_REQUEST_PREFIX);
   if (
     blindSampleAllowed &&
     blindPurchasesBaseEligible() &&
