@@ -42,6 +42,9 @@ async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promis
   return row ?? null;
 }
 
+/** 週1回の自動の測り直しで1回に払う上限（$0.25・特命 2026-12-16 の決定）。全体の上限 maxUnits より小さい方を使う。 */
+export const SELLER_PLAN_WEEKLY_MAX_UNITS = 250_000n;
+
 /** 手動の依頼で、まだ完了も今日の試行も無く期限内の host。 */
 export function openHandRetestHosts(
   handList: readonly SellerRetestRequest[],
@@ -170,8 +173,10 @@ export async function sellerPlanWeeklyRetestRequests(
     if (!grant) continue;
     const id = `${SELLER_PLAN_WEEKLY_REQUEST_PREFIX}${host}:${grant.period_key}`;
     if (completed.has(id)) continue;
-    const listing = await cheapestListing(db, host, maxUnits);
-    if (!listing) continue;
+    const cap = maxUnits < SELLER_PLAN_WEEKLY_MAX_UNITS ? maxUnits : SELLER_PLAN_WEEKLY_MAX_UNITS;
+    const listing = await cheapestListing(db, host, cap);
+    // SQL の絞り込みに加えてここでも上限を確かめる（価格が数で読めない行・上限超えは入れない）
+    if (!listing || !/^[1-9][0-9]{0,17}$/.test(listing.price_amount) || BigInt(listing.price_amount) > cap) continue;
     out.push({
       id,
       requestedOn,

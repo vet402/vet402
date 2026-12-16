@@ -8,6 +8,7 @@ import {
   pickSellerPlanWeeklyRetestHosts,
   sellerPlanWeeklyRetestRequests,
   SELLER_PLAN_WEEKLY_REQUEST_PREFIX,
+  SELLER_PLAN_WEEKLY_MAX_UNITS,
 } from "@/lib/observatory/seller-plan-weekly-retest";
 
 const HOST_A = "alpha.example";
@@ -115,6 +116,35 @@ test("sellerPlanWeeklyRetestRequests picks the cheapest buyable listing", async 
   assert.equal(rows[0]!.requestedBy, "vet402");
   assert.match(rows[0]!.id, new RegExp(`^${SELLER_PLAN_WEEKLY_REQUEST_PREFIX}${HOST_A}:`));
   assert.equal(n, 3);
+});
+
+test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 weekly cap", async () => {
+  let n = 0;
+  const db = {
+    async execute() {
+      n++;
+      if (n === 1) return [];
+      if (n === 2) {
+        return [
+          {
+            host: HOST_A,
+            period_key: "1735689600000",
+            ends_on: "2027-01-01",
+          },
+        ];
+      }
+      return [
+        {
+          resource_url: `https://${HOST_A}/cheap`,
+          pay_to: "0x2222222222222222222222222222222222222222",
+          price_amount: "250001",
+        },
+      ];
+    },
+  };
+  const rows = await sellerPlanWeeklyRetestRequests(db, new Set([HOST_A]), [], MAX_PER_PURCHASE_UNITS);
+  assert.equal(SELLER_PLAN_WEEKLY_MAX_UNITS, 250_000n);
+  assert.equal(rows.length, 0);
 });
 
 test("sellerPlanWeeklyRetestRequests respects SELLER_PLAN_PRIORITY_SLOTS_PER_RUN per run", async () => {
