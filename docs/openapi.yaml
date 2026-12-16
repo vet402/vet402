@@ -2503,7 +2503,7 @@ paths:
         and purchases on vet402_delivery_ledger endpoints, are excluded the same
         way as on state.
 
-        Query `days` is an optional decimal integer from 1 through 90; the
+        Query `days` is an optional decimal integer from 1 through 90. The
         default is 30. Values outside that range or non-integers such as `30.0`
         or `1e2` are 400 `invalid_days`. Optional `network` follows the same
         parsing as GET /api/v1/check (`base`, `celo`, `arc`, or a known CAIP-2
