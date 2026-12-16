@@ -11613,6 +11613,53 @@
         ]
       }
     },
+    "/api/v1/observatory/purchases-by-day": {
+      "get": {
+        "description": "Counts of vet402 paid purchase attempts, settled purchases and delivered\npurchases, grouped by UTC calendar day and by the chain where payment\nhappened (pu.network). The definitions match l1.attempts, l1.settled\nand l1.delivered on GET /api/v1/observatory/state\n(l1-public-aggregate.ts and delivery.ts). Rows hidden by blind_until,\nand purchases on vet402_delivery_ledger endpoints, are excluded the same\nway as on state.\n\nQuery `days` is an optional decimal integer from 1 through 90. The\ndefault is 30. Values outside that range or non-integers such as `30.0`\nor `1e2` are 400 `invalid_days`. Optional `network` follows the same\nparsing as GET /api/v1/check (`base`, `celo`, `arc`, or a known CAIP-2\nid). An unknown network is 400 `invalid_network`.         With no `network`,\neach chain with activity in the window is listed. With `network`, one\nchain is returned and missing days are zero-filled.\n\nNo API key. 30 requests per minute per IP. Responses may be cached up\nto 10 minutes at the edge (`s-maxage=600`).\n",
+        "operationId": "getObservatoryPurchasesByDay",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional chain filter (legacy slug or CAIP-2).",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-chain UTC day series with totals and field definitions"
+          },
+          "400": {
+            "description": "invalid_days or invalid_network"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Vet402 purchase counts per UTC day and payment chain",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/observatory/requests": {
       "post": {
         "description": "Queues one catalog endpoint for the next daily probe run (queued\nendpoints are measured first; results publish through the normal\ngate). Pending requests per endpoint collapse to one. 5/min.\n",

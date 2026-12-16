@@ -78,6 +78,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/observatory/nearai/anchors" },
   { method: "GET", path: "/api/v1/observatory/nearai/anchors/day" },
   { method: "GET", path: "/api/v1/observatory/ledger-corrections" },
+  { method: "GET", path: "/api/v1/observatory/purchases-by-day" },
   { method: "GET", path: "/api/v1/observatory/traceable-by-chain" },
   { method: "GET", path: "/api/v1/rwa/facts/:address" },
   { method: "GET", path: "/api/v1/rwa/paid/facts/:address" },
