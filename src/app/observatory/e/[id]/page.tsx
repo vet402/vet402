@@ -5,6 +5,7 @@ import { endpointHasL0Probe, endpointL0OfferBadge } from "@/lib/badge/l0-offer-b
 import {
   RECEIPT_BADGE_HEIGHT,
   endpointReceiptBadge,
+  receiptBadgeEmbedStaleClause,
   receiptBadgeWidth,
 } from "@/lib/badge/receipt-badge";
 import { recordHostCrosslinkSentence } from "@/lib/sellers/record-host-crosslink";
@@ -155,13 +156,17 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
   })();
   const probeVerdicts = probes.map((p) => p.verdict);
   const l0MeasuredOn = probes[0]?.probedAt?.toISOString().slice(0, 10) ?? null;
+  const badgeMeasuredOn =
+    l1.attempts === 0 && endpointHasL0Probe(probeVerdicts)
+      ? l0MeasuredOn
+      : purchases.find((p) => p.attemptedAt)?.attemptedAt?.toISOString().slice(0, 10) ?? null;
   // バッジの文言は receipt-badge.ts / l0-offer-badge.ts から出す。ここで組み直すと SVG と散文がずれる。
   const badge =
     l1.attempts === 0 && endpointHasL0Probe(probeVerdicts)
       ? endpointL0OfferBadge({
           publishedWord: publishedVerdict,
           subject: endpointHost,
-          measuredOn: l0MeasuredOn,
+          measuredOn: badgeMeasuredOn,
         })
       : endpointReceiptBadge({
           attemptCount: l1.attempts,
@@ -178,8 +183,14 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
               }
             : undefined,
           subject: endpointHost,
-          measuredOn: purchases.find((p) => p.attemptedAt)?.attemptedAt?.toISOString().slice(0, 10) ?? null,
+          measuredOn: badgeMeasuredOn,
         });
+  const embedStaleClause = receiptBadgeEmbedStaleClause({
+    subject: endpointHost,
+    measuredOn: badgeMeasuredOn,
+    endpointId: endpoint.id,
+  });
+  const hostCrosslinkSentence = recordHostCrosslinkSentence(hostL1AllTime);
   const showReceiptBadgeEmbed = l1.settled > 0 || (l1.attempts === 0 && endpointHasL0Probe(probeVerdicts));
   // 6 decimals の USDC と分かる資産のときだけ換算する。不明な資産は base units のまま。
   const declaredUsdc = declaredUsdcAmount(endpoint.priceAmount, endpoint.network, endpoint.priceAsset);
@@ -232,7 +243,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 doc-head で明示する。日付は UTC、日数は表示時点との差。 */}
             <span className="doc-asof">Last probed: {lastProbed}</span>
             <span>
-              {recordHostCrosslinkSentence(hostL1AllTime)}{" "}
+              {hostCrosslinkSentence ? <>{hostCrosslinkSentence}{" "}</> : null}
               <Link href={`/sellers/${encodeURIComponent(recordHost)}`} className="underline">
                 Host purchase record for {recordHost}
               </Link>
@@ -670,8 +681,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                       <span className="whitespace-nowrap">{badge.label}</span>. It is not a paid receipt.
                     </>
                   )}{" "}
-                  It carries the host it is about and the date it was last measured, so a saved copy cannot pass itself
-                  off as current. It states a measurement, not a rating.
+                  {embedStaleClause}It states a measurement, not a rating.
                 </p>
                 <p className="mt-3">
                   {/* eslint-disable-next-line @next/next/no-img-element */}

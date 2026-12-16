@@ -11,5 +11,5 @@ export function recordHostCrosslinkSentence(l1AllTime: KysL1Window | null | unde
   if (attempts > 0) {
     return `Paid tests for this host · not this listing · ${attempts} tried, ${settled} settled.`;
   }
-  return "Host purchase record (paid tests on other listings from this host · not this listing).";
+  return "";
 }
