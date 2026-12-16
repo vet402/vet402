@@ -47,7 +47,7 @@ export default async function CatalogsPage() {
         <p className="doc-p">
           vet402 pays x402 sellers with its own wallets and records whether each payment settled and whether the seller
           answered. A catalog that lists x402 sellers can show that record next to each listing. All it needs is the
-          listing URL it already has. No API key.
+          listing URL it already has. The badge and the record link need no API key and have no daily limit.
         </p>
 
         <h2 className="sec-head">One image per listing</h2>

@@ -22,10 +22,12 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
  * 出品は /api/v1/check と同じ選び方（network を名乗らなければ Base を先に。celo・arc などを名乗ればその網の出品）。
  * 決まった出品の /api/badge/endpoint/<id>.svg（to=record なら記録の頁）へ 302 で送る。描画は既存のバッジのまま。
  * 決まらない URL は「まだ測っていない」バッジ（to=record なら /check の頁）。別の出品の判定へ落とさない。
- * 鍵なし・IP ごとの回数制限・CDN の窓は他のバッジと同じ（s-maxage=600）。
+ * 鍵なし・日の上限なし。CDN の窓は他のバッジと同じ（s-maxage=600）。
  */
 
-const BADGE_LIMIT = 60;
+// 2026-12-16 特命の決定: 一覧に載るバッジは鍵なし・回数の上限なしで無料。CDN（s-maxage=600）が大半を返すので、
+// 元に届く分だけを IP ごとに毎分 600 で止める（乱用の歯止めで、値段の枠ではない。1 頁に出品が数百並ぶ一覧を通す）。
+const BADGE_LIMIT = 600;
 const BADGE_WINDOW_MS = 60_000;
 
 export const dynamic = "force-dynamic";
