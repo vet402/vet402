@@ -2489,6 +2489,56 @@ paths:
         "429": { description: Rate limited }
         "503": { description: nearai_unavailable }
 
+  /api/v1/observatory/purchases-by-day:
+    get:
+      operationId: getObservatoryPurchasesByDay
+      tags: [Observatory]
+      summary: Vet402 purchase counts per UTC day and payment chain
+      description: |
+        Counts of vet402 paid purchase attempts, settled purchases and delivered
+        purchases, grouped by UTC calendar day and by the chain where payment
+        happened (pu.network). The definitions match l1.attempts, l1.settled
+        and l1.delivered on GET /api/v1/observatory/state
+        (l1-public-aggregate.ts and delivery.ts). Rows hidden by blind_until,
+        and purchases on vet402_delivery_ledger endpoints, are excluded the same
+        way as on state.
+
+        Query `days` is an optional decimal integer from 1 through 90; the
+        default is 30. Values outside that range or non-integers such as `30.0`
+        or `1e2` are 400 `invalid_days`. Optional `network` follows the same
+        parsing as GET /api/v1/check (`base`, `celo`, `arc`, or a known CAIP-2
+        id). An unknown network is 400 `invalid_network`.         With no `network`,
+        each chain with activity in the window is listed. With `network`, one
+        chain is returned and missing days are zero-filled.
+
+        No API key. 30 requests per minute per IP. Responses may be cached up
+        to 10 minutes at the edge (`s-maxage=600`).
+      security: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 30
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional chain filter (legacy slug or CAIP-2).
+      responses:
+        "200":
+          description: Per-chain UTC day series with totals and field definitions
+        "400":
+          description: invalid_days or invalid_network
+        "429":
+          description: Rate limited
+        "503":
+          description: Observatory unavailable
+
   /api/v1/observatory/traceable-by-chain:
     get:
       operationId: getTraceablePurchasesByChain

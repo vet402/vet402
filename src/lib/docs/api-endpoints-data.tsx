@@ -924,6 +924,12 @@ allow:
   },
   {
     method: "GET",
+    path: "/api/v1/observatory/purchases-by-day",
+    note: "Vet402 paid purchase counts per UTC calendar day and payment chain. attempts, settled and delivered use the same rules as l1.attempts, l1.settled and l1.delivered on GET /api/v1/observatory/state. Optional days is 1 through 90 (default 30). Optional network uses the same parsing as GET /api/v1/check. Missing days in the window are zero-filled. No API key. 30 requests per minute per IP. Edge cache up to 10 minutes.",
+    response: `HTTP 200. retrievedAt, days, definition, networks[{ network, label, daily[], totals, daysWithSettled }].`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/observatory/traceable-by-chain",
     note: "For each of ten chains (Base, Solana, Tempo, XRPL, Celo, Arc, Stellar, BNB Chain, Arbitrum One and Avalanche C-Chain), the latest settled purchase in the same fields as the home page example, with its tx and a public explorer link. nonce_bound and amount_payee_only are separate lists, and each row names its settledTier. A Circle Gateway row inside a shared batch transaction is not listed. A chain with no such purchase is named in chainsWithoutExample. No API key. 30 requests per minute per IP. CC-BY-4.0.",
     response: `HTTP 200. chains, lists.nonce_bound, lists.amount_payee_only, chainsWithoutExample, home, moreThanHomeAlone, license and cite.`,

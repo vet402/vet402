@@ -1050,6 +1050,10 @@
           "method_url": {
             "type": "string"
           },
+          "network_unmatched": {
+            "description": "Present and true when network named a chain vet402 recognizes and this URL has no active listing on that chain. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
+            "type": "boolean"
+          },
           "next_action": {
             "description": "Plain-language next step after ALLOW, WARN, or BLOCK (verdictNextStep).",
             "nullable": true,
@@ -1123,6 +1127,40 @@
                 "url",
                 "method",
                 "catalog_status",
+                "record_url"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "same_resource_listings": {
+            "description": "Other catalog listings that share this resource (same URL and method). Each row carries its own recommendation. The response field name stays same_resource_listings.",
+            "items": {
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "network": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "recommendation": {
+                  "enum": [
+                    "ALLOW",
+                    "WARN",
+                    "BLOCK",
+                    null
+                  ],
+                  "nullable": true,
+                  "type": "string"
+                },
+                "record_url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "recommendation",
                 "record_url"
               ],
               "type": "object"
@@ -1359,7 +1397,7 @@
         "type": "string"
       },
       "DecisionReasonCode": {
-        "description": "Since 2026-12-09.1. The reason codes of `DecisionResult.reason_codes`: the fixed words in `enum`, plus the families in `x-vet402-patterns` (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the verdict, what it means for the payer and whether the seller can fix it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).",
+        "description": "Since 2026-12-12.3. The reason codes of `DecisionResult.reason_codes`: the fixed words in `enum`, plus the families in `x-vet402-patterns` (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the verdict, what it means for the payer and whether the seller can fix it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).",
         "enum": [
           "l0_pass",
           "l0_fail",
@@ -1584,7 +1622,7 @@
             "type": "string"
           },
           "reason_codes": {
-            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-12-09.1 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A 202 Accepted and a paid request with no HTTP answer are left out of l1_paid_not_delivered unless /sellers puts them on the seller's side: vet402 did not fetch the result or stopped waiting, so it did not see whether the seller delivered. Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. Since rules 2026-12-08.2, a 202 Accepted counts as delivered once vet402 fetches the result URL named in its body (https, same host as the listing, no payment) and the answer says the job is complete; only fetches made after that version took effect count, and one that never completes stays unseen. Since rules 2026-12-09.1, that answer must also carry something other than status words (an answer such as {\"status\":\"done\"} alone is not a delivery), and L2 checks the body of that answer. A result vet402 fetched before this version reached production carries no content mark and is read under the earlier rules. A 202 whose result URL vet402 fetched itself and whose final answer said the job failed or was cancelled, is a failure on the seller's side when vet402 can show from the row that the failure was not its own, and like any seller-side failure it is confirmed once seen on 2 different UTC days. A 404 or 410 from the result URL is not counted against the seller, and neither is an answer whose top-level status (status, state or job_status) says expired, error, timeout or not found: vet402 fetches it every few hours, so it cannot tell a seller that removed a finished result early from one that never delivered, and it never sends authentication. Only an answer whose top-level status says failed, failure, cancelled or canceled, with nothing else beyond a reason, an id, a time, a progress or a type, counts, whatever words the reason holds. A failed status inside a result object, or a failed answer that carries a result, is read as the service's own answer and is not counted. Only purchases made on or after 2026-12-09 00:00 UTC count, and the UTC days are the days vet402 confirmed the final answer. A 202 vet402 could not fetch, one it stopped fetching before a final answer, and one bought from an unlisted wallet still add l1_paid_result_unseen and never count against the seller. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.",
+            "description": "Machine-readable reasons. Every code, with its meaning, what it means for the payer and whether the seller can fix it, is in `DecisionReasonCode` and in the table at /docs/api#reason-codes. Rules 2026-12-12.3 (rules_version). Each paid attempt (one L1 purchase row) is sorted by one function, the same one /sellers, /api/v1/sellers/export.csv and this decision read: whether money moved, whether it delivered, and whose side a failure is on. Money moved when the payment settled on-chain, or when a settle_failed row carries a transaction vet402 verified; it did not move when vet402 signed nothing or the transaction the seller named was not found; otherwise it is not yet known. The outcome is one of: delivered (settled on-chain, then a 2xx other than 202 Accepted, with a non-empty body); pending (not yet known whether money moved: a receipt awaiting on-chain verification, a 2xx naming a transaction, or a signed attempt that failed less than 90 minutes ago while vet402 links late settlements; the ledger status is left as recorded); seller (the seller's side: vet402 can show from the row that the failure was not its own, and such a failure, of any kind, was seen at the listing on 2 or more different UTC days); vet402 (vet402's side: its wallet was short, it did not send the declared input, or one of its own limits or errors); unsorted (not sorted: held for vet402's own request shape, no charge taken, a paid answer with no result in it, seen on one UTC day so far, or vet402 cannot show the failure was not its own); not_bought (vet402 did not sign a payment, so it is not a purchase result). An attempt counts for or against the seller only when it delivered or is on the seller's side; every other signed attempt is left out with an l1_not_counted_* code (l1_not_counted_held counts held rows except seller_fixable_input, plus a receipt awaiting on-chain verification whose held_reason is empty). A settled 400 or 422 whose paid request carried every declared input and whose bodyHead parses as JSON with a structured input validation error (FastAPI/pydantic detail[].loc, zod issues[].path, or errors[].field|path|param with in or location on body or query, not free text, with every cited location on the request input, not payment, headers, cookies or authentication) is counted on the seller's side once seen on 2 different UTC days. In the decision it counts as a seller-side attempt (l1_latest_failed or l1_never_delivered, WARN) but never as l1_paid_not_delivered and never toward a BLOCK. /api/v1/sellers/export.csv follows /sellers. The ledger export.csv does not change. L1: after the last delivery in the 30-day window, an attempt that moved money and did not deliver adds l1_paid_not_delivered; it is a BLOCK only when two or more of them are on the seller's side (seen on 2 different UTC days), and a WARN otherwise, including when /sellers leaves them not sorted. A 202 Accepted and a paid request with no HTTP answer are left out of l1_paid_not_delivered unless /sellers puts them on the seller's side: vet402 did not fetch the result or stopped waiting, so it did not see whether the seller delivered. Those add l1_paid_result_unseen instead, a WARN that allow_without_l1 does not waive and never a BLOCK. Since rules 2026-12-08.2, a 202 Accepted counts as delivered once vet402 fetches the result URL named in its body (https, same host as the listing, no payment) and the answer says the job is complete; only fetches made after that version took effect count, and one that never completes stays unseen. Since rules 2026-12-09.1, that answer must also carry something other than status words (an answer such as {\"status\":\"done\"} alone is not a delivery), and L2 checks the body of that answer. A result vet402 fetched before this version reached production carries no content mark and is read under the earlier rules. A 202 whose result URL vet402 fetched itself and whose final answer said the job failed or was cancelled, is a failure on the seller's side when vet402 can show from the row that the failure was not its own, and like any seller-side failure it is confirmed once seen on 2 different UTC days. A 404 or 410 from the result URL is not counted against the seller, and neither is an answer whose top-level status (status, state or job_status) says expired, error, timeout or not found: vet402 fetches it every few hours, so it cannot tell a seller that removed a finished result early from one that never delivered, and it never sends authentication. Only an answer whose top-level status says failed, failure, cancelled or canceled, with nothing else beyond a reason, an id, a time, a progress or a type, counts, whatever words the reason holds. A failed status inside a result object, or a failed answer that carries a result, is read as the service's own answer and is not counted. Only purchases made on or after 2026-12-09 00:00 UTC count, and the UTC days are the days vet402 confirmed the final answer. A 202 vet402 could not fetch, one it stopped fetching before a final answer, and one bought from an unlisted wallet still add l1_paid_result_unseen and never count against the seller. A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. l1_latest_failed (something delivered, but the latest counted attempt did not) is a WARN. ALLOW needs a delivery within 30 days (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the word when the only delivery is older than the window or every signed attempt is (l1_not_attempted means none was ever signed). l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, next to l0_unverified_<cause>; unverified is not a failure. L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over 256 KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes. Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.",
             "items": {
               "type": "string"
             },
@@ -2223,6 +2261,7 @@
               "honeypot",
               "invalid_email",
               "invalid_endpoint",
+              "endpoint_mismatch",
               "invalid_kind",
               "reason_length",
               "reason_required",
@@ -2263,6 +2302,7 @@
               "invalid_query",
               "invalid_url",
               "invalid_method",
+              "invalid_network",
               "unsafe_target",
               "resolve_unavailable",
               "invalid_resource_id",
@@ -3336,6 +3376,29 @@
               "$ref": "#/components/schemas/EndpointRef"
             },
             "type": "array"
+          },
+          "method_fallback": {
+            "description": "Since 2026-12-16. Present only on `GET /api/v1/resolve` with a `method` and a URL `q`, when no row exists for that method and the same canonical URL is listed under another method. `resource` stays absent. When several other-method rows exist, the row is picked in a fixed order: listed first, then the earliest first seen, then the row id. When `resource` is absent and `method_fallback` is present, the catalog lists this URL under another method only. Do not use that listing's decision as is for a payment with the requested method (for example a POST payment). `/api/v1/check`, presign and the MCP tools do not use this key.",
+            "properties": {
+              "matched_method": {
+                "description": "The method the catalog lists this URL under.",
+                "type": "string"
+              },
+              "requested_method": {
+                "description": "The `method` of the query",
+                "type": "string",
+                "upper case.": null
+              },
+              "resource": {
+                "$ref": "#/components/schemas/EndpointRef"
+              }
+            },
+            "required": [
+              "matched_method",
+              "requested_method",
+              "resource"
+            ],
+            "type": "object"
           },
           "not_found": {
             "description": "Present only when `query.kind` is url, domain, address or payee_id and nothing was found; `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from public x402 discovery listings, so an endpoint missing from it has not been measured, which is not a finding about it. `next` links to the API reference. `listing_sources` names each source vet402 reads listings from, with the UTC times its syncs start (the field was added on 2026-10-21). A CDP Bazaar sync that stops early adds the pages it read and not the rest. The Circle x402 discovery is read on the same run as the MPP directory. There is no application or fee. `documentation` links to the FAQ section on why an endpoint is not listed and how a listing gets into the CDP Bazaar and the Circle x402 discovery.",
@@ -4582,6 +4645,50 @@
           "endpoint.price_changed"
         ],
         "type": "string"
+      },
+      "WeeklyAtomicOrNotApplied": {
+        "oneOf": [
+          {
+            "description": "Integer USDC base units as a decimal string.",
+            "type": "string"
+          },
+          {
+            "enum": [
+              "not_applied",
+              "suppressed_lt3"
+            ],
+            "type": "string"
+          }
+        ]
+      },
+      "WeeklyProRailCount": {
+        "properties": {
+          "stripe": {
+            "enum": [
+              "not_applied"
+            ],
+            "type": "string"
+          },
+          "usdc": {
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "enum": [
+                  "not_applied",
+                  "suppressed_lt3"
+                ],
+                "type": "string"
+              }
+            ]
+          }
+        },
+        "required": [
+          "usdc",
+          "stripe"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -6259,7 +6366,47 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "Plan upgrade required"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "plan_upgrade_required"
+                      ],
+                      "type": "string"
+                    },
+                    "x402_amount": {
+                      "description": "49 USDC in atomic units.",
+                      "example": "49000000",
+                      "type": "string"
+                    },
+                    "x402_network": {
+                      "example": "eip155:8453",
+                      "type": "string"
+                    },
+                    "x402_pay_to": {
+                      "example": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
+                      "type": "string"
+                    },
+                    "x402_url": {
+                      "description": "Path that accepts the USDC payment.",
+                      "example": "/api/v1/billing/pro/usdc",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "x402_url",
+                    "x402_network",
+                    "x402_amount",
+                    "x402_pay_to"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Plan upgrade required. A free key cannot read history.\nPay 49 USDC once on Base. The body names how to pay.\n"
           }
         },
         "summary": "Get score history (Pro+)",
@@ -6357,6 +6504,306 @@
         ]
       }
     },
+    "/api/v1/billing/pro/keyless": {
+      "post": {
+        "description": "No API key. No `PAYMENT-SIGNATURE` returns 402. Terms are x402 v2,\nscheme `exact`, network `eip155:8453`, asset USDC\n`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `49000000`\n(49 USDC), and payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.\nThe wallet that pays is the account. The first settled payment\nreturns one API key in `api_key`. The database stores only the hash.\nThe same signature sent again does not settle again and returns\n`api_key` null. Paying again from the same wallet with a new\nsignature adds 30 days and does not add a key. There is no automatic\nrenewal. A failed payment, a different amount, a different network,\nor a different payTo returns 402 and no key. Purchases are counted on\n`GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger\nroute `pro:keyless-30d`), not in `paid_ledger`, and not in\n`pro_usdc_30d.purchases`. An open row settled later is counted on\nroute `pro:keyless-30d` when that row was received with no API key,\nand on route `pro:usdc-30d` when it was received with an API key.\nThe USDC side of pro on that response counts\nthis route together with route `pro:usdc-30d`. When either route's count\nis null because fewer than 3 wallets paid it, pro.external_new.usdc,\npro.external_active.usdc and pro.revenue_atomic.usdc_external are\nsuppressed_lt3. `revenue_4w_atomic` leaves\nboth routes out.\n\nThe x402Client in @x402/core (used by @x402/fetch) refuses to sign a\npayment above $1 by default, so a buyer paying 49 USDC for Pro raises\nthat cap in the client config: `spendControls: { maxAmountPerPayment: \"$49\" }`.\n\n```ts\nimport { wrapFetchWithPaymentFromConfig } from \"@x402/fetch\";\nimport { ExactEvmScheme } from \"@x402/evm/exact/client\";\n\nconst fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {\n  schemes: [{ network: \"eip155:8453\", client: new ExactEvmScheme(account) }],\n  spendControls: { maxAmountPerPayment: \"$49\" },\n});\n```\n",
+        "operationId": "buyProKeyless",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "description": "base64 JSON PaymentPayload (x402 v2, EIP-3009)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pro applied. `api_key` is present only on the first delivery of a new key. A replay of a settled signature has `api_key` null and `X-Payment-Status` `already_settled`.\n"
+          },
+          "202": {
+            "description": "A previous authorization for this wallet is still open, or the grant is not decided yet. Do not pay again."
+          },
+          "402": {
+            "description": "Payment required, or the signature was refused. No key is issued. A refused signature has charged false."
+          },
+          "409": {
+            "description": "payment_already_used when the authorization is not bound to a Pro account."
+          },
+          "502": {
+            "description": "facilitator_unavailable (not charged)."
+          },
+          "503": {
+            "description": "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, or pro_grant_pending."
+          }
+        },
+        "security": [],
+        "summary": "Buy 30 days of Pro with one USDC payment and no API key",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/billing/pro/keyless/recover": {
+      "post": {
+        "description": "JSON body with `payer`, `issued_at`, `nonce`, and `signature`. The\nsigner must be `payer`. The signed text names the purpose\n`pro_keyless_key_recovery`, the payer, `issued_at`, and the nonce.\n`issued_at` must equal its UTC ISO-8601 form, at most 10 minutes old,\nand at most 60 seconds ahead. The same text cannot be used twice\n(409). Another wallet is 401. An unpaid wallet is 403 `pro_not_paid`\nand no key is issued. A paid wallet receives a new `api_key` once.\nThe previous hash no longer authenticates. This call does not settle\na payment.\n",
+        "operationId": "recoverProKeylessKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "issued_at": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "payer": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "payer",
+                  "issued_at",
+                  "nonce",
+                  "signature"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ok, account_id, key_id, api_key, and purpose. The plaintext key is in this response only."
+          },
+          "400": {
+            "description": "invalid_request."
+          },
+          "401": {
+            "description": "recovery_signature_invalid or recovery_signature_expired."
+          },
+          "403": {
+            "description": "pro_not_paid. No key is issued."
+          },
+          "404": {
+            "description": "keyless_account_not_found."
+          },
+          "409": {
+            "description": "recovery_signature_reused."
+          },
+          "503": {
+            "description": "pro_keyless_not_ready or temporarily_unavailable."
+          }
+        },
+        "security": [],
+        "summary": "Replace the Pro key with a signature from the paying wallet",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/billing/pro/usdc": {
+      "post": {
+        "description": "Requires `Authorization: Bearer`; a missing or invalid key is 401\nwithout payment terms. With a valid key, no `PAYMENT-SIGNATURE` and no\nopen purchase, the answer is 402: x402 v2, scheme `exact`, network\n`eip155:8453`, asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,\namount `49000000` (49 USDC), and payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. Sign a fresh EIP-3009\nauthorization with any nonce the payer chooses, as the standard\n`@x402/evm` client does. The value must equal the amount, `validBefore`\nmust be at most 3600 seconds ahead and `validBefore` minus the later of\n`validAfter` and now at most 3600 seconds (`authorization_window_too_long`;\nthe standard client signs `validAfter` `0`): otherwise 402,\n`charged: false`, and it is not settled here. A settled payment makes\nthe account Pro for 30 days, without renewal; paying again adds 30 days\nfrom the current end (from now once it has passed). When it has passed\nand the account has no Stripe subscription, the key is free again.\nScale and a comped Pro (plan pro, no Stripe subscription, no pro_until)\nget 409 `already_on_plan` before settle. An account whose\n`stripe_subscription_id` is set and not empty (null and `\"\"` are no\nsubscription) gets 409 `stripe_subscription_active` before payment\nterms and before verify or settle when this authorization has no row\nyet: Stripe Pro is still active, and a new USDC payment can start\nafter the next billing date. The account row has\nno next-invoice time; a non-empty subscription id is the active\nsubscription. An authorization that already has a row (settled and not\nyet granted, or still waiting on settle) is not a new payment. The\nsame signature, a request with no signature, or a later confirmation\nof that row still grants the paid 30 days. `pro_until` is extended and\nthe grant is recorded; the Stripe id stays, so both can be active.\nWhile `pro_until` is still in\nthe future and there is no Stripe subscription, starting Stripe is\nrefused with 409 `usdc_term_active` so the term is not charged twice.\nAfter `pro_until` has passed, that account is free and may start Stripe\ncheckout. Paying again for USDC after the term has passed is 402, not\nthe comped 409.\n\nOne purchase is one authorization (network, payer and nonce in\nlowercase). The first account whose request stores the row binds it;\nanother account with the same signed header gets 409\n`payment_already_used` and settle is not called (case a: the first\nreservation wins). Anyone holding a signed authorization can submit it;\nTLS hides the header from third parties unless the payer shared it.\nOn chain, an authorization already paid to payTo before any request\nhere reserved it is not granted to any account.\n\nAfter settle the row becomes `settled` with its transaction and Pro is\napplied. If that write fails, the next request finishes the grant\nwithout a second settle (until then 503 `pro_grant_pending`, `charged:\ntrue`).         If settle's answer is not known (503 `settlement_unknown`,\n`charged: \"unknown\"`) or the facilitator refuses before broadcast\n(402, `charged: false`, for example `insufficient_funds`), the row\nstays open. While a `received`, `pending`, or expired-lease `settling`\nrow is open, a request without `PAYMENT-SIGNATURE` gets HTTP 202\n`pro_grant_pending` with `charged: \"unknown\"` and detail\n`Do not pay again. This payment is still being confirmed.`\n\nA `released` row blocks a new payment until that row's `valid_before`\n(unix seconds). The column is written when the row is inserted and is\nnot cleared on release. A request with no signature, or with a\ndifferent nonce, is HTTP 202 `previous_authorization_live`,\n`charged: false`, with `previous_authorization_valid_until` (UTC\nISO-8601 of `valid_before`) and `retry_after` (seconds until then; the\nsame number is the `Retry-After` header). The detail says the previous\nsignature is valid until that time, that adding USDC and sending the\nsame signature pays, and that a new signature works after that time.\nSending that same signature before `valid_before` settles again and\ngrants the 30 days once, after\n`scripts/sql/2026-12-12-payment-core-released-resend.sql` is applied.\nUntil then the trigger from `2026-12-11-payment-core.sql` refuses\n`released` → `settling`. That resend is HTTP 202\n`previous_authorization_live`, `charged: false`, with the same\n`previous_authorization_valid_until` and `retry_after`. Settle is not\ncalled. The detail says a new payment cannot start until that time,\nand to pay again after it. At and after `valid_before`, a new nonce is\nstill not settled until the chain is 60 seconds past `valid_before`.\nDuring that wait the response is HTTP 202 `pro_grant_pending`,\n`charged: \"unknown\"`, with `previous_authorization_valid_until` set to\n`valid_before` + 60 seconds. The detail says not to pay again until\nthat time, and that a new signature works after it. If the chain shows\nthe 49 USDC already reached payTo, the row becomes `settled`, 30 days\nare granted once, and the response is HTTP 200. The new signature is\nnot settled, including for those 60 seconds after `valid_before`.\nIf the chain proves the authorization unused only after that wait, or\ncanceled, or used without paying payTo, the row becomes `failed` and\none new payment can proceed. If the chain cannot be read, the response\nstays HTTP 202 and nothing is settled. The same signature sent again\nbefore `valid_before` still settles, as above. The cron uses the same\nchain decision, including for `released` rows after `valid_before`,\nand grants once if that signature settled on chain.\n\nWhile a `settling` row holds a live lease, another nonce is not\nsettled. The response is HTTP 202 with the same fields:\n`pro_grant_pending`, `charged: \"unknown\"`, `retry_after` 30,\n`previous_authorization_valid_until` (that authorization's\n`valid_before` as UTC ISO-8601), and a detail that says to check the\nresult in a few tens of seconds.\n\nThe x402Client in @x402/core (used by @x402/fetch) refuses to sign a\npayment above $1 by default, so a buyer paying 49 USDC for Pro raises\nthat cap in the client config: `spendControls: { maxAmountPerPayment: \"$49\" }`.\n\n```ts\nimport { wrapFetchWithPaymentFromConfig } from \"@x402/fetch\";\nimport { ExactEvmScheme } from \"@x402/evm/exact/client\";\n\nconst fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {\n  schemes: [{ network: \"eip155:8453\", client: new ExactEvmScheme(account) }],\n  spendControls: { maxAmountPerPayment: \"$49\" },\n});\n```\n\nOpen rows are decided on chain without a second settle. USDC runs an\nauthorization only while validAfter < block time < validBefore, so the\nserver reads blocks from the later of validAfter and validBefore − 3720\nseconds (3600 plus 120 seconds of clock slack) to validBefore + 60\nseconds, found\nby block timestamp (a block every 0.2 s on Base), and\n`authorizationState` at fixed block numbers. Pro needs a receipt where\n`AuthorizationUsed` for this payer and nonce is followed by its 49 USDC\ntransfer to payTo, found from the logs or, when they cannot be read,\nfrom the block where the state turned true. A header with the same payer\nand nonce signed again with another window has that window read too. A\nrow becomes `failed` (402, `charged: false`) only when the chain proves\nthe authorization was canceled (`error: canceled`), its nonce was used\nwithout paying payTo (`error: used_elsewhere`), or it was still unused\n60 seconds after `validBefore` (`error: expired_unused`). `failed` has\nno later state: finding the payment afterwards does not move the row\nto `settled`. Refusals before settle\nreturn 402 with `error` set to the `failure_reason` (for example\n`valid_before_too_late` or `authorization_window_too_long`). What the\nchain cannot decide yet stays 202 (an open row), or 503\n`temporarily_unavailable` with `charged: \"unknown\"`. Every call ends\ninside the 60-second limit; a request that cannot start settle in time\nis 503 `too_slow_retry` (`charged: false`): send the same authorization\nagain.\n\nPurchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,\nwithout vet402's own wallets (`is_own_wallet`) and without keys labeled\nself, and not in `paid_ledger`.\n",
+        "operationId": "buyProWithUsdc",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "description": "base64 JSON PaymentPayload (x402 v2, EIP-3009)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pro applied. `extended` is false when this authorization was already applied."
+          },
+          "202": {
+            "description": "`pro_grant_pending` with `charged: \"unknown\"` while a reserved or unknown row is open (`detail`: do not pay again; it ends when the chain shows the payment or proves it unpaid). `previous_authorization_live` with `charged: false` while a `released` row is still before `valid_before`: `previous_authorization_valid_until` (UTC ISO-8601) and `retry_after` (seconds until a new signature is accepted; also `Retry-After`). Resend the same signature to pay; after that time a new signature works. A live `settling` lease uses the same fields, `retry_after` 30, and says to check the result in a few tens of seconds. For 60 seconds after `valid_before`, `pro_grant_pending` still blocks a new nonce: `previous_authorization_valid_until` is `valid_before` + 60 seconds, and the detail says not to pay again until then. Another nonce is not settled in any of these cases.\n"
+          },
+          "401": {
+            "description": "missing_api_key or invalid_api_key. No payment terms."
+          },
+          "402": {
+            "description": "Payment required when no reserved or unknown row is open, or this request refused the signature before settle (`charged: false`, for example valid_before_too_late or authorization_window_too_long). `error` is the refusal reason. When the row is `failed`, `error` is `canceled`, `expired_unused`, or `used_elsewhere`, with `charged: false`. That row does not become `settled` later. A new payment is allowed after that.\n"
+          },
+          "409": {
+            "description": "already_on_plan (Scale, or comped Pro), stripe_subscription_active (a new USDC payment while Stripe Pro is still active; verify and settle are not called; null and empty stripe_subscription_id are not this; an authorization that already has a row is granted or confirmed instead, pro_until is extended, the grant is recorded, and the Stripe id stays), or payment_already_used (the authorization is bound to another account, or conflicts with another stored authorization; nothing settled for this account)"
+          },
+          "502": {
+            "description": "facilitator_unavailable (not charged)"
+          },
+          "503": {
+            "description": "facilitator_unconfigured or too_slow_retry (`charged: false`, settle was not started). `settlement_unknown` (`charged: \"unknown\"`) means the settle result was not known on this request. The row stays open and later requests return 202 until the chain decides, without a second settle. `pro_grant_pending` (`charged: true`) means the transaction is known and Pro is not applied yet; send the request again to finish.             `temporarily_unavailable` means the tables or the chain could not be read in time (`charged: \"unknown\"` once a signature was read). `pro_usdc_not_ready` means a table or column is not in this database yet.\n"
+          }
+        },
+        "summary": "Buy 30 days of Pro with one USDC payment on Base",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/billing/seller-plan": {
+      "post": {
+        "description": "No API key. vet402 sets the price for 30 days from Base USDC paid to\nthe host in the last 30 days. Under 500 USD the amount is `29000000`.\nFrom 500 USD and under 5000 USD the amount is `99000000`. At 5000 USD\nor more the amount is `299000000`. There is no automatic renewal and\nno API key in the response. Terms are x402 v2, scheme `exact`, network\n`eip155:8453`, asset USDC\n`0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payTo\n`0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.\nA request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing\nthose three amounts, even when the seller-plan tables are absent.\nA proven host with no signature returns 402 whose accepts amount is\nthat host's tier. The body names the tier, the bracket of what the host\nwas paid in the last 30 days (`receivedBracket`, for example\n\"$500 and under $5,000\"), and the window end. It does not give the\nexact amount. When the receipt cannot be counted,\nthat request is 503 `seller_plan_not_ready` and does not name the\nlowest price. A host that is not proven returns 403 `host_not_proven`\nwith `charged` false and no `PAYMENT-REQUIRED` header, before settle.\nProve the host with `POST /api/v1/billing/seller-plan/proof` and\n`POST /api/v1/billing/seller-plan/proof/confirm` first.\nA proven host with no listing the plan's re-measure can buy returns\n404 `host_not_listed` with `charged` false and a `detail`, before the\n402 and before settle. A listing counts when it is active in the\nvet402 catalog, paid in USDC on Base, called with GET over https, and\npriced at or under the per-purchase ceiling.\nA signature with no host returns 400 `host_required` before settle.\nThe signed amount must equal the amount in the current 402 for that\nhost. Any other amount (lower or higher), another network, or another\npayTo returns 402 with `charged` false and the current amount, before\nsettle. The same signature sent again does not\nsettle again and does not extend the period. A new signature extends\nthe period by 30 days from the later of the current end and the\ncurrent time. A settle whose result was lost returns 503\n`settlement_unknown` with `charged` `unknown`; send that same\nsignature again to read the result. Sending it again does not settle\nagain. While an earlier payment for the host is not finished, a new\nsignature returns 409 `seller_plan_payment_open` with `charged` false\nand is not settled. An earlier signature the facilitator refused\nbefore settle holds back only new signatures from the same wallet. Two new signatures for the same host at the same\ntime settle at most one; the other is 409 `seller_plan_payment_open`.\nThe 409 body has `retry_after_sec` and `retry_at` (also the\n`Retry-After` header): when an earlier payment that is not yours is\nexpected to close, so a new signature can be sent.\nWhen vet402 reads the earlier payment on chain as\npaid, the plan is applied from it and the new signature is not used.\nA cron reads unfinished payments on chain and applies the plan without\na resend. Purchases are counted on\n`GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route\n`seller:plan-30d`). They are not in `paid_ledger` and not in\n`revenue_4w_atomic`. Every call to this route (the catalog, a host's\nprice, and a signature) is limited to 30 a minute per caller; past that\nthe call is 429 `rate_limited` with a `Retry-After` header, before\nsettle. `charged` is false, except when the call resends a signature\nvet402 already received for that host: then `charged` is true if it\nsettled or `unknown` if it is not finished; send that same signature\nagain after `Retry-After` to read the result. When vet402 cannot read\nits records for a signed call, `charged` is `unknown`. A host that is not in\nthe catalog is 404 `host_not_listed` for a new signature; a signature\nalready received for it still returns its result.\n",
+        "operationId": "buySellerPlan",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "description": "seller host, lowercase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "description": "base64 JSON PaymentPayload (x402 v2, EIP-3009)",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Seller plan applied for the host. `renews` is false. `extended` is false when the same signature is sent again.\n"
+          },
+          "202": {
+            "description": "The same signature is still unresolved. Do not pay again. Send the same signature again after the `Retry-After` header (2 seconds).\n"
+          },
+          "400": {
+            "description": "host_invalid, host_required, or authorization_value_invalid (`payload.authorization.value` is not a decimal string of a positive integer, for example hex, a JSON number, negative, or with a fraction). Body `{ \"error\", \"charged\", \"detail\" }`. Not settled by this call. `charged` is false unless vet402 already received the same `from` and `nonce` for the host: then true if that payment settled, `unknown` if it is not finished or the records cannot be read.\n"
+          },
+          "402": {
+            "description": "Payment required, or the signature was refused before settle. charged false. `error` is a fixed reason code, never an internal error message.\n"
+          },
+          "403": {
+            "description": "host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled."
+          },
+          "404": {
+            "description": "host_not_listed (no listing the plan's re-measure can buy). charged false. No PAYMENT-REQUIRED header. Not settled."
+          },
+          "409": {
+            "description": "payment_already_used, authorization_conflict, or seller_plan_payment_open (an earlier payment for the host is not finished; resend that signature). charged false. Not settled.\n"
+          },
+          "429": {
+            "description": "rate_limited. Retry-After header. Not settled by this call. charged false, or true / unknown when the call resends a signature already received for the host.\n"
+          },
+          "503": {
+            "description": "seller_plan_not_ready (tables absent, or the receipt cannot be counted; not charged), facilitator_unconfigured, settlement_unknown, or temporarily_unavailable. When the rate limit cannot be read, charged is as on 429. When vet402 cannot read its payment records for a signed call, the body is `{ \"error\": \"temporarily_unavailable\", \"charged\": \"unknown\", \"detail\" }` with `Retry-After: 2`: nothing was settled by this call, but an earlier call with the same signature may have been; send the same signature again and do not sign a new payment.\n"
+          }
+        },
+        "security": [],
+        "summary": "Buy 30 days of the seller plan for one proven host",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/billing/seller-plan/proof": {
+      "post": {
+        "description": "JSON body `{ \"host\": \"<host>\" }`. Returns a token of 64 lowercase hex\ncharacters, `well_known_url`, and `expires_at`. The token is not the\nhost name. Place the token, with no other characters, at that URL.\nIssuing another token does not cancel a token that has not expired.\nAn unreadable host is 400 `host_invalid`. Each caller may issue 5\ntokens a minute; more is 429 `rate_limited`.\n",
+        "operationId": "issueSellerPlanProof",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "host, token, well_known_url, and expires_at."
+          },
+          "400": {
+            "description": "host_invalid."
+          },
+          "429": {
+            "description": "rate_limited."
+          },
+          "503": {
+            "description": "seller_plan_not_ready when the seller-plan tables are absent."
+          }
+        },
+        "security": [],
+        "summary": "Issue a host-proof token",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/billing/seller-plan/proof/confirm": {
+      "post": {
+        "description": "JSON body `{ \"host\": \"<host>\" }`. vet402 reads\n`https://<host>/.well-known/vet402-seller-plan` over HTTPS with no\nredirect. The body must be the token issued for that host and no\nother characters. A match records the host as proven. A mismatch, a\nredirect, or another host's token is 403 `host_not_proven`. Each\ncaller may confirm 5 times a minute; more is 429 `rate_limited` and\nvet402 does not read the host.\n",
+        "operationId": "confirmSellerPlanProof",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "host": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ok true and host."
+          },
+          "400": {
+            "description": "host_invalid."
+          },
+          "403": {
+            "description": "host_not_proven."
+          },
+          "429": {
+            "description": "rate_limited."
+          },
+          "503": {
+            "description": "seller_plan_not_ready when the seller-plan tables are absent."
+          }
+        },
+        "security": [],
+        "summary": "Confirm a host by reading its well-known token",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
     "/api/v1/census/summary": {
       "get": {
         "description": "Product spec §7.2 / §9.1. `settlements_raw` counts every indexed\nx402-related settlement in the window. `settlements_real` leaves out\nwash_flag self_deal, circular, test (wallets vet402 pays from), and\nmeasurement (the published list of other measurement services). Both\nnumbers are always returned together and never merged.\nAttribution and source breakdowns are included, with the definition\ntext in `definition`. `indexed_since` states how far back the index\nactually reaches — overall, per chain, and as a day count against the\nwindow that was asked for — so the period behind these numbers can be\nchecked from this response alone. Key-less; 60/min; cached 5 min.\n",
@@ -6415,7 +6862,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nNo query parameters other than `url` and `method`; duplicates or unknown\nnames are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`; bad `method` is 400 `invalid_method`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed and a key does not change the answer. A request that\nsends an Authorization header gets `x-vet402-key` back: `valid`,\n`invalid` (a Bearer key vet402 checked and refused), `ignored` (not a\nBearer key) or `unchecked` (the key store could not be read). An invalid\nkey is not a 401 here: the answer is still returned, and the 200 body\ncarries `api_key` with `status: \"invalid\"`, `used: false`, a `message`\nand links to manage or get a key. Keyed routes such as\n`GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\n`url` must be an absolute https URL (up to 2048 characters), like MCP\n`check_x402_seller`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed and a key does not change the answer. A request that\nsends an Authorization header gets `x-vet402-key` back: `valid`,\n`invalid` (a Bearer key vet402 checked and refused), `ignored` (not a\nBearer key) or `unchecked` (the key store could not be read). An invalid\nkey is not a 401 here: the answer is still returned, and the 200 body\ncarries `api_key` with `status: \"invalid\"`, `used: false`, a `message`\nand links to manage or get a key. Keyed routes such as\n`GET /api/v1/decision` answer 401 `invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -6435,6 +6882,16 @@
             "required": false,
             "schema": {
               "pattern": "^[A-Za-z]{1,10}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional CAIP-2 or slug. When several listings share this URL and method, picks the active row on that chain. If that chain has no active listing, recommendation is null, network_unmatched is true, and the other listings are in same_resource_listings. When omitted, prefers active Base (SDK default, eip155:8453) before the sibling pick order. Ignored when endpoint pins one listing id. An unrecognized value is 400 invalid_network.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           }
@@ -6489,7 +6946,8 @@
                         },
                         "expected": {
                           "enum": [
-                            "method"
+                            "method",
+                            "network"
                           ],
                           "type": "string"
                         },
@@ -6503,10 +6961,43 @@
                 }
               }
             },
-            "description": "invalid_query, invalid_url or invalid_method."
+            "description": "invalid_query, invalid_url, invalid_method or invalid_network."
           },
           "429": {
-            "description": "Rate limited"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "rate_limited"
+                      ],
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "paid_check_network": {
+                      "example": "Base",
+                      "type": "string"
+                    },
+                    "paid_check_price_usdc": {
+                      "example": "0.0020",
+                      "type": "string"
+                    },
+                    "paid_check_url": {
+                      "format": "uri",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Per-IP minute cap (`rate_limited`, same bucket as GET /api/v1/resolve). The body keeps `error: rate_limited` and adds `message`, `paid_check_url`, `paid_check_price_usdc` and `paid_check_network` pointing at GET /api/v1/paid/check (x402 USDC on Base, no per-minute cap). An API key does not raise this cap."
           },
           "503": {
             "description": "Store unavailable"
@@ -6751,7 +7242,18 @@
       "post": {
         "description": "Send the 402 an x402 seller returned, before you sign a payment. No API key.\nThe body is the 402 JSON body itself (with `accepts`), or\n`{ \"challenge\": <402 body or the base64 PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }`.\nx402 v1 accepts (`network: \"base\"`, `maxAmountRequired`, `resource`) and v2 accepts are read.\nThe listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.\nThe 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`\ncome from the same cached read as `GET /api/v1/check` and are not changed.\n`accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the\nsame function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).\nThe words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,\n`payee_unverified_on_rail`, `price_unverified`, `evidence_unavailable`. `terms_match` is null with\n`resource_uncatalogued` when the URL is not in the catalog. An accept vet402 cannot read (amount not an\ninteger string, or payTo, scheme or asset missing) is `evidence_unavailable`. This route does not apply caller limits\nsuch as a per-transaction ceiling, and it does not pay.\nCounts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the\nsame RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.\n`Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response\n(rate limit and lookup included, network and platform routing not included).\nvet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.\nvet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).\n",
         "operationId": "presignCheckX402Challenge",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "Optional CAIP-2 or published slug, read the same way as GET /api/v1/check. An unrecognized value is 400 invalid_network. Omitted network prefers the active Base listing.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7133,7 +7635,7 @@
     },
     "/api/v1/decision": {
       "get": {
-        "description": "Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.\nWithout a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check` (and the /check page), `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. After that the call answers\n402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the\ndaily cap does not apply and each 200 draws one unit from the monthly quota (X-RateLimit-* headers).\nA keyed call that does not answer 200 gives its unit back.\nResponses are not shared across callers (`Cache-Control: private, no-store`).\nUse either path. When `not_in_catalog` is true, the body includes `diagnose_url`.\n",
+        "description": "Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.\nWithout a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check`\n(and the /check page), `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers\n402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.\nA URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the\ndaily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).\nA keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.\nResponses are not shared across callers (`Cache-Control: private, no-store`).\nUse either path. When `not_in_catalog` is true, the body includes `diagnose_url`.\n",
         "operationId": "decisionX402Seller",
         "parameters": [
           {
@@ -7155,6 +7657,16 @@
               "pattern": "^[A-Za-z]{1,10}$",
               "type": "string"
             }
+          },
+          {
+            "description": "Same as GET /api/v1/check. An unrecognized value is 400 invalid_network.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7174,13 +7686,16 @@
             }
           },
           "400": {
-            "description": "invalid_query, invalid_url or invalid_method."
+            "description": "invalid_query, invalid_url, invalid_method or invalid_network."
           },
           "401": {
             "description": "invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance."
           },
+          "402": {
+            "description": "keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED."
+          },
           "429": {
-            "description": "Rate limited"
+            "description": "Rate limited, or keyless_daily_limit when no Base payment rail is configured"
           },
           "503": {
             "description": "Store unavailable"
@@ -7402,7 +7917,7 @@
         "operationId": "getDeliverySellersFeed",
         "parameters": [
           {
-            "description": "CAIP-2 chain id vet402 recognizes (for example `eip155:5042`). Keeps rows whose catalog network matches or vet402 signed a purchase on that chain in the window. Row `network` is still the catalog listing network.",
+            "description": "CAIP-2 chain id vet402 recognizes (for example `eip155:8453`). Keeps rows whose catalog network matches or vet402 signed a purchase on that chain in the window. Row `network` is still the catalog listing network. An unrecognized value is 400 invalid_network.",
             "in": "query",
             "name": "network",
             "schema": {
@@ -8237,7 +8752,7 @@
     },
     "/api/v1/find": {
       "get": {
-        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a short query string. Returns up to three sellers that passed the delivery rule,\nranked by Wilson 95% lower bound. One find-only store read per request aggregates paid\nattempts, applies the 80% delivered cutoff, matches the term on those listings, orders by\nWilson lower bound, then LIMITs before the handler ranks up to three. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
+        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
         "operationId": "findX402Alternatives",
         "parameters": [
           {
@@ -8251,7 +8766,7 @@
             }
           },
           {
-            "description": "A single search term (3 to 80 characters).",
+            "description": "A job in plain words, or one word (3 to 80 characters).",
             "in": "query",
             "name": "q",
             "required": false,
@@ -8271,6 +8786,49 @@
                     "alternatives": {
                       "items": {
                         "properties": {
+                          "call_with": {
+                            "description": "How to call this seller. query and body are an example from the catalog or from a vet402 purchase when that shape is recorded, otherwise null with reason.",
+                            "properties": {
+                              "body": {
+                                "description": "Example JSON body, or null.",
+                                "nullable": true
+                              },
+                              "method": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "query": {
+                                "additionalProperties": true,
+                                "nullable": true,
+                                "type": "object"
+                              },
+                              "reason": {
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "source": {
+                                "enum": [
+                                  "purchase",
+                                  "catalog"
+                                ],
+                                "nullable": true,
+                                "type": "string"
+                              },
+                              "url": {
+                                "format": "uri",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "method",
+                              "url",
+                              "query",
+                              "body",
+                              "source",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
                           "delivered_30d": {
                             "type": "integer"
                           },
@@ -8288,12 +8846,21 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "next": {
+                            "description": "The rank to call when this seller does not deliver. Null on the last.",
+                            "nullable": true,
+                            "type": "integer"
+                          },
                           "paid_attempts_30d": {
                             "type": "integer"
                           },
                           "price_usd": {
                             "nullable": true,
                             "type": "number"
+                          },
+                          "rank": {
+                            "description": "Call order, starting at 1.",
+                            "type": "integer"
                           },
                           "record_url": {
                             "format": "uri",
@@ -8323,7 +8890,10 @@
                           "text_source",
                           "delivered_30d",
                           "paid_attempts_30d",
-                          "record_url"
+                          "record_url",
+                          "rank",
+                          "next",
+                          "call_with"
                         ],
                         "type": "object"
                       },
@@ -10972,6 +11542,53 @@
         ]
       }
     },
+    "/api/v1/observatory/purchases-by-day": {
+      "get": {
+        "description": "Counts of vet402 paid purchase attempts, settled purchases and delivered\npurchases, grouped by UTC calendar day and by the chain where payment\nhappened (pu.network). The definitions match l1.attempts, l1.settled\nand l1.delivered on GET /api/v1/observatory/state\n(l1-public-aggregate.ts and delivery.ts). Rows hidden by blind_until,\nand purchases on vet402_delivery_ledger endpoints, are excluded the same\nway as on state.\n\nQuery `days` is an optional decimal integer from 1 through 90; the\ndefault is 30. Values outside that range or non-integers such as `30.0`\nor `1e2` are 400 `invalid_days`. Optional `network` follows the same\nparsing as GET /api/v1/check (`base`, `celo`, `arc`, or a known CAIP-2\nid). An unknown network is 400 `invalid_network`.         With no `network`,\neach chain with activity in the window is listed. With `network`, one\nchain is returned and missing days are zero-filled.\n\nNo API key. 30 requests per minute per IP. Responses may be cached up\nto 10 minutes at the edge (`s-maxage=600`).\n",
+        "operationId": "getObservatoryPurchasesByDay",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 90,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Optional chain filter (legacy slug or CAIP-2).",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-chain UTC day series with totals and field definitions"
+          },
+          "400": {
+            "description": "invalid_days or invalid_network"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Vet402 purchase counts per UTC day and payment chain",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/observatory/requests": {
       "post": {
         "description": "Queues one catalog endpoint for the next daily probe run (queued\nendpoints are measured first; results publish through the normal\ngate). Pending requests per endpoint collapse to one. 5/min.\n",
@@ -12453,7 +13070,7 @@
     },
     "/api/v1/paid/check": {
       "get": {
-        "description": "The same fields as `GET /api/v1/check` for one seller URL, plus `history`\n(published verdict transitions and correction rows for that seller host,\nnewest first), without the per-IP minute cap: ALLOW, WARN or BLOCK from\npurchases vet402 made with its own money, with the transaction linked\nwhere one exists. 0.002 USDC per answered call, no account.\nWithout a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`\n(base64 JSON, also the body), scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\nEIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402\ncarries `extensions.bazaar`. When the Solana rail is on, the same 402\nalso carries an MPP `WWW-Authenticate: Payment` challenge.\nA URL with no record (`not_in_catalog: true`) and any non-200 answer are\nreturned with `charged: false` and nothing is settled.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or\n`Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing\nwhen the facilitator reports it. `unknown` means the facilitator gave no\nclear answer and the payment may or may not have moved.\n",
+        "description": "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.\nThe same fields as `GET /api/v1/check` for one seller URL, plus `history`\n(published verdict transitions and correction rows for that seller host,\nnewest first).\nWithout a payment header the answer is 402. x402 v2: `PAYMENT-REQUIRED`\n(base64 JSON, also the body), scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\nEIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402\ncarries `extensions.bazaar`. When the Solana rail is on, the same 402\nalso carries an MPP `WWW-Authenticate: Payment` challenge.\nA URL with no record (`not_in_catalog: true`) and any non-200 answer are\nreturned with `charged: false` and nothing is settled.\n`X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or\n`Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing\nwhen the facilitator reports it. `unknown` means the facilitator gave no\nclear answer and the payment may or may not have moved.\n",
         "operationId": "checkX402SellerPaid",
         "parameters": [
           {
@@ -12488,7 +13105,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The check document plus `history`. X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
+            "description": "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled` or `unknown`; a no-record answer carries `charged: false`."
           },
           "400": {
             "description": "invalid_query, invalid_url or invalid_method (charged false)"
@@ -12507,7 +13124,7 @@
           }
         },
         "security": [],
-        "summary": "Paid per call over x402 — before your agent pays an x402 URL, what vet402 recorded when it paid that seller",
+        "summary": "Did this x402 seller deliver when vet402 paid it",
         "tags": [
           "Observatory"
         ],
@@ -12520,6 +13137,73 @@
           "protocols": [
             "x402",
             "mpp"
+          ]
+        }
+      }
+    },
+    "/api/v1/paid/find": {
+      "get": {
+        "description": "Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.\nThe same document as `GET /api/v1/find` for one `q` or one `url`.\nWithout a payment header the answer is 402. x402 v2. `PAYMENT-REQUIRED`\nis base64 JSON and is also the body. Scheme `exact`, network `eip155:8453`,\nasset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,\npayTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. EIP-3009 via the\nCoinbase CDP facilitator. The 402 carries `extensions.bazaar`.\nA call with no matching seller is returned with `charged: false` and\nnothing is settled. A settled call returns the find document with\n`X-Payment-Status: settled` and `PAYMENT-RESPONSE`.\nThe same signed authorization sent again, after that payment settled,\nreturns the find for the original `q` or `url` with\n`X-Payment-Status: already_settled` and the original `PAYMENT-RESPONSE`.\nIt does not settle again and it is not a 402. A different `q` or `url`\non a settled authorization returns that original find, not a new charge.\nA different `q` or `url` before the payment has settled is 409\n`payment_bound_to_another_request`: nothing is settled and the find is not returned.\nThe first settled 200 is counted in `client_usage_daily` as `paid:find`.\nA resend marked `already_settled` is not counted again.\n",
+        "operationId": "findX402SellersPaid",
+        "parameters": [
+          {
+            "description": "The job in plain words (3 to 80 characters). Send q or url, not both.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 3,
+              "type": "string"
+            }
+          },
+          {
+            "description": "An https seller URL. Send q or url, not both.",
+            "in": "query",
+            "name": "url",
+            "required": false,
+            "schema": {
+              "maxLength": 2048,
+              "type": "string"
+            }
+          },
+          {
+            "description": "base64 JSON PaymentPayload (x402 v2, EIP-3009).",
+            "in": "header",
+            "name": "PAYMENT-SIGNATURE",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The find document. X-Payment-Status is settled when a payment was just taken, or already_settled when the same authorization is sent again. charged false when no seller matched and nothing was settled."
+          },
+          "400": {
+            "description": "invalid_query or invalid_url. Nothing was settled."
+          },
+          "402": {
+            "description": "Payment required or refused. Nothing was settled for this call."
+          },
+          "503": {
+            "description": "paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, temporarily_unavailable, or answer_unavailable after a payment already settled."
+          }
+        },
+        "security": [],
+        "summary": "Which x402 API will actually deliver for this task",
+        "tags": [
+          "Observatory"
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "0.002",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            "x402"
           ]
         }
       }
@@ -13987,12 +14671,22 @@
             }
           },
           {
-            "description": "Since 2026-09-29. For a URL `q`, look the Resource up under this HTTP\nmethod only (case-insensitive) instead of GET then POST. A caller that\nis about to pay uses it to get the canonical `resource_id` of the\nmethod it will pay with. Anything but 1–10 letters is 400 `invalid_method`.\n",
+            "description": "Since 2026-09-29. For a URL `q`, look the Resource up under this HTTP\nmethod only (case-insensitive) instead of GET then POST. A caller that\nis about to pay uses it to get the canonical `resource_id` of the\nmethod it will pay with. Anything but 1–10 letters is 400 `invalid_method`.\nSince 2026-12-16: when no row exists for this method but the same\ncanonical URL is listed under another method, `resource` stays absent\nand `method_fallback` carries that row (`matched_method`,\n`requested_method`, `resource`). When `resource` is absent and\n`method_fallback` is present, the catalog lists this URL under another\nmethod only. Do not use that listing's decision as is for a payment with\nthe method you asked for (for example a POST payment).\n",
             "in": "query",
             "name": "method",
             "required": false,
             "schema": {
               "pattern": "^[A-Za-z]{1,10}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional CAIP-2 or published slug. When several listings share the same\nURL and method, chooses the active row on that chain, the same way as\n`GET /api/v1/check`. If that chain has no active listing, the resource is\nomitted (the decision route then answers recommendation null and\nnetwork_unmatched true). Omitting `network` prefers active Base before\nthe pick order. Invalid values are 400 `invalid_network`.\n",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           }
@@ -14031,7 +14725,8 @@
                         "expected": {
                           "enum": [
                             "q",
-                            "method"
+                            "method",
+                            "network"
                           ],
                           "type": "string"
                         },
@@ -14063,7 +14758,7 @@
                 }
               }
             },
-            "description": "`invalid_query`. Sent when `q` is missing, empty or over 2048 chars,\nwhen `q` has a shape the classifier cannot place (`kind: unknown`),\nand when `q` is a URL that is not an absolute https URL (an\n`http://` URL, or a host/path with no scheme). `message` says which,\nin words (e.g. \"url must be an absolute https URL\"); `suggestion`,\nwhen present, is the corrected `q` to send (e.g. `https://` added);\n`accepted` lists the forms `q` can take. When `q` was readable the\nbody also carries `query` (`{ kind, value }`) so the caller can see\nhow it was read. `expected: \"q\"` names the parameter.\n`invalid_method` (since 2026-09-29, `expected: \"method\"`) when\n`method` is not 1–10 letters.\n"
+            "description": "`invalid_query`. Sent when `q` is missing, empty or over 2048 chars,\nwhen `q` has a shape the classifier cannot place (`kind: unknown`),\nand when `q` is a URL that is not an absolute https URL (an\n`http://` URL, or a host/path with no scheme). `message` says which,\nin words (e.g. \"url must be an absolute https URL\"); `suggestion`,\nwhen present, is the corrected `q` to send (e.g. `https://` added);\n`accepted` lists the forms `q` can take. When `q` was readable the\nbody also carries `query` (`{ kind, value }`) so the caller can see\nhow it was read. `expected: \"q\"` names the parameter.\n`invalid_method` (since 2026-09-29, `expected: \"method\"`) when\n`method` is not 1–10 letters.\n`invalid_network` (`expected: \"network\"`) when `network` is not a\nCAIP-2 id or a published slug such as base or solana.\n"
           },
           "429": {
             "description": "Rate limited"
@@ -14127,7 +14822,7 @@
     },
     "/api/v1/resources/{resourceId}/decision": {
       "get": {
-        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit. 1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\n",
+        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit. 1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together with\n`GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.\nA resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\n",
         "operationId": "getResourceDecision",
         "parameters": [
           {
@@ -14169,6 +14864,16 @@
                 "v1",
                 "v2"
               ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional CAIP-2 or published slug. Chooses the active listing on that chain. If the resource exists but that chain has no active listing, the body is recommendation null, network_unmatched true, degraded false, and reason_codes []. An unrecognized value is 400 invalid_network. Omitted network prefers the active Base listing.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
               "type": "string"
             }
           },
@@ -15734,6 +16439,87 @@
         ]
       }
     },
+    "/api/v1/spending-halt": {
+      "get": {
+        "description": "A one-bit read for vet402's own monitor: whether vet402 has stopped its\nown purchases right now. vet402 reads the stop on every call and does\nnot cache the answer. If the stop cannot be read, `spending_halted` is\ntrue. The reason for the stop is not returned. Free, without a key,\nand not counted against the keyless daily free tier. 60 requests per\nminute per IP. HEAD answers the same status and headers without a body.\n",
+        "operationId": "getSpendingHalt",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "as_of": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "spending_halted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "spending_halted",
+                    "as_of"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stop as read now. `Cache-Control` is `no-store`."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "rate_limited"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Over 60 requests per minute from this IP. The body does not carry `spending_halted`."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "temporarily_unavailable"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The rate limit store could not be reached. The body does not carry `spending_halted`."
+          }
+        },
+        "security": [],
+        "summary": "One-bit spending halt read for vet402's own monitor",
+        "tags": [
+          "System"
+        ]
+      }
+    },
     "/api/v1/stats/badge-fetches": {
       "get": {
         "description": "Daily tallies of GET /api/badge/** image responses, grouped by referer host\nname (not path or IP). `days` defaults to 7. Non-integers use the default.\nInteger values are clamped to 1..365. The response `days` field is the value actually used.\n",
@@ -16374,7 +17160,7 @@
     },
     "/api/v1/usage/weekly": {
       "get": {
-        "description": "One UTC week starting Monday, one row per client name. keyless_calls counts\n200 answers made without an API key (client_usage_daily). keyed_calls counts\n200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,\nGET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).\nnew_keys counts API keys whose first authenticated call fell in the week, under\nthe client of the first keyed call recorded for that key, or unattributed when\nnone was recorded. paid_calls and paid_amount_atomic count calls paid over x402\nor MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats\nthe week's totals from the payment ledger, which has no client name.\nClients self-monitor, crawler, site and rate_limited and vet402's own monitors are\nleft out. Client names come from the caller's User-Agent and can be spoofed.\nThe response holds no key id, owner, User-Agent or IP.\nkeyed_calls and new_keys are null with keyed_withheld true for a client whose\nkeys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic\nare null with paid_withheld true for a client with 1 or 2 paid calls, or when fewer\nthan 3 wallets paid that week. Withheld figures are summed in withheld_combined\nunder the same rule, and a total that would reveal a withheld figure is null.\nKey-less counts are shown in full.\nKey-less. 60 requests per minute.\n",
+        "description": "One UTC week starting Monday, one row per client name. keyless_calls counts\n200 answers made without an API key (client_usage_daily). keyed_calls counts\n2xx answers made with a valid API key on the API routes that take one (the Pro\npurchase aside) and on MCP tool calls (client_usage_keyed_daily).\nnew_keys counts API keys whose first authenticated call fell in the week, under\nthe client of the first keyed call recorded for that key, or unattributed when\nnone was recorded.         paid_calls and paid_amount_atomic count calls paid over x402\nor MPP that got an answer, in USDC base units with 6 decimals. paid_ledger repeats\nthe week's totals from the payment ledger, which has no client name.\npro_usdc_30d counts 49 USDC Pro purchases that week (ledger route\n`pro:usdc-30d`), without vet402's own wallets, and not inside paid_ledger.\nfrom_keyless inside pro_usdc_30d counts ledger route `pro:keyless-30d` the same way.\nBoth counts leave out wallets vet402 pays from and keys labeled self. When either\ncount is null, pro.external_new.usdc, pro.external_active.usdc and\npro.revenue_atomic.usdc_external are suppressed_lt3.\nClients self-monitor, crawler, site and rate_limited and vet402's own monitors are\nleft out. Client names come from the caller's User-Agent and can be spoofed.\nThe response holds no key id, owner, User-Agent or IP.\nkeyed_calls and new_keys are null with keyed_withheld true for a client whose\nkeys that week belong to fewer than 3 key owners. paid_calls and paid_amount_atomic\nare null with paid_withheld true for a client with 1 or 2 paid calls, or when fewer\nthan 3 wallets paid that week. Withheld figures are summed in withheld_combined\nunder the same rule, and a total that would reveal a withheld figure is null.\nKey-less counts are shown in full.\nkeyless_daily_limit_calls counts answers past the free key-less cap, summed across that UTC week\n(HTTP 402 when a payment rail is configured, HTTP 429 when it is not).\nThose rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.\nkeyless_daily_limit_calls counts HTTP answers and leaves MCP tools out. keyless_daily_limit_by_route splits the same rows\nby the route that answered (for example rest:decision or decision, and mcp:<tool> or mcp:other_tool\nfor MCP tools), and keyless_daily_limit_mcp_calls sums the MCP tools, which answer isError instead of an HTTP status.\nkeyless_daily_limit_check puts caller_days_over_limit_incl_uncapped (caller-days in keyless_caller_daily with more than\nlimit answers of 200) next to caller_days_used_up (caller-days that used the last free call). keyless_caller_daily also counts\nthe MCP tool check_x402_seller, which is outside the cap, so the first figure and the per-day figures below include calls the\ncap does not count. possible_gap is true when the first goes above the second: a reason to look, not proof of a gap in the cap.\ncaller_max_by_day is, for each UTC day of the week in the distribution, the highest\ncount of 200 answers from one caller (no caller hash, no IP address), and days_with_caller_over_limit_incl_uncapped counts the days on which one\ncaller went above the limit. null means not readable, which is different from 0.\npro splits new and still-active Pro by USDC and card. Wallets vet402 pays from and keys labeled\nself are own, and other buyers are external. The USDC side counts route pro:usdc-30d and route\npro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card counts stay not_applied until a subscription\nledger exists. A missing payment ledger is not_applied, which is different from 0.\nrevenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending\nwith this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic.\nkeyless_caller_daily is the distribution of key-less check and decision calls per UTC day.\nThe caller is a sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes.\nThe IP address is not stored and callers cannot be tied across days.\nKey-less. 60 requests per minute.\n",
         "operationId": "getWeeklyClientUsage",
         "parameters": [
           {
@@ -16454,6 +17240,210 @@
                       },
                       "type": "array"
                     },
+                    "keyless_caller_daily": {
+                      "properties": {
+                        "callers_at_least": {
+                          "nullable": true,
+                          "properties": {
+                            "20": {
+                              "type": "integer"
+                            },
+                            "30": {
+                              "type": "integer"
+                            },
+                            "50": {
+                              "type": "integer"
+                            },
+                            "100": {
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "days_elapsed": {
+                          "type": "integer"
+                        },
+                        "days_observed": {
+                          "type": "integer"
+                        },
+                        "days_until_full_week": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "first_full_week_start": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "full_week_needs_utc_days": {
+                          "example": 7,
+                          "type": "integer"
+                        },
+                        "missing": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "observed_from": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "rank": {
+                          "nullable": true,
+                          "properties": {
+                            "1": {
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "5": {
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "10": {
+                              "nullable": true,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "not_applied",
+                            "collecting",
+                            "partial",
+                            "ready"
+                          ],
+                          "type": "string"
+                        },
+                        "top10": {
+                          "nullable": true,
+                          "properties": {
+                            "max": {
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "n": {
+                              "type": "integer"
+                            },
+                            "p50": {
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "p90": {
+                              "nullable": true,
+                              "type": "integer"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "status"
+                      ],
+                      "type": "object"
+                    },
+                    "keyless_daily_limit_by_route": {
+                      "additionalProperties": {
+                        "type": "integer"
+                      },
+                      "description": "The rows of keyless_daily_limit_calls and keyless_daily_limit_mcp_calls per route for that UTC week. A route with no row is left out (0).",
+                      "example": {
+                        "mcp:find_x402_sellers": 4,
+                        "rest:check": 12,
+                        "rest:decision": 3
+                      },
+                      "type": "object"
+                    },
+                    "keyless_daily_limit_calls": {
+                      "description": "Answers past the free key-less cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.",
+                      "type": "integer"
+                    },
+                    "keyless_daily_limit_check": {
+                      "properties": {
+                        "caller_days_over_limit_incl_uncapped": {
+                          "description": "Caller-days in keyless_caller_daily with more than limit answers of 200, check_x402_seller included. null when the distribution is not_applied or collecting.",
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "caller_days_used_up": {
+                          "description": "Caller-days that used the last free call of the daily cap. null when the cap is off or the week ends before the first recorded day.",
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "caller_max_by_day": {
+                          "description": "For each UTC day of the week in keyless_caller_daily, the highest count of 200 answers from one caller. No caller hash and no IP address. null when the distribution is not_applied or collecting.",
+                          "items": {
+                            "properties": {
+                              "day": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "max_calls": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "day",
+                              "max_calls"
+                            ],
+                            "type": "object"
+                          },
+                          "nullable": true,
+                          "type": "array"
+                        },
+                        "days_with_caller_over_limit_incl_uncapped": {
+                          "description": "UTC days of the week on which one caller got more than limit answers of 200. null when caller_max_by_day is null.",
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "limit": {
+                          "example": 100,
+                          "type": "integer"
+                        },
+                        "note": {
+                          "type": "string"
+                        },
+                        "possible_gap": {
+                          "description": "true when caller_days_over_limit_incl_uncapped is above caller_days_used_up. Not proof of a gap, because the first includes check_x402_seller, which the cap does not count. null when either is null.",
+                          "nullable": true,
+                          "type": "boolean"
+                        },
+                        "status": {
+                          "enum": [
+                            "ok",
+                            "cap_off",
+                            "not_comparable"
+                          ],
+                          "type": "string"
+                        },
+                        "used_up_observed_from": {
+                          "format": "date",
+                          "nullable": true,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "limit",
+                        "caller_days_over_limit_incl_uncapped",
+                        "caller_days_used_up",
+                        "used_up_observed_from",
+                        "possible_gap",
+                        "caller_max_by_day",
+                        "days_with_caller_over_limit_incl_uncapped",
+                        "note"
+                      ],
+                      "type": "object"
+                    },
+                    "keyless_daily_limit_mcp_calls": {
+                      "description": "MCP tool calls answered isError keyless_daily_limit in that UTC week. Not inside keyless_daily_limit_calls.",
+                      "type": "integer"
+                    },
                     "note": {
                       "type": "string"
                     },
@@ -16469,6 +17459,110 @@
                           "type": "integer"
                         },
                         "own_wallet_calls": {
+                          "type": "integer"
+                        },
+                        "withheld": {
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "pro": {
+                      "properties": {
+                        "external_active": {
+                          "$ref": "#/components/schemas/WeeklyProRailCount"
+                        },
+                        "external_new": {
+                          "$ref": "#/components/schemas/WeeklyProRailCount"
+                        },
+                        "own_active": {
+                          "$ref": "#/components/schemas/WeeklyProRailCount"
+                        },
+                        "own_key": {
+                          "enum": [
+                            "ok",
+                            "not_applied"
+                          ],
+                          "type": "string"
+                        },
+                        "own_new": {
+                          "$ref": "#/components/schemas/WeeklyProRailCount"
+                        },
+                        "revenue_4w_atomic": {
+                          "$ref": "#/components/schemas/WeeklyAtomicOrNotApplied"
+                        },
+                        "revenue_4w_own_atomic": {
+                          "$ref": "#/components/schemas/WeeklyAtomicOrNotApplied"
+                        },
+                        "revenue_atomic": {
+                          "properties": {
+                            "stripe_external": {
+                              "enum": [
+                                "not_applied"
+                              ],
+                              "type": "string"
+                            },
+                            "stripe_own": {
+                              "enum": [
+                                "not_applied"
+                              ],
+                              "type": "string"
+                            },
+                            "usdc_external": {
+                              "$ref": "#/components/schemas/WeeklyAtomicOrNotApplied"
+                            },
+                            "usdc_own": {
+                              "$ref": "#/components/schemas/WeeklyAtomicOrNotApplied"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "stripe": {
+                          "enum": [
+                            "not_applied"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "external_new",
+                        "external_active",
+                        "own_new",
+                        "own_active",
+                        "revenue_atomic",
+                        "revenue_4w_atomic",
+                        "revenue_4w_own_atomic",
+                        "stripe",
+                        "own_key"
+                      ],
+                      "type": "object"
+                    },
+                    "pro_usdc_30d": {
+                      "nullable": true,
+                      "properties": {
+                        "amount_atomic": {
+                          "nullable": true,
+                          "type": "string"
+                        },
+                        "from_keyless": {
+                          "description": "Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets and keys labeled self are left out. Null purchases when fewer than 3 wallets paid that route.",
+                          "properties": {
+                            "amount_atomic": {
+                              "nullable": true,
+                              "type": "string"
+                            },
+                            "purchases": {
+                              "nullable": true,
+                              "type": "integer"
+                            },
+                            "withheld": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "purchases": {
+                          "nullable": true,
                           "type": "integer"
                         },
                         "withheld": {
@@ -16575,9 +17669,16 @@
                     "withheld_combined",
                     "totals",
                     "paid_ledger",
+                    "pro_usdc_30d",
+                    "pro",
+                    "keyless_caller_daily",
                     "withholding",
                     "excluded_clients",
-                    "note"
+                    "note",
+                    "keyless_daily_limit_calls",
+                    "keyless_daily_limit_by_route",
+                    "keyless_daily_limit_mcp_calls",
+                    "keyless_daily_limit_check"
                   ],
                   "type": "object"
                 }
@@ -17055,6 +18156,47 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "plan_upgrade_required"
+                      ],
+                      "type": "string"
+                    },
+                    "x402_amount": {
+                      "example": "49000000",
+                      "type": "string"
+                    },
+                    "x402_network": {
+                      "example": "eip155:8453",
+                      "type": "string"
+                    },
+                    "x402_pay_to": {
+                      "example": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
+                      "type": "string"
+                    },
+                    "x402_url": {
+                      "example": "/api/v1/billing/pro/usdc",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "x402_url",
+                    "x402_network",
+                    "x402_amount",
+                    "x402_pay_to"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Plan upgrade required when a free key exceeds the seller-watch cap.\nThe body names how to pay 49 USDC on Base.\n"
+          },
           "409": {
             "description": "Per-key watch limit reached for this plan"
           },
@@ -17066,6 +18208,141 @@
           }
         },
         "summary": "Watch an agent or wallet (per-plan cap, Free 10, Pro 50, Scale 500)",
+        "tags": [
+          "Watchlist"
+        ]
+      }
+    },
+    "/api/v1/watchlist/sellers": {
+      "post": {
+        "description": "For an intermediary (facilitator, marketplace, listing site) that holds many sellers.\nEach entry may be a bare host, a resource key (`host/path`) or a full https URL; the host\nis taken from it. Every host goes through the same checks and the same per-key cap as a\nsingle seller watch (Free 3, Pro 50, Scale 500). Once the cap is reached, the remaining\nhosts are reported as `limit_reached` and nothing more is written. Each host in the request\ndraws one unit of the key's quota. Available when seller change alerts are enabled.\n",
+        "operationId": "addSellerWatchesBulk",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "hosts": {
+                    "items": {
+                      "maxLength": 253,
+                      "type": "string"
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "hosts"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "added": {
+                      "type": "integer"
+                    },
+                    "already_watched": {
+                      "type": "integer"
+                    },
+                    "limit_reached": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "items": {
+                        "properties": {
+                          "host": {
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "input": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "added",
+                              "already_watched",
+                              "duplicate_in_request",
+                              "invalid_host",
+                              "seller_not_found",
+                              "seller_self_watch",
+                              "limit_reached",
+                              "not_attempted"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "input",
+                          "host",
+                          "status"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "seller_change_alerts": {
+                      "properties": {
+                        "limit": {
+                          "type": "integer"
+                        },
+                        "used": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "used",
+                        "limit"
+                      ],
+                      "type": "object"
+                    },
+                    "upgrade": {
+                      "description": "Present on a free key when the cap stopped some hosts; how to pay for Pro.",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "added",
+                    "already_watched",
+                    "limit_reached",
+                    "seller_change_alerts",
+                    "results"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One result per input, in request order"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "The key's plan has no seller change alerts"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Watchlist store unavailable; `results` lists what was done before it stopped"
+          }
+        },
+        "summary": "Add up to 100 seller hosts to change alerts in one call",
         "tags": [
           "Watchlist"
         ]
@@ -17232,6 +18509,47 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "plan_upgrade_required"
+                      ],
+                      "type": "string"
+                    },
+                    "x402_amount": {
+                      "example": "49000000",
+                      "type": "string"
+                    },
+                    "x402_network": {
+                      "example": "eip155:8453",
+                      "type": "string"
+                    },
+                    "x402_pay_to": {
+                      "example": "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
+                      "type": "string"
+                    },
+                    "x402_url": {
+                      "example": "/api/v1/billing/pro/usdc",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error",
+                    "x402_url",
+                    "x402_network",
+                    "x402_amount",
+                    "x402_pay_to"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Plan upgrade required for a seller-change subscription on a plan\nwith no seller-watch cap. The body names how to pay 49 USDC on Base.\n"
           },
           "409": {
             "description": "Per-key webhook limit reached for this plan"
