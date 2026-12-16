@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { emptyRequiredInputSkipSummary } from "@/lib/observatory/required-input-skip";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const INDEX_SQL_FILE = path.join(__dirname, "..", "scripts", "sql", "2026-10-30-seller-retest-request-id-unique.sql");
@@ -437,6 +438,7 @@ if (!TEST_DB) {
       laneSkippedForTime: 0,
       gatewayPostBodyUnknownActive: null,
       gatewayPostBodyUnknownSignSkipped: 0,
+      ...emptyRequiredInputSkipSummary(),
       setupMs: null,
       pinnedActive: 0,
       pinnedFetchQueries: 0,

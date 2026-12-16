@@ -19,6 +19,8 @@ const ALLOW_RE = /blind-allow:\s*\S.{19,}/;
  */
 const FILE_ALLOW: Readonly<Record<string, string>> = {
   "src/lib/observatory/l1-runner.ts": "purchase writer and buyer, not a public reader of payer or tx",
+  "src/lib/observatory/required-input-skip.ts":
+    "L1 presign gate reads prior paid 400/422 bodyHead on the same endpoint only, not a public purchase listing",
   "src/lib/observatory/settlement-verifier.ts":
     "loads the real tx and payer to verify the chain, then passes that row to recordObservedPurchase and the ERC-8004 validation hook; not a public purchase listing",
   "src/lib/settlements/recover-late.ts": "internal late-settlement recovery, not a public reader",
