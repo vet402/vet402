@@ -123,9 +123,15 @@ function topicToAddress(topic: string): string {
   return `0x${topic.slice(-40)}`.toLowerCase();
 }
 
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
 function pickLeg(legs: Leg[], payer: string | null, normalize: (s: string) => string): Leg | null {
   const positive = legs.filter((leg) => leg.amount > 0n);
-  const pool = payer === null ? positive : positive.filter((leg) => normalize(leg.from) === normalize(payer));
+  // Celo で手数料を USDC で払うと、burn（宛先 0x0）と mint（送り元 0x0）が Transfer になる。支払いではない。
+  const candidates = positive.filter(
+    (leg) => normalize(leg.from) !== normalize(ZERO_ADDRESS) && normalize(leg.to) !== normalize(ZERO_ADDRESS),
+  );
+  const pool = payer === null ? candidates : candidates.filter((leg) => normalize(leg.from) === normalize(payer));
   let best: Leg | null = null;
   for (const leg of pool) {
     if (!best || leg.amount > best.amount) best = leg;
