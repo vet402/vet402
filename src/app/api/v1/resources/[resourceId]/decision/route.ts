@@ -430,9 +430,9 @@ async function executeResourceDecisionGet(
       const chain = usageChainOf(loaded.network);
       const recordKeyless = () => {
         recordClientUsage(request.headers, "decision", chain === "" ? undefined : chain);
-        recordRestHostLookup(request.headers, ref.canonical_url, false);
         // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
         scheduleKeylessCallerRecord(request.headers);
+        recordRestHostLookup(request.headers, ref.canonical_url, false);
       };
       // 支払いを求める前の読み（preview）は数えず、数え方だけ gate へ預ける（402 は gate が枠超えとして数える）。
       if (opts.preview) opts.deferUsage?.(recordKeyless);
