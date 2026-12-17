@@ -220,7 +220,7 @@ export default async function PrivacyPage() {
             </li>
             {/* 2026-12-14 特命A の発注（オーナー 14:21 承認の方針）。src/lib/api/host-lookup.ts・scripts/sql/2026-12-14-host-lookup-daily.sql */}
             <li>
-              <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-14): when a
+              <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-18): when a
               seller check (<code>/api/v1/check</code>, the <code>/check</code> page, <code>/api/v1/decision</code>,{" "}
               <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a URL) returns an answer,
               vet402 adds one to a count per UTC day, host name of the checked URL and caller kind (
