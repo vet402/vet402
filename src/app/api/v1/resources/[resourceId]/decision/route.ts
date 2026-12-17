@@ -17,6 +17,7 @@ import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from 
 import { SHA256_HEX_RE, parsePartyId, payeeId as toPartyId } from "@/lib/ids/canonical";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getEndpointWithNetwork, getResource, getResourceWithNetwork, hostListingSummary } from "@/lib/resolve/lookup";
+import { recordRestHostLookup } from "@/lib/api/host-lookup";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
@@ -431,6 +432,7 @@ async function executeResourceDecisionGet(
         recordClientUsage(request.headers, "decision", chain === "" ? undefined : chain);
         // WO-1（2026-11-29）: 週の呼び手の数にも入れる（呼び出しの大半がこの経路で、今まで数えていなかった）。
         scheduleKeylessCallerRecord(request.headers);
+        recordRestHostLookup(request.headers, ref.canonical_url, false);
       };
       // 支払いを求める前の読み（preview）は数えず、数え方だけ gate へ預ける（402 は gate が枠超えとして数える）。
       if (opts.preview) opts.deferUsage?.(recordKeyless);
@@ -440,6 +442,7 @@ async function executeResourceDecisionGet(
       recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));
       // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
       recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
+      recordRestHostLookup(request.headers, ref.canonical_url, true);
     }
     const res = finish(caller, await jsonDecision(result));
     res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
