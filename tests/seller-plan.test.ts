@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import type { Hex } from "viem";
 import { getAddress } from "viem";
-import { PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
+import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_PAY_TO, PRO_USDC_PRICE_ATOMIC } from "@/lib/billing/pro-usdc-plan";
 import {
   SELLER_PLAN_PATH,
   SELLER_PLAN_PERIOD_DAYS,
@@ -39,13 +39,17 @@ function payReq(host: string | null, headers: Record<string, string> = {}) {
   return req(path, headers);
 }
 
-async function sellerHeader(nonce: string, extra: { value?: string; to?: string; network?: string } = {}) {
+async function sellerHeader(
+  nonce: string,
+  extra: { value?: string; to?: string; network?: string; validAfter?: number; validBefore?: number } = {},
+) {
+  const nowSec = Math.floor(T0 / 1000);
   const value = extra.value ?? SELLER_PLAN_TIER_99.amountAtomic;
   const to = getAddress(extra.to ?? PRO_USDC_PAY_TO);
   const signed = await signAuthorization({
     nonce: nonce as Hex,
-    validAfter: T0 / 1000 - 600,
-    validBefore: T0 / 1000 + 600,
+    validAfter: extra.validAfter ?? nowSec - 600,
+    validBefore: extra.validBefore ?? nowSec + 600,
     value,
     to,
   });
@@ -235,6 +239,43 @@ test("a short amount, another network, or another payTo fails before settle", as
   }
   assert.equal(settles.length, 0);
   assert.equal(await d.store.periodEnd(HOST), null);
+});
+
+test("EIP-3009 window: standard shape validAfter 0 and validBefore now+120 is not refused as authorization_window_too_long", async () => {
+  const { deps, settles } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const nowSec = Math.floor(T0 / 1000);
+  const header = await sellerHeader(`0x${"61".repeat(32)}`, { validAfter: 0, validBefore: nowSec + 120 });
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), d);
+  const body = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(body));
+  assert.notEqual(body.error, "authorization_window_too_long");
+  assert.equal(settles.length, 1);
+});
+
+test(`EIP-3009 window: validBefore beyond now + ${PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC} is valid_before_too_late`, async () => {
+  const { deps, settles } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const nowSec = Math.floor(T0 / 1000);
+  const header = await sellerHeader(`0x${"62".repeat(32)}`, { validAfter: 0, validBefore: nowSec + 7200 });
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), d);
+  const body = await res.json();
+  assert.equal(res.status, 402, JSON.stringify(body));
+  assert.equal(body.error, "valid_before_too_late");
+  assert.equal(settles.length, 0);
+});
+
+test("EIP-3009 window: validAfter now−10 and validBefore now+3000 passes", async () => {
+  const { deps, settles } = world();
+  const d = deps();
+  await prove(d, HOST);
+  const nowSec = Math.floor(T0 / 1000);
+  const header = await sellerHeader(`0x${"63".repeat(32)}`, { validAfter: nowSec - 10, validBefore: nowSec + 3000 });
+  const res = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), d);
+  assert.equal(res.status, 200, await res.text());
+  assert.equal(settles.length, 1);
 });
 
 test("a lost settle response does not settle again, and a later chain read grants once", async () => {

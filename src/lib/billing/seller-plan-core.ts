@@ -751,7 +751,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
     return refuse(read.host, "valid_before_too_late");
   }
-  if (Number(auth.validBefore) - Number(auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC) {
+  if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
     return refuse(read.host, "authorization_window_too_long");
   }
   if (!(await checkSignature(payment))) return refuse(read.host, "signature_does_not_match_from");
