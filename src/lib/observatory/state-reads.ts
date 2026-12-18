@@ -16,6 +16,7 @@ import {
   getObservatoryStatsCached,
 } from "@/lib/observatory/cached-reads";
 import { getChainScope, getCoverageShare, getObservatoryStats, getObservatoryStatsByChain } from "@/lib/observatory/reader";
+import { catalogUsabilityOf } from "@/lib/observatory/catalog-usability";
 import { getMeasurementAge } from "@/lib/observatory/measurement-age";
 
 export function isNoDataCacheError(error: unknown): boolean {
@@ -46,6 +47,25 @@ export async function readStateAggregates() {
       getCoverageShare(),
       getMeasurementAge(),
     ]);
-    return { stats, byChain, chainScope, coverage, measurementAge, retrievedAt: new Date().toISOString() };
+    const retrievedAt = new Date().toISOString();
+    return {
+      stats: {
+        ...stats,
+        catalogUsability: catalogUsabilityOf(
+          {
+            totalEndpoints: stats.totalEndpoints,
+            onTemporaryHost: stats.onTemporaryHost,
+            publishedPassActive: stats.publishedPassActive,
+            l1: stats.l1,
+          },
+          retrievedAt,
+        ),
+      },
+      byChain,
+      chainScope,
+      coverage,
+      measurementAge,
+      retrievedAt,
+    };
   }
 }
