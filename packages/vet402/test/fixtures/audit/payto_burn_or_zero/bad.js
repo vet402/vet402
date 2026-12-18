@@ -1,0 +1,1 @@
+export const accept = { payTo: "0x0000000000000000000000000000000000000000", amount: "1" };

@@ -7,6 +7,7 @@
 #
 # What it runs (no API keys, no live calls; the only network is the npm registry):
 #   sdk:        npm ci -> npm run build -> npm test
+#   vet402:     npm ci -> npm run build                (mcp-server lockfile links ../vet402; dist must exist)
 #   mcp-server: npm ci -> npm run build -> npm test   (@vet402/sdk@^0.6.0; the lockfile links packages/sdk)
 #   demo:       npm test                              (imports packages/sdk/dist, nothing to install)
 #   root:       npm ci                                (kept for parity with CI's "examples" job; the A/B
@@ -70,6 +71,8 @@ run() {
 run "sdk: npm ci"                 packages/sdk                   npm ci
 run "sdk: npm run build"          packages/sdk                   npm run build
 run "sdk: npm test"               packages/sdk                   npm test
+run "vet402: npm ci"              packages/vet402                npm ci
+run "vet402: npm run build"       packages/vet402                npm run build
 run "mcp-server: npm ci"          packages/mcp-server            npm ci
 run "mcp-server: npm run build"   packages/mcp-server            npm run build
 run "mcp-server: npm test"        packages/mcp-server            npm test

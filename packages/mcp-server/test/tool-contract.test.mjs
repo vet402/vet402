@@ -114,6 +114,7 @@ test("the AST actually found the tools (no vacuous pass)", () => {
   const names = registeredTools().map((t) => t.name);
   assert.deepEqual(names.sort(), [
     "attest_x402_payment",
+    "audit_seller_code",
     "check_agent_trust",
     "check_payee_trust",
     // 製品定義書 §9.1（2026-09-02）: 新規統合は /decision を正規とする
