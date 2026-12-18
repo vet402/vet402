@@ -148,6 +148,16 @@ if (!TEST_DB) {
     return base.some((r) => r.id === POST_NO_BODY_ID) ? base : [...base, POST_NO_BODY];
   };
 
+  const purchaseRowsForRequest = async (requestId: string) =>
+    Number(
+      rowsOf(
+        await db.execute(sql`
+          SELECT count(*)::int AS n FROM x402_l1_purchases
+          WHERE raw_response_meta->>'sellerRequestId' = ${requestId}
+        `),
+      )[0]?.n ?? 0,
+    );
+
   const seedOnlyPending = async (pendingIds: readonly string[]) => {
     await db.execute(sql`TRUNCATE x402_l1_purchases RESTART IDENTITY`);
     for (const req of sellerCatalog()) {
@@ -207,6 +217,7 @@ if (!TEST_DB) {
 
   test("(a) POST・依頼に body 無し・402 に本文宣言無し: 署名しない・spent 0・post_body_not_declared", async () => {
     await seedOnlyPending([POST_NO_BODY_ID]);
+    const rowsBefore = Number(rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l1_purchases`))[0]?.n ?? 0);
     const url = srq.resolveSellerRetestUrl(POST_NO_BODY.url, PAYER);
     state.set(url, {});
     let signCalls = 0;
@@ -221,8 +232,10 @@ if (!TEST_DB) {
     assert.equal(summary.attempted, 0);
     assert.equal(summary.spentUnitsTotal, "0");
     assert.ok(summary.sellerRequestSkips.some((s) => s.id === POST_NO_BODY_ID && s.reason === "post_body_not_declared"));
-    const purchases = rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l1_purchases`))[0]?.n;
-    assert.equal(Number(purchases), 0);
+    assert.equal(await purchaseRowsForRequest(POST_NO_BODY_ID), 0);
+    // seedOnlyPending が他の依頼を済みにするために入れた行だけが残り、新しい行は1つも書かれない。
+    const rowsAfter = Number(rowsOf(await db.execute(sql`SELECT count(*)::int AS n FROM x402_l1_purchases`))[0]?.n ?? 0);
+    assert.equal(rowsAfter, rowsBefore);
   });
 
   test("(b) POST・依頼に body 無し・402 に bazaar input.body: 本文つきで買う", async () => {
