@@ -55,14 +55,15 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
       )
     : undefined;
   const path = `/x402/chains/${chain.slug}`;
+  const guidePublished = chain.guidePublished ?? GUIDE_UPDATED;
   const roster = await getChainSellerRosterForSlug(chain.slug).catch(() => null);
   const rosterRows = roster?.rows ?? [];
   const article = articleJsonLd({
     headline: chain.headline,
     description: chain.description,
     path,
-    datePublished: GUIDE_UPDATED,
-    dateModified: stats?.readAt?.slice(0, 10) ?? GUIDE_UPDATED,
+    datePublished: guidePublished,
+    dateModified: stats?.readAt?.slice(0, 10) ?? guidePublished,
   });
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -96,7 +97,7 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
               </Link>
             </span>
             <span>
-              Guide published <time dateTime={GUIDE_UPDATED}>{GUIDE_UPDATED}</time>
+              Guide published <time dateTime={guidePublished}>{guidePublished}</time>
             </span>
           </div>
         </div>

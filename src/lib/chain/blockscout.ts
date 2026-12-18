@@ -267,8 +267,13 @@ function getBlockscoutBaseUrl(chainId?: number): string {
   if (process.env.BLOCKSCOUT_API_URL && (chainId === undefined || chainId === DEFAULT_CHAIN_ID)) {
     return process.env.BLOCKSCOUT_API_URL;
   }
-  const chain = chainById(chainId ?? DEFAULT_CHAIN_ID);
-  return chain?.blockscoutApi ?? "https://base.blockscout.com/api";
+  const id = chainId ?? DEFAULT_CHAIN_ID;
+  const chain = chainById(id);
+  if (chain?.blockscoutApi) return chain.blockscoutApi;
+  if (chain && chain.blockscoutApi === null) {
+    throw new BlockscoutUnavailableError("blockscout_unsupported_chain", undefined, false);
+  }
+  return "https://base.blockscout.com/api";
 }
 
 function isEmptyResultMessage(message: string): boolean {

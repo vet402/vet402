@@ -27,6 +27,8 @@ export type GuideChain = {
   lead: readonly [string, string];
   title: string;
   description: string;
+  /** Article datePublished when this guide shipped after GUIDE_UPDATED (read-only chains). */
+  guidePublished?: string;
 };
 
 const EVM_TIE = "The purchase is tied to its settlement by the EIP-3009 authorization nonce.";
@@ -190,6 +192,7 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       lead,
       title: headline,
       description: readDescriptionOf(lead, "USDC", caip2),
+      guidePublished: "2026-12-18",
     };
   })(),
   (() => {
@@ -213,6 +216,7 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       lead,
       title: headline,
       description: readDescriptionOf(lead, "JPYC", caip2),
+      guidePublished: "2026-12-18",
     };
   })(),
   (() => {
