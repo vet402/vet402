@@ -4,6 +4,8 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 import { buildBatchIndex, resolvePayerForRow, type ProtectRpc } from "@/lib/protect/payer-resolve";
+import { payerHashConfigured } from "@/lib/protect/payer-hash";
+import { logServerInfoSafe } from "@/lib/util/log-safe";
 export type PayerWorkerDeps = {
   rpc?: ProtectRpc;
   latestBlock?: bigint;
@@ -35,8 +37,15 @@ export async function runProtectPayerResolveBatch(deps: PayerWorkerDeps = {}): P
 }> {
   const db = getDb();
   if (!db) return { scanned: 0, resolved: 0, skipped: true };
+  if (!payerHashConfigured()) {
+    logServerInfoSafe("protect.payer-worker", { skipped: true, reason: "payer_hash_secret_unconfigured" });
+    return { scanned: 0, resolved: 0, skipped: true };
+  }
   const rpc = deps.rpc;
-  if (!rpc) return { scanned: 0, resolved: 0, skipped: true };
+  if (!rpc) {
+    logServerInfoSafe("protect.payer-worker", { skipped: true, reason: "rpc_unconfigured" });
+    return { scanned: 0, resolved: 0, skipped: true };
+  }
   try {
     const raw = await db.execute(sql`
       SELECT po.id, po.payment_info_hash, po.item_index, po.lane, po.amount, po.verdict, po.reason_codes,

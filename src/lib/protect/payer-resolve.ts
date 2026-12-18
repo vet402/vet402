@@ -152,19 +152,25 @@ export async function resolvePayerForRow(
     row.verdict === "pass" ? row.captureTxHash : row.voidTxHash;
   let payer = await payerFromTx(rpc, tx);
   if (payer) {
-    return { payerKey: payerKeyFromAddress(chain, payer, pools), resolution: "tier1_tx" };
+    const payerKey = payerKeyFromAddress(chain, payer, pools);
+    if (payerKey) return { payerKey, resolution: "tier1_tx" };
+    return { payerKey: null, resolution: "unresolved" };
   }
   const batchRow = batch.batchByHash.get(row.paymentInfoHash.toLowerCase());
   if (batchRow) {
     const btx = batchRow.verdict === "pass" ? batchRow.captureTxHash : batchRow.voidTxHash;
     payer = await payerFromTx(rpc, btx);
     if (payer) {
-      return { payerKey: payerKeyFromAddress(chain, payer, pools), resolution: "tier2_batch_tx" };
+      const payerKey = payerKeyFromAddress(chain, payer, pools);
+      if (payerKey) return { payerKey, resolution: "tier2_batch_tx" };
+      return { payerKey: null, resolution: "unresolved" };
     }
   }
   payer = await payerFromLogs(rpc, row.paymentInfoHash, row.decidedAt, blockTimeSec, latestBlock);
   if (payer) {
-    return { payerKey: payerKeyFromAddress(chain, payer, pools), resolution: "tier3_logs" };
+    const payerKey = payerKeyFromAddress(chain, payer, pools);
+    if (payerKey) return { payerKey, resolution: "tier3_logs" };
+    return { payerKey: null, resolution: "unresolved" };
   }
   return { payerKey: null, resolution: "unresolved" };
 }

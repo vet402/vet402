@@ -6,6 +6,7 @@ export type BridgeErrorCode =
   | "E_SIGNATURE"
   | "E_IDEMPOTENCY_CONFLICT"
   | "E_RATE_LIMITED"
+  | "E_PAYLOAD_TOO_LARGE"
   | "E_BRIDGE_UNAVAILABLE";
 
 export function bridgeErrorResponse(

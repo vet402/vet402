@@ -19,7 +19,7 @@
 - `decide.ts` / `rules.ts` / `reason-codes.ts` Protect verdict adjustments
 - `find/rank.ts` second key `protect_adjusted_lower_bound`
 - MCP `get_agent_trust_profile`, `GET /api/v1/agent-trust`
-- L-12 / L-8 machine lists for affiliated exclusion beyond row flag
+- Wiring `aggregateProtectEvidence` with live `buildAffiliatedListsState` on request paths (P1a ships the lists module and evidence hook only)
 - Calling `aggregateProtectEvidence` from live decision/find paths
 
 ## Deferred to P1c
@@ -34,5 +34,13 @@
 - `POST /api/v1/protect-bridge/outcomes`, `GET /api/v1/protect-bridge/trust`
 - `src/lib/protect/evidence.ts` (pure aggregation)
 - `src/lib/protect/payer-resolve.ts` + cron route (not in `vercel.json`)
+
+### Payer resolve cron activation
+
+The `GET /api/cron/protect-payer-resolve` handler calls `runProtectPayerResolveBatch()` without an RPC client today, so each run logs a structured skip (`reason: rpc_unconfigured`) and does not touch outcomes. Enable production payer resolution only when all of the following hold:
+
+- A read-only chain RPC is injected into the worker (not wired in P1a cron).
+- `VET402_PAYER_HASH_SECRET` is set to at least 32 bytes (otherwise the worker skips and writes no `protect_outcome_payers_internal` rows).
+- Protect M55 is live in production and bridge ingest is filling `protect_outcomes`.
 - Discovery `client_usage_daily` routes; MCP `mcp:safe_pay_plan` count; funnel events
 - `scripts/sql/kpi-trust-layer.sql`
