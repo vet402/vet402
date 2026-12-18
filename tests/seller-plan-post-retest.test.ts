@@ -203,7 +203,7 @@ test("buyable SQL admits GET and POST only when declared_input records a sendabl
 
 test("seller plan purchase refusal names GET and declared POST, and a listed host is not that refusal", async () => {
   const detail = SELLER_PLAN_NOT_LISTED_DETAIL;
-  assert.match(detail, /\b(we|our|us)\b/);
+  assert.doesNotMatch(detail, /\b(we|our|us)\b/);
   assert.equal(detail.includes("—"), false);
   assert.equal(detail.includes(";"), false);
   assert.match(detail, /GET/);
@@ -212,7 +212,7 @@ test("seller plan purchase refusal names GET and declared POST, and a listed hos
   assert.match(detail, /USDC on Base/);
   assert.match(detail, /https/);
   assert.match(detail, /\$1\.00/);
-  assert.equal(detail.includes("vet402"), false);
+  assert.match(detail, /vet402/);
 
   const listedHost = "declared-post.example";
   const bareHost = "bare-post.example";
