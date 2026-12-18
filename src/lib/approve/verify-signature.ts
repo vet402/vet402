@@ -67,7 +67,8 @@ export async function verifyApprovalSignature(
   const auth = payload.authorization;
   if (auth.value !== terms.amount) return false;
   if (auth.to.toLowerCase() !== terms.payTo.toLowerCase()) return false;
-  if (BigInt(auth.validAfter) > BigInt(nowSec)) return false;
+  if (BigInt(auth.validAfter) > BigInt(nowSec + 30)) return false;
+  if (BigInt(auth.validAfter) < BigInt(nowSec - 120)) return false;
   if (BigInt(auth.validBefore) < BigInt(nowSec + 30)) return false;
   if (BigInt(auth.validBefore) > BigInt(nowSec + APPROVAL_AUTH_VALID_BEFORE_SEC + 60)) return false;
   try {

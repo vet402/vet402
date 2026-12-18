@@ -8,14 +8,17 @@ import { checkSeller } from "@/lib/mcp/tools";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { expiresAtFrom, insertApprovalRequest, newApprovalId } from "./store";
-import { termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
+import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
+
+export const AGENT_PURPOSE_MAX_LEN = 280;
 
 export type RequestPaymentApprovalInput = {
   url: string;
   method?: string;
   network?: string;
   max_amount_usd?: number;
+  agent_purpose?: string;
 };
 
 export type RequestPaymentApprovalResult =
@@ -64,7 +67,7 @@ export async function requestPaymentApproval(
   if (!live.ok) {
     return { ok: false, refused: true, reason: "Could not read a live 402 from this URL safely.", codes: ["unsafe_target"] };
   }
-  if (live.body.http_status !== 402 || !live.body.recommended_accept) {
+  if (live.body.http_status !== 402) {
     return {
       ok: false,
       refused: true,
@@ -73,8 +76,8 @@ export async function requestPaymentApproval(
     };
   }
 
-  const rec = live.body.recommended_accept;
-  if (rec.network !== APPROVAL_NETWORK) {
+  const baseTerms = pickBaseAcceptFromParsed(live.payableAccepts);
+  if (!baseTerms) {
     return {
       ok: false,
       refused: true,
@@ -83,13 +86,7 @@ export async function requestPaymentApproval(
     };
   }
 
-  const accept = {
-    scheme: rec.scheme,
-    network: rec.network,
-    amount: rec.amount,
-    asset: rec.asset,
-    payTo: rec.payTo,
-  };
+  const accept = baseTerms;
 
   const terms = termsFromLiveAndCheck(seller, accept, 2, null);
   if ("reason" in terms) {
@@ -107,7 +104,19 @@ export async function requestPaymentApproval(
     };
   }
 
-  // Ignore agent-supplied payTo (test: never read payTo from input — there is none).
+  let agentPurpose: string | null = null;
+  if (input.agent_purpose !== undefined) {
+    const trimmed = input.agent_purpose.trim();
+    if (trimmed.length > AGENT_PURPOSE_MAX_LEN) {
+      return {
+        ok: false,
+        refused: true,
+        reason: "agent_purpose is too long.",
+        codes: ["invalid_agent_purpose"],
+      };
+    }
+    agentPurpose = trimmed.length > 0 ? trimmed : null;
+  }
 
   const now = new Date();
   const expiresAt = expiresAtFrom(now);
@@ -128,6 +137,7 @@ export async function requestPaymentApproval(
     recommendation: seller.recommendation,
     checkAsOf: seller.as_of ? new Date(seller.as_of) : null,
     expiresAt,
+    agentPurpose,
   });
 
   return {

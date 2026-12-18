@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getDb } from "@/lib/db/client";
 import { getApprovalById } from "@/lib/approve/store";
+import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
 import ApproveWallet from "./ApproveWallet";
 
@@ -24,6 +25,9 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
   if (!db) notFound();
   const row = await getApprovalById(db, id);
   if (!row) notFound();
+
+  const method = row.method === "POST" ? "POST" : "GET";
+  const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method).catch(() => null);
 
   const amountUsd = (Number(BigInt(row.amount)) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
 
@@ -48,6 +52,39 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             <dt className="font-medium">vet402 recommendation</dt>
             <dd>{row.recommendation ?? "—"}</dd>
           </div>
+          {row.agentPurpose ? (
+            <div>
+              <dt className="font-medium">Agent note</dt>
+              <dd className="whitespace-pre-wrap break-words">{row.agentPurpose}</dd>
+            </div>
+          ) : null}
+          {vet402Record ? (
+            <div>
+              <dt className="font-medium">vet402 purchases of this listing</dt>
+              <dd>
+                Delivered: {vet402Record.delivered}
+                {vet402Record.last_delivered_at ? (
+                  <>
+                    {" "}
+                    · Last delivered: {vet402Record.last_delivered_at}
+                  </>
+                ) : null}
+                {vet402Record.receipts.length > 0 ? (
+                  <ul className="mt-1 list-disc pl-5">
+                    {vet402Record.receipts.map((r) => (
+                      <li key={r.receipt_sha256} className="break-all">
+                        <Link href={r.href} className="link">
+                          Purchase receipt {r.purchase_id}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="mt-1 block text-sm">No signed purchase receipts on file for this URL yet.</span>
+                )}
+              </dd>
+            </div>
+          ) : null}
           <div>
             <dt className="font-medium">Pay to</dt>
             <dd className="break-all">{row.payTo}</dd>

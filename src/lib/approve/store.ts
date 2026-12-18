@@ -103,6 +103,29 @@ export function expiresAtFrom(now: Date): Date {
 }
 
 /** 期限切れ header の掃除（best effort）。 */
+/** 承認済み header を 1 回だけ返す（取得した行から消す）。 */
+export async function takePaymentHeader(db: Db, id: string): Promise<{ name: string; value: string } | null> {
+  const rows = await db
+    .select({
+      name: paymentApprovalRequests.paymentHeaderName,
+      value: paymentApprovalRequests.paymentHeaderValue,
+    })
+    .from(paymentApprovalRequests)
+    .where(and(eq(paymentApprovalRequests.id, id), isNotNull(paymentApprovalRequests.paymentHeaderValue)))
+    .limit(1);
+  const pick = rows[0];
+  if (!pick?.name || !pick.value) return null;
+  const cleared = await db
+    .update(paymentApprovalRequests)
+    .set({ paymentHeaderName: null, paymentHeaderValue: null })
+    .where(
+      and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.paymentHeaderValue, pick.value)),
+    )
+    .returning({ id: paymentApprovalRequests.id });
+  if (cleared.length === 0) return null;
+  return { name: pick.name, value: pick.value };
+}
+
 export async function clearExpiredApprovalHeaders(db: Db): Promise<void> {
   const now = new Date();
   await db

@@ -6,7 +6,8 @@ import { pinnedFetch } from "@/lib/net/pinned-fetch";
 import { readBodyCapped } from "@/lib/net/read-capped";
 import { safeFetch, UnsafeTargetError, type SafeFetchOptions } from "@/lib/net/safe-fetch";
 import { resolve } from "@/lib/resolve/lookup";
-import { judgeChallenge, type DiagnoseBody, type DiagnoseCatalog, type JudgeInput } from "./judge";
+import { challengeAcceptsForPay, judgeChallenge, type DiagnoseBody, type DiagnoseCatalog, type JudgeInput } from "./judge";
+import type { ParsedAccept } from "./parse";
 import { parseChallengeText } from "./parse";
 import { readReadiness, type Readiness } from "./readiness";
 
@@ -31,7 +32,7 @@ export type DiagnoseLiveInput = {
 };
 
 export type DiagnoseLiveResult =
-  | { ok: true; body: DiagnoseBody }
+  | { ok: true; body: DiagnoseBody; payableAccepts: ParsedAccept[] }
   | { ok: false; status: 400; error: "unsafe_target" };
 
 function methodOf(method: string | undefined): "GET" | "POST" {
@@ -95,6 +96,7 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
       return {
         ok: true,
         body: judgeChallenge({ ...judgeBase(), httpStatus: null, headers: new Headers(), bodyText: "", catalog }),
+        payableAccepts: [],
       };
     }
 
@@ -117,16 +119,18 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
         }
       }
     }
+    const judged = {
+      ...judgeBase(),
+      httpStatus: response.status,
+      headers: response.headers,
+      bodyText,
+      catalog,
+      readiness,
+    };
     return {
       ok: true,
-      body: judgeChallenge({
-        ...judgeBase(),
-        httpStatus: response.status,
-        headers: response.headers,
-        bodyText,
-        catalog,
-        readiness,
-      }),
+      body: judgeChallenge(judged),
+      payableAccepts: challengeAcceptsForPay(judged),
     };
   } finally {
     clearTimeout(timer);

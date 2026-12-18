@@ -337,6 +337,7 @@ export const requestPaymentApprovalInput = z.object({
     .describe(INPUT_TEXT.method),
   network: z.string().max(64).optional().describe(INPUT_TEXT.listing_network),
   max_amount_usd: z.number().positive().max(5).optional().describe(INPUT_TEXT.approval_max_usd),
+  agent_purpose: z.string().max(280).optional().describe(INPUT_TEXT.agent_purpose),
 });
 
 export const requestPaymentApprovalOutput = z

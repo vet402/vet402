@@ -3,6 +3,7 @@ import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getClientIp } from "@/lib/api/client-ip";
 import { getDb } from "@/lib/db/client";
 import { rejectApproval } from "@/lib/approve/store";
+import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { APPROVE_SIGN_PER_MIN, approveSignRateLimitKey } from "@/lib/approve/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -28,3 +29,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   }
   return NextResponse.json({ ok: true, status: "rejected" }, { status: 200, headers: NO_STORE });
 }
+
+const __disallowed = exportDisallowedMethodHandlers(["POST"]);
+export const GET = __disallowed.GET!;
+export const HEAD = __disallowed.HEAD!;
+export const PUT = __disallowed.PUT!;
+export const PATCH = __disallowed.PATCH!;
+export const DELETE = __disallowed.DELETE!;
+export const OPTIONS = __disallowed.OPTIONS!;

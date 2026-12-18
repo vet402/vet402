@@ -1565,6 +1565,8 @@ export const paymentApprovalRequests = pgTable(
     paymentHeaderName: text("payment_header_name"),
     paymentHeaderValue: text("payment_header_value"),
     headerClearAt: timestamp("header_clear_at", { withTimezone: true }),
+    /** Optional short note from the agent (display only, escaped on the approve page). */
+    agentPurpose: text("agent_purpose"),
   },
   (t) => [
     index("payment_approval_requests_expires_idx")

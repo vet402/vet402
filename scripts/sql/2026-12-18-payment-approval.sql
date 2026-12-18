@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS payment_approval_requests (
   payment_header_name text,
   payment_header_value text,
   header_clear_at timestamptz,
+  agent_purpose text,
   CONSTRAINT payment_approval_requests_status_check
     CHECK (status IN ('pending', 'approved', 'expired', 'rejected')),
   CONSTRAINT payment_approval_requests_method_check
@@ -38,3 +39,5 @@ CREATE INDEX IF NOT EXISTS payment_approval_requests_expires_idx
 CREATE INDEX IF NOT EXISTS payment_approval_requests_header_clear_idx
   ON payment_approval_requests (header_clear_at)
   WHERE status = 'approved' AND payment_header_value IS NOT NULL;
+
+ALTER TABLE payment_approval_requests ADD COLUMN IF NOT EXISTS agent_purpose text;

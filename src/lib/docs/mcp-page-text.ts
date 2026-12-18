@@ -14,7 +14,7 @@ export const MCP_DOCS_PRIVACY =
   "vet402 counts MCP calls by client kind. The usage counts do not include raw URLs, IP addresses or User-Agent strings. The rate limit keeps the caller's IP for a short time, as the privacy policy says.";
 
 export const MCP_DOCS_PAYMENT_APPROVAL =
-  "Since 2026-12-18, request_payment_approval and get_payment_approval let an agent pause before paying: vet402 runs check_x402_seller and reads the live 402, then returns an approval_url when recommendation is ALLOW and Base USDC terms match verified_terms. " +
+  "Since 2026-12-18, request_payment_approval and get_payment_approval let an agent request human approval: vet402 runs check_x402_seller and reads the live 402, then returns an approval_url when recommendation is ALLOW and Base USDC terms match verified_terms. " +
   "A human signs EIP-3009 in a browser wallet at /approve/<id>. vet402 stores the payment header briefly for the agent to pick up. vet402 does not sign, pay, or call the seller. " +
   "Each request is capped at 5 USDC. See docs/design/approve-pay.md for limits and threats.";
 

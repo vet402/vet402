@@ -1433,6 +1433,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           method: args.method,
           network: args.network,
           max_amount_usd: args.max_amount_usd,
+          agent_purpose: args.agent_purpose,
         });
         if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
         return ok(out);

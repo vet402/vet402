@@ -39,7 +39,7 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
         from: account ?? "0x0000000000000000000000000000000000000000",
         to: payTo,
         value: amount,
-        validAfter: "0",
+        validAfter: String(now),
         validBefore: String(validBefore),
         nonce,
       },

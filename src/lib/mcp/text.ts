@@ -55,7 +55,7 @@ export const TOOL_TEXT = {
   request_payment_approval: {
     title: "Ask a human to approve one x402 payment",
     description:
-      "Required: url (absolute https x402 URL). Optional: network (Base only, eip155:8453 or base), max_amount_usd (at most 5). " +
+      "Required: url (absolute https x402 URL). Optional: network (eip155:8453 or base slug on Base), max_amount_usd (at most 5). " +
       "vet402 runs check_x402_seller, reads the live 402, and opens a payment approval only when recommendation is ALLOW and the live Base USDC terms match verified_terms. " +
       "vet402 does not sign and does not pay. It returns an approval_url for a human to open in a browser wallet. " +
       "Poll get_payment_approval with the id until status is approved, then attach the payment header and call the seller yourself. " +
@@ -65,7 +65,7 @@ export const TOOL_TEXT = {
     title: "Read a payment approval request",
     description:
       "Required: id from request_payment_approval. Returns status pending, approved, expired, or rejected. " +
-      "When approved and the header has not expired, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) for the agent to attach. " +
+      "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
   safe_pay_plan: {
@@ -211,8 +211,10 @@ export const INPUT_TEXT = {
     "Required. Concordium CIS-8004 agent token id, such as 1350, or the Concordium account address that owns the agent.",
   erc8004_client: "EVM address of the feedback client with 0x prefix. Pass client or feedbackIndex when the person names one.",
   erc8004_feedback_index: "Feedback index for that client as a non-negative integer. Pass feedbackIndex or client when named.",
+  agent_purpose:
+    "Optional short note from the agent about why it wants to pay (at most 280 characters). Shown on the approval page as escaped text without hyperlinks.",
   approval_max_usd:
-    "Optional ceiling in US dollars for this request, at most 5. vet402 ignores any payTo or amount you pass; terms come from the live 402 and verified_terms.",
+    "Optional ceiling in USDC for this request, at most 5. vet402 ignores any payTo or amount the agent sends. Terms come from the live 402 and verified_terms.",
   approval_id: "The id returned by request_payment_approval.",
 } as const;
 

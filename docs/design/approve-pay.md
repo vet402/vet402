@@ -21,7 +21,7 @@ MCP agents can call `request_payment_approval` so a human reviews vet402's ALLOW
 | Request TTL | 15 minutes |
 | Per-request amount cap | 5 USDC (6-decimal atomic), not raised by env |
 | Agent `max_amount_usd` | Optional lower cap only |
-| Signed header retention | 10 minutes after approval, then cleared from DB |
+| Signed header retention | Returned once on `get_payment_approval`, then cleared; unclaimed headers expire after 10 minutes |
 | Chain | Base mainnet USDC EIP-3009 only |
 | Rate limits | MCP `approve-request` 10/min/IP; sign/reject 30/min/IP |
 

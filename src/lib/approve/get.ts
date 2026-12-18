@@ -2,7 +2,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 
 type Db = NodePgDatabase<typeof schema>;
-import { clearExpiredApprovalHeaders, getApprovalById } from "./store";
+import { clearExpiredApprovalHeaders, getApprovalById, takePaymentHeader } from "./store";
 
 export type PaymentApprovalPublic = {
   id: string;
@@ -32,10 +32,10 @@ export async function getPaymentApproval(db: Db, id: string): Promise<PaymentApp
   const row = await getApprovalById(db, id);
   if (!row) return "missing";
 
-  const header =
-    row.status === "approved" && row.paymentHeaderName && row.paymentHeaderValue
-      ? { name: row.paymentHeaderName, value: row.paymentHeaderValue }
-      : null;
+  let header: { name: string; value: string } | null = null;
+  if (row.status === "approved" && row.paymentHeaderValue) {
+    header = await takePaymentHeader(db, id);
+  }
 
   return {
     id: row.id,
