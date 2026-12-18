@@ -2,8 +2,9 @@
 // 売り手枠のある host への、フォームの測り直しの申し込み（waitlist_entries の seller_retest）を、
 // 売り手依頼のレーン（l1-runner の seller_request_lane）の依頼に変える（2026-12-14 監査 中4）。
 // 入口: sellerPlanWaitlistRetestRequests。呼び手: l1-runner。
-// 注意: 枠の期限内の host だけ。枠の期間 1 回につき host ごとに 1 回、目録の Base・USDC・GET・1 回の上限以内の
-// 一番安い listing を買う。並びは pendingSellerRetestRequests が枠の host を先にする（1 回の実行で最大
+// 注意: 枠の期限内の host だけ。枠の期間 1 回につき host ごとに 1 回、目録の Base・USDC・https・1 回の上限以内で買う。
+// GET（method 無しを含む）を先にし、その中は安い順。GET が無いときだけ、declared_input.body が declared の POST を買う。
+// 並びは pendingSellerRetestRequests が枠の host を先にする（1 回の実行で最大
 // SELLER_PLAN_PRIORITY_SLOTS_PER_RUN 件・host ごとに 1 件）。1 回の上限（SELLER_RETEST_MAX_PER_RUN）は変えない。
 // 枠の無い host の申し込みは今までどおり手で SELLER_RETEST_REQUESTS に足す（ここでは買わない）。
 // ============================================================
@@ -12,6 +13,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { sellerHostResourceKeyWhere } from "@/lib/sellers/host";
 
+import { declaredInputBodySql, declaredInputSendsBody } from "./declared-input-summary";
 import { notSellerRetestRequestSourceSql, type SellerRetestRequest } from "./seller-retest-requests";
 
 type Exec = { execute(q: SQL): Promise<unknown> };
@@ -25,34 +27,69 @@ function rowsOf<T>(raw: unknown): T[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[];
 }
 
-type Listing = { resource_url: string; pay_to: string; price_amount: string };
+type Listing = {
+  resource_url: string;
+  pay_to: string;
+  price_amount: string;
+  method: string | null;
+  declared_input: unknown;
+};
 
 /**
- * 届ける側（この口）が買える listing の条件。目録で active・Base・USDC・GET（method 無しを含む）・https・
+ * 届ける側（この口）が買える listing の条件。目録で active・Base・USDC・https・
  * payTo が 0x 40 桁・額が整数で 1 回の上限（maxUnits）以内。
+ * method は GET（無しを含む）か、目録の declared_input.body が declared の POST。
+ * スキーマだけの POST と、宣言の無い POST は外す。402 だけの宣言はこの列には残らない。
  * 売り手枠の払う前の関門（seller-plan-pg の listed）も、この式をそのまま使う。二重に書かない（2026-12-14 監査 中A）。
  * 呼び手は x402_endpoints を e として読むこと。
  */
 export function sellerPlanBuyableListingWhere(host: string, maxUnits: bigint): SQL {
+  const postWithDeclaredBody = sql.raw(
+    `(upper(e.method) = 'POST' AND ${declaredInputBodySql("e.declared_input")})`,
+  );
   return sql`e.status = 'active'
         AND ${notSellerRetestRequestSourceSql()}
         AND ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
         AND e.network = ${BASE_CAIP2}
         AND lower(coalesce(e.price_asset, '')) = ${BASE_USDC_LOWER}
-        AND (e.method IS NULL OR upper(e.method) = 'GET')
+        AND (e.method IS NULL OR upper(e.method) = 'GET' OR ${postWithDeclaredBody})
         AND e.pay_to ~ '^0x[0-9a-fA-F]{40}$'
         AND e.resource_url LIKE 'https://%'
         AND e.price_amount ~ '^[1-9][0-9]{0,17}$'
         AND (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) <= ${maxUnits.toString()}::numeric`;
 }
 
+/** GET（method 無しを含む）を POST より先、その中は安い順、同額は resource_key。 */
+export function sellerPlanBuyableListingOrderSql(): SQL {
+  return sql`CASE WHEN coalesce(upper(e.method), 'GET') = 'GET' THEN 0 ELSE 1 END,
+    (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END),
+    e.resource_key`;
+}
+
+/**
+ * 選んだ行を依頼の method にする。本文は付けない。
+ * declared_input は「送る規則なら宣言の本文を送る」だけを残し、本文の値は持たない。
+ * 依頼に本文を先に書くと、L1 は 402 の宣言より依頼の本文を優先する。違えば買わない。
+ * 支払い付きの本文は、測り直しの 402 を既存の declaredRequestBodyFromDoc が読む。
+ */
+export function sellerPlanRetestCallFromListing(row: {
+  method?: string | null;
+  declared_input?: unknown;
+}): { method: "GET" | "POST" } | null {
+  if (row.method == null) return { method: "GET" };
+  const method = row.method.trim().toUpperCase();
+  if (method === "GET") return { method: "GET" };
+  if (method === "POST" && declaredInputSendsBody(row.declared_input)) return { method: "POST" };
+  return null;
+}
+
 async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promise<Listing | null> {
   const row = rowsOf<Listing>(
     await db.execute(sql`
-      SELECT e.resource_url, e.pay_to, e.price_amount
+      SELECT e.resource_url, e.pay_to, e.price_amount, e.method, e.declared_input
       FROM x402_endpoints e
       WHERE ${sellerPlanBuyableListingWhere(host, maxUnits)}
-      ORDER BY (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) ASC, e.resource_key ASC
+      ORDER BY ${sellerPlanBuyableListingOrderSql()}
       LIMIT 1
     `),
   )[0];
@@ -109,13 +146,14 @@ export async function sellerPlanWaitlistRetestRequests(
     );
     if (handled) continue;
     const listing = await cheapestListing(db, host, maxUnits);
-    if (!listing) continue;
+    const call = listing ? sellerPlanRetestCallFromListing(listing) : null;
+    if (!listing || !call) continue;
     out.push({
       id,
       requestedOn: row.latest_on,
       sellerDomain: host,
       url: listing.resource_url,
-      method: "GET",
+      method: call.method,
       network: BASE_CAIP2,
       payTo: listing.pay_to,
       expiresOn: row.ends_on,

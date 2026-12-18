@@ -35,8 +35,9 @@ export function sellerPlanNotBuyableReason(status: SellerPlanHostStatus): string
   }
   if (status.buyable === "not_buyable") {
     return (
-      `vet402 does not sell a seller plan for ${status.host}: the catalog has no listing on it that vet402 can buy for a ` +
-      `re-measure (active, paid in USDC on Base, GET over https, at or under ${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call).`
+      `vet402 does not sell a seller plan for ${status.host}: the vet402 catalog has no listing on it that vet402 can buy for a ` +
+      `re-measure (active, paid in USDC on Base over https, at or under ${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call, ` +
+      `GET including when the listing does not name a method, or POST when the vet402 catalog records that the seller declared a request body).`
     );
   }
   return null;

@@ -5345,6 +5345,17 @@ async function purchaseOne(input: {
       skipReason: "gateway_post_body_unknown",
     };
   }
+  // 売り手依頼の POST で依頼に本文が無く、生きている 402 が extensions.bazaar.info.input.body を
+  // 宣言していなければ `{}` に落ちる。Arc Gateway の gateway_post_body_unknown と同じく署名・予約の前に見送る。
+  // 依頼に本文がある申し込み（selectPaidRequestBody が依頼の本文を採る）と GET は触らない。
+  if (
+    candidate.sellerRequest &&
+    method === "POST" &&
+    !candidate.sellerRequestUnpaid?.body &&
+    paidRequestBody?.source !== "declared"
+  ) {
+    return { kind: "skipped", settled: false, spent: 0n, skipReason: "post_body_not_declared" };
+  }
   // Gateway は GET と POST だけを買う（候補 SQL の gatewayCandidateRequestShapeWhere と同じ規則の二重の守り・2026-10-30）。
   // ここは無払いの最初の要求の後なので、SQL が破れたときは無払いの要求が一度だけ売り手に届く（お金は動かない）。
   if (isArcGateway && method !== "GET" && method !== "POST") {

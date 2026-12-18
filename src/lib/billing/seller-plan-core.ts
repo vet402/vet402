@@ -340,8 +340,10 @@ function usdOfUnits(units: bigint): string {
 
 /** 断る理由を本文で言う。条件は seller-plan-retest-waitlist の sellerPlanBuyableListingWhere と同じ。 */
 export const SELLER_PLAN_NOT_LISTED_DETAIL =
-  "The plan's re-measure buys from one listing on this host, and the vet402 catalog has none it can buy: an active " +
-  `listing paid in USDC on Base, called with GET over https, priced at or under ${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call. ` +
+  "The plan's re-measure buys one listing on this host, and the vet402 catalog has none it can buy. " +
+  "vet402 buys an active listing paid in USDC on Base over https, priced at or under " +
+  `${usdOfUnits(MAX_PER_PURCHASE_UNITS)} per call. ` +
+  "The call is GET, including when the listing does not name a method, or POST when the vet402 catalog records that the seller declared a request body. " +
   "Nothing was charged.";
 
 function hostNotListed(): NextResponse {

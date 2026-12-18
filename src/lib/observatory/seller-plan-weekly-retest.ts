@@ -15,7 +15,11 @@ import { MAX_PER_PURCHASE_UNITS } from "./max-purchase-units";
 
 import { BLIND_WALLET_KEY_ENV, normalizeObservatoryPrivateKey } from "./blind-purchase";
 import { publicPurchaseVisible } from "./blind";
-import { sellerPlanBuyableListingWhere } from "./seller-plan-retest-waitlist";
+import {
+  sellerPlanBuyableListingOrderSql,
+  sellerPlanBuyableListingWhere,
+  sellerPlanRetestCallFromListing,
+} from "./seller-plan-retest-waitlist";
 import { sellerRequestReservationReleasedSql, isSellerRetestRequestActive } from "./seller-retest";
 import {
   SELLER_PLAN_PRIORITY_SLOTS_PER_RUN,
@@ -38,15 +42,21 @@ function rowsOf<T>(raw: unknown): T[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as T[];
 }
 
-type Listing = { resource_url: string; pay_to: string; price_amount: string };
+type Listing = {
+  resource_url: string;
+  pay_to: string;
+  price_amount: string;
+  method: string | null;
+  declared_input: unknown;
+};
 
 async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promise<Listing | null> {
   const row = rowsOf<Listing>(
     await db.execute(sql`
-      SELECT e.resource_url, e.pay_to, e.price_amount
+      SELECT e.resource_url, e.pay_to, e.price_amount, e.method, e.declared_input
       FROM x402_endpoints e
       WHERE ${sellerPlanBuyableListingWhere(host, maxUnits)}
-      ORDER BY (CASE WHEN e.price_amount ~ '^[1-9][0-9]{0,17}$' THEN e.price_amount::numeric END) ASC, e.resource_key ASC
+      ORDER BY ${sellerPlanBuyableListingOrderSql()}
       LIMIT 1
     `),
   )[0];
@@ -364,12 +374,14 @@ export async function sellerPlanWeeklyRetestRequests(
     const listing = await cheapestListing(db, host, cap);
     // SQL の絞り込みに加えてここでも上限を確かめる（価格が数で読めない行・上限超えは入れない）
     if (!listing || !/^[1-9][0-9]{0,17}$/.test(listing.price_amount) || BigInt(listing.price_amount) > cap) continue;
+    const call = sellerPlanRetestCallFromListing(listing);
+    if (!call) continue;
     out.push({
       id,
       requestedOn,
       sellerDomain: host,
       url: listing.resource_url,
-      method: "GET",
+      method: call.method,
       network: BASE_CAIP2,
       payTo: listing.pay_to,
       expiresOn: grant.ends_on,
