@@ -29,7 +29,7 @@ import {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.3.5",
+    version: "0.3.6",
 });
 
 
@@ -172,6 +172,44 @@ server.tool(
 
       return {
         content: [{ type: "text", text: explainTrustScore(result) }],
+      };
+    } catch (error) {
+      return {
+        content: [{ type: "text", text: sanitizeToolError(error) }],
+        isError: true,
+      };
+    }
+  },
+);
+
+server.tool(
+  "audit_seller_code",
+  [
+    "Static audit of seller x402 integration source on this machine.",
+    "Reads files under path only. vet402 sends no code to vet402.com.",
+    "Optional live_url adds the unpaid lint probe (one request to that URL only).",
+    "exit_code in the JSON is 1 when any high severity static finding is present.",
+  ].join("\n"),
+  {
+    path: z.string().max(4096).describe("Directory root to scan (absolute or relative to the server cwd)"),
+    live_url: z.string().max(2048).optional().describe("Optional https URL for npx vet402 lint in the same report"),
+  },
+  async ({ path, live_url }) => {
+    try {
+      const { runAuditSellerCode } = await import("./audit-seller-code.js");
+      const { lint: sellerLint } = live_url ? await import("vet402") : { lint: undefined };
+      const out = await runAuditSellerCode({
+        path,
+        liveUrl: live_url,
+        lint: sellerLint ? (opts) => sellerLint({ url: opts.url }) : undefined,
+      });
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify({ exit_code: out.exitCode, ...out.result }, null, 2),
+          },
+        ],
       };
     } catch (error) {
       return {

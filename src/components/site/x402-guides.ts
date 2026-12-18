@@ -15,6 +15,8 @@ export type GuideChain = {
   publicName: string;
   asset: string;
   caip2: string;
+  /** false のとき vet402 は diagnose で読むだけで L1 購入レーンが無い。 */
+  l1Lane: boolean;
   /** H1 と Article の headline。 */
   headline: string;
   /** 購入を決済へ結ぶ材料。 */
@@ -25,6 +27,8 @@ export type GuideChain = {
   lead: readonly [string, string];
   title: string;
   description: string;
+  /** Article datePublished when this guide shipped after GUIDE_UPDATED (read-only chains). */
+  guidePublished?: string;
 };
 
 const EVM_TIE = "The purchase is tied to its settlement by the EIP-3009 authorization nonce.";
@@ -75,6 +79,33 @@ const LEADS: Record<string, readonly [string, string]> = {
   Arbitrum: ["vet402 measures x402 payments on Arbitrum One.", "The pinned settlement asset on Arbitrum One is USDC."],
   BSC: ["vet402 measures x402 payments on BNB Chain.", "The pinned settlement asset on BNB Chain is USD1."],
   Avalanche: ["vet402 measures x402 payments on Avalanche C-Chain.", "The pinned settlement asset on Avalanche C-Chain is USDC."],
+  Polygon: [
+    "vet402 reads x402 on Polygon through diagnose.",
+    "vet402 does not purchase on Polygon yet. Pinned USDC and JPYC are recognized for display.",
+  ],
+  Kaia: [
+    "vet402 reads x402 on Kaia through diagnose.",
+    "vet402 does not purchase on Kaia yet. Pinned JPYC is recognized for display.",
+  ],
+  JPYC: [
+    "vet402 recognizes pinned JPYC on Ethereum, Polygon, Avalanche C-Chain, and Kaia.",
+    "vet402 quotes JPYC in 18-decimal atomic units and does not purchase with JPYC yet.",
+  ],
+};
+
+const READ_GUIDE_FACTS: Record<string, { tie: string; reread: string }> = {
+  Polygon: {
+    tie: "Diagnose reads the 402 and checks the pinned native USDC or JPYC contract on eip155:137.",
+    reread: "vet402 does not re-read a purchase settlement on Polygon because L1 purchases on Polygon are not enabled yet.",
+  },
+  Kaia: {
+    tie: "Diagnose reads the 402 and checks the pinned JPYC contract on eip155:8217.",
+    reread: "vet402 does not re-read a purchase settlement on Kaia because L1 purchases on Kaia are not enabled yet.",
+  },
+  JPYC: {
+    tie: "Diagnose reads the 402 and checks the pinned JPYC contract on the named EVM network.",
+    reread: "vet402 does not re-read a JPYC purchase because JPYC is read-only in diagnose today.",
+  },
 };
 
 function slugOf(label: string): string {
@@ -101,7 +132,17 @@ function descriptionOf(lead: readonly [string, string], asset: string, caip2: st
   return text;
 }
 
-export const GUIDE_CHAINS: GuideChain[] = SUPPORTED_CHAINS.filter((row): row is LaneChain => row.kind === "lane").map(
+function readDescriptionOf(lead: readonly [string, string], asset: string, caip2: string): string {
+  const head = `${lead[0].replace(/\.$/, "")}, settled in ${asset}`;
+  const withNote = `${head}. ${lead[1].replace(/\.$/, "")} (CAIP-2 ${caip2}).`;
+  const short = `${head} (CAIP-2 ${caip2}).`;
+  const text = withNote.length <= 160 ? withNote : short.length <= 160 ? short : withNote;
+  if (text.length > 160) throw new Error(`x402 read guide description is ${text.length} characters for ${caip2}`);
+  if (text.length < 60) throw new Error(`x402 read guide description is ${text.length} characters for ${caip2}`);
+  return text;
+}
+
+const LANE_GUIDE_CHAINS: GuideChain[] = SUPPORTED_CHAINS.filter((row): row is LaneChain => row.kind === "lane").map(
   (row) => {
     const lead = LEADS[row.chain];
     const facts = FACTS[row.chain];
@@ -118,6 +159,7 @@ export const GUIDE_CHAINS: GuideChain[] = SUPPORTED_CHAINS.filter((row): row is 
       publicName,
       asset: row.asset,
       caip2,
+      l1Lane: true,
       headline,
       tie: facts.tie,
       reread: facts.reread,
@@ -127,6 +169,81 @@ export const GUIDE_CHAINS: GuideChain[] = SUPPORTED_CHAINS.filter((row): row is 
     };
   },
 );
+
+const READ_GUIDE_CHAINS: GuideChain[] = [
+  (() => {
+    const chain = "Polygon";
+    const lead = LEADS[chain];
+    const facts = READ_GUIDE_FACTS[chain];
+    if (!lead || !facts) throw new Error("x402 read guide missing for Polygon");
+    const publicName = publicChainLabel(chain);
+    const caip2 = chainNetwork(chain)!;
+    const headline = `x402 on ${publicName} (read-only)`;
+    return {
+      slug: "polygon",
+      chain,
+      publicName,
+      asset: "USDC",
+      caip2,
+      l1Lane: false,
+      headline,
+      tie: facts.tie,
+      reread: facts.reread,
+      lead,
+      title: headline,
+      description: readDescriptionOf(lead, "USDC", caip2),
+      guidePublished: "2026-12-18",
+    };
+  })(),
+  (() => {
+    const chain = "Kaia";
+    const lead = LEADS[chain];
+    const facts = READ_GUIDE_FACTS[chain];
+    if (!lead || !facts) throw new Error("x402 read guide missing for Kaia");
+    const publicName = publicChainLabel(chain);
+    const caip2 = chainNetwork(chain)!;
+    const headline = `x402 on ${publicName} (read-only)`;
+    return {
+      slug: "kaia",
+      chain,
+      publicName,
+      asset: "JPYC",
+      caip2,
+      l1Lane: false,
+      headline,
+      tie: facts.tie,
+      reread: facts.reread,
+      lead,
+      title: headline,
+      description: readDescriptionOf(lead, "JPYC", caip2),
+      guidePublished: "2026-12-18",
+    };
+  })(),
+  (() => {
+    const chain = "JPYC";
+    const lead = LEADS[chain];
+    const facts = READ_GUIDE_FACTS[chain];
+    if (!lead || !facts) throw new Error("x402 read guide missing for JPYC");
+    const caip2 = "eip155:1";
+    const headline = "JPYC in x402 challenges (read-only)";
+    return {
+      slug: "jpyc",
+      chain,
+      publicName: "JPYC",
+      asset: "JPYC",
+      caip2,
+      l1Lane: false,
+      headline,
+      tie: facts.tie,
+      reread: facts.reread,
+      lead,
+      title: headline,
+      description: readDescriptionOf(lead, "JPYC", caip2),
+    };
+  })(),
+];
+
+export const GUIDE_CHAINS: GuideChain[] = [...LANE_GUIDE_CHAINS, ...READ_GUIDE_CHAINS];
 
 export function guideChainBySlug(slug: string): GuideChain | undefined {
   return GUIDE_CHAINS.find((c) => c.slug === slug);

@@ -25,6 +25,9 @@ import {
 } from "@/lib/db/schema";
 import { CATALOG_SOURCE } from "./catalog-source";
 import { enrichCatalogSnapshot } from "./catalog-snapshot-status";
+import { countEndpointsOnTemporaryHost } from "./catalog-endpoint-temporary-host";
+import { catalogUsabilityOf, type CatalogUsability } from "./catalog-usability";
+import { censusHostSql } from "./retest-sellers-sql";
 import { readCdpPassFreshness } from "./catalog-freshness";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publicProbeWord, publishedVerdict } from "./l0-verdict";
 import { l0ReasonDetail, type L0ProbeDetail } from "./l0-reasons";
@@ -1089,6 +1092,12 @@ export type ObservatoryStats = {
   cdpBazaarLastStrongPassAt: string | null;
   /** B1: purchase lifecycle stage counts (all x402_l1_purchases rows). */
   lifecycle: PurchaseLifecycleCounts;
+  /**
+   * 掲載総数の内訳（2026-12-18）。各フィールドは上の同名将と同じ定義（totalOnRecord = totalEndpoints など）。
+   */
+  catalogUsability: CatalogUsability;
+  /** catalogUsability.onTemporaryHost の元（SQL 集計）。 */
+  onTemporaryHost: number;
 };
 
 /** 1 カタログ source の最新取得。fetchedCount < totalCount はその source だけの不完全さ。 */
@@ -1210,6 +1219,16 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
     cdpBazaarIngestStale: false,
     cdpBazaarLastStrongPassAt: null,
     lifecycle: emptyPurchaseLifecycle(),
+    onTemporaryHost: 0,
+    catalogUsability: catalogUsabilityOf(
+      {
+        totalEndpoints: 0,
+        onTemporaryHost: 0,
+        publishedPassActive: 0,
+        l1: { endpointsDelivered: 0 },
+      },
+      new Date(0).toISOString(),
+    ),
   };
   const db = getDb();
   if (!db) return empty;
@@ -1219,12 +1238,13 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
   const operatorExclusion = sql`WHERE ${operatorExclusionPredicate("e")} AND ${notSellerRetestRequestSourceSql()}`;
 
   try {
+    const readAt = new Date().toISOString();
     // Publication-gated verdict per endpoint, computed in SQL with the same
     // rule as publishedVerdict(): latest pass → pass; latest fail counts its
     // streak against the gate; everything else → unverified.
     const raw = await db.execute(sql`
       WITH latest AS (
-        SELECT e.id, e.status, e.method,
+        SELECT e.id, e.status, e.method, e.resource_key,
                lp.verdicts AS verdicts, lp.last_probed_at
         FROM x402_endpoints e
         LEFT JOIN LATERAL (
@@ -1286,6 +1306,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
     const publishedFail = Number(agg.published_fail ?? 0);
     const publishedFailProbeOlderThan30d = Number(agg.published_fail_probe_older_than_30d ?? 0);
     const withdrawnFail = Number(agg.withdrawn_fail ?? 0);
+    const onTemporaryHost = await countEndpointsOnTemporaryHost(db, operatorExclusion);
 
     // 2026-09-19 再レビュー V2: 除外が**今日何件取り除いているか**を数えて出す。
     // 「自社を外している」とだけ書くと、env が外れて 0 件になった日にも同じ文が
@@ -1647,6 +1668,16 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       catalogSnapshots: [...latestBySource.values()].map(enrichCatalogSnapshot).sort((a, b) => a.source.localeCompare(b.source)),
       cdpBazaarIngestStale: freshness.stale,
       cdpBazaarLastStrongPassAt: freshness.lastStrongPassAt,
+      onTemporaryHost,
+      catalogUsability: catalogUsabilityOf(
+        {
+          totalEndpoints: total,
+          onTemporaryHost,
+          publishedPassActive: Number(agg.published_pass_active ?? 0),
+          l1,
+        },
+        readAt,
+      ),
     };
   } catch (error) {
     if (isMissingSchemaError(error)) return empty;

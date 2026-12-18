@@ -161,6 +161,22 @@ export const METRICS_GLOSSARY: readonly MetricEntry[] = [
     unit: "records",
   },
   {
+    id: "publishedPassActive",
+    name: "L0 pass on active listings",
+    definition: "Active catalog endpoints whose latest published L0 verdict is pass.",
+    howCounted: "Latest probe verdict pass with status active.",
+    source: { api: "/api/v1/observatory/state", field: "publishedPassActive" },
+    unit: "records",
+  },
+  {
+    id: "catalog-onTemporaryHost",
+    name: "Temporary tunnel hosts",
+    definition: "Endpoints whose host uses a pooled tunnel suffix (trycloudflare.com, ngrok, and the other suffixes in catalogUsability documentation on the state API).",
+    howCounted: "Host from resource_key matches POOLED_SUFFIXES in registered-domain.ts.",
+    source: { api: "/api/v1/observatory/state", field: "catalogUsability.onTemporaryHost" },
+    unit: "records",
+  },
+  {
     id: "publishedFail",
     name: "L0 fail",
     definition: "Endpoints whose published word is fail.",

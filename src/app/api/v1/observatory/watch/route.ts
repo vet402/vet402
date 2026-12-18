@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
-import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { x402Endpoints, x402PayeeWatchers } from "@/lib/db/schema";
@@ -69,6 +69,7 @@ async function handleGET(request: NextRequest) {
       // Migration not applied yet: behave like an empty preview, not a 500.
     } else {
       logServerErrorSafe("observatory_watch_get", error);
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
       return withRateLimitHeaders(
         NextResponse.json(
           {
@@ -152,24 +153,43 @@ async function handlePOST(request: NextRequest) {
 
   const db = getDb();
   if (!db) {
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return withRateLimitHeaders(
       NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
       auth.ctx.rateLimit,
     );
   }
 
+  let existing: { id: string }[];
   try {
-    const existing = await db
+    existing = await db
       .select({ id: x402PayeeWatchers.id })
       .from(x402PayeeWatchers)
       .where(eq(x402PayeeWatchers.apiKeyId, auth.ctx.apiKeyId));
-    if (existing.length >= MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY) {
+  } catch (error) {
+    if (isMissingSchemaError(error)) {
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
       return withRateLimitHeaders(
-        NextResponse.json({ error: "watcher_limit_reached", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }, { status: 409 }),
+        NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
+    logServerErrorSafe("observatory_watch_register_select", error);
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+    return withRateLimitHeaders(
+      NextResponse.json({ error: "internal_error" }, { status: 500 }),
+      auth.ctx.rateLimit,
+    );
+  }
 
+  if (existing.length >= MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY) {
+    return withRateLimitHeaders(
+      NextResponse.json({ error: "watcher_limit_reached", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }, { status: 409 }),
+      auth.ctx.rateLimit,
+    );
+  }
+
+  try {
     await db
       .insert(x402PayeeWatchers)
       .values({ wallet: normalized, apiKeyId: auth.ctx.apiKeyId })
@@ -187,12 +207,14 @@ async function handlePOST(request: NextRequest) {
     );
   } catch (error) {
     if (isMissingSchemaError(error)) {
+      // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
       return withRateLimitHeaders(
         NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_register", error);
+    // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
     return withRateLimitHeaders(
       NextResponse.json({ error: "internal_error" }, { status: 500 }),
       auth.ctx.rateLimit,
@@ -223,6 +245,7 @@ async function handleDELETE(request: NextRequest) {
 
   const db = getDb();
   if (!db) {
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return withRateLimitHeaders(
       NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
       auth.ctx.rateLimit,
@@ -242,12 +265,14 @@ async function handleDELETE(request: NextRequest) {
     return withRateLimitHeaders(NextResponse.json({ ok: true }), auth.ctx.rateLimit);
   } catch (error) {
     if (isMissingSchemaError(error)) {
+      // D-1=A: 書き込み後の失敗は返金しない（二重処理を避ける）
       return withRateLimitHeaders(
         NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_delete", error);
+    // D-1=A: 書き込み後の失敗は返金しない（二重処理を避ける）
     return withRateLimitHeaders(
       NextResponse.json({ error: "internal_error" }, { status: 500 }),
       auth.ctx.rateLimit,

@@ -54,10 +54,10 @@ minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
 
 ## Tools
 
-Nine tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, and `diagnose_x402_url` work
-with no API key. The `/decision` route answers key-less at 10 requests a minute per IP.
+Ten tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `diagnose_x402_url`, and
+`audit_seller_code` work with no API key. The `/decision` route answers key-less at 10 requests a minute per IP.
 Their `/decision` calls count toward the same 100 free calls per IP each UTC day (`/resolve` is not counted); set `VOUCH_API_KEY` to leave that daily limit.
-`diagnose_x402_url` reads one unpaid 402 and does not pay. The
+`diagnose_x402_url` reads one unpaid 402 and does not pay. `audit_seller_code` scans seller source on this machine only and never uploads it to vet402.com. The
 other five (`check_agent_trust`, `check_wallet_trust`, `check_payee_trust`,
 `explain_trust_score`, `attest_x402_payment`) need `VOUCH_API_KEY`. Without one
 the API answers `missing_api_key`.
@@ -73,6 +73,7 @@ the API answers `missing_api_key`.
 | `safe_pay` | **0.3.5 (2026-12-07).** Calls `safePay` from `@vet402/sdk` 0.10.9 or later with the wallet in this server's own env (`VOUCH_PAYER_PRIVATE_KEY` and `viem`). vet402 checks the URL first. ALLOW pays it. WARN, BLOCK or no record tries vet402's alternatives for the same use, and pays one automatically only when its `inputShapeHash` equals the checked listing's. At most one payment succeeds, and `spent_usd` never exceeds `max_usd`. Returns `status`, `attempts`, the unpaid `alternatives`, `delivery`, an EIP-712 `receipt` signed by your wallet, a `refund_request` text when a signed payment did not deliver, and the first 4000 characters of the answer. `maxUsd` is capped by `VOUCH_MAX_PER_TX_USD` and `VOUCH_SESSION_MAX_USD`. Without a payer it refuses with `payer_not_configured` before reading anything. The key never leaves this machine |
 | `check_resource_decision` | 0.2.0 — Product spec §9.1: pre-payment decision for one x402 *resource* (`resourceId` = sha256 hex from `/api/v1/resolve?q=<url>`). **Unreleased (after 0.3.0):** it also takes `url` — the URL that answers 402 — and resolves it itself; a URL or id that is not in vet402's catalog comes back as `decision: REFUSE`, `not_in_catalog: true`, `refuse_reasons: ["resource_uncatalogued"]` with up to 5 catalogued endpoints on the same host, instead of `request_failed`. Pass `method` as GET or POST. `diagnose_at` uses that method. The default is GET. 0.3.0 on npm takes `resourceId` only. Returns `decision` (`ALLOW_PAY` \| `REFUSE`), `safe_to_pay`, `refuse_reasons`, and the full `measurement` body (L0–L2 facts, `reason_codes`, `freshness`, `evidence`, `rules_version`). `role=payee` + `payer` asks the seller-side question instead. Since 2026-09-07 it also takes your own policy — `amountUsd`, `maxPerTxUsd` (default 1), `minL1Deliveries`, `requireVet402Allow` (default true; `false` waives a WARN and needs `minL1Deliveries` ≥ 1) — which the server applies and returns as `measurement.caller_policy` in the SDK's words (`price_above_ceiling`, `evidence_unavailable`, `payee_recommendation_block`, `payee_recommendation_not_allow`, `insufficient_delivery_evidence`); a `caller_policy` REFUSE makes the tool REFUSE with those words in `refuse_reasons`. Since 2026-09-12 the `maxPerTxUsd` you pass is capped by the server's own `VOUCH_MAX_PER_TX_USD` (default 1) so this answer matches what `pay_if_trusted` would do |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK, the cheapest payable accept, and one fix line per check. This tool does not pay and does not sign. |
+| `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` (directory root). Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
 
 ### Reading a `check_payee_trust` result
 

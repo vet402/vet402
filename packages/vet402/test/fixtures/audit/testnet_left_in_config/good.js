@@ -1,0 +1,1 @@
+export const network = "eip155:8453";

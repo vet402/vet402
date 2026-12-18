@@ -25,6 +25,7 @@ import {
   STATISTICS_PAGE_TITLE,
 } from "@/lib/x402/statistics-sections";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { CatalogUsabilityLine } from "@/components/observatory/CatalogUsabilityLine";
 import { metricByField } from "@/lib/observatory/metrics-glossary";
 
 const PATH = "/x402/statistics";
@@ -175,6 +176,9 @@ export default async function X402StatisticsPage() {
           </Link>
           .
         </p>
+        {live && stats?.catalogUsability && readAt ? (
+          <CatalogUsabilityLine u={stats.catalogUsability} readDate={readAt.slice(0, 10)} />
+        ) : null}
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
           <span>Headline counts</span>

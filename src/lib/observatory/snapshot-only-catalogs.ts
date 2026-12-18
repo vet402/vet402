@@ -2,7 +2,6 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { x402CatalogSnapshots } from "@/lib/db/schema";
 import { fetchFullCatalog, type CatalogFetchResult } from "./catalog-source";
-import { RAIL402_DISCOVERY_URL } from "./listing-sources";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -67,6 +66,3 @@ export async function syncSnapshotOnlyCatalog(
   };
 }
 
-export async function syncRail402Discovery(deps: SnapshotOnlyDeps = {}) {
-  return syncSnapshotOnlyCatalog("rail402_discovery", RAIL402_DISCOVERY_URL, deps);
-}
