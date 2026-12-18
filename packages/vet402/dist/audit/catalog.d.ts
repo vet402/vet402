@@ -5,6 +5,8 @@ export type AuditRuleMeta = {
     /** One line: what to change. */
     fix: string;
     learnMoreUrl: string;
+    /** Key on /sellers/fix-first when vet402 purchase failures align with this static rule. */
+    fixFirstKey?: string;
 };
 export declare const AUDIT_RULES: readonly AuditRuleMeta[];
 export declare function ruleMeta(id: string): AuditRuleMeta | undefined;

@@ -46,6 +46,9 @@ function eip712ExtraMissing(content: string, lines: string[]): RawFinding[] {
   const window = content.slice(acceptsIdx, acceptsIdx + 2500);
   if (/extra\s*:\s*\{[^}]*\bname\b[^}]*\bversion\b/is.test(window)) return out;
   if (/extra\s*:\s*\{[^}]*\bversion\b[^}]*\bname\b/is.test(window)) return out;
+  const hasExplicitAmount =
+    /\b(amount|maxAmountRequired|asset)\s*:/i.test(window) && !/\bprice\s*:/i.test(window);
+  if (!hasExplicitAmount) return out;
   const line = content.slice(0, acceptsIdx).split("\n").length;
   push(out, "eip712_extra_missing", lines, line);
   return out;
@@ -68,7 +71,7 @@ function isMiddlewareUseLine(line: string): boolean {
 
 function resourceNotBound(content: string, lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
-  const manual402 = /status\s*\(\s*402/.test(content) || /PaymentRequired/i.test(content);
+  const manual402 = /\bstatus\s*\(\s*402/.test(content) || /\bres\.status\s*\(\s*402/.test(content);
   if (
     manual402 &&
     !/resource\s*[:=]/i.test(content) &&
@@ -100,9 +103,15 @@ function bodyBeforePaymentGate(content: string, lines: string[]): RawFinding[] {
 function pricingFromRequest(lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
   const re =
-    /\b(payTo|amount|maxAmountRequired|network|asset|price)\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query)|Body\(|Query\()/i;
+    /\b(payTo|maxAmountRequired|network|asset)\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query)|Body\(|Query\()/i;
+  const amountFromReq =
+    /\bamount\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query))/i;
   for (let i = 0; i < lines.length; i++) {
-    if (re.test(lines[i]) && !/\/\/.*vet402-audit-ignore/.test(lines[i])) {
+    const line = lines[i];
+    if (/\/\/.*vet402-audit-ignore/.test(line)) continue;
+    const window = lines.slice(Math.max(0, i - 8), i + 1).join("\n");
+    if (!/accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption/.test(window)) continue;
+    if (re.test(line) || amountFromReq.test(line)) {
       push(out, "pricing_from_request", lines, i + 1);
     }
   }
@@ -121,6 +130,9 @@ function testnetLeftInConfig(content: string, lines: string[]): RawFinding[] {
   return out;
 }
 
+const TRANSPORT_POST =
+  /\/(messages|sse|health|webhook|webhooks|callback|admin)\b|handlePostMessage|transport\.handle/i;
+
 function postInputUndeclared(content: string, lines: string[]): RawFinding[] {
   const hasPost =
     /\b(app|router)\.(post|all)\s*\(/i.test(content) ||
@@ -128,18 +140,21 @@ function postInputUndeclared(content: string, lines: string[]): RawFinding[] {
     /methods\s*:\s*\[\s*["'`]POST["'`]/i.test(content) ||
     /export\s+(async\s+)?function\s+POST\b/.test(content);
   if (!hasPost) return [];
-  if (!/paymentMiddleware|withX402|x402|402/.test(content)) return [];
+  if (!/paymentMiddleware|withX402|payment_middleware|x402ResourceServer/.test(content)) return [];
   if (/inputSchema|outputSchema|bazaar\.info\.input|"input"\s*:|'input'\s*:|input\s*:/.test(content)) return [];
-  const line =
-    lines.findIndex(
-      (l) =>
-        /\bpost\s*\(/i.test(l) ||
-        /@app\.post/i.test(l) ||
-        /function\s+POST/.test(l) ||
-        /["'`]POST["'`]/.test(l),
-    ) + 1;
-  if (line < 1) return [];
-  return [{ id: "post_input_undeclared", line, excerpt: lineExcerpt(lines, line) }];
+  const idx = lines.findIndex((l) => {
+    if (!/^\s*import\b/.test(l) && (/\bpost\s*\(/i.test(l) || /@app\.post/i.test(l) || /function\s+POST/.test(l))) {
+      return !TRANSPORT_POST.test(l);
+    }
+    return false;
+  });
+  if (idx < 0) return [];
+  const routeKey = lines[idx].match(/["'`](POST\s+[^"'`]+|\/[^"'`]+)["'`]/i)?.[1];
+  if (routeKey && /paymentMiddleware|withX402/.test(content)) {
+    const escaped = routeKey.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(escaped).test(content) && /input|body|schema/i.test(content)) return [];
+  }
+  return [{ id: "post_input_undeclared", line: idx + 1, excerpt: lineExcerpt(lines, idx + 1) }];
 }
 
 function resourceUrlMismatch(content: string, lines: string[]): RawFinding[] {
@@ -167,8 +182,11 @@ function resourceUrlMismatch(content: string, lines: string[]): RawFinding[] {
 function facilitatorVerifyIgnored(content: string, lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
   for (let i = 0; i < lines.length; i++) {
-    if (!/\.verify\s*\(/.test(lines[i])) continue;
+    const line = lines[i];
+    if (!/\.verify\s*\(/.test(line)) continue;
+    if (/nacl|siwe|sign\.detached|detached\.verify|ownership-proof/i.test(line)) continue;
     const window = lines.slice(i, i + 12).join("\n");
+    if (!/\bsettle\b|PAYMENT|x402|facilitat|paid\s*\(/i.test(window)) continue;
     if (!/isValid|valid\s*===?\s*true|success\s*===?\s*true/.test(window)) {
       push(out, "facilitator_verify_ignored", lines, i + 1);
     }

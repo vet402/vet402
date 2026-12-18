@@ -15,7 +15,7 @@ import { resourceDecision, verifiedTermsNote } from "./resource-decision.js";
 import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, } from "./vouch-client.js";
 const server = new McpServer({
     name: "vouch-trust",
-    version: "0.3.5",
+    version: "0.3.6",
 });
 /**
  * 2026-08-23 監査: MCP は判定を**型で**返す。

@@ -29,7 +29,7 @@ import {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.3.5",
+    version: "0.3.6",
 });
 
 

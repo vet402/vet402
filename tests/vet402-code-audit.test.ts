@@ -8,6 +8,8 @@ import { buildSellerBoard } from "@/lib/sellers/board";
 test("docs/seller-ci documents npx vet402 audit", () => {
   const doc = readFileSync("docs/seller-ci.md", "utf8");
   assert.match(doc, /npx vet402 audit <path>/);
+  assert.match(doc, /--sarif/);
+  assert.match(doc, /upload-sarif/);
   assert.match(doc, /audit_seller_code/);
   assert.doesNotMatch(doc, /\b(we|our|us)\b/i);
 });

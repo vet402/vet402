@@ -3,6 +3,7 @@ import { relative, resolve } from "node:path";
 import type { LintResult } from "../lint.js";
 import { ruleMeta, type AuditSeverity } from "./catalog.js";
 import { collectSourceFiles } from "./collect.js";
+import { purchaseEvidenceForRule } from "./purchase-evidence.js";
 import { scanFileContent } from "./scan-file.js";
 
 export type AuditFinding = {
@@ -13,6 +14,7 @@ export type AuditFinding = {
   excerpt: string;
   fix: string;
   learnMoreUrl: string;
+  purchaseEvidence?: string;
 };
 
 export type AuditResult = {
@@ -32,6 +34,7 @@ export type AuditOptions = {
 function toFinding(relFile: string, raw: { id: string; line: number; excerpt: string }): AuditFinding | null {
   const meta = ruleMeta(raw.id);
   if (!meta) return null;
+  const purchaseEvidence = purchaseEvidenceForRule(meta);
   return {
     id: meta.id,
     severity: meta.severity,
@@ -40,6 +43,7 @@ function toFinding(relFile: string, raw: { id: string; line: number; excerpt: st
     excerpt: raw.excerpt,
     fix: meta.fix,
     learnMoreUrl: meta.learnMoreUrl,
+    ...(purchaseEvidence ? { purchaseEvidence } : {}),
   };
 }
 
@@ -57,7 +61,8 @@ export function renderAuditTable(result: AuditResult): string {
     lines.push("");
     lines.push("id | severity | file:line | fix");
     for (const f of result.findings) {
-      lines.push(`${f.id} | ${f.severity} | ${f.file}:${f.line} | ${f.fix}`);
+      const tail = f.purchaseEvidence ? `${f.fix} (${f.purchaseEvidence})` : f.fix;
+      lines.push(`${f.id} | ${f.severity} | ${f.file}:${f.line} | ${tail}`);
     }
   }
   if (result.live && result.liveUrl) {

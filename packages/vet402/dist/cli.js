@@ -8,7 +8,7 @@
 import { check } from "./check.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE = "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
-const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json]";
+const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json] [--sarif]";
 export function exitCodeOf(r) {
     if (r.recommendation === "ALLOW")
         return 0;
@@ -65,10 +65,15 @@ function auditFlags(argv) {
     const rest = [];
     let path;
     let liveUrl;
+    let sarif = false;
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === "--json")
             continue;
+        if (a === "--sarif") {
+            sarif = true;
+            continue;
+        }
         if (a === "--live") {
             const v = argv[i + 1];
             if (!v)
@@ -86,7 +91,7 @@ function auditFlags(argv) {
         else
             rest.push(a);
     }
-    return { path, liveUrl, rest };
+    return { path, liveUrl, sarif, rest };
 }
 function lintFlags(argv) {
     const skip = new Set();
@@ -148,7 +153,7 @@ async function runLint(argv, out, err, json) {
     return lintExitCode(r);
 }
 async function runAudit(argv, out, err, json) {
-    const { path, liveUrl, rest } = auditFlags(argv);
+    const { path, liveUrl, sarif, rest } = auditFlags(argv);
     if (!path || rest.length > 0) {
         err.write(`${AUDIT_USAGE}\n`);
         return 3;
@@ -162,7 +167,7 @@ async function runAudit(argv, out, err, json) {
             return 3;
         }
     }
-    const { audit, auditExitCode, renderAuditTable } = await import("./audit.js");
+    const { audit, auditExitCode, renderAuditTable, renderAuditSarif } = await import("./audit.js");
     let lintFn;
     if (liveUrl) {
         const { lint } = await import("./lint.js");
@@ -176,7 +181,16 @@ async function runAudit(argv, out, err, json) {
         err.write(`${e instanceof Error ? e.message : String(e)}\n${AUDIT_USAGE}\n`);
         return 3;
     }
-    out.write(json ? `${JSON.stringify(result, null, 2)}\n` : `${renderAuditTable(result)}\n`);
+    if (sarif) {
+        const pkg = await import("../package.json", { with: { type: "json" } });
+        out.write(renderAuditSarif(result, pkg.default.version));
+    }
+    else if (json) {
+        out.write(`${JSON.stringify(result, null, 2)}\n`);
+    }
+    else {
+        out.write(`${renderAuditTable(result)}\n`);
+    }
     return auditExitCode(result.findings);
 }
 export async function main(argv, out = process.stdout, err = process.stderr) {

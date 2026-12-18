@@ -63,3 +63,12 @@ test("every fixture rule directory exists", () => {
   const dirs = new Set(readdirSync(FIXTURES));
   for (const id of RULE_IDS) assert.ok(dirs.has(id), id);
 });
+
+test("renderAuditSarif emits a valid run", async () => {
+  const { audit, renderAuditSarif } = await import("../dist/audit.js");
+  const result = await audit({ path: FIXTURES });
+  const sarif = JSON.parse(renderAuditSarif(result, "0.1.10"));
+  assert.equal(sarif.version, "2.1.0");
+  assert.ok(sarif.runs[0].results.length > 0);
+  assert.ok(sarif.runs[0].tool.driver.rules.some((r) => r.id === "settle_before_validation"));
+});

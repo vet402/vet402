@@ -13,7 +13,7 @@ import type { AuditResult } from "./audit.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE =
   "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
-const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json]";
+const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json] [--sarif]";
 
 export function exitCodeOf(r: CheckResult): number {
   if (r.recommendation === "ALLOW") return 0;
@@ -63,13 +63,18 @@ function parseLintDeclare(argv: string[]): LintDeclaration | undefined {
   };
 }
 
-function auditFlags(argv: string[]): { path?: string; liveUrl?: string; rest: string[] } {
+function auditFlags(argv: string[]): { path?: string; liveUrl?: string; sarif: boolean; rest: string[] } {
   const rest: string[] = [];
   let path: string | undefined;
   let liveUrl: string | undefined;
+  let sarif = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--json") continue;
+    if (a === "--sarif") {
+      sarif = true;
+      continue;
+    }
     if (a === "--live") {
       const v = argv[i + 1];
       if (!v) break;
@@ -84,7 +89,7 @@ function auditFlags(argv: string[]): { path?: string; liveUrl?: string; rest: st
     if (path === undefined && !a.startsWith("-")) path = a;
     else rest.push(a);
   }
-  return { path, liveUrl, rest };
+  return { path, liveUrl, sarif, rest };
 }
 
 function lintFlags(argv: string[]): string[] {
@@ -147,7 +152,7 @@ async function runLint(argv: string[], out: NodeJS.WritableStream, err: NodeJS.W
 }
 
 async function runAudit(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, json: boolean): Promise<number> {
-  const { path, liveUrl, rest } = auditFlags(argv);
+  const { path, liveUrl, sarif, rest } = auditFlags(argv);
   if (!path || rest.length > 0) {
     err.write(`${AUDIT_USAGE}\n`);
     return 3;
@@ -160,7 +165,7 @@ async function runAudit(argv: string[], out: NodeJS.WritableStream, err: NodeJS.
       return 3;
     }
   }
-  const { audit, auditExitCode, renderAuditTable } = await import("./audit.js");
+  const { audit, auditExitCode, renderAuditTable, renderAuditSarif } = await import("./audit.js");
   let lintFn: ((opts: { url: string }) => Promise<LintResult>) | undefined;
   if (liveUrl) {
     const { lint } = await import("./lint.js");
@@ -173,7 +178,14 @@ async function runAudit(argv: string[], out: NodeJS.WritableStream, err: NodeJS.
     err.write(`${e instanceof Error ? e.message : String(e)}\n${AUDIT_USAGE}\n`);
     return 3;
   }
-  out.write(json ? `${JSON.stringify(result, null, 2)}\n` : `${renderAuditTable(result)}\n`);
+  if (sarif) {
+    const pkg = await import("../package.json", { with: { type: "json" } });
+    out.write(renderAuditSarif(result, pkg.default.version));
+  } else if (json) {
+    out.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    out.write(`${renderAuditTable(result)}\n`);
+  }
   return auditExitCode(result.findings);
 }
 

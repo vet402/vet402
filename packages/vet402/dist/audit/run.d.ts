@@ -8,6 +8,7 @@ export type AuditFinding = {
     excerpt: string;
     fix: string;
     learnMoreUrl: string;
+    purchaseEvidence?: string;
 };
 export type AuditResult = {
     path: string;

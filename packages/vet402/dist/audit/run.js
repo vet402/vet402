@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { ruleMeta } from "./catalog.js";
 import { collectSourceFiles } from "./collect.js";
+import { purchaseEvidenceForRule } from "./purchase-evidence.js";
 import { scanFileContent } from "./scan-file.js";
 function toFinding(relFile, raw) {
     const meta = ruleMeta(raw.id);
     if (!meta)
         return null;
+    const purchaseEvidence = purchaseEvidenceForRule(meta);
     return {
         id: meta.id,
         severity: meta.severity,
@@ -15,6 +17,7 @@ function toFinding(relFile, raw) {
         excerpt: raw.excerpt,
         fix: meta.fix,
         learnMoreUrl: meta.learnMoreUrl,
+        ...(purchaseEvidence ? { purchaseEvidence } : {}),
     };
 }
 export function auditExitCode(findings) {
@@ -31,7 +34,8 @@ export function renderAuditTable(result) {
         lines.push("");
         lines.push("id | severity | file:line | fix");
         for (const f of result.findings) {
-            lines.push(`${f.id} | ${f.severity} | ${f.file}:${f.line} | ${f.fix}`);
+            const tail = f.purchaseEvidence ? `${f.fix} (${f.purchaseEvidence})` : f.fix;
+            lines.push(`${f.id} | ${f.severity} | ${f.file}:${f.line} | ${tail}`);
         }
     }
     if (result.live && result.liveUrl) {
