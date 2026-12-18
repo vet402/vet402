@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import { BASE_USDC, BASE_USDC_EIP712_NAME, BASE_USDC_EIP712_VERSION } from "@/lib/observatory/x402-payer";
@@ -31,9 +31,9 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
   const [message, setMessage] = useState<string | null>(null);
   const [done, setDone] = useState(status === "approved" || status === "rejected");
 
-  const typedData = useMemo(() => {
+  // Built at sign time, not during render: the validity window starts when the person clicks.
+  const buildTypedData = useCallback((now: number) => {
     const nonce = eip3009Nonce ?? `0x${"00".repeat(32)}`;
-    const now = Math.floor(Date.now() / 1000);
     const validBefore = now + APPROVAL_AUTH_VALID_BEFORE_SEC;
     return {
       nonce,
@@ -95,6 +95,7 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     setBusy(true);
     setMessage(null);
     try {
+      const typedData = buildTypedData(Math.floor(Date.now() / 1000));
       const msg = { ...typedData.message, from: account };
       const signature = await eth.request({
         method: "eth_signTypedData_v4",
@@ -121,7 +122,7 @@ export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce,
     } finally {
       setBusy(false);
     }
-  }, [account, actionToken, eip3009Nonce, id, typedData]);
+  }, [account, actionToken, eip3009Nonce, id, buildTypedData]);
 
   const reject = useCallback(async () => {
     if (!actionToken) return;
