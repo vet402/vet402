@@ -160,18 +160,36 @@ async function handlePOST(request: NextRequest) {
     );
   }
 
+  let existing: { id: string }[];
   try {
-    const existing = await db
+    existing = await db
       .select({ id: x402PayeeWatchers.id })
       .from(x402PayeeWatchers)
       .where(eq(x402PayeeWatchers.apiKeyId, auth.ctx.apiKeyId));
-    if (existing.length >= MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY) {
+  } catch (error) {
+    if (isMissingSchemaError(error)) {
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
       return withRateLimitHeaders(
-        NextResponse.json({ error: "watcher_limit_reached", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }, { status: 409 }),
+        NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
+    logServerErrorSafe("observatory_watch_register_select", error);
+    void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+    return withRateLimitHeaders(
+      NextResponse.json({ error: "internal_error" }, { status: 500 }),
+      auth.ctx.rateLimit,
+    );
+  }
 
+  if (existing.length >= MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY) {
+    return withRateLimitHeaders(
+      NextResponse.json({ error: "watcher_limit_reached", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }, { status: 409 }),
+      auth.ctx.rateLimit,
+    );
+  }
+
+  try {
     await db
       .insert(x402PayeeWatchers)
       .values({ wallet: normalized, apiKeyId: auth.ctx.apiKeyId })
@@ -189,14 +207,14 @@ async function handlePOST(request: NextRequest) {
     );
   } catch (error) {
     if (isMissingSchemaError(error)) {
-      // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
+      // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
       return withRateLimitHeaders(
         NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_register", error);
-    // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
+    // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
     return withRateLimitHeaders(
       NextResponse.json({ error: "internal_error" }, { status: 500 }),
       auth.ctx.rateLimit,

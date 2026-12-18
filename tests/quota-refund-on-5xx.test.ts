@@ -78,8 +78,8 @@ for (const f of [
 
 // 書く前の 5xx の数（T-302 の分岐表）。コメントは stripComments で除いてから REFUND_CALL で数える。
 for (const [f, expected] of [
-  ["src/app/api/v1/observatory/watch/route.ts", 3],
-  ["src/app/api/v1/events/[trustEventId]/outcome/route.ts", 1],
+  ["src/app/api/v1/observatory/watch/route.ts", 5],
+  ["src/app/api/v1/events/[trustEventId]/outcome/route.ts", 2],
   ["src/app/api/v1/watchlist/route.ts", 0],
   ["src/app/api/v1/webhooks/route.ts", 0],
   ["src/app/api/v1/payments/x402/route.ts", 0],

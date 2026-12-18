@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { isValidAddress } from "@/lib/chain/client";
+import { getDb } from "@/lib/db/client";
 import { getTrustEventById, recordPartnerOutcome } from "@/lib/db/outcome-writer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
@@ -169,6 +170,11 @@ async function handlePOST(request: NextRequest, context: RouteContext) {
   );
 
   try {
+    if (!getDb()) {
+      void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
+      return NextResponse.json({ error: "outcome_ingest_unavailable" }, { status: 503 });
+    }
+
     const result = await recordPartnerOutcome({
       trustEventId,
       outcomeType,
