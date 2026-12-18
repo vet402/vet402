@@ -1,6 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-evidence.property.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import {
   aggregateProtectEvidence,
   selectDeduplicatedRows,
@@ -56,12 +57,19 @@ test("unresolved share increases monotonically when unresolved rows are added", 
     unresolved: false,
     amountAtomic: 1n,
   });
-  const e0 = aggregateProtectEvidence({ rows: [base], payerByUnitKey: keys, observedAt: new Date() });
+  const lists = verifiedEmptyAffiliatedListsState();
+  const e0 = aggregateProtectEvidence({
+    rows: [base],
+    payerByUnitKey: keys,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
   keys.set(normalizedUnitKey("0x" + "02".repeat(32), null), { payerKey: null, unresolved: true, amountAtomic: 1n });
   const e1 = aggregateProtectEvidence({
     rows: [base, row({ paymentInfoHash: "0x" + "02".repeat(32) })],
     payerByUnitKey: keys,
     observedAt: new Date(),
+    affiliatedLists: lists,
   });
   const share = (e: typeof e0) => {
     if (e.status === "qualified") return 0;
@@ -81,7 +89,12 @@ test("all unresolved payers => insufficient_independence or no_data, never quali
       rows.push(row({ paymentInfoHash: h }));
       payers.set(normalizedUnitKey(h, null), { payerKey: null, unresolved: true, amountAtomic: 1n });
     }
-    const e = aggregateProtectEvidence({ rows, payerByUnitKey: payers, observedAt: new Date() });
+    const e = aggregateProtectEvidence({
+      rows,
+      payerByUnitKey: payers,
+      observedAt: new Date(),
+      affiliatedLists: verifiedEmptyAffiliatedListsState(),
+    });
     assert.notEqual(e.status, "qualified");
   }
 });
@@ -99,7 +112,12 @@ test("Wilson lower bound in [0,1] and approaches p as n grows", () => {
       rows.push(row({ paymentInfoHash: h, verdict }));
       keys.set(normalizedUnitKey(h, null), { payerKey: `k${j}`, unresolved: false, amountAtomic: 1n });
     }
-    const e = aggregateProtectEvidence({ rows, payerByUnitKey: keys, observedAt: new Date() });
+    const e = aggregateProtectEvidence({
+      rows,
+      payerByUnitKey: keys,
+      observedAt: new Date(),
+      affiliatedLists: verifiedEmptyAffiliatedListsState(),
+    });
     if (e.status !== "qualified" || e.wilson_lower_bound === null) continue;
     const p = pass / n;
     assert.ok(e.wilson_lower_bound >= 0 && e.wilson_lower_bound <= 1);

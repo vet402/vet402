@@ -7,12 +7,17 @@ import {
   buildAffiliatedListsState,
   isAffiliatedForProtect,
   parseAffiliatedListJson,
+  parseAffiliatedSha256Sidecar,
   affiliatedListSha256Url,
+  verifiedEmptyAffiliatedListsState,
+  type AffiliatedListsState,
 } from "@/lib/protect/affiliated-lists";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
+  type PayerResolution,
 } from "@/lib/protect/evidence";
+import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 import { payerKeyFromAddress } from "@/lib/protect/payer-hash";
 import { VET402_ROBINHOOD_L1_PAYER } from "@/lib/kpi/own-payers";
 
@@ -64,6 +69,30 @@ function mockAffiliatedFetch(
     });
   };
 }
+
+test("parseAffiliatedSha256Sidecar accepts uppercase hash with spaces and UTC date", () => {
+  const hex = "A".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`${hex} 2026-12-18\n`), hex.toLowerCase());
+});
+
+test("parseAffiliatedSha256Sidecar accepts tab-separated hash and date", () => {
+  const hex = "b".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`${hex}\t2026-12-18`), hex);
+});
+
+test("parseAffiliatedSha256Sidecar accepts CRLF after line", () => {
+  const hex = "c".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`${hex} 2026-12-18\r\n`), hex);
+});
+
+test("parseAffiliatedSha256Sidecar accepts hash-only line without date", () => {
+  const hex = "d".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`${hex}\n`), hex);
+});
+
+test("parseAffiliatedSha256Sidecar rejects 65 hex digits without separator", () => {
+  assert.equal(parseAffiliatedSha256Sidecar("e".repeat(65)), null);
+});
 
 test("parseAffiliatedListJson rejects extra keys", () => {
   assert.equal(
@@ -157,6 +186,27 @@ test("fetch failure when URL is set yields fail-closed state", async () => {
   assert.equal(state.ok, false);
 });
 
+test("affiliated fetch uses per-fetch timeouts so slow json still allows sha sidecar", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
+  const body = validListBody([], []);
+  const hash = sha256HexUtf8(body);
+  let jsonCalls = 0;
+  const fetchImpl = async (url: string) => {
+    if (url.endsWith(".sha256")) {
+      return new Response(`${hash} 2026-12-18\n`, { status: 200 });
+    }
+    jsonCalls += 1;
+    await new Promise((r) => setTimeout(r, 1500));
+    return new Response(body, {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const state = await buildAffiliatedListsState({ fetchImpl });
+  assert.equal(jsonCalls, 1);
+  assert.equal(state.ok, true);
+});
+
 test("affiliated list fetch failure forces insufficient_independence in aggregation", async () => {
   setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/lists.json");
   const row: ProtectOutcomeRow = {
@@ -184,6 +234,97 @@ test("affiliated list fetch failure forces insufficient_independence in aggregat
   });
   assert.equal(ev.status, "insufficient_independence");
   assert.equal(ev.resolved_30d, null);
+  assert.equal(ev.count_bucket, null);
+});
+
+test("omitted affiliatedLists at runtime masks like list fetch failure", () => {
+  const row: ProtectOutcomeRow = {
+    paymentInfoHash: "0x" + "66".repeat(32),
+    itemIndex: null,
+    lane: "lite",
+    amount: "1",
+    verdict: "pass",
+    reasonCodes: [],
+    captureTxHash: null,
+    voidTxHash: null,
+    decidedAt: new Date().toISOString(),
+    affiliated: false,
+    origin: "seller.example",
+    receiver: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    chain: "eip155:8453",
+  };
+  const ev = aggregateProtectEvidence({
+    rows: [row],
+    payerByUnitKey: new Map(),
+    observedAt: new Date(),
+    affiliatedLists: undefined as unknown as AffiliatedListsState,
+  });
+  assert.equal(ev.status, "insufficient_independence");
+  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.resolved_30d, null);
+});
+
+test("verified empty affiliated list allows normal aggregation when payers qualify", () => {
+  setEnv("VET402_PAYER_HASH_SECRET", "w".repeat(32));
+  const lists = verifiedEmptyAffiliatedListsState();
+  const rows: ProtectOutcomeRow[] = [];
+  const payers = new Map<string, PayerResolution>();
+  for (let j = 0; j < 10; j++) {
+    const h = `0x${(j + 10).toString(16).padStart(2, "0")}${"cc".repeat(31)}`;
+    rows.push({
+      paymentInfoHash: h,
+      itemIndex: null,
+      lane: "lite",
+      amount: "1000000",
+      verdict: "pass",
+      reasonCodes: [],
+      captureTxHash: null,
+      voidTxHash: null,
+      decidedAt: new Date().toISOString(),
+      affiliated: false,
+      origin: "seller.example",
+      receiver: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      chain: "eip155:8453",
+    });
+    payers.set(normalizedUnitKey(h, null), { payerKey: `pk${j}`, unresolved: false, amountAtomic: 1n });
+  }
+  const ev = aggregateProtectEvidence({
+    rows,
+    payerByUnitKey: payers,
+    observedAt: new Date(),
+    affiliatedLists: lists,
+  });
+  assert.equal(ev.status, "qualified");
+  assert.equal(ev.count_bucket, "10+");
+});
+
+test("list ok false still excludes static operator receiver from eligible set", () => {
+  setEnv("VET402_PAYER_HASH_SECRET", "x".repeat(32));
+  const row: ProtectOutcomeRow = {
+    paymentInfoHash: "0x" + "77".repeat(32),
+    itemIndex: null,
+    lane: "lite",
+    amount: "1000000",
+    verdict: "pass",
+    reasonCodes: [],
+    captureTxHash: null,
+    voidTxHash: null,
+    decidedAt: new Date().toISOString(),
+    affiliated: false,
+    origin: "seller.example",
+    receiver: VET402_ROBINHOOD_L1_PAYER,
+    chain: "eip155:8453",
+  };
+  const ev = aggregateProtectEvidence({
+    rows: [row],
+    payerByUnitKey: new Map([
+      [normalizedUnitKey(row.paymentInfoHash, row.itemIndex), { payerKey: "only", unresolved: false, amountAtomic: 1n }],
+    ]),
+    observedAt: new Date(),
+    affiliatedLists: { ok: false },
+  });
+  assert.equal(ev.status, "insufficient_independence");
+  assert.equal(ev.count_bucket, null);
 });
 
 test("hashed payer_key from list address matches", async () => {

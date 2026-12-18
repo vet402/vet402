@@ -1,5 +1,9 @@
 import { wilsonLower } from "@/lib/find/rank";
-import { type AffiliatedListsState, isAffiliatedForProtect } from "@/lib/protect/affiliated-lists";
+import {
+  type AffiliatedListsState,
+  isAffiliatedForProtect,
+  isStaticallyAffiliatedForProtect,
+} from "@/lib/protect/affiliated-lists";
 import { protectBlendWpMax, protectRankingBlendEnabled } from "@/lib/protect/config";
 import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 
@@ -45,12 +49,12 @@ export type ProtectEvidenceInput = {
   vet402WilsonLb?: number;
   vet402Settled30d?: number;
   buyerPoolAddresses?: ReadonlySet<string>;
-  affiliatedLists?: AffiliatedListsState;
+  affiliatedLists: AffiliatedListsState;
 };
 
 export type ProtectEvidence = {
   status: ProtectEvidenceStatus;
-  count_bucket: CountBucket;
+  count_bucket: CountBucket | null;
   resolved_30d: number | null;
   distinct_payers_30d: number | null;
   pass_30d: number | null;
@@ -151,7 +155,13 @@ function affiliatedExclude(
   input: ProtectEvidenceInput,
 ): ((row: ProtectOutcomeRow) => boolean) | undefined {
   const lists = input.affiliatedLists;
-  if (!lists?.ok) return undefined;
+  if (lists == null || !lists.ok) {
+    return (row) => {
+      const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
+      const payer = input.payerByUnitKey.get(unitKey);
+      return isStaticallyAffiliatedForProtect(row.receiver, payer?.payerKey ?? null, row.chain);
+    };
+  }
   return (row) => {
     const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
     const payer = input.payerByUnitKey.get(unitKey);
@@ -166,13 +176,12 @@ function affiliatedExclude(
 
 function insufficientAffiliatedMask(
   input: ProtectEvidenceInput,
-  count_bucket: CountBucket,
   last_decided_at: string | null,
 ): ProtectEvidence {
   const vet402Wilson = input.vet402WilsonLb ?? 0;
   return {
     status: "insufficient_independence",
-    count_bucket,
+    count_bucket: null,
     resolved_30d: null,
     distinct_payers_30d: null,
     pass_30d: null,
@@ -188,22 +197,26 @@ function insufficientAffiliatedMask(
   };
 }
 
+function affiliatedListsUnavailable(input: ProtectEvidenceInput): boolean {
+  const lists = input.affiliatedLists;
+  return lists == null || !lists.ok;
+}
+
 export function aggregateProtectEvidence(input: ProtectEvidenceInput): ProtectEvidence {
   const windowMs = 30 * 24 * 60 * 60 * 1000;
   const observedMs = input.observedAt.getTime();
 
-  if (input.affiliatedLists && !input.affiliatedLists.ok) {
+  if (affiliatedListsUnavailable(input)) {
     const deduped = selectDeduplicatedRows(input.rows, affiliatedExclude(input)).filter((r) => {
       const decided = Date.parse(r.decidedAt);
       if (!Number.isFinite(decided) || decided > observedMs) return false;
       return observedMs - decided >= 0 && observedMs - decided <= windowMs;
     });
-    const count_bucket = countBucket(deduped.length);
     let last_decided_at: string | null = null;
     for (const r of deduped) {
       if (!last_decided_at || r.decidedAt > last_decided_at) last_decided_at = r.decidedAt;
     }
-    return insufficientAffiliatedMask(input, count_bucket, last_decided_at);
+    return insufficientAffiliatedMask(input, last_decided_at);
   }
 
   const eligible = selectDeduplicatedRows(input.rows, affiliatedExclude(input)).filter((r) => {

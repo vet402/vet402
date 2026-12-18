@@ -5,7 +5,8 @@ import { vet402OwnPayerAddressesBase } from "@/lib/kpi/own-payers";
 import { payerKeyFromAddress } from "@/lib/protect/payer-hash";
 
 const AFFILIATED_LIST_MAX_BYTES = 256 * 1024;
-const AFFILIATED_LIST_TIMEOUT_MS = 2000;
+const AFFILIATED_LIST_PER_FETCH_TIMEOUT_MS = 2000;
+const AFFILIATED_LIST_TOTAL_TIMEOUT_MS = 4000;
 const AFFILIATED_MAX_REDIRECTS = 2;
 
 const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
@@ -35,7 +36,7 @@ export function affiliatedListSha256Url(jsonUrl: string): string {
 export function parseAffiliatedSha256Sidecar(text: string): string | null {
   const line = text.split(/\r?\n/).find((l) => l.trim().length > 0);
   if (!line) return null;
-  const m = line.trim().match(/^([0-9a-fA-F]{64})\b/);
+  const m = line.trim().match(/^([0-9a-fA-F]{64})(?:\s.*)?$/);
   if (!m) return null;
   return m[1].toLowerCase();
 }
@@ -88,6 +89,39 @@ export function isAffiliatedForProtect(
   return false;
 }
 
+export function isStaticallyAffiliatedForProtect(
+  receiver: string,
+  payerKey: string | null,
+  chain: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  const receivers = staticReceiverAddresses(env);
+  const recv = receiver.trim().toLowerCase();
+  if (receivers.has(recv)) return true;
+  if (payerKey) {
+    const keys = payerKeysForAddresses(chain, receivers);
+    if (keys.has(payerKey)) return true;
+  }
+  return false;
+}
+
+/** Verified empty remote list; static operator or own-payer entries still apply. */
+export function verifiedEmptyAffiliatedListsState(
+  options: { chain?: string; env?: NodeJS.ProcessEnv } = {},
+): Extract<AffiliatedListsState, { ok: true }> {
+  const env = options.env ?? process.env;
+  const chain = options.chain ?? "eip155:8453";
+  const receivers = staticReceiverAddresses(env);
+  const payerKeys = payerKeysForAddresses(chain, receivers);
+  return { ok: true, receivers, payerKeys, paymentInfoHashes: new Set() };
+}
+
+function abortSignalForAffiliatedFetch(deadlineMs: number): AbortSignal {
+  const remaining = deadlineMs - Date.now();
+  const budget = Math.min(AFFILIATED_LIST_PER_FETCH_TIMEOUT_MS, Math.max(0, remaining));
+  return AbortSignal.timeout(budget);
+}
+
 function affiliatedListUrlAllowed(raw: string): boolean {
   try {
     const u = new URL(raw);
@@ -106,17 +140,23 @@ async function fetchVerifiedAffiliatedList(
   if (!affiliatedListUrlAllowed(jsonUrl)) return null;
   const shaUrl = affiliatedListSha256Url(jsonUrl);
   try {
-    const fetchOpts = {
-      signal: AbortSignal.timeout(AFFILIATED_LIST_TIMEOUT_MS),
-    };
+    const deadlineMs = Date.now() + AFFILIATED_LIST_TOTAL_TIMEOUT_MS;
     const safeOpts = { httpsOnly: true, maxRedirects: AFFILIATED_MAX_REDIRECTS, ...options };
 
-    const jsonRes = await safeFetch(jsonUrl, fetchOpts, safeOpts);
+    const jsonRes = await safeFetch(
+      jsonUrl,
+      { signal: abortSignalForAffiliatedFetch(deadlineMs) },
+      safeOpts,
+    );
     if (!jsonRes.ok) return null;
     const jsonBuf = Buffer.from(await jsonRes.arrayBuffer());
     if (jsonBuf.byteLength > AFFILIATED_LIST_MAX_BYTES) return null;
 
-    const shaRes = await safeFetch(shaUrl, fetchOpts, safeOpts);
+    const shaRes = await safeFetch(
+      shaUrl,
+      { signal: abortSignalForAffiliatedFetch(deadlineMs) },
+      safeOpts,
+    );
     if (!shaRes.ok) return null;
     const shaBuf = Buffer.from(await shaRes.arrayBuffer());
     if (shaBuf.byteLength > 4096) return null;
