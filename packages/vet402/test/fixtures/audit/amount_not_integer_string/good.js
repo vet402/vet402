@@ -1,0 +1,1 @@
+export const accept = { amount: "10000" };

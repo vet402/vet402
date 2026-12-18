@@ -48,6 +48,22 @@ process.exit(sellerLintExitCode(result));
 
 `fetch` can be injected for tests. The default `fetch` only talks to the seller URL you pass in.
 
+## Static code audit (local files)
+
+Before deploy, scan the seller integration on disk. The command reads your tree only and sends nothing to vet402.com.
+
+```bash
+npx vet402 audit <path> [--live <url>] [--json]
+```
+
+Exit codes: **0** when no **high** static findings remain, **1** when at least one high finding is present, **3** usage error.
+
+`--live` adds the unpaid `lint` probe from the previous section into the same report (that part sends one request to your URL).
+
+Each finding names an id, severity, file and line, a one-line fix, and a link to the public fix-first or methodology page vet402 uses when a purchase fails that way.
+
+The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. The hosted MCP at vet402.com does not, so seller source never leaves your machine through MCP.
+
 ## Availability
 
 `lint` ships in `vet402` 0.1.7 and later on npm, so `npx vet402 lint <url>` works without a local build. The library call above needs `@vet402/sdk` 0.10.5 or later.

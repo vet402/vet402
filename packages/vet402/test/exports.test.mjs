@@ -9,9 +9,11 @@ import * as seller from "vet402/seller";
 import * as sdk from "@vet402/sdk";
 import * as middleware from "@vet402/middleware";
 
-test("vet402 (root) exposes check and lint", () => {
+test("vet402 (root) exposes check, lint and audit", () => {
   assert.equal(typeof root.check, "function");
   assert.equal(typeof root.lint, "function");
+  assert.equal(typeof root.audit, "function");
+  assert.equal(typeof root.auditExitCode, "function");
 });
 
 test("vet402/buyer re-exports every value export of @vet402/sdk, plus check", () => {
