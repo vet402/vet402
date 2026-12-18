@@ -1538,6 +1538,51 @@ export const researchIntakeAnswers = pgTable("research_intake_answers", {
 });
 
 /**
+ * MCP 経由の支払い承認依頼（2026-12-18）。vet402 は署名を保持しない。人がブラウザ財布で EIP-3009 に署名し、
+ * エージェントが payment header を売り手に付けて呼ぶ。SQL: scripts/sql/2026-12-18-payment-approval.sql
+ */
+export const paymentApprovalRequests = pgTable(
+  "payment_approval_requests",
+  {
+    id: text("id").primaryKey(),
+    status: text("status").notNull().default("pending"),
+    listingUrl: text("listing_url").notNull(),
+    method: text("method").notNull(),
+    network: text("network").notNull(),
+    asset: text("asset").notNull(),
+    amount: text("amount").notNull(),
+    payTo: text("pay_to").notNull(),
+    resource: jsonb("resource"),
+    accepted: jsonb("accepted").notNull(),
+    x402Version: integer("x402_version").notNull(),
+    recommendation: text("recommendation"),
+    checkAsOf: timestamp("check_as_of", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    payerAddress: text("payer_address"),
+    paymentHeaderName: text("payment_header_name"),
+    paymentHeaderValue: text("payment_header_value"),
+    headerClearAt: timestamp("header_clear_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("payment_approval_requests_expires_idx")
+      .on(t.expiresAt)
+      .where(sql`${t.status} = 'pending'`),
+    index("payment_approval_requests_header_clear_idx")
+      .on(t.headerClearAt)
+      .where(sql`${t.status} = 'approved' AND ${t.paymentHeaderValue} IS NOT NULL`),
+    check("payment_approval_requests_status_check", sql`${t.status} IN ('pending', 'expired', 'approved', 'rejected')`),
+    check("payment_approval_requests_method_check", sql`${t.method} IN ('GET', 'POST')`),
+    check(
+      "payment_approval_requests_x402_version_check",
+      sql`${t.x402Version} IN (1, 2)`,
+    ),
+  ],
+);
+
+/**
  * waitlist_entries — 有償面の意思表明の受け皿。
  * interest: premium_data | design_partner | other | seller_plan | risk_data。
  * 出品ホストは列を足さず、note の先頭行 `host=<hostname>` に入れる（集計用）。

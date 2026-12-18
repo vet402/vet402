@@ -1,0 +1,80 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import { getDb } from "@/lib/db/client";
+import { getApprovalById } from "@/lib/approve/store";
+import { pageMetadata } from "@/lib/seo";
+import ApproveWallet from "./ApproveWallet";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  return pageMetadata({
+    title: "Approve x402 payment",
+    description: "Review vet402's recommendation and sign one Base USDC payment in your browser wallet.",
+    path: `/approve/${id}`,
+    noindex: true,
+  });
+}
+
+export default async function ApprovePage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const db = getDb();
+  if (!db) notFound();
+  const row = await getApprovalById(db, id);
+  if (!row) notFound();
+
+  const amountUsd = (Number(BigInt(row.amount)) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
+
+  return (
+    <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
+      <article className="sheet max-w-xl">
+        <h1 className="page-title mt-8">Approve x402 payment</h1>
+        <p className="doc-p">
+          An agent asked vet402 to open this approval. vet402 does not hold your keys and does not send money to the
+          seller for you.
+        </p>
+        <dl className="mt-4 grid gap-2 text-sm">
+          <div>
+            <dt className="font-medium">Listing</dt>
+            <dd className="break-all">{row.listingUrl}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Method</dt>
+            <dd>{row.method}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">vet402 recommendation</dt>
+            <dd>{row.recommendation ?? "—"}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Pay to</dt>
+            <dd className="break-all">{row.payTo}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Amount (USDC on Base)</dt>
+            <dd>
+              {amountUsd} USDC ({row.amount} base units)
+            </dd>
+          </div>
+          <div>
+            <dt className="font-medium">Status</dt>
+            <dd>{row.status}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">Expires</dt>
+            <dd>{row.expiresAt.toISOString()}</dd>
+          </div>
+        </dl>
+        <p className="doc-p mt-4">
+          <Link href={`/check?url=${encodeURIComponent(row.listingUrl)}`} className="link">
+            Open the vet402 check result
+          </Link>{" "}
+          for delivery history and verified terms.
+        </p>
+        <ApproveWallet id={row.id} payTo={row.payTo} amount={row.amount} status={row.status} />
+      </article>
+    </main>
+  );
+}

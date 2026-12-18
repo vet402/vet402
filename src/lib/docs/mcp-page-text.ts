@@ -13,6 +13,11 @@ export { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 export const MCP_DOCS_PRIVACY =
   "vet402 counts MCP calls by client kind. The usage counts do not include raw URLs, IP addresses or User-Agent strings. The rate limit keeps the caller's IP for a short time, as the privacy policy says.";
 
+export const MCP_DOCS_PAYMENT_APPROVAL =
+  "Since 2026-12-18, request_payment_approval and get_payment_approval let an agent pause before paying: vet402 runs check_x402_seller and reads the live 402, then returns an approval_url when recommendation is ALLOW and Base USDC terms match verified_terms. " +
+  "A human signs EIP-3009 in a browser wallet at /approve/<id>. vet402 stores the payment header briefly for the agent to pick up. vet402 does not sign, pay, or call the seller. " +
+  "Each request is capped at 5 USDC. See docs/design/approve-pay.md for limits and threats.";
+
 export const MCP_DOCS_DELIVERED_ONE_LINER =
   "Delivered means a purchase row where vet402 settled on chain and then received a 2xx response other than 202 Accepted, with a body not recorded as empty, as defined at the methodology page.";
 
@@ -68,6 +73,7 @@ export function allMcpDocsFixedText(): string[] {
   return [
     MCP_DOCS_INTRO,
     MCP_DOCS_PRIVACY,
+    MCP_DOCS_PAYMENT_APPROVAL,
     MCP_DOCS_DELIVERED_ONE_LINER,
     MCP_DOCS_SETTLED_NOT_DELIVERED_FEED,
     MCP_DOCS_FEED_INTRO,
