@@ -443,6 +443,12 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/api/v1/agent-trust?origin=https://api.exa.ai",
+    note: "Keyless signed agent_trust_profile.v1 for ERC-8004 agentId, seller origin, or payTo on Base (chain default eip155:8453). Pass at least one of agentId, origin, or payTo. Includes catalog listings with ALLOW/WARN/BLOCK, Protect evidence bounds, and an Ed25519 signature envelope (RFC 8785 JCS, keys at /.well-known/vet402-keys.json). 30 requests per minute per IP.",
+    response: `{ "type": "agent_trust_profile.v1", "query": { "agentId": null, "chain": "eip155:8453", "origin": "https://api.exa.ai", "payTo": null }, "identities": [], "listings": [], "aggregate": { "overall_verdict": "UNKNOWN", "delivered_rate_30d": null, "wilson_lower_bound": 0, "protect_qualified_listings": 0 }, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/protect-bridge/trust?origin=seller.example",
     note: "vet402 Protect bridge read. Requires Bearer PROTECT_VET402_API_KEY (issued to the Protect service, no paid credits). Returns a signed vet402_trust.v1 view built from vet402 measurements for origin (hostname or https URL), optional payTo and chain (default eip155:8453). UNKNOWN means no catalog record, not a bridge failure. Errors use { code, message } with E_BAD_REQUEST, E_UNAUTHORIZED, E_RATE_LIMITED or E_BRIDGE_UNAVAILABLE. 600 reads per minute per API key.",
     response: `{ "type": "vet402_trust.v1", "origin": "seller.example", "payTo": null, "chain": "eip155:8453", "verdict": "WARN", "score": 72, "evidence": { "settled": 10, "delivered": 8, "notDelivered": 1, "resultUnseen": 1, "inconclusive4xx": 0 }, "asOf": "…", "ttlSeconds": 600, "keyId": "…", "signature": "0x…" }`,

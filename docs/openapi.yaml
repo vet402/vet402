@@ -4213,6 +4213,45 @@ paths:
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
+  /api/v1/agent-trust:
+    get:
+      operationId: getAgentTrustProfile
+      tags: [Trust]
+      summary: Signed agent-level trust profile (public read)
+      description: |
+        Keyless. Pass at least one of agentId (ERC-8004 decimal token id), origin
+        (https seller URL or hostname), or payTo (0x address). chain defaults to
+        eip155:8453. Returns agent_trust_profile.v1 with identities, catalog
+        listings, aggregate verdict, and an Ed25519 signature envelope (RFC 8785
+        JCS; verify with /.well-known/vet402-keys.json). 30 requests per minute per IP.
+      parameters:
+        - name: agentId
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[0-9]{1,78}$" }
+        - name: origin
+          in: query
+          required: false
+          schema: { type: string, maxLength: 253 }
+        - name: payTo
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+        - name: chain
+          in: query
+          required: false
+          schema: { type: string, default: "eip155:8453" }
+      responses:
+        "200":
+          description: Signed agent trust profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTrustProfileV1" }
+        "400":
+          description: missing_query or invalid_agent_id.
+        "503":
+          description: temporarily_unavailable or signing_unavailable.
+
   /api/v1/protect-bridge/trust:
     get:
       operationId: getProtectBridgeTrust
@@ -9107,6 +9146,41 @@ components:
             - E_PAYLOAD_TOO_LARGE
             - E_BRIDGE_UNAVAILABLE
         message: { type: string }
+    AgentTrustProfileV1:
+      type: object
+      required:
+        - type
+        - query
+        - identities
+        - listings
+        - erc8004_feedback_summary
+        - aggregate
+        - next_action
+        - signature_envelope
+      properties:
+        type: { const: agent_trust_profile.v1 }
+        query:
+          type: object
+          properties:
+            agentId: { type: string, nullable: true }
+            chain: { type: string }
+            origin: { type: string, nullable: true }
+            payTo: { type: string, nullable: true }
+        identities: { type: array, items: { type: object } }
+        listings: { type: array, items: { type: object } }
+        erc8004_feedback_summary: { type: object }
+        aggregate: { type: object }
+        next_action: { type: object }
+        signature_envelope:
+          type: object
+          required: [algorithm, canonicalization, key_id, issued_at, expires_at, signature]
+          properties:
+            algorithm: { const: Ed25519 }
+            canonicalization: { const: RFC8785-JCS }
+            key_id: { type: string }
+            issued_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            signature: { type: string, pattern: "^0x[0-9a-fA-F]{128}$" }
     ProtectTrustScoreView:
       type: object
       required: [type, origin, payTo, chain, verdict, score, evidence, asOf, ttlSeconds, keyId, signature]
@@ -11634,6 +11708,7 @@ components:
             # error リテラル ⊆ この enum」を機械検査する。
             # --- §7.3 / §9.1 resolve / resources / endpoints / payees / facts ---
             - invalid_query
+            - missing_query
             - invalid_url
             - invalid_method
             - invalid_network

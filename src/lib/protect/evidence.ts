@@ -5,6 +5,7 @@ import {
   isStaticallyAffiliatedForProtect,
 } from "@/lib/protect/affiliated-lists";
 import { protectBlendWpMax, protectRankingBlendEnabled } from "@/lib/protect/config";
+import { isProtectAggregateChain } from "@/lib/protect/mainnet-chain";
 import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 
 export type ProtectEvidenceStatus = "qualified" | "insufficient_independence" | "no_data";
@@ -112,7 +113,7 @@ export function selectDeduplicatedRows(
 ): ProtectOutcomeRow[] {
   const byHash = new Map<string, ProtectOutcomeRow[]>();
   for (const r of rows) {
-    if (r.lane === "anvil" || r.affiliated) continue;
+    if (r.lane === "anvil" || r.affiliated || !isProtectAggregateChain(r.chain)) continue;
     if (extraExclude?.(r)) continue;
     const h = r.paymentInfoHash.toLowerCase();
     const list = byHash.get(h) ?? [];

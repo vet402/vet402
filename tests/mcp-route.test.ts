@@ -76,6 +76,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "check_concordium_agent",
     "check_nearai_attestation",
     "check_x402_seller",
+    "get_agent_trust_profile",
     "check_my_x402_endpoint",
     "check_payment_proof",
     "check_after_payment",

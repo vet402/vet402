@@ -385,6 +385,65 @@ export const getPaymentApprovalOutput = z
   })
   .strict();
 
+export const protectEvidenceSchema = z
+  .object({
+    status: z.enum(["qualified", "insufficient_independence", "no_data"]),
+    count_bucket: z.enum(["0", "1-2", "3-9", "10+"]),
+    resolved_30d: z.number().int().min(0).nullable(),
+    distinct_payers_30d: z.number().int().min(0).nullable(),
+    pass_30d: z.number().int().min(0).nullable(),
+    fail_30d: z.number().int().min(0).nullable(),
+    pass_rate_30d: z.number().min(0).max(1).nullable(),
+    wilson_lower_bound: z.number().min(0).max(1).nullable(),
+    fail_breakdown: z
+      .object({
+        equivocation: z.number().int().min(0),
+        body_reveal: z.number().int().min(0),
+        zktls_mismatch: z.number().int().min(0),
+        undecryptable: z.number().int().min(0),
+        declaration_mismatch: z.number().int().min(0),
+        other: z.number().int().min(0),
+      })
+      .strict()
+      .nullable(),
+    blend_weight: z.number().min(0).max(0.5),
+    blend_applied: z.boolean(),
+    last_decided_at: iso.nullable(),
+  })
+  .strict();
+
+export const getAgentTrustProfileInput = z.object({
+  agentId: z.string().max(78).optional().describe("ERC-8004 agent id decimal string."),
+  origin: z.string().max(253).optional().describe("Seller origin host or https URL."),
+  payTo: z.string().max(128).optional().describe("EVM payTo address."),
+  chain: z.string().max(64).optional().describe('CAIP-2 chain id. Default "eip155:8453".'),
+});
+
+export const getAgentTrustProfileOutput = z
+  .object({
+    type: z.literal("agent_trust_profile.v1"),
+    query: z.object({
+      agentId: z.string().nullable(),
+      chain: z.string(),
+      origin: z.string().nullable(),
+      payTo: z.string().nullable(),
+    }),
+    identities: z.array(z.record(z.string(), z.unknown())),
+    listings: z.array(z.record(z.string(), z.unknown())),
+    erc8004_feedback_summary: z.record(z.string(), z.unknown()),
+    aggregate: z.record(z.string(), z.unknown()),
+    next_action: z.record(z.string(), z.unknown()),
+    signature_envelope: z.object({
+      algorithm: z.literal("Ed25519"),
+      canonicalization: z.literal("RFC8785-JCS"),
+      key_id: z.string(),
+      issued_at: iso,
+      expires_at: iso,
+      signature: z.string(),
+    }),
+  })
+  .strict();
+
 export const decisionHostRefundsSchema = z
   .object({
     window_days: z.number().int(),
@@ -476,6 +535,10 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-06. sha256 of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Descriptions and the output schema do not change it. null when the listing declares no readable input or no query/body field or is not in the catalog.",
       ),
+    protect_evidence: protectEvidenceSchema
+      .nullable()
+      .optional()
+      .describe("Protect lite lane outcomes for this seller origin (30d, masked per independence rules)."),
     watch: z
       .object({
         hint: z.string(),
