@@ -37,6 +37,21 @@ test("catalogUsabilityOf は既存フィールドと figures を写す", () => {
   assert.equal(u.l0PassActive, 40);
   assert.equal(u.endpointsDelivered, 5);
   assert.equal(u.figures.totalOnRecord.count, 100);
+});
+
+test("catalogUsabilityOf: onTemporaryHost 欠落は null（0 にしない）", () => {
+  const asOf = "2026-12-18T10:00:00.000Z";
+  const u = catalogUsabilityOf(
+    {
+      totalEndpoints: 10,
+      publishedPassActive: 1,
+      l1: { endpointsDelivered: 0 },
+    },
+    asOf,
+  );
+  assert.equal(u.onTemporaryHost, null);
+  assert.equal(u.figures.onTemporaryHost.count, null);
+  assert.equal(u.figures.totalOnRecord.count, 10);
   assert.equal(u.figures.totalOnRecord.asOf, asOf);
   assert.match(u.figures.totalOnRecord.definitionUrl, /observatory\/glossary#totalEndpoints$/);
   assert.deepEqual(u.temporaryHostSuffixes, POOLED_SUFFIXES);

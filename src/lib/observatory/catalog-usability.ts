@@ -12,7 +12,7 @@ import { POOLED_SUFFIXES } from "./registered-domain";
 import { censusHostSql } from "./retest-sellers-sql";
 
 export type CatalogUsabilityFigure = {
-  count: number;
+  count: number | null;
   asOf: string;
   glossaryId: string;
   definitionUrl: string;
@@ -21,8 +21,8 @@ export type CatalogUsabilityFigure = {
 export type CatalogUsability = {
   /** 公開レジスタの totalEndpoints と同じ。 */
   totalOnRecord: number;
-  /** ホストが POOLED_SUFFIXES（トンネル・動的 DNS）に載る endpoint の数。 */
-  onTemporaryHost: number;
+  /** ホストが POOLED_SUFFIXES（トンネル・動的 DNS）に載る endpoint の数。読めなかった世代では null（0 にしない）。 */
+  onTemporaryHost: number | null;
   /** publishedPassActive と同じ（掲載中かつ L0 pass）。 */
   l0PassActive: number;
   /** l1.endpointsDelivered と同じ。 */
@@ -45,7 +45,7 @@ const USABILITY_GLOSSARY: Record<keyof CatalogUsability["figures"], string> = {
   endpointsDelivered: "l1-endpointsDelivered",
 };
 
-function usabilityFigure(count: number, asOf: string, glossaryId: string): CatalogUsabilityFigure {
+function usabilityFigure(count: number | null, asOf: string, glossaryId: string): CatalogUsabilityFigure {
   return {
     count,
     asOf,
@@ -77,17 +77,17 @@ export function temporaryTunnelHostPredicate(hostExpr: SQL): SQL {
 export function catalogUsabilityOf(
   input: {
     totalEndpoints: number;
-    onTemporaryHost: number;
+    onTemporaryHost?: number;
     publishedPassActive: number;
     l1: { endpointsDelivered: number };
   },
   asOf: string,
 ): CatalogUsability {
   const totalOnRecord = input.totalEndpoints;
-  const onTemporaryHost = input.onTemporaryHost;
+  const onTemporaryHost = typeof input.onTemporaryHost === "number" ? input.onTemporaryHost : null;
   const l0PassActive = input.publishedPassActive;
   const endpointsDelivered = input.l1.endpointsDelivered;
-  const fig = (key: keyof CatalogUsability["figures"], count: number) =>
+  const fig = (key: keyof CatalogUsability["figures"], count: number | null) =>
     usabilityFigure(count, asOf, USABILITY_GLOSSARY[key]);
   return {
     totalOnRecord,
