@@ -30,9 +30,11 @@ export const CIRCLE_DISCOVERY_SOURCE = "circle_discovery";
 /** PayAI facilitator discovery（索引の受取人と snapshot の件数写し）。 */
 export const PAYAI_DISCOVERY_PUBLIC_URL = "https://facilitator.payai.network/discovery/resources";
 
-/** Rail402 discovery（Stellar mainnet）。x402_endpoints.source に入る値と URL。 */
+/** Rail402 discovery（Stellar mainnet 行）。x402_endpoints.source に入る値と URL。 */
 export const RAIL402_DISCOVERY_SOURCE = "rail402_discovery";
 export const RAIL402_DISCOVERY_URL = "https://mainnet.rail402.dev/discovery/resources";
+/** Rail402 の試験網行（同一フィード内の stellar:testnet 等）。件数の写しだけ。 */
+export const RAIL402_TESTNET_DISCOVERY_SOURCE = "rail402_testnet_discovery";
 
 /** Incentiv facilitator discovery（eip155:24101・2026-12-18）。 */
 export const INCENTIV_DISCOVERY_SOURCE = "incentiv_discovery";
@@ -60,6 +62,7 @@ export const BLOCKY402_TESTNET_DISCOVERY_URL = "https://api.testnet.blocky402.co
 export const SNAPSHOT_ONLY_SOURCES = [
   { source: "payai_discovery", name: "PayAI facilitator discovery", url: PAYAI_DISCOVERY_PUBLIC_URL },
   { source: BLOCKY402_TESTNET_DISCOVERY_SOURCE, name: "Blocky402 discovery (Hedera testnet)", url: BLOCKY402_TESTNET_DISCOVERY_URL },
+  { source: RAIL402_TESTNET_DISCOVERY_SOURCE, name: "Rail402 discovery (Stellar testnet rows)", url: RAIL402_DISCOVERY_URL },
 ] as const;
 
 export const CATALOG_SOURCES_NOT_READ = [

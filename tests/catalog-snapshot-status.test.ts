@@ -16,7 +16,9 @@ test("publicCatalogSnapshots nulls counts on fetch_failed and adds not_yet_read"
   assert.equal(payaiFailed?.status, "fetch_failed");
   assert.equal(payaiFailed?.totalCount, null);
   assert.equal(payaiFailed?.fetchedCount, null);
-  const blockyTest = out.find((r) => r.source === "blocky402_testnet_discovery");
-  assert.equal(blockyTest?.status, "not_yet_read");
-  assert.equal(blockyTest?.totalCount, null);
+  for (const source of ["blocky402_testnet_discovery", "rail402_testnet_discovery"]) {
+    const row = out.find((r) => r.source === source);
+    assert.equal(row?.status, "not_yet_read", source);
+    assert.equal(row?.totalCount, null, source);
+  }
 });

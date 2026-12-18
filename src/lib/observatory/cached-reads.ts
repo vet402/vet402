@@ -33,6 +33,7 @@
 //  state-reads.ts が readAt から retrievedAt を作ることを固定する）。
 // ============================================================
 import { unstable_cache } from "next/cache";
+import { catalogUsabilityOf } from "./catalog-usability";
 import { PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
 import {
   getChainScope,
@@ -59,13 +60,29 @@ export type MeasurementAgeRead = MeasurementAge & { readAt: string };
 /** 窓の値と理由は public-read-revalidate.ts（/sellers が reader.ts の依存を読まずに同じ値を使うため・2026-09-28）。 */
 export { PUBLIC_READ_REVALIDATE };
 
+function observatoryStatsWithReadAt(stats: ObservatoryStats, readAt: string): ObservatoryStatsRead {
+  return {
+    ...stats,
+    catalogUsability: catalogUsabilityOf(
+      {
+        totalEndpoints: stats.totalEndpoints,
+        onTemporaryHost: stats.onTemporaryHost,
+        publishedPassActive: stats.publishedPassActive,
+        l1: stats.l1,
+      },
+      readAt,
+    ),
+    readAt,
+  };
+}
+
 /**
  * `readAt` は DB を読んだ時刻（キャッシュを埋めた時点・ISO8601 UTC）。2026-10-21: トップ頁の
  * 「The public ledger」はこの日付を出す。描画時刻ではなく読んだ時刻なので、窓の中で頁を開いても嘘にならない。
  * キーは readAt の無い旧い形と分けた（observatory:stats:readAt）ので、デプロイ直後も readAt は必ずある。
  */
 export const getObservatoryStatsCached: () => Promise<ObservatoryStatsRead> = unstable_cache(
-  async () => ({ ...(await getObservatoryStats()), readAt: new Date().toISOString() }),
+  async () => observatoryStatsWithReadAt(await getObservatoryStats(), new Date().toISOString()),
   ["observatory:stats:readAt"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );

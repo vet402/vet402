@@ -58,6 +58,10 @@ test("1・4. state API は掲載中の pass と、settled endpoint の内訳を�
   assert.equal(body.catalogUsability.totalOnRecord, body.totalEndpoints);
   assert.equal(body.catalogUsability.l0PassActive, body.publishedPassActive);
   assert.equal(body.catalogUsability.endpointsDelivered, body.l1.endpointsDelivered);
+  assert.equal(body.catalogUsability.figures.totalOnRecord.count, body.totalEndpoints);
+  assert.equal(body.catalogUsability.figures.l0PassActive.asOf, body.retrievedAt);
+  assert.match(body.catalogUsability.figures.endpointsDelivered.definitionUrl, /l1-endpointsDelivered$/);
+  assert.ok(Array.isArray(body.catalogUsability.temporaryHostSuffixes));
 });
 
 test("1・4. トップの図は掲載中の pass を使い、L1 を売り手のレシートと索引のみに分ける", () => {

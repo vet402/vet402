@@ -25,7 +25,8 @@ import {
 } from "@/lib/db/schema";
 import { CATALOG_SOURCE } from "./catalog-source";
 import { enrichCatalogSnapshot } from "./catalog-snapshot-status";
-import { catalogUsabilityOf, temporaryTunnelHostPredicate, type CatalogUsability } from "./catalog-usability";
+import { countEndpointsOnTemporaryHost } from "./catalog-endpoint-temporary-host";
+import { catalogUsabilityOf, type CatalogUsability } from "./catalog-usability";
 import { censusHostSql } from "./retest-sellers-sql";
 import { readCdpPassFreshness } from "./catalog-freshness";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH, publicProbeWord, publishedVerdict } from "./l0-verdict";
@@ -1219,12 +1220,15 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
     cdpBazaarLastStrongPassAt: null,
     lifecycle: emptyPurchaseLifecycle(),
     onTemporaryHost: 0,
-    catalogUsability: catalogUsabilityOf({
-      totalEndpoints: 0,
-      onTemporaryHost: 0,
-      publishedPassActive: 0,
-      l1: { endpointsDelivered: 0 },
-    }),
+    catalogUsability: catalogUsabilityOf(
+      {
+        totalEndpoints: 0,
+        onTemporaryHost: 0,
+        publishedPassActive: 0,
+        l1: { endpointsDelivered: 0 },
+      },
+      new Date(0).toISOString(),
+    ),
   };
   const db = getDb();
   if (!db) return empty;
@@ -1234,6 +1238,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
   const operatorExclusion = sql`WHERE ${operatorExclusionPredicate("e")} AND ${notSellerRetestRequestSourceSql()}`;
 
   try {
+    const readAt = new Date().toISOString();
     // Publication-gated verdict per endpoint, computed in SQL with the same
     // rule as publishedVerdict(): latest pass → pass; latest fail counts its
     // streak against the gate; everything else → unverified.
@@ -1288,8 +1293,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
               SELECT 1 FROM unnest(verdicts) AS u(v) WHERE u.v <> 'fail'
             )
             AND status = 'delisted'
-        )::int AS withdrawn_fail,
-        count(*) FILTER (WHERE ${temporaryTunnelHostPredicate(censusHostSql(sql`resource_key`))})::int AS on_temporary_host
+        )::int AS withdrawn_fail
       FROM latest
     `);
     const list = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
@@ -1302,7 +1306,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
     const publishedFail = Number(agg.published_fail ?? 0);
     const publishedFailProbeOlderThan30d = Number(agg.published_fail_probe_older_than_30d ?? 0);
     const withdrawnFail = Number(agg.withdrawn_fail ?? 0);
-    const onTemporaryHost = Number(agg.on_temporary_host ?? 0);
+    const onTemporaryHost = await countEndpointsOnTemporaryHost(db, operatorExclusion);
 
     // 2026-09-19 再レビュー V2: 除外が**今日何件取り除いているか**を数えて出す。
     // 「自社を外している」とだけ書くと、env が外れて 0 件になった日にも同じ文が
@@ -1665,12 +1669,15 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       cdpBazaarIngestStale: freshness.stale,
       cdpBazaarLastStrongPassAt: freshness.lastStrongPassAt,
       onTemporaryHost,
-      catalogUsability: catalogUsabilityOf({
-        totalEndpoints: total,
-        onTemporaryHost,
-        publishedPassActive: Number(agg.published_pass_active ?? 0),
-        l1,
-      }),
+      catalogUsability: catalogUsabilityOf(
+        {
+          totalEndpoints: total,
+          onTemporaryHost,
+          publishedPassActive: Number(agg.published_pass_active ?? 0),
+          l1,
+        },
+        readAt,
+      ),
     };
   } catch (error) {
     if (isMissingSchemaError(error)) return empty;
