@@ -5,7 +5,7 @@
 # 出力は DOCKER_BUILD=1 のときだけ有効化し、本番ビルドの挙動を変えない。
 # ============================================================
 # node:22-alpine, 取得日 2026-12-12（Dockerfile は行末コメントを許さないので前の行に置く）
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS deps
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS deps
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 # package.json の @vet402/sdk（K-12）と elliptic・bigint-buffer（脆弱性の差し替え）は file:vendor/*.tgz を指す。npm ci の前に写さないと ENOENT で止まる。
@@ -13,7 +13,7 @@ COPY vendor/ ./vendor/
 RUN npm ci
 
 # node:22-alpine, 取得日 2026-12-12（Dockerfile は行末コメントを許さないので前の行に置く）
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS build
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -24,7 +24,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # node:22-alpine, 取得日 2026-12-12（Dockerfile は行末コメントを許さないので前の行に置く）
-FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS run
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS run
 WORKDIR /app
 ENV NODE_ENV=production
 ENV HOSTNAME=0.0.0.0
