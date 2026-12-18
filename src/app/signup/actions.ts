@@ -36,6 +36,8 @@ export async function signupAction(
   const email = String(formData.get("email") ?? "").trim();
   const nameRaw = String(formData.get("name") ?? "").trim();
   const inviteRaw = String(formData.get("inviteCode") ?? "").trim();
+  // 2026-12-13: 日の上限の get_key_url の ?ref=（頁が隠し欄に入れる）。数えるだけで、登録の可否には使わない。
+  const refRaw = String(formData.get("ref") ?? "").trim();
 
   const requestHeaders = await headers();
   const ip = getClientIp(new Request("http://internal", { headers: requestHeaders }));
@@ -45,6 +47,7 @@ export async function signupAction(
       email,
       name: nameRaw || undefined,
       inviteCode: inviteRaw || undefined,
+      ref: refRaw || undefined,
     },
     ip,
   );

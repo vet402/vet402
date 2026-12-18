@@ -3,7 +3,9 @@ import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolve
 import type { ProChainReader } from "@/lib/billing/pro-usdc-confirm";
 
 /**
- * paid_check の着金は Pro と同じ USDC の署名窓（validAfter から validBefore までのログ）で読む。
+ * paid_check の着金は Pro と同じ範囲で読む: max(validAfter, validBefore − PRO_USDC_MAX_WINDOW_SEC −
+ * PRO_USDC_RANGE_CLOCK_SLACK_SEC) から validBefore + PRO_USDC_CONFIRM_SEC まで（pro-usdc-confirm）。
+ * 標準の x402 クライアントは validAfter "0" で署名するので、始まりは validBefore 側から決まる。
  * 付与はしない。答えを返すだけ。
  */
 export function createPaidCheckChainResolver(chain?: ProChainReader): ChainResolver {

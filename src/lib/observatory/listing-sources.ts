@@ -30,8 +30,15 @@ export const CIRCLE_DISCOVERY_SOURCE = "circle_discovery";
 /** PayAI facilitator discovery（索引の受取人と snapshot の件数写し）。 */
 export const PAYAI_DISCOVERY_PUBLIC_URL = "https://facilitator.payai.network/discovery/resources";
 
-/** Rail402 discovery（Stellar・snapshot の件数写しだけ）。 */
+/** Rail402 discovery（Stellar mainnet 行）。x402_endpoints.source に入る値と URL。 */
+export const RAIL402_DISCOVERY_SOURCE = "rail402_discovery";
 export const RAIL402_DISCOVERY_URL = "https://mainnet.rail402.dev/discovery/resources";
+/** Rail402 の試験網行（同一フィード内の stellar:testnet 等）。件数の写しだけ。 */
+export const RAIL402_TESTNET_DISCOVERY_SOURCE = "rail402_testnet_discovery";
+
+/** Incentiv facilitator discovery（eip155:24101・2026-12-18）。 */
+export const INCENTIV_DISCOVERY_SOURCE = "incentiv_discovery";
+export const INCENTIV_DISCOVERY_URL = "https://x402.incentiv.io/discovery/resources";
 
 /** Celo x402 facilitator discovery（2026-12-09）。x402_endpoints.source に入る値と URL。 */
 export const CELO_DISCOVERY_SOURCE = "celo_discovery";
@@ -39,6 +46,10 @@ export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources
 export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
 /** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
 export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
+
+/** 402 Index の公開 API（2026-12-16）。x402_endpoints.source に入る値とベース URL。 */
+export const INDEX402_DISCOVERY_SOURCE = "402index";
+export const INDEX402_DISCOVERY_URL = "https://402index.io/api/v1/services";
 
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
@@ -50,8 +61,8 @@ export const BLOCKY402_TESTNET_DISCOVERY_URL = "https://api.testnet.blocky402.co
 /** 件数の写しだけ。x402_endpoints には入れない・L0/L1 の対象ではない。 */
 export const SNAPSHOT_ONLY_SOURCES = [
   { source: "payai_discovery", name: "PayAI facilitator discovery", url: PAYAI_DISCOVERY_PUBLIC_URL },
-  { source: "rail402_discovery", name: "Rail402 discovery (Stellar)", url: RAIL402_DISCOVERY_URL },
   { source: BLOCKY402_TESTNET_DISCOVERY_SOURCE, name: "Blocky402 discovery (Hedera testnet)", url: BLOCKY402_TESTNET_DISCOVERY_URL },
+  { source: RAIL402_TESTNET_DISCOVERY_SOURCE, name: "Rail402 discovery (Stellar testnet rows)", url: RAIL402_DISCOVERY_URL },
 ] as const;
 
 export const CATALOG_SOURCES_NOT_READ = [
@@ -125,6 +136,27 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     // 新しい cron は足さない。既存の aux（01:30 UTC）の中で Celo の後に取る（2026-12-10）。
     sync_times_utc: ["01:30"],
   },
+  {
+    source: INDEX402_DISCOVERY_SOURCE,
+    name: "402 Index x402 catalog",
+    url: INDEX402_DISCOVERY_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
+  {
+    source: INCENTIV_DISCOVERY_SOURCE,
+    name: "Incentiv facilitator discovery",
+    url: INCENTIV_DISCOVERY_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
+  {
+    source: RAIL402_DISCOVERY_SOURCE,
+    name: "Rail402 discovery (Stellar)",
+    url: RAIL402_DISCOVERY_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
 ];
 
 /** 取り込みの cron の経路。テストが vercel.json と突き合わせる。 */
@@ -135,6 +167,9 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   blocky402_discovery: "/api/cron/catalog-sync-aux",
   celo_discovery: "/api/cron/catalog-sync-aux",
   seller_well_known: "/api/cron/catalog-sync-aux",
+  [INDEX402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
+  [INCENTIV_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
+  [RAIL402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
 };
 
 /** /faq の節の id。resolver の documentation はここを指す。 */

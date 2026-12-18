@@ -357,10 +357,11 @@ const SURFACES: Surface[] = [
       ["src/lib/resolve/lookup.ts", ["ResolveResult"]],
       ["packages/sdk/src/index.ts", ["ResolveResult"]],
     ],
-    fields: ["query", "resource", "endpoints", "payees", "settlement", "settlement_not_found", "not_found", "disclaimer"],
+    fields: ["query", "resource", "endpoints", "payees", "settlement", "settlement_not_found", "not_found", "method_fallback", "disclaimer"],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["not_found"],
+        // 2026-12-16: method_fallback も同じ扱い（SDK の判定は resource だけを読み、method_fallback では払わない）。
+        fields: ["not_found", "method_fallback"],
         why:
           "2026-09-29 再監査（DX）でサーバに not_found を足したが、packages/sdk は Tokyo の審査中で凍結。" +
           "SDK の resolve は JSON をそのまま返すので実行時には届く。凍結が解けたら型に足してここを消す",

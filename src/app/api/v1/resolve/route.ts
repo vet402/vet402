@@ -67,7 +67,8 @@ export async function GET(request: NextRequest) {
   }
   try {
     const resolveOpts = {
-      ...(methodRaw ? { method: methodRaw.toUpperCase() } : {}),
+      // 2026-12-16: method の行が無く別の method の行があれば method_fallback に載せる（この route だけ）。
+      ...(methodRaw ? { method: methodRaw.toUpperCase(), methodFallback: true } : {}),
       ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
     };
     const { result, usageNetwork } = await resolveForRoute(q, resolveOpts);

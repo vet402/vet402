@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { pad } from "viem";
-import { BASE_USDC } from "@/lib/observatory/x402-payer";
+import { BASE_USDC, CELO_USDC } from "@/lib/observatory/x402-payer";
 import { PAYMENT_PROOF_KEYLESS_LIMIT, PAYMENT_PROOF_RPC_TIMEOUT_MS } from "@/lib/api/keyless-limits";
 
 delete process.env.DATABASE_URL;
@@ -40,9 +40,9 @@ type Receipt = {
   logs: { address: string; topics: readonly `0x${string}`[]; data: `0x${string}` }[];
 };
 
-function evmClient(receipt: Receipt | "missing") {
+function evmClient(receipt: Receipt | "missing", chainId = 8453) {
   return {
-    getChainId: async () => 8453,
+    getChainId: async () => chainId,
     getBlockNumber: async () => 500n,
     getBlock: async () => ({ timestamp: 1_700_000_000n, number: 123n }),
     getTransactionReceipt: async () => {
@@ -225,6 +225,63 @@ test("RPC が時間内に返らないと 503", async () => {
   assert.equal(res.status, 503);
   const body = await res.json();
   assert.equal(body.error, "temporarily_unavailable");
+});
+
+const CELO_SENDER = "0xe80957908ba3f602d26a448311db9d4b9b7eb3de";
+const CELO_PAYEE = "0xcd430000000000000000000000000000000c8778";
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+const MINT_RECIPIENT = "0x5555555555555555555555555555555555555555";
+const FEE_RECIPIENT = "0x4200000000000000000000000000000000000011";
+
+function celoTransfer(from: string, to: string, amount: bigint) {
+  return {
+    address: CELO_USDC,
+    topics: [TRANSFER_TOPIC, topicAddress(from), topicAddress(to)] as const,
+    data: uintData(amount),
+  };
+}
+
+// burn が最大額。ゼロアドレスの burn / mint を候補に残すと、ここが支払いとして返る。
+const celoFeeAndPayment: Receipt = {
+  status: "success",
+  blockNumber: 456n,
+  logs: [
+    celoTransfer(CELO_SENDER, ZERO_ADDRESS, 3049n),
+    celoTransfer(ZERO_ADDRESS, MINT_RECIPIENT, 3049n),
+    celoTransfer(CELO_SENDER, FEE_RECIPIENT, 0n),
+    celoTransfer(CELO_SENDER, CELO_PAYEE, 2476n),
+  ],
+};
+
+const celoFeeOnly: Receipt = {
+  status: "success",
+  blockNumber: 457n,
+  logs: [celoTransfer(CELO_SENDER, ZERO_ADDRESS, 3049n), celoTransfer(ZERO_ADDRESS, MINT_RECIPIENT, 3049n)],
+};
+
+test("Celo の手数料 burn が最大でも、支払いの宛先と額 2476 を返す", async () => {
+  const res = await post({ network: "eip155:42220", transaction: TX }, freshIp(), {
+    now: () => new Date("2026-11-12T00:00:00.000Z"),
+    readers: { evm: () => evmClient(celoFeeAndPayment, 42220) },
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, "confirmed");
+  assert.equal(body.to, CELO_PAYEE);
+  assert.equal(body.amount, "2476");
+});
+
+test("burn と mint だけで支払いが無い receipt は confirmed で from・to・額が null", async () => {
+  const res = await post({ network: "eip155:42220", transaction: TX }, freshIp(), {
+    now: () => new Date("2026-11-12T00:00:00.000Z"),
+    readers: { evm: () => evmClient(celoFeeOnly, 42220) },
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.status, "confirmed");
+  assert.equal(body.from, null);
+  assert.equal(body.to, null);
+  assert.equal(body.amount, null);
 });
 
 test("MCP check_payment_proof は同じ from・to・額を返す", async () => {

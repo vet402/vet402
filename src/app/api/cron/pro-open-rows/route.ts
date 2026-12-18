@@ -7,8 +7,10 @@ import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { PRO_OPEN_SWEEP_BUDGET_MS, proOpenCronResponse, sweepProOpenRows } from "@/lib/billing/pro-open-sweep";
+import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_NETWORK, PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -25,6 +27,8 @@ export type ProOpenCronDeps = {
   store?: PaymentStore | null;
   resolver?: ChainResolver;
   ledgerFor?: (row: PaymentRow) => Promise<LedgerEntry>;
+  /** 既定の ledgerFor が使う自社の財布の一覧。省くと loadOwnWalletContext で読む。 */
+  ownWalletContext?: OwnWalletContext | null;
   acquireLease?: (name: string, ttlSeconds: number) => Promise<FailClosedLease>;
   now?: () => number;
 };
@@ -36,9 +40,20 @@ async function defaultStore(): Promise<PaymentStore | null> {
   return createPgPaymentStore(db);
 }
 
-async function defaultLedger(row: PaymentRow): Promise<LedgerEntry> {
-  const isOwn = await isOwnOveragePayer({ network: PRO_USDC_NETWORK, payer: row.payer }, null);
-  return { rail: "x402", payer: row.payer, route: PRO_USDC_ROUTE, isOwnWallet: isOwn };
+/**
+ * 台帳の route だけを選ぶ。settle の判定は変えない。
+ * 鍵なしの入金は api_key_id を空で残す。鍵つきの入金は鍵 id を書く。
+ * 口座が pro_keyless_wallets にあるかは見ない。その口座の鍵で鍵つきの口を払うと、入金口は pro:usdc-30d を書く。
+ */
+export function proOpenLedgerRoute(row: Pick<PaymentRow, "apiKeyId">): string {
+  return row.apiKeyId === null ? PRO_KEYLESS_ROUTE : PRO_USDC_ROUTE;
+}
+
+function defaultLedger(ownCtx: OwnWalletContext | null | undefined) {
+  return async (row: PaymentRow): Promise<LedgerEntry> => {
+    const isOwn = await isOwnOveragePayer({ network: PRO_USDC_NETWORK, payer: row.payer }, ownCtx);
+    return { rail: "x402", payer: row.payer, route: proOpenLedgerRoute(row), isOwnWallet: isOwn };
+  };
 }
 
 export async function handleProOpenCron(request: NextRequest, deps: ProOpenCronDeps = {}): Promise<NextResponse> {
@@ -61,7 +76,7 @@ export async function handleProOpenCron(request: NextRequest, deps: ProOpenCronD
     const summary = await sweepProOpenRows({
       store,
       resolver: deps.resolver ?? createProUsdcChainResolver(),
-      ledgerFor: deps.ledgerFor ?? defaultLedger,
+      ledgerFor: deps.ledgerFor ?? defaultLedger(deps.ownWalletContext),
       now: deps.now,
       budgetMs: PRO_OPEN_SWEEP_BUDGET_MS,
     });

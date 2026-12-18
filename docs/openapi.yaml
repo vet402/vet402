@@ -140,7 +140,7 @@ tags:
   - name: Usage
     description: Decision call counts for one chain and one UTC month
   - name: MCP
-    description: The hosted MCP entry at https://vet402.com/mcp (read only, free, no key)
+    description: The hosted MCP entry at https://vet402.com/mcp (read only, no key. Key-less tool calls other than check_x402_seller count toward the free daily limit)
   - name: RWA
     description: vet402 /rwa — a wallet's Stock Token track record on Robinhood Chain (4663), reconstructed from public chain data. Measurement only; no opinion field.
 
@@ -921,6 +921,75 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "503":
           description: Watchlist store unavailable
+
+  /api/v1/watchlist/sellers:
+    post:
+      operationId: addSellerWatchesBulk
+      tags: [Watchlist]
+      summary: Add up to 100 seller hosts to change alerts in one call
+      description: |
+        For an intermediary (facilitator, marketplace, listing site) that holds many sellers.
+        Each entry may be a bare host, a resource key (`host/path`) or a full https URL; the host
+        is taken from it. Every host goes through the same checks and the same per-key cap as a
+        single seller watch (Free 3, Pro 50, Scale 500). Once the cap is reached, the remaining
+        hosts are reported as `limit_reached` and nothing more is written. Each host in the request
+        draws one unit of the key's quota. Available when seller change alerts are enabled.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hosts]
+              properties:
+                hosts:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, maxLength: 253 }
+      responses:
+        "200":
+          description: One result per input, in request order
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [added, already_watched, limit_reached, seller_change_alerts, results]
+                properties:
+                  added: { type: integer }
+                  already_watched: { type: integer }
+                  limit_reached: { type: integer }
+                  seller_change_alerts:
+                    type: object
+                    required: [used, limit]
+                    properties:
+                      used: { type: integer }
+                      limit: { type: integer }
+                  upgrade:
+                    type: object
+                    description: Present on a free key when the cap stopped some hosts; how to pay for Pro.
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [input, host, status]
+                      properties:
+                        input: { type: string }
+                        host: { type: string, nullable: true }
+                        status:
+                          type: string
+                          enum: [added, already_watched, duplicate_in_request, invalid_host, seller_not_found, seller_self_watch, limit_reached, not_attempted]
+                        id: { type: string, format: uuid }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The key's plan has no seller change alerts
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: Watchlist store unavailable; `results` lists what was done before it stopped
 
   /api/v1/watchlist/{id}:
     delete:
@@ -2420,6 +2489,56 @@ paths:
         "429": { description: Rate limited }
         "503": { description: nearai_unavailable }
 
+  /api/v1/observatory/purchases-by-day:
+    get:
+      operationId: getObservatoryPurchasesByDay
+      tags: [Observatory]
+      summary: Vet402 purchase counts per UTC day and payment chain
+      description: |
+        Counts of vet402 paid purchase attempts, settled purchases and delivered
+        purchases, grouped by UTC calendar day and by the chain where payment
+        happened (pu.network). The definitions match l1.attempts, l1.settled
+        and l1.delivered on GET /api/v1/observatory/state
+        (l1-public-aggregate.ts and delivery.ts). Rows hidden by blind_until,
+        and purchases on vet402_delivery_ledger endpoints, are excluded the same
+        way as on state.
+
+        Query `days` is an optional decimal integer from 1 through 90. The
+        default is 30. Values outside that range or non-integers such as `30.0`
+        or `1e2` are 400 `invalid_days`. Optional `network` follows the same
+        parsing as GET /api/v1/check (`base`, `celo`, `arc`, or a known CAIP-2
+        id). An unknown network is 400 `invalid_network`.         With no `network`,
+        each chain with activity in the window is listed. With `network`, one
+        chain is returned and missing days are zero-filled.
+
+        No API key. 30 requests per minute per IP. Responses may be cached up
+        to 10 minutes at the edge (`s-maxage=600`).
+      security: []
+      parameters:
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 90
+            default: 30
+        - name: network
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional chain filter (legacy slug or CAIP-2).
+      responses:
+        "200":
+          description: Per-chain UTC day series with totals and field definitions
+        "400":
+          description: invalid_days or invalid_network
+        "429":
+          description: Rate limited
+        "503":
+          description: Observatory unavailable
+
   /api/v1/observatory/traceable-by-chain:
     get:
       operationId: getTraceablePurchasesByChain
@@ -2448,8 +2567,8 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Read only, free and
-        key-less. It serves protocol revision `2025-06-18` (with `initialize`)
+        `https://vet402.com/mcp` is rewritten to this path. Read only and
+        key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
         keeps no session. The body is a single JSON-RPC 2.0 message.
 
@@ -2482,7 +2601,10 @@ paths:
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
         `mcp:check_my_x402_endpoint`, `mcp:find_x402_sellers`). Those counts
         hold the UTC day, the route, the client kind and the number, with no
-        URL, User-Agent text or IP address. The IP address (an IPv6 address
+        URL, User-Agent text or IP address. A tool call that takes a `url` and
+        answers without isError also adds 1 to a count per UTC day, host name of
+        that URL and caller kind (`mcp`, or `self-monitor` for vet402's own monitors)
+        in `host_lookup_daily`, with no URL path, query or IP address. The IP address (an IPv6 address
         cut to its /64) is held in the rate-limit store for the one-minute
         window, and the daily log purge deletes the expired rows.
       security: []
@@ -2659,9 +2781,14 @@ paths:
         latest purchases with explorer links, `verified_terms`,
         `verified_pay_to_by_network`, `listing_sources`).
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
-        same per-IP rate limit as `GET /api/v1/resolve`. Responses are not shared
+        same per-IP rate limit as `GET /api/v1/resolve`.
+        Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
+        After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
+        Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
         `RateLimit-Remaining` is per IP.
+        Each 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in
+        `host_lookup_daily`, with no IP address, URL path, query or API key.
         `url` must be an absolute https URL (up to 2048 characters), like MCP
         `check_x402_seller`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.
@@ -2778,8 +2905,11 @@ paths:
       summary: Seller decision by URL, same body as GET /api/v1/check
       description: |
         Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.
-        Without a key, the first 100 calls per IP each UTC day are free. After that the call answers
-        402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base). With an API key the
+        Without a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check`
+        (and the /check page), `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller.
+        After that the call answers
+        402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
+        A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
         daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
         A keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.
         Responses are not shared across callers (`Cache-Control: private, no-store`).
@@ -2815,7 +2945,9 @@ paths:
           description: invalid_query, invalid_url, invalid_method or invalid_network.
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
-        "429": { description: Rate limited }
+        "402":
+          description: keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED.
+        "429": { description: "Rate limited, or keyless_daily_limit when no Base payment rail is configured" }
         "503": { description: Store unavailable }
 
   /api/v1/check/presign:
@@ -4535,6 +4667,13 @@ paths:
             method only (case-insensitive) instead of GET then POST. A caller that
             is about to pay uses it to get the canonical `resource_id` of the
             method it will pay with. Anything but 1–10 letters is 400 `invalid_method`.
+            Since 2026-12-16: when no row exists for this method but the same
+            canonical URL is listed under another method, `resource` stays absent
+            and `method_fallback` carries that row (`matched_method`,
+            `requested_method`, `resource`). When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under another
+            method only. Do not use that listing's decision as is for a payment with
+            the method you asked for (for example a POST payment).
         - in: query
           name: network
           required: false
@@ -5143,6 +5282,10 @@ paths:
         `Idempotency-Key` and customer allow/block lists apply only to keyed
         calls. A present-but-invalid key is still 401, never anonymous.
         `DECISION_KEYLESS_READ=0` restores key-only access.
+        Without an API key, the first 100 calls per IP each UTC day are free, counted together with
+        `GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.
+        After that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.
+        A resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.
         Caller policy (2026-09-07, role=payer only): send `amount_usd` (what the
         402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or
         `min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or
@@ -7527,6 +7670,57 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
+  /api/badge/listing:
+    get:
+      operationId: getListingBadge
+      summary: Receipt badge for one x402 listing URL (for catalogs)
+      description: >-
+        For catalogs that hold listing URLs, not vet402 ids. Picks the listing
+        the same way `/api/v1/check` does (the Base listing first when
+        `network` is not named) and answers 302 to
+        `/api/badge/endpoint/{id}.svg`, or to the record page with
+        `to=record`. HTTP 200 with the "not yet measured" badge when the URL
+        is off catalog or has no stored L0 probe and no paid attempts; HTTP
+        302 to `/api/badge/endpoint/{id}.svg` when the listing is on catalog
+        (paid receipt, or "offer checked · not bought · L0
+        {pass|fail|unverified|withdrawn}" when there are no paid attempts but
+        a free L0 probe is on record). `to=record` off catalog goes to /check.
+        It never shows the badge of a different listing. No key and no daily
+        limit. 600 requests per minute per IP on requests the CDN does not
+        answer.
+      security: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: Absolute https URL of the listing.
+          schema: { type: string }
+        - name: method
+          in: query
+          required: false
+          description: HTTP method of the listing, such as GET or POST.
+          schema: { type: string }
+        - name: network
+          in: query
+          required: false
+          description: CAIP-2 id or a published slug such as base, celo or arc.
+          schema: { type: string }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, enum: [badge, record] }
+      responses:
+        "200":
+          description: Not-yet-measured badge.
+          content:
+            image/svg+xml:
+              schema: { type: string }
+        "302":
+          description: Redirect to the endpoint badge or the record page.
+        "400":
+          description: Invalid url, method, network or to.
+        "429":
+          description: Rate limited.
   /api/badge/endpoint/{id}.svg:
     get:
       operationId: getEndpointReceiptBadge
@@ -7540,8 +7734,9 @@ paths:
         attempts on vet402's side, which the badge names as `vet402 side N`, so
         it can be lower than attemptCount on /purchases. An unknown or not-yet-measured endpoint renders
         an honest "not yet measured" badge (still HTTP 200) rather than a
-        broken image. The `.svg` suffix is part of the path. 60 requests per
-        minute per IP; embeds are served from the CDN and rarely reach the
+        broken image. The `.svg` suffix is part of the path. No key and no
+        daily limit. 600 requests per minute per IP on requests the CDN does
+        not answer; embeds are served from the CDN and rarely reach the
         limiter.
       security: []
       parameters:
@@ -7796,8 +7991,8 @@ paths:
       description: |
         One UTC week starting Monday, one row per client name. keyless_calls counts
         200 answers made without an API key (client_usage_daily). keyed_calls counts
-        200 answers made with a valid API key on GET /api/v1/check, GET /api/v1/decision,
-        GET /api/v1/resolve and GET /api/v1/resources/{id}/decision (client_usage_keyed_daily).
+        2xx answers made with a valid API key on the API routes that take one (the Pro
+        purchase aside) and on MCP tool calls (client_usage_keyed_daily).
         new_keys counts API keys whose first authenticated call fell in the week, under
         the client of the first keyed call recorded for that key, or unattributed when
         none was recorded.         paid_calls and paid_amount_atomic count calls paid over x402
@@ -7806,6 +8001,9 @@ paths:
         pro_usdc_30d counts 49 USDC Pro purchases that week (ledger route
         `pro:usdc-30d`), without vet402's own wallets, and not inside paid_ledger.
         from_keyless inside pro_usdc_30d counts ledger route `pro:keyless-30d` the same way.
+        Both counts leave out wallets vet402 pays from and keys labeled self. When either
+        count is null, pro.external_new.usdc, pro.external_active.usdc and
+        pro.revenue_atomic.usdc_external are suppressed_lt3.
         Clients self-monitor, crawler, site and rate_limited and vet402's own monitors are
         left out. Client names come from the caller's User-Agent and can be spoofed.
         The response holds no key id, owner, User-Agent or IP.
@@ -7815,9 +8013,28 @@ paths:
         than 3 wallets paid that week. Withheld figures are summed in withheld_combined
         under the same rule, and a total that would reveal a withheld figure is null.
         Key-less counts are shown in full.
-        keyless_daily_limit_calls counts answers past the free decision cap, summed across that UTC week
+        keyless_daily_limit_calls counts answers past the free key-less cap, summed across that UTC week
         (HTTP 402 when a payment rail is configured, HTTP 429 when it is not).
         Those rows use client keyless_daily_limit in client_usage_daily and are left out of keyless_calls.
+        keyless_daily_limit_calls counts HTTP answers and leaves MCP tools out. keyless_daily_limit_by_route splits the same rows
+        by the route that answered (for example rest:decision or decision, and mcp:<tool> or mcp:other_tool
+        for MCP tools), and keyless_daily_limit_mcp_calls sums the MCP tools, which answer isError instead of an HTTP status.
+        keyless_daily_limit_check puts caller_days_over_limit_incl_uncapped (caller-days in keyless_caller_daily with more than
+        limit answers of 200) next to caller_days_used_up (caller-days that used the last free call). keyless_caller_daily also counts
+        the MCP tool check_x402_seller, which is outside the cap, so the first figure and the per-day figures below include calls the
+        cap does not count. possible_gap is true when the first goes above the second: a reason to look, not proof of a gap in the cap.
+        caller_max_by_day is, for each UTC day of the week in the distribution, the highest
+        count of 200 answers from one caller (no caller hash, no IP address), and days_with_caller_over_limit_incl_uncapped counts the days on which one
+        caller went above the limit. null means not readable, which is different from 0.
+        pro splits new and still-active Pro by USDC and card. Wallets vet402 pays from and keys labeled
+        self are own, and other buyers are external. The USDC side counts route pro:usdc-30d and route
+        pro:keyless-30d together. revenue_4w_atomic leaves both routes out. Card counts stay not_applied until a subscription
+        ledger exists. A missing payment ledger is not_applied, which is different from 0.
+        revenue_4w_atomic sums usage payments other than Pro purchases over the four UTC weeks ending
+        with this week, in USDC base units, and leaves wallets vet402 pays from in revenue_4w_own_atomic.
+        keyless_caller_daily is the distribution of key-less check and decision calls per UTC day.
+        The caller is a sha256 of a salt plus the IP address. The salt is deleted when the UTC day changes.
+        The IP address is not stored and callers cannot be tied across days.
         Key-less. 60 requests per minute.
       security: []
       parameters:
@@ -7833,7 +8050,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, withholding, excluded_clients, note, keyless_daily_limit_calls]
+                required: [week_start, week_end, closed, as_of, clients, withheld_combined, totals, paid_ledger, pro_usdc_30d, pro, keyless_caller_daily, withholding, excluded_clients, note, keyless_daily_limit_calls, keyless_daily_limit_by_route, keyless_daily_limit_mcp_calls, keyless_daily_limit_check]
                 properties:
                   week_start: { type: string, format: date }
                   week_end: { type: string, format: date }
@@ -7890,7 +8107,7 @@ paths:
                       withheld: { type: boolean }
                       from_keyless:
                         type: object
-                        description: Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets are left out. Null purchases when fewer than 3 wallets paid that route.
+                        description: Purchases on the keyless Pro route (pro:keyless-30d) in that week. Own wallets and keys labeled self are left out. Null purchases when fewer than 3 wallets paid that route.
                         properties:
                           purchases: { type: integer, nullable: true }
                           amount_atomic: { type: string, nullable: true }
@@ -7906,7 +8123,92 @@ paths:
                   note: { type: string }
                   keyless_daily_limit_calls:
                     type: integer
-                    description: Answers past the free decision cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                    description: Answers past the free key-less cap, summed across that UTC week (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). Left out of keyless_calls.
+                  keyless_daily_limit_by_route:
+                    type: object
+                    additionalProperties: { type: integer }
+                    description: The rows of keyless_daily_limit_calls and keyless_daily_limit_mcp_calls per route for that UTC week. A route with no row is left out (0).
+                    example: { "rest:check": 12, "rest:decision": 3, "mcp:find_x402_sellers": 4 }
+                  keyless_daily_limit_mcp_calls:
+                    type: integer
+                    description: MCP tool calls answered isError keyless_daily_limit in that UTC week. Not inside keyless_daily_limit_calls.
+                  keyless_daily_limit_check:
+                    type: object
+                    required: [status, limit, caller_days_over_limit_incl_uncapped, caller_days_used_up, used_up_observed_from, possible_gap, caller_max_by_day, days_with_caller_over_limit_incl_uncapped, note]
+                    properties:
+                      status: { type: string, enum: [ok, cap_off, not_comparable] }
+                      limit: { type: integer, example: 100 }
+                      caller_days_over_limit_incl_uncapped: { type: integer, nullable: true, description: "Caller-days in keyless_caller_daily with more than limit answers of 200, check_x402_seller included. null when the distribution is not_applied or collecting." }
+                      caller_days_used_up: { type: integer, nullable: true, description: "Caller-days that used the last free call of the daily cap. null when the cap is off or the week ends before the first recorded day." }
+                      used_up_observed_from: { type: string, format: date, nullable: true }
+                      possible_gap: { type: boolean, nullable: true, description: "true when caller_days_over_limit_incl_uncapped is above caller_days_used_up. Not proof of a gap, because the first includes check_x402_seller, which the cap does not count. null when either is null." }
+                      caller_max_by_day:
+                        type: array
+                        nullable: true
+                        description: For each UTC day of the week in keyless_caller_daily, the highest count of 200 answers from one caller. No caller hash and no IP address. null when the distribution is not_applied or collecting.
+                        items:
+                          type: object
+                          required: [day, max_calls]
+                          properties:
+                            day: { type: string, format: date }
+                            max_calls: { type: integer }
+                      days_with_caller_over_limit_incl_uncapped: { type: integer, nullable: true, description: "UTC days of the week on which one caller got more than limit answers of 200. null when caller_max_by_day is null." }
+                      note: { type: string }
+                  pro:
+                    type: object
+                    required: [external_new, external_active, own_new, own_active, revenue_atomic, revenue_4w_atomic, revenue_4w_own_atomic, stripe, own_key]
+                    properties:
+                      external_new: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      external_active: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      own_new: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      own_active: { $ref: "#/components/schemas/WeeklyProRailCount" }
+                      revenue_atomic:
+                        type: object
+                        properties:
+                          usdc_external: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                          usdc_own: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                          stripe_external: { type: string, enum: [not_applied] }
+                          stripe_own: { type: string, enum: [not_applied] }
+                      revenue_4w_atomic: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                      revenue_4w_own_atomic: { $ref: "#/components/schemas/WeeklyAtomicOrNotApplied" }
+                      stripe: { type: string, enum: [not_applied] }
+                      own_key: { type: string, enum: [ok, not_applied] }
+                  keyless_caller_daily:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: { type: string, enum: [not_applied, collecting, partial, ready] }
+                      missing: { type: array, items: { type: string } }
+                      observed_from: { type: string, format: date, nullable: true }
+                      days_elapsed: { type: integer }
+                      days_observed: { type: integer }
+                      first_full_week_start: { type: string, format: date, nullable: true }
+                      days_until_full_week: { type: integer, nullable: true }
+                      full_week_needs_utc_days: { type: integer, example: 7 }
+                      top10:
+                        type: object
+                        nullable: true
+                        properties:
+                          n: { type: integer }
+                          p50: { type: integer, nullable: true }
+                          p90: { type: integer, nullable: true }
+                          max: { type: integer, nullable: true }
+                      rank:
+                        type: object
+                        nullable: true
+                        properties:
+                          "1": { type: integer, nullable: true }
+                          "5": { type: integer, nullable: true }
+                          "10": { type: integer, nullable: true }
+                      callers_at_least:
+                        type: object
+                        nullable: true
+                        properties:
+                          "100": { type: integer }
+                          "50": { type: integer }
+                          "30": { type: integer }
+                          "20": { type: integer }
+                      note: { type: string }
         "400":
           description: "`week_invalid` when `week` is not a Monday as YYYY-MM-DD in 2026 through 2100. `week_not_started` for a later week."
           content:
@@ -8073,6 +8375,52 @@ paths:
                         type: object
                         additionalProperties: { type: string }
 
+  /api/v1/spending-halt:
+    get:
+      operationId: getSpendingHalt
+      tags: [System]
+      summary: One-bit spending halt read for vet402's own monitor
+      description: |
+        A one-bit read for vet402's own monitor: whether vet402 has stopped its
+        own purchases right now. vet402 reads the stop on every call and does
+        not cache the answer. If the stop cannot be read, `spending_halted` is
+        true. The reason for the stop is not returned. Free, without a key,
+        and not counted against the keyless daily free tier. 60 requests per
+        minute per IP. HEAD answers the same status and headers without a body.
+      security: []
+      responses:
+        "200":
+          description: The stop as read now. `Cache-Control` is `no-store`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [spending_halted, as_of]
+                properties:
+                  spending_halted: { type: boolean }
+                  as_of: { type: string, format: date-time }
+        "429":
+          description: Over 60 requests per minute from this IP. The body does not carry `spending_halted`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error: { type: string, enum: [rate_limited] }
+        "503":
+          description: The rate limit store could not be reached. The body does not carry `spending_halted`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error: { type: string, enum: [temporarily_unavailable] }
+
   /api/v1/billing/pro/usdc:
     post:
       operationId: buyProWithUsdc
@@ -8087,8 +8435,9 @@ paths:
         `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. Sign a fresh EIP-3009
         authorization with any nonce the payer chooses, as the standard
         `@x402/evm` client does. The value must equal the amount, `validBefore`
-        must be at most 3600 seconds ahead and `validBefore` minus `validAfter`
-        at most 3600 seconds (`authorization_window_too_long`): otherwise 402,
+        must be at most 3600 seconds ahead and `validBefore` minus the later of
+        `validAfter` and now at most 3600 seconds (`authorization_window_too_long`;
+        the standard client signs `validAfter` `0`): otherwise 402,
         `charged: false`, and it is not settled here. A settled payment makes
         the account Pro for 30 days, without renewal; paying again adds 30 days
         from the current end (from now once it has passed). When it has passed
@@ -8174,9 +8523,25 @@ paths:
         `valid_before` as UTC ISO-8601), and a detail that says to check the
         result in a few tens of seconds.
 
+        The x402Client in @x402/core (used by @x402/fetch) refuses to sign a
+        payment above $1 by default, so a buyer paying 49 USDC for Pro raises
+        that cap in the client config: `spendControls: { maxAmountPerPayment: "$49" }`.
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+          spendControls: { maxAmountPerPayment: "$49" },
+        });
+        ```
+
         Open rows are decided on chain without a second settle. USDC runs an
         authorization only while validAfter < block time < validBefore, so the
-        server reads blocks from validAfter to validBefore + 60 seconds, found
+        server reads blocks from the later of validAfter and validBefore − 3720
+        seconds (3600 plus 120 seconds of clock slack) to validBefore + 60
+        seconds, found
         by block timestamp (a block every 0.2 s on Base), and
         `authorizationState` at fixed block numbers. Pro needs a receipt where
         `AuthorizationUsed` for this payer and nonce is followed by its 49 USDC
@@ -8198,8 +8563,8 @@ paths:
         again.
 
         Purchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,
-        without vet402's own wallets (`is_own_wallet`), and not in
-        `paid_ledger`.
+        without vet402's own wallets (`is_own_wallet`) and without keys labeled
+        self, and not in `paid_ledger`.
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE
@@ -8272,7 +8637,29 @@ paths:
         or a different payTo returns 402 and no key. Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro_usdc_30d.from_keyless` (ledger
         route `pro:keyless-30d`), not in `paid_ledger`, and not in
-        `pro_usdc_30d.purchases`.
+        `pro_usdc_30d.purchases`. An open row settled later is counted on
+        route `pro:keyless-30d` when that row was received with no API key,
+        and on route `pro:usdc-30d` when it was received with an API key.
+        The USDC side of pro on that response counts
+        this route together with route `pro:usdc-30d`. When either route's count
+        is null because fewer than 3 wallets paid it, pro.external_new.usdc,
+        pro.external_active.usdc and pro.revenue_atomic.usdc_external are
+        suppressed_lt3. `revenue_4w_atomic` leaves
+        both routes out.
+
+        The x402Client in @x402/core (used by @x402/fetch) refuses to sign a
+        payment above $1 by default, so a buyer paying 49 USDC for Pro raises
+        that cap in the client config: `spendControls: { maxAmountPerPayment: "$49" }`.
+
+        ```ts
+        import { wrapFetchWithPaymentFromConfig } from "@x402/fetch";
+        import { ExactEvmScheme } from "@x402/evm/exact/client";
+
+        const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
+          schemes: [{ network: "eip155:8453", client: new ExactEvmScheme(account) }],
+          spendControls: { maxAmountPerPayment: "$49" },
+        });
+        ```
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE
@@ -8338,6 +8725,198 @@ paths:
           description: recovery_signature_reused.
         "503":
           description: pro_keyless_not_ready or temporarily_unavailable.
+
+  /api/v1/billing/seller-plan:
+    post:
+      operationId: buySellerPlan
+      tags: [Watchlist]
+      summary: Buy 30 days of the seller plan for one proven host
+      security: []
+      description: |
+        No API key. vet402 sets the price for 30 days from Base USDC paid to
+        the host in the last 30 days. Under 500 USD the amount is `29000000`.
+        From 500 USD and under 5000 USD the amount is `99000000`. At 5000 USD
+        or more the amount is `299000000`. There is no automatic renewal and
+        no API key in the response. Terms are x402 v2, scheme `exact`, network
+        `eip155:8453`, asset USDC
+        `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, and payTo
+        `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`.
+        A request with no `host` and no `PAYMENT-SIGNATURE` returns 402 listing
+        those three amounts, even when the seller-plan tables are absent.
+        A proven host with no signature returns 402 whose accepts amount is
+        that host's tier. The body names the tier, the bracket of what the host
+        was paid in the last 30 days (`receivedBracket`, for example
+        "$500 and under $5,000"), and the window end. It does not give the
+        exact amount. When the receipt cannot be counted,
+        that request is 503 `seller_plan_not_ready` and does not name the
+        lowest price. A host that is not proven returns 403 `host_not_proven`
+        with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
+        Prove the host with `POST /api/v1/billing/seller-plan/proof` and
+        `POST /api/v1/billing/seller-plan/proof/confirm` first.
+        A proven host with no listing the plan's re-measure can buy returns
+        404 `host_not_listed` with `charged` false and a `detail`, before the
+        402 and before settle. A listing counts when it is active in the
+        vet402 catalog, paid in USDC on Base, called with GET over https, and
+        priced at or under the per-purchase ceiling.
+        A signature with no host returns 400 `host_required` before settle.
+        The signed amount must equal the amount in the current 402 for that
+        host. Any other amount (lower or higher), another network, or another
+        payTo returns 402 with `charged` false and the current amount, before
+        settle. The same signature sent again does not
+        settle again and does not extend the period. A new signature extends
+        the period by 30 days from the later of the current end and the
+        current time. A settle whose result was lost returns 503
+        `settlement_unknown` with `charged` `unknown`; send that same
+        signature again to read the result. Sending it again does not settle
+        again. While an earlier payment for the host is not finished, a new
+        signature returns 409 `seller_plan_payment_open` with `charged` false
+        and is not settled. An earlier signature the facilitator refused
+        before settle holds back only new signatures from the same wallet. Two new signatures for the same host at the same
+        time settle at most one; the other is 409 `seller_plan_payment_open`.
+        The 409 body has `retry_after_sec` and `retry_at` (also the
+        `Retry-After` header): when an earlier payment that is not yours is
+        expected to close, so a new signature can be sent.
+        When vet402 reads the earlier payment on chain as
+        paid, the plan is applied from it and the new signature is not used.
+        A cron reads unfinished payments on chain and applies the plan without
+        a resend. Purchases are counted on
+        `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
+        `seller:plan-30d`). They are not in `paid_ledger` and not in
+        `revenue_4w_atomic`. Every call to this route (the catalog, a host's
+        price, and a signature) is limited to 30 a minute per caller; past that
+        the call is 429 `rate_limited` with a `Retry-After` header, before
+        settle. `charged` is false, except when the call resends a signature
+        vet402 already received for that host: then `charged` is true if it
+        settled or `unknown` if it is not finished; send that same signature
+        again after `Retry-After` to read the result. When vet402 cannot read
+        its records for a signed call, `charged` is `unknown`. A host that is not in
+        the catalog is 404 `host_not_listed` for a new signature; a signature
+        already received for it still returns its result.
+      parameters:
+        - in: query
+          name: host
+          required: false
+          schema: { type: string, description: "seller host, lowercase" }
+        - in: header
+          name: PAYMENT-SIGNATURE
+          required: false
+          schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
+      responses:
+        "200":
+          description: >
+            Seller plan applied for the host. `renews` is false. `extended` is
+            false when the same signature is sent again.
+        "202":
+          description: >
+            The same signature is still unresolved. Do not pay again. Send the
+            same signature again after the `Retry-After` header (2 seconds).
+        "400":
+          description: >
+            host_invalid, host_required, or authorization_value_invalid
+            (`payload.authorization.value` is not a decimal string of a
+            positive integer, for example hex, a JSON number, negative, or
+            with a fraction). Body `{ "error", "charged", "detail" }`. Not
+            settled by this call. `charged` is false unless vet402 already
+            received the same `from` and `nonce` for the host: then true if
+            that payment settled, `unknown` if it is not finished or the
+            records cannot be read.
+        "402":
+          description: >
+            Payment required, or the signature was refused before settle.
+            charged false. `error` is a fixed reason code, never an internal
+            error message.
+        "403":
+          description: host_not_proven. charged false. No PAYMENT-REQUIRED header. Not settled.
+        "404":
+          description: host_not_listed (no listing the plan's re-measure can buy). charged false. No PAYMENT-REQUIRED header. Not settled.
+        "409":
+          description: >
+            payment_already_used, authorization_conflict, or
+            seller_plan_payment_open (an earlier payment for the host is not
+            finished; resend that signature). charged false. Not settled.
+        "429":
+          description: >
+            rate_limited. Retry-After header. Not settled by this call.
+            charged false, or true / unknown when the call resends a signature
+            already received for the host.
+        "503":
+          description: >
+            seller_plan_not_ready (tables absent, or the receipt cannot be
+            counted; not charged), facilitator_unconfigured,
+            settlement_unknown, or temporarily_unavailable. When the rate
+            limit cannot be read, charged is as on 429. When vet402 cannot
+            read its payment records for a signed call, the body is
+            `{ "error": "temporarily_unavailable", "charged": "unknown",
+            "detail" }` with `Retry-After: 2`: nothing was settled by this
+            call, but an earlier call with the same signature may have been;
+            send the same signature again and do not sign a new payment.
+
+  /api/v1/billing/seller-plan/proof:
+    post:
+      operationId: issueSellerPlanProof
+      tags: [Watchlist]
+      summary: Issue a host-proof token
+      security: []
+      description: |
+        JSON body `{ "host": "<host>" }`. Returns a token of 64 lowercase hex
+        characters, `well_known_url`, and `expires_at`. The token is not the
+        host name. Place the token, with no other characters, at that URL.
+        Issuing another token does not cancel a token that has not expired.
+        An unreadable host is 400 `host_invalid`. Each caller may issue 5
+        tokens a minute; more is 429 `rate_limited`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+      responses:
+        "200":
+          description: host, token, well_known_url, and expires_at.
+        "400":
+          description: host_invalid.
+        "429":
+          description: rate_limited.
+        "503":
+          description: seller_plan_not_ready when the seller-plan tables are absent.
+
+  /api/v1/billing/seller-plan/proof/confirm:
+    post:
+      operationId: confirmSellerPlanProof
+      tags: [Watchlist]
+      summary: Confirm a host by reading its well-known token
+      security: []
+      description: |
+        JSON body `{ "host": "<host>" }`. vet402 reads
+        `https://<host>/.well-known/vet402-seller-plan` over HTTPS with no
+        redirect. The body must be the token issued for that host and no
+        other characters. A match records the host as proven. A mismatch, a
+        redirect, or another host's token is 403 `host_not_proven`. Each
+        caller may confirm 5 times a minute; more is 429 `rate_limited` and
+        vet402 does not read the host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+      responses:
+        "200":
+          description: ok true and host.
+        "400":
+          description: host_invalid.
+        "403":
+          description: host_not_proven.
+        "429":
+          description: rate_limited.
+        "503":
+          description: seller_plan_not_ready when the seller-plan tables are absent.
 components:
   headers:
     Vet402Signature:
@@ -10232,6 +10811,24 @@ components:
           type: array
           items: { $ref: "#/components/schemas/PayeeRef" }
         settlement: { $ref: "#/components/schemas/SettlementRef" }
+        method_fallback:
+          type: object
+          description: >-
+            Since 2026-12-16. Present only on `GET /api/v1/resolve` with a
+            `method` and a URL `q`, when no row exists for that method and
+            the same canonical URL is listed under another method. `resource`
+            stays absent. When several other-method rows exist, the row is
+            picked in a fixed order: listed first, then the earliest first
+            seen, then the row id. When `resource` is absent and
+            `method_fallback` is present, the catalog lists this URL under
+            another method only. Do not use that listing's decision as is for
+            a payment with the requested method (for example a POST payment).
+            `/api/v1/check`, presign and the MCP tools do not use this key.
+          required: [matched_method, requested_method, resource]
+          properties:
+            matched_method: { type: string, description: The method the catalog lists this URL under. }
+            requested_method: { type: string, description: The `method` of the query, upper case. }
+            resource: { $ref: "#/components/schemas/EndpointRef" }
         settlement_not_found:
           type: object
           description: >-
@@ -10712,6 +11309,24 @@ components:
           type: string
           nullable: true
 
+    WeeklyAtomicOrNotApplied:
+      oneOf:
+        - type: string
+          description: Integer USDC base units as a decimal string.
+        - type: string
+          enum: [not_applied, suppressed_lt3]
+    WeeklyProRailCount:
+      type: object
+      required: [usdc, stripe]
+      properties:
+        usdc:
+          oneOf:
+            - type: integer
+            - type: string
+              enum: [not_applied, suppressed_lt3]
+        stripe:
+          type: string
+          enum: [not_applied]
     ErrorResponse:
       type: object
       properties:
@@ -10725,6 +11340,7 @@ components:
             always use `invalid_request`.
           enum:
             - chain_unreadable
+            - invalid_to
             - invalid_item
             - too_many_items
             - invalid_host

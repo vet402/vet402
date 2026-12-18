@@ -125,7 +125,7 @@ export const getSellerOtherChainsCached: (host: string) => Promise<SellerOtherCh
     if (!db) throw new SellersUnavailable("database not configured");
     return readSellerOtherChains(db, host);
   },
-  ["sellers:other-chains:v3"],
+  ["sellers:other-chains:v4"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 

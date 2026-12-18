@@ -201,6 +201,8 @@ export type BuildInput =
       l2PurchaseId?: string | null;
       /** 2026-12-06: seller-facts inputShapeHash. Omitted means null. */
       inputShapeHash?: string | null;
+      /** 2026-12-16: 根拠が兄弟行の購入を指すときの、その行の id（seller-facts siblingEvidenceEndpointIds）。省略は自分の id。 */
+      siblingEvidenceEndpointIds?: { verifiedTerms: string | null; lastPurchase: string | null };
       now?: Date;
     }
   | {
@@ -244,7 +246,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
         vet402Evidence({
           level: "L1",
           purchase_id: f.l1.last_purchase_id,
-          url: `https://vet402.com/api/v1/observatory/endpoints/${input.subject.observatory_id}/purchases`,
+          url: `https://vet402.com/api/v1/observatory/endpoints/${input.siblingEvidenceEndpointIds?.lastPurchase ?? input.subject.observatory_id}/purchases`,
         }),
       );
     }
@@ -260,6 +262,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       basis: l1_basis,
       observatoryId: input.subject.observatory_id,
       verifiedTerms: input.verifiedTerms ?? null,
+      verifiedTermsObservatoryId: input.siblingEvidenceEndpointIds?.verifiedTerms ?? null,
       l2: f.l2,
       // l2EvidenceOf と同じ読み方: 省略（undefined）のときだけ last_purchase_id。null は「L2 を決めた購入が無い」で、別の購入を付けない。
       l2PurchaseId: input.l2PurchaseId === undefined ? f.l1.last_purchase_id : input.l2PurchaseId,
@@ -464,7 +467,8 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
     return r.value;
   };
   const tOutcomes = req.missTiming ? performance.now() : 0;
-  const loaded = await loadSellerFacts(req.observatoryId);
+  // 2026-12-16: 判定だけ、同じ resource_id で pay_to・network が同じ兄弟行の購入も L1 に数える（L2 はこの行だけ）。
+  const loaded = await loadSellerFacts(req.observatoryId, { includeSiblingPurchases: true });
   if (req.missTiming) req.missTiming.db_outcomes = performance.now() - tOutcomes;
   if (!loaded) return null;
   const subject = subjectOf(loaded);
@@ -522,6 +526,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         l2ContentType: loaded.l2ContentType,
         l2PurchaseId: loaded.l2PurchaseId,
         inputShapeHash: loaded.inputShapeHash ?? null,
+        siblingEvidenceEndpointIds: loaded.siblingEvidenceEndpointIds,
       });
       if (req.missTiming) req.missTiming.db_decide_build = performance.now() - tBuild;
       // 2026-12-10（D2 S4）: 判定と層が矛盾しないかを毎回検査する（試験では例外、本番は log と層の格下げだけ）。

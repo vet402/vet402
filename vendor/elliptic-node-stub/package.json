@@ -1,0 +1,8 @@
+{
+  "name": "elliptic",
+  "version": "6.6.1-vet402.0",
+  "description": "vet402: stands in for elliptic under @phala/dcap-qvl. On Node, dcap-qvl verifies with node:crypto and never calls elliptic; this stub fails closed if anything does.",
+  "main": "index.js",
+  "license": "MIT",
+  "private": true
+}

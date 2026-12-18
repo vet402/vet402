@@ -115,6 +115,9 @@ const PASTE_PLACEHOLDER = HOME_PASTE_PLACEHOLDER;
 const HINT_ID = "lp-paste-hint";
 /** The request never reached vet402 (offline, DNS, blocked). A server answer that is not ok keeps its own line. */
 const CONNECTION_ERROR = "Couldn't reach vet402. Check your connection, then try again.";
+/** 鍵なしの日の無料枠を使い切った（402 か 429 keyless_daily_limit）。数は src/lib/keyless-daily/config.ts の 1 か所だけに置く。 */
+const DAILY_LIMIT_ERROR =
+  "This network has used today's free checks. They come back at 00:00 UTC, and a free API key from /signup is not under this limit.";
 
 function deliveredRate(alt: FindAlt): number | null {
   const judged = alt.paid_attempts_30d - Math.max(0, Math.min(alt.paid_attempts_30d, alt.result_unseen_30d ?? 0));
@@ -323,6 +326,9 @@ export function PasteCheck({
       const checkP = fetch(`/api/v1/check?url=${enc}`, { signal: ac.signal })
         .then(async (res) => {
           if (res.status === 400) return { err: "vet402 looks up https links. Paste one that starts with https://." as const, body: null };
+          // 2026-12-14: 鍵なしの日の無料枠（IP ごと・UTC 日）は /check にも掛かる。レールがあれば 402、無ければ 429 keyless_daily_limit。
+          if (res.status === 402 || (res.status === 429 && (await res.clone().json().catch(() => null))?.error === "keyless_daily_limit"))
+            return { err: DAILY_LIMIT_ERROR, body: null };
           if (res.status === 429)
             return { err: "Too many checks from this network. Try again in a minute." as const, body: null };
           if (res.status === 503 || !res.ok)
@@ -345,6 +351,7 @@ export function PasteCheck({
           setPhase("result");
           if (checkOut.err) {
             const kind =
+              // 日の上限は今までどおり other に入る（site-events の kind は増やさない）。
               checkOut.err.includes("10 seconds") ? "timeout" : checkOut.err.includes("minute") ? "429" : "other";
             track("home_paste_error", { kind });
             track("home_result_state", { r: "error" });

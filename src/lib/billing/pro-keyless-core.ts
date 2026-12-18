@@ -8,9 +8,11 @@ import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve
 import type { LedgerEntry, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
+import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
 import { recoveryMessageHash } from "./pro-keyless-directory";
+import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import {
   PRO_KEYLESS_PATH,
   PRO_KEYLESS_RECOVER_PATH,
@@ -39,6 +41,8 @@ export type ProKeylessDeps = {
   settlePayment?: typeof settlePayment;
   cdpConfigured?: () => boolean;
   isOwnWallet?: (payer: string) => Promise<boolean>;
+  /** 自社の財布の一覧。省くと台帳を書くときに loadOwnWalletContext で読む（null を入れると一覧は空になる）。 */
+  ownWalletContext?: OwnWalletContext | null;
   /** settle の結果が DB に残る前に応答が落ちたとき、チェーンを読む。無ければ再 settle はしない。 */
   resolver?: ChainResolver | null;
 };
@@ -67,7 +71,8 @@ function challenge(error?: string) {
     resource: {
       url: `https://vet402.com${PRO_KEYLESS_PATH}`,
       description:
-        "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal.",
+        "30 days of vet402 Pro for the wallet that pays. No API key. 49 USDC on Base (eip155:8453), scheme exact, no automatic renewal." +
+        ` ${proUsdcClientCapNote()}`,
       mimeType: "application/json",
       serviceName: "vet402 Pro",
     },
@@ -96,7 +101,7 @@ function resourceUrl(request: NextRequest): string {
 async function ledgerFor(c: Ctx, payer: string): Promise<LedgerEntry> {
   const isOwn = c.deps.isOwnWallet
     ? await c.deps.isOwnWallet(payer)
-    : await isOwnOveragePayer({ network: PRO_KEYLESS_TERMS.network, payer }, null);
+    : await isOwnOveragePayer({ network: PRO_KEYLESS_TERMS.network, payer }, c.deps.ownWalletContext);
   return { rail: "x402", payer, route: PRO_KEYLESS_ROUTE, isOwnWallet: isOwn };
 }
 
@@ -258,7 +263,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   if (Number(auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
     return refuse402(request, "valid_before_too_late");
   }
-  if (Number(auth.validBefore) - Number(auth.validAfter) > PRO_USDC_MAX_WINDOW_SEC) {
+  if (Number(auth.validBefore) - Math.max(Number(auth.validAfter), nowSec) > PRO_USDC_MAX_WINDOW_SEC) {
     return refuse402(request, "authorization_window_too_long");
   }
   if (!(await checkSignature(payment))) return refuse402(request, "signature_does_not_match_from");

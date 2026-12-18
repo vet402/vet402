@@ -18,6 +18,7 @@ There is nothing to clone or build — your MCP client launches it with `npx`.
 | `safe_pay` | Pay an x402 URL through `safePay` from `@vet402/sdk` with the wallet in this server's env. A WARN, BLOCK or unknown seller is replaced by an alternative only when its input shape matches. At most one payment succeeds and the total stays under `maxUsd` (0.3.5, 2026-12-06) |
 | `check_resource_decision` | Pre-payment decision for one x402 resource — `ALLOW_PAY` / `REFUSE` with the L0–L2 facts that produced it (0.2.0). Takes `amountUsd` / `maxPerTxUsd` / `minL1Deliveries` / `requireVet402Allow` and returns the server-applied `caller_policy` (2026-09-07). Pass `method` as GET or POST. `diagnose_at` uses that method when the URL is not in the catalog. The default is GET. |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK with one fix line per check. This tool does not pay and does not sign. |
+| `audit_seller_code` | Local stdio server only: static audit of seller x402 source on this machine (`path` root). Reads files under `path` only. Optional `live_url` adds the unpaid lint probe. The hosted stream at vet402.com/mcp does not expose this tool. No API key |
 
 The full description of each tool, including how to read a `check_payee_trust` result, is in the
 [package README](../packages/mcp-server/README.md#tools).
@@ -25,7 +26,7 @@ The full description of each tool, including how to read a `check_payee_trust` r
 ## Prerequisites
 
 An API key: create one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys).
-(Self-hosting the API? `npm run api-key:create` mints a database-backed key.)
+(Self-hosting the API? `npm run api-key:create -- --owner-relation self` mints a database-backed key. `--owner-relation` is required.)
 
 ## Claude Desktop
 

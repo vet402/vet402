@@ -72,6 +72,20 @@ test("pricing and llms.txt carry the sentence and the docs link", async () => {
   assert.ok(llms.includes(`https://vet402.com${PRO_USDC_DOCS_HREF}`), "llms.txt omits the docs link");
 });
 
+test("pricing shows the keyless Pro purchase first, with a docs link that exists", async () => {
+  const { PRO_KEYLESS_DOCS_HREF, proKeylessOfferSentence } = await import("@/lib/billing/pro-usdc-copy");
+  const { PricingSection } = await import("@/components/site/PricingSection");
+  const pricing = renderToStaticMarkup(PricingSection({ titleId: "pro-keyless-copy" }));
+  const keyless = proKeylessOfferSentence();
+  assert.ok(pricing.includes(keyless), "PricingSection omits the keyless sentence");
+  assert.ok(pricing.indexOf(keyless) < pricing.indexOf(proUsdcOfferSentence()), "keyless line should come first");
+  assert.ok(pricing.includes(`href="${PRO_KEYLESS_DOCS_HREF}"`));
+  const card = apiDocEndpoints(new Date("2026-12-12T00:00:00Z")).find((e) => e.method === "POST" && e.path === "/api/v1/billing/pro/keyless");
+  assert.ok(card, "docs endpoint list omits the keyless purchase");
+  assert.equal(PRO_KEYLESS_DOCS_HREF, `/docs/api#${apiEndpointId(card)}`);
+  assert.doesNotMatch(keyless, /\b(we|our|us)\b/i);
+});
+
 test("the key-bound Pro purchase stays off /.well-known/x402", () => {
   const body = JSON.stringify(x402WellKnownDocument());
   assert.equal(body.includes(PRO_USDC_PATH), false);

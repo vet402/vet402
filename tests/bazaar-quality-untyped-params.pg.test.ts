@@ -103,13 +103,13 @@ if (!TEST_DB) {
     await db.execute(sql`ALTER TABLE x402_endpoints ADD COLUMN IF NOT EXISTS bazaar_curated boolean`);
     await recordSnapshotOnlyCatalog(
       untyped as never,
-      "rail402_discovery",
+      "blocky402_testnet_discovery",
       { items: [], totalCount: 3, fetchedCount: 3, complete: true },
       "2026-11-16",
     );
-    await recordSnapshotOnlyCatalog(untyped as never, "rail402_discovery", null, "2026-11-16");
+    await recordSnapshotOnlyCatalog(untyped as never, "blocky402_testnet_discovery", null, "2026-11-16");
     const snap = await db.execute(
-      sql`SELECT total_count, complete FROM x402_catalog_snapshots WHERE source = 'rail402_discovery' AND snapshot_date = '2026-11-16'`,
+      sql`SELECT total_count, complete FROM x402_catalog_snapshots WHERE source = 'blocky402_testnet_discovery' AND snapshot_date = '2026-11-16'`,
     );
     const s = (Array.isArray(snap) ? snap : (snap as { rows: unknown[] }).rows)[0] as { total_count: number; complete: boolean };
     assert.equal(Number(s.total_count), 3);

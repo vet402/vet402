@@ -93,6 +93,7 @@ test("approved per-plan values (owner, 2026-11-29): prices unchanged, caps as de
   assert.deepEqual(got, [
     ["free", 0, 3_000, 1, 10, false, 3],
     ["pro", 49, 50_000, 5, 50, true, 50],
-    ["scale", 199, 500_000, 25, 500, true, 50],
+    // 2026-12-13 特命A: scale の売り手の変化の通知だけ 50→500（値段は不変）。
+    ["scale", 199, 500_000, 25, 500, true, 500],
   ]);
 });

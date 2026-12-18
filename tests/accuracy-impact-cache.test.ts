@@ -10,6 +10,7 @@ import type {
   AnchorsRead,
   SettledReceiptsRead,
 } from "@/lib/observatory/impact-cached-reads";
+import { catalogUsabilityOf } from "@/lib/observatory/catalog-usability";
 import type { ObservatoryStats } from "@/lib/observatory/reader";
 import { emptyPurchaseLifecycle } from "@/lib/observatory/purchase-stage";
 import { emptyAsyncResultFollowStats, emptySettledResultUnseenByAnswer } from "@/lib/observatory/async-result-public";
@@ -190,6 +191,16 @@ const sampleObservatoryStats: ObservatoryStats = {
   cdpBazaarIngestStale: false,
   cdpBazaarLastStrongPassAt: "2026-11-07T00:00:00.000Z",
   lifecycle: emptyPurchaseLifecycle(),
+  onTemporaryHost: 4,
+  catalogUsability: catalogUsabilityOf(
+    {
+      totalEndpoints: 100,
+      onTemporaryHost: 4,
+      publishedPassActive: 65,
+      l1: { endpointsDelivered: 18 },
+    },
+    "2026-11-07T12:00:00.000Z",
+  ),
 };
 
 test("ImpactHeadlineRead は JSON 往復できる（stats と coverage が 1 つの readAt）", () => {

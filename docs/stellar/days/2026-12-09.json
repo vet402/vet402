@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-09",
+  "day": 20796,
+  "count": 2,
+  "root": "38d1da1fc018d8e5e012f7ed0bdefa88e7c81f4ee1178a02924646956ae89e2c",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-09T00:01:49Z",
+        "resource_key": "api.companyrecords-api.workers.dev/api/gov/openfda-drugsfda",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "31c62c4ded4aff0a9604aa1f6afd18c6efa1796bd08e0878ad1fdd015e70e44a",
+        "http_status_paid": "200",
+        "latency_ms": "13356",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "2dd20bba7b2a52a10de9a1706c0801bd443a89c38a9387ca33dc2dba7ff5bc95",
+        "confirmed_units": "2000",
+        "purchase_id": "85228c53-20f7-47c3-916a-f6cef09d9175",
+        "l2_reading": "match",
+        "response_sha256": "d02ee5418d5dd8799d684fd84bf42055d11aa27d51ccd9f12932b7560d0956dc",
+        "response_bytes": "776"
+      },
+      "digest": "12ad25f912c5930ab4025a8c923e812468e2c68b16e4ae639d2b93c05e4a3940",
+      "proof": [
+        "1aae8eadfd96636678e1111ca3f3ca277cb47db98759fa791be6db872f6fba7d"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-09T06:00:58Z",
+        "resource_key": "api.tradeenergy-api.workers.dev/api/energy/eia-weekly-petroleum",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "9a0de650c3bb467e48d736ceef91a94450614874d602df8a61c692693591458e",
+        "http_status_paid": "",
+        "latency_ms": "21589",
+        "l2_schema": "not_checked",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "vet402_index",
+        "request_query": "declared",
+        "request_query_sha256": "3bac0203ab8bd002d4061a0c7ab3107b6e6fac20c909312eaa6d6d71b2e78748",
+        "confirmed_units": "2000",
+        "purchase_id": "cee9da84-ba92-4ea2-a16d-af5e4afe5c83",
+        "l2_reading": "not_checked",
+        "response_sha256": "",
+        "response_bytes": ""
+      },
+      "digest": "2eef63a5033a9cf204b0ca18d7498482ddd5e916d1b97820dfee3a48d79d357a",
+      "proof": [
+        "f9214ef47545759a174733c3a050d8d5fbcf5a09cf361abb8c1dcd8844b6ac96"
+      ]
+    }
+  ]
+}

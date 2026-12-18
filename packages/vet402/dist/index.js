@@ -4,3 +4,4 @@
 //   import { createTrustGate } from "vet402/seller"; everything in @vet402/middleware
 export { check, DEFAULT_API_URL, RECORD_URL_BASE, } from "./check.js";
 export { lint, lintExitCode, lintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, } from "./lint.js";
+export { audit, auditExitCode, renderAuditTable, AUDIT_RULES, scanFileContent, collectSourceFiles, } from "./audit.js";

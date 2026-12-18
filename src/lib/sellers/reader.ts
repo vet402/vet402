@@ -8,10 +8,12 @@
 //   readSellerDetailListingsSlice  ページ送りがキャッシュより先のとき 5 本（並びの鍵を全件・その頁の出品詳細）。
 //   readSellerDetailsBatch  評判索引用。最大 150 ホストを固定本数の問い合わせで読む（ホストごとに readSellerDetail を繰り返さない）。
 //   readPurchasedHosts      1 本。購入行のある host の集合（Base の出品が無い host を 404 にしないための関門）。
+//   readSellerHostListed    1 本。来訪の計器が、その host だけを見る（Base の active 出品か、公開の購入行）。
 //   readSellerOtherChains   1 本。1 ホストの出品ごとの最新の購入行（チェーンを問わない）。
 //   readSellerFailureDays   1 本（2026-09-29 第4巡）。seller の側の候補が最新・表示中にある出品だけ、その出品の
 //                           署名済みの行を全部読み、候補の失敗の UTC の日付を返す（2 回確定の材料）。
 //   readRecordSides         1 本（同）。記録頁とバッジ用。1 出品の購入行を全部読んで同じ語で分類する。
+//   readRecordSidesForEndpoints 1 本（2026-12-16）。判定用。同じ resource_id の兄弟の出品の集合で同じ読みをする。
 //   readSellerExport        3 本（2026-09-29 監査 5 周目）。/api/v1/sellers/export.csv 用。board と同じ形の問い合わせ。
 // 頁はさらに cached.ts（Data Cache・PUBLIC_READ_REVALIDATE 秒）を通して読む。
 // ============================================================
@@ -41,7 +43,7 @@ import { PATH_TEMPLATE_PG_REGEX } from "@/lib/observatory/path-template";
 import { dynamicPriorityIdsSql } from "@/lib/observatory/l1-priority";
 import { COOLDOWN_STATUSES, NON_SETTLING_COOLDOWN_STREAK, type NextBuyFacts } from "./next-buy";
 import { buildSellerExportRows, type SellerExportRow, type SellerListingRef } from "./export";
-import { BASE_NETWORKS, sellerHostSql } from "./host";
+import { BASE_NETWORKS, sellerHostResourceKeyWhere, sellerHostSql } from "./host";
 import { networkFilterIds } from "@/lib/observatory/chains";
 import {
   answeredHttpPredicate,
@@ -854,10 +856,23 @@ export async function readSellerFailureDays(db: Db, endpointIds: readonly string
  * 分類する（board.ts の buildRecordSides）。行が無ければ空。
  */
 export async function readRecordSides(db: Db, endpointId: string): Promise<RecordSides> {
+  return readRecordSidesForEndpoints(db, [endpointId]);
+}
+
+/**
+ * 2026-12-16: readRecordSides を出品の集合で読む。判定（seller-facts loadSellerFacts）が、同じ resource_id で
+ * pay_to・network が同じ兄弟行の購入まで読むときに使う。行ごとの分類は readRecordSides と同じ（各行は自分の出品に JOIN）。
+ */
+export async function readRecordSidesForEndpoints(db: Db, endpointIds: readonly string[]): Promise<RecordSides> {
+  const ids = [...new Set(endpointIds)];
+  if (ids.length === 0) return buildRecordSides([]);
   const raw = await db.execute(sql`
     SELECT ${ROW_COLUMNS}, pu.id::text AS row_id
     FROM x402_l1_purchases pu JOIN x402_endpoints e ON e.id = pu.endpoint_id
-    WHERE pu.endpoint_id = ${endpointId}::uuid
+    WHERE pu.endpoint_id IN (${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC, pu.id DESC`);
   return buildRecordSides(rowsOf(raw).map(toRowFacts));
@@ -895,6 +910,28 @@ export async function readEndpointsWithDeliveredL1(db: Db, withinDays?: number):
       AND ${sql.raw(publicPurchaseVisible("pu"))}
       ${window}`);
   return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
+}
+
+/**
+ * その host が売り手の一覧に居るか（sellerHostIsListed と同じ集合）。
+ * Base の active 出品か、公開の購入行が 1 件でもあるか。sellerHostResourceKeyWhere でその host だけに絞る。
+ * 読めなければ投げる。呼び手は挿入しない。
+ */
+export async function readSellerHostListed(db: Db, host: string): Promise<boolean> {
+  const raw = await db.execute(sql`
+    SELECT 1 AS listed
+    FROM x402_endpoints e
+    WHERE ${sellerHostResourceKeyWhere(sql`e.resource_key`, host)}
+      AND (
+        ${BASE_LISTING}
+        OR EXISTS (
+          SELECT 1 FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id = e.id
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
+        )
+      )
+    LIMIT 1`);
+  return rowsOf(raw).length > 0;
 }
 
 /**

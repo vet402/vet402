@@ -83,7 +83,7 @@ async function timed(fetchImpl: FetchImpl, url: string, init?: RequestInit): Pro
 }
 
 /** 1 つの URL の 402 を取る。GET が 402 でなければ空の JSON の POST を試す（POST の売り手は GET に説明を返すことがある）。 */
-async function probe402(fetchImpl: FetchImpl, url: string): Promise<Record<string, unknown> | null> {
+export async function probe402(fetchImpl: FetchImpl, url: string): Promise<Record<string, unknown> | null> {
   const get = await timed(fetchImpl, url, { method: "GET" });
   const fromGet = await paymentRequiredOf(get);
   if (fromGet) return fromGet;

@@ -36,7 +36,9 @@ export function SellerVerdictCard({
   initial?: CheckJson | null;
 }) {
   const source = { method, endpoint: endpointId };
-  const [state, setState] = useState<{ kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" }>(
+  const [state, setState] = useState<
+    { kind: "loading" } | { kind: "ok"; data: VerdictCardData } | { kind: "error" } | { kind: "limit"; limit: number; getKeyUrl: string }
+  >(
     initial ? { kind: "ok", data: verdictCardDataFromCheck(initial, listingUrl, checkApiUrl(listingUrl, source)) } : { kind: "loading" },
   );
 
@@ -47,6 +49,14 @@ export function SellerVerdictCard({
     const pin = { method, endpoint: endpointId };
     fetch(checkApiPath(listingUrl, pin), { signal: ac.signal })
       .then(async (res) => {
+        // 2026-12-14: 鍵なしの日の無料枠（/api/v1/check にも掛かる）。402（払える）か 429 で error が keyless_daily_limit。
+        if (res.status === 402 || res.status === 429) {
+          const b = (await res.json().catch(() => null)) as { error?: unknown; limit?: unknown; get_key_url?: unknown } | null;
+          if (b?.error === "keyless_daily_limit" && typeof b.get_key_url === "string" && typeof b.limit === "number") {
+            setState({ kind: "limit", limit: b.limit, getKeyUrl: b.get_key_url });
+            return;
+          }
+        }
         if (!res.ok) throw new Error(String(res.status));
         const body = (await res.json()) as CheckJson;
         setState({ kind: "ok", data: verdictCardDataFromCheck(body, listingUrl, checkApiUrl(listingUrl, pin)) });
@@ -71,6 +81,15 @@ export function SellerVerdictCard({
     >
       {state.kind === "loading" ? (
         <p>Reading the verdict for this listing…</p>
+      ) : state.kind === "limit" ? (
+        <p data-testid="verdict-card-daily-limit">
+          This network has used today&apos;s {state.limit} free checks without a key, so the verdict was not read. The count
+          starts again at 00:00 UTC. A free API key is not under this limit:{" "}
+          <a className="underline" href={state.getKeyUrl}>
+            get a key
+          </a>
+          .
+        </p>
       ) : (
         <p>
           The verdict could not be read just now. The purchase record below is complete. The same answer is at{" "}

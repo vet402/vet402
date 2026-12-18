@@ -35,6 +35,7 @@
 //    decides which we answer with.
 // ============================================================
 import { parseSellerJson } from "./json-depth";
+import { MAX_PER_PURCHASE_UNITS } from "./max-purchase-units";
 import { randomBytes } from "node:crypto";
 import { isAddress, type Account } from "viem";
 import { chainLabel, publicChainLabel } from "./chains";
@@ -431,22 +432,8 @@ export function hasCanonicalUsdcDomain(
   return true;
 }
 
-/**
- * Hard per-purchase ceiling in USDC base units (6 decimals): $1.00.
- * Catalog average is $0.32 (2026-08-13 survey); anything above the ceiling
- * is out of the observatory's price band and is recorded as such, not paid.
- * Env-tunable for W later, never above the daily budget.
- */
-export const MAX_PER_PURCHASE_UNITS = (() => {
-  const raw = process.env.OBSERVATORY_L1_MAX_PURCHASE_UNITS;
-  if (!raw) return 1_000_000n;
-  try {
-    const v = BigInt(raw);
-    return v > 0n && v <= 25_000_000n ? v : 1_000_000n;
-  } catch {
-    return 1_000_000n;
-  }
-})();
+// 1 回の買いの上限は max-purchase-units.ts に移した（値と式は同じ）。ここからも今までどおり輸出する。
+export { MAX_PER_PURCHASE_UNITS };
 
 export type ChallengeAccept = {
   scheme: string;

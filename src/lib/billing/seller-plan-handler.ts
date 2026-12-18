@@ -1,0 +1,136 @@
+// ============================================================
+// 売り手枠の HTTP。署名も host も無いときは DB を見ずに 402 を返す。
+// 入口: handleSellerPlanHttp。呼び手: src/app/api/v1/billing/seller-plan。
+// 注意: 表が無いときは 503。settle しない。
+// ============================================================
+import { NextRequest, NextResponse } from "next/server";
+import { sql } from "drizzle-orm";
+
+import { getDb } from "@/lib/db/client";
+import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import { rowsOf } from "@/lib/settlements/upsert";
+
+import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
+import { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm, sellerPlanPaymentRequired, type SellerPlanDeps } from "./seller-plan-core";
+import { createPgSellerPlanStore } from "./seller-plan-pg";
+
+const noStore = { "Cache-Control": "no-store" } as const;
+
+let readyAt: number | null = null;
+let notReadyUntil = 0;
+
+export function resetSellerPlanSchemaReadyForTest(): void {
+  readyAt = null;
+  notReadyUntil = 0;
+}
+
+type ReadyExec = { execute(q: ReturnType<typeof sql>): Promise<unknown> };
+
+/** 売り手枠の表・列・関所の索引・トークンの主キーがそろっているか（そろっていなければ 503 seller_plan_not_ready）。 */
+export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
+  const row = rowsOf<{ ready: boolean }>(
+    await db.execute(sql`
+      SELECT to_regclass('public.seller_plan_challenges') IS NOT NULL
+         AND to_regclass('public.seller_plan_proofs') IS NOT NULL
+         AND to_regclass('public.seller_plan_grants') IS NOT NULL
+         AND to_regclass('public.seller_plan_authorizations') IS NOT NULL
+         AND to_regclass('public.x402_overage_payments') IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'seller_plan_authorizations' AND column_name = 'tier'
+         )
+         AND EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'seller_plan_grants' AND column_name = 'amount_atomic'
+         )
+         -- 2026-12-14 再監査 新5: 同時の 2 本目を止める関所（部分一意索引）と、トークンを上書きしない主キーが無い表では払わせない。
+         AND to_regclass('public.seller_plan_authorizations_one_open_per_host') IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM information_schema.key_column_usage k
+           JOIN information_schema.table_constraints t
+             ON t.constraint_name = k.constraint_name AND t.table_schema = k.table_schema
+           WHERE t.table_schema = 'public' AND t.table_name = 'seller_plan_challenges'
+             AND t.constraint_type = 'PRIMARY KEY' AND k.column_name = 'token_hash'
+         ) AS ready
+    `),
+  )[0];
+  return row?.ready === true;
+}
+
+async function schemaReady(nowMs: number): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  if (readyAt !== null) return true;
+  if (nowMs < notReadyUntil) return false;
+  try {
+    if (await sellerPlanSchemaReadyOn(db)) {
+      readyAt = nowMs;
+      return true;
+    }
+  } catch {
+    /* 表が無い */
+  }
+  notReadyUntil = nowMs + 60_000;
+  return false;
+}
+
+async function defaultDeps(nowMs: number): Promise<SellerPlanDeps | null> {
+  const db = getDb();
+  if (!db || !(await schemaReady(nowMs))) return null;
+  return {
+    store: createPgSellerPlanStore(db),
+    resolver: createProUsdcChainResolver(),
+    nowMs: () => nowMs,
+  };
+}
+
+function notReady(): NextResponse {
+  return NextResponse.json({ error: "seller_plan_not_ready" }, { status: 503, headers: noStore });
+}
+
+function unavailable(error: unknown): NextResponse {
+  if (isMissingSchemaError(error)) return notReady();
+  return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...noStore, "Retry-After": "2" } });
+}
+
+function unsignedWithoutHost(request: NextRequest): boolean {
+  if (request.headers.get("PAYMENT-SIGNATURE")) return false;
+  const raw = request.nextUrl.searchParams.get("host");
+  return raw === null || raw.trim() === "";
+}
+
+export async function handleSellerPlanHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
+  if (!override && unsignedWithoutHost(request)) return sellerPlanPaymentRequired(null);
+  try {
+    const deps = override ?? (await defaultDeps(Date.now()));
+    if (!deps) return notReady();
+    return await handleSellerPlan(request, deps);
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+async function hostFromBody(request: NextRequest): Promise<string> {
+  const body = (await request.json().catch(() => null)) as { host?: unknown } | null;
+  return body && typeof body.host === "string" ? body.host : "";
+}
+
+export async function handleSellerPlanProofHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
+  try {
+    const deps = override ?? (await defaultDeps(Date.now()));
+    if (!deps) return notReady();
+    return await handleSellerPlanProof(request, deps, { host: await hostFromBody(request) });
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+export async function handleSellerPlanProofConfirmHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
+  try {
+    const deps = override ?? (await defaultDeps(Date.now()));
+    if (!deps) return notReady();
+    return await handleSellerPlanProofConfirm(request, deps, { host: await hostFromBody(request) });
+  } catch (error) {
+    return unavailable(error);
+  }
+}

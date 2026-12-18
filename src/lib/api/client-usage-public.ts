@@ -1,6 +1,6 @@
 // 自社購入（L1 プローブ）とは別系列として、鍵なし API と SDK と MCP の呼び出し件数を日付付きで公開する。
 import { sql } from "drizzle-orm";
-import { KEYLESS_DAILY_LIMIT_CLIENT } from "@/lib/api/client-usage";
+import { isKeylessLimitCounterClient } from "@/lib/api/client-usage";
 import { getDb } from "@/lib/db/client";
 import {
   addPublicClientUsageRow,
@@ -77,8 +77,9 @@ export async function readPublicClientUsage(now: Date = new Date()): Promise<Pub
     const day = String(row.day);
     if (!DAY_RE.test(day)) continue;
     const client = String(row.client);
-    // 日の枠の行は件数を足す前に捨てる。self-monitor と同じく、その行だけの日は作らない。
-    if (isExcludedPublicClient(client) || client === KEYLESS_DAILY_LIMIT_CLIENT) continue;
+    // 日の枠の行（keyless_daily_limit と、2026-12-13 の鍵の作成・同じ日の支払い）は件数を足す前に捨てる。
+    // self-monitor と同じく、その行だけの日は作らない。
+    if (isExcludedPublicClient(client) || isKeylessLimitCounterClient(client)) continue;
     const slot = byDay.get(day) ?? emptyPublicUsageDay(day);
     byDay.set(day, addPublicClientUsageRow(slot, client, String(row.route), Number(row.count) || 0));
   }

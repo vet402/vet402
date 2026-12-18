@@ -48,6 +48,49 @@ process.exit(sellerLintExitCode(result));
 
 `fetch` can be injected for tests. The default `fetch` only talks to the seller URL you pass in.
 
+## Static code audit (local files)
+
+Before deploy, scan the seller integration on disk. The command reads your tree only and sends nothing to vet402.com.
+
+```bash
+npx vet402 audit <path> [--live <url>] [--json] [--sarif]
+```
+
+Exit codes: **0** when no **high** static findings remain, **1** when at least one high finding is present, **3** usage error.
+
+`--live` adds the unpaid `lint` probe from the previous section into the same report (that part sends one request to your URL).
+
+Each finding names an id, severity, file and line, a one-line fix, and a link to the public fix-first or methodology page vet402 uses when a purchase fails that way. When vet402's public fix-first board groups a related paid failure, the report can also name that group and how many listings it had at generation time.
+
+`--sarif` prints SARIF 2.1.0 for GitHub code scanning. Upload the file from CI with `github/codeql-action/upload-sarif` (category `vet402-audit`).
+
+The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. The hosted MCP at vet402.com does not, so seller source never leaves your machine through MCP.
+
+### GitHub Actions (static audit)
+
+```yaml
+name: x402 seller audit
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/**"
+      - "server/**"
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static seller code audit
+        run: npx --yes vet402@latest audit . --sarif > vet402-audit.sarif
+      - name: Upload SARIF to GitHub code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: vet402-audit.sarif
+          category: vet402-audit
+```
+
 ## Availability
 
-`lint` ships in `vet402` 0.1.7 and later on npm, so `npx vet402 lint <url>` works without a local build. The library call above needs `@vet402/sdk` 0.10.5 or later.
+`lint` ships in `vet402` 0.1.7 and later on npm, so `npx vet402 lint <url>` works without a local build. `audit` and `--sarif` ship in `vet402` 0.1.10 and later. The library call above needs `@vet402/sdk` 0.10.5 or later.
