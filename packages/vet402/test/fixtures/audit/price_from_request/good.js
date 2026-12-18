@@ -5,7 +5,7 @@ paymentMiddleware(
       accepts: [
         {
           payTo: process.env.PAY_TO,
-          maxAmountRequired: process.env.PRICE_UNITS,
+          maxAmountRequired: "1000000",
           network: "eip155:8453",
         },
       ],
