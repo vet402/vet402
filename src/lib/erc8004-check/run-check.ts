@@ -199,7 +199,7 @@ export async function runErc8004Check(
   try {
     const fetched = await readFeedbackUri(log.feedbackURI, reader);
     body = fetched.body;
-    sources.push({ kind: "feedback_uri", detail: log.feedbackURI.slice(0, 120) });
+    sources.push({ kind: "feedback_uri", detail: Array.from(onchainTextForOutput(log.feedbackURI)).slice(0, 120).join("") });
   } catch {
     return baseResult({
       verdict: "unreadable",
@@ -400,7 +400,7 @@ async function verifyProofOnChain(
     movement = probe.movement;
     sources.push({
       kind: "payment_chain",
-      detail: `rollup_probe ${probe.caip} tx=${proof.txHash}`,
+      detail: `rollup_probe ${probe.caip} tx=${onchainTextForOutput(proof.txHash)}`,
     });
   } else {
     const networkRaw = proof.chain ?? (proof.chainId !== undefined ? networkFromChainId(proof.chainId) : ERC8004_CHECK_CHAIN);
@@ -415,7 +415,7 @@ async function verifyProofOnChain(
     movement = await readPaymentOnChain(classified.network, proof.txHash!, payerForRead, readers);
     sources.push({
       kind: "payment_chain",
-      detail: `${classified.network.kind} tx=${proof.txHash}`,
+      detail: `${classified.network.kind} tx=${onchainTextForOutput(proof.txHash)}`,
     });
   }
 
@@ -543,18 +543,42 @@ function baseResult(args: {
     feedback: {
       value: args.meta.value.toString(),
       valueDecimals: args.meta.valueDecimals,
-      tag1: args.meta.tag1 || args.log.tag1,
-      tag2: args.meta.tag2 || args.log.tag2,
+      tag1: onchainTextForOutput(args.meta.tag1 || args.log.tag1),
+      tag2: onchainTextForOutput(args.meta.tag2 || args.log.tag2),
       isRevoked: args.meta.isRevoked,
-      endpoint: args.log.endpoint,
-      feedbackURI: args.log.feedbackURI,
+      endpoint: onchainTextForOutput(args.log.endpoint),
+      feedbackURI: onchainTextForOutput(args.log.feedbackURI),
       feedbackHash: args.log.feedbackHash,
     },
-    proofOfPayment: args.proof,
+    proofOfPayment: proofOfPaymentForOutput(args.proof),
     checks: args.checks,
     sources: args.sources,
     as_of: (args.deps?.now ?? (() => new Date()))().toISOString(),
   };
+}
+
+/**
+ * 2026-12-12 監査 F-02: tag1/tag2/endpoint/feedbackURI はチェーンに誰でも書ける文字列。
+ * API と MCP（check_8004_agent）の出力に入るので、制御文字・書式文字を落とし、長さを切る。
+ * 照合に使う元の値は変えず、出力の直前だけで使う。
+ */
+const ONCHAIN_TEXT_MAX_CHARS = 256;
+export function onchainTextForOutput(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const flat = raw.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").replace(/\s+/g, " ").trim();
+  const cps = Array.from(flat);
+  return cps.length > ONCHAIN_TEXT_MAX_CHARS ? cps.slice(0, ONCHAIN_TEXT_MAX_CHARS).join("").trimEnd() : flat;
+}
+
+/**
+ * 2026-12-12 監査 M-1: proofOfPayment は feedbackURI の先のオフチェーン JSON（誰でも書ける）から作られる。
+ * 文字列の欄だけを無害化して出力する。数値などはそのまま。照合には元の proof を使い続ける。
+ */
+export function proofOfPaymentForOutput(proof: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!proof) return null;
+  return Object.fromEntries(
+    Object.entries(proof).map(([k, v]) => [k, typeof v === "string" ? onchainTextForOutput(v) : v]),
+  );
 }
 
 export function triStateOk(v: Erc8004CheckTriState): boolean {
