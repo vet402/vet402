@@ -44,6 +44,7 @@ function qualifiedEvidence(vet402WilsonLb: number) {
   for (let j = 0; j < 10; j++) {
     const h = `0x${(j + 20).toString(16).padStart(2, "0")}${"dd".repeat(31)}`;
     rows.push({
+      idempotencyKey: h,
       paymentInfoHash: h,
       itemIndex: null,
       lane: "lite",

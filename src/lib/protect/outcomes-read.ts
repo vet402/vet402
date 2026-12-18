@@ -10,7 +10,7 @@ export type Db = NonNullable<ReturnType<typeof getDb>>;
 
 export async function loadProtectOutcomesForOrigin(db: Db, originKey: string): Promise<ProtectOutcomeRow[]> {
   const raw = await db.execute(sql`
-    SELECT payment_info_hash, item_index, lane, amount, verdict, reason_codes,
+    SELECT idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
            capture_tx_hash, void_tx_hash, decided_at, affiliated, origin, receiver, chain
     FROM protect_outcomes
     WHERE lower(origin) = lower(${originKey})
@@ -24,7 +24,7 @@ export async function loadProtectOutcomesForOrigin(db: Db, originKey: string): P
 export async function loadProtectOutcomesForReceiver(db: Db, receiver: string): Promise<ProtectOutcomeRow[]> {
   const lower = receiver.trim().toLowerCase();
   const raw = await db.execute(sql`
-    SELECT payment_info_hash, item_index, lane, amount, verdict, reason_codes,
+    SELECT idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
            capture_tx_hash, void_tx_hash, decided_at, affiliated, origin, receiver, chain
     FROM protect_outcomes
     WHERE lower(receiver) = ${lower}
@@ -44,7 +44,7 @@ export async function loadProtectOutcomesForOrigins(
   for (const k of keys) out.set(k, []);
   if (keys.length === 0) return out;
   const raw = await db.execute(sql`
-    SELECT payment_info_hash, item_index, lane, amount, verdict, reason_codes,
+    SELECT idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
            capture_tx_hash, void_tx_hash, decided_at, affiliated, origin, receiver, chain
     FROM protect_outcomes
     WHERE lower(origin) IN (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})

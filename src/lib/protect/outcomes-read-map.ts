@@ -2,6 +2,7 @@ import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 
 export function mapRow(r: Record<string, unknown>): ProtectOutcomeRow {
   return {
+    idempotencyKey: String(r.idempotency_key ?? ""),
     paymentInfoHash: String(r.payment_info_hash),
     itemIndex: r.item_index === null || r.item_index === undefined ? null : Number(r.item_index),
     lane: String(r.lane),

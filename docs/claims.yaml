@@ -3038,3 +3038,24 @@ claims:
     check: null
     why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts と tests/seller-plan-weekly-retest-cap.test.ts が選ぶ規則と上限を固定する"
     verified_at: 2026-12-18
+  - id: api_agent_trust_keyless_signed_profile
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Keyless signed agent_trust_profile.v1 for ERC-8004 agentId, seller origin, or payTo on Base"
+    means: "GET /api/v1/agent-trust は agentId・origin・payTo のいずれかで鍵なしの署名付き agent_trust_profile.v1 を返す（既定 chain eip155:8453）"
+    check: null
+    why_unverifiable: "応答は署名と DB の Protect 集計に依存し、カナリア 1 URL では形を固定できない。tests/agent-trust-http.test.ts と DB 連携の agent-trust 系が入出力を固定する"
+    verified_at: 2026-12-19
+  - id: mcp_get_agent_trust_profile_read_only
+    surface: src/lib/mcp/text.ts
+    quote: "Read-only. No API key."
+    means: "MCP get_agent_trust_profile は読み取り専用で API キー不要。HTTP 版は GET /api/v1/agent-trust"
+    check: null
+    why_unverifiable: "tests/mcp-route.test.ts が tools/list に get_agent_trust_profile を含めることと、鍵なし呼び出しを固定する"
+    verified_at: 2026-12-19
+  - id: api_protect_bridge_trust_scope
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Requires Bearer PROTECT_VET402_API_KEY"
+    means: "GET /api/v1/protect-bridge/trust と POST /api/v1/protect-bridge/outcomes は Protect サービス向け Bearer 鍵のみ（docs/openapi.yaml の protect-bridge 節）"
+    check: null
+    why_unverifiable: "tests/protect-bridge-outcomes-http.test.ts と tests/protect-bridge.pg.test.ts が認証と本文契約を固定する"
+    verified_at: 2026-12-19

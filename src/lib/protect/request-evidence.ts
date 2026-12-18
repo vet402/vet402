@@ -18,6 +18,7 @@ import {
   loadProtectOutcomesForOrigins,
   type Db,
 } from "@/lib/protect/outcomes-read";
+import { maybeLogProtectBlendAnomaly } from "@/lib/protect/blend-anomaly";
 import { protectConsecutiveFailBlock } from "@/lib/protect/consecutive-fail";
 import { applyProtectVerdictAdjust } from "@/lib/protect/verdict-adjust";
 import { toPublicProtectEvidence, type PublicProtectEvidence } from "@/lib/protect/evidence-public";
@@ -95,14 +96,16 @@ export async function buildProtectSellerContext(params: {
   const vet402WilsonLb = judged > 0 ? wilsonLower(params.vet402Delivered30d, judged) : 0;
   const vet402Settled30d = params.vet402PaidAttempts30d > 0 ? 1 : 0;
   const observedAt = params.observedAt ?? new Date();
-  const evidence = aggregateProtectEvidence({
+  const evidenceInput = {
     rows,
     payerByUnitKey,
     observedAt,
     vet402WilsonLb,
     vet402Settled30d,
     affiliatedLists: lists,
-  });
+  };
+  const evidence = aggregateProtectEvidence(evidenceInput);
+  maybeLogProtectBlendAnomaly({ origin: originKey, input: evidenceInput });
   const rankingLowerBound =
     evidence.protect_adjusted_lower_bound ?? (judged > 0 ? vet402WilsonLb : 0);
   const protectSupported = rows.some((r) => !r.affiliated);
@@ -142,14 +145,16 @@ export async function protectFindRankingForListings(
     const payerByUnitKey = await loadPayerResolutionsForRows(db, rows);
     const judged = findJudgedAttempts(s);
     const vet402WilsonLb = judged > 0 ? wilsonLower(s.delivered30d, judged) : 0;
-    const evidence = aggregateProtectEvidence({
+    const evidenceInput = {
       rows,
       payerByUnitKey,
       observedAt,
       vet402WilsonLb,
       vet402Settled30d: s.paidAttempts30d > 0 ? 1 : 0,
       affiliatedLists: lists,
-    });
+    };
+    const evidence = aggregateProtectEvidence(evidenceInput);
+    if (originKey) maybeLogProtectBlendAnomaly({ origin: originKey, input: evidenceInput });
     lowerByUrl.set(
       s.url,
       evidence.protect_adjusted_lower_bound ?? (judged > 0 ? vet402WilsonLb : 0),

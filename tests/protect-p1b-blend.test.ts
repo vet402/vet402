@@ -48,6 +48,7 @@ function listing(url: string, delivered: number, paid: number): FindListing {
 test("testnet and affiliated-only rows yield no_data on mainnet aggregation", () => {
   const lists = verifiedEmptyAffiliatedListsState();
   const base: ProtectOutcomeRow = {
+    idempotencyKey: "0x" + "11".repeat(32),
     paymentInfoHash: "0x" + "aa".repeat(32),
     itemIndex: null,
     lane: "lite",

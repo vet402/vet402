@@ -24,7 +24,7 @@ export function protectConsecutiveFailBlock(input: ConsecutiveFailInput): boolea
     const da = Date.parse(a.decidedAt);
     const db = Date.parse(b.decidedAt);
     if (db !== da) return db - da;
-    return a.paymentInfoHash.localeCompare(b.paymentInfoHash);
+    return a.idempotencyKey.localeCompare(b.idempotencyKey);
   });
   const last5 = sorted.slice(0, 5);
   if (last5.length < 5) return false;
