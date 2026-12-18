@@ -91,7 +91,8 @@ export const CHAINS: Record<number, SupportedChain> = {
     viemChain: kaia,
     rpcEnv: "KAIA_RPC_URL",
     defaultRpc: "",
-    blockscoutApi: "https://scope.klaytn.com/api",
+    // 2026-12-18: scope.klaytn.com DNS SERVFAIL. No Blockscout host; wallet metrics stay unavailable.
+    blockscoutApi: null,
     blocksPerDay: 86_400, // ~1s blocks（Kaia Docs・公開 RPC 実測の目安）
     registryFromBlock: BigInt(0),
   },

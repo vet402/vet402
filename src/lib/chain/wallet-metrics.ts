@@ -1,6 +1,7 @@
 import type { Address } from "viem";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { LruCache } from "@/lib/util/lru-cache";
+import { chainById, DEFAULT_CHAIN_ID } from "./chains";
 import { getPublicClient } from "./client";
 import { WALLET_METRICS_CACHE_TTL_MS } from "./config";
 import { fetchAddressTransactionCount, fetchWalletHistoryHead } from "./blockscout";
@@ -130,6 +131,11 @@ async function fetchWalletMetricsUncoalesced(
   cacheKey: string,
   chainId?: number,
 ): Promise<WalletMetrics> {
+  const resolvedId = chainId ?? DEFAULT_CHAIN_ID;
+  const chain = chainById(resolvedId);
+  if (chain && !chain.blockscoutApi && !isAlchemyEnabled(chainId)) {
+    throw new Error("wallet_metrics_unsupported_chain");
+  }
   try {
     const head = await readHistoryHead(address, chainId);
     const txCount = await resolveTransactionCount(head.nonSelfTxCount, address, chainId);

@@ -69,8 +69,12 @@ test("per-chain scan windows differ (Base 0.2s blocks since 2026-11-05 vs Ethere
   assert.equal(CHAINS[1].blocksPerDay, 7_200);
 });
 
-test("every registered chain has a blockscout host for wallet metrics", () => {
+test("registered chains have blockscout or explicitly omit wallet metrics", () => {
   for (const chain of Object.values(CHAINS)) {
-    assert.ok(chain.blockscoutApi?.startsWith("https://"), chain.slug);
+    if (chain.blockscoutApi === null) {
+      assert.equal(chain.slug, "kaia", "only Kaia omits explorer metrics today");
+      continue;
+    }
+    assert.ok(chain.blockscoutApi.startsWith("https://"), chain.slug);
   }
 });
