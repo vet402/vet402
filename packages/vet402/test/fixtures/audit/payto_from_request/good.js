@@ -1,6 +1,6 @@
 import { paymentMiddleware } from "@x402/express";
 export const cfg = {
-  payTo: req.body.payTo,
-  network: req.query.network,
+  payTo: process.env.PAY_TO,
+  network: "eip155:8453",
 };
 paymentMiddleware({ "GET /": { accepts: [cfg] } }, null);
