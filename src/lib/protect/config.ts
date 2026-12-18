@@ -16,7 +16,7 @@ function envFloat(name: string, defaultValue: number): number {
 }
 
 export function protectRankingBlendEnabled(): boolean {
-  return envBool("PROTECT_RANKING_BLEND_ENABLED", true);
+  return envBool("PROTECT_RANKING_BLEND_ENABLED", false);
 }
 
 export function protectBlendWpMax(): number {
