@@ -324,7 +324,7 @@ test("auditFindingMatchesRule honors legacy pricing alias", () => {
   assert.equal(auditFindingMatchesRule("payto_from_request", "payto_from_request"), true);
 });
 
-test("renderAuditSarif keeps legacy pricing rule id for CI filters", async () => {
+test("renderAuditSarif maps retired pricing id via deprecatedIds, not duplicate results", async () => {
   const paytoBad = readFileSync(join(FIXTURES, "payto_from_request", "bad.js"), "utf8");
   const base = mkdtempSync(join(tmpdir(), "vet402-sarif-legacy-"));
   try {
@@ -334,8 +334,11 @@ test("renderAuditSarif keeps legacy pricing rule id for CI filters", async () =>
     const rules = sarif.runs[0].tool.driver.rules;
     const paytoRule = rules.find((r) => r.id === "payto_from_request");
     assert.ok(paytoRule?.deprecatedIds?.includes(legacyPricingRuleId()));
-    assert.ok(rules.some((r) => r.id === legacyPricingRuleId()));
-    assert.ok(sarif.runs[0].results.some((r) => r.ruleId === legacyPricingRuleId()));
+    assert.ok(!rules.some((r) => r.id === legacyPricingRuleId()));
+    const results = sarif.runs[0].results;
+    assert.ok(results.some((r) => r.ruleId === "payto_from_request"));
+    assert.ok(!results.some((r) => r.ruleId === legacyPricingRuleId()));
+    assert.equal(results.length, result.findings.length);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

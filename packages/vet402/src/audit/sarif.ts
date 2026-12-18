@@ -23,36 +23,8 @@ type SarifRule = {
 const PRICING_SUCCESSORS = new Set(["payto_from_request", "price_from_request"]);
 const LEGACY_PRICING = legacyPricingRuleId();
 
-function sarifFindingsWithLegacyAliases(findings: readonly AuditFinding[]): AuditFinding[] {
-  const out = [...findings];
-  const legacyLines = new Set<string>();
-  for (const f of findings) {
-    if (!PRICING_SUCCESSORS.has(f.id)) continue;
-    const key = `${f.file}:${f.line}`;
-    if (legacyLines.has(key)) continue;
-    legacyLines.add(key);
-    const meta = ruleMeta(LEGACY_PRICING);
-    if (!meta) continue;
-    out.push({
-      id: LEGACY_PRICING,
-      severity: meta.severity,
-      file: f.file,
-      line: f.line,
-      excerpt: f.excerpt,
-      fix: meta.fix,
-      learnMoreUrl: meta.learnMoreUrl,
-      ...(f.purchaseEvidence ? { purchaseEvidence: f.purchaseEvidence } : {}),
-    });
-  }
-  out.sort((a, b) =>
-    a.file === b.file ? a.line - b.line || a.id.localeCompare(b.id) : a.file.localeCompare(b.file),
-  );
-  return out;
-}
-
 function buildSarifRules(findings: readonly AuditFinding[]): SarifRule[] {
   const ruleIds = new Set(findings.map((f) => f.id));
-  if ([...ruleIds].some((id) => PRICING_SUCCESSORS.has(id))) ruleIds.add(LEGACY_PRICING);
 
   return [...ruleIds].map((id) => {
     const meta = ruleMeta(id);
@@ -94,7 +66,7 @@ function ruleLevel(sev: AuditFinding["severity"]): SarifRule["defaultConfigurati
 }
 
 export function renderAuditSarif(result: AuditResult, toolVersion = "0.0.0"): string {
-  const findings = sarifFindingsWithLegacyAliases(result.findings);
+  const findings = result.findings;
   const rules = buildSarifRules(findings);
 
   const results: SarifResult[] = findings.map((f) => {

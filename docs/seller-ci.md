@@ -64,7 +64,7 @@ Each finding names an id, severity, file and line, a one-line fix, and a link to
 
 High-severity request-sourcing checks include `payto_from_request` (payTo taken from req body, query, params, headers or parsed JSON) and `price_from_request` (amount, maxAmountRequired, price, asset or network taken the same way). payTo and price must come from seller config or env, not from what the client sent.
 
-Older SARIF uploads and docs may still name the retired rule id `pricing_from_request`. The catalog maps that id to `payto_from_request` and `price_from_request`. SARIF lists those rules with `deprecatedIds` pointing at `pricing_from_request`, and still emits `pricing_from_request` results at the same locations so rule-id gates in CI keep working. Ignore lists and fail-on filters that name `pricing_from_request` should treat both successor ids as a match. The library exports `expandAuditRuleFilter` and `auditFindingMatchesRule` for that mapping.
+Older SARIF uploads and docs may still name the retired rule id `pricing_from_request`. The catalog maps that id to `payto_from_request` and `price_from_request`. SARIF lists those successor rules with `deprecatedIds` pointing at `pricing_from_request` so GitHub code scanning can migrate open alerts. Results use only the successor rule ids (one row per finding). Ignore lists and fail-on filters that name `pricing_from_request` should treat both successor ids as a match. The library exports `expandAuditRuleFilter` and `auditFindingMatchesRule` for that mapping.
 
 `--sarif` prints SARIF 2.1.0 for GitHub code scanning. Upload the file from CI with `github/codeql-action/upload-sarif` (category `vet402-audit`).
 
