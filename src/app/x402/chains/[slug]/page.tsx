@@ -108,7 +108,12 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
           <span className="sec-no">1.</span>
           <span>This read</span>
         </h2>
-        {!readable ? (
+        {!chain.l1Lane ? (
+          <p className="doc-p">
+            vet402 does not purchase on {chain.publicName} in the public ledger. GET /api/v1/diagnose can still read an
+            unpaid 402 on this chain when the challenge names a pinned asset vet402 recognizes.
+          </p>
+        ) : !readable ? (
           <p className="doc-p">The ledger could not be read for this rendering, so no counts are shown.</p>
         ) : !row ? (
           <p className="doc-p">This read has no L1 row for {chain.publicName}.</p>

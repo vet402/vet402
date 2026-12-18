@@ -81,6 +81,7 @@
  */
 import { DEFAULT_API_URL, decisionQueryString, type CallerPolicy } from "./vouch-client.js";
 import { refusalReasonCodes } from "./decision.js";
+import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey } from "./authorization-resource-key.js";
 import {
@@ -451,10 +452,14 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
       const serverError = (body as { error?: unknown } | null)?.error;
       const serverWord =
         typeof serverError === "string" && /^[a-z0-9_]+$/.test(serverError) ? serverReasonCodes([serverError]) : [];
+      const limitHint =
+        serverWord[0] === "rate_limited" || serverWord[0] === "keyless_daily_limit"
+          ? ` ${PRO_KEYLESS_LIMIT_HINT}`
+          : "";
       return refuse(
         measure(body),
         ["evidence_unavailable", ...serverWord],
-        `The decision could not be read (HTTP ${response.status}${serverWord.length ? ` ${serverWord[0]}` : ""}) — no answer is not an ALLOW.`,
+        `The decision could not be read (HTTP ${response.status}${serverWord.length ? ` ${serverWord[0]}` : ""}) — no answer is not an ALLOW.${limitHint}`,
       );
     }
   } catch {

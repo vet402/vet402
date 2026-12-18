@@ -132,6 +132,7 @@ test("blockscout celo request is on the seller retest list and Base requests sta
     "aigora-2026-12-12-web-brief",
     "aigora-2026-12-12-x-search",
     "aigora-2026-12-12-x-user-posts",
+    ...SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("celofeed-")).map((r) => r.id),
   ].sort());
   for (const row of SELLER_RETEST_REQUESTS.filter((r) => m3CeloIds.includes(r.id))) {
     // Celo の M3 の1回は 1 セント（10000）まで。全体の上限 MAX_PER_PURCHASE_UNITS（$1）とは別の、この表だけの線。
@@ -646,4 +647,54 @@ test("Aigora 2026-12-12 seller_retest rows match the Celo 402 read that morning 
     const over = validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(BigInt(c.amount) + 1n) }] }, gate);
     assert.equal(over.ok, false, c.id);
   }
+});
+
+test("Celo facilitator feed rows: 25 one-time Celo rebuys (24 from 2026-12-14, 1 missed and added 2026-12-16) inside the existing caps, after all earlier requests", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestAccepts, sellerRequestGateOf, sellerRequestUnpaidOf, validateSellerRequest402 } = await import(
+    "@/lib/observatory/seller-retest"
+  );
+  const { CELO_CAIP2, CELO_USDC, MAX_PER_PURCHASE_UNITS } = await import("@/lib/observatory/x402-payer");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.filter((r) => r.id.startsWith("celofeed-"));
+  assert.equal(rows.length, 25);
+  assert.equal(rows.filter((r) => r.id.startsWith("celofeed-2026-12-14-")).length, 24);
+  assert.equal(rows[24]?.id, "celofeed-2026-12-16-usebuy-x-post-comments");
+  assert.equal(new Set(rows.map((r) => r.id)).size, 25);
+  assert.equal(new Set(rows.map((r) => r.url)).size, 25);
+  // Earlier requests keep their places: the block sits right after City Hour and before the older Brave / Goldsky rows.
+  const firstIdx = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === rows[0]!.id);
+  assert.equal(SELLER_RETEST_REQUESTS[firstIdx - 1]?.id, "cityhour-2026-12-13-windows");
+  assert.equal(SELLER_RETEST_REQUESTS[firstIdx + 25]?.id, "brave-2026-11-17-web-search");
+  let total = 0n;
+  for (const req of rows) {
+    // Not the seller's own request: kept off the seller pages' re-measure list.
+    assert.equal(req.requestedBy, "vet402", req.id);
+    const added1216 = req.id.startsWith("celofeed-2026-12-16-");
+    assert.equal(req.requestedOn, added1216 ? "2026-12-16" : "2026-12-14", req.id);
+    assert.equal(req.expiresOn, added1216 ? "2027-01-16" : "2027-01-14", req.id);
+    assert.equal(req.network, CELO_CAIP2, req.id);
+    assert.equal(isAddress(req.payTo, { strict: true }), true, req.id);
+    assert.equal(new URL(req.url).host, req.sellerDomain, req.id);
+    const amount = BigInt(req.amountUnits ?? "0");
+    assert.ok(amount > 0n && amount <= 50_000n && amount <= MAX_PER_PURCHASE_UNITS, req.id);
+    total += amount;
+    if (req.method === "POST") JSON.parse(req.body ?? "");
+    else assert.equal(req.body, undefined, req.id);
+    const unpaid = sellerRequestUnpaidOf(req, "0x0000000000000000000000000000000000000001");
+    assert.equal(unpaid.url, req.url, req.id);
+    const gate = sellerRequestGateOf(req);
+    const accept = { scheme: "exact", network: CELO_CAIP2, amount: req.amountUnits!, asset: CELO_USDC, payTo: req.payTo, maxTimeoutSeconds: 300 };
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [accept] }, gate).ok, true, req.id);
+    assert.equal(sellerRequestAccepts([accept], gate).length, 1, req.id);
+    // A different price or payTo on the wall is not paid.
+    assert.equal(validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, amount: String(amount + 1n) }] }, gate).ok, false, req.id);
+    assert.equal(
+      validateSellerRequest402({ x402Version: 2, accepts: [{ ...accept, payTo: "0x0000000000000000000000000000000000000002" }] }, gate).ok,
+      false,
+      req.id,
+    );
+  }
+  // Whole block: 0.194879 USDC (0.189879 + 0.005), well inside the Celo lane's $2/day.
+  assert.equal(total, 194_879n);
 });

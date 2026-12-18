@@ -264,3 +264,129 @@ export async function scanWatchlist(limit = 100): Promise<{
   }
   return { scanned, changed, errors };
 }
+
+// ============================================================
+// Bulk seller watches (P1, 2026-12-13).
+//
+// An intermediary (facilitator, marketplace, listing site) holds many sellers. Registering them one
+// POST at a time is the step that stops it. This adds up to BULK_SELLER_WATCH_MAX hosts in one call,
+// through the same addWatch path (same plan cap, same self-watch and not-found checks), and reports
+// each host's outcome. Once the plan cap is hit, the rest are reported as limit_reached without
+// another write.
+// ============================================================
+
+export const BULK_SELLER_WATCH_MAX = 100;
+
+export type BulkSellerWatchStatus =
+  | "added"
+  | "already_watched"
+  | "duplicate_in_request"
+  | "invalid_host"
+  | "seller_not_found"
+  | "seller_self_watch"
+  | "limit_reached"
+  | "not_attempted";
+
+export interface BulkSellerWatchResult {
+  input: string;
+  host: string | null;
+  status: BulkSellerWatchStatus;
+  id?: string;
+}
+
+/** A listing usually holds resource URLs or resource keys, not bare hosts: take the host part. */
+export function bulkInputToHost(input: string): string {
+  const t = input.trim();
+  if (/^https?:\/\//i.test(t)) {
+    try {
+      return new URL(t).host;
+    } catch {
+      return "";
+    }
+  }
+  return t.split(/[/?#]/)[0] ?? "";
+}
+
+/** Pure: normalize hosts, mark invalid ones and repeats, keep the request order. */
+export function planBulkSellerTargets(
+  inputs: string[],
+  alreadyWatched: ReadonlySet<string>,
+): Array<{ input: string; host: string | null; pre: BulkSellerWatchStatus | null }> {
+  const seen = new Set<string>();
+  return inputs.map((input) => {
+    const host = parseSellerHostParam(bulkInputToHost(input));
+    if (!host) return { input, host: null, pre: "invalid_host" as const };
+    if (seen.has(host)) return { input, host, pre: "duplicate_in_request" as const };
+    seen.add(host);
+    if (alreadyWatched.has(host)) return { input, host, pre: "already_watched" as const };
+    return { input, host, pre: null };
+  });
+}
+
+export async function addSellerWatchesBulk(params: {
+  apiKeyId: string;
+  ownerId?: string;
+  plan: BillingPlanId;
+  targets: string[];
+}): Promise<
+  | { results: BulkSellerWatchResult[]; limit: number; used: number }
+  | { error: "plan_upgrade_required" | "unsupported_target_type" | "store_unavailable"; results?: BulkSellerWatchResult[] }
+> {
+  if (!paidChangeNotifyEnabled()) return { error: "unsupported_target_type" };
+  const limit = sellerChangeAlertsLimitFor(params.plan);
+  if (limit <= 0) return { error: "plan_upgrade_required" };
+  if (!params.ownerId) return { error: "store_unavailable" };
+
+  const existing = (await listWatchlist(params.apiKeyId)).filter((w) => w.targetType === "seller");
+  const watched = new Set(existing.map((w) => w.target));
+  const watchedId = new Map(existing.map((w) => [w.target, w.id]));
+  const plan = planBulkSellerTargets(params.targets, watched);
+
+  const results: BulkSellerWatchResult[] = [];
+  let capHit = false;
+  let storeDown = false;
+  for (const p of plan) {
+    if (p.pre) {
+      results.push({
+        input: p.input,
+        host: p.host,
+        status: p.pre,
+        ...(p.pre === "already_watched" && p.host ? { id: watchedId.get(p.host) } : {}),
+      });
+      continue;
+    }
+    if (capHit || storeDown) {
+      results.push({ input: p.input, host: p.host, status: capHit ? "limit_reached" : "not_attempted" });
+      continue;
+    }
+    let r: Awaited<ReturnType<typeof addWatch>>;
+    try {
+      r = await addWatch({
+        apiKeyId: params.apiKeyId,
+        ownerId: params.ownerId,
+        plan: params.plan,
+        targetType: "seller",
+        target: p.host!,
+      });
+    } catch (error) {
+      logServerErrorSafe("watchlist_sellers_bulk_item", error);
+      r = { error: "store_unavailable" };
+    }
+    if ("id" in r) {
+      results.push({ input: p.input, host: p.host, status: "added", id: r.id });
+    } else if (r.error === "limit_reached" || r.error === "plan_upgrade_required") {
+      capHit = true;
+      results.push({ input: p.input, host: p.host, status: "limit_reached" });
+    } else if (r.error === "seller_not_found" || r.error === "seller_self_watch") {
+      results.push({ input: p.input, host: p.host, status: r.error });
+    } else if (r.error === "unsupported_target_type") {
+      results.push({ input: p.input, host: p.host, status: "invalid_host" });
+    } else {
+      storeDown = true;
+      results.push({ input: p.input, host: p.host, status: "not_attempted" });
+    }
+  }
+  if (storeDown) return { error: "store_unavailable", results };
+  const used = watched.size + results.filter((r) => r.status === "added").length;
+  return { results, limit, used };
+}

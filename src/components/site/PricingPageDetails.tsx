@@ -2,6 +2,8 @@ import Link from "next/link";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-limits";
 import { keylessDecisionPerMinute, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -79,6 +81,27 @@ export function PricingPageDetails() {
           {keylessDecisionPerMinute()} requests a minute per IP and <code className="text-brand-deep">/resolve</code> allows{" "}
           {keylessResolvePerMinute()}).
         </p>
+        {/* 2026-12-14: 鍵なしの日の上限。数と値段は keyless-daily/config.ts から作る。旗が閉じていれば出さない。 */}
+        {keylessDailyEnabled() ? (
+          <p className="doc-p" id="pricing-keyless-daily">
+            Without a key, <code className="text-brand-deep">GET /api/v1/check</code> and the /check page share a daily
+            limit with the decision routes and the MCP tools (every tool except check_x402_seller): the first{" "}
+            {KEYLESS_DAILY_FREE_LIMIT} calls from one IP each UTC day are free. From call {KEYLESS_DAILY_FREE_LIMIT + 1}, a URL
+            vet402 has no verdict for still gets the free answer, and for a URL with a verdict{" "}
+            <code className="text-brand-deep">/api/v1/check</code> answers{" "}
+            {paidCheckRails().base !== null ? (
+              <>
+                <code className="text-brand-deep">402</code> with a one-time price of {overagePriceUsdcLabel()} USDC on Base
+                over x402.
+              </>
+            ) : (
+              <>
+                <code className="text-brand-deep">429</code> until 00:00 UTC.
+              </>
+            )}{" "}
+            Calls with a free API key are not under this limit.
+          </p>
+        ) : null}
       </section>
 
       <section className="space-y-2" aria-labelledby="pricing-key-limits">

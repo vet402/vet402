@@ -9,12 +9,16 @@
 import { cache } from "react";
 import { getDb } from "@/lib/db/client";
 import { getEndpointDetail, type EndpointDetail } from "@/lib/observatory/reader";
+import { readHostL1Window, type KysL1Window } from "@/lib/kys/reader";
+import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import { readRecordSides } from "@/lib/sellers/reader";
 import type { RecordSides } from "@/lib/sellers/board";
 
 export type RecordPageData = {
   detail: NonNullable<EndpointDetail>;
   sides: RecordSides | null;
+  host: string;
+  hostL1AllTime: KysL1Window | null;
 };
 
 /**
@@ -35,7 +39,17 @@ export async function readRecordPageData(id: string): Promise<RecordPageData | n
   const detail = await getEndpointDetail(id);
   if (!detail) return null;
   const sides = await readRecordPageSides(id);
-  return { detail, sides };
+  const host = sellerHostOfResourceKey(detail.endpoint.resourceKey);
+  let hostL1AllTime: KysL1Window | null = null;
+  const db = getDb();
+  if (db) {
+    try {
+      hostL1AllTime = await readHostL1Window(db, host, null);
+    } catch {
+      hostL1AllTime = null;
+    }
+  }
+  return { detail, sides, host, hostL1AllTime };
 }
 
 /** 同じリクエストの generateMetadata と本体で共有する（React cache はリクエストごとに空になる）。 */

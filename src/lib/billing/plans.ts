@@ -32,7 +32,8 @@ export const BILLING_PLANS = {
     stripePriceId: () => process.env.STRIPE_PRICE_SCALE ?? null,
     webhookLimit: 25,
     watchlistLimit: 500,
-    sellerChangeAlertsLimit: 50,
+    // 2026-12-13 特命A（収益の持ち場・オーナー委任）: 仲介者が抱える売り手を見張れるよう 50→500。値段・Stripe の price・x402 の額は変えない。
+    sellerChangeAlertsLimit: 500,
     historyApi: true,
   },
 } as const;

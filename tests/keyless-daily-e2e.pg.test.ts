@@ -1,6 +1,6 @@
 // WO-2 end to end on a real database: the decision route itself, not only the gate.
 // The CDP facilitator is mocked (no network). Guards the money path and the cap:
-// 100 free then 402, check stays free, nothing that a caller can set skips the cap,
+// 100 free then 402, check shares the same count (2026-12-14), nothing that a caller can set skips the cap,
 // one settle per payment, HEAD never pays, MCP has no pay-to-skip.
 // TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/vt_wo2
 import { test, mock } from "node:test";
@@ -67,7 +67,7 @@ if (!TEST_DB) {
     );
   }
 
-  test("decision: 100 answers, then 402 with Base accepts; check keeps answering", async () => {
+  test("decision: 100 answers, then 402 with Base accepts; check is capped by the same count", async () => {
     await setup();
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
     const ip = "198.51.100.10";
@@ -82,7 +82,8 @@ if (!TEST_DB) {
     assert.equal(body.accepts[0].payTo.toLowerCase(), BASE_PAYTO);
     assert.equal(body.recommendation, undefined, "no answer in the 402");
     const check = await handleKeylessCheckRoute(decisionReq(ip), "rest:check", verdict);
-    assert.equal(check.status, 200, "/api/v1/check is never capped");
+    // 2026-12-14: /api/v1/check も同じ IP の同じ 1 日の枠（使い切った IP は check でも 402）。
+    assert.equal(check.status, 402, "/api/v1/check shares the daily cap");
   });
 
   // 2026-12-08 監査 P1-1: 無効な鍵は黙って鍵なし扱いにせず 401（docs どおり）。答えも 402 も出さない。

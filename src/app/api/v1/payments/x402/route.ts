@@ -12,6 +12,7 @@ import { invalidateScoreCacheForListChange } from "@/lib/scoring/cache-invalidat
 import { invalidatePayeeScoreCache } from "@/lib/scoring/payee-engine";
 import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 const TX_HASH_RE = /^0x[a-fA-F0-9]{64}$/;
 
@@ -44,7 +45,7 @@ const bodySchema = z.object({
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
 
@@ -184,5 +185,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "payment_ingest_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const POST = withKeyedUsage("rest:payments-x402", handlePOST);
+
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
 export const { GET, HEAD, PUT, PATCH, DELETE, OPTIONS } = __disallowed;

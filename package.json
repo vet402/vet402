@@ -89,6 +89,7 @@
     "@x402/hedera": "2.31.0",
     "@x402/stellar": "2.31.0",
     "drizzle-orm": "^0.45.2",
+    "elliptic": "file:vendor/elliptic-6.6.1-vet402.0.tgz",
     "mcp-handler": "2.3.0",
     "mppx": "0.10.1",
     "next": "16.4.6",
@@ -110,6 +111,7 @@
     "@types/react-dom": "^19",
     "@x402/evm": "2.30.0",
     "axe-core": "^4.13.0",
+    "bigint-buffer": "file:vendor/bigint-buffer-1.1.5-vet402.0.tgz",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
@@ -133,6 +135,10 @@
     "ws": "^8.23.1",
     "ethers": {
       "ws": "^8.23.1"
-    }
+    },
+    "cross-spawn": "^7.1.2",
+    "elliptic": "$elliptic",
+    "bigint-buffer": "$bigint-buffer",
+    "protobufjs@>=8.0.0 <8.7.3": "^8.8.1"
   }
 }

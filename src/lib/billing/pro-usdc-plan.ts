@@ -14,14 +14,21 @@ export const PRO_USDC_NETWORK = "eip155:8453";
 /** validBefore may be at most this far after "now" when the payment is accepted (seconds). */
 export const PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC = 3600;
 /**
- * validBefore − validAfter may be at most this long (seconds).
- * USDC refuses to run the authorization outside (validAfter, validBefore), so the
- * recovery scan reads exactly that window and nothing outside it can hold the payment.
+ * validBefore − max(validAfter, now) may be at most this long (seconds), and the recovery scan
+ * starts no earlier than validBefore − this. USDC refuses to run the authorization outside
+ * (validAfter, validBefore). The standard x402 client (@x402/evm 2.27–2.30) signs validAfter "0"
+ * and validBefore now+maxTimeoutSeconds (120), so the window is measured from now, not from 0.
  * Base makes a block every 0.2 s since 2026-11-05 18:00 UTC (block 53,556,128), so the
- * longest window is about 18,000 blocks. The x402 reference client signs 720 s
- * (validAfter now−600, validBefore now+maxTimeoutSeconds 120).
+ * longest scan is about 18,000 blocks.
  */
 export const PRO_USDC_MAX_WINDOW_SEC = 3600;
+/**
+ * Slack (seconds) below validBefore − PRO_USDC_MAX_WINDOW_SEC where the recovery scan starts.
+ * The handlers check validBefore ≤ now + 3600 on the server clock, and USDC checks block.timestamp.
+ * When the server clock runs ahead of the chain, a signature at exactly that limit can be used in a
+ * block stamped before validBefore − 3600; this slack keeps such a use inside the range.
+ */
+export const PRO_USDC_RANGE_CLOCK_SLACK_SEC = 120;
 /** Chain time that must pass after validBefore before an unused authorization is called failed. */
 export const PRO_USDC_CONFIRM_SEC = 60;
 

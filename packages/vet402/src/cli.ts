@@ -1,15 +1,19 @@
 #!/usr/bin/env node
 // npx vet402 check <url> [--json]   read vet402's purchase record (calls vet402.com)
 // npx vet402 lint <url> [options]   unpaid L0 probe of your own URL (no vet402 call, no ledger write)
+// npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live)
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
+//   audit exit: 0 no high findings, 1 high, 3 usage error
 //   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
 import { check, type CheckResult } from "./check.js";
 // lint is loaded only when the lint command runs, so `check` keeps working with an older @vet402/sdk.
 import type { LintDeclaration, LintResult } from "./lint.js";
+import type { AuditResult } from "./audit.js";
 
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const LINT_USAGE =
   "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
+const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--json] [--sarif]";
 
 export function exitCodeOf(r: CheckResult): number {
   if (r.recommendation === "ALLOW") return 0;
@@ -57,6 +61,35 @@ function parseLintDeclare(argv: string[]): LintDeclaration | undefined {
     ...(priceAmount ? { priceAmount } : {}),
     ...(priceAsset ? { priceAsset } : {}),
   };
+}
+
+function auditFlags(argv: string[]): { path?: string; liveUrl?: string; sarif: boolean; rest: string[] } {
+  const rest: string[] = [];
+  let path: string | undefined;
+  let liveUrl: string | undefined;
+  let sarif = false;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--json") continue;
+    if (a === "--sarif") {
+      sarif = true;
+      continue;
+    }
+    if (a === "--live") {
+      const v = argv[i + 1];
+      if (!v) break;
+      liveUrl = v;
+      i++;
+      continue;
+    }
+    if (a.startsWith("--live=")) {
+      liveUrl = a.slice("--live=".length);
+      continue;
+    }
+    if (path === undefined && !a.startsWith("-")) path = a;
+    else rest.push(a);
+  }
+  return { path, liveUrl, sarif, rest };
 }
 
 function lintFlags(argv: string[]): string[] {
@@ -118,12 +151,51 @@ async function runLint(argv: string[], out: NodeJS.WritableStream, err: NodeJS.W
   return lintExitCode(r);
 }
 
+async function runAudit(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, json: boolean): Promise<number> {
+  const { path, liveUrl, sarif, rest } = auditFlags(argv);
+  if (!path || rest.length > 0) {
+    err.write(`${AUDIT_USAGE}\n`);
+    return 3;
+  }
+  if (liveUrl) {
+    try {
+      new URL(liveUrl);
+    } catch {
+      err.write(`vet402: not a URL: ${liveUrl}\n${AUDIT_USAGE}\n`);
+      return 3;
+    }
+  }
+  const { audit, auditExitCode, renderAuditTable, renderAuditSarif } = await import("./audit.js");
+  let lintFn: ((opts: { url: string }) => Promise<LintResult>) | undefined;
+  if (liveUrl) {
+    const { lint } = await import("./lint.js");
+    lintFn = (opts) => lint({ url: opts.url });
+  }
+  let result: AuditResult;
+  try {
+    result = await audit({ path, liveUrl, lint: lintFn });
+  } catch (e) {
+    err.write(`${e instanceof Error ? e.message : String(e)}\n${AUDIT_USAGE}\n`);
+    return 3;
+  }
+  if (sarif) {
+    const pkg = await import("../package.json", { with: { type: "json" } });
+    out.write(renderAuditSarif(result, pkg.default.version));
+  } else if (json) {
+    out.write(`${JSON.stringify(result, null, 2)}\n`);
+  } else {
+    out.write(`${renderAuditTable(result)}\n`);
+  }
+  return auditExitCode(result.findings);
+}
+
 export async function main(argv: string[], out = process.stdout, err = process.stderr): Promise<number> {
   const json = argv.includes("--json");
   const cmd = argv[0];
   if (cmd === "check") return runCheck(argv.filter((a) => a !== "--json"), out, err, json);
   if (cmd === "lint") return runLint(argv, out, err, json);
-  err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n`);
+  if (cmd === "audit") return runAudit(argv.slice(1), out, err, json);
+  err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n`);
   return 3;
 }
 

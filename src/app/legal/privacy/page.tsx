@@ -186,8 +186,19 @@ export default async function PrivacyPage() {
               the monitoring tools vet402 runs itself, <code>crawler</code>, <code>site</code> for
               calls made by pages on vet402.com, <code>browser</code>, <code>other</code>, or{" "}
               <code>rate_limited</code> when a key-less call hits the per-IP limit, or{" "}
-              <code>keyless_daily_limit</code> when a key-less decision is past the free limit for that
-              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not). MCP
+              <code>keyless_daily_limit</code> when a key-less call (a seller check on /api/v1/check or the /check
+              page, a decision, or an MCP tool other than check_x402_seller) is past the free limit for that
+              UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not, and an MCP tool
+              error under the route <code>mcp:</code> and the tool name, or <code>mcp:other_tool</code>), or{" "}
+              {/* 2026-12-14: src/lib/keyless-daily/usage.ts の使い切りの数 */}
+              <code>keyless_daily_limit_reached</code> when a key-less caller uses the last free call of that
+              UTC day (once per caller and day, with no IP address), or{" "}
+              {/* 2026-12-13 オーナー承認（特命A経由 08:42）。src/lib/keyless-daily/limit-ref.ts */}
+              <code>keyless_limit_ref_key</code> when an API key is created within 7 days from the sign-up link
+              given in that limit answer, or <code>keyless_limit_paid_same_day</code> when a caller that used up
+              the free limit pays for a call on the same UTC day (the sign-up link carries a signed random
+              reference with no IP address or User-Agent, and vet402 keeps only its random part for 8 days to
+              count it once). MCP
               calls can also get <code>cursor</code>, <code>grok-bot</code>, <code>claude</code>,{" "}
               <code>chatgpt</code> or <code>paybox</code>. vet402 reads the User-Agent header, the client
               name an MCP client sends when it connects, and for browsers whether the request came
@@ -207,16 +218,28 @@ export default async function PrivacyPage() {
               further ones are counted as <code>(other)</code>. vet402 uses this to learn which sites embed
               its checks
             </li>
+            {/* 2026-12-14 特命A の発注（オーナー 14:21 承認の方針）。src/lib/api/host-lookup.ts・scripts/sql/2026-12-14-host-lookup-daily.sql */}
+            <li>
+              <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-18): when a
+              seller check (<code>/api/v1/check</code>, the <code>/check</code> page, <code>/api/v1/decision</code>,{" "}
+              <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a URL) returns an answer,
+              vet402 adds one to a count per UTC day, host name of the checked URL and caller kind (
+              <code>self-monitor</code>, <code>keyed</code>, <code>mcp</code>, <code>crawler</code>,{" "}
+              <code>site</code>, <code>browser</code> or <code>other</code>) so that it can tell a seller how
+              often their host was checked, and stores no IP address or hash of it, URL path or query, API key
+              or key id, or account id with this count
+            </li>
             {/* 2026-12-07 Takeshi 承認（14:48「推奨で」）。scripts/sql/2026-12-07-client-usage-keyed-paid.sql の 3 表
                 （src/lib/api/client-usage-keyed.ts）。週の表は GET /api/v1/usage/weekly（client-usage-weekly.ts）。
                 鍵や口座を消すときの api_key_entry の扱いは docs/operations/account-deletion.md。 */}
             <li>
-              <strong>Keyed and paid API call counts</strong> (since 2026-12-07): calls that got an
-              HTTP 200 answer are also counted under the same fixed client names in three more tables.{" "}
+              <strong>Keyed and paid API call counts</strong> (since 2026-12-07): some calls are also
+              counted under the same fixed client names in three more tables.{" "}
               <code>client_usage_keyed_daily</code> holds a count per UTC day, client name and API route
-              for calls made with a valid API key. <code>client_usage_paid_daily</code> holds a count and
+              or MCP tool for calls made with a valid API key that got an HTTP 2xx answer.{" "}
+              <code>client_usage_paid_daily</code> holds a count and
               the amount paid per UTC day, client name, API route and payment rail (<code>x402</code> or{" "}
-              <code>mpp</code>) for calls paid over x402 or MPP. <code>api_key_entry</code> holds one row
+              <code>mpp</code>) for calls paid over x402 or MPP that got an HTTP 200 answer. <code>api_key_entry</code> holds one row
               per API key: the internal key id, the client name and API route of the first call made with
               that key after this record began, and the UTC day of that call. It is used to count new keys
               per client. vet402 picks the client name for these calls from the User-Agent header the same
@@ -246,7 +269,10 @@ export default async function PrivacyPage() {
               check, or the id of the copied prompt. The URL typed into the check is not part of this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
-              counts, so a count cannot be tied to a person
+              counts, so a count cannot be tied to a person. For a host on the seller list, vet402 also keeps
+              a count of visits to the seller page for that host per UTC day in <code>seller_page_views_daily</code>,
+              holding that day, the host name and the count, with no IP address, User Agent, hash, cookie
+              or identifier, and a scheduled job deletes rows older than 400 days
             </li>
             <li>
               <strong>Public usage stats</strong> (<code>/stats</code> and <code>/api/v1/stats/public</code>,
@@ -264,6 +290,13 @@ export default async function PrivacyPage() {
               not stored. Starting 2026-12-09 (03:00 UTC), a daily scheduled job deletes the rows for UTC days before the previous day
             </li>
             <li>
+              <strong>Key-less caller counts by UTC day</strong> (<code>keyless_decision_caller_days</code>, since
+              2026-12-12): for key-less calls that got an answer on check, decision, resource decision and MCP tools, a
+              count per UTC day for each <code>sha256(salt + IP address)</code>. The salt is deleted when the UTC day
+              changes, so the same caller cannot be tied across days. The IP address and User-Agent are not stored. Count
+              rows older than 90 days are deleted. vet402 monitors, the site and crawlers are left out
+            </li>
+            <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
               secret salt that is replaced every week. For each request vet402 computes{" "}
               <code>sha256(salt + IP address + User-Agent)</code> with that week&apos;s salt; the IP address
@@ -279,7 +312,9 @@ export default async function PrivacyPage() {
             {/* 2026-10-26 Takeshi 承認。レビュー: 公開は持ち主の人数。締まった月だけを、
                 翌月 3 日 00:00 UTC 以降の最初の読み取りで固定する。削除すると鍵 id は新しい
                 uuid に替わり、relation_snapshot と日ごとの件数は残る。api_usage は課金の記録として残る。
-                2026-12-03: 鍵つきの seller check（GET /api/v1/check と GET /api/v1/decision）も同じ表。課金は変えない。 */}
+                2026-12-03: 鍵つきの seller check（GET /api/v1/check と GET /api/v1/decision）も同じ表。課金は変えない。
+                2026-12-16: 除く鍵の説明は実装どおり。NULL は self 扱いしない。public-stats.ts と client-usage-weekly.ts は
+                owner_relation IS DISTINCT FROM 'self'（self だけ除く）、月次（decision-usage.ts freezeMonthlyDecisionUsage）は何も除かず区分ごと。 */}
             <li>
               <strong>Keyed decision counts</strong> (<code>decision_usage_daily</code>): for decision
               answers made with an API key, a count per key, per UTC day and per chain of the listing
@@ -287,7 +322,16 @@ export default async function PrivacyPage() {
               usage meter for billing. An operator may label a key by hand as <code>self</code>,{" "}
               <code>related</code>, <code>external</code> or <code>prezenti_grantee</code>{" "}
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from
-              calls by others. <code>prezenti_grantee</code> is set for an owner matched by hand to a
+              calls by others. A new key created later for the same account gets the label of the
+              other keys of that account, revoked keys included, if those keys carry one and the same label. If not, the new
+              key stays unlabeled. An unlabeled key is not treated as <code>self</code>. Where a public count
+              leaves keys out, it leaves out keys labeled <code>self</code>: <code>/stats</code> and{" "}
+              <code>/api/v1/stats/public</code> leave them out of keyed call totals, key counts and paid plan
+              counts, and <code>/api/v1/usage/weekly</code> leaves them out when it counts key owners for the
+              fewer-than-3 rule and when it counts Pro purchases. Keys labeled <code>related</code>,{" "}
+              <code>external</code> or <code>prezenti_grantee</code> and unlabeled keys are counted there. The
+              public monthly table below leaves no relation out: each relation has its own row, and unlabeled
+              keys are in the unclassified row. <code>prezenti_grantee</code> is set for an owner matched by hand to a
               public record of a Prezenti grant, such as a post on the Celo Forum. Deleting an account
               replaces the key id on these rows with a new random id, and all rows of that account
               share one new random owner id, so the account still counts as one owner. The relation

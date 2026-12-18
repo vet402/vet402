@@ -120,10 +120,19 @@ export async function touchApiKeyUsage(id: string, now: Date = new Date()): Prom
     .where(eq(apiKeys.id, id));
 }
 
+export const OWNER_RELATIONS = ["self", "related", "external", "prezenti_grantee"] as const;
+export type OwnerRelation = (typeof OWNER_RELATIONS)[number];
+
+export function isOwnerRelation(value: unknown): value is OwnerRelation {
+  return typeof value === "string" && (OWNER_RELATIONS as readonly string[]).includes(value);
+}
+
 export async function createApiKey(params: {
   plan?: string;
   name?: string;
   userId?: string;
+  /** 運用者が明示する印（scripts/create-api-key.ts）。無ければ同じ口座の鍵から受け継ぐ。 */
+  ownerRelation?: OwnerRelation;
 }): Promise<{ id: string; key: string; plan: string }> {
   const db = getDb();
   if (!db) {
@@ -132,6 +141,10 @@ export async function createApiKey(params: {
 
   if (isProduction() && !process.env.API_KEY_PEPPER) {
     throw new Error("API_KEY_PEPPER is required in production");
+  }
+
+  if (params.ownerRelation !== undefined && !isOwnerRelation(params.ownerRelation)) {
+    throw new Error("invalid_owner_relation");
   }
 
   if (params.userId) {
@@ -151,10 +164,28 @@ export async function createApiKey(params: {
       plan,
       name: params.name ?? null,
       userId: params.userId ?? null,
+      ownerRelation:
+        params.ownerRelation ?? (params.userId ? inheritedOwnerRelationSql(params.userId) : null),
     })
     .returning();
 
   return { id: row.id, key, plan: normalizePlan(row.plan) };
+}
+
+/**
+ * 2026-12-14: 新しい鍵は、同じ口座（user_id）の鍵に付いた owner_relation を受け継ぐ。印の付け忘れで、
+ * vet402 自身の鍵が外部として数えられるのを止める（docs/operations/api-key-owner-relation.md）。
+ * - 失効した鍵の印も見る。試験鍵に印を付けて失効させた後の次の鍵が、外部に数えられないようにする（執行部 12/14）。
+ * - 印（NULL 以外）が 1 種類だけのときその値。印が無い・食い違うときは NULL（未分類。推測しない）。
+ * INSERT と同じ 1 文の中で読む（別の SELECT を挟まない）。同時に 2 本作っても、どちらも同じ規則で決まる。
+ */
+function inheritedOwnerRelationSql(userId: string) {
+  return sql`(
+    SELECT CASE WHEN count(DISTINCT k.owner_relation) = 1 THEN min(k.owner_relation) END
+    FROM api_keys k
+    WHERE k.user_id = ${userId}::uuid
+      AND k.owner_relation IS NOT NULL
+  )`;
 }
 
 export async function getApiKeyById(id: string) {

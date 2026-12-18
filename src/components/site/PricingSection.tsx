@@ -21,6 +21,8 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { BILLING_PLANS, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { buttonClass } from "@/components/ui/Button";
 import { keylessDailySentence } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
 
@@ -28,7 +30,16 @@ type PlanId = (typeof PLAN_ORDER)[number];
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
-const SELLER_CHECK = "No key, not counted toward monthly quota";
+// 2026-12-14: 鍵なしの /api/v1/check にも日の上限が掛かった。数と値段は keyless-daily/config.ts から作る（旗が閉じていれば書かない）。
+// /api/v1/check の 402 は Base のレールがあるときだけ。無ければ上限の先は 429（監査4 低#1）。判定の無い URL は上限の先も無料の答え。
+function sellerCheckCell(): string {
+  if (!keylessDailyEnabled()) return "No key, not counted toward monthly quota";
+  const past =
+    paidCheckRails().base !== null
+      ? `then ${overagePriceUsdcLabel()} USDC each (HTTP 402) for a URL with a verdict`
+      : "then HTTP 429 for a URL with a verdict until 00:00 UTC";
+  return `Not counted toward monthly quota. Without a key: ${KEYLESS_DAILY_FREE_LIMIT} free per IP each UTC day, ${past}`;
+}
 
 function scoreHistoryLabel(plan: PlanId): string {
   return BILLING_PLANS[plan].historyApi ? "Available" : "Not available (403)";
@@ -112,7 +123,7 @@ export function PricingSection({
                 Seller check (<code className="text-brand-deep">/api/v1/check</code>)
               </th>
               {PLAN_ORDER.map((id) => (
-                <td key={id}>{SELLER_CHECK}</td>
+                <td key={id}>{sellerCheckCell()}</td>
               ))}
             </tr>
             <tr>
@@ -170,7 +181,7 @@ export function PricingSection({
                 <span className="whitespace-nowrap tabular-nums">{plan.priceLabel}</span>
               </h3>
               <ul className="mt-3 space-y-1 text-[0.8125rem] text-brand">
-                <li>{SELLER_CHECK}</li>
+                <li>{sellerCheckCell()}</li>
                 <li className="text-brand-deep">{fmt(plan.monthlyLimit)} keyed calls / month</li>
                 <li className="text-brand-deep">
                   {fmt(plan.webhookLimit)} webhooks / key, {fmt(plan.watchlistLimit)} watchlist targets / key,{" "}
@@ -187,9 +198,10 @@ export function PricingSection({
 
       {sellerPlanLine ? (
         <p className="doc-p mt-4">
-          Seller plan, reservations open.{" "}
+          Seller plan for x402 hosts: $29, $99, or $299 for 30 days, set from Base USDC paid to the host in
+          the last 30 days. It does not renew by itself.{" "}
           <Link href="/sellers/plan" className="doc-link">
-            $99/month per seller (planned)
+            See the seller plan
           </Link>
         </p>
       ) : null}

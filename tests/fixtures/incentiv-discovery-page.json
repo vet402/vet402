@@ -1,0 +1,29 @@
+{
+  "x402Version": 2,
+  "items": [
+    {
+      "resource": "https://twin.unykorn.org/v1/chat/completions",
+      "type": "http",
+      "x402Version": 2,
+      "accepts": [
+        {
+          "scheme": "incentiv-eoa-tx",
+          "network": "eip155:24101",
+          "asset": "0x16e43840d8D79896A389a3De85aB0B0210C05685",
+          "amount": "2000",
+          "payTo": "0x8F6DB4e660c37A60dbeDED5D7Bf1716B9468f4b9",
+          "maxTimeoutSeconds": 120
+        }
+      ],
+      "lastUpdated": "2026-12-17T11:13:10.545Z",
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": { "type": "http", "method": "POST" }
+          }
+        }
+      }
+    }
+  ],
+  "pagination": { "limit": 100, "offset": 0, "total": 151 }
+}

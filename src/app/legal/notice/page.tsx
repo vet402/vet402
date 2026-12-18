@@ -26,6 +26,8 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { CREDENTIALS } from "@/lib/about/credentials";
 import { LEGAL_NOTICE_DISPLAY } from "@/lib/legal/document-dates";
 import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 
 export const metadata: Metadata = pageMetadata({
   // 2026-08-13 [m2]: 二重サフィックス解消（template が " | vet402" を付ける）。
@@ -51,6 +53,12 @@ const RELATIONSHIPS: { who: string; what: string; status: string }[] = CREDENTIA
 
 export default async function LegalNoticePage() {
   const prepaidEnabled = prepaidConfigured();
+  // 鍵なしの上限を超えた 1 回払いで MPP（Solana）を受けるのは decision の口だけで、Solana のレールがあるときだけ。
+  const rails = paidCheckRails();
+  const solanaOverage = rails.solana !== null;
+  const baseOverage = rails.base !== null;
+  // 払える口が 1 つも無ければ上限の先は 429 で、1 回払いは無い（行も返金の文も出さない）。
+  const overageOffered = keylessDailyEnabled() && (baseOverage || solanaOverage);
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -207,6 +215,29 @@ export default async function LegalNoticePage() {
                 </a>
                 . This no-refund rule covers the subscriptions and prepaid packs only. It does not
                 apply to the paid priority re-measure, which has its own refund rule below.
+                {/* 2026-12-14（特命A 案1）: 上限を超えた 1 回払い。払い方ごとに分ける。根拠: gate.ts（支払いを求める前に答えを引き、
+                    判定のある問いだけ 402）、overage-payment.ts（x402 は判定の出た 200 のときだけ settle。MPP は判定を返せなかった先払いを
+                    mpp_unused_prepaid に残す）。試験 tests/keyless-daily-settle-only-verdict-1214.test.ts と keyless-daily-scope-1214.pg.test.ts。 */}
+                {overageOffered && (
+                  <>
+                    {" "}
+                    A one-time payment for a key-less call past the free daily limit is asked for only for a URL vet402 has a
+                    verdict for. Paid over x402 (USDC on Base), a call that could not return a verdict is not charged.
+                    {solanaOverage && (
+                      <>
+                        {" "}
+                        Paid over MPP (USDC on Solana, decision routes only), the USDC is sent before the call. When that
+                        call could not return a verdict (an error or a timeout), vet402 keeps a record of the payment and
+                        refunds it on request: email{" "}
+                        <a className="doc-link" href={SUPPORT_MAILTO}>
+                          {SUPPORT_EMAIL}
+                        </a>{" "}
+                        with the transaction signature.
+                      </>
+                    )}{" "}
+                    A payment that bought a verdict is not refunded.
+                  </>
+                )}
               </dd>
             </div>
             {prepaidEnabled && (
@@ -276,6 +307,39 @@ export default async function LegalNoticePage() {
                 </p>
               </dd>
             </div>
+            {/* 2026-12-14: 鍵なしの日の無料枠を超えた 1 回ごとの判定。値段は keyless-daily/config.ts の overagePriceAtomic。旗が閉じているか払える口が無ければ出さない。 */}
+            {overageOffered && (
+              <div id="keyless-daily-overage">
+                <dt className="text-brand-deep">Key-less check past the free daily limit</dt>
+                <dd className="mt-1 space-y-2">
+                  <p>
+                    <strong>Price.</strong> {overagePriceUsdcLabel()} USDC per check, the full amount, for each key-less call
+                    after the first {KEYLESS_DAILY_FREE_LIMIT} free calls from one IP in a UTC day, asked for only when vet402
+                    has a verdict for the URL. A URL with no verdict gets the free answer. vet402 adds no other charge.
+                  </p>
+                  <p>
+                    <strong>Payment method.</strong> No card.{" "}
+                    {baseOverage
+                      ? "/api/v1/check takes USDC on Base (eip155:8453) over x402 only."
+                      : "/api/v1/check answers 429 past the limit (no payment)."}{" "}
+                    /api/v1/decision and /api/v1/resources/{"{id}"}/decision take{" "}
+                    {baseOverage && solanaOverage
+                      ? "USDC on Base over x402, or USDC on Solana over MPP."
+                      : baseOverage
+                        ? "USDC on Base over x402."
+                        : "USDC on Solana over MPP."}{" "}
+                    The /check page takes no payment.
+                  </p>
+                  <p>
+                    <strong>When the service is provided.</strong> The answer comes in the same response as the payment.
+                    {baseOverage ? " Over x402 the payment is taken only when that answer is a 200 that carries a verdict." : ""}
+                    {solanaOverage
+                      ? " Over MPP the USDC is sent before the call, and a payment for a call that could not return a verdict is refunded on request, as in the Refunds row."
+                      : ""}
+                  </p>
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-brand-deep">Operating environment</dt>
               <dd className="mt-1">

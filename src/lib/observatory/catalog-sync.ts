@@ -43,6 +43,7 @@ import { CIRCLE_DISCOVERY_SOURCE } from "./listing-sources";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { writeResourceAliases } from "@/lib/resolve/aliases";
 import { writeBazaarQualityMeta } from "./catalog-bazaar-quality";
+import { writeEndpointTemporaryHostMeta } from "./catalog-endpoint-temporary-host";
 
 export type SyncSummary = {
   snapshotDate: string;
@@ -308,6 +309,14 @@ async function writeQualityMetaSafe(db: Db, items: readonly ParsedCatalogItem[],
     await writeBazaarQualityMeta(db, items, at);
   } catch (error) {
     logServerErrorSafe("observatory.catalog-sync.quality_meta", error);
+  }
+}
+
+async function writeTemporaryHostMetaSafe(db: Db, items: readonly ParsedCatalogItem[]): Promise<void> {
+  try {
+    await writeEndpointTemporaryHostMeta(db, items);
+  } catch (error) {
+    logServerErrorSafe("observatory.catalog-sync.temporary_host", error);
   }
 }
 
@@ -744,6 +753,7 @@ export async function syncCatalog(
 
   // 兄弟が持つ行は、こちらの slice を置き換えて和を書く。スカラー（pay_to 等）は持ち主のまま。
   if (source === CATALOG_SOURCE) await writeQualityMetaSafe(db, qualityWritten, new Date());
+  if (qualityWritten.length > 0) await writeTemporaryHostMetaSafe(db, qualityWritten);
   const sharedUpdates: { id: string; rawAccepts: unknown; acceptsBySource: unknown; resourceKey: string; wasDelisted: boolean }[] = [];
   for (const item of sharedItems) {
     const row = siblingRows.get(item.resourceKey);
@@ -1309,6 +1319,7 @@ export async function upsertCatalogCursorPage(
   }
 
   await writeQualityMetaSafe(db, qualityWritten, ctx.now);
+  if (qualityWritten.length > 0) await writeTemporaryHostMetaSafe(db, qualityWritten);
 
   // イベント（行は今回より前からある。新しい行にイベントは無い）。
   const idByKey = new Map<string, string>();

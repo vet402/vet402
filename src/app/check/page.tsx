@@ -12,6 +12,8 @@ import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyl
 import { checkApiUrl } from "@/lib/verdict/fetch-check";
 import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
+import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
+import { recordRestHostLookup } from "@/lib/api/host-lookup";
 
 /**
  * /check?url=<x402 URL>[&method=] — the seller check as a page whose verdict is in the server HTML
@@ -22,6 +24,8 @@ import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
  * noindex,follow: the URL space is whatever anyone types, so it is not for search. The record pages
  * (/observatory/e/{id}) are the indexable form of the same verdict. The server read draws from the same
  * per-IP bucket size as GET /api/v1/check under its own key; past it the page falls back to the browser read.
+ * 2026-12-14: the server read also counts toward the key-less daily limit shared with GET /api/v1/check
+ * (src/lib/keyless-daily/). Past it the page draws no verdict and shows the reason and the key link instead.
  */
 export const dynamic = "force-dynamic";
 
@@ -74,7 +78,11 @@ export default async function CheckPage({ searchParams }: Props) {
   const limited = await consumeIpRateLimit(`check_page:${ip}`, RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS).catch(
     () => ({ allowed: false }),
   );
-  const initial = limited.allowed && !isPathTemplate(url) ? await readRecordPageCheck(url, { method }) : null;
+  const reads = limited.allowed && !isPathTemplate(url);
+  const daily = reads ? await keylessDailyCheckPageGate(new Request("http://internal", { headers: reqHeaders })) : { kind: "off" as const };
+  const initial = reads && daily.kind !== "exceeded" ? await readRecordPageCheck(url, { method }) : null;
+  // 2026-12-14: サーバーで判定を読めたときだけ、調べられた host を数える（読めずにブラウザが /api/v1/check を呼んだ分はそちらで数える）。
+  if (initial) recordRestHostLookup(reqHeaders, url, false);
   const host = (() => {
     try {
       return new URL(url).host;
@@ -100,7 +108,20 @@ export default async function CheckPage({ searchParams }: Props) {
           </div>
         </div>
         <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{checkPageHeading(url)}</h1>
-        {initial?.not_in_catalog ? (
+        {daily.kind === "exceeded" ? (
+          <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-daily-limit" role="status">
+            <p className="doc-p">
+              <strong>Today&apos;s free checks from this network are used up.</strong> {daily.fields.message}
+            </p>
+            <p className="doc-p">
+              The count starts again at 00:00 UTC.{" "}
+              <a href={daily.fields.get_key_url} className="underline">
+                Get a free API key
+              </a>
+              .
+            </p>
+          </div>
+        ) : initial?.not_in_catalog ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-no-record">
             <p className="doc-p">
               <strong>No record.</strong> {NO_RECORD_NEXT}

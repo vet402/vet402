@@ -9,6 +9,7 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
+import { recordKeylessDecisionCaller } from "@/lib/api/weekly-pro-meter";
 
 const BLOOM_M = 1 << 20;
 const BLOOM_K = 4;
@@ -175,7 +176,11 @@ export function scheduleKeylessCallerRecord(headers: Headers): void {
     const ip = getClientIp(new Request("https://vet402.com/", { headers })) ?? "unknown";
     const ua = (headers.get("user-agent") ?? "").slice(0, 512);
     runAfterResponse(() =>
-      recordKeylessCallerVisit(ip, ua).catch(logAndSwallowSafe("keyless_callers.record")),
+      Promise.all([
+        recordKeylessCallerVisit(ip, ua),
+        // 日ごとの分布。unknown は1人にまとまって上限の当たり方を偽るので数えない。IP は渡してハッシュし、保存しない。
+        ip === "unknown" ? Promise.resolve() : recordKeylessDecisionCaller(ip),
+      ]).catch(logAndSwallowSafe("keyless_callers.record")),
     );
   } catch (error) {
     logAndSwallowSafe("keyless_callers.schedule")(error);

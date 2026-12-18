@@ -22,6 +22,7 @@ import { l0BandFromStats, l0BandFromVerdictCounts } from "@/lib/observatory/l0-b
 import { withdrawnBandCountSentence } from "@/lib/observatory/l0-verdict";
 import { WideColumn } from "@/components/site/WideColumn";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { CatalogUsabilityLine } from "@/components/observatory/CatalogUsabilityLine";
 import { glossaryHref, metricNameById } from "@/lib/observatory/metrics-glossary";
 
 /**
@@ -539,6 +540,9 @@ export default async function ObservatoryPage({
             .
           </p>
         </div>
+        {stats?.catalogUsability && stats.readAt ? (
+          <CatalogUsabilityLine u={stats.catalogUsability} readDate={stats.readAt.slice(0, 10)} />
+        ) : null}
 
         <p className="doc-p">
           <strong>Order.</strong> Endpoints with at least one settled L1 purchase first, then measured

@@ -14,6 +14,7 @@ import {
 import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-limits";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 /**
  * Observatory watch registration (design §6.1) — the claim join.
@@ -40,7 +41,7 @@ const deleteSchema = z.object({ wallet: z.string() });
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
 
@@ -92,7 +93,7 @@ export async function GET(request: NextRequest) {
   );
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
 
@@ -203,7 +204,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function DELETE(request: NextRequest) {
+async function handleDELETE(request: NextRequest) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
 
@@ -260,6 +261,11 @@ export async function DELETE(request: NextRequest) {
     );
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:observatory-watch", handleGET);
+export const POST = withKeyedUsage("rest:observatory-watch", handlePOST);
+export const DELETE = withKeyedUsage("rest:observatory-watch", handleDELETE);
+
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST", "DELETE"]);
 export const { PUT, PATCH, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

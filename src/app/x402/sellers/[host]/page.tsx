@@ -29,7 +29,8 @@ import type { SellerDetail } from "@/lib/sellers/board";
 import { sellerPath } from "@/components/site/sellers/SellersViews";
 import { TableScroll } from "@/components/site/TableScroll";
 import { WatchSellersInterest } from "@/components/site/sellers/WatchSellersInterest";
-import { SellerPlanLine } from "@/components/site/SellerPlanLine";
+import { SellerPlanLine, type SellerPlanLineOffer } from "@/components/site/SellerPlanLine";
+import { readSellerPlanHostStatus } from "@/lib/sellers/seller-plan-status";
 
 type Props = { params: Promise<{ host: string }> };
 
@@ -75,10 +76,14 @@ export function ReputationSellerArticle({
   detail,
   nonce,
   indexable = true,
+  offer = null,
+  planActiveUntil = null,
 }: {
   detail: SellerDetail;
   nonce?: string;
   indexable?: boolean;
+  offer?: SellerPlanLineOffer;
+  planActiveUntil?: string | null;
 }) {
   const host = detail.host;
   const listings = deliveredListings(detail);
@@ -114,7 +119,7 @@ export function ReputationSellerArticle({
           ))}
 
         <h1 className="page-title mt-8">{headline}</h1>
-        <SellerPlanLine host={host} />
+        <SellerPlanLine host={host} offer={offer} activeUntil={planActiveUntil} />
         <p className="doc-p">
           <Link href={sellerPath(host)} className="underline">
             Full purchase record for {host}
@@ -205,5 +210,14 @@ export default async function ReputationSellerPage({ params }: Props) {
     getIndexableSellerHostsCached().catch(() => [] as string[]),
   ]);
   const indexable = indexHosts.includes(host);
-  return <ReputationSellerArticle detail={detail} nonce={nonce} indexable={indexable} />;
+  const planStatus = await readSellerPlanHostStatus(host, { buyable: false });
+  return (
+    <ReputationSellerArticle
+      detail={detail}
+      nonce={nonce}
+      indexable={indexable}
+      offer={planStatus?.offer ?? null}
+      planActiveUntil={planStatus?.activeUntil ?? null}
+    />
+  );
 }
