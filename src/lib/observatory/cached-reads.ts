@@ -63,10 +63,15 @@ export { PUBLIC_READ_REVALIDATE };
  * `readAt` は DB を読んだ時刻（キャッシュを埋めた時点・ISO8601 UTC）。2026-10-21: トップ頁の
  * 「The public ledger」はこの日付を出す。描画時刻ではなく読んだ時刻なので、窓の中で頁を開いても嘘にならない。
  * キーは readAt の無い旧い形と分けた（observatory:stats:readAt）ので、デプロイ直後も readAt は必ずある。
- */
+ *
+ * **形の版（OBSERVATORY_STATS_CACHE_SHAPE）:** `getObservatoryStats` の返す JSON のフィールドを増やしたり
+ * 意味を変えたら日付を上げて鍵に載せる（catalogSnapshots 追加時と同じ作法。固定鍵だけだと revalidate 窓の
+ * あいだ Data Cache が旧シリアライズを返し、state API が disclaimer だけ新しく本体が欠ける）。 */
+export const OBSERVATORY_STATS_CACHE_SHAPE = "stats-shape-2026-12-18";
+
 export const getObservatoryStatsCached: () => Promise<ObservatoryStatsRead> = unstable_cache(
   async () => ({ ...(await getObservatoryStats()), readAt: new Date().toISOString() }),
-  ["observatory:stats:readAt"],
+  ["observatory:stats:readAt", OBSERVATORY_STATS_CACHE_SHAPE],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
