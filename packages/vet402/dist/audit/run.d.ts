@@ -1,5 +1,6 @@
 import type { LintResult } from "../lint.js";
 import { type AuditSeverity } from "./catalog.js";
+import { type CollectSkip } from "./collect.js";
 export type AuditFinding = {
     id: string;
     severity: AuditSeverity;
@@ -13,6 +14,7 @@ export type AuditFinding = {
 export type AuditResult = {
     path: string;
     filesScanned: number;
+    skipped: CollectSkip[];
     findings: AuditFinding[];
     live: LintResult | null;
     liveUrl: string | null;

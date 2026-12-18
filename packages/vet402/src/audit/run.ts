@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { LintResult } from "../lint.js";
 import { ruleMeta, type AuditSeverity } from "./catalog.js";
-import { collectSourceFiles } from "./collect.js";
+import { collectSourceFiles, type CollectSkip } from "./collect.js";
 import { purchaseEvidenceForRule } from "./purchase-evidence.js";
 import { scanFileContent } from "./scan-file.js";
 
@@ -20,6 +20,7 @@ export type AuditFinding = {
 export type AuditResult = {
   path: string;
   filesScanned: number;
+  skipped: CollectSkip[];
   findings: AuditFinding[];
   live: LintResult | null;
   liveUrl: string | null;
@@ -55,6 +56,14 @@ export function renderAuditTable(result: AuditResult): string {
   const lines: string[] = [];
   lines.push(`vet402 audit  ${result.path}`);
   lines.push(`files scanned: ${result.filesScanned}`);
+  if (result.skipped.length > 0) {
+    lines.push(`skipped paths: ${result.skipped.length}`);
+    lines.push("");
+    lines.push("path | reason");
+    for (const s of result.skipped) {
+      lines.push(`${s.rel} | ${s.reason}`);
+    }
+  }
   if (result.findings.length === 0) {
     lines.push("no static findings");
   } else {
@@ -77,7 +86,7 @@ export function renderAuditTable(result: AuditResult): string {
 
 export async function audit(opts: AuditOptions): Promise<AuditResult> {
   const root = resolve(opts.path);
-  const files = collectSourceFiles(root);
+  const { files, skipped } = collectSourceFiles(root);
   const findings: AuditFinding[] = [];
 
   for (const abs of files) {
@@ -107,6 +116,7 @@ export async function audit(opts: AuditOptions): Promise<AuditResult> {
   return {
     path: root,
     filesScanned: files.length,
+    skipped,
     findings,
     live,
     liveUrl,

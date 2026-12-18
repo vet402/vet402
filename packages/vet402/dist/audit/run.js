@@ -27,6 +27,14 @@ export function renderAuditTable(result) {
     const lines = [];
     lines.push(`vet402 audit  ${result.path}`);
     lines.push(`files scanned: ${result.filesScanned}`);
+    if (result.skipped.length > 0) {
+        lines.push(`skipped paths: ${result.skipped.length}`);
+        lines.push("");
+        lines.push("path | reason");
+        for (const s of result.skipped) {
+            lines.push(`${s.rel} | ${s.reason}`);
+        }
+    }
     if (result.findings.length === 0) {
         lines.push("no static findings");
     }
@@ -51,7 +59,7 @@ export function renderAuditTable(result) {
 }
 export async function audit(opts) {
     const root = resolve(opts.path);
-    const files = collectSourceFiles(root);
+    const { files, skipped } = collectSourceFiles(root);
     const findings = [];
     for (const abs of files) {
         let text;
@@ -77,6 +85,7 @@ export async function audit(opts) {
     return {
         path: root,
         filesScanned: files.length,
+        skipped,
         findings,
         live,
         liveUrl,

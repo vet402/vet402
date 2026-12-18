@@ -31,7 +31,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PACKAGES = ["packages/sdk", "packages/mcp-server", "packages/middleware", "packages/vet402"];
+// vet402 must publish before @vet402/mcp-server (mcp-server depends on the vet402 package on npm).
+const PACKAGES = ["packages/sdk", "packages/middleware", "packages/vet402", "packages/mcp-server"];
 const DRY_RUN_ONLY = process.argv.includes("--dry-run");
 
 const run = (cmd, args, cwd) =>

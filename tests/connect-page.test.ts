@@ -362,3 +362,14 @@ test("scripts/release-packages.mjs publishes packages/vet402 with the other thre
   // Each listed package's tests run before the dry run.
   for (const dir of list) assert.ok(src.includes(`run("npm", ["test"], path.join(ROOT, "${dir}"))`), `${dir} tests are not run`);
 });
+
+test("scripts/release-packages.mjs publishes vet402 before @vet402/mcp-server", () => {
+  const src = read("scripts/release-packages.mjs");
+  const m = src.match(/const PACKAGES = \[([^\]]+)\]/);
+  assert.ok(m);
+  const list = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  const vet402Idx = list.indexOf("packages/vet402");
+  const mcpIdx = list.indexOf("packages/mcp-server");
+  assert.ok(vet402Idx >= 0 && mcpIdx >= 0);
+  assert.ok(vet402Idx < mcpIdx, `PACKAGES order: ${list.join(", ")}`);
+});
