@@ -13,6 +13,7 @@ import { METHOD_VERSION, NoStockTokenActivity, WalletTooLarge, type NoActivityAn
 import { AnchorNote } from "./anchor-note";
 import { holdingsLine, money, noHeldActionsLine, realizedLine, signedMoney, tooLargeLines } from "./lines";
 import { LookalikesSection } from "./lookalikes";
+import { SITE_URL } from "@/lib/site-url";
 
 /**
  * /rwa/[address] — the one public page of the RWA instrument (docs/rwa/SPEC.md §10).
@@ -45,13 +46,11 @@ type Outcome =
 
 /** The facts route's answer through the CDN, or null when it is not one of the route's own answers. */
 async function fromRoute(address: string): Promise<Outcome | null> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  if (!host) return null;
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  // 2026-12-12 監査 F-05: 取りに行く先を要求のヘッダ（Host / X-Forwarded-Host）から作らない。
+  const base = SITE_URL.replace(/\/+$/, "");
   const same = (a: unknown) => typeof a === "string" && a.toLowerCase() === address.toLowerCase();
   try {
-    const res = await fetch(`${proto}://${host}/api/v1/rwa/facts/${address}`, {
+    const res = await fetch(`${base}/api/v1/rwa/facts/${address}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(CDN_FETCH_TIMEOUT_MS),
       headers: { "user-agent": "vet402-rwa-page/1.0" },
