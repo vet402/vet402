@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { authorizeProtectBridge } from "@/lib/protect/bridge-auth";
 import { readProtectBridgeBody } from "@/lib/protect/bridge-body";
 import { BRIDGE } from "@/lib/protect/bridge-constants";
@@ -95,5 +95,4 @@ export async function POST(request: NextRequest) {
 }
 
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
-export const { GET, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
-export const HEAD = headFromGet(POST);
+export const { GET, HEAD, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
