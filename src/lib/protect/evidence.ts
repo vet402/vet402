@@ -174,11 +174,7 @@ function affiliatedExclude(
   };
 }
 
-function insufficientAffiliatedMask(
-  input: ProtectEvidenceInput,
-  last_decided_at: string | null,
-): ProtectEvidence {
-  const vet402Wilson = input.vet402WilsonLb ?? 0;
+function insufficientAffiliatedMask(): ProtectEvidence {
   return {
     status: "insufficient_independence",
     count_bucket: null,
@@ -191,8 +187,8 @@ function insufficientAffiliatedMask(
     fail_breakdown: null,
     blend_weight: 0,
     blend_applied: false,
-    last_decided_at,
-    protect_adjusted_lower_bound: round6(vet402Wilson),
+    last_decided_at: null,
+    protect_adjusted_lower_bound: null,
     w_p: 0,
   };
 }
@@ -207,16 +203,7 @@ export function aggregateProtectEvidence(input: ProtectEvidenceInput): ProtectEv
   const observedMs = input.observedAt.getTime();
 
   if (affiliatedListsUnavailable(input)) {
-    const deduped = selectDeduplicatedRows(input.rows, affiliatedExclude(input)).filter((r) => {
-      const decided = Date.parse(r.decidedAt);
-      if (!Number.isFinite(decided) || decided > observedMs) return false;
-      return observedMs - decided >= 0 && observedMs - decided <= windowMs;
-    });
-    let last_decided_at: string | null = null;
-    for (const r of deduped) {
-      if (!last_decided_at || r.decidedAt > last_decided_at) last_decided_at = r.decidedAt;
-    }
-    return insufficientAffiliatedMask(input, last_decided_at);
+    return insufficientAffiliatedMask();
   }
 
   const eligible = selectDeduplicatedRows(input.rows, affiliatedExclude(input)).filter((r) => {

@@ -33,10 +33,14 @@ export function affiliatedListSha256Url(jsonUrl: string): string {
   return `${jsonUrl}.sha256`;
 }
 
+function stripUtf8BomFromLineStart(s: string): string {
+  return s.charCodeAt(0) === 0xfeff ? s.slice(1) : s;
+}
+
 export function parseAffiliatedSha256Sidecar(text: string): string | null {
   const line = text.split(/\r?\n/).find((l) => l.trim().length > 0);
   if (!line) return null;
-  const m = line.trim().match(/^([0-9a-fA-F]{64})(?:\s.*)?$/);
+  const m = stripUtf8BomFromLineStart(line.trim()).match(/^([0-9a-fA-F]{64})(?:\s.*)?$/);
   if (!m) return null;
   return m[1].toLowerCase();
 }

@@ -94,6 +94,18 @@ test("parseAffiliatedSha256Sidecar rejects 65 hex digits without separator", () 
   assert.equal(parseAffiliatedSha256Sidecar("e".repeat(65)), null);
 });
 
+test("parseAffiliatedSha256Sidecar rejects 0x-prefixed 64 hex (Protect sidecar is bare hex)", () => {
+  const hex = "a".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`0x${hex}`), null);
+  assert.equal(parseAffiliatedSha256Sidecar(`0x${hex} 2026-12-18`), null);
+});
+
+test("parseAffiliatedSha256Sidecar accepts UTF-8 BOM before bare hash line", () => {
+  const hex = "f".repeat(64);
+  assert.equal(parseAffiliatedSha256Sidecar(`\uFEFF${hex}\n`), hex);
+  assert.equal(parseAffiliatedSha256Sidecar(`\uFEFF${hex} 2026-12-18`), hex);
+});
+
 test("parseAffiliatedListJson rejects extra keys", () => {
   assert.equal(
     parseAffiliatedListJson({ addresses: [], paymentInfoHashes: [], extra: 1 }),
@@ -235,6 +247,42 @@ test("affiliated list fetch failure forces insufficient_independence in aggregat
   assert.equal(ev.status, "insufficient_independence");
   assert.equal(ev.resolved_30d, null);
   assert.equal(ev.count_bucket, null);
+});
+
+test("affiliated lists unavailable masks counts bucket bounds and last_decided_at", () => {
+  const decidedAt = "2026-12-01T12:00:00.000Z";
+  const row: ProtectOutcomeRow = {
+    paymentInfoHash: "0x" + "88".repeat(32),
+    itemIndex: null,
+    lane: "lite",
+    amount: "1",
+    verdict: "pass",
+    reasonCodes: [],
+    captureTxHash: null,
+    voidTxHash: null,
+    decidedAt,
+    affiliated: false,
+    origin: "seller.example",
+    receiver: "0xcccccccccccccccccccccccccccccccccccccccc",
+    chain: "eip155:8453",
+  };
+  const ev = aggregateProtectEvidence({
+    rows: [row],
+    payerByUnitKey: new Map(),
+    observedAt: new Date("2026-12-18T00:00:00.000Z"),
+    vet402WilsonLb: 0.42,
+    affiliatedLists: { ok: false },
+  });
+  assert.equal(ev.status, "insufficient_independence");
+  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.resolved_30d, null);
+  assert.equal(ev.distinct_payers_30d, null);
+  assert.equal(ev.pass_30d, null);
+  assert.equal(ev.fail_30d, null);
+  assert.equal(ev.pass_rate_30d, null);
+  assert.equal(ev.wilson_lower_bound, null);
+  assert.equal(ev.protect_adjusted_lower_bound, null);
+  assert.equal(ev.last_decided_at, null);
 });
 
 test("omitted affiliatedLists at runtime masks like list fetch failure", () => {
