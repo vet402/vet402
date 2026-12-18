@@ -3,6 +3,7 @@ import type * as schema from "@/lib/db/schema";
 
 type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
+import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
 import { approveWithSignature, getApprovalById } from "./store";
 import { parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 
@@ -20,6 +21,13 @@ export async function handleApprovalSign(
   if (row.status === "rejected") return { status: 409, code: "rejected" };
   if (row.status === "approved") return { status: 409, code: "already_approved" };
   if (row.status !== "pending") return { status: 409, code: "not_pending" };
+
+  if (!verifySecretSha256(parsed.action_token, row.actionTokenSha256)) {
+    return { status: 403, code: "forbidden" };
+  }
+  if (!verifyEip3009Nonce(parsed.authorization.nonce, row.eip3009Nonce)) {
+    return { status: 400, code: "nonce_mismatch" };
+  }
 
   const nowSec = Math.floor(Date.now() / 1000);
   const ok = await verifyApprovalSignature(

@@ -29,7 +29,9 @@ export type ApprovalSignPayload = {
   authorization: Eip3009Authorization;
 };
 
-export function parseApprovalSignBody(body: unknown): ApprovalSignPayload | "invalid_body" {
+export type ApprovalSignRequestBody = ApprovalSignPayload & { action_token: string };
+
+export function parseApprovalSignBody(body: unknown): ApprovalSignRequestBody | "invalid_body" {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "invalid_body";
   const row = body as Record<string, unknown>;
   const auth = row.authorization;
@@ -47,7 +49,17 @@ export function parseApprovalSignBody(body: unknown): ApprovalSignPayload | "inv
     return "invalid_body";
   }
   if (!NONCE.test(authorization.nonce)) return "invalid_body";
-  return { signature, authorization };
+  const action_token = row.action_token;
+  if (typeof action_token !== "string" || action_token.length < 16 || action_token.length > 128) return "invalid_body";
+  return { signature, authorization, action_token };
+}
+
+export function parseApprovalActionBody(body: unknown): { action_token: string } | "invalid_body" {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "invalid_body";
+  const row = body as Record<string, unknown>;
+  const action_token = row.action_token;
+  if (typeof action_token !== "string" || action_token.length < 16 || action_token.length > 128) return "invalid_body";
+  return { action_token };
 }
 
 export type ApprovalTerms = {

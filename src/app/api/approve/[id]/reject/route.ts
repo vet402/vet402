@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getClientIp } from "@/lib/api/client-ip";
 import { getDb } from "@/lib/db/client";
-import { rejectApproval } from "@/lib/approve/store";
+import { handleApprovalReject } from "@/lib/approve/handle-reject";
+import { validateApprovePostOrigin } from "@/lib/approve/origin";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { APPROVE_SIGN_PER_MIN, approveSignRateLimitKey } from "@/lib/approve/rate-limit";
 
@@ -11,6 +12,9 @@ const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }): Promise<Response> {
   const { id } = await params;
+  if (!validateApprovePostOrigin(request)) {
+    return NextResponse.json({ error: "forbidden" }, { status: 403, headers: NO_STORE });
+  }
   const ip = getClientIp(request);
   const limited = await consumeIpRateLimit(approveSignRateLimitKey(ip), APPROVE_SIGN_PER_MIN, 60_000);
   if (!limited.allowed) {
@@ -23,11 +27,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!db) {
     return NextResponse.json({ error: "unavailable" }, { status: 503, headers: NO_STORE });
   }
-  const result = await rejectApproval(db, id);
-  if (result === "gone") {
-    return NextResponse.json({ error: "not_pending" }, { status: 409, headers: NO_STORE });
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: NO_STORE });
   }
-  return NextResponse.json({ ok: true, status: "rejected" }, { status: 200, headers: NO_STORE });
+  const result = await handleApprovalReject(db, id, body);
+  if (result.code === "rejected") {
+    return NextResponse.json({ ok: true, status: "rejected" }, { status: result.status, headers: NO_STORE });
+  }
+  return NextResponse.json({ error: result.code }, { status: result.status, headers: NO_STORE });
 }
 
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);

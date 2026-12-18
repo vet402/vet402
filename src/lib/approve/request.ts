@@ -7,7 +7,7 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { checkSeller } from "@/lib/mcp/tools";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
-import { expiresAtFrom, insertApprovalRequest, newApprovalId } from "./store";
+import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
 import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 
@@ -28,6 +28,7 @@ export type RequestPaymentApprovalResult =
       approval_url: string;
       expires_at: string;
       poll: { tool: "get_payment_approval"; id: string };
+      retrieval_token: string;
       status: "pending";
     }
   | { ok: false; refused: true; reason: string; codes: string[] };
@@ -121,10 +122,13 @@ export async function requestPaymentApproval(
   const now = new Date();
   const expiresAt = expiresAtFrom(now);
   const id = newApprovalId();
+  const secrets = mintApprovalInsertSecrets();
 
   await insertApprovalRequest(db, {
     id,
     status: "pending",
+    eip3009Nonce: secrets.eip3009Nonce,
+    retrievalTokenSha256: secrets.retrievalTokenSha256,
     listingUrl: url,
     method,
     network: terms.network,
@@ -146,6 +150,7 @@ export async function requestPaymentApproval(
     approval_url: `${APPROVE_PAGE_BASE}/${id}`,
     expires_at: expiresAt.toISOString(),
     poll: { tool: "get_payment_approval", id },
+    retrieval_token: secrets.retrievalToken,
     status: "pending",
   };
 }

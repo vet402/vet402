@@ -350,11 +350,13 @@ export const requestPaymentApprovalOutput = z
     expires_at: iso.optional(),
     status: z.enum(["pending"]).optional(),
     poll: z.object({ tool: z.literal("get_payment_approval"), id: z.string() }).strict().optional(),
+    retrieval_token: z.string().max(128).optional(),
   })
   .strict();
 
 export const getPaymentApprovalInput = z.object({
   id: z.string().max(64).optional().describe(INPUT_TEXT.approval_id),
+  retrieval_token: z.string().max(128).optional().describe(INPUT_TEXT.approval_retrieval_token),
 });
 
 export const getPaymentApprovalOutput = z

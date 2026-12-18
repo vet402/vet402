@@ -6,6 +6,7 @@ import { paymentApprovalRequests } from "@/lib/db/schema";
 import { encodePaymentHeader } from "@/lib/observatory/x402-payer";
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { APPROVAL_HEADER_TTL_MS, APPROVAL_TTL_MS } from "./constants";
+import { newActionToken, newEip3009Nonce, newRetrievalToken } from "./secrets";
 import type { ApprovalSignPayload } from "./verify-signature";
 
 export type ApprovalStatus = "pending" | "approved" | "expired" | "rejected";
@@ -23,8 +24,33 @@ export async function insertApprovalRequest(
   row: Omit<typeof paymentApprovalRequests.$inferInsert, "id" | "createdAt"> & { id?: string },
 ): Promise<string> {
   const id = row.id ?? newApprovalId();
-  await db.insert(paymentApprovalRequests).values({ ...row, id, createdAt: new Date() });
+  const eip3009Nonce = row.eip3009Nonce ?? newEip3009Nonce();
+  const retrievalTokenSha256 = row.retrievalTokenSha256 ?? newRetrievalToken().sha256Hex;
+  await db
+    .insert(paymentApprovalRequests)
+    .values({ ...row, id, eip3009Nonce, retrievalTokenSha256, createdAt: new Date() });
   return id;
+}
+
+export function mintApprovalInsertSecrets(): {
+  retrievalToken: string;
+  retrievalTokenSha256: string;
+  eip3009Nonce: `0x${string}`;
+} {
+  const { token, sha256Hex } = newRetrievalToken();
+  return { retrievalToken: token, retrievalTokenSha256: sha256Hex, eip3009Nonce: newEip3009Nonce() };
+}
+
+/** Issue a fresh browser action token when the human opens the approve page. */
+export async function issueApprovalActionToken(db: Db, id: string): Promise<string | null> {
+  const row = await getApprovalById(db, id);
+  if (!row || row.status !== "pending") return null;
+  const { token, sha256Hex } = newActionToken();
+  await db
+    .update(paymentApprovalRequests)
+    .set({ actionTokenSha256: sha256Hex })
+    .where(and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.status, "pending")));
+  return token;
 }
 
 export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow | null> {

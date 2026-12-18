@@ -6,12 +6,12 @@ MCP agents can call `request_payment_approval` so a human reviews vet402's ALLOW
 
 ## Data flow
 
-1. Agent → MCP `request_payment_approval` (url, optional network, optional max_amount_usd ≤ 5).
+1. Agent → MCP `request_payment_approval` (url, optional network, optional max_amount_usd ≤ 5). Response includes `approval_id`, `approval_url` (human only), and a one-time `retrieval_token` (agent only, not in the URL).
 2. Server → `check_x402_seller`, then `diagnoseLive` (unpaid 402 read).
 3. Server creates `payment_approval_requests` row only if recommendation is ALLOW and live Base USDC terms match `verified_terms` via `matchDeclaredPayTerms`.
-4. Human opens `https://vet402.com/approve/<id>`, connects EIP-1193 wallet, signs `TransferWithAuthorization` (Base USDC).
+4. Human opens `https://vet402.com/approve/<id>` (no retrieval token in the URL). Server issues a per-page-load action token (stored as sha256). Human connects EIP-1193 wallet and signs `TransferWithAuthorization` using the server-chosen EIP-3009 nonce for that row.
 5. Server verifies signature (amount, payTo, asset, validBefore window), stores encoded payment header once.
-6. Agent → `get_payment_approval` → attaches header → calls seller.
+6. Agent → `get_payment_approval` with `id` and `retrieval_token` → attaches header (once) → calls seller.
 7. Agent may use `check_payment_proof` / `check_after_payment` per `after_pay` hints.
 
 ## Limits
@@ -32,7 +32,8 @@ MCP agents can call `request_payment_approval` so a human reviews vet402's ALLOW
 | Agent supplies malicious payTo/amount | Terms taken only from live 402 after check; agent fields ignored |
 | payTo swap after human reviews page | Signature must match stored payTo, amount, asset; server recovers signer |
 | Replay of approval | Row moves pending → approved once; second sign gets `already_approved` |
-| Stolen approval id | Id is unguessable; header TTL short; no PII in row |
+| Stolen approval id | Id is unguessable; `payment_header` needs `retrieval_token` from the creating agent; sign/reject need page action token and allowed Origin; header TTL short; no PII in row |
+| Signature replay on another request id | Each row stores one EIP-3009 nonce; sign rejects nonce mismatch |
 | vet402 hot wallet | No server-side signing; browser wallet only |
 | Log leakage | Routes use `logServerErrorSafe`; signatures not logged |
 | Oversized authorization window | `validBefore` bounded above and below server time |

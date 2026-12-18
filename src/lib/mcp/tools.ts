@@ -1452,9 +1452,10 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       guarded(state, TOOL_NAMES.getPaymentApproval, async () => {
         const id = args.id?.trim() ?? "";
         if (!id) return fail("missing_approval_id");
+        const retrieval_token = args.retrieval_token?.trim() ?? undefined;
         const db = getDb();
         if (!db) throw new Error("approval_db_unavailable");
-        const row = await getPaymentApproval(db, id);
+        const row = await getPaymentApproval(db, id, retrieval_token);
         if (row === "missing") return fail("approval_not_found");
         return ok(row);
       }),

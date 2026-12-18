@@ -11,6 +11,8 @@ type Props = {
   payTo: string;
   amount: string;
   status: string;
+  eip3009Nonce: string | null;
+  actionToken: string | null;
 };
 
 type EthProvider = {
@@ -23,14 +25,14 @@ function provider(): EthProvider | null {
   return eth ?? null;
 }
 
-export default function ApproveWallet({ id, payTo, amount, status }: Props) {
+export default function ApproveWallet({ id, payTo, amount, status, eip3009Nonce, actionToken }: Props) {
   const [account, setAccount] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [done, setDone] = useState(status === "approved" || status === "rejected");
 
   const typedData = useMemo(() => {
-    const nonce = `0x${crypto.getRandomValues(new Uint8Array(32)).reduce((s, b) => s + b.toString(16).padStart(2, "0"), "")}`;
+    const nonce = eip3009Nonce ?? `0x${"00".repeat(32)}`;
     const now = Math.floor(Date.now() / 1000);
     const validBefore = now + APPROVAL_AUTH_VALID_BEFORE_SEC;
     return {
@@ -67,7 +69,7 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
       },
       primaryType: "TransferWithAuthorization" as const,
     };
-  }, [account, payTo, amount]);
+  }, [account, payTo, amount, eip3009Nonce]);
 
   const connect = useCallback(async () => {
     const eth = provider();
@@ -89,7 +91,7 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
 
   const sign = useCallback(async () => {
     const eth = provider();
-    if (!eth || !account) return;
+    if (!eth || !account || !actionToken || !eip3009Nonce) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -104,6 +106,7 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
         body: JSON.stringify({
           signature,
           authorization: msg,
+          action_token: actionToken,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as { code?: string };
@@ -118,12 +121,17 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [account, id, typedData]);
+  }, [account, actionToken, eip3009Nonce, id, typedData]);
 
   const reject = useCallback(async () => {
+    if (!actionToken) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/approve/${encodeURIComponent(id)}/reject`, { method: "POST" });
+      const res = await fetch(`/api/approve/${encodeURIComponent(id)}/reject`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action_token: actionToken }),
+      });
       if (res.ok) {
         setDone(true);
         setMessage("Rejected.");
@@ -133,7 +141,7 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [id]);
+  }, [actionToken, id]);
 
   if (status !== "pending" || done) {
     return message ? (
@@ -153,12 +161,22 @@ export default function ApproveWallet({ id, payTo, amount, status }: Props) {
       ) : (
         <>
           <p className="doc-p text-sm">Connected: {account}</p>
-          <button type="button" className={buttonClass()} disabled={busy} onClick={() => void sign()}>
+          <button
+            type="button"
+            className={buttonClass()}
+            disabled={busy || !actionToken || !eip3009Nonce}
+            onClick={() => void sign()}
+          >
             Approve payment
           </button>
         </>
       )}
-      <button type="button" className={buttonClass({ variant: "secondary" })} disabled={busy} onClick={() => void reject()}>
+      <button
+        type="button"
+        className={buttonClass({ variant: "secondary" })}
+        disabled={busy || !actionToken}
+        onClick={() => void reject()}
+      >
         Reject
       </button>
       {message ? (

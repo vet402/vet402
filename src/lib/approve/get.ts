@@ -2,6 +2,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 
 type Db = NodePgDatabase<typeof schema>;
+import { verifySecretSha256 } from "./secrets";
 import { clearExpiredApprovalHeaders, getApprovalById, takePaymentHeader } from "./store";
 
 export type PaymentApprovalPublic = {
@@ -27,13 +28,22 @@ export type PaymentApprovalPublic = {
 const AFTER_PAY_DOCS = "https://vet402.com/docs/after-payment";
 const RECEIPTS_DOCS = "https://vet402.com/docs/receipts";
 
-export async function getPaymentApproval(db: Db, id: string): Promise<PaymentApprovalPublic | "missing"> {
+export async function getPaymentApproval(
+  db: Db,
+  id: string,
+  retrievalToken?: string,
+): Promise<PaymentApprovalPublic | "missing"> {
   await clearExpiredApprovalHeaders(db).catch(() => undefined);
   const row = await getApprovalById(db, id);
   if (!row) return "missing";
 
   let header: { name: string; value: string } | null = null;
-  if (row.status === "approved" && row.paymentHeaderValue) {
+  if (
+    row.status === "approved" &&
+    row.paymentHeaderValue &&
+    retrievalToken &&
+    verifySecretSha256(retrievalToken, row.retrievalTokenSha256)
+  ) {
     header = await takePaymentHeader(db, id);
   }
 

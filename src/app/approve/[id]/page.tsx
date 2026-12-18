@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getDb } from "@/lib/db/client";
-import { getApprovalById } from "@/lib/approve/store";
+import { getApprovalById, issueApprovalActionToken } from "@/lib/approve/store";
 import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
 import ApproveWallet from "./ApproveWallet";
@@ -28,6 +28,9 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
 
   const method = row.method === "POST" ? "POST" : "GET";
   const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method).catch(() => null);
+
+  const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
+  const eip3009Nonce = row.eip3009Nonce ?? null;
 
   const amountUsd = (Number(BigInt(row.amount)) / 1_000_000).toFixed(6).replace(/\.?0+$/, "");
 
@@ -110,7 +113,14 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
           </Link>{" "}
           for delivery history and verified terms.
         </p>
-        <ApproveWallet id={row.id} payTo={row.payTo} amount={row.amount} status={row.status} />
+        <ApproveWallet
+          id={row.id}
+          payTo={row.payTo}
+          amount={row.amount}
+          status={row.status}
+          eip3009Nonce={eip3009Nonce}
+          actionToken={actionToken}
+        />
       </article>
     </main>
   );

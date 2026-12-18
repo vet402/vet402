@@ -58,14 +58,14 @@ export const TOOL_TEXT = {
       "Required: url (absolute https x402 URL). Optional: network (eip155:8453 or base slug on Base), max_amount_usd (at most 5). " +
       "vet402 runs check_x402_seller, reads the live 402, and opens a payment approval only when recommendation is ALLOW and the live Base USDC terms match verified_terms. " +
       "vet402 does not sign and does not pay. It returns an approval_url for a human to open in a browser wallet. " +
-      "Poll get_payment_approval with the id until status is approved, then attach the payment header and call the seller yourself. " +
+      "Poll get_payment_approval with the id and retrieval_token until status is approved, then attach the payment header and call the seller yourself. " +
       "When vet402 does not recommend payment, the tool returns refused with a reason and creates no request.",
   },
   get_payment_approval: {
     title: "Read a payment approval request",
     description:
-      "Required: id from request_payment_approval. Returns status pending, approved, expired, or rejected. " +
-      "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once. A second poll returns approved with payment_header null. " +
+      "Required: id and retrieval_token from request_payment_approval. Returns status pending, approved, expired, or rejected. " +
+      "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
   safe_pay_plan: {
@@ -216,6 +216,8 @@ export const INPUT_TEXT = {
   approval_max_usd:
     "Optional ceiling in USDC for this request, at most 5. vet402 ignores any payTo or amount the agent sends. Terms come from the live 402 and verified_terms.",
   approval_id: "The id returned by request_payment_approval.",
+  approval_retrieval_token:
+    "The retrieval_token returned once by request_payment_approval. Required to read payment_header. Do not put it in the approval_url.",
 } as const;
 
 /** 出力に載る固定文。 */

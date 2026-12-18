@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
-import { pickBaseAcceptFromParsed, termsFromLiveAndCheck } from "@/lib/approve/terms";
+import { APPROVAL_MAX_AMOUNT_ATOMIC } from "@/lib/approve/constants";
+import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "@/lib/approve/terms";
 import { verifyApprovalSignature } from "@/lib/approve/verify-signature";
 import { challengeAcceptsForPay } from "@/lib/diagnose/judge";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
@@ -193,6 +194,35 @@ test("pickBaseAccept when cheapest accept is on another chain", () => {
   assert.equal(picked?.amount, "10000");
   const terms = termsFromLiveAndCheck(SELLER_ALLOW, picked!, 2, null);
   assert.ok(!("reason" in terms));
+});
+
+test("termsFromLiveAndCheck refuses amount above per-request cap", () => {
+  const highAmount = String(BigInt(APPROVAL_MAX_AMOUNT_ATOMIC) + 1n);
+  const seller = {
+    ...SELLER_ALLOW,
+    verified_terms: { ...SELLER_ALLOW.verified_terms!, amount: highAmount },
+  };
+  const high = { ...ACCEPT, amount: highAmount };
+  const out = termsFromLiveAndCheck(seller, high, 2, null);
+  assert.ok("reason" in out);
+  assert.ok(out.codes.includes("amount_above_cap"));
+});
+
+test("withinOptionalMaxUsd enforces agent max_amount_usd cap", () => {
+  assert.equal(withinOptionalMaxUsd("20000", 0.01), false);
+  assert.equal(withinOptionalMaxUsd("10000", 0.02), true);
+});
+
+test("validateApprovePostOrigin allows vet402.com and blocks arbitrary origins", async () => {
+  const { validateApprovePostOrigin } = await import("@/lib/approve/origin");
+  assert.equal(
+    validateApprovePostOrigin(new Request("https://x", { method: "POST", headers: { origin: "https://vet402.com" } })),
+    true,
+  );
+  assert.equal(
+    validateApprovePostOrigin(new Request("https://x", { method: "POST", headers: { origin: "https://evil.example" } })),
+    false,
+  );
 });
 
 test("verifyApprovalSignature rejects validAfter 0 (not current time)", async () => {
