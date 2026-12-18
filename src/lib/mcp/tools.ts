@@ -78,6 +78,10 @@ import {
   findSellersOutput,
   safePayPlanInput,
   safePayPlanOutput,
+  requestPaymentApprovalInput,
+  requestPaymentApprovalOutput,
+  getPaymentApprovalInput,
+  getPaymentApprovalOutput,
   type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
   SELLER_TEXT_MAX_CHARS,
@@ -106,6 +110,8 @@ import {
   type PublishedPurchaseReceipt,
 } from "@/lib/receipts/purchase-receipt-store";
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
+import { requestPaymentApproval } from "@/lib/approve/request";
+import { getPaymentApproval } from "@/lib/approve/get";
 
 async function defaultPurchaseReceipts(
   target: { url: string; limit: number } | { purchaseId: string },
@@ -128,6 +134,8 @@ export const TOOL_NAMES = {
   checkNearAi: "check_nearai_attestation",
   getReceipts: "get_purchase_receipts",
   safePayPlan: "safe_pay_plan",
+  requestPaymentApproval: "request_payment_approval",
+  getPaymentApproval: "get_payment_approval",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -1397,6 +1405,57 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
         return ok(safePayPlanOf(args.url, seller));
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.requestPaymentApproval,
+    {
+      title: TOOL_TEXT.request_payment_approval.title,
+      description: TOOL_TEXT.request_payment_approval.description,
+      inputSchema: requestPaymentApprovalInput,
+      outputSchema: requestPaymentApprovalOutput,
+      annotations: {
+        title: TOOL_TEXT.request_payment_approval.title,
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.requestPaymentApproval, async () => {
+        if (!args.url?.trim()) return fail("missing_x402_url");
+        if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
+        const db = getDb();
+        if (!db) throw new Error("approval_db_unavailable");
+        const out = await requestPaymentApproval(db, deps, {
+          url: args.url,
+          method: args.method,
+          network: args.network,
+          max_amount_usd: args.max_amount_usd,
+        });
+        if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
+        return ok(out);
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.getPaymentApproval,
+    {
+      title: TOOL_TEXT.get_payment_approval.title,
+      description: TOOL_TEXT.get_payment_approval.description,
+      inputSchema: getPaymentApprovalInput,
+      outputSchema: getPaymentApprovalOutput,
+      annotations: { title: TOOL_TEXT.get_payment_approval.title, ...ANNOTATIONS },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.getPaymentApproval, async () => {
+        const id = args.id?.trim() ?? "";
+        if (!id) return fail("missing_approval_id");
+        const db = getDb();
+        if (!db) throw new Error("approval_db_unavailable");
+        const row = await getPaymentApproval(db, id);
+        if (row === "missing") return fail("approval_not_found");
+        return ok(row);
       }),
   );
 }

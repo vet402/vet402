@@ -52,6 +52,22 @@ export const TOOL_TEXT = {
       "It does not judge whether the response content was correct. Each receipt_sha256 is a line in the ledger root payload of the UTC day anchor.day. " +
       "Checks are at https://vet402.com/docs/receipts. Up to 5 receipts per call. It changes no data, needs no API key and has no charge.",
   },
+  request_payment_approval: {
+    title: "Ask a human to approve one x402 payment",
+    description:
+      "Required: url (absolute https x402 URL). Optional: network (Base only, eip155:8453 or base), max_amount_usd (at most 5). " +
+      "vet402 runs check_x402_seller, reads the live 402, and opens a payment approval only when recommendation is ALLOW and the live Base USDC terms match verified_terms. " +
+      "vet402 does not sign and does not pay. It returns an approval_url for a human to open in a browser wallet. " +
+      "Poll get_payment_approval with the id until status is approved, then attach the payment header and call the seller yourself. " +
+      "When vet402 does not recommend payment, the tool returns refused with a reason and creates no request.",
+  },
+  get_payment_approval: {
+    title: "Read a payment approval request",
+    description:
+      "Required: id from request_payment_approval. Returns status pending, approved, expired, or rejected. " +
+      "When approved and the header has not expired, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) for the agent to attach. " +
+      "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
+  },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
     description:
@@ -195,6 +211,9 @@ export const INPUT_TEXT = {
     "Required. Concordium CIS-8004 agent token id, such as 1350, or the Concordium account address that owns the agent.",
   erc8004_client: "EVM address of the feedback client with 0x prefix. Pass client or feedbackIndex when the person names one.",
   erc8004_feedback_index: "Feedback index for that client as a non-negative integer. Pass feedbackIndex or client when named.",
+  approval_max_usd:
+    "Optional ceiling in US dollars for this request, at most 5. vet402 ignores any payTo or amount you pass; terms come from the live 402 and verified_terms.",
+  approval_id: "The id returned by request_payment_approval.",
 } as const;
 
 /** 出力に載る固定文。 */
@@ -248,6 +267,8 @@ export const ERROR_TEXT = {
   concordium_unavailable: "The Concordium check could not be read right now. Retry in 30 seconds. Other vet402 tools are not affected.",
   nearai_unavailable: "The NEAR AI attestation store could not be read right now. Retry in 30 seconds.",
   chain_unreadable: "The ERC-8004 registry or the feedback URI could not be read right now. Retry in 30 seconds.",
+  missing_approval_id: "Pass id from request_payment_approval.",
+  approval_not_found: "No payment approval request matches this id.",
 } as const;
 
 /** 検査用: 固定文を全部 1 本の配列で返す（tests/mcp-plain-english.test.ts）。 */

@@ -328,6 +328,58 @@ export const safePayPlanOutput = z
 
 export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
 
+export const requestPaymentApprovalInput = z.object({
+  url: z.string().optional().describe(INPUT_TEXT.url),
+  method: z
+    .string()
+    .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
+    .optional()
+    .describe(INPUT_TEXT.method),
+  network: z.string().max(64).optional().describe(INPUT_TEXT.listing_network),
+  max_amount_usd: z.number().positive().max(5).optional().describe(INPUT_TEXT.approval_max_usd),
+});
+
+export const requestPaymentApprovalOutput = z
+  .object({
+    refused: z.boolean().optional(),
+    reason: z.string().optional(),
+    codes: z.array(z.string()).optional(),
+    approval_id: z.string().optional(),
+    approval_url: z.string().optional(),
+    expires_at: iso.optional(),
+    status: z.enum(["pending"]).optional(),
+    poll: z.object({ tool: z.literal("get_payment_approval"), id: z.string() }).strict().optional(),
+  })
+  .strict();
+
+export const getPaymentApprovalInput = z.object({
+  id: z.string().max(64).optional().describe(INPUT_TEXT.approval_id),
+});
+
+export const getPaymentApprovalOutput = z
+  .object({
+    id: z.string(),
+    status: z.enum(["pending", "approved", "expired", "rejected"]),
+    listing_url: z.string(),
+    method: z.string(),
+    network: z.string(),
+    asset: z.string(),
+    amount: z.string(),
+    pay_to: z.string(),
+    expires_at: z.string().nullable(),
+    approved_at: z.string().nullable(),
+    payer_address: z.string().nullable(),
+    payment_header: z.object({ name: z.string(), value: z.string() }).strict().nullable(),
+    after_pay: z
+      .object({
+        check_payment_proof: z.string(),
+        check_after_payment: z.string(),
+        get_purchase_receipts: z.string(),
+      })
+      .strict(),
+  })
+  .strict();
+
 export const decisionHostRefundsSchema = z
   .object({
     window_days: z.number().int(),
