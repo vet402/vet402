@@ -2,8 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getClientIp } from "@/lib/api/client-ip";
 import { getDb } from "@/lib/db/client";
-import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { handleApprovalReject } from "@/lib/approve/handle-reject";
+import { runApproveRejectAfterBody } from "@/lib/approve/reject-route";
 import { validateApprovePostOrigin } from "@/lib/approve/origin";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { APPROVE_SIGN_PER_MIN, approveSignRateLimitKey } from "@/lib/approve/rate-limit";
@@ -34,17 +33,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   } catch {
     return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: NO_STORE });
   }
-  let result: Awaited<ReturnType<typeof handleApprovalReject>>;
-  try {
-    result = await handleApprovalReject(db, id, body);
-  } catch (error) {
-    logServerErrorSafe("approve.reject", error);
+  const outcome = await runApproveRejectAfterBody(db, id, body);
+  if (outcome.kind === "unavailable") {
     return NextResponse.json({ error: "unavailable" }, { status: 503, headers: NO_STORE });
   }
-  if (result.code === "rejected") {
-    return NextResponse.json({ ok: true, status: "rejected" }, { status: result.status, headers: NO_STORE });
+  if (outcome.kind === "rejected") {
+    return NextResponse.json({ ok: true, status: "rejected" }, { status: outcome.status, headers: NO_STORE });
   }
-  return NextResponse.json({ error: result.code }, { status: result.status, headers: NO_STORE });
+  return NextResponse.json({ error: outcome.code }, { status: outcome.status, headers: NO_STORE });
 }
 
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);

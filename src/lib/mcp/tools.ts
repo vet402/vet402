@@ -1450,7 +1450,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         title: TOOL_TEXT.get_payment_approval.title,
         // Returns the signed header once, then clears it: not read-only, not safe to retry.
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: false,
         openWorldHint: false,
       },

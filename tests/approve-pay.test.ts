@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { runApproveRejectAfterBody } from "@/lib/approve/reject-route";
 import { privateKeyToAccount } from "viem/accounts";
 import { APPROVAL_MAX_AMOUNT_ATOMIC } from "@/lib/approve/constants";
 import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "@/lib/approve/terms";
@@ -211,6 +212,15 @@ test("termsFromLiveAndCheck refuses amount above per-request cap", () => {
 test("withinOptionalMaxUsd enforces agent max_amount_usd cap", () => {
   assert.equal(withinOptionalMaxUsd("20000", 0.01), false);
   assert.equal(withinOptionalMaxUsd("10000", 0.02), true);
+});
+
+test("reject route returns 503 unavailable when handleApprovalReject throws", async () => {
+  const outcome = await runApproveRejectAfterBody({} as never, "test-id", { action_token: "x".repeat(32) }, {
+    handleApprovalReject: async () => {
+      throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5432"), { code: "ECONNREFUSED" });
+    },
+  });
+  assert.deepEqual(outcome, { kind: "unavailable" });
 });
 
 test("validateApprovePostOrigin allows vet402.com and blocks arbitrary origins", async () => {

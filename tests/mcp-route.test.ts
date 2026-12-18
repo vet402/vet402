@@ -96,12 +96,13 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
       t.name === "request_payment_approval" || t.name === "get_payment_approval";
     const readOnly = !changesState;
     const idempotent = !changesState;
+    const destructive = t.name === "get_payment_approval";
   assert.deepEqual(
       { ...t.annotations },
       {
         title: t.title,
         readOnlyHint: readOnly,
-        destructiveHint: false,
+        destructiveHint: destructive,
         idempotentHint: idempotent,
         openWorldHint:
           t.name === "check_payment_proof" ||
