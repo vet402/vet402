@@ -1,0 +1,162 @@
+{
+  "date": "2026-12-08",
+  "day": 20795,
+  "count": 5,
+  "root": "b78fc22654b0796736c2db1d5fcbfdffd7b02e6f38e2540ea353cd7d1e659e50",
+  "source": "https://vet402.com/api/v1/observatory/export.csv",
+  "rows": [
+    {
+      "row": {
+        "attempted_at": "2026-12-08T12:01:32Z",
+        "resource_key": "api.vextorium.com/v1/wikipedia-trending",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "1a03f324ce438c8e7b78b4dcc3397aaefc4f38c8de8367f768765c0d27ff8ca1",
+        "http_status_paid": "200",
+        "latency_ms": "3789",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "declared",
+        "request_body_sha256": "ec7c9e9f1b5210b22bc4172dc9fba0af30afca970de920bef481e53de0e12559",
+        "settlement_source": "seller_claim",
+        "request_query": "empty",
+        "request_query_sha256": "",
+        "confirmed_units": "2000",
+        "purchase_id": "37285377-ad5c-4b26-a3f7-a25a8a608055",
+        "l2_reading": "match",
+        "response_sha256": "3c6ea5bd476921deea537dadba6b04d16a10813e92d9ac9a54e00518e62b1dcf",
+        "response_bytes": "440"
+      },
+      "digest": "f525d6b91960c5603edbedc889cc75a1f9297c572a44201441aedc56155a0521",
+      "proof": [
+        "617abbbd4751591c5b31a86753f8072828a70e5d4285b7b66cdeb79aaae74029",
+        "09d56b14d885a3e1bd7e6c10a8bab52656fe06963ec0429181b2fa998b7b6ca4",
+        "648bbaebea089e4b68eb6d2b1c2c4dbd1f194c4982808c7ecff84894ef3c075f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-08T06:01:41Z",
+        "resource_key": "api.jobsproperty-api.workers.dev/api/jobs/builtin-tech-jobs",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "61da458cd8596001ecb66f5c5b19af8bc4be01a027e67d71b8a6223c6205327f",
+        "http_status_paid": "200",
+        "latency_ms": "10452",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "ac3928bc8fe1c8e37621987da52c06568f022943472263e4e2063f3baf84a67c",
+        "confirmed_units": "2000",
+        "purchase_id": "7a201e28-4582-4c42-b9ad-87b8b200087c",
+        "l2_reading": "match",
+        "response_sha256": "41d29235d6cd6b39efad01ebc01cef3aa9389fbeae6e0a38ead08effae16a849",
+        "response_bytes": "8251"
+      },
+      "digest": "f6e58a81bc838c46acff16a2650e0105016083d06a98d5cfb3cf9ea2776fad80",
+      "proof": [
+        "799743cf1315f0b11fdd420055fad97e4349c7b4766aa8a659f62f3725b2c905",
+        "09d56b14d885a3e1bd7e6c10a8bab52656fe06963ec0429181b2fa998b7b6ca4",
+        "648bbaebea089e4b68eb6d2b1c2c4dbd1f194c4982808c7ecff84894ef3c075f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-08T18:01:14Z",
+        "resource_key": "api.healthtravel-api.workers.dev/api/travel/ritchie-bros-auctioneers",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "2000",
+        "spent_units": "2000",
+        "tx_hash": "8c98a38fdb2058150bead371c4161f09ec3f98a805d36b8089ff611f8fbd5c8f",
+        "http_status_paid": "200",
+        "latency_ms": "15494",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "d0e36eb7fd268782615dc284f5aeb85c7485cc0b2dd55a148bf48f26cb2cede0",
+        "confirmed_units": "2000",
+        "purchase_id": "7a554824-dea5-42fb-8745-5b35c30adb99",
+        "l2_reading": "no_declaration",
+        "response_sha256": "bda7f0d7d1811a281a703d57aacf1eb7065e77ef8424476c9cc39484bcd2b1bc",
+        "response_bytes": "14292"
+      },
+      "digest": "0c08db982254d7d6365d004c7794d63694569aa324135a276d10026624d9598c",
+      "proof": [
+        "fce59ab7ffdd0c3948ab59e26bf258215e2f75845d59ef519723d53529ec3394",
+        "7a7f0783662a7b6f127422b9c1bcfddcd068e8c0534205455ea2e8f342e88744",
+        "648bbaebea089e4b68eb6d2b1c2c4dbd1f194c4982808c7ecff84894ef3c075f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-08T00:01:02Z",
+        "resource_key": "helprentdanang.com/api/v1/paid/listings",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "250000",
+        "spent_units": "250000",
+        "tx_hash": "043e452ee3aa033962665f6d43770f0c70a7b4cdd44d6dfb698685b382ef335e",
+        "http_status_paid": "200",
+        "latency_ms": "18839",
+        "l2_schema": "match",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "3bfb7bee229eedd3e8731b7b24796ae7bfc222e5e8637b450d4355af5d46b0f0",
+        "confirmed_units": "250000",
+        "purchase_id": "857ca426-1673-45d2-9aa2-825e3c3ccb66",
+        "l2_reading": "match",
+        "response_sha256": "f93bd05469ce621dff78f50b9005c95ef9d29743b4bb57672b441e5183f65948",
+        "response_bytes": "9171"
+      },
+      "digest": "218542662137b1eb3e3ba49a688389b75bd96345610a9f6184bc4218e4d20ee5",
+      "proof": [
+        "c95544b1581265e6810a47e328826c52de82af5faf53dbb6f9736ca02e6762c7",
+        "7a7f0783662a7b6f127422b9c1bcfddcd068e8c0534205455ea2e8f342e88744",
+        "648bbaebea089e4b68eb6d2b1c2c4dbd1f194c4982808c7ecff84894ef3c075f"
+      ]
+    },
+    {
+      "row": {
+        "attempted_at": "2026-12-08T06:01:05Z",
+        "resource_key": "api.chainmarket-api.workers.dev/api/crypto/swap-to-usdc",
+        "network": "stellar:pubnet",
+        "status": "settled",
+        "amount_units": "1000",
+        "spent_units": "1000",
+        "tx_hash": "a88f6a0fd1ccc941d9fd1d7b104263b298bd6ae411d558b758e4a799f9960030",
+        "http_status_paid": "200",
+        "latency_ms": "13439",
+        "l2_schema": "no_declaration",
+        "held_reason": "",
+        "request_body": "none",
+        "request_body_sha256": "",
+        "settlement_source": "seller_claim",
+        "request_query": "declared",
+        "request_query_sha256": "2e23b4dce0004bb63f775ed87b9059a76558411d2881feb56a055bb23e0fc2f3",
+        "confirmed_units": "1000",
+        "purchase_id": "98ea0fba-dfae-41a7-bb45-77285b9b8371",
+        "l2_reading": "no_declaration",
+        "response_sha256": "6be57becc600e7f56b13778773320dc47f114d2414d0723fd9c9deb9154d3f3b",
+        "response_bytes": "10560"
+      },
+      "digest": "8df62255133bb572fb1b23e4a835a5e98c97be127bfd6f1a9796ac055d74a7a3",
+      "proof": [
+        "a2144785a1e2291c0865e70c563495cfb817cca043989e277a504c676ff13ae9"
+      ]
+    }
+  ]
+}

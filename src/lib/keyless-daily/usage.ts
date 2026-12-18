@@ -7,10 +7,19 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { keylessDailyIpHash } from "@/lib/api/keyless-callers";
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "./config";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
+import { recordKeylessDailyLimitReachedClientUsage, type ClientUsageRoute } from "@/lib/api/client-usage";
 
 export type KeylessDailySlot = "allowed" | "exceeded" | "unavailable";
 
-export async function tryConsumeKeylessDailyFreeSlot(ipHash: string, day: string = utcDay()): Promise<KeylessDailySlot> {
+/**
+ * 無料の 1 回を数える。reachedRoute を渡すと、この 1 回で count が上限ちょうどになったとき（その呼び手のその日の
+ * 無料の最後の 1 回）に keyless_daily_limit_reached を 1 足す（2026-12-14・週の口の食い違いの欄）。応答は変えない。
+ */
+export async function tryConsumeKeylessDailyFreeSlot(
+  ipHash: string,
+  day: string = utcDay(),
+  reachedRoute?: ClientUsageRoute,
+): Promise<KeylessDailySlot> {
   const db = getDb();
   if (!db) return "unavailable";
   try {
@@ -25,6 +34,7 @@ export async function tryConsumeKeylessDailyFreeSlot(ipHash: string, day: string
       `),
     );
     if (rows.length === 0) return "exceeded";
+    if (reachedRoute && Number(rows[0]?.count) === KEYLESS_DAILY_FREE_LIMIT) recordKeylessDailyLimitReachedClientUsage(reachedRoute);
     return "allowed";
   } catch (error) {
     if (isMissingSchemaError(error)) return "unavailable";

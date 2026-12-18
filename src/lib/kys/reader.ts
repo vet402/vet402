@@ -65,6 +65,11 @@ function l1WindowOf(row: Record<string, unknown> | undefined): KysL1Window {
   };
 }
 
+/** Host-level paid-attempt counts (same SQL as the l1 field on GET /api/v1/kys). */
+export async function readHostL1Window(db: Db, host: string, windowDays: number | null): Promise<KysL1Window> {
+  return countL1ForHost(db, host, windowDays);
+}
+
 async function countL1ForHost(db: Db, host: string, windowDays: number | null): Promise<KysL1Window> {
   const windowSql =
     windowDays === null

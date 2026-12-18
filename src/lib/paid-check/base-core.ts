@@ -20,6 +20,7 @@ import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authoriz
 import type { LedgerEntry, NewAuthorization, PaymentProduct, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
 import { classifyCdpSettle, logSafeReason } from "@/lib/payments/core/cdp-port";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
+import { PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC } from "@/lib/billing/pro-usdc-plan";
 import { isOwnOveragePayer } from "./ledger";
 import { PAID_CHECK_ROUTE } from "./config";
 
@@ -253,6 +254,14 @@ export async function handleBasePaidCore(c: Ctx): Promise<NextResponse> {
     const first = await firstSight(c, intake);
     if (first) return first;
     return r.payment402(request, "valid_before_too_soon") as Promise<NextResponse>;
+  }
+  // 新しい nonce だけ（行がある再送は窓を見ない）。窓は今から測る: validBefore を今（サーバの時計）から
+  // PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC より先にした署名は受けない。チェーン照合の範囲は validBefore − PRO_USDC_MAX_WINDOW_SEC
+  // − PRO_USDC_RANGE_CLOCK_SLACK_SEC（120 秒。サーバの時計がチェーンより進んでいる分）から始まる（pro-usdc-confirm）。
+  // 標準の x402 クライアントは validBefore = 今 + maxTimeoutSeconds（120）で署名する。
+  const nowSec = deps.clockSec?.() ?? Math.floor(Date.now() / 1000);
+  if (Number(intake.auth.validBefore) > nowSec + PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC) {
+    return r.payment402(request, "valid_before_too_late") as Promise<NextResponse>;
   }
 
   if (!cdpConfigured()) {

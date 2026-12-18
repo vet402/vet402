@@ -35,6 +35,9 @@ const CIRCLE = listingSource("circle_discovery");
 const BLOCKY402 = listingSource("blocky402_discovery");
 const CELO_DISCOVERY = listingSource("celo_discovery");
 const SELLER_WELL_KNOWN = listingSource("seller_well_known");
+const INDEX402 = listingSource("402index");
+const INCENTIV = listingSource("incentiv_discovery");
+const RAIL402 = listingSource("rail402_discovery");
 const FREE_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleString("en");
 
 export const FAQS: FaqItem[] = [
@@ -130,6 +133,9 @@ export const FAQS: FaqItem[] = [
       `For Hedera, vet402 also reads the ${BLOCKY402.name} list (${BLOCKY402.url}), with a sync that starts at ${syncTimesText(BLOCKY402.sync_times_utc)}. ` +
       `For Celo, vet402 also reads the ${CELO_DISCOVERY.name} list (${CELO_DISCOVERY.url}), with a sync that starts at ${syncTimesText(CELO_DISCOVERY.sync_times_utc)}. ` +
       `vet402 also reads the /.well-known/x402 list some sellers publish on their own host (for example ${SELLER_WELL_KNOWN.url}), with a sync that starts at ${syncTimesText(SELLER_WELL_KNOWN.sync_times_utc)}. ` +
+      `vet402 also reads the ${INDEX402.name} (${INDEX402.url}), with a sync that starts at ${syncTimesText(INDEX402.sync_times_utc)}. ` +
+      `For Incentiv (eip155:24101), vet402 also reads the ${INCENTIV.name} (${INCENTIV.url}), with a sync that starts at ${syncTimesText(INCENTIV.sync_times_utc)}. ` +
+      `For Stellar on Rail402, vet402 also reads the ${RAIL402.name} (${RAIL402.url}), with a sync that starts at ${syncTimesText(RAIL402.sync_times_utc)}. ` +
       `There is no application to vet402 and no fee. ` +
       `The CDP Bazaar belongs to CDP. Whether a route enters the CDP Bazaar is decided by CDP's index, not by vet402. ` +
       `CDP's docs say a route is indexed after it declares the Bazaar extension, answers 402, and a payment for it settles through the CDP facilitator. ` +

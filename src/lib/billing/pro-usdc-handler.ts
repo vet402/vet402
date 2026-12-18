@@ -20,6 +20,8 @@ export type ProUsdcDeps = {
   verifyPayment?: ProCoreDeps["verifyPayment"];
   settlePayment?: ProCoreDeps["settlePayment"];
   cdpConfigured?: ProCoreDeps["cdpConfigured"];
+  /** 自社の財布の一覧。省くと台帳を書くときに loadOwnWalletContext で読む。 */
+  ownWalletContext?: ProCoreDeps["ownWalletContext"];
   nowMs?: () => number;
 };
 
@@ -71,7 +73,7 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
       verifyPayment: deps.verifyPayment,
       settlePayment: deps.settlePayment,
       cdpConfigured: deps.cdpConfigured,
-      ownWalletContext: null,
+      ownWalletContext: deps.ownWalletContext,
       clockMs: deps.nowMs ?? Date.now,
     };
     const ctx = buildProCtx(request, coreDeps);

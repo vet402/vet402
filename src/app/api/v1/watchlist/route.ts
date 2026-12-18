@@ -8,6 +8,7 @@ import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { addWatch, listWatchlist } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 const baseTypes = ["agent", "wallet"] as const;
 const allTypes = ["agent", "wallet", "seller"] as const;
@@ -22,7 +23,7 @@ function watchlistCreateSchema() {
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
   try {
@@ -33,7 +34,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
   const limited = await applyRateLimit(auth.ctx, 1);
@@ -99,6 +100,10 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:watchlist", handleGET);
+export const POST = withKeyedUsage("rest:watchlist", handlePOST);
+
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);
 export const { PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

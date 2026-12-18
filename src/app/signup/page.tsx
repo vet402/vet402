@@ -1,11 +1,19 @@
 import { signupKeylessDailyLine, signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
 import { SignupKeylessDailyNote } from "@/components/signup/SignupKeylessDailyNote";
+import { signupLimitRefParam } from "@/lib/keyless-daily/limit-ref";
 import SignupPageClient from "./SignupPageClient";
 
-export default function SignupPage() {
+// 2026-12-13: 日の上限の get_key_url の ?ref=（limit-ref.ts の token の形だけ）を、フォームの隠し欄へ渡す。
+// JS なしの Server Action の道でも届くように、頁の側（サーバ）で読む。形の合わない値は渡さない。
+
+type SignupPageProps = { searchParams?: Promise<Record<string, string | string[] | undefined>> };
+
+export default async function SignupPage({ searchParams }: SignupPageProps) {
   const keylessDailyLine = signupKeylessDailyLine();
+  const limitRef = signupLimitRefParam((await searchParams)?.ref);
   return (
     <SignupPageClient
+      limitRef={limitRef}
       keylessDailySuccessFragment={signupKeylessDailySuccessFragment()}
       keylessDailyNote={keylessDailyLine ? <SignupKeylessDailyNote line={keylessDailyLine} /> : null}
     />

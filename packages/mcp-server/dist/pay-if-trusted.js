@@ -81,6 +81,7 @@
  */
 import { DEFAULT_API_URL, decisionQueryString } from "./vouch-client.js";
 import { refusalReasonCodes } from "./decision.js";
+import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey } from "./authorization-resource-key.js";
 import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
@@ -272,7 +273,10 @@ async function payIfTrustedCore(input, notes) {
             // failure shape, and the model can tell "wait" from "fix the key".
             const serverError = body?.error;
             const serverWord = typeof serverError === "string" && /^[a-z0-9_]+$/.test(serverError) ? serverReasonCodes([serverError]) : [];
-            return refuse(measure(body), ["evidence_unavailable", ...serverWord], `The decision could not be read (HTTP ${response.status}${serverWord.length ? ` ${serverWord[0]}` : ""}) — no answer is not an ALLOW.`);
+            const limitHint = serverWord[0] === "rate_limited" || serverWord[0] === "keyless_daily_limit"
+                ? ` ${PRO_KEYLESS_LIMIT_HINT}`
+                : "";
+            return refuse(measure(body), ["evidence_unavailable", ...serverWord], `The decision could not be read (HTTP ${response.status}${serverWord.length ? ` ${serverWord[0]}` : ""}) — no answer is not an ALLOW.${limitHint}`);
         }
     }
     catch {

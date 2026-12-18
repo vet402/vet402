@@ -407,3 +407,24 @@ test("the keyed pro usdc route still answers 402 on its own path", async () => {
   assert.equal(body.resource.url, `https://vet402.com${PRO_USDC_PATH}`);
   fixedAccept(body.accepts[0]);
 });
+
+// 2026-12-16: 鍵なしの口の台帳の is_own_wallet。自社の財布の一覧を実際に引くこと（以前は null を渡して常に false）。
+function ownCtx(addresses: string[]) {
+  return { byNetwork: new Map([["eip155:8453", new Set(addresses.map((a) => a.toLowerCase()))]]) };
+}
+
+test("keyless ledger: a payer in the own-wallet list is is_own_wallet true, others false", async () => {
+  for (const [list, want] of [
+    [[payer.address], true],
+    [[other.address], false],
+  ] as const) {
+    const { deps, payments } = world();
+    const d: ProKeylessDeps = { ...deps(), isOwnWallet: undefined, ownWalletContext: ownCtx([...list]) };
+    const res = await handleProKeyless(req({ "PAYMENT-SIGNATURE": headerFor(await signed(`0x${"a1".repeat(32)}`)) }), d);
+    assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
+    const rows = [...payments.ledger.values()];
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.route, PRO_KEYLESS_ROUTE);
+    assert.equal(rows[0]?.isOwnWallet, want, `own list ${list.join(",")}`);
+  }
+});

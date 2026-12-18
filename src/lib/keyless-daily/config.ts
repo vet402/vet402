@@ -4,11 +4,18 @@ export const OVERAGE_DEFAULT_PRICE_ATOMIC = "2000";
 
 export const OVERAGE_ROUTE_DECISION = "overage:decision";
 export const OVERAGE_ROUTE_RESOURCE_DECISION = "overage:resource-decision";
+// 2026-12-14: 日の上限を /check にも掛けた（presign・resolve・check_x402_seller は数えない・特命A 12/14）。台帳の既存の 2 行の名前は変えず、口ごとに足す。
+export const OVERAGE_ROUTE_CHECK = "overage:check";
 
 export function keylessDailyEnabled(): boolean {
   const v = process.env.KEYLESS_DAILY_X402?.trim();
   if (!v) return false;
   return v === "1" || v.toLowerCase() === "true";
+}
+
+/** 上限を超えた 1 回の値段を USDC の表示（例 "0.002"）で。公開の文はここから作り、値段を直書きしない。 */
+export function overagePriceUsdcLabel(): string {
+  return (Number(overagePriceAtomic()) / 1_000_000).toString();
 }
 
 export function overagePriceAtomic(): string {

@@ -1,4 +1,5 @@
 import { BILLING_PLANS } from "@/lib/billing/plans";
+import { proUsdcClientCapNote } from "@/lib/billing/pro-usdc-copy";
 import { proUsdcPayFields } from "@/lib/billing/pro-usdc-plan";
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { SITE_URL } from "@/lib/site-url";
@@ -31,7 +32,7 @@ export function freeSellerWatchUpgradeBody(): {
   const pay = proUsdcPayFields();
   return {
     error: "plan_upgrade_required",
-    detail: `Free keys can watch up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. ${pro.name} (${pro.priceLabel}) raises the cap to ${pro.sellerChangeAlertsLimit}. Pay 49 USDC once on Base at ${pay.x402_url} (network ${pay.x402_network}, amount ${pay.x402_amount}, payTo ${pay.x402_pay_to}).`,
+    detail: `Free keys can watch up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts. ${pro.name} (${pro.priceLabel}) raises the cap to ${pro.sellerChangeAlertsLimit}. Pay 49 USDC once on Base at ${pay.x402_url} (network ${pay.x402_network}, amount ${pay.x402_amount}, payTo ${pay.x402_pay_to}). ${proUsdcClientCapNote()}`,
     upgrade_plan: "pro",
     upgrade_price: pro.priceLabel,
     upgrade_url: `${SITE_URL}/pricing`,

@@ -261,6 +261,13 @@ test("週の口は日の枠の 402 を別欄にし、鍵なし 200 の件数は�
       if (text.includes("client_usage_paid_daily") || text.includes("client_usage_keyed_daily") || text.includes("api_key_entry")) {
         return { rows: [] };
       }
+      // 2026-12-14: 日の上限の行は口ごとに別の問い合わせで読む（keyless_daily_limit_by_route）。
+      if (text.includes("client_usage_daily") && text.includes("GROUP BY route")) {
+        return { rows: [{ route: "rest:decision", n: 8 }, { route: "decision", n: 4 }] };
+      }
+      if (text.includes("client_usage_daily") && text.includes("min(day)")) {
+        return { rows: [{ first_day: null }] };
+      }
       if (text.includes("client_usage_daily")) {
         return {
           rows: [
@@ -278,6 +285,9 @@ test("週の口は日の枠の 402 を別欄にし、鍵なし 200 の件数は�
   if (!query.ok) return;
   const weekly = await loadWeeklyClientUsage(query, new Date("2026-12-09T00:00:00Z"));
   assert.equal(weekly.keyless_daily_limit_calls, 12);
+  assert.deepEqual(weekly.keyless_daily_limit_by_route, { "rest:decision": 8, decision: 4 });
+  assert.equal(weekly.keyless_daily_limit_mcp_calls, 0);
+  assert.equal(weekly.keyless_daily_limit_check.caller_days_used_up, null, "no recorded day yet is null, not 0");
   assert.equal(weekly.totals.keyless_calls, 5);
   assert.equal(weekly.clients.some((c) => c.client === "keyless_daily_limit"), false);
   assert.deepEqual(weekly.excluded_clients, [...WEEKLY_EXCLUDED_CLIENTS]);
@@ -341,13 +351,18 @@ test("公開の byDay は keyless_daily_limit だけの日を作らず、他の�
 
 test("site-funnel の keyless_external_calls は keyless_daily_limit を足さない", () => {
   const sql = readFileSync("docs/metrics/site-funnel.sql", "utf8");
-  assert.match(sql, /c\.client NOT IN \('self-monitor', 'crawler', 'site', 'keyless_daily_limit'\)/);
+  // 2026-12-13: 日の上限からの鍵の作成・同じ日の支払い（呼び出しではない行）も足さない。
+  assert.match(
+    sql,
+    /c\.client NOT IN \('self-monitor', 'crawler', 'site', 'keyless_daily_limit', 'keyless_limit_ref_key', 'keyless_limit_paid_same_day', 'keyless_daily_limit_reached'\)/,
+  );
 });
 
 test("週の口の keyless_daily_limit_calls は UTC 週の合計と書く", () => {
   const openapi = readFileSync("docs/openapi.yaml", "utf8");
   const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
-  const sentence = "past the free decision cap, summed across that UTC week";
+  // 2026-12-14: 上限は decision だけでなく /check にも掛かるので「decision cap」と言わない（同じ数・同じ強さで突き合わせる）。
+  const sentence = "past the free key-less cap, summed across that UTC week";
   assert.equal(openapi.split(sentence).length - 1, 2);
   assert.equal(docs.split(sentence).length - 1, 1);
   assert.equal(openapi.includes("for one UTC day"), false);

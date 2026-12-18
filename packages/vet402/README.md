@@ -19,7 +19,7 @@ npm install vet402
 
 Setup guide for each stack: [vet402.com/connect](https://vet402.com/connect).
 A free API key: [vet402.com/signup](https://vet402.com/signup). `check` works without one
-(60 requests/min per IP).
+(60 requests/min per IP, and the first 100 decision and seller-check calls per IP each UTC day are free).
 
 ## From the terminal
 

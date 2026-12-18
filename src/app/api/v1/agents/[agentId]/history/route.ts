@@ -9,13 +9,14 @@ import { getScoreHistory } from "@/lib/db/persistence";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { billingPlanIdFromAuth, historyApiAllowed } from "@/lib/billing/plans";
 import { planUpgradeRequiredBody } from "@/lib/billing/seller-watch-upgrade";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 type RouteContext = { params: Promise<{ agentId: string }> };
 
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest, context: RouteContext) {
+async function handleGET(request: NextRequest, context: RouteContext) {
   const { agentId: agentIdParam } = await context.params;
   const agentId = parseAgentId(agentIdParam);
   if (agentId === null) {
@@ -45,6 +46,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     limited.rateLimit,
   );
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:agent-history", handleGET);
+
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

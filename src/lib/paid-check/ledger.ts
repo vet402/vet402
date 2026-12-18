@@ -35,6 +35,37 @@ export async function releaseMppSignature(signature: string): Promise<void> {
   await db.execute(sql`DELETE FROM mpp_used_signatures WHERE signature = ${signature}`);
 }
 
+export type MppUnusedPrepaid = {
+  signature: string;
+  network: string;
+  payer: string | null;
+  recipient: string;
+  amountAtomic: string;
+  route: string;
+  /** http_<status>・too_slow・no_verdict・error */
+  reason: string;
+};
+
+/**
+ * 2026-12-14（特命A 案1）: 判定を返せなかった MPP の先払いを 1 行残す。書けたら true。
+ * 表が無い・DB が無い・書けないときは false（呼ぶ側は署名を使い済みにせず元に戻す）。売上の台帳（x402_overage_payments）には書かない。
+ */
+export async function recordMppUnusedPrepaid(row: MppUnusedPrepaid): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  try {
+    await db.execute(sql`
+      INSERT INTO mpp_unused_prepaid (signature, network, payer, recipient, amount_atomic, route, reason)
+      VALUES (${row.signature}, ${row.network}, ${row.payer}, ${row.recipient}, ${row.amountAtomic}, ${row.route}, ${row.reason})
+      ON CONFLICT (signature) DO NOTHING
+    `);
+    return true;
+  } catch (err) {
+    logServerErrorSafe("mpp_unused_prepaid_insert", err);
+    return false;
+  }
+}
+
 export type OverageRecord = {
   network: string;
   rail: "x402" | "mpp";

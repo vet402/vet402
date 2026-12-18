@@ -45,14 +45,14 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/vet402",
-    version: "0.1.9",
+    version: "0.1.10",
     description:
       "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
     homepage: "https://vet402.com/connect",
   },
   {
     dir: "packages/mcp-server",
-    version: "0.3.5",
+    version: "0.3.6",
     description:
       "MCP tools to check an x402 seller from vet402 purchase records before an agent pays. Hosted streamable HTTP at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",

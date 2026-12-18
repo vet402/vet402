@@ -64,22 +64,24 @@ export function keylessRatesSentence(): string {
 /**
  * WO-2 (2026-11-30): the daily free tier for keyless /decision. Returns null while
  * KEYLESS_DAILY_X402 is off, so pages never state a limit that is not enforced.
+ * 2026-12-14: /api/v1/check and the /check page are in the same count. presign, resolve and check_x402_seller are not.
  */
 export function keylessDailySentence(): string | null {
   if (!keylessDailyEnabled()) return null;
   const usd = (Number(overagePriceAtomic()) / 1_000_000).toString();
-  return "Without a key, decision calls are free for the first " + KEYLESS_DAILY_FREE_LIMIT +
-    " per IP each UTC day. This covers /api/v1/decision, /api/v1/resources/{id}/decision and every MCP tool except check_x402_seller." +
-    " After that, each REST decision call costs $" + usd +
-    " in USDC, paid through x402 on Base or MPP on Solana, and the MCP tools need an API key." +
-    " Seller checks on /api/v1/check and check_x402_seller stay free.";
+  return "Without a key, the first " + KEYLESS_DAILY_FREE_LIMIT +
+    " calls per IP each UTC day are free. This covers seller checks on /api/v1/check and the /check page, /api/v1/decision, /api/v1/resources/{id}/decision and every MCP tool except check_x402_seller." +
+    " After that, each REST call for a URL vet402 has a verdict for costs $" + usd +
+    " in USDC: /api/v1/check takes x402 on Base, the decision routes take x402 on Base or MPP on Solana, and the MCP tools need an API key." +
+    " A URL with no verdict still gets the free answer, and no payment is asked." +
+    " The presign scan, /api/v1/resolve and check_x402_seller are not counted.";
 }
 
 /** Short signup copy when the daily free tier is enforced (KEYLESS_DAILY_X402 on). */
 export function signupKeylessDailyLine(): string | null {
   if (!keylessDailyEnabled()) return null;
   return (
-    "Without a key, decision calls are free for the first " +
+    "Without a key, decision calls and seller checks are free for the first " +
     KEYLESS_DAILY_FREE_LIMIT +
     " per IP each UTC day. With an API key, keyed calls draw on the monthly quota instead."
   );
@@ -91,7 +93,7 @@ export function signupKeylessDailySuccessFragment(): string | null {
   return (
     "The first " +
     KEYLESS_DAILY_FREE_LIMIT +
-    " decision calls per IP each UTC day stay free without a key."
+    " decision calls and seller checks per IP each UTC day stay free without a key."
   );
 }
 

@@ -71,6 +71,33 @@ const MEASURED = "#555555";
 const GREY = "#555555";
 export const MEASUREMENT_FOOTER = "measurement, not a guarantee";
 
+/** Parsed URL host, not the endpoint-id prefix fallback burned into badge SVG when the URL has no host. */
+export function badgeEmbedSubjectIsHost(subject: string | null | undefined, endpointId: string): boolean {
+  const who = (subject ?? "").trim();
+  if (!who) return false;
+  return who !== endpointId.trim().slice(0, 8);
+}
+
+/** Record-page embed copy: only claim host and/or date when the badge actually carries them. */
+export function receiptBadgeEmbedStaleClause(input: {
+  subject?: string | null;
+  measuredOn?: string | null;
+  endpointId: string;
+}): string {
+  const hasHost = badgeEmbedSubjectIsHost(input.subject, input.endpointId);
+  const hasDate = Boolean((input.measuredOn ?? "").trim());
+  if (hasHost && hasDate) {
+    return "It carries the host it is about and the date it was last measured, so a saved copy cannot pass itself off as current. ";
+  }
+  if (hasHost) {
+    return "It carries the host it is about, so a saved copy cannot pass itself off as another host. ";
+  }
+  if (hasDate) {
+    return "It carries the date it was last measured, so a saved copy cannot pass itself off as current. ";
+  }
+  return "";
+}
+
 /** 第二行。**主体と日付が両方欠けたときだけ空**（作らない）。 */
 function provenanceLine(subject?: string | null, measuredOn?: string | null): string {
   const who = (subject ?? "").trim();
