@@ -24,6 +24,7 @@ import {
   MCP_DOCS_FEED_STALENESS,
   MCP_DOCS_INTRO,
   MCP_DOCS_PRIVACY,
+  MCP_DOCS_PAYMENT_APPROVAL,
 } from "@/lib/docs/mcp-page-text";
 import { keylessPaymentProofPerMinute } from "@/lib/api/keyless-limits";
 import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
@@ -186,6 +187,7 @@ export default async function McpDocsPage() {
             ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and reads the 402
             response.
           </p>
+          <p className="m-0 text-[0.8125rem] text-brand">{MCP_DOCS_PAYMENT_APPROVAL}</p>
           {(
             [
               ["find_x402_sellers", TOOL_TEXT.find_x402_sellers],
@@ -198,6 +200,8 @@ export default async function McpDocsPage() {
               ["check_concordium_agent", TOOL_TEXT.check_concordium_agent],
               ["get_purchase_receipts", TOOL_TEXT.get_purchase_receipts],
               ["safe_pay_plan", TOOL_TEXT.safe_pay_plan],
+              ["request_payment_approval", TOOL_TEXT.request_payment_approval],
+              ["get_payment_approval", TOOL_TEXT.get_payment_approval],
             ] as const
           ).map(([name, meta]) => (
             <details key={name} className="border border-hair bg-paper">

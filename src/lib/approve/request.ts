@@ -1,0 +1,156 @@
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import type * as schema from "@/lib/db/schema";
+
+type Db = NodePgDatabase<typeof schema>;
+import { diagnoseLive } from "@/lib/diagnose/diagnose";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
+import { checkSeller } from "@/lib/mcp/tools";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
+import { APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
+import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
+import { pickBaseAcceptFromParsed, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
+import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
+
+export const AGENT_PURPOSE_MAX_LEN = 280;
+
+export type RequestPaymentApprovalInput = {
+  url: string;
+  method?: string;
+  network?: string;
+  max_amount_usd?: number;
+  agent_purpose?: string;
+};
+
+export type RequestPaymentApprovalResult =
+  | {
+      ok: true;
+      approval_id: string;
+      approval_url: string;
+      expires_at: string;
+      poll: { tool: "get_payment_approval"; id: string };
+      retrieval_token: string;
+      status: "pending";
+    }
+  | { ok: false; refused: true; reason: string; codes: string[] };
+
+function methodOf(method: string | undefined): "GET" | "POST" {
+  return method?.toUpperCase() === "POST" ? "POST" : "GET";
+}
+
+export async function requestPaymentApproval(
+  db: Db,
+  deps: CheckSellerDeps,
+  input: RequestPaymentApprovalInput,
+): Promise<RequestPaymentApprovalResult> {
+  const url = input.url.trim();
+  const method = methodOf(input.method);
+  const parsedNet = parseListingNetworkQuery(input.network ?? null);
+  if (!parsedNet.ok) {
+    return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
+  }
+  const pickNetwork = parsedNet.pickOpts.network ?? APPROVAL_NETWORK;
+  if (pickNetwork !== APPROVAL_NETWORK) {
+    return {
+      ok: false,
+      refused: true,
+      reason: "Payment approval is supported only on Base (eip155:8453) USDC EIP-3009.",
+      codes: ["unsupported_network"],
+    };
+  }
+
+  const seller = await checkSeller(deps, {
+    url,
+    method,
+    ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
+  });
+
+  const live = await diagnoseLive({ url, method });
+  if (!live.ok) {
+    return { ok: false, refused: true, reason: "Could not read a live 402 from this URL safely.", codes: ["unsafe_target"] };
+  }
+  if (live.body.http_status !== 402) {
+    return {
+      ok: false,
+      refused: true,
+      reason: "Live 402 did not yield payable Base USDC terms.",
+      codes: ["live_402_not_payable"],
+    };
+  }
+
+  const baseTerms = pickBaseAcceptFromParsed(live.payableAccepts);
+  if (!baseTerms) {
+    return {
+      ok: false,
+      refused: true,
+      reason: "Live 402 has no Base USDC accept at the verified price.",
+      codes: ["no_base_accept"],
+    };
+  }
+
+  const accept = baseTerms;
+
+  const terms = termsFromLiveAndCheck(seller, accept, 2, null);
+  if ("reason" in terms) {
+    return { ok: false, refused: true, reason: terms.reason, codes: terms.codes };
+  }
+
+  const pin = pinnedAssetFor(accept.network, accept.asset);
+  const ledger = pin ? usdAtomic(accept.amount, pin.decimals) : null;
+  if (ledger === null || !withinOptionalMaxUsd(ledger, input.max_amount_usd)) {
+    return {
+      ok: false,
+      refused: true,
+      reason: "Amount is above the requested max_amount_usd cap.",
+      codes: ["amount_above_agent_cap"],
+    };
+  }
+
+  let agentPurpose: string | null = null;
+  if (input.agent_purpose !== undefined) {
+    const trimmed = input.agent_purpose.trim();
+    if (trimmed.length > AGENT_PURPOSE_MAX_LEN) {
+      return {
+        ok: false,
+        refused: true,
+        reason: "agent_purpose is too long.",
+        codes: ["invalid_agent_purpose"],
+      };
+    }
+    agentPurpose = trimmed.length > 0 ? trimmed : null;
+  }
+
+  const now = new Date();
+  const expiresAt = expiresAtFrom(now);
+  const id = newApprovalId();
+  const secrets = mintApprovalInsertSecrets();
+
+  await insertApprovalRequest(db, {
+    id,
+    status: "pending",
+    eip3009Nonce: secrets.eip3009Nonce,
+    retrievalTokenSha256: secrets.retrievalTokenSha256,
+    listingUrl: url,
+    method,
+    network: terms.network,
+    asset: terms.asset,
+    amount: terms.amount,
+    payTo: terms.payTo.toLowerCase(),
+    resource: { url },
+    accepted: terms.accept,
+    x402Version: terms.x402Version,
+    recommendation: seller.recommendation,
+    checkAsOf: seller.as_of ? new Date(seller.as_of) : null,
+    expiresAt,
+    agentPurpose,
+  });
+
+  return {
+    ok: true,
+    approval_id: id,
+    approval_url: `${APPROVE_PAGE_BASE}/${id}`,
+    expires_at: expiresAt.toISOString(),
+    poll: { tool: "get_payment_approval", id },
+    retrieval_token: secrets.retrievalToken,
+    status: "pending",
+  };
+}

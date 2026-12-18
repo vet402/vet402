@@ -241,7 +241,9 @@ async function handlePost(request: NextRequest): Promise<Response> {
           ? { bucket: "mcp_find", limit: perMin(process.env.MCP_FIND_RATE_PER_MIN, DEFAULT_FIND_RATE_PER_MIN) }
           : tool === TOOL_NAMES.checkEndpoint
             ? { bucket: "mcp_seller", limit: perMin(process.env.MCP_SELLER_RATE_PER_MIN, DEFAULT_SELLER_RATE_PER_MIN) }
-            : null;
+            : tool === TOOL_NAMES.requestPaymentApproval
+              ? { bucket: "approve-request", limit: 10 }
+              : null;
   if (extra) {
     const more = await publicRateLimit(request, extra.bucket, extra.limit, 60_000);
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);

@@ -120,6 +120,10 @@ allow_phrases:
     why: "節の見出し（なぜこれを明記するか）"
   - phrase: "never captured"
     why: "x402 auth-capture scheme wording on /x402, paraphrasing the protocol spec rather than a vet402 measurement"
+  - phrase: "Base only"
+    why: "MCP request_payment_approval documents the one chain the approve flow supports (eip155:8453 or base slug)"
+  - phrase: "plain text only"
+    why: "agent_purpose on the approve page is shown as escaped text, not as a hyperlink"
 
 claims:
   - id: catalogs_badge_no_key_no_daily_limit

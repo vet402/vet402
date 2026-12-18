@@ -395,3 +395,21 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 
   return bodyOf(input, checks, notChecked, recommended, quoted);
 }
+
+/** Payable accepts from the same 402 challenge judge uses (for approval Base pick, not cheapest rail). */
+export function challengeAcceptsForPay(
+  input: Pick<JudgeInput, "httpStatus" | "headers" | "bodyText" | "requestedUrl" | "readiness">,
+): ParsedAccept[] {
+  if (input.httpStatus !== 402) return [];
+  const body = parseChallengeText(input.bodyText);
+  const header = headerChallenge(input.headers);
+  const headerStatus = headerBodyStatus(input.bodyText, body, header);
+  const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
+  const chosen = headerAgrees ? header.parsed : body?.versionOk ? body : header.parsed?.versionOk ? header.parsed : null;
+  if (!chosen) return [];
+  const accepts = chosen.accepts;
+  const resource = resourceStatus(chosen, input.requestedUrl);
+  const conflict = headerStatus === "fail" || resource === "fail";
+  if (conflict) return [];
+  return accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness));
+}
