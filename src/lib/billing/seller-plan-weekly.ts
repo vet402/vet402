@@ -18,6 +18,13 @@ export type SellerPlanWeekRows = {
   active: { own: boolean }[];
 };
 
+/** 有効な付与の host ごとの own 判定（週次メータと同じ payer × route の JOIN）。 */
+export type SellerPlanActiveGrantClass = {
+  own: boolean;
+  /** seller_plan の台帳行が 1 件でも紐づく（無い試験付与などは false）。 */
+  hasSellerPlanLedger: boolean;
+};
+
 function isTrue(v: unknown): boolean {
   return v === true || v === "t" || v === "true";
 }
@@ -27,6 +34,44 @@ async function grantsTablePresent(db: Exec): Promise<boolean> {
     await db.execute(sql`SELECT to_regclass('public.seller_plan_grants')::text AS present`),
   );
   return Boolean(rows[0]?.present);
+}
+
+/** 枠の期限内 host の own / 台帳の有無（loadSellerPlanWeek の active と同じ式）。 */
+export async function loadActiveSellerPlanGrantClasses(
+  db: Exec,
+  planHosts: ReadonlySet<string>,
+): Promise<Map<string, SellerPlanActiveGrantClass>> {
+  if (planHosts.size === 0) return new Map();
+  const hosts = [...planHosts];
+  try {
+    const rows = rowsOf<{ host: string; own: boolean; has_seller_plan_ledger: boolean }>(
+      await db.execute(sql`
+        SELECT lower(g.host) AS host,
+               bool_or(COALESCE(p.is_own_wallet, false)) AS own,
+               bool_or(p.tx IS NOT NULL) AS has_seller_plan_ledger
+        FROM seller_plan_grants g
+        LEFT JOIN x402_overage_payments p
+          ON p.payer = g.payer AND p.route = ${SELLER_PLAN_ROUTE}
+        WHERE g.period_end > now()
+          AND lower(g.host) IN (${sql.join(
+            hosts.map((h) => sql`${h}`),
+            sql`, `,
+          )})
+        GROUP BY g.host
+      `),
+    );
+    const out = new Map<string, SellerPlanActiveGrantClass>();
+    for (const row of rows) {
+      out.set(row.host.toLowerCase(), {
+        own: isTrue(row.own),
+        hasSellerPlanLedger: isTrue(row.has_seller_plan_ledger),
+      });
+    }
+    return out;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return new Map();
+    throw error;
+  }
 }
 
 export async function loadSellerPlanWeek(db: AppDb, weekStart: string, weekEnd: string): Promise<SellerPlanWeekRows | null> {

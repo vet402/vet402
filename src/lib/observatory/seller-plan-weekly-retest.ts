@@ -7,8 +7,11 @@
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 
+import { loadActiveSellerPlanGrantClasses } from "@/lib/billing/seller-plan-weekly";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { sellerHostSql } from "@/lib/sellers/host";
+
+import { MAX_PER_PURCHASE_UNITS } from "./max-purchase-units";
 
 import { BLIND_WALLET_KEY_ENV, normalizeObservatoryPrivateKey } from "./blind-purchase";
 import { publicPurchaseVisible } from "./blind";
@@ -50,8 +53,19 @@ async function cheapestListing(db: Exec, host: string, maxUnits: bigint): Promis
   return row ?? null;
 }
 
-/** 週1回の自動の測り直しで1回に払う上限（$0.25・特命 2026-12-16 の決定）。全体の上限 maxUnits より小さい方を使う。 */
+/** 週1回の自動の測り直しで1回に払う既定上限（$0.25）。外部が払った有効枠のみ MAX_PER_PURCHASE_UNITS まで引き上げる。 */
 export const SELLER_PLAN_WEEKLY_MAX_UNITS = 250_000n;
+
+/** 1 host・1 回の週次測り直しで使う上限（maxUnits より大きくしない）。台帳が読めない・own・台帳無しは $0.25。 */
+export function sellerPlanWeeklyRetestCapUnits(
+  maxUnits: bigint,
+  grantClass: { own: boolean; hasSellerPlanLedger: boolean } | undefined,
+): bigint {
+  const paidExternal =
+    grantClass !== undefined && grantClass.hasSellerPlanLedger && !grantClass.own;
+  const hostCap = paidExternal ? MAX_PER_PURCHASE_UNITS : SELLER_PLAN_WEEKLY_MAX_UNITS;
+  return maxUnits < hostCap ? maxUnits : hostCap;
+}
 
 /** 枠の付与からの週番号（0 始まり）。同じ週は同じ id、次の週は新しい id。 */
 export function sellerPlanWeeklyWeekIndex(periodStartMs: number, nowMs: number): number {
@@ -320,9 +334,9 @@ export async function sellerPlanWeeklyRetestRequests(
   const grantByHost = new Map(
     (await activePlanGrantRows(db, planHosts)).map((row) => [row.host.toLowerCase(), row] as const),
   );
+  const grantClassByHost = await loadActiveSellerPlanGrantClasses(db, planHosts);
   const out: SellerRetestRequest[] = [];
   const requestedOn = todayUtc;
-  const cap = maxUnits < SELLER_PLAN_WEEKLY_MAX_UNITS ? maxUnits : SELLER_PLAN_WEEKLY_MAX_UNITS;
 
   for (const host of hostOrder) {
     if (out.length >= maxHostsPerRun) break;
@@ -346,6 +360,7 @@ export async function sellerPlanWeeklyRetestRequests(
     ) {
       continue;
     }
+    const cap = sellerPlanWeeklyRetestCapUnits(maxUnits, grantClassByHost.get(host));
     const listing = await cheapestListing(db, host, cap);
     // SQL の絞り込みに加えてここでも上限を確かめる（価格が数で読めない行・上限超えは入れない）
     if (!listing || !/^[1-9][0-9]{0,17}$/.test(listing.price_amount) || BigInt(listing.price_amount) > cap) continue;

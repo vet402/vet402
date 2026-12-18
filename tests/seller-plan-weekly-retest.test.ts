@@ -26,6 +26,11 @@ import {
 /** 試験用の週次スケジュール塩（本番の鍵は読まない）。 */
 const TEST_SCHEDULING_PEPPER = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
+/** 台帳が無い付与（週次上限 $0.25 のまま）。 */
+function undeterminedGrantClass(host: string) {
+  return [{ host, own: false, has_seller_plan_ledger: false }];
+}
+
 const HOST_A = "alpha.example";
 const HOST_B = "beta.example";
 const HOST_C = "gamma.example";
@@ -175,6 +180,7 @@ test("sellerPlanWeeklyRetestRequests picks the cheapest buyable listing", async 
           },
         ];
       }
+      if (n === 3) return undeterminedGrantClass(HOST_A);
       return [
         {
           resource_url: `https://${HOST_A}/cheap`,
@@ -196,10 +202,10 @@ test("sellerPlanWeeklyRetestRequests picks the cheapest buyable listing", async 
   assert.equal(rows[0]!.amountUnits, "2500");
   assert.equal(rows[0]!.requestedBy, "vet402");
   assert.match(rows[0]!.id, new RegExp(`^${SELLER_PLAN_WEEKLY_REQUEST_PREFIX}${HOST_A}:`));
-  assert.equal(n, 3);
+  assert.equal(n, 4);
 });
 
-test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 weekly cap", async () => {
+test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 weekly cap when grant class is undetermined", async () => {
   let n = 0;
   const db = {
     async execute() {
@@ -215,6 +221,7 @@ test("sellerPlanWeeklyRetestRequests never queues a listing above the $0.25 week
           },
         ];
       }
+      if (n === 3) return undeterminedGrantClass(HOST_A);
       return [
         {
           resource_url: `https://${HOST_A}/cheap`,
@@ -258,6 +265,7 @@ test("sellerPlanWeeklyRetestRequests respects SELLER_PLAN_PRIORITY_SLOTS_PER_RUN
           ends_on: "2027-01-01",
         }));
       }
+      if (n === 3) return hosts.map((host) => ({ host, own: false, has_seller_plan_ledger: false }));
       return [
         {
           resource_url: "https://x/",
@@ -274,7 +282,7 @@ test("sellerPlanWeeklyRetestRequests respects SELLER_PLAN_PRIORITY_SLOTS_PER_RUN
     schedulingPepper: TEST_SCHEDULING_PEPPER,
   });
   assert.equal(rows.length, SELLER_PLAN_PRIORITY_SLOTS_PER_RUN);
-  assert.equal(n, 2 + SELLER_PLAN_PRIORITY_SLOTS_PER_RUN);
+  assert.equal(n, 3 + SELLER_PLAN_PRIORITY_SLOTS_PER_RUN);
 });
 
 test("sellerPlanWeeklyWeekIndex: each week in the plan period gets its own request id suffix", () => {
@@ -308,6 +316,7 @@ test("sellerPlanWeeklyRetestRequests: completing week 0 does not block week 1 in
           },
         ];
       }
+      if (n === 3) return undeterminedGrantClass(HOST_A);
       return [
         {
           resource_url: `https://${HOST_A}/cheap`,
@@ -371,6 +380,7 @@ test("sellerPlanWeeklyRetestRequests fills slots from later hosts when earlier a
           ends_on: "2027-01-01",
         }));
       }
+      if (n === 3) return hosts.map((host) => ({ host, own: false, has_seller_plan_ledger: false }));
       listingQueries++;
       if (listingQueries === 5) {
         return [
