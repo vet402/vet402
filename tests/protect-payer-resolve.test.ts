@@ -38,7 +38,7 @@ const emptyRpc: ProtectRpc = {
 test("tier2 falls back to batch row tx when item tx is null", async () => {
   const item = sampleRow({ captureTxHash: null });
   const batch = sampleRow({ itemIndex: null, captureTxHash: TX });
-  let seen: string[] = [];
+  const seen: string[] = [];
   const rpc: ProtectRpc = {
     async getTransactionReceipt(h) {
       seen.push(h);
