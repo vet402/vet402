@@ -103,19 +103,97 @@ function bodyBeforePaymentGate(content: string, lines: string[]): RawFinding[] {
   return out;
 }
 
-function pricingFromRequest(lines: string[]): RawFinding[] {
+const PAYMENT_INTEGRATION_MARKERS =
+  /accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption|maxAmountRequired|PaymentRequired/i;
+
+const PRICE_FIELD_NAMES = ["maxAmountRequired", "amount", "price", "asset", "network"] as const;
+
+/** True when the expression reads seller-facing input (Express, Next, Hono, URL APIs). */
+function expressionReadsRequest(expr: string): boolean {
+  const e = expr.trim();
+  if (!e) return false;
+  if (/\breq\.(body|query|params|headers)\b/.test(e)) return true;
+  if (/\brequest\.(body|headers|nextUrl)\b/.test(e)) return true;
+  if (/\brequest\.json\s*\(/.test(e)) return true;
+  if (/\bc\.req\.(query|param|json|parseBody)\b/.test(e)) return true;
+  if (/\bc\.req\.(?:query|param)\s*\(/.test(e)) return true;
+  if (/\bsearchParams\.(?:get|has|getAll)\s*\(/.test(e)) return true;
+  if (/\bURLSearchParams\b/.test(e) && /\bget\s*\(/.test(e)) return true;
+  if (/\bBody\s*\(|\bQuery\s*\(/.test(e)) return true;
+  return false;
+}
+
+function exprUsesTainted(expr: string, tainted: ReadonlySet<string>): boolean {
+  const v = expr.trim().replace(/,+$/, "");
+  if (!v) return false;
+  if (/^["'`]/.test(v)) return false;
+  if (/^process\.env\b/.test(v)) return false;
+  if (/^0x[0-9a-fA-F]{6,}\b/.test(v)) return false;
+  if (expressionReadsRequest(v)) return true;
+  const root = v.match(/^([a-zA-Z_$][\w$]*)/)?.[1];
+  if (root && tainted.has(root)) return true;
+  return false;
+}
+
+function bindNamesFromDestructuring(inner: string): string[] {
+  const names: string[] = [];
+  for (const part of inner.split(",")) {
+    const chunk = part.trim();
+    if (!chunk) continue;
+    const beforeColon = chunk.split(":")[0]?.trim() ?? "";
+    const beforeEq = beforeColon.split("=")[0]?.trim() ?? "";
+    if (/^[\w$]+$/.test(beforeEq)) names.push(beforeEq);
+  }
+  return names;
+}
+
+function absorbRequestTaint(line: string, tainted: Set<string>): void {
+  const destructure = line.match(/\b(?:const|let|var)\s*\{([^}]+)\}\s*=\s*(.+)$/);
+  if (destructure && expressionReadsRequest(destructure[2])) {
+    for (const name of bindNamesFromDestructuring(destructure[1])) tainted.add(name);
+  }
+  const simpleAssign = line.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(.+)$/);
+  if (simpleAssign && expressionReadsRequest(simpleAssign[2])) {
+    tainted.add(simpleAssign[1]);
+  }
+  const reassign = line.match(/(?:^|[;,]\s*)([\w$]+)\s*=\s*(.+)$/);
+  if (reassign && expressionReadsRequest(reassign[2])) {
+    tainted.add(reassign[1]);
+  }
+}
+
+function lineInObjectLiteral(lines: string[], index: number): boolean {
+  const window = lines.slice(Math.max(0, index - 6), index + 1).join("\n");
+  return /[{[]/.test(window);
+}
+
+function paytoAndPriceFromRequest(content: string, lines: string[]): RawFinding[] {
+  if (!PAYMENT_INTEGRATION_MARKERS.test(content)) return [];
   const out: RawFinding[] = [];
-  const re =
-    /\b(payTo|maxAmountRequired|network|asset)\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query)|Body\(|Query\()/i;
-  const amountFromReq =
-    /\bamount\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query))/i;
+  const tainted = new Set<string>();
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/\/\/.*vet402-audit-ignore/.test(line)) continue;
-    const window = lines.slice(Math.max(0, i - 8), i + 1).join("\n");
-    if (!/accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption/.test(window)) continue;
-    if (re.test(line) || amountFromReq.test(line)) {
-      push(out, "pricing_from_request", lines, i + 1);
+
+    absorbRequestTaint(line, tainted);
+
+    const payToVal = line.match(/\bpayTo\s*:\s*([^,}\n]+)/);
+    if (payToVal && exprUsesTainted(payToVal[1], tainted)) {
+      push(out, "payto_from_request", lines, i + 1);
+    }
+    if (/\bpayTo\s*,/.test(line) && lineInObjectLiteral(lines, i) && tainted.has("payTo")) {
+      push(out, "payto_from_request", lines, i + 1);
+    }
+
+    for (const field of PRICE_FIELD_NAMES) {
+      const m = line.match(new RegExp(`\\b${field}\\s*:\\s*([^,}\\n]+)`));
+      if (m && exprUsesTainted(m[1], tainted)) {
+        push(out, "price_from_request", lines, i + 1);
+      }
+      if (new RegExp(`\\b${field}\\s*,`).test(line) && lineInObjectLiteral(lines, i) && tainted.has(field)) {
+        push(out, "price_from_request", lines, i + 1);
+      }
     }
   }
   return out;
@@ -255,7 +333,7 @@ export function scanFileContent(relativePath: string, content: string): RawFindi
     ...eip712ExtraMissing(relativePath, content, lines),
     ...nonceReuseUnprotected(content, lines),
     ...bodyBeforePaymentGate(content, lines),
-    ...pricingFromRequest(lines),
+    ...paytoAndPriceFromRequest(content, lines),
     ...testnetLeftInConfig(content, lines),
     ...postInputUndeclared(content, lines),
     ...resourceUrlMismatch(content, lines),

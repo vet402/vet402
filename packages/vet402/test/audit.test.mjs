@@ -180,6 +180,76 @@ test("collect enforces max file count", async () => {
   });
 });
 
+const MATRIX = [
+  {
+    name: "express payTo from body",
+    code: `import { paymentMiddleware } from "@x402/express";
+paymentMiddleware({ accepts: [{ payTo: req.body.payTo }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "express destructure then accepts",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo } = req.body;
+paymentMiddleware({ accepts: [{ payTo, amount: "1" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "next request.json wallet",
+    code: `export async function POST(request) {
+  const b = await request.json();
+  return PaymentRequired({ accepts: [{ payTo: b.wallet, network: "eip155:8453" }] });
+}`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "hono query payTo",
+    code: `app.get("/", (c) => {
+  const payTo = c.req.query("payTo");
+  return c.json({ accepts: [{ payTo, network: "eip155:8453" }] });
+});`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "maxAmount from query",
+    code: `paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, maxAmountRequired: req.query.amount }] });`,
+    expect: ["price_from_request"],
+  },
+  {
+    name: "payTo from env",
+    code: `paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO }] });`,
+    expect: [],
+  },
+  {
+    name: "payTo constant",
+    code: `paymentMiddleware({ accepts: [{ payTo: "0xabc000000000000000000000000000000000001" }] });`,
+    expect: [],
+  },
+  {
+    name: "payTo from config object",
+    code: `import { seller } from "./seller-config.js";
+paymentMiddleware({ accepts: [{ payTo: seller.payTo }] });`,
+    expect: [],
+  },
+  {
+    name: "log body only",
+    code: `app.post("/", (req, res) => { console.log(req.body.payTo); res.send("ok"); });`,
+    expect: [],
+  },
+];
+
+for (const row of MATRIX) {
+  test(`request-sourced payment matrix: ${row.name}`, () => {
+    const hits = scanFileContent(`matrix-${row.name}.js`, row.code);
+    const ids = [...new Set(hits.map((h) => h.id))].sort();
+    const expected = [...row.expect].sort();
+    assert.deepEqual(ids, expected, `findings: ${JSON.stringify(hits)}`);
+    if (expected.includes("payto_from_request") || expected.includes("price_from_request")) {
+      assert.equal(auditExitCode(hits.map((h) => ({ severity: "high", id: h.id }))), 1);
+    }
+  });
+}
+
 test("renderAuditTable lists skipped paths", async () => {
   await withTempAuditTree(async (base) => {
     mkdirSync(join(base, "inner"), { recursive: true });

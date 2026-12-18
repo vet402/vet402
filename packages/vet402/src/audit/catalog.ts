@@ -52,9 +52,16 @@ export const AUDIT_RULES: readonly AuditRuleMeta[] = [
     fixFirstKey: "price_mismatch",
   },
   {
-    id: "pricing_from_request",
+    id: "payto_from_request",
     severity: "high",
-    fix: "Take payTo, asset, network and amount from catalog or env, not from the incoming request.",
+    fix: "Set payTo from seller config or env, not from req body, query, params, headers or parsed JSON on the request.",
+    learnMoreUrl: METHODOLOGY,
+    fixFirstKey: "payto_mismatch",
+  },
+  {
+    id: "price_from_request",
+    severity: "high",
+    fix: "Set amount, maxAmountRequired, price, asset and network from catalog or env, not from the incoming request.",
     learnMoreUrl: METHODOLOGY,
     fixFirstKey: "price_mismatch",
   },

@@ -62,6 +62,8 @@ Exit codes: **0** when no **high** static findings remain, **1** when at least o
 
 Each finding names an id, severity, file and line, a one-line fix, and a link to the public fix-first or methodology page vet402 uses when a purchase fails that way. When vet402's public fix-first board groups a related paid failure, the report can also name that group and how many listings it had at generation time.
 
+High-severity request-sourcing checks include `payto_from_request` (payTo taken from req body, query, params, headers or parsed JSON) and `price_from_request` (amount, maxAmountRequired, price, asset or network taken the same way). payTo and price must come from seller config or env, not from what the client sent.
+
 `--sarif` prints SARIF 2.1.0 for GitHub code scanning. Upload the file from CI with `github/codeql-action/upload-sarif` (category `vet402-audit`).
 
 The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. The hosted MCP at vet402.com does not, so seller source never leaves your machine through MCP.
