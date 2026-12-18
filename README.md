@@ -323,7 +323,9 @@ curl -L -H "Authorization: Bearer $DEV_API_KEY" \
 npm run db:push
 
 # Create a production API key
-npm run api-key:create -- --plan free --name "my app"
+# --owner-relation is required: self | related | external | prezenti_grantee
+# (docs/operations/api-key-owner-relation.md)
+npm run api-key:create -- --owner-relation self --plan free --name "my app"
 ```
 
 **Production:** set `APP_ENV=production` explicitly (do not rely on `NODE_ENV` alone).
@@ -413,7 +415,7 @@ cd packages/mcp-server
 npm install && npm run build
 ```
 
-Tools: `check_agent_trust`, `check_wallet_trust`, `check_payee_trust`, `explain_trust_score`, `attest_x402_payment`, `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `diagnose_x402_url`
+Tools: `check_agent_trust`, `check_wallet_trust`, `check_payee_trust`, `explain_trust_score`, `attest_x402_payment`, `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `diagnose_x402_url`, `audit_seller_code`
 
 See [MCP setup](./docs/mcp-setup.md) for Cursor / Claude Desktop configuration.
 

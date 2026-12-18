@@ -34,6 +34,7 @@ afterEach(() => {
     else process.env[key] = value;
   }
   __setDbForTests(null);
+  mock.timers.reset();
 });
 
 test("production uses API_KEY_PEPPER when DASHBOARD_SESSION_PEPPER is unset", async () => {
@@ -97,6 +98,9 @@ test("legacy session cookie resolves once and upgrades stored token_hash to HMAC
   process.env.DASHBOARD_SESSION_PEPPER = "test-session-pepper";
   const token = "c".repeat(64);
   const apiKeyId = "00000000-0000-0000-0000-000000000010";
+  // Pin the clock before the cutoff: this case is about the window when legacy hashes are still accepted.
+  // It started failing on the real clock once LEGACY_DASHBOARD_SESSION_HASH_UNTIL passed (2026-12-16T00:00Z).
+  mock.timers.enable({ apis: ["Date"], now: new Date(LEGACY_DASHBOARD_SESSION_HASH_UNTIL.getTime() - 60_000) });
   const legacyHash = createHash("sha256")
     .update(`legacy-dashboard-secret:${token}`)
     .digest("hex");

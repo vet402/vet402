@@ -106,6 +106,21 @@ export function FixFirstPreview({ board }: { board: SellerBoard }) {
           {failed} of {paid} paid listings did not deliver in the latest attempt (full counts load with the board).
         </p>
       ) : null}
+      <h2 className="sec-head mt-8">
+        <span className="sec-no">·</span>
+        <span>Check your integration before deploy</span>
+      </h2>
+      <p className="doc-p text-sm text-brand-lift">
+        Run{" "}
+        <code className="text-brand">npx vet402 audit ./path-to-your-x402-code</code> on the machine that holds your
+        seller source. vet402 reads those files locally and points each finding at the same failure modes this page
+        groups from real purchases. Add <code className="text-brand">--live https://your-staging-url</code> to fold in
+        the unpaid lint probe from{" "}
+        <a href="/docs/seller-ci" className="underline">
+          seller CI
+        </a>
+        .
+      </p>
     </article>
   );
 }

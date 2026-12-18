@@ -10,6 +10,7 @@ It also matches the sellers it paid to registered ERC-8004 agents. A seller chec
 - L1 delivered share (`l1Rates` on https://vet402.com/api/v1/observatory/state): `deliveredOfAttemptsPct` (delivered over `l1.attempts`), `deliveredOfNotHeldPct` (delivered over attempts minus `l1.inconclusive`), and `deliveredOfFinalOutcomePct` (delivered over attempts minus `l1.inconclusive` minus `l1.awaitingReread`), each denominator minus `l1.settledResultUnseen` since rate_formula ratio-pct1-v2 (rules 2026-12-08.1). Numerators and denominators are `l1.delivered` and `l1Rates.denominators`. The same three rows appear in a table on https://vet402.com/ and https://vet402.com/observatory/state. Cite `retrievedAt` from the state JSON.
 - Measurement age (`measurementAge` on the same state JSON): L0 buckets by time since the latest probe on each active catalog record in the coverage7d population, plus p50 and p90 hours among probed records, and L1 days since the latest paid attempt per resource key with a count bought within 30 days.
 - Endpoints attempted (`l1.endpointsAttempted`) and endpoints with at least one delivery (`l1.endpointsDelivered`): same state JSON. HTML: https://vet402.com/observatory/state
+- Catalog usability breakdown (`catalogUsability` on the same state JSON): `totalOnRecord` matches `totalEndpoints`, `onTemporaryHost` counts hosts on pooled tunnel suffixes from `registered-domain.ts`, `l0PassActive` matches `publishedPassActive`, and `endpointsDelivered` matches `l1.endpointsDelivered`. Each count also appears under `catalogUsability.figures` with `asOf`, `glossaryId`, and `definitionUrl` pointing at https://vet402.com/observatory/glossary. HTML: https://vet402.com/observatory/state and https://vet402.com/observatory
 - ERC-8004 agents matched to a payTo vet402 paid: `erc8004` in the same state JSON, by chain. HTML: https://vet402.com/observatory/erc8004. Definition: https://vet402.com/erc-8004
 - Purchase ledger CSV (`days` from 1 to 366, default window 90 days): https://vet402.com/api/v1/observatory/export.csv?days=366
 
@@ -82,7 +83,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [Monthly ledger freezes](https://vet402.com/reports): one frozen purchase ledger per closed UTC month, from the 1st of the next month, with the CSV body and a SHA-256. Per month: https://vet402.com/reports/YYYY-MM, CSV at https://vet402.com/api/v1/reports/YYYY-MM.csv, summary at https://vet402.com/api/v1/reports/YYYY-MM.json
 - [Corrections log](https://vet402.com/corrections) and JSON: https://vet402.com/api/v1/observatory/corrections
 - [Purchase evidence pack](https://github.com/vet402/vet402/blob/main/docs/evidence-pack.md): `GET https://vet402.com/api/v1/evidence/{purchaseId}` returns signed JSON for one L1 purchase (the export.csv columns, pay_to, judgment, monthly freeze reference). `?format=kleros` (ERC-1497 evidence) or `?format=erc8183` (ERC-8183 attachment) return draft dispute shapes.
-- [Seller plan](https://vet402.com/sellers/plan): planned seller plan at $99/month per seller. The page records an email. vet402 does not take payment there. Paying does not change a verdict.
+- [Seller plan](https://vet402.com/sellers/plan): $29, $99, or $299 for 30 days for one host. vet402 sets the price from Base USDC paid to that host in the last 30 days. The plan does not renew by itself. Paying does not change a verdict.
 - [Risk data](https://vet402.com/data/risk): a planned per-seller package of delivery rows, verdicts, signed receipts, and sealed-day anchors. vet402 has not published a price and does not take payment on that page.
 
 ## Chains
@@ -114,7 +115,9 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 
 ## Pro
 
+- Pay 49 USDC on Base for 30 days of Pro with no API key, no card and no renewal: POST /api/v1/billing/pro/keyless (x402 v2, exact, eip155:8453). https://vet402.com/api/v1/billing/pro/keyless
 - [Pro](https://vet402.com/pricing): Or pay 49 USDC on Base for 30 days of Pro, no card and no renewal: POST /api/v1/billing/pro/usdc with your API key (x402, exact). https://vet402.com/docs/api#post-api-v1-billing-pro-usdc
+- The x402Client in @x402/core (used by @x402/fetch) refuses to sign a payment above $1 by default, so a buyer paying 49 USDC for Pro raises that cap in the client config: spendControls: { maxAmountPerPayment: "$49" }.
 
 ## API discovery
 
@@ -143,6 +146,7 @@ Every number on this site moves, so it is published with the schedule that moves
   - `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/accuracy`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
+  - `GET /api/v1/observatory/purchases-by-day`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.

@@ -54,6 +54,7 @@ import { buildLedgerIndex } from "../src/lib/surface-canary/ledger";
 import { buildPools, PoolCursor, seedFor, TYPES_FOR_VERDICT, type Candidate, type SampleType } from "../src/lib/surface-canary/sample";
 // MCP の道具が叩く呼び出しそのもの（index.ts はサーバを起動するので import しない。応答の写し方は下の mcpView）。
 import { resourceDecision } from "../packages/mcp-server/src/resource-decision";
+import { canaryApiHeaders, monitorApiKey } from "../src/lib/surface-canary/api-auth";
 import { refusalReasonCodes } from "../packages/mcp-server/src/decision";
 
 const BASE = (process.env.VET402_BASE_URL ?? "https://vet402.com").replace(/\/$/, "");
@@ -102,6 +103,8 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Pr
     if (isDecision) lastDecisionAt = lastAt;
     const headers = new Headers(init?.headers);
     headers.set("user-agent", UA);
+    // 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）に止められないよう、鍵があれば vet402 の /api/v1/ にだけ付ける（UA では外れない）。
+    for (const [k, v] of Object.entries(canaryApiHeaders(url, BASE, monitorApiKey()))) if (!headers.has(k)) headers.set(k, v);
     let res: Response;
     try {
       res = await realFetch(input, { ...init, headers, redirect: "follow", signal: AbortSignal.timeout(Math.min(TIMEOUT_MS, Math.max(1, remainingMs()))) });

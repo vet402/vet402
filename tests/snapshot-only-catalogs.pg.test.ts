@@ -18,13 +18,13 @@ if (!TEST_DB) {
     const day = "2026-11-15";
     await recordSnapshotOnlyCatalog(
       db,
-      "rail402_discovery",
+      "payai_discovery",
       { items: [], totalCount: 28, fetchedCount: 28, complete: true },
       day,
     );
-    await recordSnapshotOnlyCatalog(db, "rail402_discovery", null, day);
+    await recordSnapshotOnlyCatalog(db, "payai_discovery", null, day);
     const row = await db.execute(
-      sql`SELECT total_count, fetched_count, complete FROM x402_catalog_snapshots WHERE source = 'rail402_discovery' AND snapshot_date = ${day}`,
+      sql`SELECT total_count, fetched_count, complete FROM x402_catalog_snapshots WHERE source = 'payai_discovery' AND snapshot_date = ${day}`,
     );
     const r = (Array.isArray(row) ? row : (row as { rows: unknown[] }).rows)[0] as { total_count: number; complete: boolean };
     assert.equal(Number(r.total_count), 28);

@@ -73,6 +73,26 @@ export const ownerUsage = pgTable(
   (t) => [uniqueIndex("owner_usage_user_period_unique").on(t.userId, t.period)],
 );
 
+/**
+ * 無料の鍵の月の枠の通知（2026-12-16）。口座・月・段（quota80 / quota100）ごとに 1 行、最初の 1 回だけ。
+ * 週次の Pro の集計（weekly-pro-meter.ts）が、通知から 30 日以内の Pro の購入を口座ごとに数える。
+ * 持つのは口座の id・月・段・時刻だけ。SQL: scripts/sql/2026-12-16-quota-notices.sql
+ */
+export const quotaNotices = pgTable(
+  "quota_notices",
+  {
+    accountId: uuid("account_id").notNull(),
+    period: text("period").notNull(),
+    level: text("level").notNull(),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "quota_notices_pk", columns: [t.accountId, t.period, t.level] }),
+    index("quota_notices_notified_idx").on(t.notifiedAt),
+    check("quota_notices_level_check", sql`${t.level} IN ('quota80', 'quota100')`),
+  ],
+);
+
 export const ipRateLimits = pgTable("ip_rate_limits", {
   bucketKey: text("bucket_key").primaryKey(),
   count: bigint("count", { mode: "number" }).notNull().default(0),
@@ -187,6 +207,7 @@ export const apiKeys = pgTable(
     firstUsedAt: timestamp("first_used_at", { withTimezone: true }),
     /**
      * 鍵の持ち主と vet402 の関係。運用者が手で付ける。NULL は未分類。
+     * 2026-12-14: createApiKey は同じ user_id の鍵（失効した鍵も含む）の値（1 種類のときだけ）を新しい鍵に写す（api-keys.ts）。
      * self / related / external / prezenti_grantee。メールからは推測しない。
      * scripts/sql/2026-10-26-decision-usage-chain.sql・prezenti_grantee は 2026-10-28-owner-relation-prezenti-grantee.sql
      */
@@ -1710,6 +1731,24 @@ export const mppUsedSignatures = pgTable("mpp_used_signatures", {
 });
 
 /**
+ * 2026-12-14（特命A 案1）: 鍵なしの上限を超えた decision の MPP（Solana・先払い）で、判定を返せなかった支払い。
+ * 申し出により手で返金する（自動では送金しない）。返金したら refunded_at と refund_tx を埋める。
+ * SQL: scripts/sql/2026-12-14-mpp-unused-prepaid.sql
+ */
+export const mppUnusedPrepaid = pgTable("mpp_unused_prepaid", {
+  signature: text("signature").primaryKey(),
+  network: text("network").notNull(),
+  payer: text("payer"),
+  recipient: text("recipient").notNull(),
+  amountAtomic: text("amount_atomic").notNull(),
+  route: text("route").notNull(),
+  reason: text("reason").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  refundedAt: timestamp("refunded_at", { withTimezone: true }),
+  refundTx: text("refund_tx"),
+});
+
+/**
  * Paid routes and future anonymous overage revenue (2026-11-30). SQL: scripts/sql/2026-11-30-paid-check.sql
  * 2026-12-11 D1 B1: 一意キーは payment_key（network:payer:nonce）。payment_key が NULL の行どうしだけ tx で一意。
  * SQL: scripts/sql/2026-12-11-ledger-payment-key.sql
@@ -2002,6 +2041,44 @@ export const siteEventsDaily = pgTable(
 );
 
 /**
+ * seller_page_views_daily（2026-12-12）— /sellers/<host> の来訪を (UTC 日, host, 件数) だけで数える。
+ * host は売り手の一覧（sellerHostIsListed）にあるものだけ。IP・User-Agent・ハッシュ・cookie は持たない。
+ * site_events_daily の path 集計とは別。公開の API には出さない。
+ * 保持は 400 日（log-retention の purge が消す）。
+ * SQL: scripts/sql/2026-12-12-seller-page-views-daily.sql
+ */
+export const sellerPageViewsDaily = pgTable(
+  "seller_page_views_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    host: text("host").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.host] }), index("seller_page_views_daily_day_idx").on(t.day)],
+);
+
+/**
+ * host_lookup_daily（2026-12-14）— 調べられた先の host ごとに、(UTC 日, host, 呼び手の種類, 件数) だけを足す。
+ * 数える口は /api/v1/check・/check の頁・/api/v1/decision・/api/v1/resources/{id}/decision・MCP の url を受ける道具
+ * （src/lib/api/host-lookup.ts）。host は censusHostSql と同じ規則。caller_kind は self-monitor・keyed・mcp・crawler・site・
+ * browser・other の 7 語だけ。IP・その hash・URL のパス・クエリ・鍵 id・user_id は持たない。
+ * SQL: scripts/sql/2026-12-14-host-lookup-daily.sql
+ */
+export const hostLookupDaily = pgTable(
+  "host_lookup_daily",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    host: text("host").notNull(),
+    callerKind: text("caller_kind").notNull(),
+    count: bigint("count", { mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ name: "host_lookup_daily_pk", columns: [t.day, t.host, t.callerKind] }),
+    index("host_lookup_daily_host_day_idx").on(t.host, t.day),
+  ],
+);
+
+/**
  * decision_usage_daily — 鍵ありの判定 API が 200 で答えた件数。日・鍵・チェーン。
  * api_usage の課金・上限とは別の表（あちらは触らない）。鍵を消しても残るよう外部キーは置かない。
  * 公開するときは鍵 id を出さない。公開値は decision_usage_monthly_published に一度固定する。
@@ -2137,6 +2214,25 @@ export const keylessWeekSalts = pgTable("keyless_week_salts", {
   weekStart: date("week_start", { mode: "string" }).primaryKey(),
   salt: text("salt").notNull(),
 });
+
+/**
+ * 鍵なし判定の日次分布（2026-12-12）。caller_hash = sha256(その日の塩 + IP)。IP は持たない。
+ * 塩は UTC 日が変わると消す。回数の行は 90 日。SQL: scripts/sql/2026-12-12-keyless-caller-daily.sql
+ */
+export const keylessDecisionDaySalts = pgTable("keyless_decision_day_salts", {
+  day: date("day", { mode: "string" }).primaryKey(),
+  salt: text("salt").notNull(),
+});
+
+export const keylessDecisionCallerDays = pgTable(
+  "keyless_decision_caller_days",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    callerHash: text("caller_hash").notNull(),
+    calls: integer("calls").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.callerHash] })],
+);
 
 /** One row per caller hash per UTC day (no IP, no UA). */
 export const keylessCallerDays = pgTable(

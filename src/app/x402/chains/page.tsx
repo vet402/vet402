@@ -140,11 +140,13 @@ export default async function ChainsHubPage() {
                 </Link>
                 <p className="doc-p mt-1">
                   {c.lead[0]} {c.lead[1]}
-                  {row
-                    ? ` This read: ${fmt(row.attempts)} paid attempts, ${fmt(row.settled)} settled, ${fmt(row.delivered)} delivered.`
-                    : readable
-                      ? " This read has no L1 row for this chain."
-                      : ""}
+                  {!c.l1Lane
+                    ? ""
+                    : row
+                      ? ` This read: ${fmt(row.attempts)} paid attempts, ${fmt(row.settled)} settled, ${fmt(row.delivered)} delivered.`
+                      : readable
+                        ? " This read has no L1 row for this chain."
+                        : ""}
                 </p>
               </li>
             );

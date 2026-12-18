@@ -23,3 +23,16 @@ export {
   type LintResult,
   type LintDialect,
 } from "./lint.js";
+export {
+  audit,
+  auditExitCode,
+  renderAuditTable,
+  AUDIT_RULES,
+  scanFileContent,
+  collectSourceFiles,
+  type AuditFinding,
+  type AuditOptions,
+  type AuditResult,
+  type AuditRuleMeta,
+  type AuditSeverity,
+} from "./audit.js";

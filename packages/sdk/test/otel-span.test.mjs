@@ -13,9 +13,9 @@ const { VouchClient } = await import("../dist/index.js");
 
 const exporter = new InMemorySpanExporter();
 context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
-const provider = new BasicTracerProvider();
-provider.addSpanProcessor(new SimpleSpanProcessor(exporter));
-provider.register();
+// sdk-trace-base 2.x: span processors go in the constructor, and register() is gone.
+const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+trace.setGlobalTracerProvider(provider);
 const tracer = trace.getTracer("vet402-sdk-test");
 
 test("active span receives vet402.* attributes", async () => {

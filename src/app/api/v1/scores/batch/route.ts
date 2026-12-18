@@ -13,6 +13,7 @@ import { scoreAgentById } from "@/lib/scoring/engine";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { withScoreDeprecationBody, withScoreDeprecationHeaders } from "@/lib/api/score-deprecation";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 const BATCH_CONCURRENCY = 3;
 
@@ -31,7 +32,7 @@ const batchSchema = z.object({
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
 
@@ -105,5 +106,8 @@ export async function POST(request: NextRequest) {
     ),
   );
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const POST = withKeyedUsage("rest:scores-batch", handlePOST);
+
 const __disallowed = exportDisallowedMethodHandlers(["POST"]);
 export const { GET, HEAD, PUT, PATCH, DELETE, OPTIONS } = __disallowed;

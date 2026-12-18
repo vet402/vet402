@@ -62,7 +62,42 @@ export type ClientUsageRoute =
   | "rest:find"
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE
-  | McpUsageRoute;
+  | McpUsageRoute
+  | typeof MCP_OTHER_TOOL_LIMIT_ROUTE
+  | KeyedRestUsageRoute;
+
+/**
+ * 2026-12-14: 鍵がないと通らない REST の口（guard.ts の authenticateApiRequest を通る口）。鍵つきの日次
+ * （client_usage_keyed_daily・client-usage-keyed.ts の withKeyedUsage）だけに書く。鍵なしの表には出てこない。
+ * 決まった語なので呼び手は増やせない（route の種類はこの一覧で止まる）。列は text なので migration は要らない。
+ */
+export const KEYED_REST_USAGE_ROUTES = [
+  "rest:agent-history",
+  "rest:agent-score",
+  "rest:check-batch",
+  "rest:event-outcome",
+  "rest:graph-payto",
+  "rest:guarantee-quote",
+  "rest:observatory-watch",
+  "rest:payee-history-flags",
+  "rest:payee-score",
+  "rest:payee-verdict-fast",
+  "rest:payments-x402",
+  "rest:scores-batch",
+  "rest:wallet-score",
+  "rest:watchlist",
+  "rest:watchlist-item",
+  "rest:watchlist-sellers",
+  "rest:webhooks",
+  "rest:webhook-item",
+] as const;
+export type KeyedRestUsageRoute = (typeof KEYED_REST_USAGE_ROUTES)[number];
+
+/**
+ * 2026-12-14: MCP の道具が日の上限に当たった行の route。数える道具（MCP_USAGE_ROUTES）はその名前で、それ以外の道具は
+ * この 1 つに寄せる（道具の名前は呼び手が選べるので、そのまま route にしない）。keyless_daily_limit の行だけに使う。
+ */
+export const MCP_OTHER_TOOL_LIMIT_ROUTE = "mcp:other_tool" as const;
 
 /**
  * 2026-12-06（SAFE_PAY A6）: @vet402/sdk の safePay が呼んだ鍵なしの REST の呼び出し。どのルート（resolve・decision・
@@ -137,6 +172,31 @@ export const RATE_LIMITED_CLIENT = "rate_limited";
  * 誰の呼び出しかは保存しない。分あたりの 429（rate_limited）とは別の行。
  */
 export const KEYLESS_DAILY_LIMIT_CLIENT = "keyless_daily_limit";
+/**
+ * 日の上限の本文の get_key_url（?ref=）から 7 日以内に鍵を作った回数（2026-12-13・src/lib/keyless-daily/limit-ref.ts）。
+ * 誰の鍵かは保存しない。公開の数（/stats・/api/v1/usage/weekly・client-usage-public）には出さない。
+ */
+export const KEYLESS_LIMIT_REF_KEY_CLIENT = "keyless_limit_ref_key";
+/**
+ * 2026-12-14: 鍵なしの日の無料枠をその UTC 日に使い切った呼び手の数（呼び手 1 人 1 日に 1 回。無料の最後の 1 回を数えた時）。
+ * route はその最後の 1 回の口。IP・ip_hash は持たない。週の表で keyless_caller_daily の 100 超えの数と並べる（食い違いを見る）。
+ */
+export const KEYLESS_DAILY_LIMIT_REACHED_CLIENT = "keyless_daily_limit_reached";
+/** 日の無料枠を使い切った呼び手が、同じ UTC 日に上限の後の 1 回払いを settle した回数（呼び手ごとに日に 1 回まで）。公開の数には出さない。 */
+export const KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT = "keyless_limit_paid_same_day";
+/**
+ * 日の上限まわりの社内の数（呼び出しの数ではない行）。200 の呼び出しの公開の数から除く（isKeylessLimitCounterClient）。
+ * keyless_daily_limit は週の表で keyless_daily_limit_calls として別に出す。あとの 2 つはどこにも出さない。
+ */
+export const KEYLESS_LIMIT_COUNTER_CLIENTS: readonly string[] = [
+  KEYLESS_DAILY_LIMIT_CLIENT,
+  KEYLESS_LIMIT_REF_KEY_CLIENT,
+  KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT,
+  KEYLESS_DAILY_LIMIT_REACHED_CLIENT,
+];
+export function isKeylessLimitCounterClient(client: string): boolean {
+  return KEYLESS_LIMIT_COUNTER_CLIENTS.includes(client);
+}
 /** 版を持たない決まった名前。呼び手が増やせないので、1 日の種類の上限（MAX_CLIENTS_PER_DAY）の外に置く。 */
 export const FIXED_CLIENTS: readonly string[] = [
   SELF_MONITOR_CLIENT,
@@ -146,6 +206,10 @@ export const FIXED_CLIENTS: readonly string[] = [
   OTHER_CLIENT,
   RATE_LIMITED_CLIENT,
   KEYLESS_DAILY_LIMIT_CLIENT,
+  // 2026-12-13: 日の上限からの鍵の作成と同じ日の支払い。決まった名前にしないと、版つきの種類が上限に達した日に other へ寄って公開の数に混ざる。
+  KEYLESS_LIMIT_REF_KEY_CLIENT,
+  KEYLESS_LIMIT_PAID_SAME_DAY_CLIENT,
+  KEYLESS_DAILY_LIMIT_REACHED_CLIENT,
 ];
 
 /** 版は数字 3 組の semver（各 1〜3 桁）だけ。その後ろは UA の終わりか空白・`(`・`;`。プレリリース等は other。 */
@@ -415,14 +479,28 @@ export function recordRateLimitedClientUsage(route: ClientUsageRoute): void {
 }
 
 /**
- * 鍵なし decision が日の枠を超えたときだけ呼ぶ（HTTP 402 でも 429 でも 1 回）。client は常に keyless_daily_limit。
- * route は呼ばれた口（rest:decision か decision）。ヘッダは読まない。IP・ip_hash・UA は渡さない。
+ * 鍵なしの呼び出しが日の枠を超えたときだけ呼ぶ（HTTP 402 でも 429 でも、MCP の isError でも 1 回）。client は常に keyless_daily_limit。
+ * route は呼ばれた口（HTTP は上限を掛けた口: rest:decision・decision、2026-12-14 から rest:check。MCP は mcp:<道具> か mcp:other_tool）。
+ * ヘッダは読まない。IP・ip_hash・UA は渡さない。
  * 失敗はログへ出して捨て、日の枠の返事には影響しない。
  */
 export function recordKeylessDailyLimitClientUsage(route: ClientUsageRoute): void {
   try {
     const now = new Date();
     runAfterResponse(() => upsertClientUsage(KEYLESS_DAILY_LIMIT_CLIENT, route, now));
+  } catch (error) {
+    logAndSwallowSafe("client_usage.schedule")(error);
+  }
+}
+
+/**
+ * 日の無料枠の最後の 1 回（数えた後の count が上限ちょうど）を数えたときだけ呼ぶ。client は常に keyless_daily_limit_reached。
+ * 同じ呼び手の同じ日は 1 回だけ（count が上限ちょうどになるのは 1 回）。IP・ip_hash・UA は渡さない。失敗は捨てる。
+ */
+export function recordKeylessDailyLimitReachedClientUsage(route: ClientUsageRoute): void {
+  try {
+    const now = new Date();
+    runAfterResponse(() => upsertClientUsage(KEYLESS_DAILY_LIMIT_REACHED_CLIENT, route, now));
   } catch (error) {
     logAndSwallowSafe("client_usage.schedule")(error);
   }

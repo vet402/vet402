@@ -1,0 +1,25 @@
+{
+  "x402Version": 2,
+  "error": "payment required: send PAYMENT-SIGNATURE (x402 v2)",
+  "resource": {
+    "url": "https://api.k-agentpay.com/v1/seoul/now?place=Myeongdong&lang=en",
+    "description": "Seoul real-time crowd level (fixture captured 2026-12-18, read-only shape for diagnose).",
+    "mimeType": "application/json"
+  },
+  "accepts": [
+    {
+      "scheme": "exact",
+      "network": "eip155:8217",
+      "amount": "1500000000000000000",
+      "asset": "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29",
+      "payTo": "0x1738EA3df9EE26c65037C6AC75e088c351BAaEb9",
+      "maxTimeoutSeconds": 60,
+      "extra": {
+        "name": "JPY Coin",
+        "version": "1",
+        "assetTransferMethod": "eip3009",
+        "priceYen": 1.5
+      }
+    }
+  ]
+}

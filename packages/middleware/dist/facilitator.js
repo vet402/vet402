@@ -1,0 +1,243 @@
+// ============================================================
+// @vet402/middleware/facilitator — one wrapper for an x402 facilitator.
+//
+// A facilitator already receives, for every payment, the seller's resource URL
+// and payTo in `paymentRequirements`. This file reads vet402's seller answer
+// (GET /check?url=…) for that URL and reports it, without changing how the
+// facilitator verifies or settles.
+//
+// Defaults are chosen so wiring it in can never stop a facilitator's payments:
+//   - mode "observe": the facilitator's own verify/settle answers are returned
+//     unchanged; the vet402 result goes to `onResult` only.
+//   - fail-open: a vet402 timeout, network error or non-200 is "unreadable",
+//     never a refusal. failMode "closed" is an explicit opt-in.
+//   - timeoutMs 150, enforced by the wrapper itself (not only by AbortSignal):
+//     under "observe" verify and settle never wait for vet402 at all; under
+//     "enforce" the lookup runs alongside the facilitator's own verify.
+// mode "enforce" refuses only on the recommendations in `blockOn`
+// (default ["BLOCK"]). WARN is never refused by default: vet402 caps sellers
+// without independent evidence below ALLOW by design, so refusing WARN would
+// refuse most sellers.
+//
+// vet402 never holds funds, never signs and never submits a transaction here.
+// Zero runtime dependencies.
+// ============================================================
+/** Seller URL from v1 requirements.resource or v2 payload.resource.url. */
+export function resourceUrlOf(requirements, payload) {
+    const v1 = httpsUrl(requirements.resource);
+    if (v1)
+        return v1;
+    if (payload && typeof payload === "object") {
+        const r = payload.resource;
+        if (r && typeof r === "object")
+            return httpsUrl(r.url);
+        return httpsUrl(r);
+    }
+    return null;
+}
+/** Rejects with a TimeoutError after ms even if the injected fetch ignores its AbortSignal. */
+function withDeadline(work, ms) {
+    let timer;
+    const deadline = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            const e = new Error("vet402 lookup deadline");
+            e.name = "TimeoutError";
+            reject(e);
+        }, ms);
+    });
+    return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+/** x402 v1 network names → CAIP-2. v2 already sends CAIP-2. */
+const V1_NETWORKS = {
+    base: "eip155:8453",
+    "base-sepolia": "eip155:84532",
+    ethereum: "eip155:1",
+    polygon: "eip155:137",
+    "polygon-amoy": "eip155:80002",
+    avalanche: "eip155:43114",
+    "avalanche-fuji": "eip155:43113",
+    arbitrum: "eip155:42161",
+    optimism: "eip155:10",
+};
+export function toCaip2(network) {
+    if (typeof network !== "string")
+        return null;
+    const n = network.trim();
+    if (/^[a-z0-9-]{3,8}:[A-Za-z0-9-]{1,64}$/.test(n))
+        return n;
+    return V1_NETWORKS[n.toLowerCase()] ?? null;
+}
+function normalizePayTo(payTo) {
+    return /^0x[0-9a-fA-F]{40}$/.test(payTo) ? payTo.toLowerCase() : payTo;
+}
+function httpsUrl(v) {
+    if (typeof v !== "string" || v.length > 2048)
+        return null;
+    try {
+        const u = new URL(v);
+        return u.protocol === "https:" ? u.toString() : null;
+    }
+    catch {
+        return null;
+    }
+}
+export function createFacilitatorGate(config) {
+    if (!config.apiUrl || !config.apiKey)
+        throw new Error("vet402 facilitator gate: apiUrl and apiKey are required");
+    const apiUrl = config.apiUrl.replace(/\/+$/, "");
+    const mode = config.mode ?? "observe";
+    const failMode = config.failMode ?? "open";
+    const timeoutMs = config.timeoutMs ?? 150;
+    const blockOn = new Set(config.blockOn ?? ["BLOCK"]);
+    const cacheMs = (config.cacheSeconds ?? 60) * 1000;
+    const now = config.now ?? (() => Date.now());
+    const fetchFn = config.fetch ?? globalThis.fetch;
+    const cache = new Map();
+    function finish(partial, requirements) {
+        let wouldBlock = false;
+        if (partial.outcome === "unreadable")
+            wouldBlock = failMode === "closed";
+        else if (partial.outcome === "checked") {
+            wouldBlock =
+                (partial.recommendation !== null && blockOn.has(partial.recommendation)) ||
+                    (config.blockOnPayToMismatch === true && partial.payToVerified === false);
+        }
+        const result = { ...partial, wouldBlock };
+        if (config.onResult) {
+            try {
+                config.onResult(result, requirements);
+            }
+            catch {
+                // the facilitator's logging must not change the payment path
+            }
+        }
+        return result;
+    }
+    const inflight = new Map();
+    async function compute(requirements, resource, network, key) {
+        const t0 = now();
+        const base = { resource, recommendation: null, notInCatalog: false, payToVerified: null };
+        const params = new URLSearchParams({ url: resource });
+        if (network)
+            params.set("network", network);
+        let body;
+        try {
+            const answer = await withDeadline((async () => {
+                const res = await fetchFn(`${apiUrl}/check?${params.toString()}`, {
+                    headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
+                    signal: AbortSignal.timeout(timeoutMs),
+                });
+                return res.ok ? { ok: true, body: (await res.json()) } : { ok: false, status: res.status };
+            })(), timeoutMs);
+            if (!answer.ok) {
+                return { ...base, outcome: "unreadable", reason: `vet402_http_${answer.status}`, latencyMs: now() - t0 };
+            }
+            body = answer.body;
+        }
+        catch (error) {
+            const reason = error instanceof Error && error.name === "TimeoutError" ? "vet402_timeout" : "vet402_unreachable";
+            return { ...base, outcome: "unreadable", reason, latencyMs: now() - t0 };
+        }
+        if (body === null || typeof body !== "object") {
+            return { ...base, outcome: "unreadable", reason: "vet402_bad_body", latencyMs: now() - t0 };
+        }
+        const rec = body.recommendation;
+        const recommendation = rec === "ALLOW" || rec === "WARN" || rec === "BLOCK" ? rec : null;
+        const notInCatalog = body.not_in_catalog === true;
+        let payToVerified = null;
+        if (network && typeof requirements.payTo === "string" && Array.isArray(body.verified_pay_to_by_network)) {
+            const onNetwork = body.verified_pay_to_by_network.filter((r) => !!r && typeof r === "object" && r.network === network &&
+                typeof r.pay_to === "string");
+            if (onNetwork.length > 0) {
+                const want = normalizePayTo(requirements.payTo);
+                const hit = onNetwork.some((r) => normalizePayTo(r.pay_to) === want);
+                // vet402 lists at most 10 recipients; a miss on a full list is "unknown", not "mismatch".
+                payToVerified = hit ? true : body.verified_pay_to_by_network.length >= 10 ? null : false;
+            }
+        }
+        const reason = notInCatalog
+            ? "not_in_catalog"
+            : recommendation === null
+                ? "no_recommendation"
+                : `recommendation_${recommendation.toLowerCase()}`;
+        const result = {
+            outcome: "checked",
+            recommendation,
+            notInCatalog,
+            payToVerified,
+            reason,
+            resource,
+            latencyMs: now() - t0,
+        };
+        if (cacheMs > 0) {
+            cache.set(key, { at: now(), result });
+            if (cache.size > 5000)
+                cache.delete(cache.keys().next().value);
+        }
+        return result;
+    }
+    async function lookup(requirements, payload) {
+        const resource = resourceUrlOf(requirements, payload);
+        if (!resource) {
+            return finish({ resource: null, recommendation: null, notInCatalog: false, payToVerified: null, outcome: "skipped", reason: "no_https_resource", latencyMs: 0 }, requirements);
+        }
+        const network = toCaip2(requirements.network);
+        const key = `${resource}\n${network ?? ""}\n${typeof requirements.payTo === "string" ? requirements.payTo : ""}`;
+        if (cacheMs > 0) {
+            const hit = cache.get(key);
+            if (hit && now() - hit.at < cacheMs)
+                return finish({ ...hit.result }, requirements);
+        }
+        // verify and settle for the same payment share one lookup when they overlap.
+        let pending = inflight.get(key);
+        if (!pending) {
+            pending = compute(requirements, resource, network, key).finally(() => inflight.delete(key));
+            inflight.set(key, pending);
+        }
+        return finish({ ...(await pending) }, requirements);
+    }
+    return { check: lookup };
+}
+export const VET402_INVALID_REASON = "vet402_blocked";
+/**
+ * Wrap a facilitator. Returns an object with the same verify/settle signatures.
+ * observe: answers are untouched and nothing waits for vet402. enforce: a verify the facilitator accepted is
+ * turned into { isValid: false, invalidReason: "vet402_blocked" }, and settle
+ * returns { success: false, errorReason: "vet402_blocked", transaction: "",
+ * network } without calling the facilitator — only when the result's wouldBlock is true.
+ */
+export function withVet402(facilitator, config) {
+    const gate = createFacilitatorGate(config);
+    const enforce = (config.mode ?? "observe") === "enforce";
+    return {
+        async verify(payload, requirements) {
+            if (!enforce) {
+                // observe never waits for vet402: the facilitator's answer goes back at its own speed.
+                void gate.check(requirements, payload).catch(() => undefined);
+                return facilitator.verify(payload, requirements);
+            }
+            const [answer, result] = await Promise.all([facilitator.verify(payload, requirements), gate.check(requirements, payload)]);
+            if (result.wouldBlock && answer.isValid) {
+                return { ...answer, isValid: false, invalidReason: VET402_INVALID_REASON };
+            }
+            return answer;
+        },
+        async settle(payload, requirements) {
+            if (enforce) {
+                const result = await gate.check(requirements, payload);
+                if (result.wouldBlock) {
+                    // x402 SettleResponse requires transaction and network even on failure.
+                    return {
+                        success: false,
+                        errorReason: VET402_INVALID_REASON,
+                        transaction: "",
+                        network: typeof requirements.network === "string" ? requirements.network : "",
+                    };
+                }
+                return facilitator.settle(payload, requirements);
+            }
+            void gate.check(requirements, payload).catch(() => undefined);
+            return facilitator.settle(payload, requirements);
+        },
+    };
+}

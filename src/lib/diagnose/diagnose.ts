@@ -14,7 +14,7 @@ export const DIAGNOSE_BODY_CAP_BYTES = 64 * 1024;
 export const DIAGNOSE_TIMEOUT_MS = 10_000;
 const UA = "vet402-diagnose/1.0 (+https://vet402.com/docs/api)";
 
-export type { DiagnoseBody, DiagnoseCatalog, JudgeInput, RecommendedAccept } from "./judge";
+export type { DiagnoseBody, DiagnoseCatalog, JudgeInput, QuotedAccept, RecommendedAccept } from "./judge";
 export { judgeChallenge } from "./judge";
 
 type FetchImpl = NonNullable<SafeFetchOptions["fetchImpl"]>;

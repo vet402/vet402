@@ -117,6 +117,7 @@ test("rate_limited: still lookup_failed / REFUSE, and the server's word is a rea
   assert.equal(d.safe_to_pay, false);
   assert.deepEqual(d.refuse_reasons, ["lookup_failed", "rate_limited"]);
   assert.match(d.summary, /rate_limited/);
+  assert.match(d.summary, /pro\/keyless/);
 });
 
 test("other failures do not grow a rate_limited reason (the word is the server's, not ours)", () => {

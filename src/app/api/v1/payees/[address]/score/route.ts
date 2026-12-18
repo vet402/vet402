@@ -6,6 +6,7 @@ import { scorePayeeWallet } from "@/lib/scoring/payee-engine";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { withScoreDeprecationBody, withScoreDeprecationHeaders } from "@/lib/api/score-deprecation";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 type RouteContext = { params: Promise<{ address: string }> };
 
@@ -25,7 +26,7 @@ export const maxDuration = 30;
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest, context: RouteContext) {
+async function handleGET(request: NextRequest, context: RouteContext) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
 
@@ -53,6 +54,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "scoring_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:payee-score", handleGET);
+
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

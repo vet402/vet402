@@ -56,6 +56,7 @@ export const CAIP2_SLUG_KEYS = [
   "base",
   "base-sepolia",
   "polygon",
+  "kaia",
   "arc",
   "arc-testnet",
   "solana",

@@ -32,7 +32,7 @@ if (resourceId) {
 }
 ```
 
-Without a key, `getDecision` answers 60 requests a minute per IP (429 `rate_limited` beyond that). To pay only when the check passes, see [Check, then pay](#check-then-pay).
+Without a key, `getDecision` answers 60 requests a minute per IP (429 `rate_limited` beyond that). Without an API key, the first 100 calls per IP each UTC day are free, counted together across `/api/v1/check` (and the /check page), `/api/v1/decision`, `/api/v1/resources/{id}/decision` and the hosted MCP tools except `check_x402_seller`. `/api/v1/check/presign`, `/api/v1/resolve` and `check_x402_seller` are not counted. So `resolve` followed by `getDecision` uses one, and the presign scan of `vet402BeforePaymentHook` uses none. Past that a counted call answers 402 `keyless_daily_limit` for a URL vet402 has a verdict for (a URL with no verdict still gets the free answer), and a call with a valid API key is not counted. To pay only when the check passes, see [Check, then pay](#check-then-pay).
 
 ### With a key: scores and attest
 

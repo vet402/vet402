@@ -3,6 +3,7 @@ import { authorizeApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
 import { computePayToGraph } from "@/lib/scoring/graph";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 /**
  * GET /api/v1/graph/payto/{address} — payToグラフ v0（キー付き）。
@@ -16,7 +17,7 @@ const ADDR_RE = /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest, context: RouteContext) {
+async function handleGET(request: NextRequest, context: RouteContext) {
   const auth = await authorizeApiRequest(request, 1);
   if (!auth.ok) return auth.error;
   const { address } = await context.params;
@@ -32,6 +33,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     return NextResponse.json({ error: "graph_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const GET = withKeyedUsage("rest:graph-payto", handleGET);
+
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
 export const HEAD = headFromGet(GET);

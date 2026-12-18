@@ -21,6 +21,7 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { deliveredRates } from "@/lib/observatory/delivered-rates";
 import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
+import { CatalogUsabilityLine } from "@/components/observatory/CatalogUsabilityLine";
 import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc } from "@/lib/observatory/home-example";
 import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
 import { PasteCheck } from "@/components/site/home/PasteCheck";
@@ -448,6 +449,9 @@ export default async function Home({ searchParams }: HomeProps) {
                   <summary>Delivery rates by denominator</summary>
                   <L1DeliveredRatesTable delivered={stats!.l1.delivered} rates={l1Rates} className="mt-4" />
                 </details>
+              ) : null}
+              {stats?.catalogUsability ? (
+                <CatalogUsabilityLine u={stats.catalogUsability} readDate={ledger.readDate} className={s.readAt} />
               ) : null}
               <p className={s.readAt}>
                 Read from the{" "}

@@ -9,14 +9,16 @@ test("catalogSnapshotStatus marks fetch_failed", () => {
 
 test("publicCatalogSnapshots nulls counts on fetch_failed and adds not_yet_read", () => {
   const out = publicCatalogSnapshots([
-    { source: "rail402_discovery", snapshotDate: "2026-11-15", totalCount: 0, fetchedCount: 0, complete: false },
+    { source: "payai_discovery", snapshotDate: "2026-11-15", totalCount: 0, fetchedCount: 0, complete: false },
     { source: "cdp_bazaar", snapshotDate: "2026-11-15", totalCount: 100, fetchedCount: 100, complete: true },
   ]);
-  const rail = out.find((r) => r.source === "rail402_discovery");
-  assert.equal(rail?.status, "fetch_failed");
-  assert.equal(rail?.totalCount, null);
-  assert.equal(rail?.fetchedCount, null);
-  const payai = out.find((r) => r.source === "payai_discovery");
-  assert.equal(payai?.status, "not_yet_read");
-  assert.equal(payai?.totalCount, null);
+  const payaiFailed = out.find((r) => r.source === "payai_discovery");
+  assert.equal(payaiFailed?.status, "fetch_failed");
+  assert.equal(payaiFailed?.totalCount, null);
+  assert.equal(payaiFailed?.fetchedCount, null);
+  for (const source of ["blocky402_testnet_discovery", "rail402_testnet_discovery"]) {
+    const row = out.find((r) => r.source === source);
+    assert.equal(row?.status, "not_yet_read", source);
+    assert.equal(row?.totalCount, null, source);
+  }
 });

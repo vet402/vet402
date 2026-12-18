@@ -57,6 +57,7 @@ export default function ReservationForm({
   // 2026-12-04: a free re-measure needs the listing host. vet402 buys from it again and the record shows the result.
   const retest = interest === "seller_retest";
   const watch = interest === "seller_watch";
+  const plan = interest === "seller_plan";
   const needsHost = retest || watch;
   if (state === "done") {
     return (
@@ -65,7 +66,9 @@ export default function ReservationForm({
           ? "Recorded. vet402 reads each request and, when it can pay the listing, buys from it again and adds the result to its public record. No mail is sent and nothing is charged."
           : watch
             ? "Recorded. Seller alerts do not exist yet. If vet402 builds them, it writes to this address once. Nothing is charged."
-            : "Recorded. vet402 does not send mail from this list and does not take payment here."}
+            : plan
+              ? "Recorded. This form does not charge a card and does not send mail. The steps for this host stay on this page."
+              : "Recorded. vet402 does not send mail from this list and does not take payment here."}
       </p>
     );
   }

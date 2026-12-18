@@ -3,11 +3,12 @@ import { authenticateApiRequest } from "@/lib/api/guard";
 import { removeWatch } from "@/lib/watchlist";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
 
 // 2026-09-02 監査: 静的化された route handler が prerender から古い判定を返すのを防ぐ（09c1fa0 と同じ欠陥）。
 export const dynamic = "force-dynamic";
 
-export async function DELETE(
+async function handleDELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
@@ -27,5 +28,8 @@ export async function DELETE(
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
 }
+// 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。
+export const DELETE = withKeyedUsage("rest:watchlist-item", handleDELETE);
+
 const __disallowed = exportDisallowedMethodHandlers(["DELETE"]);
 export const { GET, HEAD, POST, PUT, PATCH, OPTIONS } = __disallowed;

@@ -9,14 +9,17 @@ import {
   needsAccountReadiness,
   payToOk,
   pinnedAssetFor,
+  quoteAtomic,
   READABLE_SCHEMES,
   RLUSD_ISSUER,
   solanaFeePayerOk,
   usdAtomic,
+  type PinnedAsset,
 } from "./assets";
 import { howToFix, retestFor } from "./fix-steps";
 import {
   CHECK_IDS,
+  checkLabel,
   fixFor,
   SKIP_CATALOG,
   SKIP_NOT_402,
@@ -37,10 +40,28 @@ export type RecommendedAccept = {
   asset: string;
   amount: string;
   payTo: string;
+  /** USDC 系の 6 桁ドル原子。JPYC の accept には付けない。 */
   usd_atomic: string;
 };
 
-export type DiagnoseCheck = { id: CheckId; status: CheckStatus; fix: string; how_to_fix: string | null };
+export type QuotedAccept = {
+  scheme: string;
+  network: string;
+  asset: string;
+  amount: string;
+  payTo: string;
+  quote_atomic: string;
+  asset_kind: PinnedAsset["kind"];
+};
+
+export type DiagnoseCheck = {
+  id: CheckId;
+  /** Human label for the check. The id asset_usdc still means pinned settlement asset (USDC or JPYC). */
+  label: string;
+  status: CheckStatus;
+  fix: string;
+  how_to_fix: string | null;
+};
 export type NotChecked = { id: string; reason: string };
 
 export type DiagnoseCatalog = { listed: boolean; check_url: string | null };
@@ -48,6 +69,12 @@ export type DiagnoseCatalog = { listed: boolean; check_url: string | null };
 export type DiagnoseBody = {
   verdict: Verdict;
   recommended_accept: RecommendedAccept | null;
+  /** 固定資産として読めた最安の accept（購入不可でも表示する）。 */
+  quoted_accept: QuotedAccept | null;
+  /** 読めたが vet402 がまだ買わない資産・チェーンのときの公開英文。 */
+  purchase_note: string | null;
+  /** WARN when vet402 read a pinned accept it does not purchase yet (for example unsupported_asset). */
+  reason_codes: string[];
   checks: DiagnoseCheck[];
   checked: CheckId[];
   not_checked: NotChecked[];
@@ -152,6 +179,8 @@ function payable(accept: ParsedAccept, requestedUrl: string, readiness: Record<s
   if (!atomicAmountOk(accept.amount)) return false;
   if (!isKnownMainnet(accept.network)) return false;
   if (assetStatus(accept) !== "pass") return false;
+  const pin = pinnedAssetFor(accept.network, accept.asset);
+  if (!pin?.purchasable) return false;
   if (!payToOk(accept.network, accept.payTo)) return false;
   if (isSolanaNetwork(accept.network) && !solanaFeePayerOk(accept.payTo, feePayerOf(accept))) return false;
   if (accept.resource && !sameResource(accept.resource, requestedUrl)) return false;
@@ -162,20 +191,31 @@ function payable(accept: ParsedAccept, requestedUrl: string, readiness: Record<s
   return true;
 }
 
-function recommend(accepts: ParsedAccept[]): RecommendedAccept | null {
-  let best: { accept: ParsedAccept; usd: bigint } | null = null;
+function quoteRank(accept: ParsedAccept, pin: PinnedAsset): bigint | null {
+  const quote = quoteAtomic(accept.amount, pin);
+  return quote === null ? null : BigInt(quote);
+}
+
+function pickPinnedAccept(accepts: ParsedAccept[], purchasableOnly: boolean): { accept: ParsedAccept; pin: PinnedAsset; rank: bigint } | null {
+  let best: { accept: ParsedAccept; pin: PinnedAsset; rank: bigint } | null = null;
   for (const accept of accepts) {
     const pin = pinnedAssetFor(accept.network, accept.asset);
     if (!pin) continue;
-    const usd = usdAtomic(accept.amount, pin.decimals);
-    if (usd === null) continue;
-    const value = BigInt(usd);
-    if (!best || value < best.usd || (value === best.usd && accept.index < best.accept.index)) {
-      best = { accept, usd: value };
+    if (purchasableOnly && !pin.purchasable) continue;
+    const rank = quoteRank(accept, pin);
+    if (rank === null) continue;
+    if (!best || rank < best.rank || (rank === best.rank && accept.index < best.accept.index)) {
+      best = { accept, pin, rank };
     }
   }
-  if (!best) return null;
-  const usd = usdAtomic(best.accept.amount, pinnedAssetFor(best.accept.network, best.accept.asset)!.decimals)!;
+  return best;
+}
+
+function recommend(accepts: ParsedAccept[]): RecommendedAccept | null {
+  const best = pickPinnedAccept(accepts, true);
+  if (!best || best.pin.kind !== "usdc") return null;
+  const usd = usdAtomic(best.accept.amount, best.pin.decimals);
+  if (usd === null) return null;
   return {
     scheme: best.accept.scheme,
     network: best.accept.network,
@@ -186,8 +226,59 @@ function recommend(accepts: ParsedAccept[]): RecommendedAccept | null {
   };
 }
 
+function quote(accepts: ParsedAccept[]): QuotedAccept | null {
+  const readOnly = accepts.filter((accept) => {
+    const pin = pinnedAssetFor(accept.network, accept.asset);
+    return pin && !pin.purchasable;
+  });
+  const pool = readOnly.length > 0 ? readOnly : accepts;
+  const purchasableOnly = readOnly.length === 0;
+  let best: { accept: ParsedAccept; pin: PinnedAsset; rank: bigint } | null = null;
+  for (const accept of pool) {
+    const pin = pinnedAssetFor(accept.network, accept.asset);
+    if (!pin) continue;
+    if (purchasableOnly && !pin.purchasable) continue;
+    const rank = quoteRank(accept, pin);
+    if (rank === null) continue;
+    if (!best) {
+      best = { accept, pin, rank };
+      continue;
+    }
+    if (best.pin.kind !== pin.kind) {
+      if (accept.index < best.accept.index) best = { accept, pin, rank };
+      continue;
+    }
+    if (rank < best.rank || (rank === best.rank && accept.index < best.accept.index)) {
+      best = { accept, pin, rank };
+    }
+  }
+  if (!best) return null;
+  const quote_atomic = quoteAtomic(best.accept.amount, best.pin)!;
+  return {
+    scheme: best.accept.scheme,
+    network: best.accept.network,
+    asset: best.accept.asset,
+    amount: best.accept.amount,
+    payTo: best.accept.payTo,
+    quote_atomic,
+    asset_kind: best.pin.kind,
+  };
+}
+
+export const PURCHASE_NOTE_JPYC = "vet402 does not purchase with JPYC yet.";
+export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
+/** Diagnose-only: pinned asset read pass but vet402 does not purchase on this rail yet. */
+export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
+
+function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
+  if (!quoted || recommended !== null) return null;
+  if (quoted.asset_kind === "jpyc") return PURCHASE_NOTE_JPYC;
+  if (canonicalNetwork(quoted.network) === "eip155:137") return PURCHASE_NOTE_POLYGON;
+  return "vet402 does not purchase with this pinned asset yet.";
+}
+
 function row(id: CheckId, status: CheckStatus): DiagnoseCheck {
-  return { id, status, fix: fixFor(id, status), how_to_fix: howToFix(id, status) };
+  return { id, label: checkLabel(id), status, fix: fixFor(id, status), how_to_fix: howToFix(id, status) };
 }
 
 function skipped(ids: readonly CheckId[], reason: string): NotChecked[] {
@@ -198,14 +289,27 @@ function catalogRow(catalog: DiagnoseCatalog | null): NotChecked[] {
   return catalog === null ? [{ id: "catalog", reason: SKIP_CATALOG }] : [];
 }
 
-function bodyOf(input: JudgeInput, checks: DiagnoseCheck[], notChecked: NotChecked[], recommended: RecommendedAccept | null): DiagnoseBody {
+function bodyOf(
+  input: JudgeInput,
+  checks: DiagnoseCheck[],
+  notChecked: NotChecked[],
+  recommended: RecommendedAccept | null,
+  quoted: QuotedAccept | null,
+): DiagnoseBody {
+  const purchase_note = purchaseNoteOf(quoted, recommended);
   const dirty = checks.some((check) => check.status !== "pass") || notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
-  const verdict: Verdict = recommended === null ? "BLOCK" : dirty ? "WARN" : "ALLOW";
+  const readOnlyPinned =
+    recommended === null && quoted !== null && purchase_note !== null && !dirty;
+  const verdict: Verdict =
+    recommended !== null ? (dirty ? "WARN" : "ALLOW") : readOnlyPinned ? "WARN" : "BLOCK";
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
     verdict,
     recommended_accept: recommended,
+    quoted_accept: quoted,
+    purchase_note,
+    reason_codes: readOnlyPinned ? [UNSUPPORTED_ASSET_REASON] : [],
     checks,
     checked: checks.map((check) => check.id),
     not_checked: notChecked,
@@ -226,6 +330,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
       [row("returns_402", "fail")],
       [...skipped(AFTER_402, SKIP_NOT_402), ...catalogRow(input.catalog)],
       null,
+      null,
     );
   }
 
@@ -241,6 +346,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
       input,
       [row("returns_402", "pass"), row("x402_shape", "fail")],
       [...skipped(AFTER_SHAPE, SKIP_UNREADABLE), ...catalogRow(input.catalog)],
+      null,
       null,
     );
   }
@@ -264,6 +370,8 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   const conflict = headerStatus === "fail" || resource === "fail";
   const candidates = conflict ? [] : accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness));
   const recommended = recommend(candidates);
+  const quotedAccepts = conflict ? [] : accepts.filter((accept) => assetStatus(accept) === "pass");
+  const quoted = quote(quotedAccepts);
 
   const checks: DiagnoseCheck[] = [
     row("returns_402", "pass"),
@@ -285,5 +393,5 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   else checks.push(row("account_readiness", readinessKind));
   notChecked.push(...catalogRow(input.catalog));
 
-  return bodyOf(input, checks, notChecked, recommended);
+  return bodyOf(input, checks, notChecked, recommended, quoted);
 }

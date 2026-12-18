@@ -71,6 +71,7 @@ function put(
     fulfilled?: boolean;
     validBefore?: number;
     nowMs?: number;
+    apiKeyId?: string | null;
   },
 ): void {
   const now = input.nowMs ?? Date.now();
@@ -92,7 +93,7 @@ function put(
     facilitator: "cdp",
     bindingKind: input.product === "paid_check" ? "target" : "account",
     bindingValue: input.accountId ?? ACCOUNT,
-    apiKeyId: null,
+    apiKeyId: input.apiKeyId === undefined ? null : input.apiKeyId,
     origin: "request",
     state: input.state,
     settleCalls: input.settleCalls,
@@ -320,6 +321,57 @@ test("過去ブロックの状態が履歴でない間は 500。一時的な読�
   assert.equal(retry.historicalUnresolved, 0);
   assert.equal(retry.rowErrors, 0);
   assert.equal(proOpenCronResponse(retry).status, 200);
+});
+
+test("鍵なしの pending を cron が settled にすると route は pro:keyless-30d。鍵つきは pro:usdc-30d", async () => {
+  const saved = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = "pro-open-rows-test-secret";
+  try {
+    const store = createMemoryPaymentStore();
+    store.accounts.set(ACCOUNT, { plan: "free", proUntil: null, stripeSubscriptionId: null });
+    store.accounts.set(OTHER, { plan: "free", proUntil: null, stripeSubscriptionId: null });
+    const keylessNonce = nonceOf(1);
+    const keyedNonce = nonceOf(2);
+    put(store, {
+      nonce: keylessNonce,
+      state: "pending",
+      settleCalls: 1,
+      leaseActive: false,
+      accountId: OTHER,
+      apiKeyId: null,
+    });
+    put(store, {
+      nonce: keyedNonce,
+      state: "pending",
+      settleCalls: 1,
+      leaseActive: false,
+      accountId: ACCOUNT,
+      apiKeyId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    });
+    const res = await handleProOpenCron(
+      new NextRequest("https://vet402.com/api/cron/pro-open-rows", {
+        headers: { authorization: "Bearer pro-open-rows-test-secret" },
+      }),
+      {
+        store,
+        resolver: {
+          resolve: async (row): Promise<ChainResolution> => ({ kind: "settled", tx: row.nonce }),
+        },
+        acquireLease: async () => ({ acquired: true, release: async () => {} }),
+      },
+    );
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.settled, 2);
+    assert.equal(body.granted, 2);
+    assert.equal(store.ledger.get(`eip155:8453:${PAYER}:${keylessNonce}`)?.route, "pro:keyless-30d");
+    assert.equal(store.ledger.get(`eip155:8453:${PAYER}:${keyedNonce}`)?.route, "pro:usdc-30d");
+    assert.equal((await store.get({ network: "eip155:8453", payer: PAYER, nonce: keylessNonce }))?.state, "settled");
+    assert.equal((await store.get({ network: "eip155:8453", payer: PAYER, nonce: keyedNonce }))?.state, "settled");
+  } finally {
+    if (saved === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = saved;
+  }
 });
 
 test("cron は秘密が違うと 403、リースを持てないと 409、同時の 2 本目は sweep しない", async () => {
