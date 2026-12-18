@@ -80,6 +80,8 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "check_payment_proof",
     "check_after_payment",
     "get_purchase_receipts",
+    "get_payment_approval",
+    "request_payment_approval",
     "safe_pay_plan",
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
@@ -88,19 +90,27 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     assert.ok(t.name.length <= 64, t.name);
     assert.ok(t.title && t.title.length > 0, `${t.name} title`);
     assert.ok(t.description && t.description.length > 0, `${t.name} description`);
-    assert.deepEqual(
+    // get_payment_approval hands out the signed header once and then clears it,
+    // so a client must not treat it as safe to retry.
+    const changesState =
+      t.name === "request_payment_approval" || t.name === "get_payment_approval";
+    const readOnly = !changesState;
+    const idempotent = !changesState;
+    const destructive = t.name === "get_payment_approval";
+  assert.deepEqual(
       { ...t.annotations },
       {
         title: t.title,
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
+        readOnlyHint: readOnly,
+        destructiveHint: destructive,
+        idempotentHint: idempotent,
         openWorldHint:
           t.name === "check_payment_proof" ||
           t.name === "check_after_payment" ||
           t.name === "check_8004_agent" ||
           t.name === "check_concordium_agent" ||
-          t.name === "check_nearai_attestation",
+          t.name === "check_nearai_attestation" ||
+          t.name === "request_payment_approval",
       },
       `${t.name} annotations`,
     );
@@ -111,10 +121,14 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     const props = Object.keys((t.inputSchema?.properties as Record<string, unknown>) ?? {});
     for (const banned of ["amount_usd", "network", "max_per_tx_usd", "budget", "approve", "refund", "hold"]) {
       if (
-        (t.name === "check_payment_proof" || t.name === "check_after_payment" || t.name === "check_x402_seller") &&
+        (t.name === "check_payment_proof" ||
+          t.name === "check_after_payment" ||
+          t.name === "check_x402_seller" ||
+          t.name === "request_payment_approval") &&
         banned === "network"
       )
         continue;
+      if (t.name === "request_payment_approval" && banned === "approve") continue;
       assert.ok(!props.includes(banned), `${t.name} が入力 ${banned} を受ける`);
     }
   }
