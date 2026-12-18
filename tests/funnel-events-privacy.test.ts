@@ -5,6 +5,10 @@ import { readFileSync } from "node:fs";
 import { FUNNEL_EVENT_RETENTION_DAYS } from "@/lib/cron/log-retention";
 
 test("privacy page: funnel_events collection and retention match implementation", () => {
+  const impl = readFileSync(new URL("../src/lib/kpi/funnel-events.ts", import.meta.url), "utf8");
+  assert.match(impl, /createHmac\("sha256"/);
+  assert.match(impl, /funnelProductionRuntime/);
+
   const privacy = readFileSync(new URL("../src/app/legal/privacy/page.tsx", import.meta.url), "utf8");
   const start = privacy.indexOf("MCP tool funnel events");
   assert.ok(start >= 0);
@@ -14,6 +18,7 @@ test("privacy page: funnel_events collection and retention match implementation"
   assert.match(li, /find_x402_sellers/);
   assert.match(li, /safe_pay_plan/);
   assert.match(li, /caller_hash/);
+  assert.match(li, /HMAC-SHA256/);
   assert.match(li, /Mcp-Session-Id/);
   assert.match(li, /FUNNEL_EVENT_RETENTION_DAYS\.toString\(\)/);
   assert.equal(FUNNEL_EVENT_RETENTION_DAYS, 35);
