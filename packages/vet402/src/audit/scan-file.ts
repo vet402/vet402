@@ -38,12 +38,15 @@ function settleBeforeValidation(lines: string[]): RawFinding[] {
   return out;
 }
 
-function eip712ExtraMissing(content: string, lines: string[]): RawFinding[] {
+function eip712ExtraMissing(relativePath: string, content: string, lines: string[]): RawFinding[] {
   const out: RawFinding[] = [];
+  if (/\.(test|spec)\.[cm]?[jt]sx?$|\.test\.py$/i.test(relativePath)) return out;
   if (!/eip155:/i.test(content) && !/network\s*:\s*["'`]eip155/i.test(content)) return out;
   const acceptsIdx = content.indexOf("accepts");
   if (acceptsIdx === -1) return out;
   const window = content.slice(acceptsIdx, acceptsIdx + 2500);
+  if (/accepts:\s*z\./i.test(window.slice(0, 80))) return out;
+  if (/build_payment_requirements/.test(content)) return out;
   if (/extra\s*:\s*\{[^}]*\bname\b[^}]*\bversion\b/is.test(window)) return out;
   if (/extra\s*:\s*\{[^}]*\bversion\b[^}]*\bname\b/is.test(window)) return out;
   const hasExplicitAmount =
@@ -249,7 +252,7 @@ export function scanFileContent(relativePath: string, content: string): RawFindi
   const lines = content.split(/\r?\n/);
   const merged: RawFinding[] = [
     ...settleBeforeValidation(lines),
-    ...eip712ExtraMissing(content, lines),
+    ...eip712ExtraMissing(relativePath, content, lines),
     ...nonceReuseUnprotected(content, lines),
     ...bodyBeforePaymentGate(content, lines),
     ...pricingFromRequest(lines),

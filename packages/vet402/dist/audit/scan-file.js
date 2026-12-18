@@ -26,14 +26,20 @@ function settleBeforeValidation(lines) {
     }
     return out;
 }
-function eip712ExtraMissing(content, lines) {
+function eip712ExtraMissing(relativePath, content, lines) {
     const out = [];
+    if (/\.(test|spec)\.[cm]?[jt]sx?$|\.test\.py$/i.test(relativePath))
+        return out;
     if (!/eip155:/i.test(content) && !/network\s*:\s*["'`]eip155/i.test(content))
         return out;
     const acceptsIdx = content.indexOf("accepts");
     if (acceptsIdx === -1)
         return out;
     const window = content.slice(acceptsIdx, acceptsIdx + 2500);
+    if (/accepts:\s*z\./i.test(window.slice(0, 80)))
+        return out;
+    if (/build_payment_requirements/.test(content))
+        return out;
     if (/extra\s*:\s*\{[^}]*\bname\b[^}]*\bversion\b/is.test(window))
         return out;
     if (/extra\s*:\s*\{[^}]*\bversion\b[^}]*\bname\b/is.test(window))
@@ -233,7 +239,7 @@ export function scanFileContent(relativePath, content) {
     const lines = content.split(/\r?\n/);
     const merged = [
         ...settleBeforeValidation(lines),
-        ...eip712ExtraMissing(content, lines),
+        ...eip712ExtraMissing(relativePath, content, lines),
         ...nonceReuseUnprotected(content, lines),
         ...bodyBeforePaymentGate(content, lines),
         ...pricingFromRequest(lines),
