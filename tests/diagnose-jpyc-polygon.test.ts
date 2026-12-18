@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { JPYC_TOKEN, pinnedAssetFor, quoteAtomic, usdAtomic } from "@/lib/diagnose/assets";
 import { checkLabel } from "@/lib/diagnose/copy";
-import { PURCHASE_NOTE_JPYC, PURCHASE_NOTE_POLYGON, judgeChallenge, type JudgeInput } from "@/lib/diagnose/judge";
+import {
+  PURCHASE_NOTE_JPYC,
+  PURCHASE_NOTE_POLYGON,
+  UNSUPPORTED_ASSET_REASON,
+  judgeChallenge,
+  type JudgeInput,
+} from "@/lib/diagnose/judge";
 import { publicEnglishFaults } from "@/lib/diagnose/copy";
 
 const NOW = new Date("2026-11-12T00:00:00.000Z");
@@ -67,7 +73,8 @@ test("Polygon JPYC 402: asset pass, quoted in JPYC atomic units, no purchase", (
   assert.equal(body.checks.find((c) => c.id === "asset_usdc")?.label, checkLabel("asset_usdc"));
   assert.equal(one(body, "network_caip2"), "pass");
   assert.equal(body.recommended_accept, null);
-  assert.equal(body.verdict, "BLOCK");
+  assert.equal(body.verdict, "WARN");
+  assert.deepEqual(body.reason_codes, [UNSUPPORTED_ASSET_REASON]);
   assert.equal(body.quoted_accept?.asset_kind, "jpyc");
   assert.equal(body.quoted_accept?.quote_atomic, "500000000000000000");
   assert.equal(body.quoted_accept?.amount, "500000000000000000");
@@ -87,6 +94,9 @@ test("Kaia JPYC 402: same pinned token and display rules", () => {
   );
   assert.equal(one(body, "asset_usdc"), "pass");
   assert.equal(one(body, "network_caip2"), "pass");
+  assert.equal(body.recommended_accept, null);
+  assert.equal(body.verdict, "WARN");
+  assert.deepEqual(body.reason_codes, [UNSUPPORTED_ASSET_REASON]);
   assert.equal(body.quoted_accept?.quote_atomic, "25000000000000000");
   assert.equal(body.purchase_note, PURCHASE_NOTE_JPYC);
 });
@@ -103,7 +113,8 @@ test("Polygon native USDC 402: asset pass, diagnose does not treat as payable", 
   );
   assert.equal(one(body, "asset_usdc"), "pass");
   assert.equal(body.recommended_accept, null);
-  assert.equal(body.verdict, "BLOCK");
+  assert.equal(body.verdict, "WARN");
+  assert.deepEqual(body.reason_codes, [UNSUPPORTED_ASSET_REASON]);
   assert.equal(body.quoted_accept?.quote_atomic, "2000000");
   assert.equal(body.purchase_note, PURCHASE_NOTE_POLYGON);
 });

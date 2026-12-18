@@ -396,6 +396,8 @@ const FILTER_ALIAS_TO_CANONICAL: Record<string, string> = {
   "avalanche c-chain": "eip155:43114",
   "robinhood chain": "eip155:4663",
   keeta: "keeta:21378",
+  polygon: "eip155:137",
+  kaia: "eip155:8217",
 };
 
 const NETWORK_FILTER_SPELLINGS: readonly string[] = [
@@ -413,6 +415,7 @@ const NETWORK_FILTER_SPELLINGS: readonly string[] = [
   "bsc",
   "celo",
   "polygon",
+  "kaia",
   "xrpl",
   "xrpl:mainnet",
   "ethereum",

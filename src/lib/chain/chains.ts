@@ -91,7 +91,7 @@ export const CHAINS: Record<number, SupportedChain> = {
     viemChain: kaia,
     rpcEnv: "KAIA_RPC_URL",
     defaultRpc: "",
-    blockscoutApi: null,
+    blockscoutApi: "https://scope.klaytn.com/api",
     blocksPerDay: 86_400, // ~1s blocks（Kaia Docs・公開 RPC 実測の目安）
     registryFromBlock: BigInt(0),
   },

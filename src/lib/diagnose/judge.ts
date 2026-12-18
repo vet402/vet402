@@ -73,6 +73,8 @@ export type DiagnoseBody = {
   quoted_accept: QuotedAccept | null;
   /** 読めたが vet402 がまだ買わない資産・チェーンのときの公開英文。 */
   purchase_note: string | null;
+  /** WARN when vet402 read a pinned accept it does not purchase yet (for example unsupported_asset). */
+  reason_codes: string[];
   checks: DiagnoseCheck[];
   checked: CheckId[];
   not_checked: NotChecked[];
@@ -265,6 +267,8 @@ function quote(accepts: ParsedAccept[]): QuotedAccept | null {
 
 export const PURCHASE_NOTE_JPYC = "vet402 does not purchase with JPYC yet.";
 export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
+/** Diagnose-only: pinned asset read pass but vet402 does not purchase on this rail yet. */
+export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
 
 function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
   if (!quoted || recommended !== null) return null;
@@ -292,15 +296,20 @@ function bodyOf(
   recommended: RecommendedAccept | null,
   quoted: QuotedAccept | null,
 ): DiagnoseBody {
+  const purchase_note = purchaseNoteOf(quoted, recommended);
   const dirty = checks.some((check) => check.status !== "pass") || notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
-  const verdict: Verdict = recommended === null ? "BLOCK" : dirty ? "WARN" : "ALLOW";
+  const readOnlyPinned =
+    recommended === null && quoted !== null && purchase_note !== null && !dirty;
+  const verdict: Verdict =
+    recommended !== null ? (dirty ? "WARN" : "ALLOW") : readOnlyPinned ? "WARN" : "BLOCK";
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
     verdict,
     recommended_accept: recommended,
     quoted_accept: quoted,
-    purchase_note: purchaseNoteOf(quoted, recommended),
+    purchase_note,
+    reason_codes: readOnlyPinned ? [UNSUPPORTED_ASSET_REASON] : [],
     checks,
     checked: checks.map((check) => check.id),
     not_checked: notChecked,

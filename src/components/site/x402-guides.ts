@@ -130,11 +130,13 @@ function descriptionOf(lead: readonly [string, string], asset: string, caip2: st
   return text;
 }
 
-function readDescriptionOf(lead: readonly [string, string], caip2: string): string {
-  const full = `${lead[0].replace(/\.$/, "")}. ${lead[1].replace(/\.$/, "")} (CAIP-2 ${caip2}).`;
-  const short = `${lead[0].replace(/\.$/, "")} (CAIP-2 ${caip2}).`;
-  const text = full.length <= 160 ? full : short.length <= 160 ? short : full;
+function readDescriptionOf(lead: readonly [string, string], asset: string, caip2: string): string {
+  const head = `${lead[0].replace(/\.$/, "")}, settled in ${asset}`;
+  const withNote = `${head}. ${lead[1].replace(/\.$/, "")} (CAIP-2 ${caip2}).`;
+  const short = `${head} (CAIP-2 ${caip2}).`;
+  const text = withNote.length <= 160 ? withNote : short.length <= 160 ? short : withNote;
   if (text.length > 160) throw new Error(`x402 read guide description is ${text.length} characters for ${caip2}`);
+  if (text.length < 60) throw new Error(`x402 read guide description is ${text.length} characters for ${caip2}`);
   return text;
 }
 
@@ -187,7 +189,7 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       reread: facts.reread,
       lead,
       title: headline,
-      description: readDescriptionOf(lead, caip2),
+      description: readDescriptionOf(lead, "USDC", caip2),
     };
   })(),
   (() => {
@@ -210,7 +212,7 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       reread: facts.reread,
       lead,
       title: headline,
-      description: readDescriptionOf(lead, caip2),
+      description: readDescriptionOf(lead, "JPYC", caip2),
     };
   })(),
   (() => {
@@ -232,7 +234,7 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       reread: facts.reread,
       lead,
       title: headline,
-      description: readDescriptionOf(lead, caip2),
+      description: readDescriptionOf(lead, "JPYC", caip2),
     };
   })(),
 ];

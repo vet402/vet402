@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { checkLabel } from "@/lib/diagnose/copy";
-import { PURCHASE_NOTE_JPYC, judgeChallenge, type JudgeInput } from "@/lib/diagnose/judge";
+import { PURCHASE_NOTE_JPYC, UNSUPPORTED_ASSET_REASON, judgeChallenge, type JudgeInput } from "@/lib/diagnose/judge";
 
 const NOW = new Date("2026-12-18T00:00:00.000Z");
 const FIXTURE = join(import.meta.dirname, "fixtures/k-agentpay-seoul-now-402.json");
@@ -35,7 +35,8 @@ test("k-agentpay Kaia JPYC fixture: pinned asset pass and quoted in JPYC atomic 
   assert.equal(body.quoted_accept?.asset_kind, "jpyc");
   assert.equal(body.quoted_accept?.quote_atomic, "1500000000000000000");
   assert.equal(body.purchase_note, PURCHASE_NOTE_JPYC);
-  assert.equal(body.verdict, "BLOCK");
+  assert.equal(body.verdict, "WARN");
+  assert.deepEqual(body.reason_codes, [UNSUPPORTED_ASSET_REASON]);
   const assetCheck = body.checks.find((c) => c.id === "asset_usdc");
   assert.equal(assetCheck?.label, checkLabel("asset_usdc"));
 });
