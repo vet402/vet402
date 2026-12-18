@@ -116,6 +116,26 @@ export const AUDIT_RULES = [
     },
 ];
 const META_BY_ID = new Map(AUDIT_RULES.map((r) => [r.id, r]));
+const LEGACY_PRICING_ID = "pricing_from_request";
+const PRICING_SUCCESSORS = ["payto_from_request", "price_from_request"];
+/** Expand a configured rule id (ignore list, fail-on, SARIF filters) to ids used by the scanner. */
+export function expandAuditRuleFilter(ruleId) {
+    if (ruleId === LEGACY_PRICING_ID)
+        return PRICING_SUCCESSORS;
+    return [ruleId];
+}
+/** True when a finding satisfies a configured rule id, including the retired pricing alias. */
+export function auditFindingMatchesRule(findingId, filterRuleId) {
+    if (filterRuleId === findingId)
+        return true;
+    if (filterRuleId === LEGACY_PRICING_ID) {
+        return findingId === LEGACY_PRICING_ID || PRICING_SUCCESSORS.includes(findingId);
+    }
+    return false;
+}
+export function legacyPricingRuleId() {
+    return LEGACY_PRICING_ID;
+}
 export function ruleMeta(id) {
     return META_BY_ID.get(id);
 }

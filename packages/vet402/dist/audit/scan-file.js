@@ -164,33 +164,91 @@ function exprUsesTainted(expr, tainted) {
         return true;
     return false;
 }
+function bindNameFromDestructuringChunk(chunk) {
+    const trimmed = chunk.trim();
+    if (!trimmed)
+        return null;
+    const noDefault = trimmed.split("=")[0]?.trim() ?? "";
+    const colonAt = noDefault.indexOf(":");
+    const bound = colonAt === -1
+        ? noDefault.trim()
+        : (noDefault.slice(colonAt + 1).trim().split(/\s+/)[0] ?? "");
+    return /^[\w$]+$/.test(bound) ? bound : null;
+}
 function bindNamesFromDestructuring(inner) {
     const names = [];
     for (const part of inner.split(",")) {
-        const chunk = part.trim();
-        if (!chunk)
-            continue;
-        const beforeColon = chunk.split(":")[0]?.trim() ?? "";
-        const beforeEq = beforeColon.split("=")[0]?.trim() ?? "";
-        if (/^[\w$]+$/.test(beforeEq))
-            names.push(beforeEq);
+        const name = bindNameFromDestructuringChunk(part);
+        if (name)
+            names.push(name);
     }
     return names;
 }
-function absorbRequestTaint(line, tainted) {
-    const destructure = line.match(/\b(?:const|let|var)\s*\{([^}]+)\}\s*(?::[^=]+)?\s*=\s*(.+)$/);
-    if (destructure && expressionReadsRequest(destructure[2].replace(/[;]+$/, ""))) {
+function absorbRequestTaint(text, tainted) {
+    const destructure = text.match(/\b(?:const|let|var)\s*\{([\s\S]*?)\}\s*(?::[^=]+)?\s*=\s*([\s\S]+?)(?:;)?\s*$/);
+    if (destructure && expressionReadsRequest(destructure[2].replace(/[;]+$/, "").trim())) {
         for (const name of bindNamesFromDestructuring(destructure[1]))
             tainted.add(name);
     }
-    const simpleAssign = line.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(.+)$/);
-    if (simpleAssign && expressionReadsRequest(simpleAssign[2].replace(/[;]+$/, ""))) {
+    const simpleAssign = text.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(.+)$/);
+    if (simpleAssign && expressionReadsRequest(simpleAssign[2].replace(/[;]+$/, "").trim())) {
         tainted.add(simpleAssign[1]);
     }
-    const reassign = line.match(/(?:^|[;,]\s*)([\w$]+)\s*=\s*(.+)$/);
-    if (reassign && expressionReadsRequest(reassign[2].replace(/[;]+$/, ""))) {
+    const reassign = text.match(/(?:^|[;,]\s*)([\w$]+)\s*=\s*(.+)$/);
+    if (reassign && expressionReadsRequest(reassign[2].replace(/[;]+$/, "").trim())) {
         tainted.add(reassign[1]);
     }
+}
+function multilineDestructuringStatements(lines) {
+    const out = [];
+    let acc = "";
+    let startLine = 1;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!acc) {
+            if (!/\b(?:const|let|var)\s*\{/.test(line))
+                continue;
+            startLine = i + 1;
+            acc = line;
+        }
+        else {
+            acc += `\n${line}`;
+        }
+        let depth = 0;
+        let sawBrace = false;
+        for (const ch of acc) {
+            if (ch === "{") {
+                depth++;
+                sawBrace = true;
+            }
+            else if (ch === "}")
+                depth--;
+        }
+        if (sawBrace && depth === 0 && /\}\s*(?::[^=]+)?\s*=\s*\S/.test(acc)) {
+            if (acc.includes("\n"))
+                out.push({ text: acc, startLine });
+            acc = "";
+        }
+    }
+    return out;
+}
+function lineInAcceptsContext(lines, index) {
+    if (/\baccepts\s*:/.test(lines[index] ?? ""))
+        return true;
+    for (let start = index; start >= Math.max(0, index - 50); start--) {
+        if (!/\baccepts\s*:\s*\[/.test(lines[start] ?? ""))
+            continue;
+        const segment = lines.slice(start, index + 1).join("\n");
+        let depth = 0;
+        for (const ch of segment) {
+            if (ch === "[")
+                depth++;
+            else if (ch === "]")
+                depth--;
+        }
+        return depth > 0;
+    }
+    return false;
 }
 function lineInObjectLiteral(lines, index) {
     const window = lines.slice(Math.max(0, index - 6), index + 1).join("\n");
@@ -206,6 +264,11 @@ function paytoAndPriceFromRequest(content, lines) {
         return [];
     const out = [];
     const tainted = new Set();
+    for (const stmt of multilineDestructuringStatements(lines)) {
+        if (/\/\/.*vet402-audit-ignore/.test(stmt.text))
+            continue;
+        absorbRequestTaint(stmt.text, tainted);
+    }
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         if (/\/\/.*vet402-audit-ignore/.test(line))
@@ -228,7 +291,9 @@ function paytoAndPriceFromRequest(content, lines) {
             }
         }
         const spread = line.match(/\.\.\.\s*([^,}\n]+)/);
-        if (spread && (expressionReadsRequest(spread[1]) || exprUsesTainted(spread[1], tainted))) {
+        if (spread &&
+            lineInAcceptsContext(lines, i) &&
+            (expressionReadsRequest(spread[1]) || exprUsesTainted(spread[1], tainted))) {
             push(out, "payto_from_request", lines, i + 1);
             push(out, "price_from_request", lines, i + 1);
         }

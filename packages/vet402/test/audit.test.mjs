@@ -13,7 +13,16 @@ import {
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { audit, auditExitCode, scanFileContent, AUDIT_RULES } from "../dist/audit.js";
+import {
+  audit,
+  auditExitCode,
+  scanFileContent,
+  AUDIT_RULES,
+  expandAuditRuleFilter,
+  auditFindingMatchesRule,
+  legacyPricingRuleId,
+  renderAuditSarif,
+} from "../dist/audit.js";
 import { main } from "../dist/cli.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -268,12 +277,68 @@ paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount }] }, null);`,
     code: `paymentMiddleware({ accepts: [{ ...req.body, network: "eip155:8453" }] });`,
     expect: ["payto_from_request", "price_from_request"],
   },
+  {
+    name: "rename destructure payTo to wallet",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo: wallet } = req.body;
+paymentMiddleware({ accepts: [{ payTo: wallet, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "multiline typed destructure payTo",
+    code: `import { paymentMiddleware } from "@x402/express";
+const {
+  payTo
+}: { payTo: string } = req.body;
+paymentMiddleware({ accepts: [{ payTo, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "payment file log spread body only",
+    code: `import { paymentMiddleware } from "@x402/express";
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount: "1" }] }, null);
+export function debugRequest(req) { console.log({ ...req.body }); }`,
+    expect: [],
+  },
 ];
 
 test("pricing_from_request catalog alias points at payto and price rules", () => {
   const legacy = AUDIT_RULES.find((r) => r.id === "pricing_from_request");
   assert.ok(legacy?.supersededBy?.includes("payto_from_request"));
   assert.ok(legacy?.supersededBy?.includes("price_from_request"));
+});
+
+test("expandAuditRuleFilter maps legacy pricing id to successor rules", () => {
+  assert.deepEqual(expandAuditRuleFilter(legacyPricingRuleId()), [
+    "payto_from_request",
+    "price_from_request",
+  ]);
+  assert.deepEqual(expandAuditRuleFilter("settle_before_validation"), ["settle_before_validation"]);
+});
+
+test("auditFindingMatchesRule honors legacy pricing alias", () => {
+  const legacy = legacyPricingRuleId();
+  assert.equal(auditFindingMatchesRule("payto_from_request", legacy), true);
+  assert.equal(auditFindingMatchesRule("price_from_request", legacy), true);
+  assert.equal(auditFindingMatchesRule("settle_before_validation", legacy), false);
+  assert.equal(auditFindingMatchesRule("payto_from_request", "payto_from_request"), true);
+});
+
+test("renderAuditSarif keeps legacy pricing rule id for CI filters", async () => {
+  const paytoBad = readFileSync(join(FIXTURES, "payto_from_request", "bad.js"), "utf8");
+  const base = mkdtempSync(join(tmpdir(), "vet402-sarif-legacy-"));
+  try {
+    writeFileSync(join(base, "bad.js"), paytoBad, "utf8");
+    const result = await audit({ path: base });
+    const sarif = JSON.parse(renderAuditSarif(result, "0.1.11"));
+    const rules = sarif.runs[0].tool.driver.rules;
+    const paytoRule = rules.find((r) => r.id === "payto_from_request");
+    assert.ok(paytoRule?.deprecatedIds?.includes(legacyPricingRuleId()));
+    assert.ok(rules.some((r) => r.id === legacyPricingRuleId()));
+    assert.ok(sarif.runs[0].results.some((r) => r.ruleId === legacyPricingRuleId()));
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
 });
 
 for (const row of MATRIX) {
