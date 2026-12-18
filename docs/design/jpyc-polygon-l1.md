@@ -83,7 +83,7 @@ seller の 402 `extra.name` / `extra.version` が 1–3 の実測と一致しな
 
 ## 公開面
 
-- `/x402/chains/polygon` と `/x402/chains/jpyc` は読取専用として先に出る。L1 開始時は `GuideChain.l1Lane` を true にし、台帳に `l1.byChain` が載るタイミングで文言を切り替える。
+- `/x402/chains/polygon`、`/x402/chains/kaia`、`/x402/chains/jpyc` は読取専用として先に出る。L1 開始時は `GuideChain.l1Lane` を true にし、台帳に `l1.byChain` が載るタイミングで文言を切り替える。
 - 数字は台帳読取のみ（固定値をページに書かない）。
 
 ## 検証チェックリスト（実装時）
@@ -92,3 +92,53 @@ seller の 402 `extra.name` / `extra.version` が 1–3 の実測と一致しな
 - [ ] `env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/polygon-chain-read.test.ts`
 - [ ] Polygon 有効化後: `settlements` 索引の partial/skipped 開示
 - [ ] 1 回の極小額 JPYC 購入で nonce-bound 再読まで通す（本番フラグ ON 時）
+
+## Kaia（`eip155:8217`）読取レーン
+
+Polygon と同じ段の L0: diagnose で Kaia 上の **固定 JPYC** を読み、公開面に `/x402/chains/kaia` を出す。L1 購入・決済索引への USDC 行は、Circle 一次が無い限り足さない。
+
+### 固定資産（一次確認）
+
+| ネットワーク | 資産 | コントラクト | 桁 | 出典 |
+| --- | --- | --- | --- | --- |
+| `eip155:8217` | JPYC | `0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29` | 18 | [faq.jpyc.co.jp 偽 JPYC 警告（Kaia ChainID 8217 の表）](https://faq.jpyc.co.jp/s/article/fake-jpyc-warning)、[kaiascan.io/token/0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29](https://kaiascan.io/token/0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29) |
+| `eip155:8217` | USDC（Circle native） | **PINS 未掲載** | — | [Circle USDC contract addresses](https://developers.circle.com/stablecoins/usdc-contract-addresses) に Kaia 行なし（2026-12-18 確認）。Kaiascan 上の `USDC` ラベル付き ERC-20 は二次情報のみとし、vet402 の固定表には載せない。 |
+
+`src/lib/chain/chains.ts` に chain id `8217`・`KAIA_RPC_URL`・空の `defaultRpc` を登録。未設定時は `isChainEnabled` が false のまま壊れない。
+
+### L0 フィクスチャ（api.k-agentpay.com）
+
+`tests/fixtures/k-agentpay-seoul-now-402.json` は 2026-12-18 に `GET https://api.k-agentpay.com/v1/seoul/now?place=Myeongdong&lang=en` の 402 本体から Kaia JPYC accept 1 件だけを抜いた形。`extra.assetTransferMethod: eip3009`・18 桁 `amount`・`asset` が上記 JPYC アドレス（checksum 無視で一致）。
+
+### Kaia の手数料代払い（fee delegation）と x402 facilitator（設計のみ）
+
+Kaia にはチェーン組み込みの **fee delegation** があり、送信者が KAIA を持たずに、代払いアカウントがガスを負担するトランザクション型が使える（一次: [Integrate Kaia Fee Delegation Service](https://docs.kaia.io/build/tutorials/integrate-fee-delegation-service/)、[Build Fee Delegation Example](https://docs.kaia.io/build/tutorials/fee-delegation-example/)。本番エンドポイント例: `https://fee-delegation.kaia.io`）。
+
+x402 の `exact` + EIP-3009 では、**買い手はオフチェーン署名だけ**送り、**ファシリテータが `transferWithAuthorization` をオンチェーンで実行**する。買い手 EOA に KAIA が無くても、ファシリテータ側ウォレットがガス（KAIA）を払えば決済は成立する。これは Polygon 等の通常 EVM と同型。
+
+fee delegation が足すのは **別経路**である。送信者が `FeeDelegatedValueTransfer` 型で署名し、代行サーバが再署名してブロードキャストする流れは、トークン転送そのものではなく **ネイティブ KAIA 送金**向けのパターンがドキュメントの中心である。JPYC の EIP-3009 1 トランザクションを、買い手無ガスで済ませる本命は **ファシリテータが submit する形**であり、公開例では api.k-agentpay.com 系の facilitator が verify/settle でガスを負担する（参考実装の説明: [k-agentpay/kaia-x402](https://github.com/k-agentpay/kaia-x402)）。
+
+fee delegation サービスは API キー・ホワイトリスト・DApp 残高前提であり、x402 facilitator と **直接同一ではない**が、運用者が「ユーザー KAIA 不要」を徹底する別レイヤとして併用しうる。vet402 L1 を Kaia で開く前に、採用するのがファシリテータ単体か、Kaia 公式代払い API か、を決め、whitelist と残高監視を誰が持つかを書く。
+
+### JPYC `eth_call` 実測（公開 RPC・読取のみ）
+
+コントラクトは全チェーンで同一アドレスの **EIP-1967 プロキシ**（実装 `0xafac17fc3936a29ca2d2787ced3c5d1c52007d2e`、2026-12-18・Ethereum / Kaia で `eth_getCode` 一致）。
+
+| ネットワーク | 公開 RPC（実測日 2026-12-18） | `name()` | `decimals()` | `version()` | `DOMAIN_SEPARATOR()` | `authorizationState(0x00…01, 0x00…00)` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `eip155:1` | `https://ethereum.publicnode.com` | `JPY Coin` | `18` | **revert** | **revert** | `false` |
+| `eip155:137` | `https://polygon-bor-rpc.publicnode.com` | `JPY Coin` | `18` | **revert** | **revert** | `false` |
+| `eip155:43114` | `https://api.avax.network/ext/bc/C/rpc` | `JPY Coin` | `18` | **revert** | **revert** | `false` |
+| `eip155:8217` | `https://public-en.node.kaia.io` | `JPY Coin` | `18` | **revert** | **revert** | `false` |
+
+補足:
+
+- `transferWithAuthorization(...)` は `eth_call` 無引数で **revert（nonpayable として存在）**。Polygon / Kaia で同じ。
+- 402 の `extra.name` / `extra.version`（例: k-agentpay の `JPY Coin` / `1`）は、オンチェーン `version()` が無いため **実装側ドメイン組み立てと突合**が必要。L1 購入前は極小額またはテストネットで署名検証を一度通す。
+- diagnose の check id `asset_usdc` は後方互換名。意味は **固定済み決済資産（USDC または JPYC）** で、応答に `label: "Pinned settlement asset"` を付ける（2026-12 読取ブランチ）。
+
+### Kaia 検証チェックリスト（読取）
+
+- [ ] `env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/kaia-chain-read.test.ts`
+- [ ] `env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/diagnose-k-agentpay-kaia.test.ts`
+- [ ] `env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/diagnose-jpyc-polygon.test.ts`

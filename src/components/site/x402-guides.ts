@@ -81,6 +81,10 @@ const LEADS: Record<string, readonly [string, string]> = {
     "vet402 reads x402 on Polygon through diagnose.",
     "vet402 does not purchase on Polygon yet. Pinned USDC and JPYC are recognized for display.",
   ],
+  Kaia: [
+    "vet402 reads x402 on Kaia through diagnose.",
+    "vet402 does not purchase on Kaia yet. Pinned JPYC is recognized for display.",
+  ],
   JPYC: [
     "vet402 recognizes pinned JPYC on Ethereum, Polygon, Avalanche C-Chain, and Kaia.",
     "vet402 quotes JPYC in 18-decimal atomic units and does not purchase with JPYC yet.",
@@ -91,6 +95,10 @@ const READ_GUIDE_FACTS: Record<string, { tie: string; reread: string }> = {
   Polygon: {
     tie: "Diagnose reads the 402 and checks the pinned native USDC or JPYC contract on eip155:137.",
     reread: "vet402 does not re-read a purchase settlement on Polygon because L1 purchases on Polygon are not enabled yet.",
+  },
+  Kaia: {
+    tie: "Diagnose reads the 402 and checks the pinned JPYC contract on eip155:8217.",
+    reread: "vet402 does not re-read a purchase settlement on Kaia because L1 purchases on Kaia are not enabled yet.",
   },
   JPYC: {
     tie: "Diagnose reads the 402 and checks the pinned JPYC contract on the named EVM network.",
@@ -172,6 +180,29 @@ const READ_GUIDE_CHAINS: GuideChain[] = [
       chain,
       publicName,
       asset: "USDC",
+      caip2,
+      l1Lane: false,
+      headline,
+      tie: facts.tie,
+      reread: facts.reread,
+      lead,
+      title: headline,
+      description: readDescriptionOf(lead, caip2),
+    };
+  })(),
+  (() => {
+    const chain = "Kaia";
+    const lead = LEADS[chain];
+    const facts = READ_GUIDE_FACTS[chain];
+    if (!lead || !facts) throw new Error("x402 read guide missing for Kaia");
+    const publicName = publicChainLabel(chain);
+    const caip2 = chainNetwork(chain)!;
+    const headline = `x402 on ${publicName} (read-only)`;
+    return {
+      slug: "kaia",
+      chain,
+      publicName,
+      asset: "JPYC",
       caip2,
       l1Lane: false,
       headline,

@@ -60,6 +60,7 @@ test("every public indexable route is in the sitemap", async () => {
     "/x402/chains/bnb-chain",
     "/x402/chains/avalanche-c-chain",
     "/x402/chains/polygon",
+    "/x402/chains/kaia",
     "/x402/chains/jpyc",
     "/erc-8004",
     "/x402/glossary",

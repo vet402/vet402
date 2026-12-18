@@ -19,6 +19,7 @@ import {
 import { howToFix, retestFor } from "./fix-steps";
 import {
   CHECK_IDS,
+  checkLabel,
   fixFor,
   SKIP_CATALOG,
   SKIP_NOT_402,
@@ -53,7 +54,14 @@ export type QuotedAccept = {
   asset_kind: PinnedAsset["kind"];
 };
 
-export type DiagnoseCheck = { id: CheckId; status: CheckStatus; fix: string; how_to_fix: string | null };
+export type DiagnoseCheck = {
+  id: CheckId;
+  /** Human label for the check. The id asset_usdc still means pinned settlement asset (USDC or JPYC). */
+  label: string;
+  status: CheckStatus;
+  fix: string;
+  how_to_fix: string | null;
+};
 export type NotChecked = { id: string; reason: string };
 
 export type DiagnoseCatalog = { listed: boolean; check_url: string | null };
@@ -266,7 +274,7 @@ function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAcc
 }
 
 function row(id: CheckId, status: CheckStatus): DiagnoseCheck {
-  return { id, status, fix: fixFor(id, status), how_to_fix: howToFix(id, status) };
+  return { id, label: checkLabel(id), status, fix: fixFor(id, status), how_to_fix: howToFix(id, status) };
 }
 
 function skipped(ids: readonly CheckId[], reason: string): NotChecked[] {

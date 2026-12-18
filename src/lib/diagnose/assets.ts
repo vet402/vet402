@@ -1,8 +1,9 @@
 // 払える／読める決済資産の固定表。支払いモジュールは import しない（アドレスはここへ写す）。
 import { isMainnet, isTestnet, toCaip2 } from "@/lib/observatory/chains";
 
-/** 資金移動業 JPYC（2025-10 JPYC 公式注意喚起・faq.jpyc.co.jp）。全対応チェーンで同一アドレス・18 桁。 */
+/** 資金移動業 JPYC（2025-10 JPYC 公式注意喚起・faq.jpyc.co.jp）。全対応チェーンで同一アドレス・18 桁。Kaia: ChainID 8217 は faq の表で一次確認。 */
 export const JPYC_TOKEN = "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29";
+/** Circle 公式 USDC 一覧に Kaia（eip155:8217）は無いため、Kaia 上の USDC は PINS に載せない。 */
 
 export type PinnedAssetKind = "usdc" | "jpyc";
 

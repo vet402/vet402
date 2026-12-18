@@ -339,6 +339,7 @@ const HEDERA_TX_ID_RE = /^0\.0\.([0-9]{1,19})[@-]([0-9]{1,19})[.-]([0-9]{1,9})$/
 const EVM_EXPLORERS: Record<string, string> = {
   Base: "https://basescan.org/tx/",
   Polygon: "https://polygonscan.com/tx/",
+  Kaia: "https://kaiascan.io/tx/",
   // 2026-09-17 Arc レーン。testnet の explorer は確かめていないので載せない（壊れたリンクより「—」）。
   Arc: "https://explorer.arc.io/tx/",
   Tempo: "https://explore.tempo.xyz/tx/",

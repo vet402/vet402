@@ -18,6 +18,26 @@ export const CHECK_IDS = [
 
 export type CheckId = (typeof CHECK_IDS)[number];
 
+/** API の check id は後方互換のため据え置き。画面・ドキュメント用の短い英語ラベル。 */
+export const CHECK_LABELS: Record<CheckId, string> = {
+  returns_402: "HTTP 402",
+  x402_shape: "x402 challenge",
+  header_body: "Header and body",
+  resource_url: "Resource URL",
+  amount_atomic: "Amount",
+  network_caip2: "Network",
+  asset_usdc: "Pinned settlement asset",
+  payto: "payTo",
+  testnet_only: "Mainnet option",
+  solana_fee_payer: "Solana feePayer",
+  scheme: "Scheme",
+  account_readiness: "Account readiness",
+};
+
+export function checkLabel(id: CheckId): string {
+  return CHECK_LABELS[id];
+}
+
 export const VERDICTS = ["ALLOW", "WARN", "BLOCK"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 

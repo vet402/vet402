@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JPYC_TOKEN, pinnedAssetFor, quoteAtomic, usdAtomic } from "@/lib/diagnose/assets";
+import { checkLabel } from "@/lib/diagnose/copy";
 import { PURCHASE_NOTE_JPYC, PURCHASE_NOTE_POLYGON, judgeChallenge, type JudgeInput } from "@/lib/diagnose/judge";
 import { publicEnglishFaults } from "@/lib/diagnose/copy";
 
@@ -63,6 +64,7 @@ test("Polygon JPYC 402: asset pass, quoted in JPYC atomic units, no purchase", (
     ]),
   );
   assert.equal(one(body, "asset_usdc"), "pass");
+  assert.equal(body.checks.find((c) => c.id === "asset_usdc")?.label, checkLabel("asset_usdc"));
   assert.equal(one(body, "network_caip2"), "pass");
   assert.equal(body.recommended_accept, null);
   assert.equal(body.verdict, "BLOCK");

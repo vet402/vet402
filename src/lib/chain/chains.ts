@@ -1,4 +1,4 @@
-import { base, mainnet, polygon } from "viem/chains";
+import { base, kaia, mainnet, polygon } from "viem/chains";
 import type { Chain } from "viem";
 import {
   BASE_BLOCK_TIME_SCHEDULE,
@@ -83,6 +83,17 @@ export const CHAINS: Record<number, SupportedChain> = {
     blockscoutApi: "https://polygon.blockscout.com/api",
     blocksPerDay: 40_000, // ~2.1s blocks
     registryFromBlock: BigInt(60_000_000),
+  },
+  // KAIA_RPC_URL が入るまで isChainEnabled は false（defaultRpc 空）。
+  8217: {
+    id: 8217,
+    slug: "kaia",
+    viemChain: kaia,
+    rpcEnv: "KAIA_RPC_URL",
+    defaultRpc: "",
+    blockscoutApi: null,
+    blocksPerDay: 86_400, // ~1s blocks（Kaia Docs・公開 RPC 実測の目安）
+    registryFromBlock: BigInt(0),
   },
   1: {
     id: 1,
