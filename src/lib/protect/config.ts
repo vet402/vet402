@@ -1,0 +1,24 @@
+/** Protect ranking blend knobs (read every request; spec D-1 / P1a). */
+
+function envBool(name: string, defaultValue: boolean): boolean {
+  const v = (process.env[name] ?? "").trim().toLowerCase();
+  if (!v) return defaultValue;
+  if (v === "false" || v === "0" || v === "off" || v === "no") return false;
+  if (v === "true" || v === "1" || v === "on" || v === "yes") return true;
+  return defaultValue;
+}
+
+function envFloat(name: string, defaultValue: number): number {
+  const raw = (process.env[name] ?? "").trim();
+  if (!raw) return defaultValue;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : defaultValue;
+}
+
+export function protectRankingBlendEnabled(): boolean {
+  return envBool("PROTECT_RANKING_BLEND_ENABLED", true);
+}
+
+export function protectBlendWpMax(): number {
+  return envFloat("PROTECT_BLEND_WP_MAX", 0.5);
+}

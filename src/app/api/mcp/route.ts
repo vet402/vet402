@@ -40,6 +40,7 @@ import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestStat
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
 import { keyedRequestResult } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
@@ -59,6 +60,7 @@ const COUNTED_TOOLS: Record<string, Exclude<McpUsageRoute, "mcp:initialize">> = 
   [TOOL_NAMES.checkSeller]: "mcp:check_x402_seller",
   [TOOL_NAMES.checkEndpoint]: "mcp:check_my_x402_endpoint",
   [TOOL_NAMES.findSellers]: "mcp:find_x402_sellers",
+  [TOOL_NAMES.safePayPlan]: "mcp:safe_pay_plan",
   // check_8004_agent は数えない（数えるならプライバシーポリシーの列挙に足す。法務の文なのでオーナー承認の後・2026-11-18）。
 };
 
@@ -184,6 +186,13 @@ function countUsage(request: Request, rpc: Rpc, contentType: string, text: strin
     if (!route) return;
     const client = mcpClientUsageLabel(request.headers.get("user-agent"), isOwnPageRequest(request.headers));
     recordMcpUsage(client, route, state.usageNetwork);
+    if (
+      rpc.params.name === TOOL_NAMES.checkSeller ||
+      rpc.params.name === TOOL_NAMES.findSellers ||
+      rpc.params.name === TOOL_NAMES.safePayPlan
+    ) {
+      scheduleFunnelEvent(request, rpc.params.name);
+    }
     // WO-1（2026-11-29）: 道具を呼んだ MCP の呼び手も週の呼び手の数に入れる（initialize は数えない）。
     if (isKeylessRequest(request.headers)) scheduleKeylessCallerRecord(request.headers);
     if (isKeylessRequest(request.headers)) return;

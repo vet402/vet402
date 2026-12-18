@@ -56,7 +56,9 @@ test("billing plan monthly limits unchanged", () => {
 });
 
 test("rendered public copy says 60 for key-less /decision, not 10", async () => {
-  const llmsFull = await getLlmsFullTxt().text();
+  const llmsFull = await (
+    await getLlmsFullTxt(new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest)
+  ).text();
   assert.match(llmsFull, /key-less at 60\/min per IP/);
   assert.doesNotMatch(llmsFull, /key-less at 10\/min per IP/);
 

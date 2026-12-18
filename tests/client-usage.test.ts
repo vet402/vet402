@@ -471,6 +471,7 @@ test("MCP の client: self-monitor → MCP の表（grok-bot・cursor・claude�
     "mcp:check_x402_seller",
     "mcp:check_my_x402_endpoint",
     "mcp:find_x402_sellers",
+    "mcp:safe_pay_plan",
   ]);
 });
 

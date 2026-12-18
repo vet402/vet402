@@ -205,7 +205,7 @@ test("mergePayload default (RWA) and bazaar:false keep their old behaviour", () 
 // ---- 4: /.well-known/x402 ----
 
 test("/.well-known/x402 answers 200 and lists paid/check and both RWA paid routes", async () => {
-  const res = WELL_KNOWN_GET();
+  const res = WELL_KNOWN_GET(new Request("https://vet402.com/.well-known/x402") as import("next/server").NextRequest);
   assert.equal(res.status, 200);
   const body = await res.json();
   assert.equal(body.version, 1);

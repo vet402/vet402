@@ -1,0 +1,241 @@
+import { wilsonLower } from "@/lib/find/rank";
+import { protectBlendWpMax, protectRankingBlendEnabled } from "@/lib/protect/config";
+import { normalizedUnitKey } from "@/lib/protect/outcome-report";
+
+export type ProtectEvidenceStatus = "qualified" | "insufficient_independence" | "no_data";
+
+export type CountBucket = "0" | "1-2" | "3-9" | "10+";
+
+export type FailBreakdown = {
+  equivocation: number;
+  body_reveal: number;
+  zktls_mismatch: number;
+  undecryptable: number;
+  declaration_mismatch: number;
+  other: number;
+};
+
+export type ProtectOutcomeRow = {
+  paymentInfoHash: string;
+  itemIndex: number | null;
+  lane: string;
+  amount: string;
+  verdict: "pass" | "fail";
+  reasonCodes: string[];
+  captureTxHash: string | null;
+  voidTxHash: string | null;
+  decidedAt: string;
+  affiliated: boolean;
+  origin: string;
+  receiver: string;
+  chain: string;
+};
+
+export type PayerResolution = {
+  payerKey: string | null;
+  unresolved: boolean;
+  amountAtomic: bigint;
+};
+
+export type ProtectEvidenceInput = {
+  rows: readonly ProtectOutcomeRow[];
+  payerByUnitKey: ReadonlyMap<string, PayerResolution>;
+  observedAt: Date;
+  vet402WilsonLb?: number;
+  vet402Settled30d?: number;
+  buyerPoolAddresses?: ReadonlySet<string>;
+};
+
+export type ProtectEvidence = {
+  status: ProtectEvidenceStatus;
+  count_bucket: CountBucket;
+  resolved_30d: number | null;
+  distinct_payers_30d: number | null;
+  pass_30d: number | null;
+  fail_30d: number | null;
+  pass_rate_30d: number | null;
+  wilson_lower_bound: number | null;
+  fail_breakdown: FailBreakdown | null;
+  blend_weight: number;
+  blend_applied: boolean;
+  last_decided_at: string | null;
+  protect_adjusted_lower_bound: number | null;
+  w_p: number;
+};
+
+export function round6(n: number): number {
+  return Math.round(n * 1_000_000) / 1_000_000;
+}
+
+export function wilsonLbPass(k: number, n: number): number {
+  if (n <= 0) return 0;
+  return round6(wilsonLower(k, n));
+}
+
+function countBucket(resolved: number): CountBucket {
+  if (resolved <= 0) return "0";
+  if (resolved <= 2) return "1-2";
+  if (resolved <= 9) return "3-9";
+  return "10+";
+}
+
+function mapFailBreakdown(codes: string[]): FailBreakdown {
+  const b: FailBreakdown = {
+    equivocation: 0,
+    body_reveal: 0,
+    zktls_mismatch: 0,
+    undecryptable: 0,
+    declaration_mismatch: 0,
+    other: 0,
+  };
+  for (const c of codes) {
+    if (c === "seller_equivocation") b.equivocation += 1;
+    else if (c === "undecryptable_body") b.undecryptable += 1;
+    else if (c === "delivered_hash_mismatch" || c.startsWith("rule_violation:")) b.body_reveal += 1;
+    else if (c === "pass_zktls") b.zktls_mismatch += 1;
+    else if (c === "declaration_mismatch") b.declaration_mismatch += 1;
+    else b.other += 1;
+  }
+  return b;
+}
+
+/** Item reports win over batch rows for the same paymentInfoHash (spec 3.1(a)). */
+export function selectDeduplicatedRows(rows: readonly ProtectOutcomeRow[]): ProtectOutcomeRow[] {
+  const byHash = new Map<string, ProtectOutcomeRow[]>();
+  for (const r of rows) {
+    if (r.lane === "anvil" || r.affiliated) continue;
+    const h = r.paymentInfoHash.toLowerCase();
+    const list = byHash.get(h) ?? [];
+    list.push(r);
+    byHash.set(h, list);
+  }
+  const out: ProtectOutcomeRow[] = [];
+  for (const list of byHash.values()) {
+    const items = list.filter((r) => r.itemIndex !== null);
+    if (items.length > 0) out.push(...items);
+    else if (list.some((r) => r.itemIndex === null)) {
+      const batch = list.find((r) => r.itemIndex === null);
+      if (batch) out.push(batch);
+    }
+  }
+  const seen = new Set<string>();
+  const deduped: ProtectOutcomeRow[] = [];
+  for (const r of out) {
+    const key = normalizedUnitKey(r.paymentInfoHash, r.itemIndex);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(r);
+  }
+  return deduped;
+}
+
+function effectiveMaxPayerShare(
+  payerUsd: Map<string, bigint>,
+  unresolvedUsd: bigint,
+  totalUsd: bigint,
+): number {
+  if (totalUsd <= 0n) return 1;
+  let maxKnown = 0n;
+  for (const v of payerUsd.values()) if (v > maxKnown) maxKnown = v;
+  const num = maxKnown + unresolvedUsd;
+  return Number(num) / Number(totalUsd);
+}
+
+export function aggregateProtectEvidence(input: ProtectEvidenceInput): ProtectEvidence {
+  const windowMs = 30 * 24 * 60 * 60 * 1000;
+  const observedMs = input.observedAt.getTime();
+  const eligible = selectDeduplicatedRows(input.rows).filter((r) => {
+    const decided = Date.parse(r.decidedAt);
+    if (!Number.isFinite(decided) || decided > observedMs) return false;
+    return observedMs - decided >= 0 && observedMs - decided <= windowMs;
+  });
+
+  const resolved_30d = eligible.length;
+  const count_bucket = countBucket(resolved_30d);
+  let last_decided_at: string | null = null;
+  for (const r of eligible) {
+    if (!last_decided_at || r.decidedAt > last_decided_at) last_decided_at = r.decidedAt;
+  }
+
+  const payerUsd = new Map<string, bigint>();
+  let unresolvedUsd = 0n;
+  let totalUsd = 0n;
+  let pass_30d = 0;
+  let fail_30d = 0;
+  const failCodes: string[] = [];
+
+  for (const r of eligible) {
+    let amount: bigint;
+    try {
+      amount = BigInt(r.amount);
+    } catch {
+      continue;
+    }
+    totalUsd += amount;
+    if (r.verdict === "pass") pass_30d += 1;
+    else {
+      fail_30d += 1;
+      failCodes.push(...r.reasonCodes);
+    }
+    const unitKey = normalizedUnitKey(r.paymentInfoHash, r.itemIndex);
+    const payer = input.payerByUnitKey.get(unitKey);
+    if (!payer || payer.unresolved || !payer.payerKey) {
+      unresolvedUsd += amount;
+      continue;
+    }
+    payerUsd.set(payer.payerKey, (payerUsd.get(payer.payerKey) ?? 0n) + amount);
+  }
+
+  const distinct_payers_30d = payerUsd.size;
+  const share = effectiveMaxPayerShare(payerUsd, unresolvedUsd, totalUsd);
+  const qualified =
+    resolved_30d >= 1 && distinct_payers_30d >= 3 && share <= 0.5 + 1e-12;
+
+  let status: ProtectEvidenceStatus = "no_data";
+  if (resolved_30d >= 1 && !qualified) status = "insufficient_independence";
+  if (qualified) status = "qualified";
+
+  const n = pass_30d + fail_30d;
+  const pass_rate_30d = n > 0 ? round6(pass_30d / n) : 0;
+  const wilson_lower_bound = wilsonLbPass(pass_30d, n);
+
+  const masked = status !== "qualified";
+  const vet402Wilson = input.vet402WilsonLb ?? 0;
+  const vet402Settled = input.vet402Settled30d ?? 0;
+  const blendOn = protectRankingBlendEnabled();
+
+  let w_p = 0;
+  let protect_adjusted_lower_bound: number | null = null;
+  let blend_applied = false;
+
+  if (blendOn && status === "qualified") {
+    w_p = round6(Math.min(protectBlendWpMax(), resolved_30d / (resolved_30d + 50)));
+    if (vet402Settled > 0) {
+      protect_adjusted_lower_bound = round6((1 - w_p) * vet402Wilson + w_p * wilson_lower_bound);
+    } else {
+      protect_adjusted_lower_bound = round6(wilson_lower_bound * (resolved_30d / (resolved_30d + 10)));
+    }
+    blend_applied = true;
+  } else {
+    protect_adjusted_lower_bound = round6(vet402Wilson);
+  }
+
+  const fail_breakdown = mapFailBreakdown(failCodes);
+
+  return {
+    status,
+    count_bucket,
+    resolved_30d: masked ? null : resolved_30d,
+    distinct_payers_30d: masked ? null : distinct_payers_30d,
+    pass_30d: masked ? null : pass_30d,
+    fail_30d: masked ? null : fail_30d,
+    pass_rate_30d: masked ? null : pass_rate_30d,
+    wilson_lower_bound: masked ? null : wilson_lower_bound,
+    fail_breakdown: masked ? null : fail_breakdown,
+    blend_weight: w_p,
+    blend_applied,
+    last_decided_at,
+    protect_adjusted_lower_bound: masked ? null : protect_adjusted_lower_bound,
+    w_p,
+  };
+}

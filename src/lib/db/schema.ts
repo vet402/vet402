@@ -2401,6 +2401,72 @@ export const safepayReports = pgTable(
  * x402_overage_payments row (src/lib/observatory/priority-retest.ts). SQL: scripts/sql/2026-12-06-safepay-reports.sql and
  * scripts/sql/2026-12-09-priority-retest-open-uq.sql (the partial unique index on open rows).
  */
+/**
+ * protect_outcomes — frozen OrderOutcomeReport 2.0.0 from Protect bridge (2026-12-18 trust layer P1a).
+ * SQL: scripts/sql/2026-12-18-protect-outcomes.sql
+ */
+export const protectOutcomes = pgTable(
+  "protect_outcomes",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    type: text("type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    paymentInfoHash: text("payment_info_hash").notNull(),
+    itemIndex: integer("item_index"),
+    batchId: integer("batch_id"),
+    lane: text("lane").notNull(),
+    chain: text("chain").notNull(),
+    token: text("token").notNull(),
+    receiver: text("receiver").notNull(),
+    origin: text("origin").notNull(),
+    amount: text("amount").notNull(),
+    verdict: text("verdict").notNull(),
+    reasonCodes: jsonb("reason_codes").notNull(),
+    captureTxHash: text("capture_tx_hash"),
+    voidTxHash: text("void_tx_hash"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+    affiliated: boolean("affiliated").notNull(),
+    keyId: text("key_id").notNull(),
+    signature: text("signature").notNull(),
+    bodyJcs: text("body_jcs").notNull(),
+    ingestedAt: timestamp("ingested_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("protect_outcomes_idempotency_key_uq").on(t.idempotencyKey),
+    index("protect_outcomes_origin_decided_idx").on(t.origin, t.decidedAt),
+    index("protect_outcomes_payment_info_hash_idx").on(t.paymentInfoHash),
+  ],
+);
+
+export const protectOutcomePayersInternal = pgTable(
+  "protect_outcome_payers_internal",
+  {
+    outcomeId: uuid("outcome_id")
+      .notNull()
+      .references(() => protectOutcomes.id, { onDelete: "cascade" }),
+    payerKey: text("payer_key").notNull(),
+    resolution: text("resolution").notNull(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("protect_outcome_payers_internal_outcome_uq").on(t.outcomeId),
+    index("protect_outcome_payers_internal_payer_key_idx").on(t.payerKey),
+  ],
+);
+
+/** MCP funnel events (caller_hash + tool + time only). Purged after 35 days. SQL: scripts/sql/2026-12-18-protect-outcomes.sql */
+export const funnelEvents = pgTable(
+  "funnel_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    day: date("day", { mode: "string" }).notNull(),
+    callerHash: text("caller_hash").notNull(),
+    toolName: text("tool_name").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("funnel_events_day_caller_tool_idx").on(t.day, t.callerHash, t.toolName, t.occurredAt)],
+);
+
 export const priorityRetestRequests = pgTable(
   "priority_retest_requests",
   {

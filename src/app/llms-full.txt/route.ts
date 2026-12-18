@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { NextRequest } from "next/server";
+import { recordDiscoverySurfaceHit } from "@/lib/kpi/discovery-surface";
 import { decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { FAQS } from "@/components/site/faq-data";
@@ -21,7 +23,7 @@ import {
   proUsdcOfferSentence,
 } from "@/lib/billing/pro-usdc-copy";
 
-export const dynamic = "force-static";
+export const dynamic = "force-dynamic";
 
 /**
  * llmstxt.org optional companion: the full citable text, generated from the
@@ -32,7 +34,8 @@ function llmsFullProse(): string {
   return readFileSync(join(process.cwd(), "public/llms-full-prose.txt"), "utf8").trimEnd();
 }
 
-export function GET() {
+export function GET(request: NextRequest) {
+  recordDiscoverySurfaceHit(request, "discovery:llms-full-txt");
   const at = new Date();
   const decisionRulesText = decisionRulesTextAt(at);
   const posts = getAllPosts();

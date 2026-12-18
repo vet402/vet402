@@ -560,7 +560,9 @@ test("client cap: the line is on /pricing, llms.txt, llms-full.txt, /docs/api an
   assert.ok(html.includes('data-testid="pro-usdc-client-cap"'));
   assert.ok(html.replace(/&quot;/g, '"').includes(CAP_NOTE_FIXED));
   assert.ok(readFileSync(join(ROOT, "public/llms.txt"), "utf8").includes(`- ${CAP_NOTE_FIXED}\n`));
-  const full = await llmsFullGET().text();
+  const full = await (
+    await llmsFullGET(new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest)
+  ).text();
   assert.ok(full.includes(`- ${CAP_NOTE_FIXED}\n`));
   for (const path of ["/api/v1/billing/pro/usdc", "/api/v1/billing/pro/keyless"]) {
     const card = apiDocEndpoints().find((e) => e.method === "POST" && e.path === path);
