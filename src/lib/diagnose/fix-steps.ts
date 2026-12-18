@@ -23,8 +23,8 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
     fail: "Use a CAIP-2 network id that vet402 knows.",
   },
   asset_usdc: {
-    warn: "Use the pinned USDC contract for that network if vet402 should treat the accept as payable.",
-    fail: "Use the USDC contract for the network you named.",
+    warn: "Use the pinned USDC or JPYC contract for that network if vet402 should read the accept.",
+    fail: "Use the settlement asset contract for the network you named.",
   },
   payto: {
     fail: "Set payTo to a well formed seller account that is not a burn or zero address.",

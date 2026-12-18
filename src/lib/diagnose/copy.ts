@@ -51,9 +51,9 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     fail: "vet402 could not map this network to a known CAIP-2 id. Use a CAIP-2 network id.",
   },
   asset_usdc: {
-    pass: "vet402 found the pinned USDC for that network.",
-    warn: "vet402 does not recognize this asset as the pinned USDC for that network. Use the pinned USDC if you want vet402 to treat the accept as payable.",
-    fail: "vet402 found USDC that belongs to a different network. Use the USDC for the network you named.",
+    pass: "vet402 found a pinned settlement asset for that network.",
+    warn: "vet402 does not recognize this asset as a pinned settlement asset for that network. Use the pinned USDC or JPYC contract if you want vet402 to read the accept.",
+    fail: "vet402 found a settlement asset that belongs to a different network. Use the asset for the network you named.",
   },
   payto: {
     pass: "vet402 found a payTo address that is well formed and not a burn address.",

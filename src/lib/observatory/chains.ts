@@ -17,6 +17,7 @@ const KNOWN: Record<string, string> = {
   "eip155:56": "BSC",
   "eip155:42161": "Arbitrum",
   "eip155:137": "Polygon",
+  "eip155:8217": "Kaia",
   "eip155:196": "X Layer",
   // Arc（Circle のステーブルコイン L1）。実測 2026-09-17（RPC）: mainnet 5042・testnet 5042002。
   "eip155:5042": "Arc",
@@ -119,6 +120,7 @@ export function toCaip2(network: unknown): string | null {
   if (key === "base") return "eip155:8453";
   if (key === "base-sepolia") return "eip155:84532";
   if (key === "polygon") return "eip155:137";
+  if (key === "kaia") return "eip155:8217";
   if (key === "arc") return "eip155:5042";
   if (key === "arc-testnet") return "eip155:5042002";
   if (key === "solana" || key === "solana-mainnet") return `solana:${SOLANA_MAINNET_GENESIS}`;
@@ -174,6 +176,12 @@ const PUBLIC_CHAIN_LABELS: Record<string, string> = {
   "eip155:43114": "Avalanche C-Chain",
   avalanche: "Avalanche C-Chain",
   "Avalanche C-Chain": "Avalanche C-Chain",
+  Polygon: "Polygon",
+  "eip155:137": "Polygon",
+  polygon: "Polygon",
+  Kaia: "Kaia",
+  "eip155:8217": "Kaia",
+  kaia: "Kaia",
   "Robinhood Chain": "Robinhood Chain",
   "eip155:4663": "Robinhood Chain",
   // 2026-11-27 Hedera レーン。Stellar と同じく KNOWN には足さない（isMainnet と L0 の公開集計の鍵を動かさない）。
@@ -197,6 +205,8 @@ const PUBLIC_CHAIN_NETWORKS: Record<string, string> = {
   "BNB Chain": "eip155:56",
   "Arbitrum One": "eip155:42161",
   "Avalanche C-Chain": "eip155:43114",
+  Polygon: "eip155:137",
+  Kaia: "eip155:8217",
   "Robinhood Chain": "eip155:4663",
   Hedera: "hedera:mainnet",
   Keeta: "keeta:21378",
