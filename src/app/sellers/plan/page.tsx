@@ -247,10 +247,11 @@ export function SellerPlanArticle({
           again moves the end date and starts a new period.
         </li>
         <li>
-          While your plan is active, vet402 queues an automatic paid test of your host about once per week when vet402 has
-          not bought that host in the last 7 days with a purchase that is already on the public record, no open re-measure
-          request is waiting for that host, and vet402 can buy a listing at or under $0.25 on that run. That purchase is on
-          the public record once vet402 can show it. vet402 does not promise that the buyer-facing date stays within 7 days.
+          While the seller plan for that host is active, vet402 queues an automatic paid test of that host about once per week
+          when vet402 has not bought that host in the last 7 days with a purchase that is already on the public record, no
+          open re-measure request is waiting for that host, and vet402 can buy a listing at or under{" "}
+          {usdOfUnits(MAX_PER_PURCHASE_UNITS)} on that run. That purchase is on the public record once vet402 can show it.
+          vet402 does not promise that the buyer-facing date stays within 7 days.
         </li>
       </ul>
       <h2 className="sec-head mt-10">Reserve a place</h2>
