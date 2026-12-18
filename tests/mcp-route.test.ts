@@ -90,10 +90,12 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     assert.ok(t.name.length <= 64, t.name);
     assert.ok(t.title && t.title.length > 0, `${t.name} title`);
     assert.ok(t.description && t.description.length > 0, `${t.name} description`);
-    const readOnly =
-      t.name !== "request_payment_approval";
-    const idempotent =
-      t.name !== "request_payment_approval";
+    // get_payment_approval hands out the signed header once and then clears it,
+    // so a client must not treat it as safe to retry.
+    const changesState =
+      t.name === "request_payment_approval" || t.name === "get_payment_approval";
+    const readOnly = !changesState;
+    const idempotent = !changesState;
   assert.deepEqual(
       { ...t.annotations },
       {

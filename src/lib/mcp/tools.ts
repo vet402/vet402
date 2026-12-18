@@ -1446,7 +1446,14 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       description: TOOL_TEXT.get_payment_approval.description,
       inputSchema: getPaymentApprovalInput,
       outputSchema: getPaymentApprovalOutput,
-      annotations: { title: TOOL_TEXT.get_payment_approval.title, ...ANNOTATIONS },
+      annotations: {
+        title: TOOL_TEXT.get_payment_approval.title,
+        // Returns the signed header once, then clears it: not read-only, not safe to retry.
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async (args) =>
       guarded(state, TOOL_NAMES.getPaymentApproval, async () => {

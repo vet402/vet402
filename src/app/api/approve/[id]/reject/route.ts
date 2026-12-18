@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getClientIp } from "@/lib/api/client-ip";
 import { getDb } from "@/lib/db/client";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { handleApprovalReject } from "@/lib/approve/handle-reject";
 import { validateApprovePostOrigin } from "@/lib/approve/origin";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
@@ -33,7 +34,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   } catch {
     return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: NO_STORE });
   }
-  const result = await handleApprovalReject(db, id, body);
+  let result: Awaited<ReturnType<typeof handleApprovalReject>>;
+  try {
+    result = await handleApprovalReject(db, id, body);
+  } catch (error) {
+    logServerErrorSafe("approve.reject", error);
+    return NextResponse.json({ error: "unavailable" }, { status: 503, headers: NO_STORE });
+  }
   if (result.code === "rejected") {
     return NextResponse.json({ ok: true, status: "rejected" }, { status: result.status, headers: NO_STORE });
   }
