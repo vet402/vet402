@@ -181,6 +181,7 @@ async function handlePOST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("x402_payment_ingest", error);
+    // D-1=A（2026-12-12 オーナー決定）: 書く前と書いた後の失敗が同じ分岐に来るので返金しない
     return NextResponse.json({ error: "payment_ingest_unavailable" }, { status: 503 });
   }
 }

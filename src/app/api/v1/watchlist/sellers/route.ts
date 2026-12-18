@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { applyRateLimit, authenticateApiRequest, withRateLimitHeaders } from "@/lib/api/guard";
+import { applyRateLimit, authenticateApiRequest, refundRateLimitUnits, withRateLimitHeaders } from "@/lib/api/guard";
 import { billingPlanIdFromAuth } from "@/lib/billing/plans";
 import { freeSellerWatchUpgradeBody } from "@/lib/billing/seller-watch-upgrade";
 import { addSellerWatchesBulk, BULK_SELLER_WATCH_MAX } from "@/lib/watchlist";
@@ -52,6 +52,10 @@ async function handlePOST(request: NextRequest) {
       if (r.error === "unsupported_target_type") {
         return NextResponse.json({ error: "invalid_request" }, { status: 400 });
       }
+      const notAttempted = (r.results ?? []).filter((x) => x.status === "not_attempted").length;
+      if (notAttempted > 0) {
+        void refundRateLimitUnits(auth.ctx, notAttempted, limited.rateLimit);
+      }
       return NextResponse.json({ error: "watchlist_unavailable", results: r.results ?? [] }, { status: 503 });
     }
     const count = (s: string) => r.results.filter((x) => x.status === s).length;
@@ -68,6 +72,7 @@ async function handlePOST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("watchlist_sellers_bulk", error);
+    void refundRateLimitUnits(auth.ctx, parsed.data.hosts.length, limited.rateLimit);
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
 }
