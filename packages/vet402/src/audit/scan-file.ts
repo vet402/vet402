@@ -123,12 +123,39 @@ function expressionReadsRequest(expr: string): boolean {
   return false;
 }
 
+function isPureCoercion(expr: string): boolean {
+  const v = expr.trim();
+  return /^(?:Number|String|BigInt|parseInt|parseFloat)\s*\(/.test(v) || /^[+-]\s*[\w$]/.test(v);
+}
+
+/** Request or tainted value used only as a lookup key (table[sKU], db.price(sku)) is not treated as the field value. */
+function valueIsOnlyLookupKey(expr: string, tainted: ReadonlySet<string>): boolean {
+  const v = expr.trim();
+  const bracket = v.match(/^([a-zA-Z_$][\w$]*)(?:\?\.)?\s*\[/);
+  if (bracket) {
+    const base = bracket[1];
+    if (!expressionReadsRequest(base) && !tainted.has(base)) return true;
+  }
+  const call = v.match(/^(?:await\s+)?([a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*)\s*\(/);
+  if (call) {
+    const root = call[1].split(".")[0] ?? "";
+    if (!expressionReadsRequest(root) && !tainted.has(root)) return true;
+  }
+  return false;
+}
+
 function exprUsesTainted(expr: string, tainted: ReadonlySet<string>): boolean {
   const v = expr.trim().replace(/,+$/, "");
   if (!v) return false;
   if (/^["'`]/.test(v)) return false;
   if (/^process\.env\b/.test(v)) return false;
   if (/^0x[0-9a-fA-F]{6,}\b/.test(v)) return false;
+  if (valueIsOnlyLookupKey(v, tainted)) return false;
+  if (isPureCoercion(v)) {
+    const inner = v.match(/^(?:Number|String|BigInt|parseInt|parseFloat)\s*\(\s*([^)]+)\)|^[+-]\s*([\w$.]+)/);
+    const arg = (inner?.[1] ?? inner?.[2] ?? "").trim();
+    if (arg) return exprUsesTainted(arg, tainted);
+  }
   if (expressionReadsRequest(v)) return true;
   const root = v.match(/^([a-zA-Z_$][\w$]*)/)?.[1];
   if (root && tainted.has(root)) return true;
@@ -148,16 +175,16 @@ function bindNamesFromDestructuring(inner: string): string[] {
 }
 
 function absorbRequestTaint(line: string, tainted: Set<string>): void {
-  const destructure = line.match(/\b(?:const|let|var)\s*\{([^}]+)\}\s*=\s*(.+)$/);
-  if (destructure && expressionReadsRequest(destructure[2])) {
+  const destructure = line.match(/\b(?:const|let|var)\s*\{([^}]+)\}\s*(?::[^=]+)?\s*=\s*(.+)$/);
+  if (destructure && expressionReadsRequest(destructure[2].replace(/[;]+$/, ""))) {
     for (const name of bindNamesFromDestructuring(destructure[1])) tainted.add(name);
   }
   const simpleAssign = line.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(.+)$/);
-  if (simpleAssign && expressionReadsRequest(simpleAssign[2])) {
+  if (simpleAssign && expressionReadsRequest(simpleAssign[2].replace(/[;]+$/, ""))) {
     tainted.add(simpleAssign[1]);
   }
   const reassign = line.match(/(?:^|[;,]\s*)([\w$]+)\s*=\s*(.+)$/);
-  if (reassign && expressionReadsRequest(reassign[2])) {
+  if (reassign && expressionReadsRequest(reassign[2].replace(/[;]+$/, ""))) {
     tainted.add(reassign[1]);
   }
 }
@@ -165,6 +192,11 @@ function absorbRequestTaint(line: string, tainted: Set<string>): void {
 function lineInObjectLiteral(lines: string[], index: number): boolean {
   const window = lines.slice(Math.max(0, index - 6), index + 1).join("\n");
   return /[{[]/.test(window);
+}
+
+function objectShorthandField(line: string, lines: string[], index: number, field: string): boolean {
+  if (!lineInObjectLiteral(lines, index)) return false;
+  return new RegExp(`\\b${field}\\s*(?:,|\\})`).test(line);
 }
 
 function paytoAndPriceFromRequest(content: string, lines: string[]): RawFinding[] {
@@ -182,7 +214,7 @@ function paytoAndPriceFromRequest(content: string, lines: string[]): RawFinding[
     if (payToVal && exprUsesTainted(payToVal[1], tainted)) {
       push(out, "payto_from_request", lines, i + 1);
     }
-    if (/\bpayTo\s*,/.test(line) && lineInObjectLiteral(lines, i) && tainted.has("payTo")) {
+    if (objectShorthandField(line, lines, i, "payTo") && tainted.has("payTo")) {
       push(out, "payto_from_request", lines, i + 1);
     }
 
@@ -191,9 +223,15 @@ function paytoAndPriceFromRequest(content: string, lines: string[]): RawFinding[
       if (m && exprUsesTainted(m[1], tainted)) {
         push(out, "price_from_request", lines, i + 1);
       }
-      if (new RegExp(`\\b${field}\\s*,`).test(line) && lineInObjectLiteral(lines, i) && tainted.has(field)) {
+      if (objectShorthandField(line, lines, i, field) && tainted.has(field)) {
         push(out, "price_from_request", lines, i + 1);
       }
+    }
+
+    const spread = line.match(/\.\.\.\s*([^,}\n]+)/);
+    if (spread && (expressionReadsRequest(spread[1]) || exprUsesTainted(spread[1], tainted))) {
+      push(out, "payto_from_request", lines, i + 1);
+      push(out, "price_from_request", lines, i + 1);
     }
   }
   return out;

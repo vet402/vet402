@@ -19,7 +19,7 @@ import { main } from "../dist/cli.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "fixtures", "audit");
 
-const RULE_IDS = AUDIT_RULES.map((r) => r.id);
+const RULE_IDS = AUDIT_RULES.filter((r) => !r.supersededBy).map((r) => r.id);
 
 for (const id of RULE_IDS) {
   const dir = join(FIXTURES, id);
@@ -236,7 +236,45 @@ paymentMiddleware({ accepts: [{ payTo: seller.payTo }] });`,
     code: `app.post("/", (req, res) => { console.log(req.body.payTo); res.send("ok"); });`,
     expect: [],
   },
+  {
+    name: "price from catalog table keyed by body sku",
+    code: `const TABLE = { a: "100" };
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount: TABLE[req.body.sku] }] });`,
+    expect: [],
+  },
+  {
+    name: "PRICES map keyed by destructured sku",
+    code: `const PRICES = { x: "9" };
+const { sku } = req.body;
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, maxAmountRequired: PRICES[sku] }] });`,
+    expect: [],
+  },
+  {
+    name: "typed destructure payTo from body",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo }: { payTo: string } = req.body;
+paymentMiddleware({ accepts: [{ payTo, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "typed destructure amount from query",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { amount }: { amount: string } = req.query;
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount }] }, null);`,
+    expect: ["price_from_request"],
+  },
+  {
+    name: "accepts spread req.body",
+    code: `paymentMiddleware({ accepts: [{ ...req.body, network: "eip155:8453" }] });`,
+    expect: ["payto_from_request", "price_from_request"],
+  },
 ];
+
+test("pricing_from_request catalog alias points at payto and price rules", () => {
+  const legacy = AUDIT_RULES.find((r) => r.id === "pricing_from_request");
+  assert.ok(legacy?.supersededBy?.includes("payto_from_request"));
+  assert.ok(legacy?.supersededBy?.includes("price_from_request"));
+});
 
 for (const row of MATRIX) {
   test(`request-sourced payment matrix: ${row.name}`, () => {

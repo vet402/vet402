@@ -9,6 +9,8 @@ export type AuditRuleMeta = {
   learnMoreUrl: string;
   /** Key on /sellers/fix-first when vet402 purchase failures align with this static rule. */
   fixFirstKey?: string;
+  /** Retired id kept for SARIF history; findings use supersededBy rules instead. */
+  supersededBy?: readonly string[];
 };
 
 const FIX_FIRST = "https://vet402.com/sellers/fix-first";
@@ -64,6 +66,14 @@ export const AUDIT_RULES: readonly AuditRuleMeta[] = [
     fix: "Set amount, maxAmountRequired, price, asset and network from catalog or env, not from the incoming request.",
     learnMoreUrl: METHODOLOGY,
     fixFirstKey: "price_mismatch",
+  },
+  {
+    id: "pricing_from_request",
+    severity: "high",
+    fix: "Retired rule id. Use payto_from_request and price_from_request: bind payTo and price in seller code, not from the request.",
+    learnMoreUrl: METHODOLOGY,
+    fixFirstKey: "price_mismatch",
+    supersededBy: ["payto_from_request", "price_from_request"],
   },
   {
     id: "testnet_left_in_config",

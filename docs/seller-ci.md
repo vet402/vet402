@@ -64,6 +64,8 @@ Each finding names an id, severity, file and line, a one-line fix, and a link to
 
 High-severity request-sourcing checks include `payto_from_request` (payTo taken from req body, query, params, headers or parsed JSON) and `price_from_request` (amount, maxAmountRequired, price, asset or network taken the same way). payTo and price must come from seller config or env, not from what the client sent.
 
+Older SARIF uploads and docs may still name the retired rule id `pricing_from_request`. vet402 audit maps that concern to `payto_from_request` and `price_from_request` in the current catalog.
+
 `--sarif` prints SARIF 2.1.0 for GitHub code scanning. Upload the file from CI with `github/codeql-action/upload-sarif` (category `vet402-audit`).
 
 The local MCP server (`@vet402/mcp-server`) exposes the same scan as tool `audit_seller_code`. The hosted MCP at vet402.com does not, so seller source never leaves your machine through MCP.
