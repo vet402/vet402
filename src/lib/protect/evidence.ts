@@ -155,7 +155,12 @@ function affiliatedExclude(
   return (row) => {
     const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
     const payer = input.payerByUnitKey.get(unitKey);
-    return isAffiliatedForProtect(row.receiver, payer?.payerKey ?? null, lists);
+    return isAffiliatedForProtect(
+      row.receiver,
+      payer?.payerKey ?? null,
+      row.paymentInfoHash,
+      lists,
+    );
   };
 }
 

@@ -1,10 +1,13 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-affiliated-lists.test.ts
+import { createHash } from "node:crypto";
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_PROTECT_AFFILIATED_LIST_URL,
   buildAffiliatedListsState,
   isAffiliatedForProtect,
-  parseAffiliatedListPayload,
+  parseAffiliatedListJson,
+  affiliatedListSha256Url,
 } from "@/lib/protect/affiliated-lists";
 import {
   aggregateProtectEvidence,
@@ -29,22 +32,119 @@ function setEnv(key: string, value: string | undefined) {
   else process.env[key] = value;
 }
 
-test("parseAffiliatedListPayload accepts address arrays and l12/l8 objects", () => {
-  const a = "0x1111111111111111111111111111111111111111";
-  const b = "0x2222222222222222222222222222222222222222";
-  assert.deepEqual(parseAffiliatedListPayload([a, b]), new Set([a.toLowerCase(), b.toLowerCase()]));
-  const merged = parseAffiliatedListPayload({ l12: [a], l8: [b] });
-  assert.deepEqual(merged, new Set([a.toLowerCase(), b.toLowerCase()]));
+const ADDR_A = "0x1111111111111111111111111111111111111111";
+const ADDR_B = "0x2222222222222222222222222222222222222222";
+const HASH_OK = "0x" + "33".repeat(32);
+
+function sha256HexUtf8(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+function validListBody(addresses: string[] = [], paymentInfoHashes: string[] = []): string {
+  return JSON.stringify({ addresses, paymentInfoHashes });
+}
+
+function mockAffiliatedFetch(
+  jsonText: string,
+  options: { sha256Status?: number; sha256Body?: string; jsonStatus?: number } = {},
+) {
+  const hash = sha256HexUtf8(jsonText);
+  const shaBody = options.sha256Body ?? `${hash} 2026-12-18\n`;
+  const jsonStatus = options.jsonStatus ?? 200;
+  const shaStatus = options.sha256Status ?? 200;
+  return async (url: string) => {
+    if (url.endsWith(".sha256") || url === affiliatedListSha256Url(DEFAULT_PROTECT_AFFILIATED_LIST_URL)) {
+      return new Response(options.sha256Status === undefined ? shaBody : options.sha256Body ?? "", {
+        status: shaStatus,
+      });
+    }
+    return new Response(jsonText, {
+      status: jsonStatus,
+      headers: { "content-type": "application/json" },
+    });
+  };
+}
+
+test("parseAffiliatedListJson rejects extra keys", () => {
+  assert.equal(
+    parseAffiliatedListJson({ addresses: [], paymentInfoHashes: [], extra: 1 }),
+    null,
+  );
 });
 
-test("static own payer receiver is affiliated", async () => {
+test("parseAffiliatedListJson rejects wrong hex lengths", () => {
+  assert.equal(
+    parseAffiliatedListJson({
+      addresses: ["0x1234"],
+      paymentInfoHashes: [],
+    }),
+    null,
+  );
+  assert.equal(
+    parseAffiliatedListJson({
+      addresses: [],
+      paymentInfoHashes: ["0x" + "aa".repeat(16)],
+    }),
+    null,
+  );
+});
+
+test("buildAffiliatedListsState rejects sha256 mismatch", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
+  const body = validListBody([ADDR_A], []);
+  const state = await buildAffiliatedListsState({
+    fetchImpl: mockAffiliatedFetch(body, { sha256Body: `${"b".repeat(64)} 2026-12-18\n` }),
+  });
+  assert.equal(state.ok, false);
+});
+
+test("buildAffiliatedListsState fails when sha256 sidecar is missing", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
+  const body = validListBody([], []);
+  const state = await buildAffiliatedListsState({
+    fetchImpl: mockAffiliatedFetch(body, { sha256Status: 404 }),
+  });
+  assert.equal(state.ok, false);
+});
+
+test("buildAffiliatedListsState accepts verified shape and wires L-8 hashes", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
+  const body = validListBody([ADDR_A], [HASH_OK]);
+  const state = await buildAffiliatedListsState({
+    fetchImpl: mockAffiliatedFetch(body),
+  });
+  assert.equal(state.ok, true);
+  if (!state.ok) return;
+  assert.equal(state.paymentInfoHashes.has(HASH_OK.toLowerCase()), true);
+  assert.equal(isAffiliatedForProtect(ADDR_B, null, HASH_OK, state), true);
+  assert.equal(
+    isAffiliatedForProtect(ADDR_B, null, "0x" + "44".repeat(32), state),
+    false,
+  );
+});
+
+test("default list URL 404 yields fail-closed state", async () => {
   setEnv("PROTECT_AFFILIATED_LIST_URL", undefined);
+  const state = await buildAffiliatedListsState({
+    fetchImpl: async (url: string) => {
+      if (url.endsWith(".sha256")) return new Response("", { status: 404 });
+      return new Response("", { status: 404 });
+    },
+  });
+  assert.equal(state.ok, false);
+});
+
+test("static own payer receiver is affiliated when list verifies", async () => {
+  setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/vet402-affiliated.json");
   setEnv("VET402_PAYER_HASH_SECRET", "y".repeat(32));
-  const state = await buildAffiliatedListsState({ fetchImpl: async () => new Response("[]") });
+  const body = validListBody([], []);
+  const state = await buildAffiliatedListsState({
+    fetchImpl: mockAffiliatedFetch(body),
+  });
   assert.equal(state.ok, true);
   if (!state.ok) return;
   const recv = VET402_ROBINHOOD_L1_PAYER;
-  assert.equal(isAffiliatedForProtect(recv, null, state), true);
+  assert.equal(isAffiliatedForProtect(recv, null, HASH_OK, state), true);
 });
 
 test("fetch failure when URL is set yields fail-closed state", async () => {
@@ -90,12 +190,16 @@ test("hashed payer_key from list address matches", async () => {
   setEnv("VET402_PAYER_HASH_SECRET", "z".repeat(32));
   const listed = "0x3333333333333333333333333333333333333333";
   setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/lists.json");
+  const body = validListBody([listed], []);
   const state = await buildAffiliatedListsState({
-    fetchImpl: async () => Response.json([listed]),
+    fetchImpl: mockAffiliatedFetch(body),
   });
   assert.equal(state.ok, true);
   if (!state.ok) return;
   const payerKey = payerKeyFromAddress("eip155:8453", listed);
   assert.ok(payerKey);
-  assert.equal(isAffiliatedForProtect("0x9999999999999999999999999999999999999999", payerKey!, state), true);
+  assert.equal(
+    isAffiliatedForProtect("0x9999999999999999999999999999999999999999", payerKey!, HASH_OK, state),
+    true,
+  );
 });
