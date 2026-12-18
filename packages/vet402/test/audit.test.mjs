@@ -73,7 +73,7 @@ test("every fixture rule directory exists", () => {
   for (const id of RULE_IDS) assert.ok(dirs.has(id), id);
 });
 
-const SARIF_SCHEMA_PATH = join(HERE, "..", "..", "..", "scratchpad", "sarif-2.1.0.json");
+const SARIF_SCHEMA_PATH = join(HERE, "fixtures", "sarif-2.1.0.json");
 
 function schemaDef(schema, ref) {
   const name = ref.replace("#/definitions/", "");
