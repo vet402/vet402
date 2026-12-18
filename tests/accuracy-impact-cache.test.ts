@@ -190,6 +190,13 @@ const sampleObservatoryStats: ObservatoryStats = {
   cdpBazaarIngestStale: false,
   cdpBazaarLastStrongPassAt: "2026-11-07T00:00:00.000Z",
   lifecycle: emptyPurchaseLifecycle(),
+  onTemporaryHost: 4,
+  catalogUsability: {
+    totalOnRecord: 100,
+    onTemporaryHost: 4,
+    l0PassActive: 65,
+    endpointsDelivered: 18,
+  },
 };
 
 test("ImpactHeadlineRead は JSON 往復できる（stats と coverage が 1 つの readAt）", () => {

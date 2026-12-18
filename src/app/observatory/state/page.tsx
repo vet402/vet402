@@ -39,6 +39,7 @@ import { OPERATOR_SOURCE } from "@/lib/observatory/operator-listings";
 import { WideColumn } from "@/components/site/WideColumn";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
+import { CatalogUsabilityLine } from "@/components/observatory/CatalogUsabilityLine";
 import { OBSERVATORY_STATE_L1_TABLE_INITIAL_ROWS } from "@/lib/public-page-fold";
 
 /**
@@ -441,6 +442,7 @@ export default async function ObservatoryStatePage() {
             be machine-checked is not counted as dead.
           </p>
         </div>
+        <CatalogUsabilityLine u={stats.catalogUsability} readDate={stats.readAt.slice(0, 10)} className="doc-p mt-4 text-brand-lift" />
 
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
@@ -472,6 +474,21 @@ export default async function ObservatoryStatePage() {
                 </td>
                 <td className="num">{stats.activeEndpoints.toLocaleString()}</td>
                 <td className="num">{pct(stats.activeEndpoints, denom)}</td>
+              </tr>
+              <tr>
+                <td className="text-brand">
+                  Host on a temporary tunnel suffix (ngrok, trycloudflare.com, and the other pooled suffixes in{" "}
+                  <code>catalogUsability</code> on the state API)
+                </td>
+                <td className="num">{stats.onTemporaryHost.toLocaleString()}</td>
+                <td className="num">{pct(stats.onTemporaryHost, denom)}</td>
+              </tr>
+              <tr>
+                <td className="text-brand">
+                  Endpoints with at least one delivered purchase (same as <code>l1.endpointsDelivered</code>)
+                </td>
+                <td className="num">{stats.l1.endpointsDelivered.toLocaleString()}</td>
+                <td className="num">{pct(stats.l1.endpointsDelivered, denom)}</td>
               </tr>
               {snap ? (
                 <tr>
