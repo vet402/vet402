@@ -125,6 +125,8 @@ tags:
     description: Standing watches on an agent or wallet, delivered as webhooks
   - name: Observatory
     description: Claim-proved watches on x402 endpoints paying a wallet
+  - name: Protect
+    description: vet402 Protect bridge (Bearer key for the Protect service only, no paid credits)
   - name: Resolve
     description: Reverse lookups over the canonical object ids (product spec §5 / §7.3)
   - name: Decision
@@ -4210,6 +4212,129 @@ paths:
         "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
+
+  /api/v1/protect-bridge/trust:
+    get:
+      operationId: getProtectBridgeTrust
+      tags: [Protect]
+      summary: Signed trust view for one seller origin (vet402 Protect bridge)
+      description: |
+        Bearer PROTECT_VET402_API_KEY only. The key is issued to the Protect service,
+        scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
+        from existing measurements and signs it with Ed25519 (keys at
+        /.well-known/vet402-trust-keys.json). UNKNOWN means vet402 has no record for
+        the seller, not a bridge failure. 600 reads per minute per API key. Over the
+        limit returns 429 E_RATE_LIMITED with Retry-After (seconds).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: origin
+          in: query
+          required: true
+          schema: { type: string }
+          description: Seller origin hostname or https URL.
+        - name: payTo
+          in: query
+          required: false
+          schema: { type: string, pattern: "^0x[a-fA-F]{40}$" }
+        - name: chain
+          in: query
+          required: false
+          schema: { type: string, default: "eip155:8453" }
+      responses:
+        "200":
+          description: Signed trust view (verdict UNKNOWN when vet402 has no catalog record).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectTrustScoreView" }
+        "400":
+          description: E_BAD_REQUEST (missing or empty origin).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "401":
+          description: E_UNAUTHORIZED (missing or invalid API key).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "429":
+          description: E_RATE_LIMITED.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "503":
+          description: E_BRIDGE_UNAVAILABLE (trust view could not be built or read failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+
+  /api/v1/protect-bridge/outcomes:
+    post:
+      operationId: postProtectBridgeOutcome
+      tags: [Protect]
+      summary: Ingest one signed Protect order outcome (vet402 Protect bridge)
+      description: |
+        Bearer PROTECT_VET402_API_KEY only. The body is protect_outcome.v1
+        (OrderOutcomeReport) with an Ed25519 signature from PROTECT_BRIDGE_SIGNING_KEY
+        (public keys at the Protect host /.well-known/vet402-protect-keys.json).
+        Idempotency-Key header must equal body.idempotencyKey. Same key and identical
+        body returns 200 with replay true. Same key and a different body returns 409
+        E_IDEMPOTENCY_CONFLICT. Bodies larger than 64 KiB return 413 E_PAYLOAD_TOO_LARGE
+        without reading the database. 120 writes per minute per API key. Over the limit
+        returns 429 E_RATE_LIMITED with Retry-After (seconds), or 503 when the rate
+        limit store is unavailable.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProtectOrderOutcomeReport" }
+      responses:
+        "200":
+          description: Accepted, or replay of an identical report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectOutcomeAck" }
+        "400":
+          description: E_BAD_REQUEST (malformed JSON, schema, decidedAt, or idempotency header mismatch).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "401":
+          description: E_UNAUTHORIZED (bad API key) or E_SIGNATURE (bad body signature or unknown keyId).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "409":
+          description: E_IDEMPOTENCY_CONFLICT.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "413":
+          description: E_PAYLOAD_TOO_LARGE (body over 64 KiB).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "429":
+          description: E_RATE_LIMITED.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+        "503":
+          description: E_BRIDGE_UNAVAILABLE (ingest not configured, database unavailable, or ingest failed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProtectBridgeError" }
 
   /api/v1/erc8004/check:
     get:
@@ -8967,6 +9092,92 @@ components:
         pattern: "^0x[a-fA-F0-9]{40}$"
 
   schemas:
+    ProtectBridgeError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - E_BAD_REQUEST
+            - E_UNAUTHORIZED
+            - E_SIGNATURE
+            - E_IDEMPOTENCY_CONFLICT
+            - E_RATE_LIMITED
+            - E_PAYLOAD_TOO_LARGE
+            - E_BRIDGE_UNAVAILABLE
+        message: { type: string }
+    ProtectTrustScoreView:
+      type: object
+      required: [type, origin, payTo, chain, verdict, score, evidence, asOf, ttlSeconds, keyId, signature]
+      properties:
+        type: { type: string, enum: [vet402_trust.v1] }
+        origin: { type: string }
+        payTo: { oneOf: [{ type: string, pattern: "^0x[a-fA-F]{40}$" }, { type: "null" }] }
+        chain: { type: string }
+        verdict: { type: string, enum: [ALLOW, WARN, BLOCK, UNKNOWN] }
+        score: { oneOf: [{ type: integer, minimum: 0, maximum: 100 }, { type: "null" }] }
+        evidence:
+          type: object
+          required: [settled, delivered, notDelivered, resultUnseen, inconclusive4xx]
+          properties:
+            settled: { type: integer }
+            delivered: { type: integer }
+            notDelivered: { type: integer }
+            resultUnseen: { type: integer }
+            inconclusive4xx: { type: integer }
+        asOf: { type: string, format: date-time }
+        ttlSeconds: { type: integer, minimum: 0, maximum: 3600 }
+        keyId: { type: string }
+        signature: { type: string, pattern: "^0x[0-9a-fA-F]*$" }
+    ProtectOrderOutcomeReport:
+      type: object
+      required:
+        - type
+        - idempotencyKey
+        - paymentInfoHash
+        - itemIndex
+        - batchId
+        - lane
+        - chain
+        - token
+        - receiver
+        - origin
+        - amount
+        - verdict
+        - reasonCodes
+        - captureTxHash
+        - voidTxHash
+        - decidedAt
+        - affiliated
+        - keyId
+        - signature
+      properties:
+        type: { type: string, enum: [protect_outcome.v1] }
+        idempotencyKey: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        paymentInfoHash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        itemIndex: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        batchId: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        lane: { type: string, enum: [anvil, lite, full] }
+        chain: { type: string }
+        token: { type: string, pattern: "^0x[a-fA-F]{40}$" }
+        receiver: { type: string, pattern: "^0x[a-fA-F]{40}$" }
+        origin: { type: string }
+        amount: { type: string, pattern: "^[0-9]+$" }
+        verdict: { type: string, enum: [pass, fail] }
+        reasonCodes: { type: array, items: { type: string } }
+        captureTxHash: { oneOf: [{ type: string, pattern: "^0x[0-9a-fA-F]{64}$" }, { type: "null" }] }
+        voidTxHash: { oneOf: [{ type: string, pattern: "^0x[0-9a-fA-F]{64}$" }, { type: "null" }] }
+        decidedAt: { type: string, format: date-time }
+        affiliated: { type: boolean }
+        keyId: { type: string }
+        signature: { type: string, pattern: "^0x[0-9a-fA-F]*$" }
+    ProtectOutcomeAck:
+      type: object
+      required: [accepted, replay]
+      properties:
+        accepted: { type: boolean }
+        replay: { type: boolean }
     PurchaseReceipt:
       type: object
       description: |

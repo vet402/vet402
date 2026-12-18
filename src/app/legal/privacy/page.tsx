@@ -5,7 +5,7 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { researchIntakeEnabled } from "@/lib/research/intake";
-import { LOOKUP_CALLER_RETENTION_DAYS } from "@/lib/cron/log-retention";
+import { FUNNEL_EVENT_RETENTION_DAYS, LOOKUP_CALLER_RETENTION_DAYS } from "@/lib/cron/log-retention";
 // 2026-08-13 [m2] の続き: /legal/notice にだけ固有 title を付け、同じ legal/
 // 配下の terms と privacy を取り残していた。template が " | vet402" を付けるので、
 // ここではサフィックスを書かない。
@@ -172,7 +172,8 @@ export default async function PrivacyPage() {
               <code>rest:safepay</code> instead. Since 2026-10-28 the same table also counts calls to
               the MCP server at https://vet402.com/mcp that are answered with HTTP 200, under the
               routes <code>mcp:initialize</code>, <code>mcp:check_x402_seller</code>,{" "}
-              <code>mcp:check_my_x402_endpoint</code> and <code>mcp:find_x402_sellers</code>. The
+              <code>mcp:check_my_x402_endpoint</code>, <code>mcp:find_x402_sellers</code> and{" "}
+              <code>mcp:safe_pay_plan</code>. The
               client name is one of a short fixed list:{" "}
               <code>vet402-hermes/</code>, <code>vet402-sdk/</code> or <code>vet402-mcp/</code>{" "}
               followed by a version number for the tools vet402 publishes,{" "}
@@ -295,6 +296,18 @@ export default async function PrivacyPage() {
               count per UTC day for each <code>sha256(salt + IP address)</code>. The salt is deleted when the UTC day
               changes, so the same caller cannot be tied across days. The IP address and User-Agent are not stored. Count
               rows older than 90 days are deleted. vet402 monitors, the site and crawlers are left out
+            </li>
+            {/* 2026-12-18 trust layer P1a: funnel_events（src/lib/kpi/funnel-events.ts）。tools/call の 3 道具だけ。
+                purge は src/lib/cron/log-retention.ts の FUNNEL_EVENT_RETENTION_DAYS。 */}
+            <li>
+              <strong>MCP tool funnel events</strong> (<code>funnel_events</code>, since 2026-12-18): when someone calls
+              the MCP tools <code>check_x402_seller</code>, <code>find_x402_sellers</code> or <code>safe_pay_plan</code>{" "}
+              at https://vet402.com/mcp, vet402 stores one row per call with the UTC day, the tool name and when it
+              happened. The caller is stored only as <code>caller_hash</code>, an HMAC-SHA256 digest of that UTC day
+              together with either the internal id of a valid API key or the <code>Mcp-Session-Id</code> header (up to
+              128 characters). The raw API key, the session id text and the IP address are not stored. vet402 uses these
+              rows to count how those tools are used in the discovery funnel. Rows older than{" "}
+              {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days are deleted by the daily purge job
             </li>
             <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
@@ -560,6 +573,10 @@ export default async function PrivacyPage() {
             Payment records for paid API calls, purchase receipts and priority re-measure requests have no scheduled
             deletion and are kept without an expiry date. Key-less daily free limit rows are deleted once they are
             older than the previous UTC day.
+          </p>
+          <p>
+            MCP tool funnel event rows in <code>funnel_events</code> are deleted once they are older than{" "}
+            {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days.
           </p>
           <p>
             A <code>key_onboarding_mail</code> row is kept while your account exists, so that vet402 does

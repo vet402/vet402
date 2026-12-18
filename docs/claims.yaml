@@ -771,6 +771,20 @@ claims:
     check: null
     why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
     verified_at: 2026-12-08
+  - id: privacy_funnel_events_one_row_per_mcp_call
+    surface: src/app/legal/privacy/page.tsx
+    quote: "at https://vet402.com/mcp, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
+    means: "MCP の check_x402_seller・find_x402_sellers・safe_pay_plan 呼び出しごとに funnel_events へ UTC 日・tool_name・occurred_at と caller_hash（その UTC 日と有効 API 鍵 id または Mcp-Session-Id の HMAC-SHA256。生鍵・セッション文字列・IP は保存しない）を 1 行書く（src/lib/kpi/funnel-events.ts）"
+    check: null
+    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts がプライバシー頁の記述と実装（3 道具・HMAC・caller_hash）を固定する"
+    verified_at: 2026-12-19
+  - id: privacy_funnel_events_purged_by_daily_job
+    surface: src/app/legal/privacy/page.tsx
+    quote: "UTC days are deleted by the daily purge job"
+    means: "毎日の purge-logs（src/lib/cron/log-retention.ts）が FUNNEL_EVENT_RETENTION_DAYS より古い UTC 日の funnel_events 行を消す"
+    check: null
+    why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts が保持日数の定数参照を固定し、tests/funnel-events-retention.pg.test.ts が day カラムでの削除を固定する"
+    verified_at: 2026-12-19
   - id: privacy_payment_records_no_scheduled_deletion
     surface: src/app/legal/privacy/page.tsx
     quote: "Key-less daily free limit rows are deleted once they are older than the previous UTC day."

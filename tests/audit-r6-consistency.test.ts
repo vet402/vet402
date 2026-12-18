@@ -118,7 +118,9 @@ test("3. llms.txt と llms-full.txt は同じ Freshness の行を載せ、「15 
   assert.doesNotMatch(llms, /cached up to 15 minutes/);
   assert.doesNotMatch(llms, /for up to 15 minutes \(`s-maxage=900`\)/);
   const { GET } = await import("@/app/llms-full.txt/route");
-  const full = await GET().text();
+  const full = await (
+    await GET(new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest)
+  ).text();
   assert.ok(full.includes("## Freshness"));
   for (const line of freshnessLines()) assert.ok(full.includes(line), `llms-full.txt に次の行が無い: ${line}`);
 });

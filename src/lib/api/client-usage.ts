@@ -51,7 +51,21 @@ import { pageHost, upsertClientReferer } from "@/lib/api/client-referer";
  * 2026-10-28: MCP の入口（/mcp）の 4 本を足した。列は text なので migration は要らない。
  * initialize は clientInfo から、tools/call は UA から client を決める（mcpClientUsageLabel）。
  */
-export const MCP_USAGE_ROUTES = ["mcp:initialize", "mcp:check_x402_seller", "mcp:check_my_x402_endpoint", "mcp:find_x402_sellers"] as const;
+export const MCP_USAGE_ROUTES = [
+  "mcp:initialize",
+  "mcp:check_x402_seller",
+  "mcp:check_my_x402_endpoint",
+  "mcp:find_x402_sellers",
+  "mcp:safe_pay_plan",
+] as const;
+
+export const DISCOVERY_USAGE_ROUTES = [
+  "discovery:agent-card",
+  "discovery:agent-json",
+  "discovery:llms-txt",
+  "discovery:llms-full-txt",
+  "discovery:well-known-x402",
+] as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
 export type ClientUsageRoute =
   | "resolve"
@@ -64,7 +78,8 @@ export type ClientUsageRoute =
   | typeof SAFEPAY_USAGE_ROUTE
   | McpUsageRoute
   | typeof MCP_OTHER_TOOL_LIMIT_ROUTE
-  | KeyedRestUsageRoute;
+  | KeyedRestUsageRoute
+  | (typeof DISCOVERY_USAGE_ROUTES)[number];
 
 /**
  * 2026-12-14: 鍵がないと通らない REST の口（guard.ts の authenticateApiRequest を通る口）。鍵つきの日次

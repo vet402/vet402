@@ -443,6 +443,19 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/api/v1/protect-bridge/trust?origin=seller.example",
+    note: "vet402 Protect bridge read. Requires Bearer PROTECT_VET402_API_KEY (issued to the Protect service, no paid credits). Returns a signed vet402_trust.v1 view built from vet402 measurements for origin (hostname or https URL), optional payTo and chain (default eip155:8453). UNKNOWN means no catalog record, not a bridge failure. Errors use { code, message } with E_BAD_REQUEST, E_UNAUTHORIZED, E_RATE_LIMITED or E_BRIDGE_UNAVAILABLE. 600 reads per minute per API key.",
+    response: `{ "type": "vet402_trust.v1", "origin": "seller.example", "payTo": null, "chain": "eip155:8453", "verdict": "WARN", "score": 72, "evidence": { "settled": 10, "delivered": 8, "notDelivered": 1, "resultUnseen": 1, "inconclusive4xx": 0 }, "asOf": "…", "ttlSeconds": 600, "keyId": "…", "signature": "0x…" }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/protect-bridge/outcomes",
+    note: "vet402 Protect bridge write. Requires Bearer PROTECT_VET402_API_KEY. Body protect_outcome.v1 with Ed25519 signature from Protect signing keys. Idempotency-Key header must match body.idempotencyKey. Same key and body returns replay true. Bodies over 64 KiB return 413 E_PAYLOAD_TOO_LARGE. Errors use { code, message } including E_SIGNATURE and E_IDEMPOTENCY_CONFLICT. 120 writes per minute per API key.",
+    request: `{ "type": "protect_outcome.v1", "idempotencyKey": "0x…", "paymentInfoHash": "0x…", "lane": "lite", "chain": "eip155:8453", "origin": "seller.example", "verdict": "pass", "decidedAt": "…", "keyId": "…", "signature": "0x…", … }`,
+    response: `{ "accepted": true, "replay": false }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/kys?host=shop.example",
     note: "Know Your Seller read for one host name. Key-less. vet402 returns a single JSON document of public records vet402 already publishes for that host. It is not identity verification. host must be a bare hostname (lowercase after normalization). Scheme, port, path, whitespace or an IP address return 400 invalid_host. Active listing count zero returns 404 not_in_catalog. Fields include listings, payTo, firstSeenAt, l1, outcomes, erc8004, corrections, as_of, record_url, method_url, record_sha256, and optionally receipt. 30 requests per minute per IP. Cache-Control public, s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.",
     response: `{ "host": "shop.example", "listings": { "total": 2, "by_network": { "eip155:8453": 2 } }, "record_sha256": "…", "as_of": "…" }`,

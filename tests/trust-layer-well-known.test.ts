@@ -1,0 +1,32 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/trust-layer-well-known.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { GET as getKeys } from "@/app/.well-known/vet402-keys.json/route";
+import { GET as getTrustKeys } from "@/app/.well-known/vet402-trust-keys.json/route";
+import { GET as agentRedirect } from "@/app/.well-known/agent.json/route";
+import { generateKeyPairSync } from "node:crypto";
+import { resetResponseSigningCacheForTests } from "@/lib/signing/response-signature";
+
+function installTestSigningKey(): void {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  resetResponseSigningCacheForTests();
+}
+
+test("vet402-trust-keys.json matches vet402-keys.json kids", async () => {
+  installTestSigningKey();
+  resetResponseSigningCacheForTests();
+  const a = (await getKeys().then((r) => r.json())) as { keys: { kid: string }[] };
+  const b = (await getTrustKeys().then((r) => r.json())) as { keys: { kid: string }[] };
+  assert.deepEqual(
+    a.keys.map((k) => k.kid),
+    b.keys.map((k) => k.kid),
+  );
+});
+
+test("agent.json redirects to agent-card with 308", async () => {
+  const req = new Request("https://vet402.com/.well-known/agent.json");
+  const res = await agentRedirect(req as import("next/server").NextRequest);
+  assert.equal(res.status, 308);
+  assert.equal(res.headers.get("location"), "https://vet402.com/.well-known/agent-card.json");
+});

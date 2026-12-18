@@ -27,7 +27,9 @@ test("(a) llms.txt Pro section names the keyless purchase before the keyed one",
 
 test("(a) llms-full.txt Pro section names the keyless purchase before the keyed one", async () => {
   const { GET } = await import("@/app/llms-full.txt/route");
-  const body = await (await GET()).text();
+  const body = await (
+    await GET(new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest)
+  ).text();
   const section = between(body, "## Pro", "## Machine endpoints");
   assert.match(section, /pro\/keyless/);
   assert.ok(section.includes(proKeylessOfferSentence()));
