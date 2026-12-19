@@ -20,8 +20,9 @@
   "devDependencies": {
     "@solana/web3.js": "^1.99.0",
     "@types/node": "^20",
-    "tsx": "^4.23.15",
-    "typescript": "^5",
+    "@typescript/native": "npm:typescript@^7",
+    "tsx": "^4.20.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "viem": "^2.58.13"
   },
   "overrides": {

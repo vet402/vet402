@@ -51,6 +51,10 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # TS 7 native tsc ships as optional @typescript/typescript-linux-x64 on ubuntu-latest.
+      # ignore-scripts does not skip optional deps; this step fails fast if the binary tree is missing.
+      - name: TypeScript 7 native binary present (linux-x64)
+        run: node -e "require.resolve('@typescript/typescript-linux-x64/package.json')"
       - name: npm audit (production deps, high and above)
         run: |
           (npm audit --omit=dev --audit-level=high --json || true) | node scripts/ci-audit-gate.mjs

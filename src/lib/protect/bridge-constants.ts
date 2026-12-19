@@ -2,6 +2,8 @@
 export const BRIDGE = {
   trustPath: "/api/v1/protect-bridge/trust",
   outcomesPath: "/api/v1/protect-bridge/outcomes",
+  declarationsPath: "/api/v1/protect-bridge/declarations",
+  declarationEvaluatePath: "/api/v1/protect-bridge/declaration-evaluate",
   readTimeoutMs: 2000,
   writeTimeoutMs: 5000,
   readRateLimitPerMinute: 600,

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/declaration_acceptance.v2.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["jsonSchemaSha256", "minBytes", "maxBytes", "requiredKeys"],
+  "properties": {
+    "jsonSchemaSha256": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "minBytes": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+    "maxBytes": { "type": "integer", "minimum": 1, "maximum": 1048576 },
+    "requiredKeys": {
+      "type": "array",
+      "maxItems": 32,
+      "items": { "type": "string", "pattern": "^[a-zA-Z0-9_.-]{1,64}$" }
+    },
+    "freshnessField": { "type": ["string", "null"], "pattern": "^[a-zA-Z0-9_.-]{1,64}$" },
+    "maxAgeSeconds": { "type": ["integer", "null"], "minimum": 1, "maximum": 86400 },
+    "maxLatencyMs": { "type": ["integer", "null"], "minimum": 100, "maximum": 60000 }
+  }
+}

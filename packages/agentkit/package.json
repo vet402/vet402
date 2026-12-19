@@ -35,7 +35,7 @@
     "@types/node": "^22.20.1",
     "bigint-buffer": "file:../../vendor/bigint-buffer-1.1.5-vet402.0.tgz",
     "elliptic": "file:../../vendor/elliptic-6.6.1-vet402.0.tgz",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "description": "Coinbase AgentKit action provider that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
