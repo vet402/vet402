@@ -96,7 +96,10 @@ function decisionOf(amountAtomic: string | null): DecisionResult {
   };
 }
 
-function throwingAmountDeps(amountAtomic: string | null): {
+function amountDeps(
+  amountAtomic: string | null,
+  resolve: () => Promise<number | null>,
+): {
   deps: CheckSellerDeps;
   calls: { count: number };
 } {
@@ -118,10 +121,26 @@ function throwingAmountDeps(amountAtomic: string | null): {
     sameResourceListings: async () => [],
     resolveProtectPlanAmountUsd: async () => {
       calls.count += 1;
-      throw new Error("protect amount resolve timeout");
+      return resolve();
     },
   } as unknown as CheckSellerDeps;
   return { deps, calls };
+}
+
+function throwingAmountDeps(amountAtomic: string | null): {
+  deps: CheckSellerDeps;
+  calls: { count: number };
+} {
+  return amountDeps(amountAtomic, async () => {
+    throw new Error("protect amount resolve timeout");
+  });
+}
+
+function nullAmountDeps(amountAtomic: string | null): {
+  deps: CheckSellerDeps;
+  calls: { count: number };
+} {
+  return amountDeps(amountAtomic, async () => null);
 }
 
 function row(id: string) {
@@ -151,4 +170,27 @@ test("D16 check amount throw without verified amount does not recommend Protect 
   const next = out.next_action as unknown as { action_kind: string; reason_code: string };
   assert.notEqual(next.action_kind, "call_sdk_protect_pay");
   assert.match(row("D16").next_action, /call_sdk_protect_pay/);
+});
+
+test("D18 check amount null with verified $9 uses S6 above_lite_max", async () => {
+  flagsBothOn();
+  const { deps, calls } = nullAmountDeps("9000000");
+  const out = await checkSeller(deps, { url: "https://api.example.org/x", method: "GET" });
+  assert.equal(calls.count > 0, true, "amount resolver must run so the null path is observed");
+  const next = out.next_action as unknown as { action_kind: string; reason_code: string; sdk_call: unknown };
+  assert.equal(next.action_kind, "call_standard_x402");
+  assert.equal(next.reason_code, "above_lite_max");
+  assert.equal(next.sdk_call, null);
+  assert.notEqual(next.action_kind, "call_sdk_protect_pay");
+  assert.match(row("D18").next_action, /above_lite_max/);
+});
+
+test("D19 check amount null without verified amount does not recommend Protect pay", async () => {
+  flagsBothOn();
+  const { deps, calls } = nullAmountDeps(null);
+  const out = await checkSeller(deps, { url: "https://api.example.org/x", method: "GET" });
+  assert.equal(calls.count > 0, true, "amount resolver must run so the null path is observed");
+  const next = out.next_action as unknown as { action_kind: string; reason_code: string };
+  assert.notEqual(next.action_kind, "call_sdk_protect_pay");
+  assert.match(row("D19").next_action, /call_sdk_protect_pay/);
 });

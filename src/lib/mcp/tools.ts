@@ -787,6 +787,10 @@ export async function checkSeller(
         },
         null,
       );
+      if (funnelProtectAmountUsd === null) {
+        // Same as throw: fall back to verified_terms.amount.
+        funnelProtectAmountUsd = undefined;
+      }
     } catch (error) {
       logServerErrorSafe("check_seller_protect_amount", error);
       // Leave undefined so checkSellerNextFields falls back to verified_terms.amount.

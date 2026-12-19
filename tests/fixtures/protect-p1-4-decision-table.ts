@@ -214,6 +214,28 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
     agent_card: "N/A",
     rationale: "p14_grok_next 中1",
   },
+  {
+    id: "D18",
+    input_summary: "funnel 両方 on、check の金額解決が null、verified `$9`",
+    find_ranking: "N/A",
+    find_filter: "N/A",
+    find_response: "N/A",
+    next_action: "throw と同じく検証済み額へ戻し S6 `above_lite_max`。`call_sdk_protect_pay` にしない",
+    alt_mcp_args: "N/A",
+    agent_card: "N/A",
+    rationale: "p14_grok_next 中2",
+  },
+  {
+    id: "D19",
+    input_summary: "funnel 両方 on、check の金額解決が null、検証済み額なし",
+    find_ranking: "N/A",
+    find_filter: "N/A",
+    find_response: "N/A",
+    next_action: "Protect 支払いを勧めない（`call_sdk_protect_pay` にしない）",
+    alt_mcp_args: "N/A",
+    agent_card: "N/A",
+    rationale: "p14_grok_next 中2",
+  },
 ];
 
 export const PROTECT_P14_INVARIANT_TABLE: readonly ProtectP14InvariantRow[] = [
