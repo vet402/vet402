@@ -2,6 +2,7 @@
 // A2A agent card for the well-known path.
 // 入口: agentCardForSettled。
 // ============================================================
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
 import { HOME_H1, homeBodyForSettledCount } from "@/lib/og/home-copy";
 import { SITE_URL } from "@/lib/site-url";
@@ -14,6 +15,26 @@ import { SITE_URL } from "@/lib/site-url";
  */
 export function agentCardForSettled(settled: number | null) {
   const site = SITE_URL;
+  const funnelOn = trustLayerStructuredNextActionEnabled();
+  const safePayPlanSkill = funnelOn
+    ? {
+        id: "safe_pay_plan",
+        name: "Safe Pay Plan with Protect Escrow",
+        description:
+          "Generate a pre-payment plan with automatic routing to @vet402/sdk protect_pay delivery-verified escrow via MCP safe_pay_plan.",
+        tags: ["x402", "escrow", "payments", "protect"],
+        examples: [`MCP safe_pay_plan at ${site}/mcp`],
+      }
+    : {
+        id: "safe_pay_plan",
+        name: "Plan an x402 payment",
+        description:
+          "Returns the payment plan for one x402 URL through MCP safe_pay_plan (see examples). " +
+          "vet402 holds no key and this tool does not pay.",
+        tags: ["x402", "payments"],
+        examples: [`MCP safe_pay_plan at ${site}/mcp`],
+      };
+
   return {
     name: "vet402",
     description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
@@ -69,14 +90,7 @@ export function agentCardForSettled(settled: number | null) {
         tags: ["x402", "erc-8004", "identity", "reputation"],
         examples: [`GET ${site}/api/v1/agent-trust?origin=https://api.exa.ai`],
       },
-      {
-        id: "safe_pay_plan",
-        name: "Safe Pay Plan with Protect Escrow",
-        description:
-          "Generate a pre-payment plan with automatic routing to @vet402/sdk protect_pay delivery-verified escrow via MCP safe_pay_plan.",
-        tags: ["x402", "escrow", "payments", "protect"],
-        examples: [`MCP safe_pay_plan at ${site}/mcp`],
-      },
+      safePayPlanSkill,
     ],
   };
 }

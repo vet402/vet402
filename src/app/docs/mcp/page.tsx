@@ -298,11 +298,14 @@ export default async function McpDocsPage() {
             <span>Capability tags for find_x402_sellers</span>
           </h2>
           <p className="m-0 text-[0.8125rem] text-brand">
-            Optional <code className="text-brand-deep">capability_tags</code> on{" "}
+            When <code className="text-brand-deep">PROTECT_RANKING_BLEND_ENABLED</code> is true, optional{" "}
+            <code className="text-brand-deep">capability_tags</code> on{" "}
             <code className="text-brand-deep">find_x402_sellers</code> accepts up to 5 controlled tags. Unknown tags
             return <code className="text-brand-deep">invalid_capability_tag</code>. Optional{" "}
-            <code className="text-brand-deep">protect_supported: true</code> filters to sellers with a vet402 Protect
-            registration on file. Capability tags on a listing come from operator-assigned rows, not from the URL path.
+            <code className="text-brand-deep">protect_supported: true</code> keeps only sellers whose listing host and{" "}
+            <code className="text-brand-deep">pay_to</code> both match the signed Protect registry. When the blend flag
+            is off, these inputs are ignored. Capability tags on a listing come from operator-assigned rows, not from the
+            URL path.
             When <code className="text-brand-deep">VET402_PROTECT_PAY_FUNNEL_ENABLED</code> and{" "}
             <code className="text-brand-deep">SAFE_PAY_PLAN_PROTECT_ENABLED</code> are both true,{" "}
             <code className="text-brand-deep">check_x402_seller</code> and <code className="text-brand-deep">safe_pay_plan</code>{" "}

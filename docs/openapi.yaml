@@ -3448,6 +3448,24 @@ paths:
           required: false
           schema: { type: string, minLength: 3, maxLength: 80 }
           description: A job in plain words, or one word (3 to 80 characters).
+        - in: query
+          name: protect_supported
+          required: false
+          schema: { type: boolean }
+          description: |
+            When PROTECT_RANKING_BLEND_ENABLED is true (default off), true keeps only sellers whose
+            listing host and pay_to both match the signed Protect registry. When the flag is off,
+            the parameter is accepted and ignored.
+        - in: query
+          name: capability_tags
+          required: false
+          schema: { type: string }
+          description: |
+            When PROTECT_RANKING_BLEND_ENABLED is true (default off), a comma-separated list of up to
+            five controlled capability tags (same vocabulary as MCP find_x402_sellers). Unknown tags
+            are 400 invalid_capability_tag. When the flag is off, the parameter is accepted and ignored.
+            When the flag is on and this filter is sent but the tag table is unavailable, the handler
+            returns 503 temporarily_unavailable with reason capability_tags_unavailable.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3516,6 +3534,19 @@ paths:
                               description: "Example JSON body, or null."
                             source: { type: string, nullable: true, enum: [purchase, catalog] }
                             reason: { type: string, nullable: true }
+                        wilson_lower_bound:
+                          type: number
+                          description: Present on each alternative only when PROTECT_RANKING_BLEND_ENABLED is true and a discovery filter is active.
+                        protect_adjusted_lower_bound:
+                          type: number
+                          description: Present with wilson_lower_bound when blend ranking metadata is available.
+                        protect_supported:
+                          type: boolean
+                          description: Whether the listing host and pay_to match the signed Protect registry.
+                        capability_tags:
+                          type: array
+                          items: { type: string }
+                          description: Operator-assigned capability tags for the listing.
                   rule: { type: string }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }
