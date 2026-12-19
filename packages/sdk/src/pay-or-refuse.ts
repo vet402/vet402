@@ -136,11 +136,11 @@ export function svmAccountFromKeypair(keypair: SvmKeypairLike): SvmPayerAccount 
   return {
     address,
     async signTransaction(tx) {
-      const signable = tx as SvmTransactionLike & { sign?: (signers: SvmKeypairLike[]) => void };
+      const signable = tx as SvmTransactionLike & { sign?: (signers: SvmKeypairLike[]) => void | Promise<void> };
       if (typeof signable.sign !== "function") {
         throw new Error("invalid_svm_transaction: expected a @solana/web3.js VersionedTransaction with sign(signers)");
       }
-      signable.sign([keypair]);
+      await signable.sign([keypair]);
       return tx;
     },
   };

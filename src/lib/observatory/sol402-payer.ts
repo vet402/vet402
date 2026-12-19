@@ -27,6 +27,7 @@ import {
 } from "@solana/web3.js";
 // 2026-09-07: `@solana/spl-token` は本番依存から外した（bigint-buffer の未修正 high）。
 // 同じ 2 関数を web3.js だけで実装し、tests/spl-token-lite.test.ts がライブラリとのバイト一致を検査する。
+import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "./spl-token-lite";
 import { MAX_PER_PURCHASE_UNITS, type ChallengeAccept } from "./x402-payer";
 import { offeredAtOrBelowListing } from "./price-at-or-below";
@@ -226,11 +227,11 @@ export async function buildSolanaPaymentTransaction(input: {
 
   const message = new TransactionMessage({
     payerKey: new PublicKey(feePayer),
-    recentBlockhash,
+    recentBlockhash: asRecentBlockhash(recentBlockhash),
     instructions,
   }).compileToV0Message();
   const tx = new VersionedTransaction(message);
-  tx.sign([payer]);
+  await tx.sign([payer]);
 
   return {
     transactionB64: Buffer.from(tx.serialize()).toString("base64"),

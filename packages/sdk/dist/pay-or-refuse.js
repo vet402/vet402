@@ -105,7 +105,7 @@ export function svmAccountFromKeypair(keypair) {
             if (typeof signable.sign !== "function") {
                 throw new Error("invalid_svm_transaction: expected a @solana/web3.js VersionedTransaction with sign(signers)");
             }
-            signable.sign([keypair]);
+            await signable.sign([keypair]);
             return tx;
         },
     };

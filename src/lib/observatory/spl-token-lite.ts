@@ -15,6 +15,7 @@
 // PDA(owner ‖ token_program ‖ mint) under the Associated Token program.
 // ============================================================
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { findProgramAddressSync } from "@/lib/chain/solana-pda";
 
 /** SPL Token program (not Token-2022; USDC on Solana mainnet is a classic SPL mint). */
 export const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -35,11 +36,11 @@ export function getAssociatedTokenAddressSync(
   programId: PublicKey = TOKEN_PROGRAM_ID,
   associatedTokenProgramId: PublicKey = ASSOCIATED_TOKEN_PROGRAM_ID,
 ): PublicKey {
-  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBuffer())) {
+  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBytes())) {
     throw new TokenOwnerOffCurveError();
   }
-  const [address] = PublicKey.findProgramAddressSync(
-    [owner.toBuffer(), programId.toBuffer(), mint.toBuffer()],
+  const [address] = findProgramAddressSync(
+    [owner.toBytes(), programId.toBytes(), mint.toBytes()],
     associatedTokenProgramId,
   );
   return address;

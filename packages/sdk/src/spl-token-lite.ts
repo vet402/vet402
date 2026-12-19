@@ -31,6 +31,7 @@
  * `@solana/spl-token`（devDependency のみ・正解の役）とのバイト一致は `test/spl-token-lite.test.mjs` が見る。
  */
 import type * as Web3 from "@solana/web3.js";
+import { asRecentBlockhash, findProgramAddressSync } from "./solana-pda.js";
 
 export type SolanaWeb3 = typeof Web3;
 
@@ -95,10 +96,7 @@ export function createSplTokenLite(web3: SolanaWeb3): SplTokenLite {
       if (!allowOwnerOffCurve && !web3.PublicKey.isOnCurve(owner.toBytes())) {
         throw new TokenOwnerOffCurveError();
       }
-      const [address] = web3.PublicKey.findProgramAddressSync(
-        [owner.toBytes(), programId.toBytes(), mint.toBytes()],
-        associatedTokenProgramId,
-      );
+      const [address] = findProgramAddressSync(web3, [owner.toBytes(), programId.toBytes(), mint.toBytes()], associatedTokenProgramId);
       return address;
     },
     /**
