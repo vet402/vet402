@@ -8,6 +8,7 @@ import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 function mapRow(r: Record<string, unknown>): ProtectOutcomeRow & { id: string } {
   return {
     id: String(r.id),
+    idempotencyKey: String(r.idempotency_key ?? ""),
     paymentInfoHash: String(r.payment_info_hash),
     itemIndex: r.item_index === null || r.item_index === undefined ? null : Number(r.item_index),
     lane: String(r.lane),
@@ -34,7 +35,7 @@ export async function loadProtectOutcomesForHost(host: string): Promise<Outcomes
   const h = host.toLowerCase();
   try {
     const raw = await db.execute(sql`
-      SELECT id, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
+      SELECT id, idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
              capture_tx_hash, void_tx_hash, decided_at, affiliated, origin, receiver, chain
       FROM protect_outcomes
       WHERE decided_at > now() - interval '40 days'
