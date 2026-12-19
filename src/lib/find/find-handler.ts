@@ -161,7 +161,9 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
 
     const found = await listingsForLikes(likes, deps.findAlternatives);
     const asOf = found.fetchedAt;
-    const ranked = rankFindAlternatives(found.listings, excludeUrl, undefined, job);
+    const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
+    const protectRanking = await protectFindRankingForListings(found.listings);
+    const ranked = rankFindAlternatives(found.listings, excludeUrl, undefined, job, protectRanking);
 
     return signedJson(
       request,

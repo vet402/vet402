@@ -9,6 +9,7 @@ const TX = "0x" + "dd".repeat(32);
 
 function sampleRow(overrides: Partial<ProtectOutcomeRow> = {}): ProtectOutcomeRow {
   return {
+    idempotencyKey: HASH,
     paymentInfoHash: HASH,
     itemIndex: 0,
     lane: "lite",
