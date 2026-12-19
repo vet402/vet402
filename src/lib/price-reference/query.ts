@@ -30,6 +30,20 @@ import type { PayerResolution, ProtectOutcomeRow } from "@/lib/protect/evidence"
 
 const WINDOW_DAYS = 30;
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/\\/g, "\\\\").replace(/%/g, "\\%").replace(/_/g, "\\_");
+}
+
+function originResourceUrlMatch(origin: string): SQL {
+  const escaped = escapeLikePattern(origin);
+  return or(
+    eq(x402Endpoints.resourceUrl, origin),
+    sql`${x402Endpoints.resourceUrl} LIKE ${`${escaped}/%`} ESCAPE '\\'`,
+    sql`${x402Endpoints.resourceUrl} LIKE ${`${escaped}?%`} ESCAPE '\\'`,
+    sql`${x402Endpoints.resourceUrl} LIKE ${`${escaped}#%`} ESCAPE '\\'`,
+  )!;
+}
+
 type EndpointRow = {
   id: string;
   resourceUrl: string;
@@ -141,13 +155,12 @@ export async function loadBucketAggregate(
         firstSeenAt: x402Endpoints.firstSeenAt,
       })
       .from(x402Endpoints)
-      .where(
-        or(
-          ...originList.map((origin) => sql`${x402Endpoints.resourceUrl} like ${`${origin}%`}`),
-        ),
-      );
+      .where(or(...originList.map((origin) => originResourceUrlMatch(origin))));
     const byId = new Map<string, EndpointSnapshotRow>();
-    for (const row of [...endpoints, ...extra]) byId.set(row.id, row);
+    for (const row of [...endpoints, ...extra]) {
+      const origin = originOf(row.resourceUrl);
+      if (origin && cohortOrigins.has(origin)) byId.set(row.id, row);
+    }
     exclusivityEndpoints = [...byId.values()];
   }
 

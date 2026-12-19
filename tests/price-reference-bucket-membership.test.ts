@@ -15,6 +15,19 @@ test("network filter omits listings without network when filter is set", () => {
   assert.equal(networkMatches(null, null), true);
 });
 
+test("out-of-vocab tag does not drop a valid weather tag on the same listing", () => {
+  const tags = new Map<string, Set<CapabilityTag>>([
+    ["b1", new Set(["weather", "weathr"] as unknown as CapabilityTag[])],
+  ]);
+  const ep = {
+    id: "b1",
+    resourceUrl: "https://vendor.example/v1/weather/forecast",
+    description: null,
+  };
+  assert.equal(matchesBucket(ep, "weather", tags), true);
+  assert.equal(matchesBucket(ep, "news-feed", tags), false);
+});
+
 test("curated multi-tag includes listing when requested use_bucket is present", () => {
   const tags = new Map<string, Set<CapabilityTag>>([["d1", new Set<CapabilityTag>(["weather", "news-feed"])]]);
   const ep = {

@@ -20,3 +20,15 @@ test("search and query together infer web-search", () => {
     "web-search",
   );
 });
+
+test("oauth token path does not infer crypto-price", () => {
+  assert.equal(inferUseBucket("https://vendor.example/oauth/token", null), null);
+});
+
+test("chat path alone does not infer llm-inference", () => {
+  assert.equal(inferUseBucket("https://vendor.example/v1/chat", null), null);
+});
+
+test("feed path alone does not infer news-feed", () => {
+  assert.equal(inferUseBucket("https://vendor.example/v1/feed", null), null);
+});

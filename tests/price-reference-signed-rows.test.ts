@@ -259,6 +259,16 @@ const ATTRIBUTION_ROWS = [
     want: false,
   },
   {
+    id: "R-attr-valid-plus-unknown-tag",
+    tags: new Map<string, Set<string>>([["b1", new Set(["weather", "weathr"])]]) as unknown as Map<
+      string,
+      Set<CapabilityTag>
+    >,
+    listing: { id: "b1", resourceUrl: "https://pure.example/v1/weather", description: "weather" },
+    bucket: "weather" as const,
+    want: true,
+  },
+  {
     id: "R-attr-unclassified",
     tags: new Map<string, Set<CapabilityTag>>(),
     listing: { id: "x1", resourceUrl: "https://pure.example/v1/hello", description: "hello" },
@@ -430,6 +440,47 @@ test("table: R-high-delisted-other-use does not load mixed-origin Protect rows",
   assert.equal(body!.listings_n, 10);
   assert.equal(queried.includes(getTableName(protectOutcomes)), false);
   assert.equal(body!.protect_pass_rate_30d, null);
+});
+
+test("table: exclusivity origin lookup does not use a prefix LIKE", async () => {
+  installTestKey();
+  const listings = Array.from({ length: 10 }, (_, i) =>
+    weatherListing(`w${i}`, "https://shop.example", `/v1/weather/${i}`),
+  );
+  const purchases = listings.map((l) => settledPurchase(l.id));
+  const patterns: string[] = [];
+  const db = {
+    select() {
+      return {
+        from(table: unknown) {
+          const name = getTableName(table as never);
+          return {
+            where: async (condition: unknown) => {
+              const q = sqlOf(condition);
+              if (name === getTableName(x402Endpoints) && q.sql.toLowerCase().includes("like")) {
+                patterns.push(...q.params.filter((p): p is string => typeof p === "string"));
+              }
+              if (name === getTableName(x402Endpoints)) return listings;
+              if (name === getTableName(x402EndpointCapabilityTags)) return [];
+              if (name === getTableName(x402L1Purchases)) return purchases;
+              if (name === getTableName(protectOutcomes)) return [];
+              return [];
+            },
+          };
+        },
+      };
+    },
+    execute: async () => [],
+  };
+  const body = await loadBucketAggregate(db as never, { use_bucket: "weather", network: null }, NOW);
+  assert.ok(body);
+  assert.ok(patterns.length > 0);
+  for (const pattern of patterns) {
+    const bounded =
+      pattern.endsWith("/%") || pattern.endsWith("?%") || pattern.endsWith("#%") || !pattern.endsWith("%");
+    assert.equal(bounded, true, pattern);
+    assert.equal(pattern.includes("shop.example%"), false, pattern);
+  }
 });
 
 test("table: R-protect-read-failure does not sign a guessed rate", async () => {

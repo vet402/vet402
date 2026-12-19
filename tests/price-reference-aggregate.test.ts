@@ -116,6 +116,30 @@ test("ok without convertible purchase amounts stays insufficient_sample", () => 
   assert.equal(out.price_usd, null);
 });
 
+test("payloadNonEmpty null is not counted as delivered", () => {
+  const purchases = Array.from({ length: 10 }, (_, i) => ({
+    endpointId: `e${i}`,
+    status: "settled" as const,
+    httpStatusPaid: 200,
+    payloadNonEmpty: null,
+    amountMicro: 1_000_000n,
+    eurcMicro: null,
+  }));
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 10,
+    distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    purchases,
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.price_usd!.median, "1.000000");
+  assert.equal(out.delivered_rate_30d, 0);
+  assert.equal(out.effective_price_median_usd, null);
+});
+
 test("EURC settled does not lower USD delivered_rate or effective price", () => {
   const out = buildBucketAggregate({
     input: { use_bucket: "weather", network: null },

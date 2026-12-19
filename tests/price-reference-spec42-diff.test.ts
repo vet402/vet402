@@ -106,12 +106,17 @@ function weatherListing(id: string, origin: string, path: string, status = "acti
   };
 }
 
-function purchase(endpointId: string, amountUnits: string, attemptedAt: Date): Spec42PurchaseRow {
+function purchase(
+  endpointId: string,
+  amountUnits: string,
+  attemptedAt: Date,
+  payloadNonEmpty: boolean | null = true,
+): Spec42PurchaseRow {
   return {
     endpointId,
     status: "settled",
     httpStatusPaid: 200,
-    payloadNonEmpty: true,
+    payloadNonEmpty,
     amountUnits,
     network: NETWORK,
     asset: USDC,
@@ -167,6 +172,52 @@ const AUDIT_CASES: Scenario[] = [
     inferUntagged: true,
     purchases: Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
   },
+  {
+    id: "AUDIT_MED1_out_of_vocab_tag_keeps_valid_weather",
+    input: { use_bucket: "weather", network: null },
+    listings: [
+      ...Array.from({ length: 10 }, (_, i) => weatherListing(`a${i}`, "https://pure-a.example", `/v1/w/${i}`)),
+      ...Array.from({ length: 10 }, (_, i) => weatherListing(`b${i}`, "https://pure-b.example", `/v1/w/${i}`)),
+    ],
+    exclusivityListings: [],
+    tagRows: [
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `a${i}`, useBucket: "weather" })),
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `b${i}`, useBucket: "weather" })),
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `b${i}`, useBucket: "weathr" })),
+    ],
+    inferUntagged: true,
+    purchases: [
+      ...Array.from({ length: 10 }, (_, i) => purchase(`a${i}`, "1000000", NOW)),
+      ...Array.from({ length: 10 }, (_, i) => purchase(`b${i}`, "10000000", NOW)),
+    ],
+  },
+  {
+    id: "AUDIT_MED2_oauth_token_not_crypto_price",
+    input: { use_bucket: "crypto-price", network: null },
+    listings: Array.from({ length: 10 }, (_, i) => ({
+      id: `t${i}`,
+      resourceUrl: `https://vendor-${i}.example/oauth/token`,
+      description: null,
+      network: NETWORK,
+      status: "active",
+      lastSeenAt: NOW,
+      delistedAt: null,
+      firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+    })),
+    exclusivityListings: [],
+    tagRows: [],
+    inferUntagged: true,
+    purchases: Array.from({ length: 10 }, (_, i) => purchase(`t${i}`, "5000000", NOW)),
+  },
+  {
+    id: "AUDIT_MED3_payload_null_not_delivered",
+    input: { use_bucket: "weather", network: null },
+    listings: Array.from({ length: 10 }, (_, i) => weatherListing(`w${i}`, "https://pure-n.example", `/v1/w/${i}`)),
+    exclusivityListings: [],
+    tagRows: Array.from({ length: 10 }, (_, i) => ({ endpointId: `w${i}`, useBucket: "weather" })),
+    inferUntagged: true,
+    purchases: Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW, null)),
+  },
 ];
 
 for (const base of AUDIT_CASES) {
@@ -191,6 +242,26 @@ test("spec42 diff: audit review cases match implementation", () => {
     if (scenario.id === "AUDIT_MED_protect_delisted_other_use_off_origin") {
       const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
       assert.equal(body.protect_pass_rate_30d, null);
+    }
+    if (scenario.id === "AUDIT_MED1_out_of_vocab_tag_keeps_valid_weather") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "ok");
+      assert.equal(body.listings_n, 20);
+      assert.equal(body.price_usd?.median, "5.500000");
+    }
+    if (scenario.id === "AUDIT_MED2_oauth_token_not_crypto_price") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "insufficient_sample");
+      assert.equal(body.listings_n, 0);
+      assert.equal(body.price_usd, null);
+    }
+    if (scenario.id === "AUDIT_MED3_payload_null_not_delivered") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "ok");
+      assert.equal(body.listings_n, 10);
+      assert.equal(body.price_usd?.median, "1.000000");
+      assert.equal(body.delivered_rate_30d, 0);
+      assert.equal(body.effective_price_median_usd, null);
     }
   }
 });
@@ -217,15 +288,33 @@ test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
       });
       tagRows.push({ endpointId: id, useBucket: bucket });
       if (seed % 13 === 0) tagRows.push({ endpointId: id, useBucket: "news-feed" });
+      if (seed % 7 === 0) tagRows.push({ endpointId: id, useBucket: "weathr" });
       if (seed % 3 !== 0) {
         const amount = String(500_000 + randomInt(2_000_000));
         const daysAgo = randomInt(29);
+        const payload: boolean | null = seed % 6 === 0 ? null : true;
         purchases.push(
-          purchase(id, amount, new Date(NOW.getTime() - daysAgo * 86_400_000)),
+          purchase(id, amount, new Date(NOW.getTime() - daysAgo * 86_400_000), payload),
         );
         if (seed % 17 === 0) {
           purchases.push(purchase(id, String(randomInt(9_000_000)), new Date("2027-06-01T00:00:00.000Z")));
         }
+      }
+    }
+    if (seed % 8 === 0) {
+      for (let i = 0; i < 4; i += 1) {
+        const id = `T${seed}-${i}`;
+        listings.push({
+          id,
+          resourceUrl: `https://oauth-${seed}.example/oauth/token`,
+          description: seed % 16 === 0 ? "chat feed" : null,
+          network: NETWORK,
+          status: "active",
+          lastSeenAt: NOW,
+          delistedAt: null,
+          firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+        });
+        purchases.push(purchase(id, "5000000", NOW, seed % 5 === 0 ? null : true));
       }
     }
     const exclusivity = buildExclusivity(listings, listings);

@@ -121,15 +121,32 @@ function listingExistedInWindow(
   return false;
 }
 
-// Inference rules mirrored for diff only when tag read succeeded (ops doc: curated rows disable inference per listing).
+/**
+ * §4.2 names the 16-tag vocabulary and does not define URL inference.
+ * Signed prices fail closed: an untagged listing counts only when tokens
+ * uniquely name one bucket. Ambiguous tokens (token, chat, feed, price) do not count.
+ */
 type InferRule = { tag: Spec42UseBucket; any: readonly string[]; all?: readonly string[] };
 const INFER_RULES: readonly InferRule[] = [
   { tag: "weather", any: ["weather"] },
   { tag: "translation", any: ["translate", "translation"] },
-  { tag: "code-exec", any: ["exec", "sandbox", "runtime"] },
+  { tag: "image-gen", any: ["draw", "generate", "png", "webp"], all: ["image"] },
+  { tag: "llm-inference", any: ["llm", "inference", "completion"] },
+  { tag: "embedding", any: ["embed", "embedding"] },
+  { tag: "crypto-price", any: ["crypto"], all: ["price"] },
+  { tag: "crypto-price", any: ["token"], all: ["price"] },
+  { tag: "market-data", any: ["stock", "forex", "equity"] },
+  { tag: "news-feed", any: ["news", "rss", "headline"] },
+  { tag: "audio-tts", any: ["tts"] },
+  { tag: "code-exec", any: ["sandbox", "runtime"] },
   { tag: "code-exec", any: ["code"], all: ["exec"] },
+  { tag: "doc-parse", any: ["pdf", "ocr"] },
+  { tag: "doc-parse", any: ["parse"], all: ["document"] },
+  { tag: "kyc-verify", any: ["kyc"] },
   { tag: "onchain-analytics", any: ["onchain", "blockchain", "defi"] },
-  { tag: "onchain-analytics", any: ["analytics"], all: ["onchain"] },
+  { tag: "social-data", any: ["twitter", "instagram", "tiktok", "reddit", "linkedin"] },
+  { tag: "storage", any: ["ipfs"] },
+  { tag: "web-search", any: ["serp"] },
   { tag: "web-search", any: ["search", "query"], all: ["search", "query"] },
 ];
 
@@ -149,12 +166,14 @@ function inferBucket(resourceUrl: string, description: string | null): Spec42Use
   if (description) {
     for (const part of description.toLowerCase().split(/[^a-z0-9]+/)) add(part);
   }
+  const hits = new Set<Spec42UseBucket>();
   for (const rule of INFER_RULES) {
     if (!rule.any.some((w) => tokens.has(w))) continue;
     if (rule.all && !rule.all.every((w) => tokens.has(w))) continue;
-    return rule.tag;
+    hits.add(rule.tag);
   }
-  return null;
+  if (hits.size !== 1) return null;
+  return [...hits][0]!;
 }
 
 function tagsByEndpointFromRows(tagRows: readonly Spec42TagRow[]): Map<string, Set<Spec42UseBucket>> {
@@ -168,16 +187,21 @@ function tagsByEndpointFromRows(tagRows: readonly Spec42TagRow[]): Map<string, S
   return map;
 }
 
-/** L642–643: filter listings where requested use_bucket is among curated capability_tags (multi-tag allowed). */
+/**
+ * L642: requested use_bucket among curated capability_tags (multi-tag allowed).
+ * Out-of-vocabulary rows are ignored. A listing whose curated rows are all
+ * outside the 16-tag vocabulary stays out and does not fall through to inference.
+ */
 function listingInBucket(
   ep: Spec42ListingRow,
   useBucket: Spec42UseBucket,
   tags: Map<string, Set<Spec42UseBucket>>,
   inferUntagged: boolean,
+  taggedIds: ReadonlySet<string>,
 ): boolean {
-  const curated = tags.get(ep.id);
-  if (curated && curated.size > 0) {
-    return curated.has(useBucket);
+  if (taggedIds.has(ep.id)) {
+    const curated = tags.get(ep.id);
+    return Boolean(curated && curated.has(useBucket));
   }
   if (!inferUntagged) return false;
   return inferBucket(ep.resourceUrl, ep.description) === useBucket;
@@ -188,6 +212,7 @@ function originsExclusive(
   useBucket: Spec42UseBucket,
   tags: Map<string, Set<Spec42UseBucket>>,
   inferUntagged: boolean,
+  taggedIds: ReadonlySet<string>,
 ): Set<string> {
   const byOrigin = new Map<string, Spec42ListingRow[]>();
   for (const ep of endpoints) {
@@ -199,7 +224,7 @@ function originsExclusive(
   }
   const out = new Set<string>();
   for (const [origin, eps] of byOrigin) {
-    if (eps.every((ep) => listingInBucket(ep, useBucket, tags, inferUntagged))) out.add(origin);
+    if (eps.every((ep) => listingInBucket(ep, useBucket, tags, inferUntagged, taggedIds))) out.add(origin);
   }
   return out;
 }
@@ -265,12 +290,12 @@ function percentileStrings(micros: readonly bigint[]): { p25: string; median: st
   };
 }
 
+/** §4.2 delivery-adjusted price: unknown payload is not a successful delivery. */
 function isDelivered(status: string, httpStatusPaid: number | null, payloadNonEmpty: boolean | null): boolean {
   if (status !== "settled") return false;
   const code = httpStatusPaid;
   if (typeof code !== "number" || code < 200 || code > 299 || code === 202) return false;
-  if (payloadNonEmpty === false) return false;
-  return true;
+  return payloadNonEmpty === true;
 }
 
 export type Spec42ComputeParams = {
@@ -292,11 +317,14 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
   const { input, now } = params;
   const since = new Date(now.getTime() - WINDOW_MS);
   const tags = tagsByEndpointFromRows(params.tagRows);
+  const taggedIds = new Set(params.tagRows.map((row) => row.endpointId));
 
   const windowListings = params.listings.filter((e) => listingExistedInWindow(e, since, now));
   const active = windowListings.filter((e) => e.status === "active" || !e.status);
   const inBucket = active.filter(
-    (ep) => listingInBucket(ep, input.use_bucket, tags, params.inferUntagged) && networkMatches(ep.network, input.network),
+    (ep) =>
+      listingInBucket(ep, input.use_bucket, tags, params.inferUntagged, taggedIds) &&
+      networkMatches(ep.network, input.network),
   );
   const listings_n = inBucket.length;
   const bucketIds = new Set(inBucket.map((e) => e.id));
@@ -361,7 +389,13 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
     }
   }
 
-  const exclusive = originsExclusive(params.exclusivityListings, input.use_bucket, tags, params.inferUntagged);
+  const exclusive = originsExclusive(
+    params.exclusivityListings,
+    input.use_bucket,
+    tags,
+    params.inferUntagged,
+    taggedIds,
+  );
   const protectOrigins = new Set<string>();
   for (const ep of inBucket) {
     const o = originOf(ep.resourceUrl);

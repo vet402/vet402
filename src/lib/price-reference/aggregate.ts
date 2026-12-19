@@ -32,8 +32,7 @@ function isDeliveredRow(row: PurchaseRow): boolean {
   if (row.status !== "settled") return false;
   const code = row.httpStatusPaid;
   if (typeof code !== "number" || code < 200 || code > 299 || code === 202) return false;
-  if (row.payloadNonEmpty === false) return false;
-  return true;
+  return row.payloadNonEmpty === true;
 }
 
 /**

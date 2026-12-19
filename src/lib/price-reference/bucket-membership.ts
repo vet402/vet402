@@ -57,11 +57,12 @@ export function listingExistedInWindow(
   return false;
 }
 
-function curatedTagsValid(curated: Set<CapabilityTag>): boolean {
+function validCuratedTags(curated: Set<CapabilityTag>): CapabilityTag[] {
+  const out: CapabilityTag[] = [];
   for (const tag of curated) {
-    if (!isCapabilityTag(tag)) return false;
+    if (isCapabilityTag(tag)) out.push(tag);
   }
-  return true;
+  return out;
 }
 
 /** Curated multi-tag: listing is in bucket when use_bucket is among operator tags (§4.2 / capability-tags ops doc). */
@@ -74,8 +75,9 @@ export function listingMatchesUseBucket(
   const inferUntagged = options?.inferUntagged !== false;
   const curated = tagsByEndpoint.get(ep.id);
   if (curated && curated.size > 0) {
-    if (!curatedTagsValid(curated)) return false;
-    return curated.has(useBucket);
+    const valid = validCuratedTags(curated);
+    if (valid.length === 0) return false;
+    return valid.includes(useBucket);
   }
   if (!inferUntagged) return false;
   return inferUseBucket(ep.resourceUrl, ep.description) === useBucket;
@@ -90,8 +92,9 @@ export function uniqueUseBucket(
   const inferUntagged = options?.inferUntagged !== false;
   const curated = tagsByEndpoint.get(ep.id);
   if (curated && curated.size > 0) {
-    if (!curatedTagsValid(curated) || curated.size !== 1) return null;
-    return [...curated][0]!;
+    const valid = validCuratedTags(curated);
+    if (valid.length !== 1) return null;
+    return valid[0]!;
   }
   if (!inferUntagged) return null;
   return inferUseBucket(ep.resourceUrl, ep.description);
