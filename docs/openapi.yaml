@@ -3428,14 +3428,20 @@ paths:
         Wilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only
         store read per use word aggregates paid attempts, applies the 80% delivered cutoff,
         matches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool
-        before that ranking. MCP `find_x402_sellers`
-        uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
-        tool `limit`). Exactly one of `url` or `q` is required. Unknown or
-        duplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400
-        `invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are
-        503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same
-        cache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not
-        appear as alternatives.
+        before that ranking. When `PROTECT_RANKING_BLEND_ENABLED` is true, or when optional
+        `protect_supported` or `capability_tags` are sent, ordering also uses
+        `protect_adjusted_lower_bound` (Wilson blend with vet402 Protect when qualified) and
+        prefers `protect_supported` sellers on ties, matching MCP `find_x402_sellers`. Optional
+        `protect_supported=true` keeps only Protect-registered origins. Optional `capability_tags`
+        is a comma-separated list of up to five controlled tags (see allowlist_url on errors).
+        MCP `find_x402_sellers` uses the same `readFindAlternatives` pool and
+        `rankFindAlternatives` ordering (up to the tool `limit`). Exactly one of `url` or `q` is
+        required. Unknown or duplicate query names are 400 `invalid_query` with `allowed`. Bad
+        `url` is 400 `invalid_url`. `q` must be 3 to 80 characters after trim. Unknown capability
+        tags are 400 `invalid_capability_tag` with `allowlist_url`. Missing store or read errors
+        are 503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the
+        same cache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window
+        do not appear as alternatives.
       security: []
       parameters:
         - in: query
@@ -3448,6 +3454,16 @@ paths:
           required: false
           schema: { type: string, minLength: 3, maxLength: 80 }
           description: A job in plain words, or one word (3 to 80 characters).
+        - in: query
+          name: protect_supported
+          required: false
+          schema: { type: boolean }
+          description: When true, return only sellers with a vet402 Protect-registered origin.
+        - in: query
+          name: capability_tags
+          required: false
+          schema: { type: string, maxLength: 256 }
+          description: Comma-separated controlled capability tags (max 5). Same vocabulary as MCP find_x402_sellers.
       responses:
         "200":
           description: Ranked alternatives with rule text and license headers.
@@ -3500,6 +3516,19 @@ paths:
                         result_unseen_30d: { type: integer, description: "Settled paid requests that answered 202 Accepted or gave no HTTP answer (vet402 did not see the result). Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
+                        wilson_lower_bound:
+                          type: number
+                          description: Present when Protect find discovery is active (blend flag or optional filters).
+                        protect_adjusted_lower_bound:
+                          type: number
+                          description: Wilson lower bound or Protect-blended score when discovery is active.
+                        protect_supported:
+                          type: boolean
+                          description: Whether the seller origin is registered for vet402 Protect escrow.
+                        capability_tags:
+                          type: array
+                          items: { type: string }
+                          description: Inferred controlled tags for the listing (same rules as MCP find_x402_sellers).
                         record_url: { type: string, format: uri }
                         rank: { type: integer, description: "Call order, starting at 1." }
                         next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
@@ -3528,7 +3557,7 @@ paths:
                   as_of: { type: string, format: date-time }
                   license: { type: string }
         "400":
-          description: invalid_query or invalid_url.
+          description: invalid_query, invalid_url, or invalid_capability_tag (with allowlist_url).
           content:
             application/json:
               schema:

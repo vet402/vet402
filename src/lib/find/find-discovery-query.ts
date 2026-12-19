@@ -1,0 +1,72 @@
+import {
+  CAPABILITY_TAGS_ALLOWLIST_URL,
+  type CapabilityTagV1,
+  validateCapabilityTagsInput,
+} from "@/lib/discovery/capability-tags";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
+
+export const FIND_QUERY_BASE = ["url", "q"] as const;
+export const FIND_QUERY_DISCOVERY = ["protect_supported", "capability_tags"] as const;
+
+/** Query names permitted for this request (unknown names → 400 invalid_query). */
+export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly string[] {
+  if (protectRankingBlendEnabled()) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY];
+  for (const key of FIND_QUERY_DISCOVERY) {
+    if (searchParams.has(key)) return [...FIND_QUERY_BASE, ...FIND_QUERY_DISCOVERY];
+  }
+  return [...FIND_QUERY_BASE];
+}
+
+export type FindDiscoveryOptions = {
+  /** P1-4 find discovery fields, filters, and Protect-aware ranking are active. */
+  extended: boolean;
+  protectSupportedFilter: boolean;
+  capabilityTags: CapabilityTagV1[];
+};
+
+export type FindDiscoveryParse =
+  | { ok: true; options: FindDiscoveryOptions }
+  | { ok: false; error: "invalid_query"; field: "protect_supported" }
+  | { ok: false; error: "invalid_capability_tag"; unknown: string[] };
+
+function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
+  if (raw === null) return undefined;
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return parts;
+}
+
+export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
+  const hasProtect = searchParams.has("protect_supported");
+  const hasTags = searchParams.has("capability_tags");
+  const extended = protectRankingBlendEnabled() || hasProtect || hasTags;
+
+  let protectSupportedFilter = false;
+  if (hasProtect) {
+    const v = searchParams.get("protect_supported")?.trim().toLowerCase();
+    if (v === "true") protectSupportedFilter = true;
+    else if (v === "false" || v === "") protectSupportedFilter = false;
+    else return { ok: false, error: "invalid_query", field: "protect_supported" };
+  }
+
+  let capabilityTags: CapabilityTagV1[] = [];
+  if (hasTags) {
+    const parts = parseCapabilityTagsParam(searchParams.get("capability_tags"));
+    const tagCheck = validateCapabilityTagsInput(parts);
+    if (!tagCheck.ok) return { ok: false, error: "invalid_capability_tag", unknown: tagCheck.unknown };
+    capabilityTags = tagCheck.tags;
+  }
+
+  return {
+    ok: true,
+    options: {
+      extended,
+      protectSupportedFilter,
+      capabilityTags,
+    },
+  };
+}
+
+export const FIND_CAPABILITY_TAGS_DOCS = CAPABILITY_TAGS_ALLOWLIST_URL;

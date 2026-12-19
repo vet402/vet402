@@ -785,6 +785,13 @@ claims:
     check: null
     why_unverifiable: "保存と削除の約束で、公開 GET では確かめられない。tests/log-retention-privacy-1208.pg.test.ts が purge-logs で前日より古い keyless_daily_usage の行が消え、当日と前日が残ることを固定する"
     verified_at: 2026-12-08
+  - id: api_find_protect_supported_and_capability_tags
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Optional protect_supported=true keeps only Protect-registered origins."
+    means: "GET /api/v1/find の任意クエリ protect_supported と capability_tags（src/lib/find/find-discovery-query.ts・find-handler.ts）。MCP find_x402_sellers と同じ語彙とフィルタ"
+    check: null
+    why_unverifiable: "契約は tests/trust-layer-p1-4-discovery.test.ts・tests/trust-layer-p1-4-find.pg.test.ts と docs/openapi.yaml が固定する"
+    verified_at: 2026-12-19
   - id: privacy_funnel_events_one_row_per_mcp_call
     surface: src/app/legal/privacy/page.tsx
     quote: "at https://vet402.com/mcp, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
