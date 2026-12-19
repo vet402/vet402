@@ -103,25 +103,31 @@ test("isMissingCapabilityTagsTable: only x402_endpoint_capability_tags 42P01", (
   assert.equal(isMissingCapabilityTagsTable(otherTable), false);
 });
 
-test("blend on: protect_supported alone with missing tag table returns reasoned 503", async () => {
+test("blend on: protect_supported alone does not require tag table (D05)", async () => {
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
   process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
   const err = Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), { code: "42P01" });
   const failDb = { execute: async () => Promise.reject(err) };
+  const pool = [listing("search.example", 15, 18)];
   try {
     const http = await handleFind(new Request("https://vet402.com/api/v1/find?q=search&protect_supported=true"), {
-      findAlternatives: (like: string, limit: number, ctx?: FindAlternativesReadContext) =>
-        readFindAlternatives(failDb as never, like, {
-          limit,
-          minDeliveredPct: 80,
-          windowDays: 30,
-          ...ctx,
-        }),
+      findAlternatives: (_like: string, _limit: number, ctx?: FindAlternativesReadContext) => {
+        assert.equal(ctx?.requireCapabilityTagsTable, false);
+        return Promise.resolve({ fetchedAt, listings: pool });
+      },
       db: null,
     });
-    assert.equal(http.status, 503);
-    const body = await http.json();
-    assert.equal(body.reason, "capability_tags_unavailable");
+    assert.equal(http.status, 200);
+    await assert.rejects(
+      () =>
+        readFindAlternatives(failDb as never, "%search%", {
+          limit: 5,
+          minDeliveredPct: 80,
+          windowDays: 30,
+          requireCapabilityTagsTable: true,
+        }),
+      CapabilityTagsTableMissingError,
+    );
   } finally {
     if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
     else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
