@@ -301,7 +301,7 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
 
-/** Spec v2.2 §3.3(e) matrix codes plus bridge_unavailable when registry cannot load (abort-only). */
+/** Spec v2.2 §3.3(e) six-state matrix reason_code enum (eight values). */
 export const SAFE_PAY_PROTECT_REASON_CODES = [
   "eligible",
   "seller_not_registered",
@@ -311,9 +311,6 @@ export const SAFE_PAY_PROTECT_REASON_CODES = [
   "session_uneconomic",
   "below_single_min",
   "above_lite_max",
-  "bridge_unavailable",
-  "not_in_catalog",
-  "amount_unverified",
 ] as const;
 
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [

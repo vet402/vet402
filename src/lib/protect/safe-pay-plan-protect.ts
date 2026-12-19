@@ -21,10 +21,7 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max"
-    | "bridge_unavailable"
-    | "not_in_catalog"
-    | "amount_unverified";
+    | "above_lite_max";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -252,17 +249,31 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  if (input.notInCatalog || input.recommendation === null) {
+  if (input.notInCatalog) {
     return {
       protect: baseProtectFields({
         available: false,
         mode: null,
-        reason_code: "not_in_catalog",
+        reason_code: "warn_unprotected",
         protect_error_code: null,
         ...unknownFeeFields(),
       }),
       next_action: nextFor("abort", "not_in_catalog", false, null),
       unavailableReason: "not_in_catalog",
+    };
+  }
+
+  if (input.recommendation === null) {
+    return {
+      protect: baseProtectFields({
+        available: false,
+        mode: null,
+        reason_code: "warn_unprotected",
+        protect_error_code: null,
+        ...unknownFeeFields(),
+      }),
+      next_action: nextFor("abort", "recommendation_unavailable", false, null),
+      unavailableReason: "recommendation_unavailable",
     };
   }
 
@@ -303,7 +314,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       protect: baseProtectFields({
         available: false,
         mode: null,
-        reason_code: "amount_unverified",
+        reason_code: "session_uneconomic",
         protect_error_code: null,
         ...unknownFeeFields(),
       }),
@@ -457,7 +468,7 @@ export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "bridge_unavailable",
+      reason_code: "seller_not_registered",
       protect_error_code: null,
       ...unknownFeeFields(),
     }),

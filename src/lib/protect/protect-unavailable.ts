@@ -14,9 +14,14 @@ export type ProtectUnavailableReasonCode =
   | "above_lite_max"
   | "bridge_unavailable"
   | "amount_unverified"
-  | "not_in_catalog";
+  | "not_in_catalog"
+  | "recommendation_unavailable";
 
-const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set(["session_uneconomic", "bridge_unavailable"]);
+const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set([
+  "session_uneconomic",
+  "bridge_unavailable",
+  "amount_unverified",
+]);
 
 export type ProtectUnavailableBody = {
   code: typeof E_PROTECT_UNAVAILABLE;
@@ -39,6 +44,12 @@ export function protectUnavailableBody(reason_code: ProtectUnavailableReasonCode
 
 /** Fail-closed: unknown reason strings are non-retryable (spec P1-3 §3.3(d)). */
 export function protectUnavailableRetryable(reason_code: string): boolean {
-  if (reason_code === "session_uneconomic" || reason_code === "bridge_unavailable") return true;
+  if (
+    reason_code === "session_uneconomic" ||
+    reason_code === "bridge_unavailable" ||
+    reason_code === "amount_unverified"
+  ) {
+    return true;
+  }
   return false;
 }

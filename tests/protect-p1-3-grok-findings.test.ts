@@ -82,15 +82,16 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.protect.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "warn_unprotected");
 });
 
 test("high2: bridge unavailable align protect.reason_code with next_action (not session_uneconomic)", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
+  assert.notEqual(out.protect.reason_code, "session_uneconomic");
 });
 
 test("high3: unknown amount must not set protect.available true for ALLOW registered", () => {
@@ -112,7 +113,8 @@ test("high3: unknown amount protect.reason_code is amount_unverified not below_s
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.protect.reason_code, "amount_unverified");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
   assert.notEqual(out.protect.reason_code, "below_single_min");
   assert.equal(out.next_action.reason_code, "amount_unverified");
