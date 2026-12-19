@@ -34,6 +34,13 @@ function isSettled(status: string): boolean {
   return status === "settled";
 }
 
+/** Half-up to the nearest micro. §4.2 names no rounding rule, so this matches price_usd and round6. */
+function divRoundHalfUp(numer: bigint, denom: bigint): bigint {
+  const q = numer / denom;
+  const r = numer % denom;
+  return r * 2n >= denom ? q + 1n : q;
+}
+
 function isDeliveredRow(row: PurchaseRow): boolean {
   if (row.status !== "settled") return false;
   const code = row.httpStatusPaid;
@@ -93,7 +100,7 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
       if (signedMedian !== null) {
         const rateMicro = BigInt(Math.round(delivered_rate_30d * 1_000_000));
         if (rateMicro > 0n) {
-          const effectiveMicro = (signedMedian * 1_000_000n + rateMicro - 1n) / rateMicro;
+          const effectiveMicro = divRoundHalfUp(signedMedian * 1_000_000n, rateMicro);
           effective_price_median_usd = microToUsd6(effectiveMicro);
         }
         const medianUsd = Number(microToUsd6(signedMedian));

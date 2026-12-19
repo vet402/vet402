@@ -61,8 +61,33 @@ test("effective price uses median over delivered rate when sample is sufficient"
   assert.equal(out.delivered_rate_30d, 0.75);
   assert.ok(out.price_usd);
   assert.equal(out.price_usd!.median, "2.500000");
-  assert.equal(out.effective_price_median_usd, "3.333334");
+  assert.equal(out.effective_price_median_usd, "3.333333");
   assert.equal(out.protect_pass_rate_30d, null);
+});
+
+test("effective_price_median_usd rounds median 2.5 over rate 0.75 to 6 decimal places", () => {
+  const micros = [1_000_000n, 2_000_000n, 3_000_000n, 4_000_000n];
+  const purchases = micros.map((amountMicro, i) => ({
+    endpointId: `e${i}`,
+    status: "settled" as const,
+    httpStatusPaid: i < 3 ? 200 : 500,
+    payloadNonEmpty: true,
+    amountMicro,
+    eurcMicro: null,
+  }));
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    purchases,
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.price_usd!.median, "2.500000");
+  assert.equal(out.delivered_rate_30d, 0.75);
+  assert.equal(out.effective_price_median_usd, "3.333333");
 });
 
 test("medium1: protect_pass_rate stays null when protectRatePublishable is false", () => {

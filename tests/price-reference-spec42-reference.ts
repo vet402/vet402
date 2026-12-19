@@ -159,6 +159,13 @@ function microToUsd6(micro: bigint): string {
   return `${whole.toString()}.${frac.toString().padStart(6, "0")}`;
 }
 
+/** §4.2 names no rounding rule. Half-up matches the 6-decimal price strings. */
+function divRoundHalfUp(numer: bigint, denom: bigint): bigint {
+  const q = numer / denom;
+  const r = numer % denom;
+  return r * 2n >= denom ? q + 1n : q;
+}
+
 function sortMicros(values: readonly bigint[]): bigint[] {
   return [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
@@ -289,7 +296,7 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
       if (med !== null && delivered_rate_30d > 0 && price_usd) {
         const rateMicro = BigInt(Math.round(delivered_rate_30d * 1_000_000));
         if (rateMicro > 0n) {
-          effective_price_median_usd = microToUsd6((med * 1_000_000n + rateMicro - 1n) / rateMicro);
+          effective_price_median_usd = microToUsd6(divRoundHalfUp(med * 1_000_000n, rateMicro));
         }
         const medianUsd = Number(microToUsd6(med));
         if (medianUsd > 0) delivered_per_dollar = round6(delivered_rate_30d / medianUsd);
