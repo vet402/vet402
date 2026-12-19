@@ -72,9 +72,11 @@ export const TOOL_TEXT = {
     title: "Verify enterprise payment mandate",
     description:
       "Required: mandate (mandate.v1), requested_amount_base (unsigned integer string), and target_origin (https seller origin). " +
-      "Checks EIP-712 issuer signature, issued_at, expires_at, and origin hash. " +
-      "For disclosure_mode minimal with proof_system none, vet402 cannot check the hidden cap, so within_budget stays null and the result is mandate_budget_unverified. " +
-      "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
+      "A body that fails the mandate.v1 schema returns invalid_mandate_input. " +
+      "Production issuer check stays fail-closed because mandate.v1 has no principal address, so a schema-valid body returns valid false, within_budget null, origin_allowed null, and reason_code mandate_signature_invalid. " +
+      "Later stages check issued_at, expires_at, revocation, nonce, origin hash, and budget. " +
+      "For disclosure_mode minimal with proof_system none, after those earlier stages pass, vet402 cannot check the hidden cap, so within_budget stays null and reason_code is mandate_budget_unverified. " +
+      "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid after the earlier stages pass. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
       "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
       "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.",
   },
