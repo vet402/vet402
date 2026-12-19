@@ -66,6 +66,7 @@
 | D17 | funnel 両方 on、plan `call_standard_x402` | N/A | N/A | **本文 pay_original true、標準の x402 手順を残す、sdk_call null** | next と一致 | N/A | N/A | p14_grok_next 中1 |
 | D18 | funnel 両方 on、check の金額解決が null、verified `$9` | N/A | N/A | N/A | throw と同じく検証済み額へ戻し S6 `above_lite_max`。`call_sdk_protect_pay` にしない | N/A | N/A | p14_grok_next 中2 |
 | D19 | funnel 両方 on、check の金額解決が null、検証済み額なし | N/A | N/A | N/A | Protect 支払いを勧めない（`call_sdk_protect_pay` にしない） | N/A | N/A | p14_grok_next 中2 |
+| D20 | funnel 両方 on、`loadProtectRegistryForSellers` が throw | N/A | N/A | N/A | check は ALLOW/WARN/BLOCK を返す。未登録として続行し `call_sdk_protect_pay` にしない。503 にしない | N/A | N/A | p14_grok_next 中3 |
 
 ## safe_pay_plan / check 本文と next_action（不変条件）
 
@@ -108,5 +109,6 @@
 | 中 check が金額解決の例外を価格不明に落とす | D15・D16 |
 | 中1 標準支払いなのに本文の手順が消える | D17・I03 |
 | 中2 金額解決が null だと検証済み額へ戻らない | D18・D19 |
+| 中3 登録照合の例外が check ごと落ちる | D20 |
 | 低 OpenAPI の出る条件 | D04 |
 | 低 カード試験の slice | D01 |

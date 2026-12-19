@@ -236,6 +236,17 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
     agent_card: "N/A",
     rationale: "p14_grok_next 中2",
   },
+  {
+    id: "D20",
+    input_summary: "funnel 両方 on、`loadProtectRegistryForSellers` が throw",
+    find_ranking: "N/A",
+    find_filter: "N/A",
+    find_response: "N/A",
+    next_action: "check は ALLOW/WARN/BLOCK を返す。未登録として続行し `call_sdk_protect_pay` にしない。503 にしない",
+    alt_mcp_args: "N/A",
+    agent_card: "N/A",
+    rationale: "p14_grok_next 中3",
+  },
 ];
 
 export const PROTECT_P14_INVARIANT_TABLE: readonly ProtectP14InvariantRow[] = [

@@ -273,19 +273,27 @@ export type McpDeps = {
   now?: () => Date;
   /** Protect-registered seller hosts (tests inject; production loads from protect_outcomes). */
   protectRegisteredHosts?: () => Promise<ReadonlySet<string>>;
+  /** Tests inject a throwing registry loader. Production uses loadProtectRegistryForSellers. */
+  loadProtectRegistryForSellers?: typeof loadProtectRegistryForSellers;
 };
 
 async function protectSupportedForListing(
-  deps: Pick<McpDeps, "protectRegisteredHosts">,
+  deps: Pick<McpDeps, "protectRegisteredHosts" | "loadProtectRegistryForSellers">,
   listingUrl: string,
   payTo: string | null | undefined,
 ): Promise<boolean> {
-  if (deps.protectRegisteredHosts) {
-    const hosts = await deps.protectRegisteredHosts();
-    return isProtectSupportedHost(hostOfListingUrl(listingUrl), hosts);
+  try {
+    if (deps.protectRegisteredHosts) {
+      const hosts = await deps.protectRegisteredHosts();
+      return isProtectSupportedHost(hostOfListingUrl(listingUrl), hosts);
+    }
+    const loadRegistry = deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers;
+    const registry = await loadRegistry();
+    return isListingProtectSupported(registry, listingUrl, payTo);
+  } catch (error) {
+    logServerErrorSafe("protect_registry_load", error);
+    return false;
   }
-  const registry = await loadProtectRegistryForSellers();
-  return isListingProtectSupported(registry, listingUrl, payTo);
 }
 
 /**

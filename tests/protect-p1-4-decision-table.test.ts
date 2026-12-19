@@ -139,6 +139,11 @@ test("D18 and D19 rows name the check amount null outcomes", () => {
   assert.match(row("D19").next_action, /call_sdk_protect_pay/);
 });
 
+test("D20 row names registry throw continuing without Protect pay", () => {
+  assert.match(row("D20").next_action, /ALLOW\/WARN\/BLOCK/);
+  assert.match(row("D20").next_action, /call_sdk_protect_pay/);
+});
+
 test("D17 funnel call_standard_x402 keeps standard pay steps (row D17 / I03)", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
