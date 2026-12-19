@@ -124,19 +124,21 @@ export function paidAnswerIndicatesVet402PaymentShapeError(meta: unknown): boole
   const fields = paidAnswerFields(meta);
   if (!fields) return false;
   const { jsonParsed, err, reason, msg, amountText } = fields;
-  if (err === "payment_identifier_required") return !paymentIdentifierSentOnRow(meta);
+  if (err === "payment_identifier_required") {
+    return paymentIdentifierRequiredOnRow(meta) && !paymentIdentifierSentOnRow(meta);
+  }
   if (resourceMismatchInAnswer({ err, msg })) {
     if (paymentResourceDeclaredUnusableOnRow(meta)) return false;
-    return !paymentResourceEchoedOnRow(meta);
+    return paymentResourceDeclaredOnRow(meta) && !paymentResourceEchoedOnRow(meta);
   }
   if (reason === "amount-below-price" || reason === "insufficient_authorized_amount") {
-    return !paymentAmountAlignedOnRow(meta);
+    return paymentAmountRecordedUnalignedOnRow(meta);
   }
   if (amountEnglishFallbackAllowed(err, jsonParsed) && /authorization value too low/i.test(amountText)) {
-    return !paymentAmountAlignedOnRow(meta);
+    return paymentAmountRecordedUnalignedOnRow(meta);
   }
   if (amountEnglishFallbackAllowed(err, jsonParsed) && /authorization pays \d+ but this route quotes \d+/i.test(amountText)) {
-    return !paymentAmountAlignedOnRow(meta);
+    return paymentAmountRecordedUnalignedOnRow(meta);
   }
   return false;
 }

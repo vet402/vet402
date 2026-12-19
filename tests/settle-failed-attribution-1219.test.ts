@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { gatewaySellerResource } from "@/lib/observatory/arc-gateway";
+import { GATEWAY_RESOURCE_MAX_BYTES, gatewaySellerResource } from "@/lib/observatory/arc-gateway";
 import {
   assertPaymentIdentifierBuildable,
   assertPaymentIdentifierPatternReachable,
@@ -1259,4 +1259,104 @@ test("l1-runner: paymentResourceDeclared は宣言 URL 判定の結果だけで�
   const evmBlock = src.slice(idx, idx + 2800);
   assert.match(evmBlock, /paymentResourceDeclared:/);
   assert.doesNotMatch(evmBlock, /paymentResourceDeclared:\s*typeof evmSeller402Resource\?\.url === "string"/);
+});
+
+const UNREADABLE_402_RESOURCE_FLAGS = {
+  paymentIdentifierRequired: false,
+  paymentIdentifierSent: false,
+  paymentResourceDeclared: false,
+  paymentResourceDeclaredUnusable: false,
+  paymentResourceEchoed: false,
+  paymentAmountAligned: true,
+  paymentResourceUrlAligned: false,
+};
+
+const RESOURCE_MISMATCH_SAME_URL_BODY =
+  '{"error":"verification_failed","message":"Resource mismatch: expected https://seller.example/task, got https://seller.example/task"}';
+
+const IDENTIFIER_REQUIRED_BODY =
+  '{"success":false,"error":"payment_identifier_required","message":"Payment identifier is required for this endpoint"}';
+
+const THIRD_BRANCH_TABLE: {
+  name: string;
+  bodyHead: string;
+  paymentShape: Record<string, unknown>;
+  key: string;
+  bucket: "seller" | "vet402";
+}[] = [
+  {
+    name: "(a) unreadable 402 resource + resource mismatch stays traditional payment_refused",
+    bodyHead: RESOURCE_MISMATCH_SAME_URL_BODY,
+    paymentShape: UNREADABLE_402_RESOURCE_FLAGS,
+    key: "payment_refused",
+    bucket: "seller",
+  },
+  {
+    name: "(b) identifier not required and not sent stays traditional payment_refused",
+    bodyHead: IDENTIFIER_REQUIRED_BODY,
+    paymentShape: UNREADABLE_402_RESOURCE_FLAGS,
+    key: "payment_refused",
+    bucket: "seller",
+  },
+  {
+    name: "402 required identifier and vet402 did not send stays payment_envelope_shape",
+    bodyHead: IDENTIFIER_REQUIRED_BODY,
+    paymentShape: { ...UNREADABLE_402_RESOURCE_FLAGS, paymentIdentifierRequired: true },
+    key: "payment_envelope_shape",
+    bucket: "vet402",
+  },
+];
+
+for (const row of THIRD_BRANCH_TABLE) {
+  test(`高1: ${row.name}`, () => {
+    const classified = classifyRow(
+      unpaid402SellerRow({
+        bodyHead: row.bodyHead,
+        paymentShape: row.paymentShape,
+      }),
+    );
+    assert.ok(classified.mode);
+    assert.equal(classified.mode.key, row.key);
+    assert.equal(classified.bucket, row.bucket);
+  });
+}
+
+test("高1: gatewaySellerResource が null の 402 は (a) の旗になり、mismatch は従来の payment_refused", () => {
+  const missing = gatewaySellerResource({
+    bodyText: JSON.stringify({ x402Version: 2, accepts: [BASE_ACCEPT] }),
+    headers: new Headers(),
+  });
+  assert.equal(missing, null);
+  const pad = (n: number) => ({ url: "https://seller.example/task", description: "d".repeat(n) });
+  const base = Buffer.byteLength(JSON.stringify(pad(0)), "utf8");
+  const overCap = pad(GATEWAY_RESOURCE_MAX_BYTES - base + 1);
+  const oversized = gatewaySellerResource({
+    bodyText: JSON.stringify({ x402Version: 2, resource: overCap, accepts: [BASE_ACCEPT] }),
+    headers: new Headers(),
+  });
+  assert.equal(oversized, null);
+  for (const sellerResource of [missing, oversized]) {
+    const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
+    const observed = paymentShapeFromSentHeader({
+      header: { headerName: "PAYMENT-SIGNATURE", headerValue },
+      sellerResource,
+      resourceUrl: CANDIDATE_RESOURCE_URL,
+    });
+    assert.equal(observed.paymentResourceEchoed, false);
+    assert.equal(observed.paymentResourceUrlAligned, false);
+    const classified = classifyRow(
+      unpaid402SellerRow({
+        bodyHead: RESOURCE_MISMATCH_SAME_URL_BODY,
+        paymentShape: {
+          paymentIdentifierRequired: false,
+          paymentResourceDeclared: false,
+          paymentResourceDeclaredUnusable: false,
+          ...observed,
+        },
+      }),
+    );
+    assert.ok(classified.mode);
+    assert.equal(classified.mode.key, "payment_refused");
+    assert.equal(classified.bucket, "seller");
+  }
 });
