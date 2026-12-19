@@ -301,7 +301,9 @@ test("review low 5: bad EIP-55 checksum is 400, not 503", async () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
   const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
   const body = await publicBody(Math.floor(Date.now() / 1000) + 3600);
-  body.agreed_terms.message.buyerAgent = badChecksumAddress(body.agreed_terms.message.buyerAgent);
+  body.agreed_terms.message.buyerAgent = badChecksumAddress(
+    body.agreed_terms.message.buyerAgent,
+  ) as typeof body.agreed_terms.message.buyerAgent;
   const res = await POST(
     new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
       method: "POST",
