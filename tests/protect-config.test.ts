@@ -3,6 +3,7 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   agentTrustProfileEnabled,
+  protectAgreedTermsEnabled,
   protectDeclarationV2Enabled,
   protectLiteSessionEconomicOk,
   protectRankingBlendEnabled,
@@ -76,6 +77,11 @@ test("MANDATE_VERIFY_ENABLED: 1 and true enable verify_mandate", () => {
   assert.equal(mandateVerifyEnabled(), true);
   setEnv("MANDATE_VERIFY_ENABLED", "true");
   assert.equal(mandateVerifyEnabled(), true);
+});
+
+test("PROTECT_AGREED_TERMS_ENABLED defaults to false when unset", () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
+  assert.equal(protectAgreedTermsEnabled(), false);
 });
 
 test("PARENT_ORDER_REF_ENABLED defaults to false when unset", () => {

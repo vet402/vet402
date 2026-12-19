@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import type { Vet402Jwks } from "@/lib/signing/response-signature";
-import { protectDeclarationV2Enabled } from "@/lib/protect/config";
+import { protectAgreedTermsEnabled, protectDeclarationV2Enabled } from "@/lib/protect/config";
 import { protectDeclarationsTableReady } from "@/lib/protect/declarations-store";
 
 export type ProtectBridgeJwks = Vet402Jwks;
@@ -74,4 +74,10 @@ export async function protectDeclarationV2BridgeReady(): Promise<boolean> {
   const jwks = await loadProtectBridgeJwks();
   if (!jwks?.keys?.length) return false;
   return protectDeclarationsTableReady();
+}
+
+export async function protectAgreedTermsBridgeReady(): Promise<boolean> {
+  if (!protectAgreedTermsEnabled()) return false;
+  const jwks = await loadProtectBridgeJwks();
+  return Boolean(jwks?.keys?.length);
 }

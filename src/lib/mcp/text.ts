@@ -80,6 +80,13 @@ export const TOOL_TEXT = {
       "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
       "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.",
   },
+  verify_agreed_terms: {
+    title: "Verify negotiated AgreedTerms signatures",
+    description:
+      "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, and payment_info_max_amount_base. Omitting payment_info_hash or chain_id returns valid false with reason_code agreed_terms_malformed. " +
+      "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
+      "Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key.",
+  },
   verify_parent_order_ref: {
     title: "Verify subcontract parent order linkage",
     description:
@@ -303,6 +310,10 @@ export const ERROR_TEXT = {
     "mandate must be mandate.v1, requested_amount_base must be digits only, and target_origin must be an https URL within 253 characters.",
   mandate_verify_disabled:
     "verify_mandate is off until MANDATE_VERIFY_ENABLED is on.",
+  agreed_terms_disabled:
+    "verify_agreed_terms is off until PROTECT_AGREED_TERMS_ENABLED is on (same switch as POST /api/v1/verify-agreed-terms).",
+  invalid_agreed_terms_request:
+    "agreed_terms must be agreed_terms.v1 with valid hex fields. capture_amount_base and payment_info_max_amount_base must be decimal base-unit strings.",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

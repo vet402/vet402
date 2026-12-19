@@ -7,9 +7,13 @@
 // ============================================================
 import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
+import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
 import { INPUT_TEXT } from "./text";
 import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
+
+/** Public protect.reason_code list: spec §3.3(e) eight values plus decision-table SPEC_GAP values. */
+export { SAFE_PAY_PROTECT_REASON_CODES };
 
 export const MAX_URL_CHARS = 2048;
 export const MAX_QUERY_CHARS = 80;
@@ -302,18 +306,6 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
 
-/** Spec v2.2 §3.3(e): protect.reason_code (eight values; bridge_unavailable is E_PROTECT_UNAVAILABLE only). */
-export const SAFE_PAY_PROTECT_REASON_CODES = [
-  "eligible",
-  "seller_not_registered",
-  "warn_use_escrow",
-  "warn_unprotected",
-  "score_blocked",
-  "session_uneconomic",
-  "below_single_min",
-  "above_lite_max",
-] as const;
-
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
   "find_x402_sellers",
   "check_x402_seller",
@@ -605,6 +597,48 @@ export const getAgentTrustProfileOutput = z
         signature: z.string(),
       })
       .strict(),
+  })
+  .strict();
+
+const agreedTermsMessageMcpSchema = z
+  .object({
+    paymentInfoHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    price: z.string().regex(/^[0-9]+$/),
+    declarationHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    deadline: z.string().regex(/^[0-9]+$/),
+    buyerAgent: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    sellerAgreementKey: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    quoteRef: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    chainId: z.string().regex(/^[0-9]+$/),
+  })
+  .strict();
+
+export const verifyAgreedTermsInput = z
+  .object({
+    agreed_terms: z
+      .object({
+        type: z.literal("agreed_terms.v1"),
+        message: agreedTermsMessageMcpSchema,
+        buyer_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+        seller_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+      })
+      .strict(),
+    capture_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+    chain_id: z.string().regex(/^[0-9]+$/).optional(),
+  })
+  .strict();
+
+export const verifyAgreedTermsOutput = z
+  .object({
+    valid: z.boolean(),
+    reason_code: z.string(),
+    protect_error_code: z.string().nullable(),
+    within_price_bounds: z.boolean().nullable(),
+    buyer_signature_ok: z.boolean().nullable(),
+    seller_signature_ok: z.boolean().nullable(),
+    checked_at: z.string(),
   })
   .strict();
 
