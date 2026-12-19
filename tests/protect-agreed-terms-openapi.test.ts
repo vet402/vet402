@@ -218,3 +218,51 @@ test("review mid 2: openapi 200 schema accepts a failed agreed-terms-evaluate bo
   const errors = validateAgainstOpenApi(json, evaluateResponseSchema(root), root);
   assert.deepEqual(errors, []);
 });
+
+function verifyRequestSchema(root: JsonSchema): JsonSchema {
+  const components = root.components as { schemas?: Record<string, JsonSchema> };
+  const schema = components.schemas?.VerifyAgreedTermsRequest;
+  assert.ok(schema, "openapi VerifyAgreedTermsRequest");
+  return schema;
+}
+
+test("review low 2 r_d: OpenAPI request required fields match runtime optional hash and chain", () => {
+  const root = loadOpenApi();
+  const schema = resolveRef(verifyRequestSchema(root), root);
+  const required = (schema.required as string[] | undefined) ?? [];
+  assert.equal(required.includes("agreed_terms"), true);
+  assert.equal(required.includes("capture_amount_base"), true);
+  assert.equal(required.includes("payment_info_max_amount_base"), true);
+  assert.equal(required.includes("payment_info_hash"), false);
+  assert.equal(required.includes("chain_id"), false);
+});
+
+test("review low 2 r_d: omitting payment_info_hash is 200 valid false and matches openapi", async () => {
+  const body = await signedBody();
+  const { payment_info_hash: _omit, ...withoutHash } = body;
+  const requestErrors = validateAgainstOpenApi(withoutHash, verifyRequestSchema(loadOpenApi()), loadOpenApi());
+  assert.deepEqual(requestErrors, []);
+  const res = await evaluate(withoutHash);
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { valid?: boolean; reason_code?: string };
+  assert.equal(json.valid, false);
+  assert.equal(json.reason_code, "agreed_terms_malformed");
+  const root = loadOpenApi();
+  const errors = validateAgainstOpenApi(json, evaluateResponseSchema(root), root);
+  assert.deepEqual(errors, []);
+});
+
+test("review low 2 r_d: omitting chain_id is 200 valid false and matches openapi", async () => {
+  const body = await signedBody();
+  const { chain_id: _omit, ...withoutChain } = body;
+  const requestErrors = validateAgainstOpenApi(withoutChain, verifyRequestSchema(loadOpenApi()), loadOpenApi());
+  assert.deepEqual(requestErrors, []);
+  const res = await evaluate(withoutChain);
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { valid?: boolean; reason_code?: string };
+  assert.equal(json.valid, false);
+  assert.equal(json.reason_code, "agreed_terms_malformed");
+  const root = loadOpenApi();
+  const errors = validateAgainstOpenApi(json, evaluateResponseSchema(root), root);
+  assert.deepEqual(errors, []);
+});

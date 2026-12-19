@@ -4436,8 +4436,10 @@ paths:
         Keyless. Off by default until `PROTECT_AGREED_TERMS_ENABLED` is true (same
         switch as MCP `verify_agreed_terms`). Verifies EIP-712 Vet402AgreedTerms
         buyer and seller signatures, quote deadline (`E_QUOTE_EXPIRED` when expired),
-        required `payment_info_hash` matching the signed payment, and
+        `payment_info_hash` matching the signed payment, and
         `capture_amount_base <= price <= payment_info_max_amount_base` for M30.
+        Omitting `payment_info_hash` or `chain_id` returns HTTP 200 with
+        valid false and reason_code agreed_terms_malformed.
         120 requests per minute per IP.
       requestBody:
         required: true
@@ -4742,6 +4744,8 @@ paths:
         Verifies dual EIP-712 signatures, quote deadline, and capture bounds for M30.
         Expired quotes return reason_code agreed_terms_expired with protect_error_code
         E_QUOTE_EXPIRED. Capture bound violations return protect_error_code E_CAPTURE_BOUNDS.
+        Omitting payment_info_hash or chain_id returns HTTP 200 with valid false
+        and reason_code agreed_terms_malformed.
         600 reads per minute per caller IP.
       security:
         - bearerAuth: []
@@ -9743,7 +9747,7 @@ components:
     VerifyAgreedTermsRequest:
       type: object
       additionalProperties: false
-      required: [agreed_terms, capture_amount_base, payment_info_max_amount_base, payment_info_hash, chain_id]
+      required: [agreed_terms, capture_amount_base, payment_info_max_amount_base]
       properties:
         agreed_terms: { $ref: "#/components/schemas/AgreedTermsV1" }
         capture_amount_base: { type: string, pattern: "^[0-9]+$" }

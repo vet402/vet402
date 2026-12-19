@@ -8,7 +8,7 @@
     "request": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["agreed_terms", "capture_amount_base", "payment_info_max_amount_base", "payment_info_hash", "chain_id"],
+      "required": ["agreed_terms", "capture_amount_base", "payment_info_max_amount_base"],
       "properties": {
         "agreed_terms": { "$ref": "https://vet402.com/schemas/agreed_terms.v1.json" },
         "capture_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
