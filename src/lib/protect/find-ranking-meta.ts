@@ -4,8 +4,9 @@ import { aggregateProtectEvidence, type ProtectOutcomeRow } from "@/lib/protect/
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { affiliatedListsForRequest } from "@/lib/protect/request-evidence";
-import { hostOfListingUrl, normalizeProtectOrigin } from "@/lib/protect/seller-origins";
-import type { AppDatabase } from "@/lib/db/client";
+import { hostOfListingUrl, isListingProtectSupported, normalizeProtectOrigin } from "@/lib/protect/seller-origins";
+import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
+import type { Db } from "@/lib/find/reads";
 import { sql } from "drizzle-orm";
 
 export type FindProtectRankMeta = {
@@ -17,7 +18,7 @@ export function vet402WilsonForListing(s: FindListing): number {
   return wilsonLower(s.delivered30d, findJudgedAttempts(s));
 }
 
-async function loadOutcomesByHost(db: AppDatabase, hosts: readonly string[]): Promise<Map<string, ProtectOutcomeRow[]>> {
+async function loadOutcomesByHost(db: Db, hosts: readonly string[]): Promise<Map<string, ProtectOutcomeRow[]>> {
   if (hosts.length === 0) return new Map();
   const hostParams = hosts.map((h) => sql`${h.toLowerCase()}`);
   const raw = await db.execute(sql`
@@ -39,15 +40,17 @@ async function loadOutcomesByHost(db: AppDatabase, hosts: readonly string[]): Pr
 }
 
 export async function buildFindProtectRankMeta(
-  db: AppDatabase | null,
+  db: Db | null,
   listings: readonly FindListing[],
-  registeredHosts: ReadonlySet<string>,
+  registry: RegistryLoadResult,
 ): Promise<Map<string, FindProtectRankMeta>> {
   const out = new Map<string, FindProtectRankMeta>();
   const hostsNeeded = new Set<string>();
   for (const s of listings) {
-    const host = hostOfListingUrl(s.url);
-    if (host && registeredHosts.has(host)) hostsNeeded.add(host);
+    if (isListingProtectSupported(registry, s.url, s.payTo ?? null)) {
+      const host = hostOfListingUrl(s.url);
+      if (host) hostsNeeded.add(host);
+    }
   }
 
   let byHost = new Map<string, ProtectOutcomeRow[]>();
@@ -62,7 +65,7 @@ export async function buildFindProtectRankMeta(
   for (const s of listings) {
     const vet402Wilson = vet402WilsonForListing(s);
     const host = hostOfListingUrl(s.url);
-    const supported = host !== null && registeredHosts.has(host);
+    const supported = isListingProtectSupported(registry, s.url, s.payTo ?? null);
     let adjusted = vet402Wilson;
     if (supported && host && byHost.has(host) && affiliatedLists) {
       const ev = aggregateProtectEvidence({

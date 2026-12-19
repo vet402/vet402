@@ -20,12 +20,8 @@ import {
 } from "./find-discovery-query";
 import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
-import {
-  hostOfListingUrl,
-  isProtectSupportedHost,
-  loadProtectRegisteredHosts,
-} from "@/lib/protect/seller-origins";
-import type { AppDatabase } from "@/lib/db/client";
+import { isListingProtectSupported, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
+import type { Db } from "@/lib/find/reads";
 import { getDb } from "@/lib/db/client";
 const FIND_DOCS = "https://vet402.com/docs/api#endpoints";
 const FIND_LICENSE = "CC-BY-4.0";
@@ -37,7 +33,7 @@ const CACHE_ERR = "no-store";
 export type FindDeps = {
   findAlternatives: (like: string, limit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
   /** Override for tests; production uses getDb() from the route. */
-  db?: AppDatabase | null;
+  db?: Db | null;
 };
 
 export const FIND_RULE =
@@ -74,7 +70,7 @@ function originAndPath(raw: string): string {
 async function prepareFindListings(
   listings: FindListing[],
   discovery: ReturnType<typeof parseFindDiscoveryOptions> & { ok: true },
-  db: AppDatabase | null,
+  db: Db | null,
 ): Promise<{
   listings: FindListing[];
   protectMeta?: Awaited<ReturnType<typeof buildFindProtectRankMeta>>;
@@ -82,15 +78,15 @@ async function prepareFindListings(
   const { options } = discovery;
   if (!options.extended) return { listings };
 
-  const registeredHosts = db ? await loadProtectRegisteredHosts(db) : new Set<string>();
+  const registry = await loadProtectRegistryForSellers();
   let pool = listings;
   if (options.capabilityTags.length > 0) {
     pool = pool.filter((s) => listingMatchesCapabilityTags(s.url, s.description, options.capabilityTags));
   }
   if (options.protectSupportedFilter) {
-    pool = pool.filter((s) => isProtectSupportedHost(hostOfListingUrl(s.url), registeredHosts));
+    pool = pool.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
   }
-  const protectMeta = await buildFindProtectRankMeta(db, pool, registeredHosts);
+  const protectMeta = await buildFindProtectRankMeta(db, pool, registry);
   return { listings: pool, protectMeta };
 }
 

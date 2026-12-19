@@ -1,5 +1,5 @@
-import { sql } from "drizzle-orm";
-import type { AppDatabase } from "@/lib/db/client";
+import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
+import { isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 
 /** Normalize protect bridge origin and listing host for comparison. */
 export function normalizeProtectOrigin(origin: string): string {
@@ -22,17 +22,27 @@ export function hostOfListingUrl(url: string): string | null {
   }
 }
 
-/** Distinct seller origins that have at least one non-anvil protect outcome row. */
-export async function loadProtectRegisteredHosts(db: AppDatabase): Promise<Set<string>> {
-  const raw = await db.execute(
-    sql`SELECT DISTINCT lower(origin) AS origin FROM protect_outcomes WHERE lane <> 'anvil'`,
-  );
-  const rows = (Array.isArray(raw) ? raw : ((raw as unknown as { rows?: { origin: string }[] }).rows ?? [])) as {
-    origin: string;
-  }[];
-  const out = new Set<string>();
-  for (const r of rows) out.add(normalizeProtectOrigin(r.origin));
-  return out;
+export async function loadProtectRegistryForSellers(): Promise<RegistryLoadResult> {
+  return loadProtectRegistry();
+}
+
+/** Signed registry origin must match listing host and pay_to must match deliveryKey. */
+export function isListingProtectSupported(
+  registry: RegistryLoadResult,
+  listingUrl: string,
+  payTo: string | null | undefined,
+): boolean {
+  if (registry.ok === false) return false;
+  const host = hostOfListingUrl(listingUrl);
+  if (!host) return false;
+  return isOriginRegistered(registry.active, host, payTo, listingUrl);
+}
+
+/** @deprecated tests only — prefer isListingProtectSupported with registry load. */
+export async function loadProtectRegisteredHosts(): Promise<Set<string>> {
+  const reg = await loadProtectRegistry();
+  if (reg.ok === false) return new Set();
+  return new Set(reg.active.keys());
 }
 
 export function isProtectSupportedHost(host: string | null, registered: ReadonlySet<string>): boolean {

@@ -4,12 +4,9 @@ import assert from "node:assert/strict";
 import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
-import { nextAfterCheck } from "@/lib/discovery/next-action";
-
-function cachedNextFor(recommendation: "ALLOW" | "WARN" | "BLOCK", url: string) {
+function cachedNextFor(recommendation: "ALLOW" | "WARN" | "BLOCK", _url: string) {
   return {
-    next_step: verdictNextStep(recommendation),
-    next_action: nextAfterCheck({ recommendation, notInCatalog: false, url, protectSupported: false }),
+    next_action: verdictNextStep(recommendation),
   };
 }
 import { readFileSync } from "node:fs";
@@ -149,7 +146,6 @@ function staleAfterFirstFill(staleReadAt: string) {
         method_url: "https://vet402.com/docs/methodology",
         as_of: "2026-11-18T09:00:00.000Z",
         truncated: false,
-        next_step: null,
         next_action: null,
         rules_version: CACHE_RULES_VERSION,
         alternatives: [],

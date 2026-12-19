@@ -5,7 +5,21 @@ export function inferCapabilityTags(url: string, description: string | null): Ca
   const text = `${url} ${description ?? ""}`.toLowerCase();
   const out = new Set<CapabilityTagV1>();
   const hit = (tag: CapabilityTagV1, ...needles: string[]) => {
-    if (needles.some((n) => text.includes(n))) out.add(tag);
+    const path = (() => {
+      try {
+        return new URL(url).pathname.toLowerCase();
+      } catch {
+        return "";
+      }
+    })();
+    for (const n of needles) {
+      const esc = n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const wordRe = new RegExp(`\\b${esc}\\b`, "i");
+      if (wordRe.test(path) || wordRe.test(text)) {
+        out.add(tag);
+        break;
+      }
+    }
   };
   hit("weather", "weather", "forecast", "meteorolog");
   hit("web-search", "search", "serp", "exa.ai", "/query", "web search");

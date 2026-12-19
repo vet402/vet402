@@ -25,6 +25,8 @@ export type FindListing = {
   url: string;
   description: string | null;
   priceAmount: string | null;
+  /** x402_endpoints.pay_to when present (registry match for protect_supported). */
+  payTo?: string | null;
   network: string | null;
   /** x402_endpoints.method。無い行は null。 */
   method?: string | null;
@@ -94,6 +96,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
              e.resource_url,
              left(e.description, 2000) AS description,
              e.price_amount,
+             e.pay_to,
              e.network,
              e.method,
              l1.delivered_30d,
@@ -123,6 +126,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
            resource_url,
            description,
            price_amount,
+           pay_to,
            network,
            method,
            delivered_30d,
@@ -144,6 +148,7 @@ function toListing(r: Record<string, unknown>): FindListing {
     url: String(r.resource_url),
     description: str(r.description),
     priceAmount: str(r.price_amount),
+    payTo: str(r.pay_to),
     network: str(r.network),
     method: str(r.method),
     delivered30d: Number(r.delivered_30d ?? 0),

@@ -39,21 +39,26 @@ export function assertReasonCode(code: string): string {
   return code;
 }
 
-export function nextAfterFind(hasSellers: boolean): NextActionV1 {
-  if (!hasSellers) {
+export function nextAfterFind(input: {
+  hasSellers: boolean;
+  query: string;
+  topSellerUrl?: string | null;
+}): NextActionV1 {
+  if (!input.hasSellers) {
     return {
       action_kind: "call_mcp_tool",
       mcp_tool: "find_x402_sellers",
-      mcp_args: { query: "weather" },
+      mcp_args: { query: input.query },
       sdk_call: null,
       protect_recommended: false,
       reason_code: assertReasonCode("no_match_retry"),
     };
   }
+  const url = input.topSellerUrl?.trim();
   return {
     action_kind: "call_mcp_tool",
     mcp_tool: "check_x402_seller",
-    mcp_args: null,
+    mcp_args: url ? { url } : null,
     sdk_call: null,
     protect_recommended: false,
     reason_code: assertReasonCode("pick_top_seller"),
