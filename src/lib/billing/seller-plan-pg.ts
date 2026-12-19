@@ -221,7 +221,27 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT period_end FROM seller_plan_grants WHERE host = ${host}`))[0];
       return asIso(row?.period_end);
     },
-    async latestFulfilledGrant(host, payer) {
+    async grantForHost(host) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT
+            to_char(g.period_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS period_end,
+            g.tier,
+            g.amount_atomic::text AS amount_atomic
+          FROM seller_plan_grants g
+          WHERE g.host = ${host}
+        `),
+      )[0];
+      if (!row?.period_end) return null;
+      const periodEnd = asIso(row.period_end);
+      if (!periodEnd) return null;
+      return {
+        periodEnd,
+        tier: String(row.tier) as SellerPlanTierName,
+        amountAtomic: String(row.amount_atomic),
+      };
+    },
+    async latestFulfilledGrant(host, payer, nowIso) {
       const row = rowsOf<Raw>(
         await db.execute(sql`
           SELECT
@@ -231,6 +251,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           FROM seller_plan_grants g
           WHERE g.host = ${host}
             AND lower(g.payer) = lower(${payer})
+            AND g.period_end > ${nowIso}::timestamptz
             AND EXISTS (
               SELECT 1 FROM seller_plan_authorizations a
               WHERE a.host = g.host
@@ -243,6 +264,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       if (!row?.period_end) return null;
       const periodEnd = asIso(row.period_end);
       if (!periodEnd) return null;
+      if (!(Date.parse(periodEnd) > Date.parse(nowIso))) return null;
       return {
         periodEnd,
         tier: String(row.tier) as SellerPlanTierName,

@@ -67,10 +67,15 @@ export interface SellerPlanStore {
   markFailed(k: SellerAuthKey, reason: string): Promise<boolean>;
   grantIfNeeded(k: SellerAuthKey, nowIso: string, days: number): Promise<SellerGrant | null>;
   periodEnd(host: string): Promise<string | null>;
-  /** Settled, fulfilled payment for this host and payer (browser duplicate guard). */
+  /** Host grant row, including an expired period_end. Null when the host has never been granted. */
+  grantForHost(
+    host: string,
+  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
+  /** Settled, fulfilled payment for this host and payer. Expired period_end is not returned. */
   latestFulfilledGrant(
     host: string,
     payer: string,
+    nowIso: string,
   ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。

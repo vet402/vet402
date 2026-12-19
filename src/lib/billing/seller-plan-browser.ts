@@ -69,8 +69,29 @@ export function sellerPlanBrowserPaymentStorageKey(host: string): string {
   return `vet402:seller-plan:payment-header:${host}`;
 }
 
+export function sellerPlanBrowserForgetStoredSignature(
+  host: string,
+  storage: Pick<Storage, "removeItem">,
+): void {
+  storage.removeItem(sellerPlanBrowserPaymentStorageKey(host));
+}
+
 export function sellerPlanPayPostUrl(host: string): string {
   return `${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`;
+}
+
+export function sellerPlanGrantStatusUrl(host: string): string {
+  return `${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`;
+}
+
+/** Atomic USDC units only. "99.0" is not equal to "99000000". */
+export function sellerPlanAtomicAmountsEqual(left: string, right: string): boolean {
+  if (!/^[1-9]\d*$/.test(left) || !/^[1-9]\d*$/.test(right)) return false;
+  return BigInt(left) === BigInt(right);
+}
+
+export function sellerPlanGrantActiveMessage(periodEnd: string): string {
+  return `This seller plan is active until ${periodEnd}.`;
 }
 
 export function sellerPlanProofUrl(): string {
@@ -145,7 +166,7 @@ export function sellerPlanBrowserPaymentSettled(body: {
   error?: string;
 }): boolean {
   if (body.charged === false) return false;
-  if (body.error === "seller_plan_already_paid" && body.ok === true) return true;
+  if (body.error === "seller_plan_already_paid") return false;
   if (body.ok === true) return true;
   if (body.charged === true) return true;
   return false;
@@ -199,6 +220,11 @@ export async function signSellerPlanPayment(
 ): Promise<{ header: string; amountAtomic: string }> {
   const accepted = paymentRequiredFrom402(paymentRequiredBody);
   const amountAtomic = accepted.amount;
+  if (!accepted.payTo) throw new Error("payment_required_pay_to");
+  if (getAddress(accepted.payTo) !== getAddress(SELLER_PLAN_PAY_TO)) throw new Error("payment_required_pay_to");
+  if (!/^[1-9]\d*$/.test(amountAtomic) || BigInt(amountAtomic) > BigInt(SELLER_PLAN_MAX_ATOMIC)) {
+    throw new Error("payment_required_amount");
+  }
   const validBefore = nowSec + (accepted.maxTimeoutSeconds ?? 3600);
   const nonce = randomNonce();
   const from = getAddress(account);
@@ -243,5 +269,92 @@ export async function signSellerPlanPayment(
 /** Display amount on the page must match the 402 the server named for that host. */
 export function pageAmountMatches402(pageAtomic: string, paymentRequiredBody: SellerPlan402Body): boolean {
   const from402 = amountAtomicFromSellerPlan402(paymentRequiredBody);
-  return from402 !== null && from402 === pageAtomic;
+  return from402 !== null && sellerPlanAtomicAmountsEqual(from402, pageAtomic);
+}
+
+export type SellerPlanGrantStatusBody = {
+  host?: string;
+  active?: boolean;
+  period_end?: string | null;
+  tier?: string | null;
+  amountAtomic?: string | null;
+};
+
+export type SellerPlanBrowserPayResult =
+  | { kind: "active"; periodEnd: string; message: string }
+  | { kind: "settled"; body: { ok?: boolean; charged?: boolean | "unknown"; error?: string; period_end?: string } }
+  | { kind: "error"; message: string };
+
+type SignPayment = (
+  eth: EthProvider,
+  account: string,
+  paymentRequiredBody: SellerPlan402Body & { x402Version?: number; resource?: unknown },
+  nowSec?: number,
+) => Promise<{ header: string; amountAtomic: string }>;
+
+/** Ask the server before any wallet signature. A live grant never calls signPayment. */
+export async function runSellerPlanBrowserPay(input: {
+  host: string;
+  account: string;
+  phase: SellerPlanBrowserPhase;
+  displayAtomic: string | null;
+  fetchImpl?: typeof fetch;
+  eth?: EthProvider;
+  signPayment?: SignPayment;
+  nowSec?: number;
+}): Promise<SellerPlanBrowserPayResult> {
+  if (!mayRequestPaymentSignature(input.phase)) {
+    return { kind: "error", message: "Confirm the proof before vet402 asks for a payment signature." };
+  }
+  const fetchImpl = input.fetchImpl ?? fetch;
+  const statusRes = await fetchImpl(sellerPlanGrantStatusUrl(input.host), { method: "GET" });
+  const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
+  if (statusRes.ok && status.active === true && typeof status.period_end === "string" && status.period_end) {
+    return {
+      kind: "active",
+      periodEnd: status.period_end,
+      message: sellerPlanGrantActiveMessage(status.period_end),
+    };
+  }
+  const quoteRes = await fetchImpl(sellerPlanPayPostUrl(input.host), { method: "POST" });
+  const quoteBody = (await quoteRes.json().catch(() => ({}))) as SellerPlan402Body & {
+    x402Version?: number;
+    resource?: unknown;
+    error?: string;
+  };
+  if (quoteRes.status === 403 && quoteBody.error === "host_not_proven") {
+    return { kind: "error", message: "host_not_proven" };
+  }
+  if (quoteRes.status !== 402) {
+    return { kind: "error", message: quoteBody.error ?? "quote_failed" };
+  }
+  const displayAtomic = input.displayAtomic ?? amountAtomicFromSellerPlan402(quoteBody);
+  if (!sellerPlanQuoteSafeToSign(displayAtomic, quoteBody)) {
+    return { kind: "error", message: "The quoted price changed or is out of range. Refresh the page and try again." };
+  }
+  if (!input.eth) return { kind: "error", message: "No browser wallet found (EIP-1193)." };
+  const signPayment = input.signPayment ?? signSellerPlanPayment;
+  const { header } = await signPayment(input.eth, input.account, quoteBody, input.nowSec);
+  const payRes = await fetchImpl(sellerPlanPayPostUrl(input.host), {
+    method: "POST",
+    headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }),
+  });
+  const payBody = (await payRes.json().catch(() => ({}))) as {
+    error?: string;
+    charged?: boolean | "unknown";
+    ok?: boolean;
+    period_end?: string;
+  };
+  if (payRes.ok && payBody.error === "seller_plan_already_paid" && typeof payBody.period_end === "string") {
+    return {
+      kind: "active",
+      periodEnd: payBody.period_end,
+      message: sellerPlanGrantActiveMessage(payBody.period_end),
+    };
+  }
+  if (!payRes.ok) return { kind: "error", message: payBody.error ?? "payment_failed" };
+  if (!sellerPlanBrowserPaymentSettled(payBody)) {
+    return { kind: "error", message: payBody.error ?? "payment_not_settled" };
+  }
+  return { kind: "settled", body: payBody };
 }

@@ -589,19 +589,23 @@ function browserPayRequest(request: NextRequest): boolean {
   return request.headers.get(SELLER_PLAN_BROWSER_PAY_HEADER) === "1";
 }
 
+function grantIsActive(periodEnd: string, nowMs: number): boolean {
+  return Date.parse(periodEnd) > nowMs;
+}
+
 async function refuseBrowserDuplicatePayment(
   store: SellerPlanStore,
   host: string,
   payer: string,
-  quote: SellerPlanQuote,
+  nowMs: number,
 ): Promise<NextResponse | null> {
-  const prior = await store.latestFulfilledGrant(host, payer);
-  if (!prior) return null;
-  if (prior.tier !== quote.tier || prior.amountAtomic !== quote.amountAtomic) return null;
+  const nowIso = new Date(nowMs).toISOString();
+  const prior = (await store.latestFulfilledGrant(host, payer, nowIso)) ?? (await store.grantForHost(host));
+  if (!prior || !grantIsActive(prior.periodEnd, nowMs)) return null;
   return json(
     {
       ok: true,
-      charged: true,
+      charged: false,
       error: "seller_plan_already_paid",
       host,
       period_end: prior.periodEnd,
@@ -809,10 +813,35 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
   if (browserPayRequest(request)) {
-    const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, loaded.quote);
+    const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
     if (dup) return dup;
   }
   return openAndSettle(c, intake, loaded.quote);
+}
+
+/** Read-only grant status for /sellers/plan. Does not settle. */
+export async function handleSellerPlanGrantStatus(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
+  const read = readHost(request);
+  if ("error" in read) return json({ error: "host_invalid" }, 400);
+  if (!read.host) return json({ error: "host_required" }, 400);
+  try {
+    const grant = await deps.store.grantForHost(read.host);
+    const nowMs = nowOf(deps);
+    const active = Boolean(grant && grantIsActive(grant.periodEnd, nowMs));
+    return json(
+      {
+        host: read.host,
+        active,
+        period_end: grant?.periodEnd ?? null,
+        tier: grant?.tier ?? null,
+        amountAtomic: grant?.amountAtomic ?? null,
+      },
+      200,
+    );
+  } catch (error) {
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
+  }
 }
 
 export async function handleSellerPlanProof(

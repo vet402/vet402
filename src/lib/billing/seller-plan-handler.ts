@@ -11,7 +11,7 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
-import { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm, sellerPlanPaymentRequired, type SellerPlanDeps } from "./seller-plan-core";
+import { handleSellerPlan, handleSellerPlanGrantStatus, handleSellerPlanProof, handleSellerPlanProofConfirm, sellerPlanPaymentRequired, type SellerPlanDeps } from "./seller-plan-core";
 import { createPgSellerPlanStore } from "./seller-plan-pg";
 
 const noStore = { "Cache-Control": "no-store" } as const;
@@ -105,6 +105,16 @@ export async function handleSellerPlanHttp(request: NextRequest, override?: Sell
     const deps = override ?? (await defaultDeps(Date.now()));
     if (!deps) return notReady();
     return await handleSellerPlan(request, deps);
+  } catch (error) {
+    return unavailable(error);
+  }
+}
+
+export async function handleSellerPlanGrantStatusHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
+  try {
+    const deps = override ?? (await defaultDeps(Date.now()));
+    if (!deps) return notReady();
+    return await handleSellerPlanGrantStatus(request, deps);
   } catch (error) {
     return unavailable(error);
   }

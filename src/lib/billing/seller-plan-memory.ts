@@ -197,7 +197,16 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       const found = grants.get(host);
       return found ? new Date(found.periodEnd).toISOString() : null;
     },
-    async latestFulfilledGrant(host, payer) {
+    async grantForHost(host) {
+      const grant = grants.get(host);
+      if (!grant) return null;
+      return {
+        periodEnd: new Date(grant.periodEnd).toISOString(),
+        tier: grant.tier as SellerPlanTierName,
+        amountAtomic: grant.amountAtomic,
+      };
+    },
+    async latestFulfilledGrant(host, payer, nowIso) {
       const who = payer.toLowerCase();
       const has = [...rows.values()].some(
         (row) =>
@@ -209,6 +218,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       if (!has) return null;
       const grant = grants.get(host);
       if (!grant || grant.payer.toLowerCase() !== who) return null;
+      if (!(grant.periodEnd > Date.parse(nowIso))) return null;
       return {
         periodEnd: new Date(grant.periodEnd).toISOString(),
         tier: grant.tier as SellerPlanTierName,
