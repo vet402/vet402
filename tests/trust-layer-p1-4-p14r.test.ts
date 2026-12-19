@@ -7,6 +7,7 @@ import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { inferCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { nextAfterCheck, nextAfterSafePayPlan } from "@/lib/discovery/next-action";
 import { evaluateProtectPlan } from "@/lib/protect/safe-pay-plan-protect";
+import { FIND_DISCOVERY_FILTER_REASON_CODE } from "@/lib/find/find-discovery-query";
 import { handleFind } from "@/lib/find/find-handler";
 import type { FindListing } from "@/lib/find/reads";
 import { findSellers, registerVet402Tools } from "@/lib/mcp/tools";
@@ -308,6 +309,17 @@ test("p14r low 5: docs say structured next_action only when both flags are on", 
   assert.match(docs, /SAFE_PAY_PLAN_PROTECT_ENABLED/);
   assert.match(docs, /VET402_PROTECT_PAY_FUNNEL_ENABLED/);
   assert.equal(/When <code className="text-brand-deep">VET402_PROTECT_PAY_FUNNEL_ENABLED<\/code> is true/.test(docs), false);
+});
+
+test("p14rr medium1: public copy rejects discovery filters with protect_ranking_blend_disabled, not ignored", () => {
+  const mcpDocs = readFileSync("src/app/docs/mcp/page.tsx", "utf8");
+  assert.match(mcpDocs, /protect_ranking_blend_disabled/);
+  assert.doesNotMatch(mcpDocs, /these inputs are ignored/i);
+  assert.equal(mcpDocs.includes(FIND_DISCOVERY_FILTER_REASON_CODE), true);
+  const openapi = readFileSync("docs/openapi.yaml", "utf8");
+  assert.match(openapi, /protect_ranking_blend_disabled/);
+  const slice = openapi.slice(openapi.indexOf("protect_supported"), openapi.indexOf("protect_supported") + 2500);
+  assert.doesNotMatch(slice, /ignor/i);
 });
 
 test("p14r low 6: unknown capability tag errors do not echo the input", async () => {

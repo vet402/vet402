@@ -304,7 +304,11 @@ export default async function McpDocsPage() {
             return <code className="text-brand-deep">invalid_capability_tag</code>. Optional{" "}
             <code className="text-brand-deep">protect_supported: true</code> keeps only sellers whose listing host and{" "}
             <code className="text-brand-deep">pay_to</code> both match the signed Protect registry. When the blend flag
-            is off, these inputs are ignored. Capability tags on a listing come from operator-assigned rows, not from the
+            is off, <code className="text-brand-deep">protect_supported: true</code> or a non-empty{" "}
+            <code className="text-brand-deep">capability_tags</code> list returns{" "}
+            <code className="text-brand-deep">invalid_query</code> with{" "}
+            <code className="text-brand-deep">protect_ranking_blend_disabled</code>. Capability tags on a listing come
+            from operator-assigned rows, not from the
             URL path.
             When <code className="text-brand-deep">VET402_PROTECT_PAY_FUNNEL_ENABLED</code> and{" "}
             <code className="text-brand-deep">SAFE_PAY_PLAN_PROTECT_ENABLED</code> are both true,{" "}
