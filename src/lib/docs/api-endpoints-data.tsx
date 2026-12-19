@@ -455,6 +455,20 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "accepted": true, "replay": false }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/protect-bridge/declarations",
+    note: "vet402 Protect bridge write for declaration.v2 acceptance criteria (P2-1). Requires PROTECT_DECLARATION_V2_ENABLED=true and Bearer PROTECT_VET402_API_KEY. Body protect_declaration_registration.v1 with declaration_acceptance.v2 and inlined JSON Schema. Invalid bounds return 400 E_INVALID_DECLARATION. Idempotency-Key must match body.idempotencyKey. 120 writes per minute per API key.",
+    request: `{ "type": "protect_declaration_registration.v1", "idempotencyKey": "0x…", "origin": "seller.example", "declarationHash": "0x…", "acceptance": { "jsonSchemaSha256": "0x…", "minBytes": 1, "maxBytes": 4096, "requiredKeys": ["ok"] }, "jsonSchema": { … }, "keyId": "…", "signature": "0x…" }`,
+    response: `{ "accepted": true, "replay": false }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/protect-bridge/declaration-evaluate",
+    note: "vet402 Protect bridge read for declaration.v2 rule checks (P2-1). Requires PROTECT_DECLARATION_V2_ENABLED=true and Bearer PROTECT_VET402_API_KEY. Loads the latest registration for origin and declarationHash, returns rule_violation codes and pass, after M92 NoAcceptanceFailWithoutProof. Latency rules apply only when zktls is non-null. 600 reads per minute per API key.",
+    request: `{ "origin": "seller.example", "declarationHash": "0x…", "observedAt": 1700000000, "responseBytes": 120, "bodyJson": { "ok": true }, "hasBodyRevealProof": true, "zktls": null }`,
+    response: `{ "type": "declaration_evaluate.v1", "violations": [], "pass": true }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/kys?host=shop.example",
     note: "Know Your Seller read for one host name. Key-less. vet402 returns a single JSON document of public records vet402 already publishes for that host. It is not identity verification. host must be a bare hostname (lowercase after normalization). Scheme, port, path, whitespace or an IP address return 400 invalid_host. Active listing count zero returns 404 not_in_catalog. Fields include listings, payTo, firstSeenAt, l1, outcomes, erc8004, corrections, as_of, record_url, method_url, record_sha256, and optionally receipt. 30 requests per minute per IP. Cache-Control public, s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.",
