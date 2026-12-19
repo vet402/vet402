@@ -45,6 +45,7 @@ export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
          )
          -- 2026-12-14 再監査 新5: 同時の 2 本目を止める関所（部分一意索引）と、トークンを上書きしない主キーが無い表では払わせない。
          AND to_regclass('public.seller_plan_authorizations_one_open_per_host') IS NOT NULL
+         AND to_regclass('public.seller_plan_browser_refused_nonces') IS NOT NULL
          AND EXISTS (
            SELECT 1 FROM information_schema.key_column_usage k
            JOIN information_schema.table_constraints t

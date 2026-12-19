@@ -42,6 +42,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
   const proofHashes = new Map<string, string>();
   const rows = new Map<string, MemRow>();
   const grants = new Map<string, GrantRow>();
+  const refusedNonces = new Set<string>();
   const ledger: SellerLedgerRow[] = [];
   let receipt: SellerReceipt = { receivedAtomic: "0", windowEnd: "1970-01-01T00:00:00.000Z" };
   let provenFailure: Error | null = null;
@@ -262,6 +263,12 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
         .filter((row) => row.state === "settled" && row.tx !== null && !row.fulfilled)
         .slice(0, limit)
         .map(view);
+    },
+    async rememberRefusedNonce(k) {
+      refusedNonces.add(idOf(k));
+    },
+    async hasRefusedNonce(k) {
+      return refusedNonces.has(idOf(k));
     },
   };
 }

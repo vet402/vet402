@@ -309,5 +309,21 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
           LIMIT ${limit}
         `),
       ).map(toRow),
+    rememberRefusedNonce: async (k, host) => {
+      await db.execute(sql`
+        INSERT INTO seller_plan_browser_refused_nonces (network, payer, nonce, host)
+        VALUES (${k.network}, ${k.payer}, ${k.nonce}, ${host})
+        ON CONFLICT (network, payer, nonce) DO NOTHING
+      `);
+    },
+    hasRefusedNonce: async (k) => {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`
+          SELECT 1 AS n FROM seller_plan_browser_refused_nonces
+          WHERE network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}
+        `),
+      )[0];
+      return Boolean(row);
+    },
   };
 }

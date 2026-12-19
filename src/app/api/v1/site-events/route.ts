@@ -63,7 +63,11 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
 
-  if (event === "seller_plan_proof_issued" || event === "seller_plan_proof_confirmed" || event === "seller_plan_paid") {
+  if (event === "seller_plan_paid") {
+    return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
+  }
+
+  if (event === "seller_plan_proof_issued" || event === "seller_plan_proof_confirmed") {
     recordSellerPlanFunnelStep(pathRaw, refRaw, event);
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }

@@ -198,7 +198,9 @@ export function SellerPlanArticle({
             </li>
             <li>
               POST <code>/api/v1/billing/seller-plan</code> for that host with the payment signature. vet402 names the price
-              for that host. 30 days. It does not renew by itself.
+              for that host. 30 days. It does not renew by itself. If this host already has an active seller plan, a later
+              POST with a new payment signature adds 30 days and charges again. The buttons on this page do not ask for
+              another signature while that grant is active.
             </li>
           </ol>
         </>

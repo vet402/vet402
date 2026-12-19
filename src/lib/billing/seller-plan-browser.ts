@@ -39,6 +39,18 @@ export const SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC = 300;
 
 export type SellerPlanBrowserPhaseAction = "issue_proof" | "confirm_proof" | "pay_settled";
 
+/** Rebuild phase from this host, a stored proof, and the grant GET. A different host starts over. */
+export function sellerPlanBrowserPhaseFromHostState(input: {
+  storedProof: string | null;
+  proofAccepted: boolean;
+  active: boolean;
+}): SellerPlanBrowserPhase {
+  if (input.active) return "paid";
+  if (input.proofAccepted) return "proven";
+  if (input.storedProof) return "issued";
+  return "idle";
+}
+
 /** paid is terminal: no action changes phase away from paid. */
 export function transitionSellerPlanBrowserPhase(
   phase: SellerPlanBrowserPhase,
@@ -247,12 +259,13 @@ export async function signSellerPlanPayment(
   if (!/^[1-9]\d*$/.test(amountAtomic) || BigInt(amountAtomic) > BigInt(SELLER_PLAN_MAX_ATOMIC)) {
     throw new Error("payment_required_amount");
   }
-  const timeoutSec =
+  const requestedTimeoutSec =
     typeof accepted.maxTimeoutSeconds === "number" &&
     Number.isInteger(accepted.maxTimeoutSeconds) &&
     accepted.maxTimeoutSeconds > 0
       ? accepted.maxTimeoutSeconds
       : SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC;
+  const timeoutSec = Math.min(requestedTimeoutSec, SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC);
   const validBefore = nowSec + timeoutSec;
   const nonce = randomNonce();
   const from = getAddress(account);

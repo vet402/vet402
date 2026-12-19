@@ -392,7 +392,7 @@ const SELLER_PLAN_FUNNEL_EVENTS = new Set([
 ]);
 
 /**
- * seller_plan_proof_* and seller_plan_paid on /sellers/plan?host=. Same host gate as seller_plan_host_view.
+ * seller_plan_proof_* from the page, and seller_plan_paid only after settlement. Same host gate as seller_plan_host_view.
  */
 export function recordSellerPlanFunnelStep(pathRaw: string, refRaw: string, event: string): void {
   try {

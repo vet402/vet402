@@ -19,6 +19,7 @@ import { parseSellerHostParam } from "@/lib/sellers/host";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
+import { recordSellerPlanFunnelStep } from "@/lib/site-events";
 
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
 import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch, sellerPlanTokenHash } from "./seller-plan-proof";
@@ -49,6 +50,8 @@ export type SellerPlanDeps = {
   fetchImpl?: SellerFetch;
   /** 証明の口の回数制限。既定は consumeIpRateLimit（本番は DB の枠）。 */
   rateLimit?: (key: string, limit: number, windowMs: number) => Promise<IpRateLimitResult>;
+  /** Called only after a successful settlement that extends the grant. */
+  recordSellerPlanPaid?: (host: string) => void;
 };
 
 /**
@@ -460,6 +463,14 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
     "X-Payment-Status": first || granted.extended ? "settled" : "already_settled",
   };
   if (paymentResponse) headers["PAYMENT-RESPONSE"] = paymentResponse;
+  if (granted.extended) {
+    try {
+      if (c.deps.recordSellerPlanPaid) c.deps.recordSellerPlanPaid(c.host);
+      else recordSellerPlanFunnelStep("/sellers/plan", c.host, "seller_plan_paid");
+    } catch {
+      /* funnel must not undo a settled payment */
+    }
+  }
   return json(
     {
       ok: true,
@@ -473,6 +484,18 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
     },
     200,
     headers,
+  );
+}
+
+function refusedNonceResponse(): NextResponse {
+  return json(
+    {
+      ok: false,
+      charged: false,
+      error: "seller_plan_signature_refused",
+      detail: "This payment signature was refused earlier and vet402 will not settle it.",
+    },
+    200,
   );
 }
 
@@ -812,9 +835,24 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
+  try {
+    if (await deps.store.hasRefusedNonce(intake.key)) return refusedNonceResponse();
+  } catch (error) {
+    if (error instanceof RowStoreUnreadable) return rowStoreUnavailable();
+    if (isMissingSchemaError(error)) return notReady();
+    throw error;
+  }
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
-    if (dup) return dup;
+    if (dup) {
+      try {
+        await deps.store.rememberRefusedNonce(intake.key, read.host);
+      } catch (error) {
+        if (isMissingSchemaError(error)) return notReady();
+        throw error;
+      }
+      return dup;
+    }
   }
   return openAndSettle(c, intake, loaded.quote);
 }

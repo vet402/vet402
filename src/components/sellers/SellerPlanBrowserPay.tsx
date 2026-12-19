@@ -13,6 +13,7 @@ import {
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
+  sellerPlanBrowserPhaseFromHostState,
   sellerPlanBrowserReadProof,
   sellerPlanBrowserRememberProof,
   sellerPlanGrantStatusHeaders,
@@ -45,6 +46,10 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const payInFlight = useRef(false);
 
   useEffect(() => {
+    setPhase("idle");
+    setToken(null);
+    setQuotedAtomic(null);
+    setMessage(null);
     try {
       sellerPlanBrowserForgetStoredSignature(host, sessionStorage);
     } catch {
@@ -59,6 +64,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         } catch {
           storedProof = null;
         }
+        if (cancelled) return;
         if (storedProof) setToken(storedProof);
         const res = await fetch(sellerPlanGrantStatusUrl(host), {
           method: "GET",
@@ -66,9 +72,24 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         });
         const json = (await res.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
         if (cancelled) return;
-        if (res.ok && json.active === true && typeof json.period_end === "string" && json.period_end) {
-          setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
+        const proofAccepted = res.ok && typeof json.active === "boolean";
+        const next = sellerPlanBrowserPhaseFromHostState({
+          storedProof,
+          proofAccepted,
+          active: json.active === true,
+        });
+        setPhase(next);
+        if (next === "paid" && typeof json.period_end === "string" && json.period_end) {
           setMessage(`This seller plan is active until ${json.period_end}.`);
+        }
+        if (next === "proven") {
+          const quoteRes = await fetch(`/api/v1/billing/seller-plan?host=${encodeURIComponent(host)}`, { method: "POST" });
+          const quoteBody = (await quoteRes.json().catch(() => ({}))) as SellerPlan402Body & { error?: string };
+          if (cancelled) return;
+          if (quoteRes.status === 402) {
+            const atomic = amountAtomicFromSellerPlan402(quoteBody);
+            if (atomic) setQuotedAtomic(atomic);
+          }
         }
       } catch {
         /* ignore */

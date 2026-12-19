@@ -91,4 +91,7 @@ export interface SellerPlanStore {
   rowsToResolve(minAgeSec: number, limit: number): Promise<SellerAuthRow[]>;
   /** settled で枠がまだ付いていない行（付与の前に落ちた行）。 */
   settledUnfulfilled(limit: number): Promise<SellerAuthRow[]>;
+  /** Browser path refused this unused nonce as already paid. Later POSTs must not settle it. */
+  rememberRefusedNonce(k: SellerAuthKey, host: string): Promise<void>;
+  hasRefusedNonce(k: SellerAuthKey): Promise<boolean>;
 }
