@@ -3537,10 +3537,10 @@ paths:
                             reason: { type: string, nullable: true }
                         wilson_lower_bound:
                           type: number
-                          description: Present on each alternative only when PROTECT_RANKING_BLEND_ENABLED is true and a discovery filter is active.
+                          description: Present on each alternative when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.
                         protect_adjusted_lower_bound:
                           type: number
-                          description: Present with wilson_lower_bound when blend ranking metadata is available.
+                          description: Present with wilson_lower_bound when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.
                         protect_supported:
                           type: boolean
                           description: Whether the listing host and pay_to match the signed Protect registry.
