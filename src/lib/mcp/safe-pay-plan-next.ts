@@ -20,7 +20,7 @@ export function safePayPlanNextFields(input: {
 export function funnelOnlySafePayPlanBody(
   base: SafePayPlanOutput,
   nextFields: { next_action?: NextActionV1Out },
-): SafePayPlanOutput & { next_action?: NextActionV1Out } {
+): SafePayPlanOutput & { next_action?: NextActionV1Out; sdk_call?: string | null } {
   const next = nextFields.next_action;
   if (next?.action_kind === "call_sdk_protect_pay") {
     return {
@@ -34,8 +34,8 @@ export function funnelOnlySafePayPlanBody(
       ...nextFields,
     };
   }
-  if (trustLayerStructuredNextActionEnabled() && next && next.action_kind !== "call_sdk_protect_pay") {
-    return {
+  if (trustLayerStructuredNextActionEnabled() && next) {
+    const shaped = {
       ...base,
       pay_original: false,
       sdk_call: null,
@@ -45,6 +45,7 @@ export function funnelOnlySafePayPlanBody(
       ],
       ...nextFields,
     };
+    return shaped as unknown as SafePayPlanOutput & { next_action?: NextActionV1Out };
   }
   return { ...base, ...nextFields };
 }

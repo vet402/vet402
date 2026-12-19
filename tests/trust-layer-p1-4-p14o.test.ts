@@ -126,7 +126,13 @@ function mcpDeps(pool: FindListing[], untested: FoundListing[] = []): McpDeps {
 test("p14o high1: protect_supported alone does not require tag table (D05)", async () => {
   flagsBlendOn();
   installRegistry(["weather.example"]);
-  const pool = [listing("weather.example", 15, 18, ["weather"])];
+  const pool: FindListing[] = [
+    {
+      ...listing("weather.example", 15, 18, ["weather"]),
+      resourceKey: "weather.example/v1/weather",
+      url: "https://weather.example/v1/weather",
+    },
+  ];
   const readWithCtx = (_like: string, _limit: number, ctx?: FindAlternativesReadContext) => {
     assert.equal(ctx?.requireCapabilityTagsTable, false, "protect_supported filter must not require tag table");
     assert.equal(ctx?.discoveryFilterActive, true);
