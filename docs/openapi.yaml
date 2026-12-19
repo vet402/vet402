@@ -4296,11 +4296,12 @@ paths:
       tags: [Observatory]
       summary: Signed delivery-adjusted price reference for a use bucket
       description: |
+        Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.
         Key-less read of price_reference.v1 for one of the 16 capability use_bucket values.
         Aggregates active listings and vet402 L1 settled purchases in the last 30 days.
         When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
         and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
-        MCP get_price_reference returns the same JSON shape.
+        MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
       security: []
       parameters:
         - in: query
@@ -4338,6 +4339,8 @@ paths:
               schema: { $ref: "#/components/schemas/PriceReferenceV1" }
         "400":
           description: missing_use_bucket, invalid_use_bucket, or invalid_network
+        "404":
+          description: PRICE_REFERENCE_ENABLED is off. Default off. Same JSON 404 as an unknown API path.
         "503":
           description: temporarily_unavailable or signature_unavailable
   /api/v1/price-reference/bulk:
@@ -4346,7 +4349,8 @@ paths:
       tags: [Observatory]
       summary: Reserved bulk time series (disabled by default)
       description: |
-        Returns 404 unless PRICE_REFERENCE_BULK_ENABLED is true. No payment is taken in the current release.
+        Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off.
+        Returns 404 unless both flags are true. No payment is taken in the current release.
       security: []
       responses:
         "404":

@@ -274,7 +274,10 @@ export default async function ApiDocsPage() {
         <h2 className="sec-head">Capability tags (use_bucket)</h2>
         <p className="max-w-[62ch] text-brand">
           MCP <code className="text-brand-deep">get_price_reference</code> and{" "}
-          <code className="text-brand-deep">GET /api/v1/price-reference</code> take{" "}
+          <code className="text-brand-deep">GET /api/v1/price-reference</code> sit behind{" "}
+          <code className="text-brand-deep">PRICE_REFERENCE_ENABLED</code> (default off).
+          While the flag is off the HTTP path answers 404 like an unknown API route and MCP does not list the tool.
+          When the flag is on they take{" "}
           <code className="text-brand-deep">use_bucket</code> from this closed list.
           A listing enters the signed cohort when an operator tagged that listing with the requested use_bucket.
           vet402 does not infer a use_bucket from the URL path or description. Untagged listings stay out of the signed cohort (推定しない).

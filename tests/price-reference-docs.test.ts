@@ -28,3 +28,25 @@ test("public price-reference docs say Protect rate is null in the first release"
     assert.match(body, /protect_pass_rate_30d/, `${rel} must name protect_pass_rate_30d`);
   }
 });
+
+test("public price-reference docs say the surface is behind PRICE_REFERENCE_ENABLED default off", () => {
+  const files = [
+    "docs/openapi.yaml",
+    "src/lib/docs/api-endpoints-data.tsx",
+    "src/app/docs/api/page.tsx",
+    ".env.example",
+  ];
+  for (const rel of files) {
+    const body = readFileSync(join(ROOT, rel), "utf8");
+    assert.match(body, /PRICE_REFERENCE_ENABLED/, `${rel} must name PRICE_REFERENCE_ENABLED`);
+    assert.match(body, /default off/i, `${rel} must say default off`);
+  }
+});
+
+test("capability-tag DDL steps work before merge and before the flag is on", () => {
+  const body = readFileSync(join(ROOT, "docs/operations/price-reference-capability-tags.md"), "utf8");
+  assert.match(body, /scripts\/sql\/2026-12-19-price-reference-capability-tags\.sql/);
+  assert.match(body, /PRICE_REFERENCE_ENABLED/);
+  assert.match(body, /before .*PRICE_REFERENCE_ENABLED|PRICE_REFERENCE_ENABLED.*before/i);
+  assert.doesNotMatch(body, /origin\/main && cd \/tmp\/vet402-cap-tags/);
+});
