@@ -28,6 +28,12 @@ const REASONS = [
   "score_blocked",
   "below_single_min",
   "above_lite_max",
+  "amount_unknown",
+  "amount_unverified",
+  "recommendation_unavailable",
+  "not_in_catalog",
+  "invalid_amount_usd",
+  "live_quote_unavailable",
 ] as const;
 
 for (const reason of REASONS) {
