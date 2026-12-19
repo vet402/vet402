@@ -79,6 +79,23 @@ test("flags off: trustLayerStructuredNextActionEnabled is false", () => {
   assert.equal(trustLayerStructuredNextActionEnabled(), false);
 });
 
+test("ranking blend on without pay funnel: check next_action stays legacy string", () => {
+  clearTrustFlags();
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
+  assert.equal(trustLayerStructuredNextActionEnabled(), false);
+  const legacy = verdictNextStep("ALLOW", []);
+  const fields = checkSellerNextFields({
+    recommendation: "ALLOW",
+    notInCatalog: false,
+    url: "https://api.exa.ai/search",
+    protectSupported: true,
+    legacyNext: legacy,
+  });
+  assert.equal(typeof fields.next_action, "string");
+  assert.equal(fields.next_action, legacy);
+  assert.equal("next_step" in fields, false);
+});
+
 test("flags off: check next_action stays legacy string not object", () => {
   clearTrustFlags();
   const legacy = verdictNextStep("ALLOW", []);
