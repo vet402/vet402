@@ -1501,7 +1501,8 @@ test("latestFulfilledGrant ignores an expired period_end", async () => {
   assert.equal(expired, null);
 });
 
-const STATUS_UNKNOWN_MESSAGE = "状態を確かめられませんでした。少し待ってからもう一度";
+const STATUS_UNKNOWN_MESSAGE =
+  "vet402 could not confirm the seller plan status and did not take a payment, so wait a moment and try again.";
 
 function matchingQuote402() {
   return {

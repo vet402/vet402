@@ -151,7 +151,7 @@ export function sellerPlanGrantAlreadyActiveMessage(): string {
 
 /** Status GET did not return 200 with a boolean active field. Do not quote or sign. */
 export const SELLER_PLAN_STATUS_UNKNOWN_MESSAGE =
-  "状態を確かめられませんでした。少し待ってからもう一度";
+  "vet402 could not confirm the seller plan status and did not take a payment, so wait a moment and try again.";
 
 export function sellerPlanGrantStatusKnown(
   statusRes: { ok: boolean },
