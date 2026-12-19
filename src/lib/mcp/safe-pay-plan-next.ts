@@ -34,5 +34,17 @@ export function funnelOnlySafePayPlanBody(
       ...nextFields,
     };
   }
+  if (trustLayerStructuredNextActionEnabled() && next?.action_kind === "abort") {
+    return {
+      ...base,
+      pay_original: false,
+      sdk_call: "protect_pay",
+      steps: [
+        "vet402 did not add a standard x402 pay instruction for this response.",
+        "Follow next_action for reason_code and any recovery step.",
+      ],
+      ...nextFields,
+    };
+  }
   return { ...base, ...nextFields };
 }
