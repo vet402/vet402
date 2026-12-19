@@ -86,7 +86,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, statusUnknown, token]);");
+  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);");
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /runSellerPlanBrowserPay/);
@@ -1628,7 +1628,8 @@ test("unknown grant status disables the sign button and shows the wait message",
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(src, /SELLER_PLAN_STATUS_UNKNOWN_MESSAGE/);
   assert.match(src, /statusUnknown/);
-  assert.match(src, /disabled=\{busy \|\| !account \|\| !quotedAtomic \|\| statusUnknown\}/);
+  assert.match(src, /disabled=\{busy \|\| !account \|\| !quotedAtomic \|\| statusUnknown \|\| signatureHeld\}/);
+  assert.match(src, /sellerPlanBrowserPayHoldsSignature/);
 });
 
 function sellerPlanSqlText(q: unknown): string {

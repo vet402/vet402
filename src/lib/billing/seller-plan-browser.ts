@@ -370,7 +370,22 @@ export type SellerPlanGrantStatusBody = {
 export type SellerPlanBrowserPayResult =
   | { kind: "active"; periodEnd?: string; message: string }
   | { kind: "settled"; body: { ok?: boolean; charged?: boolean | "unknown"; error?: string; period_end?: string } }
+  | { kind: "hold"; charged: boolean | "unknown"; error?: string; message: string }
   | { kind: "error"; message: string };
+
+/** Payment POST may already have charged. The page must not ask for another signature. */
+export function sellerPlanBrowserPayHoldsSignature(
+  result: SellerPlanBrowserPayResult,
+): result is Extract<SellerPlanBrowserPayResult, { kind: "hold" }> {
+  return result.kind === "hold";
+}
+
+export function sellerPlanPayResponseMayHaveCharged(body: {
+  charged?: boolean | "unknown";
+  error?: string;
+}): boolean {
+  return body.charged === true || body.charged === "unknown" || body.error === "seller_plan_pending";
+}
 
 type SignPayment = (
   eth: EthProvider,
@@ -454,8 +469,13 @@ export async function runSellerPlanBrowserPay(input: {
     };
   }
   if (!payRes.ok) {
-    if (payBody.charged === true || payBody.charged === "unknown" || payBody.error === "seller_plan_pending") {
-      return { kind: "error", message: sellerPlanBrowserPayResultMessage(payBody) };
+    if (sellerPlanPayResponseMayHaveCharged(payBody)) {
+      return {
+        kind: "hold",
+        charged: payBody.charged === true || payBody.charged === "unknown" ? payBody.charged : true,
+        error: payBody.error,
+        message: sellerPlanBrowserPayResultMessage(payBody),
+      };
     }
     return { kind: "error", message: payBody.error ?? "payment_failed" };
   }

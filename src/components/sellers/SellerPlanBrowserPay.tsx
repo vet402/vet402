@@ -14,6 +14,7 @@ import {
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
+  sellerPlanBrowserPayHoldsSignature,
   sellerPlanBrowserPayResultMessage,
   sellerPlanBrowserPhaseAfterHostAsync,
   sellerPlanBrowserPhaseFromHostState,
@@ -48,6 +49,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [statusUnknown, setStatusUnknown] = useState(false);
+  const [signatureHeld, setSignatureHeld] = useState(false);
   const payInFlight = useRef(false);
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -58,6 +60,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setQuotedAtomic(null);
     setMessage(null);
     setStatusUnknown(false);
+    setSignatureHeld(false);
     try {
       sellerPlanBrowserForgetStoredSignature(host, sessionStorage);
     } catch {
@@ -255,8 +258,39 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     }
   }, [host, loadQuote, phase, token]);
 
+  const checkStatus = useCallback(async () => {
+    const startedHost = host;
+    setBusy(true);
+    try {
+      const statusRes = await fetch(sellerPlanGrantStatusUrl(startedHost), {
+        method: "GET",
+        headers: sellerPlanGrantStatusHeaders(token),
+      });
+      const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
+      if (hostRef.current !== startedHost) return;
+      if (!sellerPlanGrantStatusKnown(statusRes, status)) {
+        setStatusUnknown(true);
+        setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+        return;
+      }
+      setStatusUnknown(false);
+      if (status.active === true) {
+        setSignatureHeld(false);
+        setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
+        setMessage(sellerPlanGrantAlreadyActiveMessage());
+      }
+    } catch {
+      if (hostRef.current === startedHost) {
+        setStatusUnknown(true);
+        setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [host, token]);
+
   const pay = useCallback(async () => {
-    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown) return;
+    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown || signatureHeld) return;
     const startedHost = host;
     const eth = browserEthProvider();
     if (!eth) {
@@ -287,6 +321,11 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         setMessage(result.message);
         return;
       }
+      if (sellerPlanBrowserPayHoldsSignature(result)) {
+        setSignatureHeld(true);
+        setMessage(result.message);
+        return;
+      }
       if (result.kind === "error") {
         if (result.message === SELLER_PLAN_STATUS_UNKNOWN_MESSAGE) setStatusUnknown(true);
         setMessage(result.message);
@@ -301,7 +340,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, busy, host, phase, quotedAtomic, statusUnknown, token]);
+  }, [account, busy, host, phase, quotedAtomic, signatureHeld, statusUnknown, token]);
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
@@ -359,6 +398,13 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         <li>
           {phase === "paid" ? (
             <p className="text-sm text-brand-deep">This seller plan is recorded for this host. vet402 does not ask for another payment signature while the grant is active.</p>
+          ) : signatureHeld ? (
+            <>
+              <p className="text-sm text-brand-deep">vet402 does not ask for another payment signature until the seller plan status is confirmed.</p>
+              <button type="button" className={buttonClass()} disabled={busy} onClick={() => void checkStatus()}>
+                Check status
+              </button>
+            </>
           ) : mayRequestPaymentSignature(phase) ? (
             <>
               {priceLine ? (
@@ -366,7 +412,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                   Price for 30 days on Base: <strong>{priceLine}</strong>
                 </p>
               ) : null}
-              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown} onClick={() => void pay()}>
+              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown || signatureHeld} onClick={() => void pay()}>
                 Sign payment on Base
               </button>
             </>
