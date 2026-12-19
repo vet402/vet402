@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { protectPayFunnelEnabled } from "@/lib/discovery/config";
-import { nextAfterCheck } from "@/lib/discovery/next-action";
+import { nextAfterCheck, nextAfterSafePayPlan } from "@/lib/discovery/next-action";
+import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 
 test("when funnel flag is on, ALLOW + protect uses protect_pay recommendation", () => {
   const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
@@ -16,6 +17,41 @@ test("when funnel flag is on, ALLOW + protect uses protect_pay recommendation", 
   });
   assert.equal(na.action_kind, "call_sdk_protect_pay");
   assert.equal(na.protect_recommended, true);
+  if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
+});
+
+test("when funnel flag is on, BLOCK next_action is abort", () => {
+  const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
+  const na = nextAfterCheck({
+    recommendation: "BLOCK",
+    notInCatalog: false,
+    url: "https://api.exa.ai/search",
+    protectSupported: false,
+  });
+  assert.equal(na.action_kind, "abort");
+  assert.equal(na.mcp_tool, null);
+  if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
+});
+
+test("when funnel flag is on, safe_pay_plan gets structured next_action", () => {
+  const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
+  const fields = safePayPlanNextFields({
+    recommendation: "ALLOW",
+    notInCatalog: false,
+    url: "https://api.exa.ai/search",
+    protectSupported: false,
+  });
+  assert.equal(fields.next_action?.action_kind, "call_standard_x402");
+  assert.equal(nextAfterSafePayPlan({
+    recommendation: "ALLOW",
+    notInCatalog: false,
+    url: "https://api.exa.ai/search",
+    protectSupported: false,
+  }).reason_code, "standard_x402_from_plan");
   if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
 });

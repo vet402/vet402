@@ -763,6 +763,13 @@ export const checkSellerOutput = z
   })
   .strict();
 
+/** P1-4 pay funnel on: structured next_action on safe_pay_plan (no P1-3 protect block required). */
+export const safePayPlanOutputTrustFunnel = safePayPlanOutputLegacy
+  .extend({
+    next_action: nextActionV1Schema,
+  })
+  .strict();
+
 /** P1-4 funnel/ranking flags on: machine-readable next_action; legacy plain string moves to next_step. */
 export const checkSellerOutputTrustFunnel = checkSellerOutput
   .omit({ next_action: true })

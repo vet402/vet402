@@ -59,6 +59,7 @@ import { agentTrustProfileEnabled, safePayPlanProtectEnabled } from "@/lib/prote
 import { attachSafePayProtect } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
+import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -89,6 +90,7 @@ import {
   safePayPlanInput,
   safePayPlanInputLegacy,
   safePayPlanOutputLegacy,
+  safePayPlanOutputTrustFunnel,
   safePayPlanOutputProtect,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
@@ -1625,7 +1627,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
       outputSchema: safePayPlanProtectEnabled()
         ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
-        : safePayPlanOutputLegacy,
+        : trustLayerStructuredNextActionEnabled()
+          ? safePayPlanOutputTrustFunnel
+          : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
     async (args) =>
@@ -1633,7 +1637,24 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
-        if (!safePayPlanProtectEnabled()) return ok(safePayPlanOf(args.url, seller));
+        if (!safePayPlanProtectEnabled()) {
+          const base = safePayPlanOf(args.url, seller);
+          if (!trustLayerStructuredNextActionEnabled()) return ok(base);
+          const protectSupported = await protectSupportedForListing(
+            deps,
+            seller.canonical_url ?? args.url,
+            seller.verified_terms?.pay_to,
+          );
+          return ok({
+            ...base,
+            ...safePayPlanNextFields({
+              recommendation: seller.recommendation,
+              notInCatalog: seller.not_in_catalog,
+              url: args.url,
+              protectSupported,
+            }),
+          });
+        }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
         return ok(

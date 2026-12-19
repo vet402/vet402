@@ -67,7 +67,7 @@ export function agentCardForSettled(settled: number | null) {
       },
       {
         id: "safe_pay_plan",
-        name: "Pay plan with Protect escrow",
+        name: "Safe Pay Plan with Protect Escrow",
         description:
           "Generate a pre-payment plan with automatic routing to @vet402/sdk protect_pay delivery-verified escrow via MCP safe_pay_plan.",
         tags: ["x402", "escrow", "payments", "protect"],

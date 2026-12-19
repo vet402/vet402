@@ -84,8 +84,8 @@ export function nextAfterCheck(input: {
   const rec = input.recommendation;
   if (rec === "BLOCK") {
     return {
-      action_kind: "select_alternative",
-      mcp_tool: "find_x402_sellers",
+      action_kind: "abort",
+      mcp_tool: null,
       mcp_args: null,
       sdk_call: null,
       protect_recommended: false,
