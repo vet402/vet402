@@ -9786,13 +9786,40 @@ components:
       allOf:
         - $ref: "#/components/schemas/VerifyAgreedTermsRequest"
     ProtectAgreedTermsEvaluateResponse:
-      allOf:
-        - type: object
-          additionalProperties: false
-          required: [type]
-          properties:
-            type: { const: agreed_terms_evaluate.v1 }
-        - $ref: "#/components/schemas/AgreedTermsVerifyResponse"
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - valid
+        - reason_code
+        - protect_error_code
+        - within_price_bounds
+        - buyer_signature_ok
+        - seller_signature_ok
+        - checked_at
+      properties:
+        type: { const: agreed_terms_evaluate.v1 }
+        valid: { type: boolean }
+        reason_code:
+          type: string
+          enum:
+            - agreed_terms_valid
+            - agreed_terms_expired
+            - agreed_terms_buyer_signature_invalid
+            - agreed_terms_seller_signature_invalid
+            - agreed_terms_capture_exceeds_price
+            - agreed_terms_price_exceeds_max
+            - agreed_terms_payment_info_mismatch
+            - agreed_terms_chain_mismatch
+            - agreed_terms_disabled
+            - agreed_terms_malformed
+        protect_error_code:
+          type: ["string", "null"]
+          pattern: "^E_[A-Z0-9_]{2,46}$"
+        within_price_bounds: { type: ["boolean", "null"] }
+        buyer_signature_ok: { type: ["boolean", "null"] }
+        seller_signature_ok: { type: ["boolean", "null"] }
+        checked_at: { type: string, format: date-time }
     AgentTrustProfileV1:
       type: object
       additionalProperties: false
