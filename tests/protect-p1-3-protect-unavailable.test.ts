@@ -40,7 +40,7 @@ for (const reason of REASONS) {
   test(`protectUnavailableBody(${reason})`, () => {
     const b = protectUnavailableBody(reason);
     assert.equal(b.reason_code, reason);
-    if (reason === "session_uneconomic" || reason === "bridge_unavailable" || reason === "live_quote_unavailable") {
+    if (reason === "session_uneconomic" || reason === "bridge_unavailable") {
       assert.equal(b.retryable, true);
       assert.equal(b.retry_after_seconds, 30);
     } else {

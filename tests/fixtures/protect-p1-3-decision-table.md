@@ -61,7 +61,7 @@
 - 登録の有無が分からないときに `seller_not_registered` と言わない。
 - `available=false` なら `sdk_call` を出さない。
 - `protect.reason_code` と `next_action.reason_code` を同じ値にする。仕様 §3.3(e) の8値では足りない理由は、この表の SPEC_GAP の値を公開契約の一覧に足して使う。
-- `retryable` は仕様 §3.3(d) 414 に従う。再試行可は `session_uneconomic` と `bridge_unavailable` と、この表の SPEC_GAP である `live_quote_unavailable`。それ以外の一覧にない値は `retryable=false`。
+- `retryable` は仕様 §3.3(d) 414 に従う。再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無い `reason_code` は `retryable=false`。`live_quote_unavailable` は一覧に無いので `retryable=false`。
 - 支払い指示は同時に1種類まで。`abort` と `select_alternative` は支払い指示に数えない。
 - 金額が既知なら、`available=false` でも手数料を計算する。(a)③ は取得不能のときだけ `unknown_price` とする。
 
@@ -104,7 +104,7 @@
 | R22 | 本体判定 `WARN`、カタログ 内、登録 有、金額 既知、帯 `0.5〜5`、`sessionEconomicOk=true`。`forceSingleOrder` 両方 | true | `single-order` | `warn_use_escrow` | null | n/a | `call_sdk_protect_pay` | `warn_use_escrow` | 有（mode `single-order`） | `single_order_exact` | `batchFeeFor` | 363 は R21 と同じ。400: S3 |
 | R23 | 本体判定が `ALLOW` / `WARN` / `BLOCK` / `null` のいずれでもない。カタログ 内。登録・金額・帯・旗のすべて | false | null | `recommendation_unavailable` | null | false | `abort` | `recommendation_unavailable` | 無 | R01 と同じ金額規則 | R01 と同じ | `SPEC_GAP`。S1〜S6（398〜403）は判定が4値の行だけ。最終行を S3 成功と兼ねない。選んだ値: R03 と同じ `recommendation_unavailable`、`abort`、`sdk_call` 無。理由: 未知の判定を WARN 登録済の Protect 支払いにしない。(d) 414: 一覧外なので `retryable=false` |
 | R24 | 本体判定 `ALLOW`/`WARN`、カタログ 内、既知額が 0 以下または非有限。登録・帯・旗のすべて。`BLOCK` とカタログ外と判定欠測は先の行 | false | null | `invalid_amount_usd` | null | false | `abort` | `invalid_amount_usd` | 無 | `unknown_price` | null | (a') 369: `amount_usd <= 0` は MCP エラー `invalid_amount_usd`。(a) 364 の session-batch は `0 < amount_usd < 0.50`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`protect_error_code` は `E_BELOW_SINGLE_MIN` にしない。`below_single_min` は `0 < 額 < 0.50` かつ単発強制の S6 であり、0 以下には使わない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、ライブ 402 と `suggested_max_usd` の 0 以下も同じ扱いにする。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
-| R25 | 本体判定 `ALLOW`/`WARN`、カタログ 内、登録 有、ライブ 402 取得が throw。金額は直接額が無い。帯は無視。旗のすべて。`BLOCK` とカタログ外と判定欠測と不正額と台帳読めないと未登録は先の行 | false | null | `live_quote_unavailable` | null | true | `abort` | `live_quote_unavailable` | 無 | `unknown_price` | null | `SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=true`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前 |
+| R25 | 本体判定 `ALLOW`/`WARN`、カタログ 内、登録 有、ライブ 402 取得が throw。金額は直接額が無い。帯は無視。旗のすべて。`BLOCK` とカタログ外と判定欠測と不正額と台帳読めないと未登録は先の行 | false | null | `live_quote_unavailable` | null | false | `abort` | `live_quote_unavailable` | 無 | `unknown_price` | null | `SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=false`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前。`retryable` は §3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無い `live_quote_unavailable` は `false`。`retry_after_seconds` も付けない |
 
 S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_supported: true` 優先」（401）は、`action_kind` を増やさない付記とする。支払い指示は R05 なら `call_standard_x402` だけ、R06 なら出さない。
 
@@ -144,14 +144,14 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 | G12 | `sessionEconomicOk` という入力名 | false を S6 のガス上振れとして扱う | S6 403 の「ガス上振れ」に対応する入力名が仕様に無い |
 | G13 | `0.5〜5` の single-order にガス上振れを当てるか | 当てる（R17/R18） | S6 は mode を限定していない |
 | G14 | S6 の複数条件が同時のときの優先 | `>5` を先、次に単発下限、次にガス上振れ | 決定的な拒否を、再試行可の経済性より先にする |
-| G15 | 金額不明・未検証・判定欠測の `retryable` | false | (d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable`。この表は `live_quote_unavailable` も再試行可にする。それ以外の一覧にない値は `retryable: false`（フェイルクローズ） |
+| G15 | 金額不明・未検証・判定欠測の `retryable` | false | (d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧にない値は `retryable: false`（フェイルクローズ）。`live_quote_unavailable` も一覧に無いので `false` |
 | G16 | `next_action.reason_code` の値 | 常に `protect.reason_code` と同じ | §3.3(b) は next_action の kind だけを書き、reason の一致は書いていない。この表の規則で揃える |
 | G17 | カタログ内判定 `null` とカタログ外の区別 | R03 と R02 で reason を分ける | 掲載済みなのに `not_in_catalog` と言わない |
 | G18 | 登録無かつ金額不明の S2/S4 | 仕様どおり S2/S4 のまま。標準 x402 または代替選択 | S2/S4 は金額を条件にしていない。登録有の金額不明（R07〜R10）とは分ける |
 | G19 | 登録無かつ金額既知で S2/S4 と S6 が同時に真になる優先 | 評価順 7/8 で S2/S4 を先にする（R05/R06）。S6 には入れない | S2/S4 は金額を条件にしていない。未登録の `$6`（`above_lite_max`）や、未登録で単発強制の `$0.20`（`below_single_min`）を S6 にすると、未登録を上限超過や単発下限と言い換える。仕様はこの同時成立の優先を書いていない |
 | G20 | 計画の `pay_to` か `network` が無いときのライブ 402 額 | まず使える行に絞る（USDC、正の有限額、`payTo` と `network` が揃う）。0 円・負・非有限・形の壊れた行は一意性を数える前に捨てる。手元のキーで絞った使える行を、`payTo`・`network`・USD 額の組で数える。同じ組の重複は1件。組が1つならその額を既知にする。同じ `payTo`・`network` の正の額が2つ以上違えば未検証。同じ USD でも `payTo` か `network` が違う組が複数なら未検証。両方のキーがあって食い違う行は採用しない。使える行が無く一致する 0 円行だけなら R24 | (a)② 360 はライブ 402 を金額源にする。照合キー欠落を不一致と同じ未検証にすると、検証済み価格が無い登録売り手が支払い経路に入れない。USD 額だけが一意でも受取人か鎖が一意でなければ払わせない。0 円行は支払い額ではないので、正の一意額と並べても一意性を崩さない |
 | G21 | 判定が4値以外、またはどの行にも当たらない入力 | R23。`recommendation_unavailable`、`abort`、`retryable=false` | 最終 return を S3 成功と兼ねない。未知判定で Protect 支払いを出さない |
-| G22 | ライブ 402 取得が throw したとき | R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=true`。評価順は登録有の直後、金額不明より前 | 構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。(d) 414 の再試行可一覧に無いが、一時障害として再試行可にする。本体判定 `BLOCK` は取得より前に決める |
+| G22 | ライブ 402 取得が throw したとき | R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=false`。評価順は登録有の直後、金額不明より前 | 構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。§3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無いので `retryable=false`、`retry_after_seconds` も付けない。本体判定 `BLOCK` は取得より前に決める |
 | G23 | 既知額が 0 以下または非有限 | R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
 
 ## r1〜r5 の点検の高と、この表の行

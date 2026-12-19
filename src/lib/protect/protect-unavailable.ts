@@ -23,7 +23,6 @@ export type ProtectUnavailableReasonCode =
 const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set([
   "session_uneconomic",
   "bridge_unavailable",
-  "live_quote_unavailable",
 ]);
 
 export type ProtectUnavailableBody = {

@@ -381,7 +381,7 @@ test("r_i m2: unreadable registry returns bridge_unavailable without calling dia
   assert.equal(out.next_action.sdk_call, null);
 });
 
-test("r_i m2: live 402 throw becomes structured retryable live_quote_unavailable", async () => {
+test("r_i m2: live 402 throw becomes structured live_quote_unavailable", async () => {
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const seller = stubSeller("ALLOW", { canonical_url: "https://seller.example/v1", verified_terms: null });
   const url = "https://seller.example/v1";
@@ -401,7 +401,8 @@ test("r_i m2: live 402 throw becomes structured retryable live_quote_unavailable
   assert.equal(out.next_action.reason_code, "live_quote_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
-  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, true);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, false);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, null);
 });
 
 test("r_i low2: unrecognized recommendation is fail-closed not S3 protect pay", () => {

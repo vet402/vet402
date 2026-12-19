@@ -391,13 +391,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`live_quote_unavailable`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`live_quote_unavailable`",
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "`SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=true`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前"
+    "rationale": "`SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=false`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前。`retryable` は §3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無い `live_quote_unavailable` は `false`。`retry_after_seconds` も付けない"
   }
 ];
 
@@ -490,7 +490,7 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
     "id": "G15",
     "missing": "金額不明・未検証・判定欠測の `retryable`",
     "chosen": "false",
-    "reason": "(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable`。この表は `live_quote_unavailable` も再試行可にする。それ以外の一覧にない値は `retryable: false`（フェイルクローズ）"
+    "reason": "(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧にない値は `retryable: false`（フェイルクローズ）。`live_quote_unavailable` も一覧に無いので `false`"
   },
   {
     "id": "G16",
@@ -531,8 +531,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G22",
     "missing": "ライブ 402 取得が throw したとき",
-    "chosen": "R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=true`。評価順は登録有の直後、金額不明より前",
-    "reason": "構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。(d) 414 の再試行可一覧に無いが、一時障害として再試行可にする。本体判定 `BLOCK` は取得より前に決める"
+    "chosen": "R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=false`。評価順は登録有の直後、金額不明より前",
+    "reason": "構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。§3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無いので `retryable=false`、`retry_after_seconds` も付けない。本体判定 `BLOCK` は取得より前に決める"
   },
   {
     "id": "G23",

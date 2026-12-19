@@ -6,6 +6,7 @@ import { BASE_USDC } from "@/lib/observatory/x402-payer";
 import { attachSafePayProtect, evaluateProtectPlan, resolveProtectPlanAmount } from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanOf } from "@/lib/mcp/tools";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/protect/protect-unavailable";
 
 const PAY = "0x1111111111111111111111111111111111111111";
 const PUBLIC = [{ address: "93.184.216.34", family: 4 as const }];
@@ -139,4 +140,30 @@ test("r_m high1: a lone 0 amount live row stays invalid_amount_usd", async () =>
   );
   assert.equal(resolved.amountStatus, "invalid");
   assert.equal(resolved.amountUsd, 0);
+});
+
+test("r_m mid1: live_quote_unavailable is not retryable (spec 3.3(d))", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const seller = stubSeller();
+  const plan = { ...safePayPlanOf(URL, seller), suggested_max_usd: null, pay_to: PAY, network: "eip155:8453" };
+  const out = await attachSafePayProtect(URL, plan, seller, {
+    registry: { ok: true, active: new Map([["seller.example", PAY]]) },
+    liveDeps: {
+      fetchImpl: async () => {
+        throw new Error("live 402 failed");
+      },
+      resolve: async () => PUBLIC,
+      dbPresent: false,
+      catalogLookup: async () => {
+        throw new Error("live 402 failed");
+      },
+    },
+  });
+  assert.equal(out.protect.reason_code, "live_quote_unavailable");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), false);
+  const body = protectUnavailableBody("live_quote_unavailable");
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_after_seconds, null);
 });

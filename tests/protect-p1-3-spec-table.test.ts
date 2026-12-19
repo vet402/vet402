@@ -460,7 +460,7 @@ const SPEC_TABLE: SpecRow[] = [
     reason_code: "live_quote_unavailable",
     next_reason_code: "live_quote_unavailable",
     protect_error_code: null,
-    retryable: true,
+    retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
@@ -507,9 +507,9 @@ test("unknown E_PROTECT_UNAVAILABLE reason is not retryable", () => {
   assert.equal(protectUnavailableBody("session_uneconomic").retryable, true);
   assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
   assert.equal(protectUnavailableBody("bridge_unavailable").retry_after_seconds, 30);
-  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), true);
-  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, true);
-  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, 30);
+  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), false);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, false);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, null);
 });
 
 for (const row of SPEC_TABLE) {

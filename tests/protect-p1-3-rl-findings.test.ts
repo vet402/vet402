@@ -123,9 +123,9 @@ test("r_l m1: registry readable and diagnoseLive throw is live_quote_unavailable
   assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
-  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), true);
-  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, true);
-  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, 30);
+  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), false);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, false);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, null);
 });
 
 test("r_l m1: WARN registered live 402 throw is live_quote_unavailable", async () => {
