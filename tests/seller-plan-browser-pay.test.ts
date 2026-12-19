@@ -16,10 +16,14 @@ import {
   mayRequestPaymentSignature,
   pageAmountMatches402,
   priceLabelFromAtomic,
+  SELLER_PLAN_BROWSER_PAY_HEADER,
+  sellerPlanBrowserMayConfirmProof,
+  sellerPlanBrowserMayIssueProof,
   sellerPlanBrowserPaymentSettled,
   sellerPlanQuoteSafeToSign,
   signSellerPlanPayment,
   SELLER_PLAN_FUNNEL_EVENTS,
+  transitionSellerPlanBrowserPhase,
 } from "@/lib/billing/seller-plan-browser";
 import { SELLER_PLAN_PAY_TO } from "@/lib/billing/seller-plan-terms";
 import { sellerPlanPaymentRequired } from "@/lib/billing/seller-plan-core";
@@ -72,7 +76,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /signSellerPlanPayment/);
   assert.match(payBody, /payInFlight\.current/);
-  assert.match(payBody, /setPhase\("paid"\)/);
+  assert.match(payBody, /transitionSellerPlanBrowserPhase\(p, "pay_settled"\)/);
   assert.match(payBody, /sellerPlanQuoteSafeToSign/);
   assert.match(payBody, /sellerPlanBrowserPaymentSettled/);
 });
@@ -149,11 +153,160 @@ test("proven host: one mocked wallet signature verifies on the server", async ()
   assert.notEqual(paidBody.error, "host_not_proven");
 });
 
-test("r3 high: after paid phase pay guard blocks another signature", () => {
+test("pp2 high: paid is terminal and proof steps cannot move phase backward", () => {
   assert.equal(mayRequestPaymentSignature("paid"), false);
+  assert.equal(transitionSellerPlanBrowserPhase("paid", "issue_proof"), "paid");
+  assert.equal(transitionSellerPlanBrowserPhase("paid", "confirm_proof"), "paid");
+  assert.equal(transitionSellerPlanBrowserPhase("paid", "pay_settled"), "paid");
+  assert.equal(transitionSellerPlanBrowserPhase("proven", "issue_proof"), "proven");
+  assert.equal(transitionSellerPlanBrowserPhase("proven", "confirm_proof"), "proven");
+  assert.equal(transitionSellerPlanBrowserPhase("issued", "confirm_proof"), "proven");
+  assert.equal(sellerPlanBrowserMayIssueProof("paid"), false);
+  assert.equal(sellerPlanBrowserMayIssueProof("proven"), false);
+  assert.equal(sellerPlanBrowserMayConfirmProof("paid", true), false);
+  assert.equal(sellerPlanBrowserMayConfirmProof("proven", true), false);
+  assert.equal(sellerPlanBrowserMayConfirmProof("issued", true), true);
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /transitionSellerPlanBrowserPhase/);
+  assert.match(src, /sellerPlanBrowserMayIssueProof\(phase\)/);
+  assert.match(src, /sellerPlanBrowserMayConfirmProof\(phase/);
   assert.match(src, /phase === "paid" \?/);
   assert.match(src, /busy \|\| payInFlight\.current/);
+  assert.match(src, /sellerPlanBrowserPayRequestHeaders/);
+});
+
+test("pp2: browser pay POST marks the request so a second nonce is not settled", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
+  const { token } = (await issued.json()) as { token: string };
+  await handleSellerPlanProofConfirm(
+    req(SELLER_PLAN_PATH),
+    {
+      ...deps,
+      fetchImpl: async (url) => {
+        assert.equal(url, `https://${HOST}/.well-known/vet402-seller-plan`);
+        return new Response(token);
+      },
+    },
+    { host: HOST },
+  );
+
+  const unsigned = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+    deps,
+  );
+  assert.equal(unsigned.status, 402);
+  const quoteBody = await unsigned.json();
+
+  const signOnce = async (nonceHex: string) => {
+    const nonce = (`0x${nonceHex.repeat(32)}`) as Hex;
+    const signed = await signAuthorization({
+      nonce,
+      value: SELLER_PLAN_TIER_99.amountAtomic,
+      validAfter: 0,
+      validBefore: Math.floor(T0 / 1000) + 600,
+    });
+    signed.payload.accepted = quoteBody.accepts[0];
+    return headerFor(signed);
+  };
+
+  const firstHeader = await signOnce("aa");
+  const first = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": firstHeader, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  assert.equal(first.status, 200);
+  const firstBody = await first.json();
+  assert.equal(firstBody.ok, true);
+  assert.equal(store.ledger.length, 1);
+
+  const secondHeader = await signOnce("bb");
+  const second = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": secondHeader, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  assert.equal(second.status, 200);
+  const secondBody = await second.json();
+  assert.equal(secondBody.error, "seller_plan_already_paid");
+  assert.equal(secondBody.charged, true);
+  assert.equal(store.ledger.length, 1);
+  assert.equal(sellerPlanBrowserPaymentSettled(secondBody), true);
+});
+
+test("pp2: open payment row blocks a second browser nonce before the first settles", async () => {
+  const store = createMemorySellerPlanStore({ now: () => T0 });
+  store.setReceipt("500000000", "2026-12-12T00:00:00.000Z");
+  const chain = new FakeBaseChain(() => Math.floor(T0 / 1000));
+  const base = facilitatorFor(chain, { mode: "unknown_executed", calls: [], request: 0 });
+  const deps: SellerPlanDeps = {
+    store,
+    nowMs: () => T0,
+    verifyPayment: base.verifyPayment,
+    settlePayment: base.settlePayment,
+    cdpConfigured: () => true,
+    isOwnWallet: async () => false,
+    resolver: null,
+    fetchImpl: async () => new Response("nope", { status: 404 }),
+    rateLimit: allowAll,
+  };
+  const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
+  const { token } = (await issued.json()) as { token: string };
+  await handleSellerPlanProofConfirm(
+    req(SELLER_PLAN_PATH),
+    {
+      ...deps,
+      fetchImpl: async (url) => {
+        assert.equal(url, `https://${HOST}/.well-known/vet402-seller-plan`);
+        return new Response(token);
+      },
+    },
+    { host: HOST },
+  );
+  const signHeader = async (byte: string) => {
+    const unsigned = await handleSellerPlan(
+      new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+      deps,
+    );
+    const quoteBody = await unsigned.json();
+    const nonce = (`0x${byte.repeat(32)}`) as Hex;
+    const signed = await signAuthorization({
+      nonce,
+      value: SELLER_PLAN_TIER_99.amountAtomic,
+      validAfter: 0,
+      validBefore: Math.floor(T0 / 1000) + 600,
+    });
+    signed.payload.accepted = quoteBody.accepts[0];
+    return headerFor(signed);
+  };
+  const h1 = await signHeader("c1");
+  const pay1 = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": h1, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  assert.equal(pay1.status, 503);
+  const h2 = await signHeader("c2");
+  const pay2 = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": h2, [SELLER_PLAN_BROWSER_PAY_HEADER]: "1" },
+    }),
+    deps,
+  );
+  assert.equal(pay2.status, 409);
+  const body = await pay2.json();
+  assert.equal(body.error, "seller_plan_payment_open");
+  assert.equal(body.charged, false);
+  assert.equal(store.ledger.length, 0);
 });
 
 test("r3 medium: quote safe to sign rejects amount above displayed 99 USDC cap", () => {
@@ -181,6 +334,7 @@ test("r3 medium: payment settled helper rejects 200 with charged false", () => {
   assert.equal(sellerPlanBrowserPaymentSettled({}), false);
   assert.equal(sellerPlanBrowserPaymentSettled({ ok: true }), true);
   assert.equal(sellerPlanBrowserPaymentSettled({ charged: true }), true);
+  assert.equal(sellerPlanBrowserPaymentSettled({ ok: true, error: "seller_plan_already_paid", charged: true }), true);
 });
 
 test("mock wallet signs once through signSellerPlanPayment", async () => {

@@ -582,6 +582,37 @@ function retryAtFor(row: SellerAuthRow, nowSec: number): number {
 /** 1 回の要求で読む、終わっていない行の上限。超えたら新しい署名は止める。 */
 const OPEN_ROWS_PER_REQUEST = 4;
 
+/** Browser /sellers/plan pay POST sets this so a second signature for the same quote is not settled (API extend omits it). */
+export const SELLER_PLAN_BROWSER_PAY_HEADER = "x-vet402-seller-plan-browser";
+
+function browserPayRequest(request: NextRequest): boolean {
+  return request.headers.get(SELLER_PLAN_BROWSER_PAY_HEADER) === "1";
+}
+
+async function refuseBrowserDuplicatePayment(
+  store: SellerPlanStore,
+  host: string,
+  payer: string,
+  quote: SellerPlanQuote,
+): Promise<NextResponse | null> {
+  const prior = await store.latestFulfilledGrant(host, payer);
+  if (!prior) return null;
+  if (prior.tier !== quote.tier || prior.amountAtomic !== quote.amountAtomic) return null;
+  return json(
+    {
+      ok: true,
+      charged: true,
+      error: "seller_plan_already_paid",
+      host,
+      period_end: prior.periodEnd,
+      extended: false,
+      days: SELLER_PLAN_PERIOD_DAYS,
+      renews: false,
+    },
+    200,
+  );
+}
+
 /**
  * 新しい署名を settle する前に、その host の終わっていない行をチェーンで確かめる（Pro の proRowBlocksNewPayment と
  * confirmAccountOpenRows に当たる。2026-12-14 監査 高1）。
@@ -777,6 +808,10 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
+  if (browserPayRequest(request)) {
+    const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, loaded.quote);
+    if (dup) return dup;
+  }
   return openAndSettle(c, intake, loaded.quote);
 }
 

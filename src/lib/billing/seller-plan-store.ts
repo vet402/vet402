@@ -67,6 +67,11 @@ export interface SellerPlanStore {
   markFailed(k: SellerAuthKey, reason: string): Promise<boolean>;
   grantIfNeeded(k: SellerAuthKey, nowIso: string, days: number): Promise<SellerGrant | null>;
   periodEnd(host: string): Promise<string | null>;
+  /** Settled, fulfilled payment for this host and payer (browser duplicate guard). */
+  latestFulfilledGrant(
+    host: string,
+    payer: string,
+  ): Promise<{ periodEnd: string; tier: SellerPlanTierName; amountAtomic: string } | null>;
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
    * received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。

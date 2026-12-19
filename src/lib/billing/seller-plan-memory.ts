@@ -3,6 +3,7 @@
 // 入口: createMemorySellerPlanStore。呼び手: tests/seller-plan.test.ts。
 // ============================================================
 import { SELLER_PLAN_ROUTE } from "./seller-plan-terms";
+import type { SellerPlanTierName } from "./seller-plan-tiers";
 import type { SellerAuthKey, SellerAuthRow, SellerGrant, SellerInsert, SellerLedgerRow, SellerPlanStore, SellerReceipt } from "./seller-plan-store";
 
 type Challenge = { tokenHash: string; expiresAtMs: number };
@@ -195,6 +196,24 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
     async periodEnd(host) {
       const found = grants.get(host);
       return found ? new Date(found.periodEnd).toISOString() : null;
+    },
+    async latestFulfilledGrant(host, payer) {
+      const who = payer.toLowerCase();
+      const has = [...rows.values()].some(
+        (row) =>
+          row.host === host &&
+          row.payer.toLowerCase() === who &&
+          row.state === "settled" &&
+          row.fulfilled,
+      );
+      if (!has) return null;
+      const grant = grants.get(host);
+      if (!grant || grant.payer.toLowerCase() !== who) return null;
+      return {
+        periodEnd: new Date(grant.periodEnd).toISOString(),
+        tier: grant.tier as SellerPlanTierName,
+        amountAtomic: grant.amountAtomic,
+      };
     },
     async openRowsForHost(host, payer, nowSec, limit) {
       const who = payer.toLowerCase();

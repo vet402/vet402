@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { sendSiteEvent } from "@/lib/analytics";
 import {
@@ -9,13 +9,18 @@ import {
   baseChainGateMessage,
   mayRequestPaymentSignature,
   priceLabelFromAtomic,
+  sellerPlanBrowserMayConfirmProof,
+  sellerPlanBrowserMayIssueProof,
   sellerPlanBrowserPaymentSettled,
+  sellerPlanBrowserPaymentStorageKey,
+  sellerPlanBrowserPayRequestHeaders,
   sellerPlanPayPostUrl,
   sellerPlanQuoteSafeToSign,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
   sellerPlanWellKnownDisplay,
   signSellerPlanPayment,
+  transitionSellerPlanBrowserPhase,
   type SellerPlan402Body,
   type SellerPlanBrowserPhase,
 } from "@/lib/billing/seller-plan-browser";
@@ -38,6 +43,38 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const payInFlight = useRef(false);
 
+  useEffect(() => {
+    if (phase === "paid") return;
+    try {
+      const stored = sessionStorage.getItem(sellerPlanBrowserPaymentStorageKey(host));
+      if (!stored) return;
+    } catch {
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const header = sessionStorage.getItem(sellerPlanBrowserPaymentStorageKey(host));
+        if (!header) return;
+        const res = await fetch(sellerPlanPayPostUrl(host), {
+          method: "POST",
+          headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }),
+        });
+        const json = (await res.json().catch(() => ({}))) as { error?: string; charged?: boolean | "unknown"; ok?: boolean };
+        if (cancelled) return;
+        if (res.ok && sellerPlanBrowserPaymentSettled(json)) {
+          setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
+          setMessage("Payment received. The seller plan activates when settlement finishes on Base.");
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [host, phase]);
+
   const connect = useCallback(async () => {
     const eth = browserEthProvider();
     if (!eth) {
@@ -56,6 +93,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   }, []);
 
   const issueProof = useCallback(async () => {
+    if (!sellerPlanBrowserMayIssueProof(phase)) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -74,14 +112,14 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       setToken(json.token);
-      setPhase("issued");
+      setPhase((p) => transitionSellerPlanBrowserPhase(p, "issue_proof"));
       funnelEvent("proofIssued", host);
     } catch {
       setMessage("Could not issue the proof token.");
     } finally {
       setBusy(false);
     }
-  }, [host]);
+  }, [host, phase]);
 
   const loadQuote = useCallback(async (): Promise<(SellerPlan402Body & { x402Version?: number; resource?: unknown }) | null> => {
     const res = await fetch(sellerPlanPayPostUrl(host), { method: "POST" });
@@ -104,6 +142,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   }, [host]);
 
   const confirmProof = useCallback(async () => {
+    if (!sellerPlanBrowserMayConfirmProof(phase, Boolean(token))) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -117,7 +156,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         setMessage(json.error ?? "host_not_proven");
         return;
       }
-      setPhase("proven");
+      setPhase((p) => transitionSellerPlanBrowserPhase(p, "confirm_proof"));
       funnelEvent("proofConfirmed", host);
       await loadQuote();
     } catch {
@@ -125,7 +164,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     } finally {
       setBusy(false);
     }
-  }, [host, loadQuote]);
+  }, [host, loadQuote, phase, token]);
 
   const pay = useCallback(async () => {
     if (!mayRequestPaymentSignature(phase) || !account || busy || payInFlight.current) return;
@@ -152,9 +191,10 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       const { header } = await signSellerPlanPayment(eth, account, quoteBody);
-      const payHeaders = new Headers();
-      payHeaders.set("PAYMENT-SIGNATURE", header);
-      const res = await fetch(sellerPlanPayPostUrl(host), { method: "POST", headers: payHeaders });
+      const res = await fetch(
+        sellerPlanPayPostUrl(host),
+        { method: "POST", headers: sellerPlanBrowserPayRequestHeaders({ "PAYMENT-SIGNATURE": header }) },
+      );
       const json = (await res.json().catch(() => ({}))) as { error?: string; charged?: boolean | "unknown"; ok?: boolean };
       if (!res.ok) {
         setMessage(json.error ?? "payment_failed");
@@ -164,8 +204,13 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         setMessage(json.error ?? "payment_not_settled");
         return;
       }
+      try {
+        sessionStorage.setItem(sellerPlanBrowserPaymentStorageKey(host), header);
+      } catch {
+        /* ignore */
+      }
       funnelEvent("paid", host);
-      setPhase("paid");
+      setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
       setMessage("Payment received. The seller plan activates when settlement finishes on Base.");
     } catch {
       setMessage("Signing or payment failed.");
@@ -177,6 +222,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
+  const mayIssue = sellerPlanBrowserMayIssueProof(phase);
+  const mayConfirm = sellerPlanBrowserMayConfirmProof(phase, Boolean(token));
 
   return (
     <div className="mt-4 space-y-4 text-[0.9375rem] text-brand">
@@ -192,9 +239,15 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       )}
       <ol className="list-decimal space-y-3 pl-5">
         <li>
-          <button type="button" className={buttonClass()} disabled={busy} onClick={() => void issueProof()}>
-            Issue proof token
-          </button>
+          {mayIssue ? (
+            <button type="button" className={buttonClass()} disabled={busy} onClick={() => void issueProof()}>
+              Issue proof token
+            </button>
+          ) : phase === "paid" ? (
+            <p className="text-sm text-brand-deep">Proof step complete for this payment.</p>
+          ) : (
+            <p className="text-sm text-brand-deep">Proof token issued. Confirm it in step 2 before paying.</p>
+          )}
           {token ? (
             <div className="mt-2 rounded border border-brand-deep bg-brand-parchment/40 p-3">
               <p className="text-sm font-medium text-brand-deep">Copy this token to your host:</p>
@@ -206,9 +259,17 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           ) : null}
         </li>
         <li>
-          <button type="button" className={buttonClass()} disabled={busy || !token} onClick={() => void confirmProof()}>
-            Confirm proof
-          </button>
+          {mayConfirm ? (
+            <button type="button" className={buttonClass()} disabled={busy} onClick={() => void confirmProof()}>
+              Confirm proof
+            </button>
+          ) : phase === "paid" ? (
+            <p className="text-sm text-brand-deep">Proof confirmed for this payment.</p>
+          ) : phase === "proven" ? (
+            <p className="text-sm text-brand-deep">Proof confirmed. Continue to payment in step 3.</p>
+          ) : (
+            <p className="text-sm text-brand-deep">Issue a proof token before confirming.</p>
+          )}
         </li>
         <li>
           {phase === "paid" ? (

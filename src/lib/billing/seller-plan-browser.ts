@@ -28,6 +28,47 @@ export const SELLER_PLAN_FUNNEL_EVENTS = {
 
 export type SellerPlanBrowserPhase = "idle" | "issued" | "proven" | "paid";
 
+/** Matches seller-plan-core SELLER_PLAN_BROWSER_PAY_HEADER. */
+export const SELLER_PLAN_BROWSER_PAY_HEADER = "x-vet402-seller-plan-browser";
+
+export type SellerPlanBrowserPhaseAction = "issue_proof" | "confirm_proof" | "pay_settled";
+
+/** paid is terminal: no action changes phase away from paid. */
+export function transitionSellerPlanBrowserPhase(
+  phase: SellerPlanBrowserPhase,
+  action: SellerPlanBrowserPhaseAction,
+): SellerPlanBrowserPhase {
+  if (phase === "paid") return "paid";
+  switch (action) {
+    case "issue_proof":
+      if (phase === "idle" || phase === "issued") return "issued";
+      return phase;
+    case "confirm_proof":
+      if (phase === "issued") return "proven";
+      return phase;
+    case "pay_settled":
+      return "paid";
+    default:
+      return phase;
+  }
+}
+
+export function sellerPlanBrowserMayIssueProof(phase: SellerPlanBrowserPhase): boolean {
+  return phase === "idle" || phase === "issued";
+}
+
+export function sellerPlanBrowserMayConfirmProof(phase: SellerPlanBrowserPhase, hasToken: boolean): boolean {
+  return hasToken && phase === "issued";
+}
+
+export function sellerPlanBrowserMayPay(phase: SellerPlanBrowserPhase): boolean {
+  return mayRequestPaymentSignature(phase);
+}
+
+export function sellerPlanBrowserPaymentStorageKey(host: string): string {
+  return `vet402:seller-plan:payment-header:${host}`;
+}
+
 export function sellerPlanPayPostUrl(host: string): string {
   return `${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`;
 }
@@ -101,11 +142,19 @@ export function sellerPlanQuoteSafeToSign(
 export function sellerPlanBrowserPaymentSettled(body: {
   ok?: boolean;
   charged?: boolean | "unknown";
+  error?: string;
 }): boolean {
   if (body.charged === false) return false;
+  if (body.error === "seller_plan_already_paid" && body.ok === true) return true;
   if (body.ok === true) return true;
   if (body.charged === true) return true;
   return false;
+}
+
+export function sellerPlanBrowserPayRequestHeaders(extra?: HeadersInit): Headers {
+  const headers = new Headers(extra);
+  headers.set(SELLER_PLAN_BROWSER_PAY_HEADER, "1");
+  return headers;
 }
 
 function randomNonce(): Hex {
