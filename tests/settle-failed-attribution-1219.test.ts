@@ -370,7 +370,7 @@ test("公開分類: 売り手 5xx は従来どおり seller 側", () => {
   assert.equal(c.bucket, "seller");
 });
 
-test("表7: aligned resource refusal 400 invalid_payload is unsorted, not seller or vet402", () => {
+test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: aligned resource refusal 400 invalid_payload is unsorted, not seller or vet402", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -519,7 +519,7 @@ test("表3: unpaid aligned bad_input amount English with declared amount stays t
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: unpaid aligned 400 invalid_payload is unsorted", () => {
+test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 400 invalid_payload is unsorted", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -535,7 +535,7 @@ test("表7: unpaid aligned 400 invalid_payload is unsorted", () => {
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: unpaid aligned 402 invalid_payload is unsorted", () => {
+test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 402 invalid_payload is unsorted", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -551,7 +551,7 @@ test("表7: unpaid aligned 402 invalid_payload is unsorted", () => {
   assert.notEqual(c.bucket, "vet402");
 });
 
-test("表7: unpaid aligned 422 invalid_payload is unsorted", () => {
+test("表7: URL を揃えた未入金の 400/402/422 で原因を本文から決められないものは unsorted: unpaid aligned 422 invalid_payload is unsorted", () => {
   const row = proven(
     {
       bodyHead: '{"error":"invalid_payload"}',
@@ -856,11 +856,88 @@ test("中1: identifier buildability is checked before funds commit and a stop is
 
 test("l1-runner: EVM PAYMENT-SIGNATURE aligns resource url only when it differs", () => {
   const src = readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
-  const idx = src.indexOf("evmAuthorization ??");
-  assert.ok(idx > 0);
+  const commitAt = src.indexOf("else payerFunds.commit(payerChain, payerOwner, amount);");
+  assert.ok(commitAt > 0);
+  const idx = src.indexOf("const builtAuthorization = buildAuthorization({", commitAt);
+  assert.ok(idx > commitAt);
   const evmBlock = src.slice(idx, idx + 2800);
   assert.match(evmBlock, /evmV2PaymentSignatureResource/);
   assert.doesNotMatch(evmBlock, /resource:\s*evmSeller402Resource/);
   assert.match(evmBlock, /paymentIdentifierFromChallenge/);
   assert.match(evmBlock, /paymentShapeFromSentHeader\(\{[\s\S]*resourceUrl: candidate\.resourceUrl/);
+});
+
+function l1RunnerSource(): string {
+  return readFileSync("src/lib/observatory/l1-runner.ts", "utf8");
+}
+
+function fundsCommitIndex(src: string): number {
+  const commitAt = src.indexOf("else payerFunds.commit(payerChain, payerOwner, amount);");
+  assert.ok(commitAt > 0);
+  return commitAt;
+}
+
+function identifierRequiredAuthorizationNowSec(src: string): "before_commit" | "at_sign" {
+  const commitAt = fundsCommitIndex(src);
+  const beforeCommit = src.slice(0, commitAt);
+  const identAt = beforeCommit.lastIndexOf("evmNeedsPaymentIdentifier");
+  assert.ok(identAt > 0);
+  const identBeforeCommit = beforeCommit.slice(identAt);
+  if (/buildAuthorization\(/.test(identBeforeCommit) && /nowSec:\s*Math\.floor\(Date\.now\(\) \/ 1000\)/.test(identBeforeCommit)) {
+    return "before_commit";
+  }
+  const afterCommit = src.slice(commitAt);
+  const signAt = afterCommit.indexOf("signX402Payment(");
+  assert.ok(signAt > 0);
+  const signHead = afterCommit.slice(0, signAt);
+  assert.match(signHead, /buildAuthorization\(/);
+  assert.match(signHead, /nowSec:\s*Math\.floor\(Date\.now\(\) \/ 1000\)/);
+  return "at_sign";
+}
+
+test("低1: payment-identifier required path with maxTimeoutSeconds 5 and a 6s funds commit keeps validBefore after sign time", () => {
+  const src = l1RunnerSource();
+  const nowSecAt = identifierRequiredAuthorizationNowSec(src);
+  const maxTimeoutSeconds = 5;
+  const commitWaitSeconds = 6;
+  const commitStartedAt = 1_735_344_000;
+  const signedAt = commitStartedAt + commitWaitSeconds;
+  const nowSec = nowSecAt === "before_commit" ? commitStartedAt : signedAt;
+  const authorization = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: BASE_ACCEPT.amount,
+    nowSec,
+    maxTimeoutSeconds,
+  });
+  const validBefore = Number(authorization.validBefore);
+  const fresh = buildAuthorization({
+    from: PAYER,
+    to: BASE_ACCEPT.payTo,
+    value: BASE_ACCEPT.amount,
+    nowSec: signedAt,
+    maxTimeoutSeconds,
+  });
+  assert.equal(nowSecAt, "at_sign");
+  assert.ok(validBefore > signedAt, "must not sign an expired authorization");
+  assert.equal(validBefore, Number(fresh.validBefore));
+  assert.equal(validBefore - signedAt, Number(fresh.validBefore) - signedAt);
+});
+
+test("低1: identifier pattern mismatch still stops before funds commit", () => {
+  const { headers } = birdeyeChallengeDoc({ pattern: "^x{3}$" });
+  const challenge = { bodyText: "", headers };
+  assert.throws(
+    () => assertPaymentIdentifierBuildable("abcd".repeat(8), challenge),
+    /payment_identifier_id_pattern/,
+  );
+  const src = l1RunnerSource();
+  const commitAt = fundsCommitIndex(src);
+  const assertAt = src.indexOf("assertPaymentIdentifierBuildable(");
+  assert.ok(assertAt > 0);
+  assert.ok(assertAt < commitAt, "pattern mismatch must stop before funds commit");
+  const beforeCommit = src.slice(Math.max(0, commitAt - 1800), commitAt);
+  assert.match(beforeCommit, /assertPaymentIdentifierBuildable\(/);
+  assert.match(beforeCommit, /payment_identifier_unbuildable/);
+  assert.match(beforeCommit, /spent:\s*0n/);
 });

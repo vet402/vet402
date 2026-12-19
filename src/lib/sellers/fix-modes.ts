@@ -957,6 +957,8 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
       ) {
         return "payment_payload_shape";
       }
+      // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
+      // keepTraditional 以外は本文を見ずにここへ落とす。
       if (
         paymentResourceUrlAlignedOnRow(r.meta) &&
         ALIGNED_URL_UNSORTED_HTTP.has(r.httpStatusPaid ?? -1)

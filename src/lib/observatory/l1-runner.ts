@@ -5837,20 +5837,13 @@ async function purchaseOne(input: {
     !isStellar &&
     !isHedera &&
     !isArcGateway;
-  let evmAuthorization: ReturnType<typeof buildAuthorization> | null = null;
+  // Identifier check uses the nonce that will be signed. nowSec and validBefore
+  // are taken after funds commit, immediately before signing.
+  let evmPaymentNonce: string | null = null;
   if (evmPaymentPath && evmNeedsPaymentIdentifier) {
-    evmAuthorization = alignAuthorizationToAcceptAmount(
-      buildAuthorization({
-        from: signAccount.address,
-        to: accept.payTo,
-        value: accept.amount,
-        nowSec: Math.floor(Date.now() / 1000),
-        maxTimeoutSeconds: accept.maxTimeoutSeconds,
-      }),
-      accept.amount,
-    );
+    evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
     try {
-      assertPaymentIdentifierBuildable(evmAuthorization.nonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+      assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
     } catch (error) {
       await releaseUnsignedReservation(db, reservation.rowId, {
         status: "request_error",
@@ -6095,18 +6088,17 @@ async function purchaseOne(input: {
       authNonce = gatewaySigned.authorization.nonce;
       header = gatewaySigned.header;
     } else {
-      const authorization =
-        evmAuthorization ??
-        alignAuthorizationToAcceptAmount(
-          buildAuthorization({
-            from: signAccount.address,
-            to: accept.payTo,
-            value: accept.amount,
-            nowSec: Math.floor(Date.now() / 1000),
-            maxTimeoutSeconds: accept.maxTimeoutSeconds,
-          }),
-          accept.amount,
-        );
+      const builtAuthorization = buildAuthorization({
+        from: signAccount.address,
+        to: accept.payTo,
+        value: accept.amount,
+        nowSec: Math.floor(Date.now() / 1000),
+        maxTimeoutSeconds: accept.maxTimeoutSeconds,
+      });
+      const authorization = alignAuthorizationToAcceptAmount(
+        evmPaymentNonce ? { ...builtAuthorization, nonce: evmPaymentNonce } : builtAuthorization,
+        accept.amount,
+      );
       authNonce = authorization.nonce;
       const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
       const evmAlignedResource =
