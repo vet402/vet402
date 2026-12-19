@@ -8823,7 +8823,7 @@
     },
     "/api/v1/find": {
       "get": {
-        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. When `PROTECT_RANKING_BLEND_ENABLED` is true, or when optional\n`protect_supported` or `capability_tags` are sent, ordering also uses\n`protect_adjusted_lower_bound` (Wilson blend with vet402 Protect when qualified) and\nprefers `protect_supported` sellers on ties, matching MCP `find_x402_sellers`. Optional\n`protect_supported=true` keeps only Protect-registered origins. Optional `capability_tags`\nis a comma-separated list of up to five controlled tags (see allowlist_url on errors).\nMCP `find_x402_sellers` uses the same `readFindAlternatives` pool and\n`rankFindAlternatives` ordering (up to the tool `limit`). Exactly one of `url` or `q` is\nrequired. Unknown or duplicate query names are 400 `invalid_query` with `allowed`. Bad\n`url` is 400 `invalid_url`. `q` must be 3 to 80 characters after trim. Unknown capability\ntags are 400 `invalid_capability_tag` with `allowlist_url`. Missing store or read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the\nsame cache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window\ndo not appear as alternatives.\n",
+        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed`. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
         "operationId": "findX402Alternatives",
         "parameters": [
           {
@@ -8844,25 +8844,6 @@
             "schema": {
               "maxLength": 80,
               "minLength": 3,
-              "type": "string"
-            }
-          },
-          {
-            "description": "When true, return only sellers with a vet402 Protect-registered origin.",
-            "in": "query",
-            "name": "protect_supported",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Comma-separated controlled capability tags (max 5). Same vocabulary as MCP find_x402_sellers.",
-            "in": "query",
-            "name": "capability_tags",
-            "required": false,
-            "schema": {
-              "maxLength": 256,
               "type": "string"
             }
           }
@@ -8931,25 +8912,6 @@
                             "format": "date-time",
                             "nullable": true,
                             "type": "string"
-                          },
-                          "wilson_lower_bound": {
-                            "description": "Present when Protect find discovery is active (blend flag or optional filters).",
-                            "type": "number"
-                          },
-                          "protect_adjusted_lower_bound": {
-                            "description": "Wilson lower bound or Protect-blended score when discovery is active.",
-                            "type": "number"
-                          },
-                          "protect_supported": {
-                            "description": "Whether the seller origin is registered for vet402 Protect escrow.",
-                            "type": "boolean"
-                          },
-                          "capability_tags": {
-                            "description": "Inferred controlled tags for the listing (same rules as MCP find_x402_sellers).",
-                            "items": {
-                              "type": "string"
-                            },
-                            "type": "array"
                           },
                           "network": {
                             "nullable": true,

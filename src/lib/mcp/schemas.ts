@@ -324,8 +324,8 @@ export const verdictAlternativeSchema = z
   })
   .strict();
 
-/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). The same reads as check_x402_seller, laid out as the plan safePay follows. */
-export const safePayPlanInput = z.object({
+/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). Legacy input: identical to origin/main when protect flag is off. */
+export const safePayPlanInputLegacy = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
     .string()
@@ -333,6 +333,88 @@ export const safePayPlanInput = z.object({
     .optional()
     .describe(INPUT_TEXT.method),
 });
+
+/** Protect-enabled deployments may pass amount_usd when suggested_max_usd is absent. */
+export const safePayPlanInput = safePayPlanInputLegacy.extend({
+  amount_usd: z
+    .number()
+    .positive()
+    .max(1_000_000_000)
+    .nullish()
+    .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
+});
+
+/** Spec v2.2 §3.3(e): protect.reason_code (eight values; bridge_unavailable is E_PROTECT_UNAVAILABLE only). */
+export const SAFE_PAY_PROTECT_REASON_CODES = [
+  "eligible",
+  "seller_not_registered",
+  "warn_use_escrow",
+  "warn_unprotected",
+  "score_blocked",
+  "session_uneconomic",
+  "below_single_min",
+  "above_lite_max",
+] as const;
+
+const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
+  "find_x402_sellers",
+  "check_x402_seller",
+  "safe_pay_plan",
+  "check_after_payment",
+] as const;
+
+export function safePayPlanNextActionMcpTools(opts?: { includeTrustProfile?: boolean }): readonly string[] {
+  return opts?.includeTrustProfile
+    ? [...SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE, "get_agent_trust_profile"]
+    : SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE;
+}
+
+export function buildSafePayPlanNextActionSchema(opts?: { includeTrustProfile?: boolean }) {
+  const mcpTools = safePayPlanNextActionMcpTools(opts);
+  return z
+    .object({
+      action_kind: z.enum([
+        "call_mcp_tool",
+        "call_sdk_protect_pay",
+        "call_standard_x402",
+        "select_alternative",
+        "abort",
+      ]),
+      mcp_tool: z.enum(mcpTools as [string, ...string[]]).nullable(),
+      mcp_args: z.record(z.string(), z.unknown()).nullable(),
+      sdk_call: z
+        .object({
+          package: z.literal("@vet402/sdk"),
+          method: z.literal("protect_pay"),
+          mode: z.enum(["session-batch", "single-order"]),
+        })
+        .strict()
+        .nullable(),
+      protect_recommended: z.boolean(),
+      reason_code: z.string(),
+    })
+    .strict();
+}
+
+export const safePayPlanNextActionSchema = buildSafePayPlanNextActionSchema({ includeTrustProfile: true });
+
+export const safePayProtectBlockSchema = z
+  .object({
+    available: z.boolean(),
+    mode: z.enum(["session-batch", "single-order"]).nullable(),
+    reason_code: z.enum(SAFE_PAY_PROTECT_REASON_CODES),
+    protect_error_code: z.enum(["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN"]).nullable(),
+    fee_payer: z.literal("seller_deducted"),
+    fee_estimate_basis: z.enum(["single_order_exact", "session_batch_1usd_target", "unknown_price"]),
+    fee_base_units: z.string().regex(/^[0-9]+$/).nullable(),
+    fee_estimate_usd: z.string().regex(/^[0-9]+\.[0-9]{6}$/).nullable(),
+    session_batch_1usd_fee_usd: z.literal("0.010000"),
+    session_budget_min_usd: z.literal("0.500000"),
+    session_budget_max_usd: z.literal("5.000000"),
+    sdk_package: z.literal("@vet402/sdk"),
+    sdk_method: z.literal("protect_pay"),
+  })
+  .strict();
 
 export const safePayPlanAlternativeSchema = z
   .object({
@@ -347,7 +429,8 @@ export const safePayPlanAlternativeSchema = z
   })
   .strict();
 
-export const safePayPlanOutput = z
+/** Origin/main success JSON and tools/list outputSchema when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
+export const safePayPlanOutputLegacy = z
   .object({
     url: z.string(),
     canonical_url: z.string().nullable(),
@@ -368,11 +451,19 @@ export const safePayPlanOutput = z
     method_url: z.string(),
     as_of: z.string(),
     rules_version: z.string(),
-    next_action: nextActionV1Schema,
   })
   .strict();
 
-export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
+export function safePayPlanOutputProtect(opts?: { includeTrustProfile?: boolean }) {
+  return safePayPlanOutputLegacy.extend({
+    protect: safePayProtectBlockSchema.optional(),
+    next_action: buildSafePayPlanNextActionSchema(opts).optional(),
+  });
+}
+
+export const safePayPlanOutput = safePayPlanOutputProtect({ includeTrustProfile: true });
+
+export type SafePayPlanOutput = z.infer<typeof safePayPlanOutputLegacy>;
 
 export const requestPaymentApprovalInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
@@ -637,11 +728,7 @@ export const checkSellerOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
-    next_action: nextActionV1Schema.nullable(),
-    next_step: z
-      .string()
-      .nullable()
-      .describe("Plain-language guidance for humans (same content as before next_action was machine-readable)."),
+    next_action: z.string().nullable(),
     rules_version: z.string(),
     alternatives: z
       .array(verdictAlternativeSchema)
@@ -673,6 +760,15 @@ export const checkSellerOutput = z
       .describe(
         "Since 2026-12-09. How to watch seller hosts for payTo or verdict changes with a free API key (does not change recommendation).",
       ),
+  })
+  .strict();
+
+/** P1-4 funnel/ranking flags on: machine-readable next_action; legacy plain string moves to next_step. */
+export const checkSellerOutputTrustFunnel = checkSellerOutput
+  .omit({ next_action: true })
+  .extend({
+    next_step: z.string().nullable(),
+    next_action: nextActionV1Schema.nullable(),
   })
   .strict();
 

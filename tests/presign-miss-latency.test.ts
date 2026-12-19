@@ -72,7 +72,6 @@ function baseOutput(verified: boolean): CheckSellerOutput {
     method_url: "https://vet402.com/docs/methodology",
     as_of: "2026-11-28T00:00:00.000Z",
     truncated: false,
-    next_step: null,
     next_action: null,
     rules_version: "2026-11-13.1",
     alternatives: [],

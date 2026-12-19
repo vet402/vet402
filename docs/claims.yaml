@@ -3094,6 +3094,13 @@ claims:
     check: null
     why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
     verified_at: 2026-12-19
+  - id: mcp_safe_pay_plan_invalid_amount_usd
+    surface: src/lib/mcp/text.ts
+    quote: "amount_usd must be a number greater than 0 and at most 1000000000"
+    means: "SAFE_PAY_PLAN_PROTECT_ENABLED=true のとき MCP safe_pay_plan は amount_usd が正の有限数で 10^9 以下でない入力を invalid_amount_usd で拒否する（spec P1-3 §3.3(a'))。フラグ off では入力に amount_usd を載せず検証もしない"
+    check: null
+    why_unverifiable: "tests/protect-p1-3-safe-pay-plan.test.ts がフラグ off/on の挙動と行列を固定する"
+    verified_at: 2026-12-19
   - id: api_protect_bridge_trust_scope
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "Requires Bearer PROTECT_VET402_API_KEY"

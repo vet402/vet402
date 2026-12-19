@@ -5,7 +5,7 @@ import postgres from "postgres";
 import { createHash } from "node:crypto";
 import * as schema from "./schema";
 
-export type AppDatabase = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
+type AppDatabase = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
 
 let db: AppDatabase | null = null;
 /** getDb が drizzle / ドライバを新規に作った直後の ms。計測用で、1 回読み出すと 0 に戻る。 */
