@@ -75,6 +75,7 @@ import {
   CELO_CAIP2,
   CELO_CHAIN,
   MAX_PER_PURCHASE_UNITS,
+  alignAuthorizationToAcceptAmount,
   buildAuthorization,
   declaredPayTosFor,
   encodePaymentHeader,
@@ -196,6 +197,13 @@ import {
   type ArcGatewaySigned,
   type ArcGatewaySigner,
 } from "./arc-gateway";
+import {
+  assertPaymentIdentifierBuildable,
+  evmV2PaymentSignatureResource,
+  paymentIdentifierFromChallenge,
+  paymentIdentifierRequiredOnChallenge,
+  paymentShapeFromSentHeader,
+} from "./payment-signature-shape";
 import { createHash, randomBytes } from "node:crypto";
 import {
   BLIND_L1_USER_AGENT,
@@ -5598,6 +5606,40 @@ async function purchaseOne(input: {
     return { kind: "halted", settled: false, spent: 0n, haltReason: preSignHalt.reason, skipReason: "pre_sign_halt" };
   }
 
+  const challengeForPaymentHeader = { bodyText: firstBody, headers: first.headers };
+  const evmSeller402Resource =
+    challenge.x402Version === 2 ? gatewaySellerResource(challengeForPaymentHeader) : null;
+  const evmNeedsPaymentIdentifier =
+    challenge.x402Version === 2 && paymentIdentifierRequiredOnChallenge(challengeForPaymentHeader);
+  let evmPaymentShapeMeta: Record<string, unknown> | null = null;
+  const evmPaymentPath =
+    !(mppSelection && mppSelection.accept) &&
+    !isSolana &&
+    !isXrpl &&
+    !isStellar &&
+    !isHedera &&
+    !isArcGateway;
+  // Identifier check uses the nonce that will be signed. nowSec and validBefore
+  // are taken after funds commit, immediately before signing.
+  let evmPaymentNonce: string | null = null;
+  if (evmPaymentPath && evmNeedsPaymentIdentifier) {
+    evmPaymentNonce = `0x${randomBytes(32).toString("hex")}`;
+    try {
+      assertPaymentIdentifierBuildable(evmPaymentNonce.replace(/^0x/i, ""), challengeForPaymentHeader);
+    } catch (error) {
+      await releaseUnsignedReservation(db, reservation.rowId, {
+        status: "request_error",
+        rawResponseMeta: tagMeta({
+          phase: "pre_sign",
+          reason: "payment_identifier_unbuildable",
+          error: redactForLog(error),
+        }),
+      });
+      invalidateDecisionCache(candidate.id);
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "payment_identifier_unbuildable" };
+    }
+  }
+
   // ここから先は署名する。このバッチの残高の見積もりから差し引く（決済は非同期なので、
   // 成立を待たずに「使った」とみなす——過大に見積もって署名し続けないため）。
   // Gateway はウォレットの USDC ではなく、バッチ内の Gateway available から引く。
@@ -5828,21 +5870,59 @@ async function purchaseOne(input: {
       authNonce = gatewaySigned.authorization.nonce;
       header = gatewaySigned.header;
     } else {
-      const authorization = buildAuthorization({
+      const builtAuthorization = buildAuthorization({
         from: signAccount.address,
         to: accept.payTo,
         value: accept.amount,
         nowSec: Math.floor(Date.now() / 1000),
         maxTimeoutSeconds: accept.maxTimeoutSeconds,
       });
+      const authorization = alignAuthorizationToAcceptAmount(
+        evmPaymentNonce ? { ...builtAuthorization, nonce: evmPaymentNonce } : builtAuthorization,
+        accept.amount,
+      );
       authNonce = authorization.nonce;
       const { signature } = await signX402Payment({ account: signAccount, accept, authorization });
+      const evmAlignedResource =
+        challenge.x402Version === 2
+          ? evmV2PaymentSignatureResource({
+              resourceUrl: candidate.resourceUrl,
+              sellerResource: evmSeller402Resource,
+            })
+          : undefined;
+      const evmHeaderExtras =
+        challenge.x402Version === 2
+          ? {
+              ...(evmAlignedResource ? { resource: evmAlignedResource } : {}),
+              ...(evmNeedsPaymentIdentifier
+                ? {
+                    extensions: paymentIdentifierFromChallenge(
+                      authorization.nonce.replace(/^0x/i, ""),
+                      challengeForPaymentHeader,
+                    ),
+                  }
+                : {}),
+            }
+          : {};
       header = encodePaymentHeader({
         x402Version: challenge.x402Version,
         accept,
         payload: { signature, authorization },
         resourceUrl: candidate.resourceUrl,
+        ...evmHeaderExtras,
       });
+      if (challenge.x402Version === 2) {
+        const observed = paymentShapeFromSentHeader({
+          header,
+          sellerResource: evmSeller402Resource,
+          resourceUrl: candidate.resourceUrl,
+        });
+        evmPaymentShapeMeta = {
+          paymentIdentifierRequired: evmNeedsPaymentIdentifier,
+          paymentResourceDeclared: typeof evmSeller402Resource?.url === "string",
+          ...observed,
+        };
+      }
     }
     // 署名の直後に nonce を確定させる。ここから先で落ちても、行には
     // 「何に署名したか」が残る（予約行は既にあるので UPDATE）。
@@ -6224,6 +6304,7 @@ async function purchaseOne(input: {
       // census / retest の候補から来た行（2026-09-28）。どちらでもなければ鍵ごと無い。
       ...(selectionMeta ?? {}),
       ...(gatewayMeta ?? {}),
+      ...(evmPaymentShapeMeta ? { paymentShape: evmPaymentShapeMeta } : {}),
     };
     // 売り手から来た文字列（本文の先頭・受領証・tx）は pgSafeJson / pgSafeText を通す（2026-09-29）。通さないと
     // バイナリの本文の U+0000 で UPDATE ごと落ち、払った後の行が tx も HTTP status も無い settle_failed になった。

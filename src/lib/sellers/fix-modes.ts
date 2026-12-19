@@ -76,6 +76,15 @@ import { declaredInputWasSent, paidAnswerNamesInputError } from "@/lib/sellers/s
 import { L1_REQUEST_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 import { PAYER_FUNDS_GATE_SINCE, payerFundsAtSigning, type FundsAtSigning } from "@/lib/observatory/payer-balance-history";
 import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words";
+import {
+  paidAnswerHasAmountEnglish,
+  paymentAmountEnglishWithAlignedAmountOnRow,
+  paymentAmountRecordedUnalignedOnRow,
+  paymentEnvelopeFactsIncomplete,
+  paymentIdentifierSentButRequiredOnRow,
+  paymentResourceEchoedMismatchOnRow,
+  paymentResourceUrlAlignedOnRow,
+} from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
 export type FixSide = "seller" | "vet402" | "unsorted" | "not_bought";
@@ -303,6 +312,14 @@ const BASE_FIX_MODES: readonly FixMode[] = [
     key: "vet402_error",
     title: "vet402's own run did not finish",
     what: "vet402's request did not complete on its side (its run was cut off, or a step failed inside vet402).",
+    fix: NOTHING_FOR_SELLER,
+    side: "vet402",
+    effort: 1,
+  },
+  {
+    key: "payment_envelope_shape",
+    title: "vet402 sent the wrong payment envelope",
+    what: "vet402 signed the payment, but the PAYMENT-SIGNATURE shape did not match what the seller's 402 declared. Examples include copying the wrong resource, omitting a required payment-identifier extension, or authorizing less than the quoted accept amount.",
     fix: NOTHING_FOR_SELLER,
     side: "vet402",
     effort: 1,
@@ -889,6 +906,13 @@ function paidMode(code: number | null, settled: boolean): string {
 }
 
 const REJECTED_INPUT_HTTP = new Set([400, 404, 415, 422]);
+const ALIGNED_URL_UNSORTED_HTTP = new Set([400, 402, 422]);
+
+/** 入金済み: settle 成立、または行に tx がある。 */
+function paymentDepositedOnRow(r: Pick<SellerRowFacts, "status" | "txHash">): boolean {
+  if (r.status === "settled") return true;
+  return r.txHash !== null && r.txHash !== "";
+}
 
 /** held_reason settled_4xx のうち、売り手側に置く前の証拠 (a)〜(e) と 400/422・入力検証の応答を全部満たす行（S1-1・Base のみ）。 */
 function isSettledSellerFixableInput(r: SellerRowFacts, ev: SellerSideEvidence): boolean {
@@ -913,6 +937,36 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
   if (isQueryNotSent(r)) return "query_not_sent";
   if (VET402_LIMIT_STATUSES.has(r.status)) return "vet402_limit";
   if (VET402_ERROR_STATUSES.has(r.status)) return "vet402_error";
+  // Attribution table (first match wins). Deposited rows and HTTP 200 stay traditional.
+  if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
+    const keepTraditionalEnvelopeClass =
+      paymentIdentifierSentButRequiredOnRow(r.meta) ||
+      paymentResourceEchoedMismatchOnRow(r.meta) ||
+      paymentAmountEnglishWithAlignedAmountOnRow(r.meta);
+    if (!keepTraditionalEnvelopeClass) {
+      if (
+        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
+        paymentAmountRecordedUnalignedOnRow(r.meta) &&
+        paidAnswerHasAmountEnglish(r.meta)
+      ) {
+        return "payment_envelope_shape";
+      }
+      if (
+        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
+        paymentEnvelopeFactsIncomplete(r.meta)
+      ) {
+        return "payment_envelope_shape";
+      }
+      // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
+      // keepTraditional 以外は本文を見ずにここへ落とす。
+      if (
+        paymentResourceUrlAlignedOnRow(r.meta) &&
+        ALIGNED_URL_UNSORTED_HTTP.has(r.httpStatusPaid ?? -1)
+      ) {
+        return "other";
+      }
+    }
+  }
   // 判定保留・課金なし（S1-1: settled_4xx だけ、証拠 (a)〜(e) を満たす入力検証 400/422 が seller 側）
   if (held === "settled_4xx") {
     if (isSettledSellerFixableInput(r, ev)) return "seller_fixable_input";

@@ -973,6 +973,15 @@ export function buildAuthorization(input: {
   };
 }
 
+/** 署名前に authorization.value を live accept.amount に揃える（EVM exact）。 */
+export function alignAuthorizationToAcceptAmount(
+  authorization: Eip3009Authorization,
+  acceptAmount: string,
+): Eip3009Authorization {
+  if (authorization.value === acceptAmount) return authorization;
+  return { ...authorization, value: acceptAmount };
+}
+
 /**
  * この accept で**実際に署名できるか**（2026-09-04 監査 P1-2）。
  *
@@ -1076,10 +1085,13 @@ export function encodePaymentHeader(input: {
     | { transaction: string };
   resourceUrl: string;
   /**
-   * v2 only. The seller's 402 `resource`, copied as is. Only the Arc Gateway rail passes it
-   * (arc-gateway.ts gatewaySellerResource). Left out, the header keeps `{ url: resourceUrl }`.
+   * v2 only. Optional resource object for PAYMENT-SIGNATURE. EVM exact passes this only
+   * when the 402 resource.url differs from resourceUrl, and then only `{ url }`.
+   * Left out, the header keeps `{ url: resourceUrl }`.
    */
   resource?: Record<string, unknown>;
+  /** v2 only. Copied onto the PAYMENT-SIGNATURE root (for example payment-identifier). */
+  extensions?: Record<string, unknown>;
 }): { headerName: string; headerValue: string } {
   const { x402Version, accept, payload, resourceUrl } = input;
   if (x402Version === 1) {
@@ -1110,6 +1122,7 @@ export function encodePaymentHeader(input: {
       ...(accept.extra !== undefined ? { extra: accept.extra } : {}),
     },
     payload,
+    ...(input.extensions !== undefined ? { extensions: input.extensions } : {}),
   };
   return {
     headerName: "PAYMENT-SIGNATURE",

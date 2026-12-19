@@ -154,6 +154,29 @@ export function arcGatewayAcceptOf(raw: unknown): ChallengeAccept | null {
 export const GATEWAY_RESOURCE_MAX_BYTES = 4096;
 
 /**
+ * The x402 payment-challenge JSON document (PAYMENT-REQUIRED header first, then the body),
+ * using the same order as `parseChallenge`.
+ */
+export function challengeDocumentOf(input: { bodyText: string; headers: Headers }): unknown | null {
+  const headerB64 = input.headers.get("PAYMENT-REQUIRED");
+  if (headerB64 && parseChallenge({ bodyText: "", headers: new Headers({ "PAYMENT-REQUIRED": headerB64 }) })) {
+    try {
+      return JSON.parse(Buffer.from(headerB64, "base64").toString("utf8"));
+    } catch {
+      return null;
+    }
+  }
+  if (input.bodyText && parseChallenge({ bodyText: input.bodyText, headers: new Headers() })) {
+    try {
+      return JSON.parse(input.bodyText);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
  * The `resource` of the 402 document parseChallenge read the accepts from (PAYMENT-REQUIRED
  * header first, then the body), copied as is. A relative url is not rewritten: Circle's
  * GatewayClient and the x402 reference client send `paymentRequired.resource` unchanged.
@@ -161,21 +184,7 @@ export const GATEWAY_RESOURCE_MAX_BYTES = 4096;
  * keeps `{ url: resourceUrl }`.
  */
 export function gatewaySellerResource(input: { bodyText: string; headers: Headers }): Record<string, unknown> | null {
-  let doc: unknown = undefined;
-  const headerB64 = input.headers.get("PAYMENT-REQUIRED");
-  if (headerB64 && parseChallenge({ bodyText: "", headers: new Headers({ "PAYMENT-REQUIRED": headerB64 }) })) {
-    try {
-      doc = JSON.parse(Buffer.from(headerB64, "base64").toString("utf8"));
-    } catch {
-      return null;
-    }
-  } else if (input.bodyText && parseChallenge({ bodyText: input.bodyText, headers: new Headers() })) {
-    try {
-      doc = JSON.parse(input.bodyText);
-    } catch {
-      return null;
-    }
-  }
+  const doc = challengeDocumentOf(input);
   const resource = asRecord(asRecord(doc)?.resource);
   if (!resource) return null;
   const json = JSON.stringify(resource);

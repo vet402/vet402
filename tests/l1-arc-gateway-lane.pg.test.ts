@@ -459,7 +459,7 @@ if (!TEST_DB) {
       assert.equal((await ledger(BASE_URL)).length, 0);
     });
 
-    await t.test("Gateway の resource は 402 の文書のまま返す。文書に無ければ絶対 URL。Base は今までどおり", async () => {
+    await t.test("Gateway の resource は 402 の文書のまま返す。文書に無ければ絶対 URL。Base は url が違うときだけ宣言 url に合わせる", async () => {
       const docResource = { url: "/apis/v2/apollo/emailer_campaigns/search", mimeType: "application/json", description: "Paid resource" };
       await seed([GW_URL, BASE_URL]);
       process.env.OBSERVATORY_ARC_GATEWAY_L1_ENABLED = "true";
@@ -471,7 +471,7 @@ if (!TEST_DB) {
       assert.deepEqual(gwPaid[0]?.resource, docResource);
       const basePaid = w.seen.filter((s) => s.url === BASE_URL && s.paid);
       assert.equal(basePaid.length, 1);
-      assert.deepEqual(basePaid[0]?.resource, { url: BASE_URL });
+      assert.deepEqual(basePaid[0]?.resource, { url: docResource.url });
 
       await seed([GW_URL]);
       const bare = wall();
