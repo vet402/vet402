@@ -67,15 +67,16 @@ const bodySchema = z
   .strict();
 
 export async function POST(request: NextRequest) {
-  const gate = await publicRateLimit(request, "verify-agreed-terms", RL_LIMIT, RL_WINDOW_MS);
-  if (!gate.ok) return gate.response;
-
+  // Flag first: with the flag off this route answers without consuming the IP limit, so it never reads the DB.
   if (!protectAgreedTermsEnabled()) {
     return NextResponse.json(
       { error: "agreed_terms_disabled" },
-      { status: 403, headers: { ...gate.headers, "Cache-Control": "no-store" } },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
     );
   }
+
+  const gate = await publicRateLimit(request, "verify-agreed-terms", RL_LIMIT, RL_WINDOW_MS);
+  if (!gate.ok) return gate.response;
 
   const raw = await readBodyCapped(request);
   if (raw === null) {

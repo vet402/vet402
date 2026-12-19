@@ -184,3 +184,64 @@ test("protect-bridge agreed-terms-evaluate accepts a valid quote when flag and J
   assert.equal(body.type, "agreed_terms_evaluate.v1");
   assert.equal(body.valid, true);
 });
+/** Any property read on the injected DB counts as a touch, and any call fails as an unreachable DB would. */
+function makeDbSpy() {
+  const spy = { touches: 0 };
+  const fail = () => {
+    throw new Error("db spy: unreachable");
+  };
+  const handler: ProxyHandler<object> = {
+    get() {
+      spy.touches += 1;
+      return new Proxy(fail, handler);
+    },
+    apply() {
+      spy.touches += 1;
+      throw new Error("db spy: unreachable");
+    },
+  };
+  return { spy, db: new Proxy(fail, handler) };
+}
+
+function flagOffProbeRequest(): NextRequest {
+  return new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-real-ip": "203.0.113.10" },
+    body: "{}",
+  });
+}
+
+test("POST /api/v1/verify-agreed-terms with flag off answers 403 before the IP limit and never touches the DB", async () => {
+  const { __setDbForTests } = await import("@/lib/db/client");
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
+  setEnv("DATABASE_URL", "postgres://probe:probe@127.0.0.1:1/unreachable");
+  const { spy, db } = makeDbSpy();
+  __setDbForTests(db);
+  try {
+    const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+    const res = await POST(flagOffProbeRequest());
+    assert.equal(res.status, 403);
+    const body = (await res.json()) as { error?: string };
+    assert.equal(body.error, "agreed_terms_disabled");
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    assert.equal(spy.touches, 0);
+  } finally {
+    __setDbForTests(null);
+  }
+});
+
+test("the DB spy above does see the IP limit when the flag is on (control for the flag-off case)", async () => {
+  const { __setDbForTests } = await import("@/lib/db/client");
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  setEnv("DATABASE_URL", "postgres://probe:probe@127.0.0.1:1/unreachable");
+  const { spy, db } = makeDbSpy();
+  __setDbForTests(db);
+  try {
+    const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+    const res = await POST(flagOffProbeRequest());
+    assert.notEqual(res.status, 403);
+    assert.ok(spy.touches > 0);
+  } finally {
+    __setDbForTests(null);
+  }
+});
