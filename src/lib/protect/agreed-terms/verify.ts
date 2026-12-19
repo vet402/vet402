@@ -93,91 +93,147 @@ export type VerifyAgreedTermsCaptureInput = {
   now_unix: number;
 };
 
+type ParsedAgreedTerms = NonNullable<ReturnType<typeof parseAgreedTermsMessage>>;
+
+type FormatOk = { ok: true; now: Date; parsed: ParsedAgreedTerms };
+type FormatFail = { ok: false; response: AgreedTermsVerifyResponse };
+
+export const agreedTermsVerifyStages = {
+  checkFormat(input: VerifyAgreedTermsCaptureInput): FormatOk | FormatFail {
+    const now = new Date(input.now_unix * 1000);
+    const { terms } = input;
+    if (terms.type !== "agreed_terms.v1") {
+      return { ok: false, response: fail("agreed_terms_malformed", null, now) };
+    }
+    const m = terms.message;
+    if (
+      !HEX32.test(m.paymentInfoHash) ||
+      !HEX32.test(m.declarationHash) ||
+      !HEX32.test(m.quoteRef) ||
+      !EVM_ADDR.test(m.buyerAgent) ||
+      !EVM_ADDR.test(m.sellerAgreementKey) ||
+      !/^[0-9]+$/.test(m.price) ||
+      !/^[0-9]+$/.test(m.deadline) ||
+      !/^[0-9]+$/.test(m.chainId) ||
+      !HEX_SIG.test(terms.buyer_signature) ||
+      !HEX_SIG.test(terms.seller_signature)
+    ) {
+      return { ok: false, response: fail("agreed_terms_malformed", null, now) };
+    }
+
+    const parsed = parseAgreedTermsMessage(m);
+    if (!parsed) return { ok: false, response: fail("agreed_terms_malformed", null, now) };
+    if (!checksumAddressOk(m.buyerAgent) || !checksumAddressOk(m.sellerAgreementKey)) {
+      throw new AgreedTermsInvalidInput();
+    }
+    if (parsed.chainId > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return { ok: false, response: fail("agreed_terms_malformed", null, now) };
+    }
+    return { ok: true, now, parsed };
+  },
+
+  async checkDualSignatures(
+    terms: SignedAgreedTermsV1,
+    parsed: ParsedAgreedTerms,
+    now: Date,
+  ): Promise<AgreedTermsVerifyResponse | null> {
+    const buyerRecovered = await recoverSigner(parsed, terms.buyer_signature as Hex);
+    const sellerRecovered = await recoverSigner(parsed, terms.seller_signature as Hex);
+    const buyerOk =
+      buyerRecovered !== null && getAddress(buyerRecovered) === getAddress(parsed.buyerAgent);
+    const sellerOk =
+      sellerRecovered !== null &&
+      getAddress(sellerRecovered) === getAddress(parsed.sellerAgreementKey);
+
+    if (!buyerOk) {
+      return fail("agreed_terms_buyer_signature_invalid", "E_SIGNATURE", now, {
+        buyer_signature_ok: false,
+        seller_signature_ok: sellerOk ? true : false,
+      });
+    }
+    if (!sellerOk) {
+      return fail("agreed_terms_seller_signature_invalid", "E_SIGNATURE", now, {
+        buyer_signature_ok: true,
+        seller_signature_ok: false,
+      });
+    }
+    return null;
+  },
+
+  checkHashAndChain(
+    input: VerifyAgreedTermsCaptureInput,
+    parsed: ParsedAgreedTerms,
+    now: Date,
+  ): AgreedTermsVerifyResponse | null {
+    const m = input.terms.message;
+    if (!input.payment_info_hash || !HEX32.test(input.payment_info_hash)) {
+      return fail("agreed_terms_malformed", null, now);
+    }
+    if (input.payment_info_hash.toLowerCase() !== m.paymentInfoHash.toLowerCase()) {
+      return fail("agreed_terms_payment_info_mismatch", null, now);
+    }
+
+    if (!input.chain_id || !/^[0-9]+$/.test(input.chain_id)) {
+      return fail("agreed_terms_malformed", null, now);
+    }
+    if (BigInt(input.chain_id) !== parsed.chainId) {
+      return fail("agreed_terms_chain_mismatch", null, now);
+    }
+    return null;
+  },
+
+  checkDeadline(
+    input: VerifyAgreedTermsCaptureInput,
+    parsed: ParsedAgreedTerms,
+    now: Date,
+  ): AgreedTermsVerifyResponse | null {
+    const nowUnix = BigInt(input.now_unix);
+    if (nowUnix > parsed.deadline) {
+      return fail("agreed_terms_expired", "E_QUOTE_EXPIRED", now);
+    }
+    return null;
+  },
+
+  checkAmountBounds(
+    input: VerifyAgreedTermsCaptureInput,
+    parsed: ParsedAgreedTerms,
+    now: Date,
+  ): AgreedTermsVerifyResponse | null {
+    if (input.capture_amount_base > parsed.price) {
+      return fail("agreed_terms_capture_exceeds_price", "SPEC_GAP", now, {
+        within_price_bounds: false,
+      });
+    }
+    if (parsed.price > input.payment_info_max_amount_base) {
+      return fail("agreed_terms_price_exceeds_max", "SPEC_GAP", now, {
+        within_price_bounds: false,
+      });
+    }
+    return null;
+  },
+};
+
 export async function verifyAgreedTermsCapture(
   input: VerifyAgreedTermsCaptureInput,
 ): Promise<AgreedTermsVerifyResponse> {
-  const now = new Date(input.now_unix * 1000);
-  const { terms } = input;
-  if (terms.type !== "agreed_terms.v1") {
-    return fail("agreed_terms_malformed", null, now);
-  }
-  const m = terms.message;
-  if (
-    !HEX32.test(m.paymentInfoHash) ||
-    !HEX32.test(m.declarationHash) ||
-    !HEX32.test(m.quoteRef) ||
-    !EVM_ADDR.test(m.buyerAgent) ||
-    !EVM_ADDR.test(m.sellerAgreementKey) ||
-    !/^[0-9]+$/.test(m.price) ||
-    !/^[0-9]+$/.test(m.deadline) ||
-    !/^[0-9]+$/.test(m.chainId) ||
-    !HEX_SIG.test(terms.buyer_signature) ||
-    !HEX_SIG.test(terms.seller_signature)
-  ) {
-    return fail("agreed_terms_malformed", null, now);
-  }
+  const format = agreedTermsVerifyStages.checkFormat(input);
+  if (!format.ok) return format.response;
 
-  const parsed = parseAgreedTermsMessage(m);
-  if (!parsed) return fail("agreed_terms_malformed", null, now);
-  if (!checksumAddressOk(m.buyerAgent) || !checksumAddressOk(m.sellerAgreementKey)) {
-    throw new AgreedTermsInvalidInput();
-  }
+  const signatureFail = await agreedTermsVerifyStages.checkDualSignatures(
+    input.terms,
+    format.parsed,
+    format.now,
+  );
+  if (signatureFail) return signatureFail;
 
-  if (!input.payment_info_hash || !HEX32.test(input.payment_info_hash)) {
-    return fail("agreed_terms_malformed", null, now);
-  }
-  if (input.payment_info_hash.toLowerCase() !== m.paymentInfoHash.toLowerCase()) {
-    return fail("agreed_terms_payment_info_mismatch", null, now);
-  }
+  const hashChainFail = agreedTermsVerifyStages.checkHashAndChain(input, format.parsed, format.now);
+  if (hashChainFail) return hashChainFail;
 
-  if (!input.chain_id || !/^[0-9]+$/.test(input.chain_id)) {
-    return fail("agreed_terms_malformed", null, now);
-  }
-  if (BigInt(input.chain_id) !== parsed.chainId) {
-    return fail("agreed_terms_chain_mismatch", null, now);
-  }
-  if (parsed.chainId > BigInt(Number.MAX_SAFE_INTEGER)) {
-    return fail("agreed_terms_malformed", null, now);
-  }
+  const deadlineFail = agreedTermsVerifyStages.checkDeadline(input, format.parsed, format.now);
+  if (deadlineFail) return deadlineFail;
 
-  const nowUnix = BigInt(input.now_unix);
-  if (nowUnix > parsed.deadline) {
-    return fail("agreed_terms_expired", "E_QUOTE_EXPIRED", now);
-  }
+  const boundsFail = agreedTermsVerifyStages.checkAmountBounds(input, format.parsed, format.now);
+  if (boundsFail) return boundsFail;
 
-  if (input.capture_amount_base > parsed.price) {
-    return fail("agreed_terms_capture_exceeds_price", "SPEC_GAP", now, {
-      within_price_bounds: false,
-    });
-  }
-  if (parsed.price > input.payment_info_max_amount_base) {
-    return fail("agreed_terms_price_exceeds_max", "SPEC_GAP", now, {
-      within_price_bounds: false,
-    });
-  }
-
-  const buyerRecovered = await recoverSigner(parsed, terms.buyer_signature as Hex);
-  const sellerRecovered = await recoverSigner(parsed, terms.seller_signature as Hex);
-  const buyerOk =
-    buyerRecovered !== null && getAddress(buyerRecovered) === getAddress(parsed.buyerAgent);
-  const sellerOk =
-    sellerRecovered !== null &&
-    getAddress(sellerRecovered) === getAddress(parsed.sellerAgreementKey);
-
-  if (!buyerOk) {
-    return fail("agreed_terms_buyer_signature_invalid", "E_SIGNATURE", now, {
-      within_price_bounds: true,
-      buyer_signature_ok: false,
-      seller_signature_ok: sellerOk ? true : false,
-    });
-  }
-  if (!sellerOk) {
-    return fail("agreed_terms_seller_signature_invalid", "E_SIGNATURE", now, {
-      within_price_bounds: true,
-      buyer_signature_ok: true,
-      seller_signature_ok: false,
-    });
-  }
-
-  return ok(now);
+  return ok(format.now);
 }

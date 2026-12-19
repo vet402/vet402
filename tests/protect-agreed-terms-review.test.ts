@@ -659,3 +659,174 @@ test("review low 1: public protect_error_code list equals the codes implementati
 
   assert.deepEqual([...produced].sort(), publicCodes);
 });
+
+function unsignedEvaluateBody(opts: {
+  deadline: string;
+  capture: string;
+  price?: string;
+  max?: string;
+}) {
+  const price = opts.price ?? "100";
+  return {
+    agreed_terms: {
+      type: "agreed_terms.v1" as const,
+      message: {
+        paymentInfoHash: PAYMENT_HASH,
+        price,
+        declarationHash: `0x${"22".repeat(32)}`,
+        deadline: opts.deadline,
+        buyerAgent: BUYER.address,
+        sellerAgreementKey: SELLER.address,
+        quoteRef: `0x${"33".repeat(32)}`,
+        chainId: "8453",
+      },
+      buyer_signature: "0x11",
+      seller_signature: "0x22",
+    },
+    capture_amount_base: opts.capture,
+    payment_info_max_amount_base: opts.max ?? price,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+  };
+}
+
+test("review mid 1 r_d: unsigned deadline 1 returns E_SIGNATURE, not E_QUOTE_EXPIRED", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.81" },
+      body: JSON.stringify(unsignedEvaluateBody({ deadline: "1", capture: "100" })),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const out = (await res.json()) as {
+    valid?: boolean;
+    reason_code?: string;
+    protect_error_code?: string;
+  };
+  assert.equal(out.valid, false);
+  assert.equal(out.protect_error_code, "E_SIGNATURE");
+  assert.notEqual(out.protect_error_code, "E_QUOTE_EXPIRED");
+  assert.notEqual(out.reason_code, "agreed_terms_expired");
+});
+
+test("review mid 1 r_d: unsigned capture above price returns E_SIGNATURE, not a bound code", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.82" },
+      body: JSON.stringify(
+        unsignedEvaluateBody({
+          deadline: String(Math.floor(Date.now() / 1000) + 3600),
+          capture: "101",
+          price: "100",
+        }),
+      ),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const out = (await res.json()) as {
+    valid?: boolean;
+    reason_code?: string;
+    protect_error_code?: string;
+  };
+  assert.equal(out.valid, false);
+  assert.equal(out.protect_error_code, "E_SIGNATURE");
+  assert.notEqual(out.reason_code, "agreed_terms_capture_exceeds_price");
+});
+
+test("review mid 1 r_d: later verify stages are not called after an earlier stage fails", async () => {
+  const { mock } = await import("node:test");
+  const verifyMod = await import("@/lib/protect/agreed-terms/verify");
+  const stages = verifyMod.agreedTermsVerifyStages;
+  const spies = {
+    format: mock.method(stages, "checkFormat"),
+    signatures: mock.method(stages, "checkDualSignatures"),
+    hashChain: mock.method(stages, "checkHashAndChain"),
+    deadline: mock.method(stages, "checkDeadline"),
+    bounds: mock.method(stages, "checkAmountBounds"),
+  };
+  try {
+    const now = 1_700_000_000;
+    const validTerms = await signedTerms(now + 3600);
+    const base = {
+      capture_amount_base: CAPTURE,
+      payment_info_max_amount_base: MAX_AMOUNT,
+      payment_info_hash: PAYMENT_HASH,
+      chain_id: "8453",
+      now_unix: now,
+    };
+
+    await verifyAgreedTermsCapture({
+      ...base,
+      terms: { ...validTerms, type: "agreed_terms.v0" as "agreed_terms.v1" },
+    });
+    assert.equal(spies.format.mock.callCount(), 1);
+    assert.equal(spies.signatures.mock.callCount(), 0);
+    assert.equal(spies.hashChain.mock.callCount(), 0);
+    assert.equal(spies.deadline.mock.callCount(), 0);
+    assert.equal(spies.bounds.mock.callCount(), 0);
+
+    spies.format.mock.resetCalls();
+    await verifyAgreedTermsCapture({
+      ...base,
+      terms: { ...validTerms, buyer_signature: "0x11", seller_signature: "0x22" },
+    });
+    assert.equal(spies.format.mock.callCount(), 1);
+    assert.equal(spies.signatures.mock.callCount(), 1);
+    assert.equal(spies.hashChain.mock.callCount(), 0);
+    assert.equal(spies.deadline.mock.callCount(), 0);
+    assert.equal(spies.bounds.mock.callCount(), 0);
+
+    spies.format.mock.resetCalls();
+    spies.signatures.mock.resetCalls();
+    await verifyAgreedTermsCapture({
+      ...base,
+      terms: validTerms,
+      payment_info_hash: `0x${"ff".repeat(32)}`,
+    });
+    assert.equal(spies.format.mock.callCount(), 1);
+    assert.equal(spies.signatures.mock.callCount(), 1);
+    assert.equal(spies.hashChain.mock.callCount(), 1);
+    assert.equal(spies.deadline.mock.callCount(), 0);
+    assert.equal(spies.bounds.mock.callCount(), 0);
+
+    spies.format.mock.resetCalls();
+    spies.signatures.mock.resetCalls();
+    spies.hashChain.mock.resetCalls();
+    await verifyAgreedTermsCapture({
+      ...base,
+      terms: await signedTerms(now - 1),
+    });
+    assert.equal(spies.format.mock.callCount(), 1);
+    assert.equal(spies.signatures.mock.callCount(), 1);
+    assert.equal(spies.hashChain.mock.callCount(), 1);
+    assert.equal(spies.deadline.mock.callCount(), 1);
+    assert.equal(spies.bounds.mock.callCount(), 0);
+
+    spies.format.mock.resetCalls();
+    spies.signatures.mock.resetCalls();
+    spies.hashChain.mock.resetCalls();
+    spies.deadline.mock.resetCalls();
+    await verifyAgreedTermsCapture({
+      ...base,
+      terms: validTerms,
+      capture_amount_base: PRICE + 1n,
+    });
+    assert.equal(spies.format.mock.callCount(), 1);
+    assert.equal(spies.signatures.mock.callCount(), 1);
+    assert.equal(spies.hashChain.mock.callCount(), 1);
+    assert.equal(spies.deadline.mock.callCount(), 1);
+    assert.equal(spies.bounds.mock.callCount(), 1);
+  } finally {
+    spies.format.mock.restore();
+    spies.signatures.mock.restore();
+    spies.hashChain.mock.restore();
+    spies.deadline.mock.restore();
+    spies.bounds.mock.restore();
+  }
+});
