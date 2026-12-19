@@ -13,6 +13,13 @@ export async function loadProtectAffiliatedLists(): Promise<Extract<AffiliatedLi
   return verifiedEmptyAffiliatedListsState();
 }
 
+export function filterProtectRowsForOrigins(
+  rows: readonly ProtectOutcomeRow[],
+  origins: ReadonlySet<string>,
+): ProtectOutcomeRow[] {
+  return rows.filter((row) => origins.has(row.origin));
+}
+
 export function countProtectVerdicts(
   rows: readonly ProtectOutcomeRow[],
   affiliatedLists: Extract<AffiliatedListsState, { ok: true }>,

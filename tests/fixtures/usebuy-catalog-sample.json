@@ -1,0 +1,44 @@
+{
+  "service": "usebuy-gateway",
+  "payment": {
+    "protocol": "x402",
+    "scheme": "exact",
+    "network": "celo",
+    "chainId": 42220,
+    "payTo": "0x20faAca5F980E29639A0FCC6dcA6988E18ed333B",
+    "tokens": [
+      {
+        "symbol": "USDC",
+        "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+        "decimals": 6
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "id": "youtube.videos.search",
+      "title": "Search YouTube videos",
+      "description": "Search public YouTube videos by keyword.",
+      "available": true,
+      "method": "POST",
+      "url": "https://gateway.usebuy.ai/v1/social/youtube/videos/search",
+      "price": { "usd": "0.005", "atomic": "5000" }
+    },
+    {
+      "id": "x.posts.search",
+      "title": "Search X posts",
+      "available": false,
+      "method": "POST",
+      "url": "https://gateway.usebuy.ai/v1/social/x/posts/search",
+      "price": { "usd": "0.005", "atomic": "5000" }
+    },
+    {
+      "id": "reddit.posts.search",
+      "title": "Search Reddit",
+      "available": true,
+      "method": "POST",
+      "url": "https://gateway.usebuy.ai/v1/social/reddit/posts/search",
+      "price": { "usd": "0.005", "atomic": "5000" }
+    }
+  ]
+}

@@ -21,6 +21,7 @@ test("signature_envelope uses 0x hex and excludes signature from JCS input", () 
     listings_n: 0,
     distinct_settled_30d: 0,
     price_usd: null,
+    price_eurc: null,
     delivered_rate_30d: null,
     effective_price_median_usd: null,
     delivered_per_dollar: null,

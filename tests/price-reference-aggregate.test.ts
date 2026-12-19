@@ -2,20 +2,21 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
 
+const usdPurchase = (amountMicro: bigint, delivered = true) => ({
+  endpointId: "a",
+  status: "settled" as const,
+  httpStatusPaid: delivered ? 200 : 500,
+  payloadNonEmpty: true,
+  amountMicro,
+  eurcMicro: null,
+});
+
 test("k-anonymity masks price fields when listings or distinct settled are low", () => {
   const out = buildBucketAggregate({
     input: { use_bucket: "weather", network: null },
     listings_n: 2,
     distinct_settled_30d: 15,
-    purchases: [
-      {
-        endpointId: "a",
-        status: "settled",
-        httpStatusPaid: 200,
-        payloadNonEmpty: true,
-        amountMicro: 1_000_000n,
-      },
-    ],
+    purchases: [usdPurchase(1_000_000n)],
     protectPass: 0,
     protectFail: 0,
   });
@@ -33,6 +34,7 @@ test("effective price uses median over delivered rate when sample is sufficient"
     httpStatusPaid: i < 3 ? 200 : 500,
     payloadNonEmpty: true,
     amountMicro,
+    eurcMicro: null,
   }));
   const out = buildBucketAggregate({
     input: { use_bucket: "weather", network: null },
@@ -75,6 +77,7 @@ test("ok without convertible purchase amounts stays insufficient_sample", () => 
         httpStatusPaid: 200,
         payloadNonEmpty: true,
         amountMicro: null,
+        eurcMicro: null,
       },
     ],
     protectPass: 0,
@@ -82,4 +85,54 @@ test("ok without convertible purchase amounts stays insufficient_sample", () => 
   });
   assert.equal(out.status, "insufficient_sample");
   assert.equal(out.price_usd, null);
+});
+
+test("EURC settled does not lower USD delivered_rate or effective price", () => {
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    purchases: [
+      usdPurchase(1_000_000n, true),
+      {
+        endpointId: "eurc",
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        amountMicro: null,
+        eurcMicro: 2_000_000n,
+      },
+    ],
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.delivered_rate_30d, 1);
+  assert.equal(out.price_usd!.median, "1.000000");
+  assert.equal(out.effective_price_median_usd, "1.000000");
+  assert.equal(out.price_eurc!.median, "2.000000");
+});
+
+test("EURC-only settled can yield ok with price_eurc and null USD delivery metrics", () => {
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    purchases: [
+      {
+        endpointId: "e1",
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        amountMicro: null,
+        eurcMicro: 1_500_000n,
+      },
+    ],
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.price_usd, null);
+  assert.equal(out.price_eurc!.median, "1.500000");
+  assert.equal(out.delivered_rate_30d, null);
 });

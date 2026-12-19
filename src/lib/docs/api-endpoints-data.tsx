@@ -382,7 +382,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/v1/price-reference?use_bucket=weather",
     note: "Key-less signed price_reference.v1 for a capability use_bucket (16 allowed tags). Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample and price fields are null. Optional network (CAIP-2, for example eip155:8453) limits listings and purchases to that network; listings without a network are omitted when network is set. MCP get_price_reference returns the same JSON. No key and no charge.",
-    response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
+    response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "price_eurc": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
   },
   {
     method: "GET",
@@ -452,6 +452,12 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     path: "/api/v1/sellers/priority-retest?id=<id>",
     note: "The status of one paid priority re-measure, for whoever holds the id from the 200 answer of the POST. No API key. Fields: status (pending, l0_done, done, expired or refused), requested_at, l0_due_at, l1_due_at, l0_done_at, closed_at (the time of the purchase for done, otherwise null), refund_by (expired or refused only, 7 days after requested_at), evidence_purchase_id (the paid L1 attempt made for this request, or null) and payment (settled, unknown or reserved). It returns no payer and no transaction. It also works while the paid route is paused. An id that is not a UUID answers 400 invalid_id and an unknown id answers 404 not_found. 30 requests per minute per IP.",
     response: `{ "id": "…", "status": "done", "requested_at": "…", "closed_at": "…", "refund_by": null, "evidence_purchase_id": "…", "payment": "settled" }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/agent-trust?origin=https://api.exa.ai",
+    note: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on (default off returns 403 agent_trust_profile_disabled). ERC-8004 agentId, seller origin, or payTo on Base (chain default eip155:8453). Pass at least one of agentId, origin, or payTo. Includes catalog listings with ALLOW/WARN/BLOCK, Protect evidence bounds, and an Ed25519 signature envelope (RFC 8785 JCS, keys at /.well-known/vet402-keys.json). 30 requests per minute per IP.",
+    response: `{ "type": "agent_trust_profile.v1", "query": { "agentId": null, "chain": "eip155:8453", "origin": "https://api.exa.ai", "payTo": null }, "identities": [], "listings": [], "erc8004_feedback_summary": { "verified_paid": 0, "mismatch": 0, "no_proof": 0, "unfetchable": 0 }, "aggregate": { "overall_verdict": "UNKNOWN", "delivered_rate_30d": null, "wilson_lower_bound": 0, "protect_qualified_listings": 0 }, "next_action": { "action_kind": "call_mcp_tool", "mcp_tool": "check_x402_seller", "mcp_args": { "url": "https://api.exa.ai/" }, "sdk_call": null, "protect_recommended": false, "reason_code": "identity_resolution_not_implemented" }, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
   },
   {
     method: "GET",

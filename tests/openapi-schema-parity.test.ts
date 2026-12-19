@@ -587,6 +587,7 @@ const SURFACES: Surface[] = [
       "listings_n",
       "distinct_settled_30d",
       "price_usd",
+      "price_eurc",
       "delivered_rate_30d",
       "effective_price_median_usd",
       "delivered_per_dollar",

@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/price_reference.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "input",
+    "status",
+    "listings_n",
+    "distinct_settled_30d",
+    "price_usd",
+    "price_eurc",
+    "delivered_rate_30d",
+    "effective_price_median_usd",
+    "delivered_per_dollar",
+    "protect_pass_rate_30d",
+    "signature_envelope"
+  ],
+  "properties": {
+    "type": { "type": "string", "const": "price_reference.v1" },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["use_bucket", "network"],
+      "properties": {
+        "use_bucket": { "type": "string" },
+        "network": { "type": ["string", "null"] }
+      }
+    },
+    "status": { "type": "string", "enum": ["ok", "insufficient_sample"] },
+    "listings_n": { "type": "integer", "minimum": 0 },
+    "distinct_settled_30d": { "type": "integer", "minimum": 0 },
+    "price_usd": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p25", "median", "p75"],
+          "properties": {
+            "p25": { "type": "string" },
+            "median": { "type": "string" },
+            "p75": { "type": "string" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "price_eurc": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p25", "median", "p75"],
+          "properties": {
+            "p25": { "type": "string" },
+            "median": { "type": "string" },
+            "p75": { "type": "string" }
+          }
+        },
+        { "type": "null" }
+      ]
+    },
+    "delivered_rate_30d": { "type": ["number", "null"] },
+    "effective_price_median_usd": { "type": ["string", "null"] },
+    "delivered_per_dollar": { "type": ["number", "null"] },
+    "protect_pass_rate_30d": { "type": ["number", "null"] },
+    "signature_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "canonicalization", "key_id", "issued_at", "expires_at", "signature"],
+      "properties": {
+        "algorithm": { "type": "string", "const": "Ed25519" },
+        "canonicalization": { "type": "string", "const": "RFC8785-JCS" },
+        "key_id": { "type": "string" },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "signature": { "type": "string" }
+      }
+    }
+  }
+}

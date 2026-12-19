@@ -1,6 +1,6 @@
 import { round6 } from "@/lib/protect/evidence";
 import { usdPercentiles } from "@/lib/price-reference/percentile";
-import { usd6ToMicro, microToUsd6 } from "@/lib/price-reference/ledger-usd";
+import { microToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
 import type { PriceReferenceStatus, PriceReferenceV1, PriceReferenceInput } from "@/lib/price-reference/types";
 
 export type PurchaseRow = {
@@ -9,6 +9,7 @@ export type PurchaseRow = {
   httpStatusPaid: number | null;
   payloadNonEmpty?: boolean | null;
   amountMicro: bigint | null;
+  eurcMicro: bigint | null;
 };
 
 export type BucketAggregateInput = {
@@ -37,31 +38,41 @@ function isDeliveredRow(row: PurchaseRow): boolean {
  *   delivered_rate_30d = delivered / settled（30 日・バケット内の vet402 L1 購入）
  *   effective_price_median_usd = median(price) / delivered_rate（配送成功あたりの期待支払い）
  *   delivered_per_dollar = delivered_rate / median(price)
+ *
+ * delivered_rate と effective_price は USDC 換算可能な settled のみ（EURC は price_eur に分離）。
  */
 export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceReferenceV1, "signature_envelope"> {
   const settledRows = body.purchases.filter((p) => isSettled(p.status));
-  const delivered = settledRows.filter(isDeliveredRow).length;
-  const settled = settledRows.length;
 
-  const settledWithPrice = settledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
+  const usdSettledRows = settledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
+  const delivered = usdSettledRows.filter(isDeliveredRow).length;
+  const settledUsd = usdSettledRows.length;
+
+  const settledWithPrice = usdSettledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
   const priceMicros = settledWithPrice
     .map((p) => p.amountMicro)
+    .filter((m): m is bigint => m !== null && m > 0n);
+
+  const eurcSettledWithPrice = settledRows.filter((p) => p.eurcMicro !== null && p.eurcMicro > 0n);
+  const eurcMicros = eurcSettledWithPrice
+    .map((p) => p.eurcMicro)
     .filter((m): m is bigint => m !== null && m > 0n);
 
   const sufficient =
     body.listings_n >= 3 &&
     body.distinct_settled_30d >= 10 &&
-    (settled === 0 || priceMicros.length > 0);
+    (settledRows.length === 0 || priceMicros.length > 0 || eurcMicros.length > 0);
 
   const status: PriceReferenceStatus = sufficient ? "ok" : "insufficient_sample";
 
   let delivered_rate_30d: number | null = null;
   let price_usd = null as ReturnType<typeof usdPercentiles>;
+  let price_eurc = null as ReturnType<typeof usdPercentiles>;
   let effective_price_median_usd: string | null = null;
   let delivered_per_dollar: number | null = null;
 
-  if (status === "ok" && settled > 0) {
-    delivered_rate_30d = round6(delivered / settled);
+  if (status === "ok" && settledUsd > 0) {
+    delivered_rate_30d = round6(delivered / settledUsd);
     price_usd = usdPercentiles(priceMicros);
     if (price_usd && delivered_rate_30d > 0) {
       const medianMicro = usd6ToMicro(price_usd.median);
@@ -74,6 +85,10 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     }
   }
 
+  if (status === "ok" && eurcMicros.length > 0) {
+    price_eurc = usdPercentiles(eurcMicros);
+  }
+
   let protect_pass_rate_30d: number | null = null;
   const protectN = body.protectPass + body.protectFail;
   if (status === "ok" && protectN >= 3) protect_pass_rate_30d = round6(body.protectPass / protectN);
@@ -84,7 +99,8 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     status,
     listings_n: body.listings_n,
     distinct_settled_30d: body.distinct_settled_30d,
-    price_usd,
+    price_usd: status === "ok" ? price_usd : null,
+    price_eurc: status === "ok" ? price_eurc : null,
     delivered_rate_30d: status === "ok" ? delivered_rate_30d : null,
     effective_price_median_usd: status === "ok" ? effective_price_median_usd : null,
     delivered_per_dollar: status === "ok" ? delivered_per_dollar : null,

@@ -10,20 +10,19 @@ import {
   x402L1Purchases,
 } from "@/lib/db/schema";
 import { buildBucketAggregate, type BucketAggregateInput, type PurchaseRow } from "@/lib/price-reference/aggregate";
-import { inferUseBucket } from "@/lib/price-reference/infer-bucket";
-import { ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
+import {
+  matchesBucket,
+  networkMatches,
+  originOf,
+  originsExclusiveToUseBucket,
+} from "@/lib/price-reference/bucket-membership";
+import { ledgerUnitsToEur6, ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
 import { countProtectVerdicts, loadProtectAffiliatedLists } from "@/lib/price-reference/protect-bucket";
 import { signPriceReference } from "@/lib/price-reference/sign";
 import type { PriceReferenceInput, PriceReferenceV1 } from "@/lib/price-reference/types";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 
 const WINDOW_DAYS = 30;
-
-function networkMatches(endpointNetwork: string | null, filter: string | null): boolean {
-  if (!filter) return true;
-  if (!endpointNetwork) return false;
-  return endpointNetwork === filter;
-}
 
 type EndpointRow = {
   id: string;
@@ -33,24 +32,6 @@ type EndpointRow = {
 };
 
 type Db = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
-
-function matchesBucket(
-  ep: EndpointRow,
-  useBucket: CapabilityTag,
-  tagsByEndpoint: Map<string, Set<CapabilityTag>>,
-): boolean {
-  const curated = tagsByEndpoint.get(ep.id);
-  const inferred = inferUseBucket(ep.resourceUrl, ep.description);
-  return curated?.has(useBucket) === true || (!curated?.size && inferred === useBucket);
-}
-
-function originOf(resourceUrl: string): string | null {
-  try {
-    return new URL(resourceUrl).origin;
-  } catch {
-    return null;
-  }
-}
 
 export async function loadBucketAggregate(
   db: Db,
@@ -102,6 +83,8 @@ export async function loadBucketAggregate(
     tagsByEndpoint.set(row.endpointId, set);
   }
 
+  const bucketExclusiveOrigins = originsExclusiveToUseBucket(endpoints, input.use_bucket, tagsByEndpoint);
+
   const byOrigin = new Map<string, EndpointRow[]>();
   for (const ep of endpoints) {
     if (!networkMatches(ep.network, input.network)) continue;
@@ -151,13 +134,16 @@ export async function loadBucketAggregate(
       .filter((r) => networkMatches(r.network, input.network))
       .map((r) => {
         const usd6 = ledgerUnitsToUsd6(r.amountUnits ?? "", r.network, r.asset);
+        const eur6 = ledgerUnitsToEur6(r.amountUnits ?? "", r.network, r.asset);
         const amountMicro = usd6 ? usd6ToMicro(usd6) : null;
+        const eurcMicro = eur6 ? usd6ToMicro(eur6) : null;
         return {
           endpointId: r.endpointId,
           status: r.status,
           httpStatusPaid: r.httpStatusPaid,
           payloadNonEmpty: r.payloadNonEmpty,
           amountMicro,
+          eurcMicro,
         };
       });
 
@@ -167,19 +153,20 @@ export async function loadBucketAggregate(
     distinct_settled_30d = settledEndpoints.size;
   }
 
-  const origins = new Set<string>();
+  const protectOrigins = new Set<string>();
   for (const ep of inBucket) {
     const o = originOf(ep.resourceUrl);
-    if (o) origins.add(o);
+    if (o && bucketExclusiveOrigins.has(o)) protectOrigins.add(o);
   }
 
   let protectPass = 0;
   let protectFail = 0;
-  if (origins.size > 0) {
+  if (protectOrigins.size > 0) {
     try {
       const affiliatedLists = await loadProtectAffiliatedLists();
       const outcomeRows = await db
         .select({
+          idempotencyKey: protectOutcomes.idempotencyKey,
           paymentInfoHash: protectOutcomes.paymentInfoHash,
           itemIndex: protectOutcomes.itemIndex,
           lane: protectOutcomes.lane,
@@ -195,11 +182,14 @@ export async function loadBucketAggregate(
           chain: protectOutcomes.chain,
         })
         .from(protectOutcomes)
-        .where(and(gte(protectOutcomes.decidedAt, since), inArray(protectOutcomes.origin, [...origins])));
+        .where(
+          and(gte(protectOutcomes.decidedAt, since), inArray(protectOutcomes.origin, [...protectOrigins])),
+        );
       const asEvidence: ProtectOutcomeRow[] = [];
       for (const row of outcomeRows) {
-        if (!origins.has(row.origin)) continue;
+        if (!protectOrigins.has(row.origin)) continue;
         asEvidence.push({
+          idempotencyKey: row.idempotencyKey,
           paymentInfoHash: row.paymentInfoHash,
           itemIndex: row.itemIndex,
           lane: row.lane,

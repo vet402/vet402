@@ -50,6 +50,7 @@ import type { Erc8004CheckResult } from "@/lib/erc8004-check/types";
 import { getErc8004CheckCached } from "@/lib/erc8004-check/cache";
 import { pct1 } from "@/lib/util/pct";
 import type { FoundListing, HostExtras } from "./reads";
+import { agentTrustProfileEnabled } from "@/lib/protect/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -84,6 +85,8 @@ import {
   requestPaymentApprovalOutput,
   getPaymentApprovalInput,
   getPaymentApprovalOutput,
+  getAgentTrustProfileInput,
+  getAgentTrustProfileOutput,
   type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
   SELLER_TEXT_MAX_CHARS,
@@ -140,6 +143,7 @@ export const TOOL_NAMES = {
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
   getPriceReference: "get_price_reference",
+  getAgentTrustProfile: "get_agent_trust_profile",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -166,6 +170,10 @@ export async function runCheckAfterPayment(
  * 測定は tests/mcp-find-p95.pg.test.ts（満たさなくなったらそのテストが落ちる）。
  */
 export const FIND_TOOL_ENABLED = true;
+
+export function agentTrustProfileToolListed(): boolean {
+  return agentTrustProfileEnabled();
+}
 
 export type SellerPageLoaders = Parameters<typeof resolveSellerPage>[1];
 
@@ -776,7 +784,20 @@ export async function checkSeller(
     fitBudget(out, ["l1_purchases", "reason_codes"]);
   }
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
-  return withWatchHint(out);
+  const { adjustRecommendationWithProtect } = await import("@/lib/protect/request-evidence");
+  const adjusted = await adjustRecommendationWithProtect({
+    canonicalUrl: resource.canonical_url,
+    recommendation: out.recommendation!,
+    reason_codes: out.reason_codes,
+    vet402Delivered30d: out.delivery!.delivered,
+    vet402PaidAttempts30d: out.delivery!.paid_attempts,
+    vet402ResultUnseen30d: out.delivery!.result_unseen,
+  });
+  out.recommendation = adjusted.recommendation;
+  out.reason_codes = adjusted.reason_codes;
+  out.next_action = verdictNextStep(adjusted.recommendation, adjusted.reason_codes);
+  const withProtect = { ...out, protect_evidence: adjusted.protect_evidence };
+  return withWatchHint(withProtect);
 }
 
 // ------------------------------------------------------------
@@ -1106,7 +1127,9 @@ export async function findSellers(
     seenUrl.add(row.url);
     return true;
   });
-  const ranked = rankFindAlternatives(pool.listings, null, limit, job);
+  const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
+  const protectRanking = await protectFindRankingForListings(pool.listings);
+  const ranked = rankFindAlternatives(pool.listings, null, limit, job, protectRanking);
   const mapSeller = (s: FindListing) => ({
     url: s.url,
     ...sellerDescriptionFields(s.description, includeSellerText),
@@ -1253,6 +1276,35 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         );
       }),
   );
+  if (agentTrustProfileEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.getAgentTrustProfile,
+      {
+        title: TOOL_TEXT.get_agent_trust_profile.title,
+        description: TOOL_TEXT.get_agent_trust_profile.description,
+        inputSchema: getAgentTrustProfileInput,
+        outputSchema: getAgentTrustProfileOutput,
+        annotations: { title: TOOL_TEXT.get_agent_trust_profile.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.getAgentTrustProfile, async () => {
+          const agentId = args.agentId?.trim() || null;
+          const origin = args.origin?.trim() || null;
+          const payTo = args.payTo?.trim() || null;
+          const chain = args.chain?.trim() || "eip155:8453";
+          if (!agentId && !origin && !payTo) return fail("missing_query");
+          const { buildAgentTrustProfile } = await import("@/lib/protect/agent-trust-profile");
+          const result = await buildAgentTrustProfile({ agentId, origin, payTo, chain });
+          if ("error" in result) {
+            if (result.error === "missing_query") return fail("missing_query");
+            if (result.error === "invalid_agent_id") return fail("invalid_agent_id");
+            if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
+            return fail("temporarily_unavailable");
+          }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
   server.registerTool(
     TOOL_NAMES.checkEndpoint,
     {

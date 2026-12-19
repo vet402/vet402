@@ -70,12 +70,13 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
   const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
   assert.equal(l.res.status, 200);
   const tools = (l.json.result as { tools: ToolDef[] }).tools;
-  const { FIND_TOOL_ENABLED } = await import("@/lib/mcp/tools");
+  const { FIND_TOOL_ENABLED, agentTrustProfileToolListed } = await import("@/lib/mcp/tools");
   const expected = [
     "check_8004_agent",
     "check_concordium_agent",
     "check_nearai_attestation",
     "check_x402_seller",
+    ...(agentTrustProfileToolListed() ? ["get_agent_trust_profile"] : []),
     "check_my_x402_endpoint",
     "check_payment_proof",
     "check_after_payment",
@@ -87,6 +88,11 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
   assert.deepEqual(tools.map((t) => t.name).sort(), expected.sort());
+  if (agentTrustProfileToolListed()) {
+    const trust = tools.find((t) => t.name === "get_agent_trust_profile");
+    const props = (trust?.outputSchema as { properties?: Record<string, unknown> } | undefined)?.properties;
+    assert.ok(props?.aggregate, "get_agent_trust_profile aggregate schema");
+  }
   for (const t of tools) {
     assert.ok(t.name.length <= 64, t.name);
     assert.ok(t.title && t.title.length > 0, `${t.name} title`);
@@ -269,6 +275,20 @@ test("#10 枠を超えると HTTP 429 と -32029（data.retry_after_s）。② �
   } finally {
     if (prevFind === undefined) delete process.env.MCP_FIND_RATE_PER_MIN;
     else process.env.MCP_FIND_RATE_PER_MIN = prevFind;
+  }
+});
+
+test("AGENT_TRUST_PROFILE_ENABLED=true のとき tools/list に get_agent_trust_profile が載る", async () => {
+  const prev = process.env.AGENT_TRUST_PROFILE_ENABLED;
+  process.env.AGENT_TRUST_PROFILE_ENABLED = "true";
+  try {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+    assert.equal(l.res.status, 200);
+    const names = (l.json.result as { tools: ToolDef[] }).tools.map((t) => t.name);
+    assert.ok(names.includes("get_agent_trust_profile"));
+  } finally {
+    if (prev === undefined) delete process.env.AGENT_TRUST_PROFILE_ENABLED;
+    else process.env.AGENT_TRUST_PROFILE_ENABLED = prev;
   }
 });
 
