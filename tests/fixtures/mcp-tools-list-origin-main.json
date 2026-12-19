@@ -1,0 +1,226 @@
+{
+  "toolNames": [
+    "find_x402_sellers",
+    "check_x402_seller",
+    "check_my_x402_endpoint",
+    "check_payment_proof",
+    "check_after_payment",
+    "check_8004_agent",
+    "check_nearai_attestation",
+    "check_concordium_agent",
+    "get_purchase_receipts",
+    "safe_pay_plan",
+    "request_payment_approval",
+    "get_price_reference",
+    "get_payment_approval"
+  ],
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Plan a safe x402 payment without handing over a key"
+      },
+      "description": "Required: url (absolute https, for example https://api.exa.ai/search). Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. pay_original is true when vet402 says ALLOW for the URL. pay_to, network and asset are the terms of the last purchase where content came back, and suggested_max_usd is its price, to pass as maxUsd. alternatives lists listings from other sellers that delivered the same use in the last 30 days when vet402 says WARN or BLOCK. same_input_shape is true when a listing's input_shape_hash equals this listing's, and pay_automatically is true when safePay would pay it without asking. Any other alternative needs your own decision before a payment. steps says the order in plain words, and sdk_call is the SDK line that runs it. A URL that vet402 has no record of comes back with not_in_catalog set to true and pay_original false. It changes no data, needs no API key and has no charge. Up to 120 calls per minute per IP. How safePay works is at https://vet402.com/docs/safe-pay.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "method": {
+            "description": "The HTTP method of the listing, such as GET or POST. Leave it out to look up GET first and then POST.",
+            "pattern": "^[A-Za-z]{1,10}$",
+            "type": "string"
+          },
+          "url": {
+            "description": "Required. The x402 URL as an absolute https URL (up to 2048 characters). Example: https://api.exa.ai/search. Bare host paths such as api.exa.ai/search are rejected.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "safe_pay_plan",
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "alternatives": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "delivered_count": {
+                  "maximum": 9007199254740991,
+                  "minimum": -9007199254740991,
+                  "type": "integer"
+                },
+                "host": {
+                  "type": "string"
+                },
+                "input_shape_hash": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_delivered_at": {
+                  "type": "string"
+                },
+                "network": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pay_automatically": {
+                  "description": "true when safePay would pay this listing without asking: the same input shape, and a network that matches the checked listing or is unknown.",
+                  "type": "boolean"
+                },
+                "resource_url": {
+                  "type": "string"
+                },
+                "same_input_shape": {
+                  "description": "true when input_shape_hash equals the checked listing's. null when either side has none.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "host",
+                "resource_url",
+                "network",
+                "delivered_count",
+                "last_delivered_at",
+                "input_shape_hash",
+                "same_input_shape",
+                "pay_automatically"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "as_of": {
+            "type": "string"
+          },
+          "asset": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "canonical_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_shape_hash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_delivered_price_usd": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "method_url": {
+            "type": "string"
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_in_catalog": {
+            "type": "boolean"
+          },
+          "pay_original": {
+            "description": "true when safePay pays this URL itself (vet402 says ALLOW).",
+            "type": "boolean"
+          },
+          "pay_to": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recommendation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ALLOW",
+                  "WARN",
+                  "BLOCK"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "record_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rules_version": {
+            "type": "string"
+          },
+          "sdk_call": {
+            "type": "string"
+          },
+          "signer": {
+            "const": "caller",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "suggested_max_usd": {
+            "description": "A maxUsd for safePay: the price of the last delivered purchase. null when vet402 saw no delivery.",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "canonical_url",
+          "not_in_catalog",
+          "recommendation",
+          "pay_original",
+          "pay_to",
+          "network",
+          "asset",
+          "last_delivered_price_usd",
+          "suggested_max_usd",
+          "input_shape_hash",
+          "alternatives",
+          "steps",
+          "signer",
+          "sdk_call",
+          "record_url",
+          "method_url",
+          "as_of",
+          "rules_version"
+        ],
+        "type": "object"
+      },
+      "title": "Plan a safe x402 payment without handing over a key"
+    }
+  ]
+}

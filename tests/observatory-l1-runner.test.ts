@@ -569,7 +569,7 @@ if (!TEST_DB) {
       const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
       const SOL_PAY_TO = "GqSs5L9aPWGJwyRQe35YKQaWMDPh3R1dMqfSEPhSgkM";
       const FEE_PAYER = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
-      const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+      const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
       const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
 
       await db.execute(sql`TRUNCATE x402_l1_purchases`);

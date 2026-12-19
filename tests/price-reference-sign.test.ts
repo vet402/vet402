@@ -28,7 +28,11 @@ test("signature_envelope uses 0x hex and excludes signature from JCS input", () 
     protect_pass_rate_30d: null,
   };
   const signed = signPriceReference(unsigned)!;
-  assert.match(signed.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
+  assert.match(
+    signed.signature_envelope.signature,
+    /^0x[0-9a-fA-F]{128}$/,
+    "matches Vet402TrustSignatureEnvelope OpenAPI pattern",
+  );
   const { signature: _s, ...envelopeNoSig } = signed.signature_envelope;
   const payload = { ...unsigned, signature_envelope: envelopeNoSig };
   const bytes = jcsSerialize(payload);

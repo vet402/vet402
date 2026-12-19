@@ -1,6 +1,7 @@
 import { type Vet402PayToolOptions } from "./pay-tool-core.js";
 export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     deferLoading?: boolean;
+    replay?: 'never' | 'safe';
     title?: string;
     providerOptions?: import("@ai-sdk/provider-utils").ProviderOptions;
     metadata?: import("@ai-sdk/provider").JSONObject;
@@ -76,6 +77,7 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
     deferLoading?: boolean;
+    replay?: 'never' | 'safe';
     title?: string;
     providerOptions?: import("@ai-sdk/provider-utils").ProviderOptions;
     metadata?: import("@ai-sdk/provider").JSONObject;
@@ -151,6 +153,7 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
     deferLoading?: boolean;
+    replay?: 'never' | 'safe';
     title?: string;
     providerOptions?: import("@ai-sdk/provider-utils").ProviderOptions;
     metadata?: import("@ai-sdk/provider").JSONObject;
@@ -216,6 +219,7 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     }, import("./pay-tool-core.js").Vet402PayToolResult, NoInfer<import("@ai-sdk/provider-utils").Context>>;
 }) | ({
     deferLoading?: boolean;
+    replay?: 'never' | 'safe';
     title?: string;
     providerOptions?: import("@ai-sdk/provider-utils").ProviderOptions;
     metadata?: import("@ai-sdk/provider").JSONObject;
@@ -271,6 +275,7 @@ export declare function vet402PayTool(options: Vet402PayToolOptions): ({
     inputExamples?: never;
 } & {
     isProviderExecuted: true;
+    replay?: never;
     supportsDeferredResults?: boolean;
 } & {
     execute: import("ai").ToolExecuteFunction<{

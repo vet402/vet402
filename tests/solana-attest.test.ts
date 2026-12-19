@@ -15,7 +15,7 @@ import {
   publishSolanaAttestation,
 } from "@/lib/chain/solana-attest";
 
-const KEYPAIR = Keypair.fromSeed(new Uint8Array(32).fill(3));
+import { keypairFromSeedFill } from "./helpers/solana-keypair";
 const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
 const RECORD_INPUT = {
   endpointId: "5f0c9c5e-2c3a-4b1e-9a4d-8f6b2e1c7d0a",
@@ -31,6 +31,7 @@ afterEach(() => {
 });
 
 test("既定OFF → disabled・送信ゼロ", async () => {
+  const KEYPAIR = await keypairFromSeedFill(3);
   let sends = 0;
   const out = await publishSolanaAttestation({
     record: buildSolanaAttestRecord(RECORD_INPUT),
@@ -53,9 +54,10 @@ test("レコードは決定的・memoにhashと証拠URI", () => {
   assert.ok(a.memoText.includes(RECORD_INPUT.evidenceUri));
 });
 
-test("txは自払い・自署名・Memo1命令で、memo原文が入る", () => {
+test("txは自払い・自署名・Memo1命令で、memo原文が入る", async () => {
+  const KEYPAIR = await keypairFromSeedFill(3);
   const record = buildSolanaAttestRecord(RECORD_INPUT);
-  const { transactionB64 } = buildAttestTransaction({ record, payer: KEYPAIR, recentBlockhash: BLOCKHASH });
+  const { transactionB64 } = await buildAttestTransaction({ record, payer: KEYPAIR, recentBlockhash: BLOCKHASH });
   const tx = VersionedTransaction.deserialize(Buffer.from(transactionB64, "base64"));
   const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
   assert.equal(keys[0], KEYPAIR.publicKey.toBase58(), "self-paid");
@@ -67,6 +69,7 @@ test("txは自払い・自署名・Memo1命令で、memo原文が入る", () => 
 });
 
 test("冪等: 同hash二度目は duplicate・送信ゼロ", async () => {
+  const KEYPAIR = await keypairFromSeedFill(3);
   process.env.SOLANA_ATTEST_ENABLED = "true";
   let call = 0;
   __setDbForTests({

@@ -466,11 +466,24 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "type": "vet402_trust.v1", "origin": "seller.example", "payTo": null, "chain": "eip155:8453", "verdict": "WARN", "score": 72, "evidence": { "settled": 10, "delivered": 8, "notDelivered": 1, "resultUnseen": 1, "inconclusive4xx": 0 }, "asOf": "…", "ttlSeconds": 600, "keyId": "…", "signature": "0x…" }`,
   },
   {
+    method: "GET",
+    path: "/api/v1/seller-attestation?origin=seller.example",
+    note: "Signed seller_attestation.v1 for one seller origin (hostname or https URL). Combines vet402 purchase evidence with protect_evidence from protect_outcomes (k-anonymity masked when status is not qualified). Ed25519 signature in signature_envelope over RFC 8785 JCS bytes (signature field excluded). TTL at most 7 days in expires_at. neutrality_policy_version v1-frequency-only means paid plans may change re-test cadence only, not judgment fields. Revocation list at /.well-known/vet402-revoked-attestations.json. No API key. 30 requests per minute per IP.",
+    response: `{ "type": "seller_attestation.v1", "attestation_id": "att_…", "origin": "seller.example", "period_start": "…", "period_end": "…", "vet402_evidence": { "settled": 0, "delivered": 0, "notDelivered": 0, "resultUnseen": 0, "inconclusive4xx": 0 }, "protect_evidence": { "status": "no_data", "count_bucket": "0", … }, "erc8004_agent_id": null, "neutrality_policy_version": "v1-frequency-only", "signature_envelope": { … } }`,
+  },
+  {
     method: "POST",
     path: "/api/v1/protect-bridge/outcomes",
     note: "vet402 Protect bridge write. Requires Bearer PROTECT_VET402_API_KEY. Body protect_outcome.v1 with Ed25519 signature from Protect signing keys. Idempotency-Key header must match body.idempotencyKey. Same key and body returns replay true. Bodies over 64 KiB return 413 E_PAYLOAD_TOO_LARGE. Errors use { code, message } including E_SIGNATURE and E_IDEMPOTENCY_CONFLICT. 120 writes per minute per caller IP.",
     request: `{ "type": "protect_outcome.v1", "idempotencyKey": "0x…", "paymentInfoHash": "0x…", "lane": "lite", "chain": "eip155:8453", "origin": "seller.example", "verdict": "pass", "decidedAt": "…", "keyId": "…", "signature": "0x…", … }`,
     response: `{ "accepted": true, "replay": false }`,
+  },
+  {
+    method: "POST",
+    path: "/api/v1/safe-pay/protect-eligibility",
+    note: "Key-less Protect routing check for one x402 URL (P1-3). Active only when SAFE_PAY_PLAN_PROTECT_ENABLED is true; otherwise 404 E_NOT_ENABLED. Body includes url, optional method, amount_usd, force_single_order, and protect_mode (require returns 503 E_PROTECT_UNAVAILABLE with reason_code and retryable when protect_pay cannot proceed). Does not move funds.",
+    request: `{ "url": "https://api.example.com/v1/quote", "protect_mode": "require" }`,
+    response: `{ "url": "https://api.example.com/v1/quote", "protect": { "available": true, "mode": "single-order", "reason_code": "eligible", "sdk_method": "protect_pay" }, "next_action": { "action_kind": "call_sdk_protect_pay", "protect_recommended": true, "reason_code": "eligible" } }`,
   },
   {
     method: "POST",

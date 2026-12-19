@@ -77,29 +77,29 @@ test("executeX402Payment: silent seller is aborted within the authorization wind
 test("executeSvmPayment: silent seller is aborted within the blockhash life", async (t) => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_800_000_000_000 });
   t.after(() => mock.timers.reset());
-  const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-  const PAYER = kp(1);
+  const { keypairFromSeedFill } = await import("./_solana-keypair.mjs");
+  const PAYER = await keypairFromSeedFill(1);
   const RPC_URL = "https://rpc.solana.example/";
   const { fetchFn, seen } = silentSeller({
     isPaid: (url) => url !== RPC_URL,
     onOther: async () =>
-      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { blockhash: kp(3).publicKey.toBase58() } } }), {
+      new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { blockhash: (await keypairFromSeedFill(3)).publicKey.toBase58() } } }), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
   });
   const t0 = Date.now();
   const r = await executeSvmPayment({
-    account: { address: PAYER.publicKey.toBase58(), signTransaction: async (tx) => { tx.sign([PAYER]); return tx; } },
+    account: { address: PAYER.publicKey.toBase58(), signTransaction: async (tx) => { await tx.sign([PAYER]); return tx; } },
     rpcUrl: RPC_URL,
     accept: {
       scheme: "exact",
       network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
       amount: "20000",
       asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-      payTo: kp(7).publicKey.toBase58(),
+      payTo: (await keypairFromSeedFill(7)).publicKey.toBase58(),
       maxTimeoutSeconds: 60,
-      extra: { feePayer: kp(9).publicKey.toBase58() },
+      extra: { feePayer: (await keypairFromSeedFill(9)).publicKey.toBase58() },
     },
     resource: "https://sol-seller.example/api/v1/price/sol",
     method: "GET",

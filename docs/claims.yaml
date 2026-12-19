@@ -3052,6 +3052,27 @@ claims:
     check: null
     why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts と tests/seller-plan-weekly-retest-cap.test.ts が選ぶ規則と上限を固定する"
     verified_at: 2026-12-18
+  - id: api_seller_attestation_signed_p2_3
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Signed seller_attestation.v1 for one seller origin"
+    means: "GET /api/v1/seller-attestation は origin（ホスト名または https URL）に対し vet402 購入実績と protect_evidence を束ねた seller_attestation.v1 を Ed25519+RFC8785-JCS の signature_envelope で返す。TTL は expires_at で最大 7 日。neutrality_policy_version v1-frequency-only は有料プランが判定ではなく再テスト頻度だけに効く方針を示す。鍵不要・30/分/IP"
+    check: null
+    why_unverifiable: "署名付き JSON の 1 回の形は公開 GET で読めるが、判定式が有料フラグに入らないことは tests/protect-seller-attestation.test.ts の中立性試験が固定する"
+    verified_at: 2026-12-19
+  - id: mcp_check_endpoint_seller_attestation_p2_3
+    surface: src/lib/mcp/text.ts
+    quote: "check_my_x402_endpoint"
+    means: "MCP check_my_x402_endpoint の structuredContent に seller_attestation（seller_attestation.v1 または null）を載せる。SELLER_ATTESTATION_API_ENABLED が off のときは main と同様キー自体を省略する"
+    check: null
+    why_unverifiable: "フラグ off/on と署名失敗時の形は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19
+  - id: well_known_revoked_attestations_cache
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Revocation list at /.well-known/vet402-revoked-attestations.json"
+    means: "失効した attestation_id の署名付きリストを返す。Cache-Control public max-age=300。VET402_REVOKED_ATTESTATION_IDS 環境変数（運用設定）が空なら revoked 配列は空"
+    check: null
+    why_unverifiable: "失効 ID の運用値は公開 GET から先読みできない。応答の型と署名は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19
   - id: api_agent_trust_keyless_signed_profile
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on"
@@ -3065,6 +3086,13 @@ claims:
     means: "AGENT_TRUST_PROFILE_ENABLED=true のとき MCP get_agent_trust_profile は読み取り専用で API キー不要（HTTP は GET /api/v1/agent-trust）。既定 off では tools/list に載らず HTTP は 403"
     check: null
     why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
+    verified_at: 2026-12-19
+  - id: mcp_safe_pay_plan_invalid_amount_usd
+    surface: src/lib/mcp/text.ts
+    quote: "amount_usd must be a number greater than 0 and at most 1000000000"
+    means: "SAFE_PAY_PLAN_PROTECT_ENABLED=true のとき MCP safe_pay_plan は amount_usd が正の有限数で 10^9 以下でない入力を invalid_amount_usd で拒否する（spec P1-3 §3.3(a'))。フラグ off では入力に amount_usd を載せず検証もしない"
+    check: null
+    why_unverifiable: "tests/protect-p1-3-safe-pay-plan.test.ts がフラグ off/on の挙動と行列を固定する"
     verified_at: 2026-12-19
   - id: api_protect_bridge_trust_scope
     surface: src/lib/docs/api-endpoints-data.tsx

@@ -22,12 +22,12 @@ import {
 } from "@/lib/settlements/discovery-payees";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 
-const key = () => Keypair.generate().publicKey.toBase58();
+const key = async () => (await Keypair.generate()).publicKey.toBase58();
 
-test("全 accept から Solana メインネットの受取人を抜く（先頭以外・v1 スラグ・CAIP-2 のどれでも）", () => {
-  const second = key();
-  const slug = key();
-  const caip = key();
+test("全 accept から Solana メインネットの受取人を抜く（先頭以外・v1 スラグ・CAIP-2 のどれでも）", async () => {
+  const second = await key();
+  const slug = await key();
+  const caip = await key();
   const items = [
     // Base が先頭、Solana が 2 番目（先頭だけ保存する取り込みが落としていた形）
     { accepts: [{ network: "eip155:8453", payTo: "0xabc" }, { network: SOLANA_MAINNET_CAIP2, payTo: second }] },
@@ -37,10 +37,10 @@ test("全 accept から Solana メインネットの受取人を抜く（先頭�
   assert.deepEqual(new Set(extractSolanaPayTos(items)), new Set([second, slug, caip]));
 });
 
-test("devnet・EVM・壊れた行・重複は数えない", () => {
-  const a = key();
+test("devnet・EVM・壊れた行・重複は数えない", async () => {
+  const a = await key();
   const items = [
-    { accepts: [{ network: "solana-devnet", payTo: key() }] },
+    { accepts: [{ network: "solana-devnet", payTo: await key() }] },
     { accepts: [{ network: "solana", payTo: "0xdeadbeef" }] },
     { accepts: [{ network: "solana", payTo: "not base58 !" }] },
     { accepts: [{ network: "solana", payTo: a }, { network: SOLANA_MAINNET_CAIP2, payTo: a }] },
@@ -52,8 +52,8 @@ test("devnet・EVM・壊れた行・重複は数えない", () => {
 });
 
 test("取り込み: 取れた受取人を出どころ付きで upsert し、件数と完走を返す", async () => {
-  const a = key();
-  const b = key();
+  const a = await key();
+  const b = await key();
   const upserted: Array<{ chain: string; payTo: string; source: string }> = [];
   const summary = await refreshDiscoveryPayees({
     source: DISCOVERY_PAYEE_SOURCE_PAYAI,
@@ -75,7 +75,7 @@ test("取り込み: 取れた受取人を出どころ付きで upsert し、件�
 });
 
 test("取り込み: 取得が途中で切れても取れた分は入れ、complete=false を返す（受取人は減らさない）", async () => {
-  const a = key();
+  const a = await key();
   let calls = 0;
   const summary = await refreshDiscoveryPayees({
     source: DISCOVERY_PAYEE_SOURCE_PAYAI,

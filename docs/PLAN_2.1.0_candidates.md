@@ -22,7 +22,10 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
 
 ## P2-3: seller_attestation.v1
 
-- Signed seller attestations, TTL max 7 days, neutral frequency caps, revocation list design.
+- Public `GET /api/v1/seller-attestation?origin=`; MCP `check_my_x402_endpoint` extension field `seller_attestation`.
+- Ed25519 + RFC8785-JCS `signature_envelope`; TTL at most 7 days (`expires_at`); signed revocation list `GET /.well-known/vet402-revoked-attestations.json` (`Cache-Control: max-age=300`).
+- Neutrality `neutrality_policy_version: v1-frequency-only` (paid plans may affect re-test cadence only; judgment modules verified in CI).
+- Shipped on vet402.com without changing frozen bridge `types.ts` 2.0.0.
 
 ## P3-1: mandate.v1 and verify_mandate
 

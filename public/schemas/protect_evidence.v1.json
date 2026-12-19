@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/protect_evidence.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "count_bucket",
+    "resolved_30d",
+    "distinct_payers_30d",
+    "pass_30d",
+    "fail_30d",
+    "pass_rate_30d",
+    "wilson_lower_bound",
+    "fail_breakdown",
+    "blend_weight",
+    "blend_applied",
+    "last_decided_at"
+  ],
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": ["qualified", "insufficient_independence", "no_data"]
+    },
+    "count_bucket": {
+      "type": "string",
+      "enum": ["0", "1-2", "3-9", "10+"]
+    },
+    "resolved_30d": { "type": ["integer", "null"], "minimum": 0 },
+    "distinct_payers_30d": { "type": ["integer", "null"], "minimum": 0 },
+    "pass_30d": { "type": ["integer", "null"], "minimum": 0 },
+    "fail_30d": { "type": ["integer", "null"], "minimum": 0 },
+    "pass_rate_30d": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "wilson_lower_bound": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "fail_breakdown": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": [
+        "equivocation",
+        "body_reveal",
+        "zktls_mismatch",
+        "undecryptable",
+        "declaration_mismatch",
+        "other"
+      ],
+      "properties": {
+        "equivocation": { "type": "integer", "minimum": 0 },
+        "body_reveal": { "type": "integer", "minimum": 0 },
+        "zktls_mismatch": { "type": "integer", "minimum": 0 },
+        "undecryptable": { "type": "integer", "minimum": 0 },
+        "declaration_mismatch": { "type": "integer", "minimum": 0 },
+        "other": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "blend_weight": { "type": "number", "minimum": 0, "maximum": 0.5 },
+    "blend_applied": { "type": "boolean" },
+    "last_decided_at": { "type": ["string", "null"], "format": "date-time" }
+  }
+}

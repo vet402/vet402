@@ -137,6 +137,32 @@ const SURFACES: Surface[] = [
     fields: ["host", "resourceUrl", "network", "deliveredCount", "lastDeliveredAt", "inputShapeHash"],
   },
   {
+    label: "SafePayProtectBlockV1",
+    spec: ["SafePayProtectBlockV1", "properties"],
+    impl: [["src/lib/protect/safe-pay-plan-protect.ts", ["SafePayProtectBlock"]]],
+    fields: [
+      "available",
+      "mode",
+      "reason_code",
+      "protect_error_code",
+      "fee_payer",
+      "fee_estimate_basis",
+      "fee_base_units",
+      "fee_estimate_usd",
+      "session_batch_1usd_fee_usd",
+      "session_budget_min_usd",
+      "session_budget_max_usd",
+      "sdk_package",
+      "sdk_method",
+    ],
+  },
+  {
+    label: "SafePayPlanNextActionV1",
+    spec: ["SafePayPlanNextActionV1", "properties"],
+    impl: [["src/lib/protect/safe-pay-plan-protect.ts", ["SafePayNextAction"]]],
+    fields: ["action_kind", "mcp_tool", "mcp_args", "sdk_call", "protect_recommended", "reason_code"],
+  },
+  {
     // 呼び手の policy をサーバが当てた結果。`applied` は何を当てたか、`verdict` と `reason_codes` は
     // SDK と同じ語、`not_evaluated` はサーバが**見ていない**床（subgraph は呼び手の鍵でしか読めない）。
     label: "CallerPolicy",

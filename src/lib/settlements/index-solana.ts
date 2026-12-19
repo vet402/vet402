@@ -336,7 +336,10 @@ export async function indexSolana(
   const deps: SolanaIndexDeps = {
     signatureAddressFor: solanaUsdcTokenAccount,
     rpc: {
-      getSignaturesForAddress: (address, opts) => conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed"),
+      getSignaturesForAddress: async (address, opts) => {
+        const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
+        return list.map((s) => ({ signature: s.signature, slot: Number(s.slot), err: s.err }));
+      },
       getParsedTransaction: (signature) =>
         conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }) as ReturnType<
           SolanaRpc["getParsedTransaction"]

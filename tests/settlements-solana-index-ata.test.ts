@@ -90,14 +90,14 @@ function store(payees: string[], signatureAddressFor: (payee: string) => string)
   return { deps, checkpoints, persisted };
 }
 
-test("solanaUsdcTokenAccount は受取人の USDC ATA（PDA の受取人も含む）", () => {
-  const owner = Keypair.generate().publicKey;
+test("solanaUsdcTokenAccount は受取人の USDC ATA（PDA の受取人も含む）", async () => {
+  const owner = (await Keypair.generate()).publicKey;
   assert.equal(
     solanaUsdcTokenAccount(owner.toBase58()),
     getAssociatedTokenAddressSync(new PublicKey(MINT), owner).toBase58(),
   );
   // 受取人が PDA（off-curve）でも ATA を導ける（本番のカタログに PDA の payTo があり得る）
-  const pda = getAssociatedTokenAddressSync(new PublicKey(MINT), Keypair.generate().publicKey);
+  const pda = getAssociatedTokenAddressSync(new PublicKey(MINT), (await Keypair.generate()).publicKey);
   assert.equal(
     solanaUsdcTokenAccount(pda.toBase58()),
     getAssociatedTokenAddressSync(new PublicKey(MINT), pda, true).toBase58(),
@@ -107,7 +107,7 @@ test("solanaUsdcTokenAccount は受取人の USDC ATA（PDA の受取人も含�
 });
 
 test("本体ではなく ATA に署名を問い合わせ、決済を受取人本体の名義で記録する", async () => {
-  const owner = Keypair.generate().publicKey.toBase58();
+  const owner = (await Keypair.generate()).publicKey.toBase58();
   const ata = solanaUsdcTokenAccount(owner)!;
   const list = [sig(3), sig(2), sig(1)];
   const { rpc, calls } = chainLikeRpc(owner, ata, list);
@@ -120,7 +120,7 @@ test("本体ではなく ATA に署名を問い合わせ、決済を受取人本
 });
 
 test("本体を引く旧配線では同じ決済が 0 件になる（修正前の欠陥を固定する）", async () => {
-  const owner = Keypair.generate().publicKey.toBase58();
+  const owner = (await Keypair.generate()).publicKey.toBase58();
   const ata = solanaUsdcTokenAccount(owner)!;
   const { rpc } = chainLikeRpc(owner, ata, [sig(2), sig(1)]);
   const s = store([owner], (p) => p);
@@ -129,7 +129,7 @@ test("本体を引く旧配線では同じ決済が 0 件になる（修正前�
 });
 
 test("旧 scope（本体のカーソル）が残っていても、ATA の過去分を切り捨てない", async () => {
-  const owner = Keypair.generate().publicKey.toBase58();
+  const owner = (await Keypair.generate()).publicKey.toBase58();
   const ata = solanaUsdcTokenAccount(owner)!;
   const list = [sig(5), sig(4), sig(3), sig(2), sig(1)];
   const { rpc } = chainLikeRpc(owner, ata, list);
@@ -146,7 +146,7 @@ test("旧 scope（本体のカーソル）が残っていても、ATA の過去�
 });
 
 test("ATA を導けない受取人は数えて飛ばし、他の受取人の走査を止めない", async () => {
-  const good = Keypair.generate().publicKey.toBase58();
+  const good = (await Keypair.generate()).publicKey.toBase58();
   const ata = solanaUsdcTokenAccount(good)!;
   const { rpc } = chainLikeRpc(good, ata, [sig(1)]);
   const s = store(["not-a-pubkey", good], (p) => solanaUsdcTokenAccount(p) ?? "");

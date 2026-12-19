@@ -281,8 +281,8 @@ export const verdictAlternativeSchema = z
   })
   .strict();
 
-/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). The same reads as check_x402_seller, laid out as the plan safePay follows. */
-export const safePayPlanInput = z.object({
+/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). Legacy input: identical to origin/main when protect flag is off. */
+export const safePayPlanInputLegacy = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
     .string()
@@ -290,6 +290,88 @@ export const safePayPlanInput = z.object({
     .optional()
     .describe(INPUT_TEXT.method),
 });
+
+/** Protect-enabled deployments may pass amount_usd when suggested_max_usd is absent. */
+export const safePayPlanInput = safePayPlanInputLegacy.extend({
+  amount_usd: z
+    .number()
+    .positive()
+    .max(1_000_000_000)
+    .nullish()
+    .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
+});
+
+/** Spec v2.2 §3.3(e): protect.reason_code (eight values; bridge_unavailable is E_PROTECT_UNAVAILABLE only). */
+export const SAFE_PAY_PROTECT_REASON_CODES = [
+  "eligible",
+  "seller_not_registered",
+  "warn_use_escrow",
+  "warn_unprotected",
+  "score_blocked",
+  "session_uneconomic",
+  "below_single_min",
+  "above_lite_max",
+] as const;
+
+const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
+  "find_x402_sellers",
+  "check_x402_seller",
+  "safe_pay_plan",
+  "check_after_payment",
+] as const;
+
+export function safePayPlanNextActionMcpTools(opts?: { includeTrustProfile?: boolean }): readonly string[] {
+  return opts?.includeTrustProfile
+    ? [...SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE, "get_agent_trust_profile"]
+    : SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE;
+}
+
+export function buildSafePayPlanNextActionSchema(opts?: { includeTrustProfile?: boolean }) {
+  const mcpTools = safePayPlanNextActionMcpTools(opts);
+  return z
+    .object({
+      action_kind: z.enum([
+        "call_mcp_tool",
+        "call_sdk_protect_pay",
+        "call_standard_x402",
+        "select_alternative",
+        "abort",
+      ]),
+      mcp_tool: z.enum(mcpTools as [string, ...string[]]).nullable(),
+      mcp_args: z.record(z.string(), z.unknown()).nullable(),
+      sdk_call: z
+        .object({
+          package: z.literal("@vet402/sdk"),
+          method: z.literal("protect_pay"),
+          mode: z.enum(["session-batch", "single-order"]),
+        })
+        .strict()
+        .nullable(),
+      protect_recommended: z.boolean(),
+      reason_code: z.string(),
+    })
+    .strict();
+}
+
+export const safePayPlanNextActionSchema = buildSafePayPlanNextActionSchema({ includeTrustProfile: true });
+
+export const safePayProtectBlockSchema = z
+  .object({
+    available: z.boolean(),
+    mode: z.enum(["session-batch", "single-order"]).nullable(),
+    reason_code: z.enum(SAFE_PAY_PROTECT_REASON_CODES),
+    protect_error_code: z.enum(["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN"]).nullable(),
+    fee_payer: z.literal("seller_deducted"),
+    fee_estimate_basis: z.enum(["single_order_exact", "session_batch_1usd_target", "unknown_price"]),
+    fee_base_units: z.string().regex(/^[0-9]+$/).nullable(),
+    fee_estimate_usd: z.string().regex(/^[0-9]+\.[0-9]{6}$/).nullable(),
+    session_batch_1usd_fee_usd: z.literal("0.010000"),
+    session_budget_min_usd: z.literal("0.500000"),
+    session_budget_max_usd: z.literal("5.000000"),
+    sdk_package: z.literal("@vet402/sdk"),
+    sdk_method: z.literal("protect_pay"),
+  })
+  .strict();
 
 export const safePayPlanAlternativeSchema = z
   .object({
@@ -304,7 +386,8 @@ export const safePayPlanAlternativeSchema = z
   })
   .strict();
 
-export const safePayPlanOutput = z
+/** Origin/main success JSON and tools/list outputSchema when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
+export const safePayPlanOutputLegacy = z
   .object({
     url: z.string(),
     canonical_url: z.string().nullable(),
@@ -327,6 +410,15 @@ export const safePayPlanOutput = z
     rules_version: z.string(),
   })
   .strict();
+
+export function safePayPlanOutputProtect(opts?: { includeTrustProfile?: boolean }) {
+  return safePayPlanOutputLegacy.extend({
+    protect: safePayProtectBlockSchema.optional(),
+    next_action: buildSafePayPlanNextActionSchema(opts).optional(),
+  });
+}
+
+export const safePayPlanOutput = safePayPlanOutputProtect({ includeTrustProfile: true });
 
 export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
 
@@ -704,6 +796,65 @@ export const checkSellerOutput = z
   })
   .strict();
 
+const sellerAttestationSignatureEnvelope = z
+  .object({
+    algorithm: z.literal("Ed25519"),
+    canonicalization: z.literal("RFC8785-JCS"),
+    key_id: z.string(),
+    issued_at: iso,
+    expires_at: iso,
+    signature: z.string(),
+  })
+  .strict();
+
+export const sellerAttestationV1 = z
+  .object({
+    type: z.literal("seller_attestation.v1"),
+    attestation_id: z.string(),
+    origin: z.string(),
+    period_start: iso,
+    period_end: iso,
+    vet402_evidence: z
+      .object({
+        settled: z.number().int(),
+        delivered: z.number().int(),
+        notDelivered: z.number().int(),
+        resultUnseen: z.number().int(),
+        inconclusive4xx: z.number().int(),
+      })
+      .strict(),
+    protect_evidence: z
+      .object({
+        status: z.enum(["qualified", "insufficient_independence", "no_data"]),
+        count_bucket: z.enum(["0", "1-2", "3-9", "10+"]),
+        resolved_30d: z.number().int().nullable(),
+        distinct_payers_30d: z.number().int().nullable(),
+        pass_30d: z.number().int().nullable(),
+        fail_30d: z.number().int().nullable(),
+        pass_rate_30d: z.number().nullable(),
+        wilson_lower_bound: z.number().nullable(),
+        fail_breakdown: z
+          .object({
+            equivocation: z.number().int(),
+            body_reveal: z.number().int(),
+            zktls_mismatch: z.number().int(),
+            undecryptable: z.number().int(),
+            declaration_mismatch: z.number().int(),
+            other: z.number().int(),
+          })
+          .strict()
+          .nullable(),
+        blend_weight: z.number(),
+        blend_applied: z.boolean(),
+        last_decided_at: iso.nullable(),
+      })
+      .strict(),
+    erc8004_agent_id: z.string().nullable(),
+    neutrality_policy_version: z.literal("v1-frequency-only"),
+    signature_envelope: sellerAttestationSignatureEnvelope,
+  })
+  .strict();
+
 export const checkEndpointOutput = z
   .object({
     host: z.string(),
@@ -826,6 +977,10 @@ export const checkEndpointOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    /** Signed seller_attestation.v1 for this host (spec P2-3). Omitted when SELLER_ATTESTATION_API_ENABLED is off. */
+    seller_attestation: sellerAttestationV1.nullable().optional(),
+    /** Present when the API is on but signing could not produce seller_attestation (same message as REST 503 body). */
+    seller_attestation_unavailable: z.literal("signing_unavailable").optional(),
   })
   .strict();
 

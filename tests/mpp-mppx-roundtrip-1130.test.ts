@@ -11,8 +11,8 @@ import { parseMppCredentialHeader } from "../src/lib/paid-check/mpp-verify";
 const secret = "test-secret";
 const rails = { recipient: "5rB4P9yhYT4BfWKvdy2Duhv6XUwnpqBTe6aJ1uXf35Tg", secretKey: secret } as never;
 
-test("mppx round trip: the echoed challenge keeps the same request bytes and a valid id", () => {
-  const issued = buildMppSolanaChallenge(rails, "2000", Date.now(), ["push", "pull"]);
+test("mppx round trip: the echoed challenge keeps the same request bytes and a valid id", async () => {
+  const issued = await buildMppSolanaChallenge(rails, "2000", Date.now(), ["push", "pull"]);
   const challenge = Challenge.deserialize(issued.wwwAuthenticate);
   const header = Credential.serialize({ challenge, payload: { type: "transaction", transaction: "AAAA" } } as never);
   const parsed = parseMppCredentialHeader(header);
