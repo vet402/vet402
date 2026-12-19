@@ -242,7 +242,7 @@ export async function runL0ProbeBatch(
       ${freshness}
       ${recentlyProbed}
       ${excludePriority}
-      ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined)}
+      ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined, daily)}
       LIMIT ${pageSize} OFFSET ${offset}
     `;
     const mapRow = (r: Record<string, unknown>): Candidate => {
