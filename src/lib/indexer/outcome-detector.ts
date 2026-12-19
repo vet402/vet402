@@ -1,3 +1,7 @@
+// ============================================================
+// OutcomeDetectResult、detectOutcomes を export する。
+// 入口: OutcomeDetectResult、detectOutcomes。
+// ============================================================
 import type { Address } from "viem";
 import { fetchWalletBalance, fetchWalletTransactions } from "@/lib/chain/blockscout";
 import { fetchRecentFeedbackStats, fetchReputationSummary } from "@/lib/chain/erc8004";

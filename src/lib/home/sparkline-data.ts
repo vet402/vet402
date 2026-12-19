@@ -1,3 +1,7 @@
+// ============================================================
+// HomeSparklineDay、homeSparklineDays を export する。
+// 入口: HomeSparklineDay、homeSparklineDays。
+// ============================================================
 import type { DailyMetricsRow } from "@/lib/observatory/metrics-rollup";
 
 export type HomeSparklineDay = {

@@ -1,3 +1,7 @@
+// ============================================================
+// getDashboardOverview、getUsageHistory、getTrustEventLogs を export する。
+// 入口: getDashboardOverview、getUsageHistory、getTrustEventLogs。
+// ============================================================
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import { dashboardQuotaNotice } from "@/lib/api/quota-notice";
 import { prepaidConfigured } from "@/lib/billing/plans";

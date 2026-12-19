@@ -1,3 +1,7 @@
+// ============================================================
+// WalletMetrics、invalidateWalletMetricsCache、fetchWalletMetrics を export する。
+// 入口: WalletMetrics、invalidateWalletMetricsCache、fetchWalletMetrics。
+// ============================================================
 import type { Address } from "viem";
 import { isSkipChainReadsEnabled } from "@/lib/config/env";
 import { LruCache } from "@/lib/util/lru-cache";

@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { MCP_VERSION, MCP_USER_AGENT } from "../dist/version.js";
-import { fetchDecision, fetchPayeeScore, attestX402Payment } from "../dist/vouch-client.js";
+import { fetchDecision, fetchPayeeScore, attestX402Payment } from "../dist/api-client.js";
 import { payIfTrusted } from "../dist/pay-if-trusted.js";
 import { resolveReply } from "./helpers/resolve.mjs";
 
@@ -35,13 +35,13 @@ async function withFetch(fetchFn, env, body) {
   const realFetch = globalThis.fetch;
   const saved = { ...process.env };
   globalThis.fetch = fetchFn;
-  for (const key of ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS"]) delete process.env[key];
+  for (const key of ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS", "VET402_API_KEY"]) delete process.env[key];
   Object.assign(process.env, env);
   try {
     return await body();
   } finally {
     globalThis.fetch = realFetch;
-    for (const key of ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS"]) {
+    for (const key of ["VOUCH_API_KEY", "VOUCH_API_URL", "VOUCH_TIMEOUT_MS", "VET402_API_KEY"]) {
       if (key in saved) process.env[key] = saved[key];
       else delete process.env[key];
     }

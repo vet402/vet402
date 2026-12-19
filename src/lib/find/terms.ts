@@ -1,3 +1,7 @@
+// ============================================================
+// FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、ほか 2 個 を export する。
+// 入口: FIND_ACTIONS、FIND_STANDALONE_OBJECTS、FIND_PAIRED_OBJECTS、foldUseToken、ParsedJob、jobOf、termsOfJob、pathWords、jobOfPath、termsOfUrl。
+// ============================================================
 const STOP = new Set([
   "api",
   "apis",

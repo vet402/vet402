@@ -1,3 +1,7 @@
+// ============================================================
+// findIndexedAgentIdsByWallet、upsertAgentWallet、upsertAgentWallets を export する。
+// 入口: findIndexedAgentIdsByWallet、upsertAgentWallet、upsertAgentWallets。
+// ============================================================
 import { eq, sql } from "drizzle-orm";
 import type { Address } from "viem";
 import { getDb } from "./client";

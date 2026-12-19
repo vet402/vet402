@@ -1,3 +1,7 @@
+// ============================================================
+// PRO_KEYLESS_PATH、PRO_KEYLESS_RECOVER_PATH、PRO_KEYLESS_ROUTE、PRO_KEYLESS_RECOVERY_PURPOSE、PRO_KEYLESS_RECOVERY_MAX_AGE_MS、PRO_KEYLESS_RECOVERY_FUTURE_MS、proKeylessRequirements、proKeylessAsset、ほか 2 個 を export する。
+// 入口: PRO_KEYLESS_PATH、PRO_KEYLESS_RECOVER_PATH、PRO_KEYLESS_ROUTE、PRO_KEYLESS_RECOVERY_PURPOSE、PRO_KEYLESS_RECOVERY_MAX_AGE_MS、PRO_KEYLESS_RECOVERY_FUTURE_MS、proKeylessRequirements、proKeylessAsset、proKeylessRecoveryMessage、PRO_KEYLESS_TERMS。
+// ============================================================
 import { paymentRequirements, USDC, type BaseUsdcPaymentRequirements } from "@/lib/x402/base-usdc";
 import {
   PRO_USDC_NETWORK,

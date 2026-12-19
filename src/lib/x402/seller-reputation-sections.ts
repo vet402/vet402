@@ -1,3 +1,7 @@
+// ============================================================
+// SELLER_REPUTATION_API_PUBLISHED、SELLER_REPUTATION_API、SELLER_REPUTATION_CHECK_FIELDS を export する。
+// 入口: SELLER_REPUTATION_API_PUBLISHED、SELLER_REPUTATION_API、SELLER_REPUTATION_CHECK_FIELDS。
+// ============================================================
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";

@@ -1,3 +1,7 @@
+// ============================================================
+// PublicChange から件名と本文（subject と text）を組む。
+// 入口: sellerChangeAlertSubject, buildSellerChangeAlertMail。
+// ============================================================
 import type { PublicChange } from "@/lib/observatory/public-change";
 import { SITE_URL } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";

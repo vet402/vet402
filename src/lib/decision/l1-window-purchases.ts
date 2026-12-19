@@ -17,7 +17,7 @@ import {
   deliveredPredicate,
 } from "@/lib/observatory/delivery";
 import { L1_WINDOW_DAYS } from "./rules";
-import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./seller-facts";
+import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
 

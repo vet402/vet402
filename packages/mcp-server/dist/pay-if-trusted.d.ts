@@ -79,7 +79,7 @@
  * 実際に守っている関門は `payOrRefuse` の中にある。どちらを削っても片方が弱くなるので、
  * 2回引く。GET は副作用を持たない。
  */
-import { type CallerPolicy } from "./vouch-client.js";
+import { type CallerPolicy } from "./api-client.js";
 import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SvmPayerAccount } from "@vet402/sdk";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export declare const SOLANA_PAYEE_RE: RegExp;

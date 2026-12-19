@@ -1,3 +1,7 @@
+// ============================================================
+// Weekly attest URIs and other feedback hosted on vet402's own site.
+// 入口: isVet402HostedFeedbackUri。
+// ============================================================
 import { OWN_ORIGINS } from "@/lib/decision/lookup-caller";
 
 function configuredSiteOrigins(): ReadonlySet<string> {

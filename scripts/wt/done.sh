@@ -1,6 +1,6 @@
 #!/bin/bash
 # 作業コピーを片づける唯一の入口（2026-11-23）。
-# 使い方: bash ~/vouch/scripts/wt/done.sh <名前>
+# 使い方: bash scripts/wt/done.sh <名前>
 #   ブランチの先頭が origin/main に入っていて、未コミットの変更が無い時だけ git worktree remove（--force なし）とブランチの削除を行う。
 set -euo pipefail
 name="${1:?usage: done.sh <name>}"

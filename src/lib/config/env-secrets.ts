@@ -1,3 +1,7 @@
+// ============================================================
+// WEAK_SECRET_PATTERNS、hasLowEntropy を export する。
+// 入口: WEAK_SECRET_PATTERNS、hasLowEntropy。
+// ============================================================
 export const WEAK_SECRET_PATTERNS = [
   /^change_me/i,
   /^changeme/i,

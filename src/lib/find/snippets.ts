@@ -1,3 +1,7 @@
+// ============================================================
+// BeforePaySnippet、beforePaySnippets、BEFORE_PAY_MCP_LINE を export する。
+// 入口: BeforePaySnippet、beforePaySnippets、BEFORE_PAY_MCP_LINE。
+// ============================================================
 export type BeforePaySnippet = { id: "ts" | "curl" | "mcp"; label: string; code: string };
 
 const MCP_LINE = "claude mcp add --transport http vet402 https://vet402.com/mcp";
