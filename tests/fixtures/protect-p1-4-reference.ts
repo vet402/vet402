@@ -40,5 +40,8 @@ export function referenceFunnelBodyForActionKind(actionKind: string): RefFunnelB
   if (actionKind === "call_sdk_protect_pay") {
     return { pay_original: false, sdk_call: "protect_pay" };
   }
+  if (actionKind === "call_standard_x402") {
+    return { pay_original: true, sdk_call: null };
+  }
   return { pay_original: false, sdk_call: null };
 }

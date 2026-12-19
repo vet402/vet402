@@ -52,7 +52,7 @@ function nextForKind(kind: string): NextActionV1Out {
   };
 }
 
-test("I01–I05: abort and non-pay kinds never leave body sdk_call contradicting next_action", () => {
+test("I01–I05: body pay_original and sdk_call match next_action for every action_kind", () => {
   process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
   process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "true";
   for (const row of PROTECT_P14_INVARIANT_TABLE) {
@@ -63,13 +63,24 @@ test("I01–I05: abort and non-pay kinds never leave body sdk_call contradicting
     if (expectedSdk === "null") assert.equal(out.sdk_call, null, row.id);
     else assert.equal(out.sdk_call, expectedSdk, row.id);
     const next = out.next_action!;
-    if (kind === "abort" || kind === "select_alternative" || kind === "call_standard_x402" || kind === "call_mcp_tool") {
+    if (kind === "abort" || kind === "select_alternative" || kind === "call_mcp_tool") {
       assert.equal(out.sdk_call, null, `${row.id}: body must not instruct pay on ${kind}`);
       assert.equal(out.pay_original, false, row.id);
+    }
+    if (kind === "call_standard_x402") {
+      assert.equal(out.pay_original, true, row.id);
+      assert.equal(out.sdk_call, null, `${row.id}: body sdk_call stays null on standard x402`);
+      assert.deepEqual(out.steps, PLAN_BASE.steps, `${row.id}: standard x402 steps stay on the body`);
+      assert.equal(
+        out.steps.some((s) => /did not add a standard x402/i.test(s)),
+        false,
+        `${row.id}: body must keep the standard pay steps`,
+      );
     }
     if (kind === "call_sdk_protect_pay") {
       assert.equal(next.action_kind, "call_sdk_protect_pay");
       assert.equal(out.sdk_call, "protect_pay");
+      assert.equal(out.pay_original, false, row.id);
     }
   }
 });

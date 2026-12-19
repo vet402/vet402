@@ -16,7 +16,7 @@ export function safePayPlanNextFields(input: {
   };
 }
 
-/** When next_action is protect_pay, keep one payment instruction on the plan body. */
+/** Keep the plan body aligned with next_action: protect_pay, standard x402, or no pay. */
 export function funnelOnlySafePayPlanBody(
   base: SafePayPlanOutput,
   nextFields: { next_action?: NextActionV1Out },
@@ -33,6 +33,16 @@ export function funnelOnlySafePayPlanBody(
       ],
       ...nextFields,
     };
+  }
+  if (next?.action_kind === "call_standard_x402") {
+    const shaped = {
+      ...base,
+      pay_original: true,
+      sdk_call: null,
+      steps: base.steps,
+      ...nextFields,
+    };
+    return shaped as unknown as SafePayPlanOutput & { next_action?: NextActionV1Out };
   }
   if (trustLayerStructuredNextActionEnabled() && next) {
     const shaped = {

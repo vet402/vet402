@@ -203,12 +203,23 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
     agent_card: "N/A",
     rationale: "p14_grok_next 中（check 金額）",
   },
+  {
+    id: "D17",
+    input_summary: "funnel 両方 on、plan `call_standard_x402`",
+    find_ranking: "N/A",
+    find_filter: "N/A",
+    find_response: "**本文 pay_original true、標準の x402 手順を残す、sdk_call null**",
+    next_action: "next と一致",
+    alt_mcp_args: "N/A",
+    agent_card: "N/A",
+    rationale: "p14_grok_next 中1",
+  },
 ];
 
 export const PROTECT_P14_INVARIANT_TABLE: readonly ProtectP14InvariantRow[] = [
   { id: "I01", action_kind: "`abort`", pay_original: "false", body_sdk_call: "null" },
   { id: "I02", action_kind: "`select_alternative`", pay_original: "false", body_sdk_call: "null" },
-  { id: "I03", action_kind: "`call_standard_x402`", pay_original: "false", body_sdk_call: "null" },
+  { id: "I03", action_kind: "`call_standard_x402`", pay_original: "true", body_sdk_call: "null" },
   { id: "I04", action_kind: "`call_mcp_tool`", pay_original: "false", body_sdk_call: "null" },
   { id: "I05", action_kind: "`call_sdk_protect_pay`", pay_original: "false", body_sdk_call: "`\"protect_pay\"`" },
 ];

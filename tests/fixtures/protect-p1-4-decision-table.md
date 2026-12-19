@@ -4,9 +4,9 @@
 
 ## 最も怪しい前提の確認
 
-前提: 「応答本文の `sdk_call` は常に `next_action` と同じ支払い指示を指す。」
+前提: 「決定表 I03 が正解であり、`call_standard_x402` の本文は `pay_original: false` のままである。」
 
-確認: `src/lib/mcp/safe-pay-plan-next.ts` の `funnelOnlySafePayPlanBody` で、`next_action.action_kind === "abort"` のとき本文 `sdk_call` が `"protect_pay"` のままだった（p14_r_s 高1）。払う側が本文だけ読むと中止中に SDK を呼べる。表では全中止行で本文 `sdk_call` を null に固定する。
+確認: 表 I03・不変条件試験・`funnelOnlySafePayPlanBody` は、両フラグ on のとき `call_standard_x402` でも本文を `pay_original: false` にし、標準の x402 手順を外していた。`next_action` は標準支払いを指すのに本文は払うな、と割れる（p14_grok_next 中1）。I03 を `pay_original: true`・標準手順・本文 `sdk_call: null` に直す。`abort` は従来どおり `pay_original: false`・`sdk_call: null`。
 
 ## 仕様引用（節ごと）
 
@@ -63,6 +63,7 @@
 | D14 | funnel on、blend off | find は D01 | D02/D03 拒否 | レガシー | 構造化 next_action | protect_supported を付けない | safe_pay_plan 非 Protect 文言 | G1 |
 | D15 | funnel 両方 on、check の金額解決が throw、verified `$9` | N/A | N/A | N/A | 検証済み額へ戻し S6 `above_lite_max`。`call_sdk_protect_pay` にしない | N/A | N/A | p14_grok_next 中（check 金額） |
 | D16 | funnel 両方 on、check の金額解決が throw、検証済み額なし | N/A | N/A | N/A | Protect 支払いを勧めない（`call_sdk_protect_pay` にしない） | N/A | N/A | p14_grok_next 中（check 金額） |
+| D17 | funnel 両方 on、plan `call_standard_x402` | N/A | N/A | **本文 pay_original true、標準の x402 手順を残す、sdk_call null** | next と一致 | N/A | N/A | p14_grok_next 中1 |
 
 ## safe_pay_plan / check 本文と next_action（不変条件）
 
@@ -70,7 +71,7 @@
 |---|---|---|---|
 | I01 | `abort` | false | null |
 | I02 | `select_alternative` | false | null |
-| I03 | `call_standard_x402` | false | null |
+| I03 | `call_standard_x402` | true | null |
 | I04 | `call_mcp_tool` | false | null |
 | I05 | `call_sdk_protect_pay` | false | `"protect_pay"` |
 
@@ -103,5 +104,6 @@
 | 高1 ブレンド on の find が付与タグを空配列で返す | D04・D05・G2 |
 | 中 ブレンド既定 off | G1（コード据え置き） |
 | 中 check が金額解決の例外を価格不明に落とす | D15・D16 |
+| 中1 標準支払いなのに本文の手順が消える | D17・I03 |
 | 低 OpenAPI の出る条件 | D04 |
 | 低 カード試験の slice | D01 |

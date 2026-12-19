@@ -134,6 +134,50 @@ test("D15 and D16 rows name the check amount throw outcomes", () => {
   assert.match(row("D16").next_action, /call_sdk_protect_pay/);
 });
 
+test("D17 funnel call_standard_x402 keeps standard pay steps (row D17 / I03)", () => {
+  setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const steps = [
+    "safePay checks the URL with vet402 and gets ALLOW.",
+    "Your wallet signs one payment to pay_to, up to suggested_max_usd.",
+  ];
+  const base = {
+    url: "https://api.example/x",
+    canonical_url: "https://api.example/x",
+    not_in_catalog: false,
+    recommendation: "ALLOW" as const,
+    pay_original: true,
+    pay_to: "0x1111111111111111111111111111111111111111",
+    network: "eip155:8453",
+    asset: null,
+    last_delivered_price_usd: 1,
+    suggested_max_usd: 1,
+    input_shape_hash: null,
+    alternatives: [],
+    steps,
+    signer: "caller" as const,
+    sdk_call: "safePay(...)",
+    record_url: null,
+    method_url: "https://vet402.com/observatory/methodology",
+    as_of: new Date().toISOString(),
+    rules_version: "2026-12-08.1",
+  };
+  const out = funnelOnlySafePayPlanBody(base, {
+    next_action: {
+      action_kind: "call_standard_x402",
+      mcp_tool: null,
+      mcp_args: null,
+      sdk_call: null,
+      protect_recommended: false,
+      reason_code: "seller_not_registered",
+    },
+  });
+  assert.equal(out.pay_original, true);
+  assert.equal(out.sdk_call, null);
+  assert.deepEqual(out.steps, steps);
+  assert.match(row("D17").find_response, /pay_original true/);
+});
+
 test("D01 agent card off flags shape (row D01)", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", undefined);
   setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
