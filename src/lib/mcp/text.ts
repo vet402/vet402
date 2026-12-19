@@ -230,7 +230,7 @@ export const INPUT_TEXT = {
   use_bucket:
     "Use category (spec capability tag), for example web-search, weather, or llm-inference. Must be one of the 16 allowed tags.",
   price_reference_network:
-    "Optional CAIP-2 network filter, for example eip155:8453. When omitted, purchases on every network in the bucket are included.",
+    "Optional CAIP-2 network filter, for example eip155:8453. When omitted, purchases across networks in the bucket are included.",
 } as const;
 
 /** 出力に載る固定文。 */

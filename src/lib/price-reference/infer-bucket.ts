@@ -21,7 +21,8 @@ const RULES: readonly Rule[] = [
   { tag: "onchain-analytics", any: ["onchain", "blockchain", "defi", "analytics"] },
   { tag: "social-data", any: ["social", "twitter", "instagram", "tiktok", "reddit", "linkedin"] },
   { tag: "storage", any: ["storage", "upload", "ipfs", "bucket", "archive"] },
-  { tag: "web-search", any: ["search", "query", "exa", "serp"] },
+  { tag: "web-search", any: ["exa", "serp", "brave", "bing"] },
+  { tag: "web-search", any: ["query"], all: ["search"] },
 ];
 
 function tokenSet(resourceUrl: string, description: string | null): Set<string> {

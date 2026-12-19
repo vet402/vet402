@@ -16,6 +16,7 @@ import { pageMetadata, breadcrumbJsonLd, publisherOrg, webApiJsonLd } from "@/li
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { buildMonth } from "@/lib/build-month";
 import { API_DOCS_ANSWER } from "@/lib/docs/api-page-text";
+import { CAPABILITY_TAGS } from "@/lib/discovery/capability-tags";
 import { inviteRequired } from "@/lib/dashboard/signup-core";
 import QuickStart from "@/components/docs/QuickStart";
 import { docsKeyedDecisionCurl } from "@/lib/docs/signup-first-call";
@@ -40,6 +41,7 @@ const TOC: TocItem[] = [
   { href: "#verdicts", label: "Decision verdicts & reason codes" },
   { href: "#score-bands", label: "Score bands" },
   { href: "#rate-limits", label: "Rate limits" },
+  { href: "#capability-tags", label: "Capability tags (use_bucket)" },
   {
     href: "#endpoints",
     label: "Endpoints",
@@ -266,6 +268,25 @@ export default async function ApiDocsPage() {
             this line once. It draws one unit from the monthly quota of keyed calls on the Free plan.
           </p>
         </div>
+      </section>
+
+      <section id="capability-tags" className="scroll-mt-32 space-y-3">
+        <h2 className="sec-head">Capability tags (use_bucket)</h2>
+        <p className="max-w-[62ch] text-brand">
+          MCP <code className="text-brand-deep">get_price_reference</code> and{" "}
+          <code className="text-brand-deep">GET /api/v1/price-reference</code> take{" "}
+          <code className="text-brand-deep">use_bucket</code> from this closed list.{" "}
+          <code className="text-brand-deep">find_x402_sellers</code> may return the same tags in{" "}
+          <code className="text-brand-deep">capability_tags</code> when vet402 has a curated tag for the listing.
+          When no curated tag exists, vet402 infers a bucket from the URL path and description.
+        </p>
+        <ul className="list-disc space-y-1 pl-5 text-brand">
+          {CAPABILITY_TAGS.map((tag) => (
+            <li key={tag}>
+              <code className="text-brand-deep">{tag}</code>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <ApiDocsRest inviteRequired={inviteRequired()} />

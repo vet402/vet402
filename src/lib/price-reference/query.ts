@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { CapabilityTag } from "@/lib/discovery/capability-tags";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
@@ -12,14 +12,16 @@ import {
 import { buildBucketAggregate, type BucketAggregateInput, type PurchaseRow } from "@/lib/price-reference/aggregate";
 import { inferUseBucket } from "@/lib/price-reference/infer-bucket";
 import { ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
+import { countProtectVerdicts, loadProtectAffiliatedLists } from "@/lib/price-reference/protect-bucket";
 import { signPriceReference } from "@/lib/price-reference/sign";
 import type { PriceReferenceInput, PriceReferenceV1 } from "@/lib/price-reference/types";
+import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 
 const WINDOW_DAYS = 30;
 
 function networkMatches(endpointNetwork: string | null, filter: string | null): boolean {
   if (!filter) return true;
-  if (!endpointNetwork) return true;
+  if (!endpointNetwork) return false;
   return endpointNetwork === filter;
 }
 
@@ -31,6 +33,24 @@ type EndpointRow = {
 };
 
 type Db = NeonHttpDatabase<typeof schema> | PostgresJsDatabase<typeof schema>;
+
+function matchesBucket(
+  ep: EndpointRow,
+  useBucket: CapabilityTag,
+  tagsByEndpoint: Map<string, Set<CapabilityTag>>,
+): boolean {
+  const curated = tagsByEndpoint.get(ep.id);
+  const inferred = inferUseBucket(ep.resourceUrl, ep.description);
+  return curated?.has(useBucket) === true || (!curated?.size && inferred === useBucket);
+}
+
+function originOf(resourceUrl: string): string | null {
+  try {
+    return new URL(resourceUrl).origin;
+  } catch {
+    return null;
+  }
+}
 
 export async function loadBucketAggregate(
   db: Db,
@@ -82,14 +102,22 @@ export async function loadBucketAggregate(
     tagsByEndpoint.set(row.endpointId, set);
   }
 
-  const inBucket: EndpointRow[] = [];
+  const byOrigin = new Map<string, EndpointRow[]>();
   for (const ep of endpoints) {
     if (!networkMatches(ep.network, input.network)) continue;
-    const curated = tagsByEndpoint.get(ep.id);
-    const inferred = inferUseBucket(ep.resourceUrl, ep.description);
-    const matches =
-      curated?.has(input.use_bucket) || (!curated?.size && inferred === input.use_bucket);
-    if (matches) inBucket.push(ep);
+    const origin = originOf(ep.resourceUrl);
+    if (!origin) continue;
+    const list = byOrigin.get(origin) ?? [];
+    list.push(ep);
+    byOrigin.set(origin, list);
+  }
+
+  const inBucket: EndpointRow[] = [];
+  for (const eps of byOrigin.values()) {
+    if (!eps.every((ep) => matchesBucket(ep, input.use_bucket, tagsByEndpoint))) continue;
+    for (const ep of eps) {
+      if (matchesBucket(ep, input.use_bucket, tagsByEndpoint)) inBucket.push(ep);
+    }
   }
 
   const bucketIds = inBucket.map((e) => e.id);
@@ -99,6 +127,7 @@ export async function loadBucketAggregate(
   let distinct_settled_30d = 0;
 
   if (bucketIds.length > 0) {
+    // blind-allow: aggregate purchase stats for signed price_reference; exclude active blind rows (same rule as public readers)
     const purchaseRows = await db
       .select({
         endpointId: x402L1Purchases.endpointId,
@@ -109,22 +138,28 @@ export async function loadBucketAggregate(
         network: x402L1Purchases.network,
         asset: x402L1Purchases.asset,
       })
-      .from(x402L1Purchases)
-      .where(and(inArray(x402L1Purchases.endpointId, bucketIds), gte(x402L1Purchases.attemptedAt, since)));
+      .from(x402L1Purchases) /* blind-allow: price_reference aggregate excludes future blind_until in where */
+      .where(
+        and(
+          inArray(x402L1Purchases.endpointId, bucketIds),
+          gte(x402L1Purchases.attemptedAt, since),
+          or(isNull(x402L1Purchases.blindUntil), lte(x402L1Purchases.blindUntil, sql`now()`)),
+        ),
+      );
 
-  purchases = purchaseRows
-    .filter((r) => networkMatches(r.network, input.network))
-    .map((r) => {
-      const usd6 = ledgerUnitsToUsd6(r.amountUnits ?? "", r.network, r.asset);
-      const amountMicro = usd6 ? usd6ToMicro(usd6) : null;
-      return {
-        endpointId: r.endpointId,
-        status: r.status,
-        httpStatusPaid: r.httpStatusPaid,
-        payloadNonEmpty: r.payloadNonEmpty,
-        amountMicro,
-      };
-    });
+    purchases = purchaseRows
+      .filter((r) => networkMatches(r.network, input.network))
+      .map((r) => {
+        const usd6 = ledgerUnitsToUsd6(r.amountUnits ?? "", r.network, r.asset);
+        const amountMicro = usd6 ? usd6ToMicro(usd6) : null;
+        return {
+          endpointId: r.endpointId,
+          status: r.status,
+          httpStatusPaid: r.httpStatusPaid,
+          payloadNonEmpty: r.payloadNonEmpty,
+          amountMicro,
+        };
+      });
 
     const settledEndpoints = new Set(
       purchaseRows.filter((r) => r.status === "settled" && networkMatches(r.network, input.network)).map((r) => r.endpointId),
@@ -134,33 +169,55 @@ export async function loadBucketAggregate(
 
   const origins = new Set<string>();
   for (const ep of inBucket) {
-    try {
-      origins.add(new URL(ep.resourceUrl).origin);
-    } catch {
-      /* skip */
-    }
+    const o = originOf(ep.resourceUrl);
+    if (o) origins.add(o);
   }
 
   let protectPass = 0;
   let protectFail = 0;
   if (origins.size > 0) {
     try {
+      const affiliatedLists = await loadProtectAffiliatedLists();
       const outcomeRows = await db
         .select({
-          verdict: protectOutcomes.verdict,
-          affiliated: protectOutcomes.affiliated,
+          paymentInfoHash: protectOutcomes.paymentInfoHash,
+          itemIndex: protectOutcomes.itemIndex,
           lane: protectOutcomes.lane,
-          origin: protectOutcomes.origin,
+          amount: protectOutcomes.amount,
+          verdict: protectOutcomes.verdict,
+          reasonCodes: protectOutcomes.reasonCodes,
+          captureTxHash: protectOutcomes.captureTxHash,
+          voidTxHash: protectOutcomes.voidTxHash,
           decidedAt: protectOutcomes.decidedAt,
+          affiliated: protectOutcomes.affiliated,
+          origin: protectOutcomes.origin,
+          receiver: protectOutcomes.receiver,
+          chain: protectOutcomes.chain,
         })
         .from(protectOutcomes)
         .where(and(gte(protectOutcomes.decidedAt, since), inArray(protectOutcomes.origin, [...origins])));
+      const asEvidence: ProtectOutcomeRow[] = [];
       for (const row of outcomeRows) {
-        if (row.lane === "anvil" || row.affiliated) continue;
         if (!origins.has(row.origin)) continue;
-        if (row.verdict === "pass") protectPass++;
-        else if (row.verdict === "fail") protectFail++;
+        asEvidence.push({
+          paymentInfoHash: row.paymentInfoHash,
+          itemIndex: row.itemIndex,
+          lane: row.lane,
+          amount: row.amount,
+          verdict: row.verdict as "pass" | "fail",
+          reasonCodes: Array.isArray(row.reasonCodes) ? (row.reasonCodes as string[]) : [],
+          captureTxHash: row.captureTxHash,
+          voidTxHash: row.voidTxHash,
+          decidedAt: row.decidedAt.toISOString(),
+          affiliated: row.affiliated,
+          origin: row.origin,
+          receiver: row.receiver,
+          chain: row.chain,
+        });
       }
+      const counts = countProtectVerdicts(asEvidence, affiliatedLists);
+      protectPass = counts.pass;
+      protectFail = counts.fail;
     } catch {
       protectPass = 0;
       protectFail = 0;

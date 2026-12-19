@@ -381,7 +381,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/price-reference?use_bucket=weather",
-    note: "Key-less signed price_reference.v1 for one of the 16 capability use_bucket values. Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample and price fields are null. Optional network filters purchases (CAIP-2, for example eip155:8453). MCP get_price_reference returns the same JSON. No key and no charge.",
+    note: "Key-less signed price_reference.v1 for a capability use_bucket (16 allowed tags). Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample and price fields are null. Optional network (CAIP-2, for example eip155:8453) limits listings and purchases to that network; listings without a network are omitted when network is set. MCP get_price_reference returns the same JSON. No key and no charge.",
     response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
   },
   {

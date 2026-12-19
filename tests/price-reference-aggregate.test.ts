@@ -49,3 +49,37 @@ test("effective price uses median over delivered rate when sample is sufficient"
   assert.equal(out.effective_price_median_usd, "3.333334");
   assert.equal(out.protect_pass_rate_30d, 0.666667);
 });
+
+test("insufficient_sample masks protect_pass_rate even when pass and fail counts exist", () => {
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 2,
+    distinct_settled_30d: 15,
+    purchases: [],
+    protectPass: 2,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "insufficient_sample");
+  assert.equal(out.protect_pass_rate_30d, null);
+});
+
+test("ok without convertible purchase amounts stays insufficient_sample", () => {
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    purchases: [
+      {
+        endpointId: "a",
+        status: "settled",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+        amountMicro: null,
+      },
+    ],
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "insufficient_sample");
+  assert.equal(out.price_usd, null);
+});

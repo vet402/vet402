@@ -43,11 +43,15 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
   const delivered = settledRows.filter(isDeliveredRow).length;
   const settled = settledRows.length;
 
-  const priceMicros = settledRows
+  const settledWithPrice = settledRows.filter((p) => p.amountMicro !== null && p.amountMicro > 0n);
+  const priceMicros = settledWithPrice
     .map((p) => p.amountMicro)
     .filter((m): m is bigint => m !== null && m > 0n);
 
-  const sufficient = body.listings_n >= 3 && body.distinct_settled_30d >= 10;
+  const sufficient =
+    body.listings_n >= 3 &&
+    body.distinct_settled_30d >= 10 &&
+    (settled === 0 || priceMicros.length > 0);
 
   const status: PriceReferenceStatus = sufficient ? "ok" : "insufficient_sample";
 
@@ -72,7 +76,7 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
 
   let protect_pass_rate_30d: number | null = null;
   const protectN = body.protectPass + body.protectFail;
-  if (protectN > 0) protect_pass_rate_30d = round6(body.protectPass / protectN);
+  if (status === "ok" && protectN >= 3) protect_pass_rate_30d = round6(body.protectPass / protectN);
 
   return {
     type: "price_reference.v1",
