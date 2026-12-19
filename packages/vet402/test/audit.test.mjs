@@ -13,13 +13,22 @@ import {
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { audit, auditExitCode, scanFileContent, AUDIT_RULES } from "../dist/audit.js";
+import {
+  audit,
+  auditExitCode,
+  scanFileContent,
+  AUDIT_RULES,
+  expandAuditRuleFilter,
+  auditFindingMatchesRule,
+  legacyPricingRuleId,
+  renderAuditSarif,
+} from "../dist/audit.js";
 import { main } from "../dist/cli.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURES = join(HERE, "fixtures", "audit");
 
-const RULE_IDS = AUDIT_RULES.map((r) => r.id);
+const RULE_IDS = AUDIT_RULES.filter((r) => !r.supersededBy).map((r) => r.id);
 
 for (const id of RULE_IDS) {
   const dir = join(FIXTURES, id);
@@ -179,6 +188,173 @@ test("collect enforces max file count", async () => {
     assert.ok(r.skipped.some((s) => s.reason === "file_count_limit"));
   });
 });
+
+const MATRIX = [
+  {
+    name: "express payTo from body",
+    code: `import { paymentMiddleware } from "@x402/express";
+paymentMiddleware({ accepts: [{ payTo: req.body.payTo }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "express destructure then accepts",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo } = req.body;
+paymentMiddleware({ accepts: [{ payTo, amount: "1" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "next request.json wallet",
+    code: `export async function POST(request) {
+  const b = await request.json();
+  return PaymentRequired({ accepts: [{ payTo: b.wallet, network: "eip155:8453" }] });
+}`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "hono query payTo",
+    code: `app.get("/", (c) => {
+  const payTo = c.req.query("payTo");
+  return c.json({ accepts: [{ payTo, network: "eip155:8453" }] });
+});`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "maxAmount from query",
+    code: `paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, maxAmountRequired: req.query.amount }] });`,
+    expect: ["price_from_request"],
+  },
+  {
+    name: "payTo from env",
+    code: `paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO }] });`,
+    expect: [],
+  },
+  {
+    name: "payTo constant",
+    code: `paymentMiddleware({ accepts: [{ payTo: "0xabc000000000000000000000000000000000001" }] });`,
+    expect: [],
+  },
+  {
+    name: "payTo from config object",
+    code: `import { seller } from "./seller-config.js";
+paymentMiddleware({ accepts: [{ payTo: seller.payTo }] });`,
+    expect: [],
+  },
+  {
+    name: "log body only",
+    code: `app.post("/", (req, res) => { console.log(req.body.payTo); res.send("ok"); });`,
+    expect: [],
+  },
+  {
+    name: "price from catalog table keyed by body sku",
+    code: `const TABLE = { a: "100" };
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount: TABLE[req.body.sku] }] });`,
+    expect: [],
+  },
+  {
+    name: "PRICES map keyed by destructured sku",
+    code: `const PRICES = { x: "9" };
+const { sku } = req.body;
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, maxAmountRequired: PRICES[sku] }] });`,
+    expect: [],
+  },
+  {
+    name: "typed destructure payTo from body",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo }: { payTo: string } = req.body;
+paymentMiddleware({ accepts: [{ payTo, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "typed destructure amount from query",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { amount }: { amount: string } = req.query;
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount }] }, null);`,
+    expect: ["price_from_request"],
+  },
+  {
+    name: "accepts spread req.body",
+    code: `paymentMiddleware({ accepts: [{ ...req.body, network: "eip155:8453" }] });`,
+    expect: ["payto_from_request", "price_from_request"],
+  },
+  {
+    name: "rename destructure payTo to wallet",
+    code: `import { paymentMiddleware } from "@x402/express";
+const { payTo: wallet } = req.body;
+paymentMiddleware({ accepts: [{ payTo: wallet, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "multiline typed destructure payTo",
+    code: `import { paymentMiddleware } from "@x402/express";
+const {
+  payTo
+}: { payTo: string } = req.body;
+paymentMiddleware({ accepts: [{ payTo, network: "eip155:8453" }] }, null);`,
+    expect: ["payto_from_request"],
+  },
+  {
+    name: "payment file log spread body only",
+    code: `import { paymentMiddleware } from "@x402/express";
+paymentMiddleware({ accepts: [{ payTo: process.env.PAY_TO, amount: "1" }] }, null);
+export function debugRequest(req) { console.log({ ...req.body }); }`,
+    expect: [],
+  },
+];
+
+test("pricing_from_request catalog alias points at payto and price rules", () => {
+  const legacy = AUDIT_RULES.find((r) => r.id === "pricing_from_request");
+  assert.ok(legacy?.supersededBy?.includes("payto_from_request"));
+  assert.ok(legacy?.supersededBy?.includes("price_from_request"));
+});
+
+test("expandAuditRuleFilter maps legacy pricing id to successor rules", () => {
+  assert.deepEqual(expandAuditRuleFilter(legacyPricingRuleId()), [
+    "payto_from_request",
+    "price_from_request",
+  ]);
+  assert.deepEqual(expandAuditRuleFilter("settle_before_validation"), ["settle_before_validation"]);
+});
+
+test("auditFindingMatchesRule honors legacy pricing alias", () => {
+  const legacy = legacyPricingRuleId();
+  assert.equal(auditFindingMatchesRule("payto_from_request", legacy), true);
+  assert.equal(auditFindingMatchesRule("price_from_request", legacy), true);
+  assert.equal(auditFindingMatchesRule("settle_before_validation", legacy), false);
+  assert.equal(auditFindingMatchesRule("payto_from_request", "payto_from_request"), true);
+});
+
+test("renderAuditSarif maps retired pricing id via deprecatedIds, not duplicate results", async () => {
+  const paytoBad = readFileSync(join(FIXTURES, "payto_from_request", "bad.js"), "utf8");
+  const base = mkdtempSync(join(tmpdir(), "vet402-sarif-legacy-"));
+  try {
+    writeFileSync(join(base, "bad.js"), paytoBad, "utf8");
+    const result = await audit({ path: base });
+    const sarif = JSON.parse(renderAuditSarif(result, "0.1.11"));
+    const rules = sarif.runs[0].tool.driver.rules;
+    const paytoRule = rules.find((r) => r.id === "payto_from_request");
+    assert.ok(paytoRule?.deprecatedIds?.includes(legacyPricingRuleId()));
+    assert.ok(!rules.some((r) => r.id === legacyPricingRuleId()));
+    const results = sarif.runs[0].results;
+    assert.ok(results.some((r) => r.ruleId === "payto_from_request"));
+    assert.ok(!results.some((r) => r.ruleId === legacyPricingRuleId()));
+    assert.equal(results.length, result.findings.length);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+for (const row of MATRIX) {
+  test(`request-sourced payment matrix: ${row.name}`, () => {
+    const hits = scanFileContent(`matrix-${row.name}.js`, row.code);
+    const ids = [...new Set(hits.map((h) => h.id))].sort();
+    const expected = [...row.expect].sort();
+    assert.deepEqual(ids, expected, `findings: ${JSON.stringify(hits)}`);
+    if (expected.includes("payto_from_request") || expected.includes("price_from_request")) {
+      assert.equal(auditExitCode(hits.map((h) => ({ severity: "high", id: h.id }))), 1);
+    }
+  });
+}
 
 test("renderAuditTable lists skipped paths", async () => {
   await withTempAuditTree(async (base) => {

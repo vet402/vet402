@@ -82,6 +82,8 @@ export const SITE_EVENTS = [
   "seller_plan_click",
   "waitlist_submit_ok",
   "waitlist_submit_failed",
+  // 2026-12-19: /sellers/plan?host= で一覧にある host だけ。source はその host（参照元ラベルではない）。公開集計には出さない。
+  "seller_plan_host_view",
 ] as const;
 
 /** home_result_state: stored in `source` (state word only, not a referrer host). */
@@ -215,6 +217,14 @@ export function sellerPageViewHost(pathname: string): string | null {
   return parseSellerHostParam(m[1]);
 }
 
+/**
+ * seller_plan_host_view 用。path が /sellers/plan で、r が parseSellerHostParam を通る host のときだけ返す。
+ */
+export function sellerPlanHostViewHost(pathname: string, refRaw: string): string | null {
+  if (stripPath(pathname) !== "/sellers/plan") return null;
+  return parseSellerHostParam(refRaw);
+}
+
 function hostSuffix(hostname: string, suffix: string): boolean {
   const h = hostname.toLowerCase();
   const s = suffix.toLowerCase();
@@ -334,6 +344,41 @@ export function recordSellerPageView(event: string, rawPath: string): void {
   } catch (error) {
     logAndSwallowSafe("seller_page_views.schedule")(error);
   }
+}
+
+/**
+ * seller_plan_host_view を site_events_daily に足す。一覧に無い host・形が不正・path が違うときは書かない。
+ * page_view の数え方は変えない（別イベント）。
+ */
+export function recordSellerPlanHostView(pathRaw: string, refRaw: string): void {
+  try {
+    const host = sellerPlanHostViewHost(pathRaw, refRaw);
+    if (!host) return;
+    const now = new Date();
+    runAfterResponse(() => upsertSellerPlanHostView(host, now));
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_host_views.schedule")(error);
+  }
+}
+
+async function upsertSellerPlanHostView(host: string, now: Date): Promise<void> {
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_host_views.record")(error);
+    return;
+  }
+  if (!db) return;
+  try {
+    const listed = await readSellerHostListed(db, host);
+    if (!listed) return;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("seller_plan_host_views.list")(error);
+    return;
+  }
+  await upsertSiteEvent("seller_plan_host_view", "/sellers/plan", host, now);
 }
 
 async function upsertSellerPageView(host: string, now: Date): Promise<void> {

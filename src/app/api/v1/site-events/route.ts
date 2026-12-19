@@ -14,6 +14,7 @@ import {
   homeResultStateSource,
   pathGroup,
   recordSellerPageView,
+  recordSellerPlanHostView,
   recordSiteEvent,
   shouldCount,
   sourceLabel,
@@ -55,6 +56,11 @@ export async function POST(request: NextRequest) {
   }
 
   const refRaw = typeof body.r === "string" ? body.r.trim().slice(0, 253) : "";
+
+  if (event === "seller_plan_host_view") {
+    recordSellerPlanHostView(pathRaw, refRaw);
+    return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
+  }
 
   let source: string;
   if (event === "home_result_state") {

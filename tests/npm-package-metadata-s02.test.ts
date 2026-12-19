@@ -45,7 +45,7 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/vet402",
-    version: "0.1.10",
+    version: "0.1.11",
     description:
       "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
     homepage: "https://vet402.com/connect",
