@@ -279,6 +279,8 @@ export async function live402AmountUsdForPlan(
 ): Promise<number | null> {
   const scan = await scanLive402Amount(url, method, plan, deps);
   if (scan.liveFetchFailed) return null;
+  // Number-only API: a value is returned only when the amount is known. Zero, invalid and unverified are null.
+  if (scan.matchedUsd === null || isInvalidKnownAmount(scan.matchedUsd)) return null;
   return scan.matchedUsd;
 }
 
@@ -328,9 +330,11 @@ export async function resolveProtectPlanAmountUsd(
   method: string | undefined,
   plan: Pick<SafePayPlanOutput, "suggested_max_usd" | "pay_to" | "network">,
   callerAmountUsd?: number | null,
+  deps?: Live402AmountUsdDeps,
 ): Promise<number | null> {
-  const resolved = await resolveProtectPlanAmount(url, method, plan, callerAmountUsd);
-  return resolved.amountUsd;
+  const resolved = await resolveProtectPlanAmount(url, method, plan, callerAmountUsd, deps);
+  // Number-only API: null unless the status is known, so a zero or invalid quote never reads as an amount.
+  return resolved.amountStatus === "known" ? resolved.amountUsd : null;
 }
 
 function feeFieldsForAmount(
