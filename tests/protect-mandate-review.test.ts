@@ -541,6 +541,45 @@ test("review r5 high1: salted budget commitment is not recovered by brute force 
   assert.equal(matched, null);
 });
 
+test("review r5 mid1: production without DB returns nonce unavailable and not valid", async () => {
+  const env = process.env as NodeJS.ProcessEnv & { NODE_ENV?: string };
+  const prevNodeEnv = env.NODE_ENV;
+  const prevAppEnv = process.env.APP_ENV;
+  env.NODE_ENV = "production";
+  delete process.env.DATABASE_URL;
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(null);
+  clearMandateNonceStoreForTests();
+  const { setMandateZkRangeVerifierForTests } = await import("@/lib/mandate/zk");
+  setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+  try {
+    const mandate = await buildZkRangeMandate({
+      maxAmountBase: 10n,
+      nonce: `0x${"f1".repeat(32)}`,
+    });
+    const out = await verifyMandate(
+      {
+        mandate,
+        requested_amount_base: "10",
+        target_origin: "https://seller.example",
+      },
+      { revocationFetcher: emptyRevocations },
+    );
+    assertVerified(out);
+    assert.equal(out.valid, false);
+    assert.equal(out.reason_code, "mandate_nonce_check_unavailable");
+    assert.equal(out.retryable, true);
+    assert.equal(out.revoked, false);
+  } finally {
+    setMandateZkRangeVerifierForTests(null);
+    env.NODE_ENV = prevNodeEnv;
+    if (prevAppEnv === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = prevAppEnv;
+  }
+});
+
 test("review r5 high1: proof_system none minimal never returns within_budget true", async () => {
   setMandateRevocationFetcherForTests(emptyRevocations);
   setMandateRevocationListVerifierForTests(async () => true);

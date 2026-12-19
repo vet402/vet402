@@ -93,6 +93,15 @@ async function peekFromStore(
   }
 }
 
+function mandateNonceMemoryAllowed(): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  if (process.env.APP_ENV === "production") return false;
+  if (process.env.VERCEL_ENV === "production") return false;
+  if (process.env.NODE_TEST_CONTEXT) return true;
+  const entry = process.argv[1] ?? "";
+  return /(^|[\\/])tests?[\\/]/.test(entry) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(entry);
+}
+
 export async function peekMandateNonce(
   chainId: string,
   nonce: string,
@@ -107,6 +116,7 @@ export async function peekMandateNonce(
   } catch {
     return "unavailable";
   }
+  if (!mandateNonceMemoryAllowed()) return "unavailable";
   return peekFromStore(memorySingleton, chainId, nonce);
 }
 
@@ -124,5 +134,6 @@ export async function consumeMandateNonce(
   } catch {
     return "unavailable";
   }
+  if (!mandateNonceMemoryAllowed()) return "unavailable";
   return consumeFromStore(memorySingleton, chainId, nonce);
 }
