@@ -234,7 +234,7 @@ test("no signing key means the enriched paid 200 stays unsigned", async () => {
 
 test("dashboard keys screen shows the seller watch cap the create API returns, only when seller watches are on", () => {
   const here = dirname(fileURLToPath(import.meta.url));
-  const src = readFileSync(join(here, "../src/app/dashboard/keys/page.tsx"), "utf8");
+  const src = readFileSync(join(here, "../src/app/dashboard/keys/keys-page-client.tsx"), "utf8");
   const api = readFileSync(join(here, "../src/app/api/dashboard/keys/route.ts"), "utf8");
   // 画面は API が返す数（プランの枠）を出し、数が無ければ何も出さない。定数の直書きをしない。
   assert.match(src, /This key can watch up to \{sellerWatchCap\} seller hosts\./);

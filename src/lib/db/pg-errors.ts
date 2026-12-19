@@ -16,6 +16,7 @@
 const UNIQUE_VIOLATION = "23505";
 const UNDEFINED_COLUMN = "42703";
 const UNDEFINED_TABLE = "42P01";
+const QUERY_CANCELED = "57014";
 const MAX_CAUSE_DEPTH = 5;
 
 function readCode(value: unknown): string | undefined {
@@ -42,6 +43,20 @@ export function isMissingSchemaError(error: unknown): boolean {
   for (let depth = 0; depth < MAX_CAUSE_DEPTH && current; depth++) {
     const code = readCode(current);
     if (code === UNDEFINED_COLUMN || code === UNDEFINED_TABLE) return true;
+    current =
+      typeof current === "object" && current !== null && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return false;
+}
+
+/** Postgres canceled the statement (statement_timeout, cancel request, etc.). */
+export function isQueryCanceledError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < MAX_CAUSE_DEPTH && current; depth++) {
+    const code = readCode(current);
+    if (code === QUERY_CANCELED) return true;
     current =
       typeof current === "object" && current !== null && "cause" in current
         ? (current as { cause?: unknown }).cause

@@ -14,7 +14,8 @@
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { sendMail, type MailInput, type SendResult } from "@/lib/mail/send";
-import { SITE_URL } from "@/lib/site-url";
+import { keyedFirstCallDecisionCurl } from "@/lib/docs/signup-first-call";
+import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -23,15 +24,9 @@ export const KEY_ONBOARDING_MIN_AGE_HOURS = 72;
 export const KEY_ONBOARDING_MAX_AGE_DAYS = 30;
 export const KEY_ONBOARDING_SUBJECT = "Your vet402 key hasn't been used yet";
 
-const QUICKSTART_RESOURCE = "https://api.exa.ai/search";
-
-/**
- * docs の Quickstart 1 と同じ URL（src/app/docs/api/page.tsx）を、鍵が効く GET /api/v1/decision で引く。
- * 2026-12-08 監査 N-6: /check は鍵を照合しない（偽の鍵でも 200）ので、例に使うと鍵の値打ちも打ち間違いも見えない。
- * decision は鍵があれば月の枠から 1 回引き、偽の鍵なら 401 invalid_api_key を返す。
- */
+/** Same line as post-signup copy (src/lib/docs/signup-first-call.ts). */
 export function firstCallCurl(siteUrl: string = SITE_URL): string {
-  return `curl -H "Authorization: Bearer YOUR_KEY" "${siteUrl}/api/v1/decision?url=${encodeURIComponent(QUICKSTART_RESOURCE)}&method=POST"`;
+  return keyedFirstCallDecisionCurl("YOUR_KEY", siteUrl);
 }
 
 export function keyOnboardingMailEnabled(
@@ -52,7 +47,7 @@ export function buildDormantKeyMail(input: {
   keyCreatedAt: Date;
   siteUrl?: string;
 }): { subject: string; text: string } {
-  const siteUrl = input.siteUrl ?? SITE_URL;
+  const siteUrl = allowedSiteOrigin(input.siteUrl ?? SITE_URL);
   const day = input.keyCreatedAt.toISOString().slice(0, 10);
   const name = displayKeyName(input.keyName);
   const which = name ? `The vet402 API key named "${name}" that you created on ${day} (UTC)` : `The vet402 API key you created on ${day} (UTC)`;
@@ -65,7 +60,7 @@ export function buildDormantKeyMail(input: {
     "",
     firstCallCurl(siteUrl),
     "",
-    `It returns what vet402 recorded when it paid ${QUICKSTART_RESOURCE}, and counts as one lookup on your key. A mistyped key gets 401 invalid_api_key. More examples are in the docs: ${siteUrl}/docs/api#quickstart`,
+    `It returns what vet402 recorded for the sample listing in the docs quickstart, and counts as one lookup on your key. A mistyped key gets 401 invalid_api_key. More examples are in the docs: ${siteUrl}/docs/api#quickstart`,
     "",
     // 2026-12-08 監査 N-5: signup はメールの持ち主を確かめない。他人のアドレスで作られた場合に何もしなくてよいと書く。
     "If you did not create this key, you can ignore this email. Nothing else will be sent.",
