@@ -84,4 +84,70 @@ if (!TEST_DB) {
     assert.equal(all.filter((h) => h === "fat.example").length, 8, "all は頭打ちせず、未測定（NULLS FIRST）の太いドメインが先");
     assert.deepEqual(all.slice(0, 8), Array(8).fill("fat.example"), "all は SQL の並び（古い順）のまま流す");
   });
+
+  test("coverage: hostSpread 先・受取 CTE で 2 位ホストの未測定が選ばれ、生行のみと日次のみの受取が同額", async () => {
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { l0CoverageHostReceiptCteSql } = await import("@/lib/observatory/coverage");
+    const { randomUUID } = await import("node:crypto");
+    const db = getDb()!;
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, settlements, settlement_daily`,
+    );
+    const payTo = "0x52e29e0d2aa49bfbfc548c0a9f2196f4aa51f3ea";
+    const chain = "eip155:8453";
+    const payer = "eip155:8453:0x7dd81398fac7de0bf843bfd874cbea68face17d2";
+    const mk = async (host: string, n: number) => {
+      const id = randomUUID();
+      const path = `${host}/api/${n}`;
+      const url = `https://${path}`;
+      await db.insert(schema.x402Endpoints).values({
+        id,
+        resourceKey: path,
+        resourceUrl: url,
+        method: "GET",
+        priceAmount: "1000",
+        payTo,
+        network: chain,
+        status: "active",
+        lastSeenAt: new Date(),
+        firstSeenAt: new Date(Date.now() - n * 60_000),
+      });
+      return id;
+    };
+    const fatId = await mk("big.example", 0);
+    for (let i = 1; i < 250; i++) await mk("big.example", i);
+    const thinId = await mk("thin.example", 0);
+    const payeeId = `${chain}:${payTo}`;
+    await db.execute(sql`
+      INSERT INTO settlements (chain, tx_hash, purchase_id, payer_id, payee_id, endpoint_id, amount, observed_at, block_time, attribution, wash_flag, source)
+      VALUES (${chain}, '0xbigreceipt', 'l0cov:big', ${payer}, ${payeeId}, ${fatId}::uuid, '100', now(), now(), 'confirmed', 'none', 'chain_index')
+    `);
+    const day = sql`(now() AT TIME ZONE 'UTC')::date - 10`;
+    await db.execute(sql`
+      INSERT INTO settlement_daily (day, chain, payee_id, payer_id, wash_flag, source, attribution, endpoint_id, n, amount_sum)
+      VALUES (${day}, ${chain}, ${payeeId}, ${payer}, 'none', 'chain_index', 'confirmed', ${thinId}::uuid, 1, 100)
+    `);
+    const cte = l0CoverageHostReceiptCteSql(true);
+    const receiptQ = sql`WITH ${cte}
+      SELECT host, receipt::int AS receipt FROM host_receipt_30d WHERE host IN ('big.example', 'thin.example') ORDER BY host`;
+    const rawReceipt = await db.execute(receiptQ);
+    const receiptList = Array.isArray(rawReceipt) ? rawReceipt : ((rawReceipt as { rows?: unknown[] }).rows ?? []);
+    const receiptRows = receiptList as { host: string; receipt: number }[];
+    const byHost = new Map(receiptRows.map((r) => [r.host, Number(r.receipt)]));
+    assert.equal(byHost.get("big.example"), 100);
+    assert.equal(byHost.get("thin.example"), 100);
+
+    const seen: string[] = [];
+    const fetchImpl = async (url: string) => {
+      seen.push(url);
+      return new Response("{}", { status: 500 });
+    };
+    const s = await runL0ProbeBatch({ tier: "coverage", limit: 12, concurrency: 4, fetchImpl, skipPriority: true });
+    const thinSeen = seen.filter((u) => new URL(u).hostname === "thin.example");
+    assert.ok(thinSeen.length >= 1, `thin が選ばれていない（${seen.join(", ")}）`);
+    assert.ok(s.capped.length === 0 || !s.capped.includes("candidate_select"), JSON.stringify(s.capped));
+  });
 }

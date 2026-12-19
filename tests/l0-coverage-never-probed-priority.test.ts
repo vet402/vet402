@@ -12,13 +12,12 @@ test("列の先頭: 未測定は窓の外の古い測定より前の段", () => 
   assert.ok(never >= 0 && older > never, qs);
 });
 
-test("coverage の ORDER BY: 30 日受取の多いホストを hostSpread の前へ", async () => {
+test("coverage の ORDER BY: hostSpread のあと 30 日受取（同順位の重み）", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const sql = new PgDialect().sqlToQuery(l0OrderBy("coverage")).sql.replace(/\s+/g, " ");
-  const receipt = sql.indexOf("DESC");
   const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(split_part");
-  assert.ok(receipt >= 0 && spread > receipt, sql);
-  assert.match(sql, /settlement_daily/);
+  const receipt = sql.indexOf("hr.receipt");
+  assert.ok(spread >= 0 && receipt > spread, sql);
 });
 
 test("SQL の並びどおりに並べた未測定は fillPriorityByDomain で登録ドメイン上限の内側に入る", async () => {

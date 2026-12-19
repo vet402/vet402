@@ -83,7 +83,7 @@ test("並び: 窓の内の更新（1 回の上限つき）→ 未測定 → 窓�
   assert.deepEqual(q.params, [L0_COVERAGE7D_IN_WINDOW_PER_RUN]);
   assert.ok(L0_COVERAGE7D_IN_WINDOW_PER_RUN > 0, "窓の内の更新を切らさない");
   assert.ok(render("coverage").startsWith(`${qs},`), "coverage は coverage7d の 4 段が先頭");
-  assert.match(render("coverage"), /DESC, row_number\(\) OVER \(PARTITION BY lower\(split_part/, "coverage は受取の多いホストのあと hostSpread で混ぜる");
+  assert.match(render("coverage"), /row_number\(\) OVER \(PARTITION BY lower\(split_part[\s\S]*hr\.receipt/, "coverage は hostSpread のあと受取で同順位を決める");
   // c1 は見込みに数えない（countFullRuns: false）。並びは従来の組（旧規則の公開 fail → 単発 fail → 未測定 → 古い順）
   // のまま。前に 3 段を置くと、窓の内の出品が未測定より先に出て、DB 試験（c1 の組の順・旧規則のホスト上限）が落ちる。
   assert.match(render("c1"), /^CASE WHEN lp\.rule_change_reprobe AND row_number\(\)/, "c1 は従来の組が先頭");
