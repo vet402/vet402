@@ -10,6 +10,10 @@ test("path with search alone does not infer web-search without query", () => {
   assert.equal(inferUseBucket("https://api.example.com/v1/capacity/search", null), null);
 });
 
+test("analytics export path alone does not infer onchain-analytics", () => {
+  assert.equal(inferUseBucket("https://vendor.example/v1/analytics/export", null), null);
+});
+
 test("search and query together infer web-search", () => {
   assert.equal(
     inferUseBucket("https://api.example.com/v1/search", "run a search query"),

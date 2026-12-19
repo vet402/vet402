@@ -15,6 +15,18 @@ test("network filter omits listings without network when filter is set", () => {
   assert.equal(networkMatches(null, null), true);
 });
 
+test("curated multi-tag includes listing when requested use_bucket is present", () => {
+  const tags = new Map<string, Set<CapabilityTag>>([["d1", new Set<CapabilityTag>(["weather", "news-feed"])]]);
+  const ep = {
+    id: "d1",
+    resourceUrl: "https://vendor.example/v1/weather/forecast",
+    description: null,
+  };
+  assert.equal(matchesBucket(ep, "weather", tags), true);
+  assert.equal(matchesBucket(ep, "news-feed", tags), true);
+  assert.equal(matchesBucket(ep, "translation", tags), false);
+});
+
 test("counterexample A: operator market-data tag blocks weather inference on forecast URL", () => {
   const tags = new Map<string, Set<CapabilityTag>>([["w-tagged", new Set<CapabilityTag>(["market-data"])]]);
   const ep = {

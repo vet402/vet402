@@ -57,7 +57,31 @@ export function listingExistedInWindow(
   return false;
 }
 
-/** Unique bucket for a listing, or null when attribution is not unique. */
+function curatedTagsValid(curated: Set<CapabilityTag>): boolean {
+  for (const tag of curated) {
+    if (!isCapabilityTag(tag)) return false;
+  }
+  return true;
+}
+
+/** Curated multi-tag: listing is in bucket when use_bucket is among operator tags (§4.2 / capability-tags ops doc). */
+export function listingMatchesUseBucket(
+  ep: BucketEndpoint,
+  useBucket: CapabilityTag,
+  tagsByEndpoint: Map<string, Set<CapabilityTag>>,
+  options?: BucketMatchOptions,
+): boolean {
+  const inferUntagged = options?.inferUntagged !== false;
+  const curated = tagsByEndpoint.get(ep.id);
+  if (curated && curated.size > 0) {
+    if (!curatedTagsValid(curated)) return false;
+    return curated.has(useBucket);
+  }
+  if (!inferUntagged) return false;
+  return inferUseBucket(ep.resourceUrl, ep.description) === useBucket;
+}
+
+/** Unique inferred or single-tag bucket, or null when attribution is not unique (protect / diagnostics). */
 export function uniqueUseBucket(
   ep: BucketEndpoint,
   tagsByEndpoint: Map<string, Set<CapabilityTag>>,
@@ -66,9 +90,8 @@ export function uniqueUseBucket(
   const inferUntagged = options?.inferUntagged !== false;
   const curated = tagsByEndpoint.get(ep.id);
   if (curated && curated.size > 0) {
-    if (curated.size !== 1) return null;
-    const only = [...curated][0]!;
-    return isCapabilityTag(only) ? only : null;
+    if (!curatedTagsValid(curated) || curated.size !== 1) return null;
+    return [...curated][0]!;
   }
   if (!inferUntagged) return null;
   return inferUseBucket(ep.resourceUrl, ep.description);
@@ -80,7 +103,7 @@ export function matchesBucket(
   tagsByEndpoint: Map<string, Set<CapabilityTag>>,
   options?: BucketMatchOptions,
 ): boolean {
-  return uniqueUseBucket(ep, tagsByEndpoint, options) === useBucket;
+  return listingMatchesUseBucket(ep, useBucket, tagsByEndpoint, options);
 }
 
 /** Endpoints included in price_reference cohort (per-listing bucket; mixed origins allowed). */
@@ -117,7 +140,9 @@ export function originsExclusiveToUseBucket(
   const exclusive = new Set<string>();
   for (const [origin, eps] of byOrigin) {
     if (eps.length === 0) continue;
-    if (eps.every((ep) => matchesBucket(ep, useBucket, tagsByEndpoint, options))) exclusive.add(origin);
+    if (eps.every((ep) => listingMatchesUseBucket(ep, useBucket, tagsByEndpoint, options))) {
+      exclusive.add(origin);
+    }
   }
   return exclusive;
 }

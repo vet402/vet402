@@ -76,6 +76,7 @@ type Purchase = {
   amountUnits: string;
   network: string;
   asset: string;
+  attemptedAt: Date;
 };
 
 function weatherListing(id: string, origin: string, path: string, status = "active"): Listing {
@@ -100,6 +101,7 @@ function settledPurchase(endpointId: string, amountUnits = "1000000"): Purchase 
     amountUnits,
     network: "eip155:8453",
     asset: USDC,
+    attemptedAt: NOW,
   };
 }
 
@@ -244,7 +246,7 @@ const ATTRIBUTION_ROWS = [
     ]),
     listing: { id: "d1", resourceUrl: "https://pure.example/v1/weather", description: "weather" },
     bucket: "weather" as const,
-    want: false,
+    want: true,
   },
   {
     id: "R-attr-unknown-tag",

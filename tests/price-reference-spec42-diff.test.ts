@@ -1,0 +1,280 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomInt } from "node:crypto";
+import type { CapabilityTag } from "@/lib/discovery/capability-tags";
+import { priceReferenceUnsignedFromSnapshot } from "@/lib/price-reference/snapshot";
+import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import { loadSignedPriceReference } from "@/lib/price-reference/handle";
+import { resetResponseSigningCacheForTests } from "@/lib/signing/response-signature";
+import {
+  spec42ComputeUnsigned,
+  spec42BodiesEqual,
+  type Spec42Input,
+  type Spec42ListingRow,
+  type Spec42PurchaseRow,
+  type Spec42TagRow,
+  SPEC42_USE_BUCKETS,
+} from "./price-reference-spec42-reference";
+
+const NOW = new Date("2026-12-19T00:00:00.000Z");
+const NETWORK = "eip155:8453";
+const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+type Scenario = {
+  id: string;
+  input: Spec42Input;
+  listings: Spec42ListingRow[];
+  exclusivityListings: Spec42ListingRow[];
+  tagRows: Spec42TagRow[];
+  inferUntagged: boolean;
+  purchases: Spec42PurchaseRow[];
+};
+
+function originOf(url: string): string {
+  return new URL(url).origin;
+}
+
+function buildExclusivity(listings: readonly Spec42ListingRow[], cohort: readonly Spec42ListingRow[]): Spec42ListingRow[] {
+  const origins = new Set(cohort.map((e) => originOf(e.resourceUrl)));
+  const byId = new Map<string, Spec42ListingRow>();
+  for (const row of listings) {
+    if (origins.has(originOf(row.resourceUrl))) byId.set(row.id, row);
+  }
+  return [...byId.values()];
+}
+
+function toSnapshot(s: Scenario) {
+  const tagsByEndpoint = new Map<string, Set<CapabilityTag>>();
+  for (const row of s.tagRows) {
+    const set = tagsByEndpoint.get(row.endpointId) ?? new Set<CapabilityTag>();
+    set.add(row.useBucket as CapabilityTag);
+    tagsByEndpoint.set(row.endpointId, set);
+  }
+  return {
+    input: s.input,
+    now: NOW,
+    endpoints: s.listings,
+    exclusivityEndpoints: s.exclusivityListings,
+    tagsByEndpoint,
+    inferUntagged: s.inferUntagged,
+    purchaseRows: s.purchases,
+    protectRows: [],
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+    payerByUnitKey: new Map(),
+  };
+}
+
+function compareScenario(s: Scenario) {
+  const ref = spec42ComputeUnsigned({
+    input: s.input,
+    now: NOW,
+    listings: s.listings,
+    exclusivityListings: s.exclusivityListings,
+    tagRows: s.tagRows,
+    inferUntagged: s.inferUntagged,
+    purchases: s.purchases,
+    protectRows: [],
+    payerByUnitKey: new Map(),
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+  });
+  const impl = priceReferenceUnsignedFromSnapshot(toSnapshot(s));
+  const strip = (b: typeof ref) => ({
+    type: b.type,
+    input: b.input,
+    status: b.status,
+    listings_n: b.listings_n,
+    distinct_settled_30d: b.distinct_settled_30d,
+    price_usd: b.price_usd,
+    delivered_rate_30d: b.delivered_rate_30d,
+    effective_price_median_usd: b.effective_price_median_usd,
+    delivered_per_dollar: b.delivered_per_dollar,
+    protect_pass_rate_30d: b.protect_pass_rate_30d,
+  });
+  assert.equal(spec42BodiesEqual(strip(ref), strip(impl)), true, s.id);
+}
+
+function weatherListing(id: string, origin: string, path: string, status = "active"): Spec42ListingRow {
+  return {
+    id,
+    resourceUrl: `${origin}${path}`,
+    description: "weather",
+    network: NETWORK,
+    status,
+    lastSeenAt: status === "active" ? NOW : new Date("2026-12-10T00:00:00.000Z"),
+    delistedAt: status === "active" ? null : new Date("2026-12-10T00:00:00.000Z"),
+    firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+  };
+}
+
+function purchase(endpointId: string, amountUnits: string, attemptedAt: Date): Spec42PurchaseRow {
+  return {
+    endpointId,
+    status: "settled",
+    httpStatusPaid: 200,
+    payloadNonEmpty: true,
+    amountUnits,
+    network: NETWORK,
+    asset: USDC,
+    attemptedAt,
+  };
+}
+
+const AUDIT_CASES: Scenario[] = [
+  {
+    id: "AUDIT_HIGH1_dual_tag_weather_median",
+    input: { use_bucket: "weather", network: null },
+    listings: [
+      ...Array.from({ length: 10 }, (_, i) => weatherListing(`w${i}`, "https://pure-a.example", `/v1/w/${i}`)),
+      ...Array.from({ length: 10 }, (_, i) => weatherListing(`d${i}`, "https://pure-b.example", `/v1/d/${i}`)),
+    ],
+    exclusivityListings: [],
+    tagRows: [
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `d${i}`, useBucket: "weather" })),
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `d${i}`, useBucket: "news-feed" })),
+    ],
+    inferUntagged: true,
+    purchases: [
+      ...Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
+      ...Array.from({ length: 10 }, (_, i) => purchase(`d${i}`, "3000000", NOW)),
+    ],
+  },
+  {
+    id: "AUDIT_HIGH2_future_purchase_excluded",
+    input: { use_bucket: "weather", network: null },
+    listings: Array.from({ length: 10 }, (_, i) => weatherListing(`w${i}`, "https://pure-f.example", `/v1/w/${i}`)),
+    exclusivityListings: [],
+    tagRows: [],
+    inferUntagged: true,
+    purchases: [
+      ...Array.from({ length: 9 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
+      purchase("w9", "100000000", new Date("2027-01-01T00:00:00.000Z")),
+    ],
+  },
+  {
+    id: "AUDIT_MED_protect_delisted_other_use_off_origin",
+    input: { use_bucket: "weather", network: NETWORK },
+    listings: [
+      ...Array.from({ length: 10 }, (_, i) => weatherListing(`w${i}`, "https://shop-audit.example", `/v1/weather/${i}`)),
+      {
+        ...weatherListing("t1", "https://shop-audit.example", "/v1/translate", "delisted"),
+        description: "translation API",
+        delistedAt: new Date("2026-10-01T00:00:00.000Z"),
+        lastSeenAt: new Date("2026-10-01T00:00:00.000Z"),
+      },
+    ],
+    exclusivityListings: [],
+    tagRows: [],
+    inferUntagged: true,
+    purchases: Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
+  },
+];
+
+for (const base of AUDIT_CASES) {
+  base.exclusivityListings = buildExclusivity(base.listings, base.listings);
+}
+
+test("spec42 diff: audit review cases match implementation", () => {
+  for (const scenario of AUDIT_CASES) {
+    compareScenario(scenario);
+    if (scenario.id === "AUDIT_HIGH1_dual_tag_weather_median") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "ok");
+      assert.equal(body.listings_n, 20);
+      assert.equal(body.price_usd?.median, "2.000000");
+    }
+    if (scenario.id === "AUDIT_HIGH2_future_purchase_excluded") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "insufficient_sample");
+      assert.equal(body.price_usd, null);
+      assert.equal(body.distinct_settled_30d, 9);
+    }
+    if (scenario.id === "AUDIT_MED_protect_delisted_other_use_off_origin") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.protect_pass_rate_30d, null);
+    }
+  }
+});
+
+test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
+  for (let seed = 0; seed < 400; seed += 1) {
+    const bucket = SPEC42_USE_BUCKETS[seed % SPEC42_USE_BUCKETS.length]!;
+    const listingCount = 3 + (seed % 8);
+    const listings: Spec42ListingRow[] = [];
+    const tagRows: Spec42TagRow[] = [];
+    const purchases: Spec42PurchaseRow[] = [];
+    for (let i = 0; i < listingCount; i += 1) {
+      const id = `L${seed}-${i}`;
+      const origin = `https://vendor-${seed % 17}.example`;
+      listings.push({
+        id,
+        resourceUrl: `${origin}/v1/${bucket}/${i}`,
+        description: bucket,
+        network: seed % 5 === 0 ? null : NETWORK,
+        status: seed % 11 === 0 ? "delisted" : "active",
+        lastSeenAt: NOW,
+        delistedAt: seed % 11 === 0 ? new Date("2026-12-15T00:00:00.000Z") : null,
+        firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
+      });
+      tagRows.push({ endpointId: id, useBucket: bucket });
+      if (seed % 13 === 0) tagRows.push({ endpointId: id, useBucket: "news-feed" });
+      if (seed % 3 !== 0) {
+        const amount = String(500_000 + randomInt(2_000_000));
+        const daysAgo = randomInt(29);
+        purchases.push(
+          purchase(id, amount, new Date(NOW.getTime() - daysAgo * 86_400_000)),
+        );
+        if (seed % 17 === 0) {
+          purchases.push(purchase(id, String(randomInt(9_000_000)), new Date("2027-06-01T00:00:00.000Z")));
+        }
+      }
+    }
+    const exclusivity = buildExclusivity(listings, listings);
+    compareScenario({
+      id: `random-${seed}`,
+      input: { use_bucket: bucket, network: seed % 4 === 0 ? NETWORK : null },
+      listings,
+      exclusivityListings: exclusivity,
+      tagRows,
+      inferUntagged: seed % 19 !== 0,
+      purchases,
+    });
+  }
+});
+
+test("AUDIT_MED_TAG_READ: tag failure does not return signed 200", async () => {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  resetResponseSigningCacheForTests();
+  let pass = 0;
+  const db = {
+    select() {
+      return {
+        from() {
+          return {
+            where: async () => {
+              pass += 1;
+              if (pass === 1) {
+                return [
+                  {
+                    id: "ep1",
+                    resourceUrl: "https://vendor.example/v1/weather",
+                    description: null,
+                    network: NETWORK,
+                    status: "active",
+                    lastSeenAt: NOW,
+                    delistedAt: null,
+                    firstSeenAt: NOW,
+                  },
+                ];
+              }
+              throw Object.assign(new Error("permission denied"), { code: "42501" });
+            },
+          };
+        },
+      };
+    },
+  };
+  const result = await loadSignedPriceReference(db as never, { use_bucket: "weather", network: null });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
+});

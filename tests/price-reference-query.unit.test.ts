@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { resetResponseSigningCacheForTests } from "@/lib/signing/response-signature";
-import { loadBucketAggregate } from "@/lib/price-reference/query";
+import { loadSignedPriceReference } from "@/lib/price-reference/handle";
 
 function installTestKey() {
   const { privateKey } = generateKeyPairSync("ed25519");
@@ -11,7 +11,7 @@ function installTestKey() {
   resetResponseSigningCacheForTests();
 }
 
-test("high1: loadBucketAggregate omits inference-only listings when capability tag read fails", async () => {
+test("high1: tag read failure returns temporarily_unavailable (no signed 200)", async () => {
   installTestKey();
   const forecast = {
     id: "ep-forecast",
@@ -35,9 +35,7 @@ test("high1: loadBucketAggregate omits inference-only listings when capability t
       };
     },
   };
-  const body = await loadBucketAggregate(db as never, { use_bucket: "weather", network: null }, new Date("2026-12-19T00:00:00.000Z"));
-  assert.ok(body);
-  assert.equal(body!.listings_n, 0);
-  assert.equal(body!.status, "insufficient_sample");
-  assert.equal(body!.price_usd, null);
+  const result = await loadSignedPriceReference(db as never, { use_bucket: "weather", network: null });
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
 });

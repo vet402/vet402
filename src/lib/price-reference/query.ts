@@ -9,25 +9,24 @@ import {
   x402Endpoints,
   x402L1Purchases,
 } from "@/lib/db/schema";
-import { buildBucketAggregate, type BucketAggregateInput, type PurchaseRow } from "@/lib/price-reference/aggregate";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import {
   endpointsForPriceCohort,
   listingExistedInWindow,
-  networkMatches,
   originOf,
   originsExclusiveToUseBucket,
 } from "@/lib/price-reference/bucket-membership";
-import { ledgerUnitsToEur6, ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
+import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
 import {
-  filterProtectOutcomesForPriceReference,
-  protectStatsForPriceReference,
-} from "@/lib/price-reference/protect-bucket";
+  priceReferenceUnsignedFromSnapshot,
+  type EndpointSnapshotRow,
+  type RawPurchaseSnapshotRow,
+} from "@/lib/price-reference/snapshot";
 import { buildAffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { loadPayerResolutionsForRows } from "@/lib/protect/outcomes-read";
 import { signPriceReference } from "@/lib/price-reference/sign";
 import type { PriceReferenceInput, PriceReferenceV1 } from "@/lib/price-reference/types";
-import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
+import type { PayerResolution, ProtectOutcomeRow } from "@/lib/protect/evidence";
 
 const WINDOW_DAYS = 30;
 
@@ -101,8 +100,7 @@ export async function loadBucketAggregate(
     if (isMissingSchemaError(error)) {
       tagRows = [];
     } else {
-      tagRows = [];
-      inferUntagged = false;
+      throw error;
     }
   }
 
@@ -113,32 +111,50 @@ export async function loadBucketAggregate(
     tagsByEndpoint.set(row.endpointId, set);
   }
 
-  const bucketMatch = { inferUntagged };
-  const bucketExclusiveOrigins = originsExclusiveToUseBucket(
-    endpoints,
-    input.use_bucket,
-    tagsByEndpoint,
-    bucketMatch,
-  );
-
   const activeEndpoints = endpoints.filter((e) => e.status === "active" || e.status == null);
   const inBucket = endpointsForPriceCohort(
     activeEndpoints,
     input.use_bucket,
     tagsByEndpoint,
     input.network,
-    bucketMatch,
+    { inferUntagged },
   ) as EndpointRow[];
 
+  const cohortOrigins = new Set<string>();
+  for (const ep of inBucket) {
+    const o = originOf(ep.resourceUrl);
+    if (o) cohortOrigins.add(o);
+  }
+
+  let exclusivityEndpoints: EndpointSnapshotRow[] = endpoints;
+  if (cohortOrigins.size > 0) {
+    const originList = [...cohortOrigins];
+    const extra = await db
+      .select({
+        id: x402Endpoints.id,
+        resourceUrl: x402Endpoints.resourceUrl,
+        description: x402Endpoints.description,
+        network: x402Endpoints.network,
+        status: x402Endpoints.status,
+        lastSeenAt: x402Endpoints.lastSeenAt,
+        delistedAt: x402Endpoints.delistedAt,
+        firstSeenAt: x402Endpoints.firstSeenAt,
+      })
+      .from(x402Endpoints)
+      .where(
+        or(
+          ...originList.map((origin) => sql`${x402Endpoints.resourceUrl} like ${`${origin}%`}`),
+        ),
+      );
+    const byId = new Map<string, EndpointSnapshotRow>();
+    for (const row of [...endpoints, ...extra]) byId.set(row.id, row);
+    exclusivityEndpoints = [...byId.values()];
+  }
+
   const bucketIds = inBucket.map((e) => e.id);
-  const listings_n = inBucket.length;
-
-  let purchases: PurchaseRow[] = [];
-  let distinct_settled_30d = 0;
-
+  let purchaseRows: RawPurchaseSnapshotRow[] = [];
   if (bucketIds.length > 0) {
-    // blind-allow: aggregate purchase stats for signed price_reference; exclude active blind rows (same rule as public readers)
-    const purchaseRows = await db
+    const rawPurchases = await db
       .select({
         endpointId: x402L1Purchases.endpointId,
         status: x402L1Purchases.status,
@@ -147,57 +163,42 @@ export async function loadBucketAggregate(
         amountUnits: x402L1Purchases.amountUnits,
         network: x402L1Purchases.network,
         asset: x402L1Purchases.asset,
+        attemptedAt: x402L1Purchases.attemptedAt,
       })
       .from(x402L1Purchases) /* blind-allow: price_reference aggregate excludes future blind_until in where */
       .where(
         and(
           inArray(x402L1Purchases.endpointId, bucketIds),
           gte(x402L1Purchases.attemptedAt, since),
+          lte(x402L1Purchases.attemptedAt, now),
           or(isNull(x402L1Purchases.blindUntil), lte(x402L1Purchases.blindUntil, sql`now()`)),
         ),
       );
-
-    purchases = purchaseRows
-      .filter((r) => networkMatches(r.network, input.network))
-      .map((r) => {
-        const usd6 = ledgerUnitsToUsd6(r.amountUnits ?? "", r.network, r.asset);
-        const eur6 = ledgerUnitsToEur6(r.amountUnits ?? "", r.network, r.asset);
-        const amountMicro = usd6 ? usd6ToMicro(usd6) : null;
-        const eurcMicro = eur6 ? usd6ToMicro(eur6) : null;
-        return {
-          endpointId: r.endpointId,
-          status: r.status,
-          httpStatusPaid: r.httpStatusPaid,
-          payloadNonEmpty: r.payloadNonEmpty,
-          amountMicro,
-          eurcMicro,
-        };
-      });
-
-    const settledRowsFiltered = purchaseRows.filter(
-      (r) => r.status === "settled" && networkMatches(r.network, input.network),
+    purchaseRows = rawPurchases.filter(
+      (r): r is RawPurchaseSnapshotRow =>
+        r.amountUnits != null &&
+        r.network != null &&
+        r.asset != null &&
+        r.attemptedAt != null,
     );
-    distinct_settled_30d = new Set(settledRowsFiltered.map((r) => r.endpointId)).size;
   }
 
-  const settledUsdEndpoints = new Set(
-    purchases
-      .filter((p) => p.status === "settled" && p.amountMicro !== null && p.amountMicro > 0n)
-      .map((p) => p.endpointId),
-  );
-  const distinct_settled_usd_30d = settledUsdEndpoints.size;
-
   const protectOrigins = new Set<string>();
+  const bucketExclusiveOrigins = originsExclusiveToUseBucket(
+    exclusivityEndpoints,
+    input.use_bucket,
+    tagsByEndpoint,
+    { inferUntagged },
+  );
   for (const ep of inBucket) {
     const o = originOf(ep.resourceUrl);
     if (o && bucketExclusiveOrigins.has(o)) protectOrigins.add(o);
   }
 
-  let protectPass = 0;
-  let protectFail = 0;
-  let protectRatePublishable = false;
+  let protectRows: ProtectOutcomeRow[] = [];
+  let payerByUnitKey = new Map<string, PayerResolution>();
+  const affiliatedLists = await buildAffiliatedListsState();
   if (protectOrigins.size > 0) {
-    const affiliatedLists = await buildAffiliatedListsState();
     const protectWhere: SQL[] = [
       gte(protectOutcomes.decidedAt, since),
       lte(protectOutcomes.decidedAt, now),
@@ -225,9 +226,8 @@ export async function loadBucketAggregate(
       })
       .from(protectOutcomes)
       .where(and(...protectWhere));
-    const asEvidence: ProtectOutcomeRow[] = [];
     for (const row of outcomeRows) {
-      const evidenceRow = {
+      protectRows.push({
         idempotencyKey: row.idempotencyKey,
         paymentInfoHash: row.paymentInfoHash,
         itemIndex: row.itemIndex,
@@ -242,32 +242,22 @@ export async function loadBucketAggregate(
         origin: row.origin,
         receiver: row.receiver,
         chain: row.chain,
-      };
-      asEvidence.push(evidenceRow);
+      });
     }
-    const scopedEvidence = filterProtectOutcomesForPriceReference(
-      asEvidence,
-      protectOrigins,
-      input.network,
-      now,
-    );
-    const payerByUnitKey = await loadPayerResolutionsForRows(db, scopedEvidence);
-    const stats = protectStatsForPriceReference(scopedEvidence, affiliatedLists, payerByUnitKey, now);
-    protectPass = stats.protectPass;
-    protectFail = stats.protectFail;
-    protectRatePublishable = stats.protectRatePublishable;
+    payerByUnitKey = await loadPayerResolutionsForRows(db, protectRows);
   }
 
-  const body: BucketAggregateInput = {
+  const unsigned = priceReferenceUnsignedFromSnapshot({
     input,
-    listings_n,
-    distinct_settled_30d,
-    distinct_settled_usd_30d,
-    purchases,
-    protectPass,
-    protectFail,
-    protectRatePublishable,
-  };
-  const unsigned = buildBucketAggregate(body);
+    now,
+    endpoints,
+    exclusivityEndpoints,
+    tagsByEndpoint,
+    inferUntagged,
+    purchaseRows,
+    protectRows,
+    affiliatedLists,
+    payerByUnitKey,
+  });
   return signPriceReference(unsigned, now);
 }
