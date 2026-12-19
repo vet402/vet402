@@ -3,7 +3,12 @@
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
-import { attachSafePayProtect, evaluateProtectPlan, resolveProtectPlanAmount } from "@/lib/protect/safe-pay-plan-protect";
+import {
+  attachSafePayProtect,
+  evaluateProtectPlan,
+  inspectPlanAmountUsd,
+  resolveProtectPlanAmount,
+} from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanOf } from "@/lib/mcp/tools";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/protect/protect-unavailable";
@@ -239,4 +244,29 @@ test("r_m mid2: live 402 body over 256 KiB is unread and does not protect-pay", 
   assert.equal(out.next_action.sdk_call, null);
   assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
   assert.ok(pulled < totalBytes, `attach pulled the whole ${totalBytes} byte body`);
+});
+
+test("r_m mid3: caller amount over 1e9 is invalid_amount_usd not above_lite_max", () => {
+  assert.deepEqual(inspectPlanAmountUsd({ suggested_max_usd: null }, 1_000_000_001), { status: "invalid" });
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: true,
+    amountUsd: 1_000_000_001,
+    sessionEconomicOk: true,
+    planUrl: URL,
+  });
+  assert.equal(out.protect.available, false);
+  assert.equal(out.protect.reason_code, "invalid_amount_usd");
+  assert.notEqual(out.protect.reason_code, "above_lite_max");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.notEqual(out.next_action.action_kind, "call_standard_x402");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.equal(out.next_action.reason_code, "invalid_amount_usd");
+});
+
+test("r_m mid3: caller amount of exactly 1e9 stays a known amount", () => {
+  assert.deepEqual(inspectPlanAmountUsd({ suggested_max_usd: null }, 1_000_000_000), {
+    status: "known",
+    amountUsd: 1_000_000_000,
+  });
 });

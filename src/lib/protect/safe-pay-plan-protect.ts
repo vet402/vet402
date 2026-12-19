@@ -65,6 +65,7 @@ const SESSION_BUDGET_MIN = "0.500000" as const;
 const SESSION_BUDGET_MAX = "5.000000" as const;
 const LITE_PER_ORDER_MAX_USD = 5;
 const SINGLE_ORDER_MIN_USD = 0.5;
+const CALLER_AMOUNT_MAX_USD = 1_000_000_000;
 const LIVE_402_BODY_CAP_BYTES = 256 * 1024;
 
 async function readLive402Challenge(
@@ -112,7 +113,7 @@ export type DirectAmountInspection =
 
 function inspectUsdAmount(value: number | null | undefined): DirectAmountInspection {
   if (value === null || value === undefined) return { status: "absent" };
-  if (!Number.isFinite(value) || value <= 0) return { status: "invalid" };
+  if (!Number.isFinite(value) || value <= 0 || value > CALLER_AMOUNT_MAX_USD) return { status: "invalid" };
   return { status: "known", amountUsd: value };
 }
 
@@ -147,7 +148,7 @@ function usdFromLiveAcceptAmount(amount: string, decimals: number): number | nul
 }
 
 function isInvalidKnownAmount(amountUsd: number | null): boolean {
-  return amountUsd !== null && (!Number.isFinite(amountUsd) || amountUsd <= 0);
+  return amountUsd !== null && (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > CALLER_AMOUNT_MAX_USD);
 }
 
 export type Live402AmountUsdDeps = Pick<
@@ -455,7 +456,14 @@ function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, u
 function amountStatusOf(input: Pick<ProtectPlanEvalInput, "amountUsd" | "amountStatus">): ProtectAmountStatus {
   if (input.amountStatus === "invalid" || isInvalidKnownAmount(input.amountUsd)) return "invalid";
   if (input.amountStatus) return input.amountStatus;
-  if (input.amountUsd !== null && Number.isFinite(input.amountUsd) && input.amountUsd > 0) return "known";
+  if (
+    input.amountUsd !== null &&
+    Number.isFinite(input.amountUsd) &&
+    input.amountUsd > 0 &&
+    input.amountUsd <= CALLER_AMOUNT_MAX_USD
+  ) {
+    return "known";
+  }
   return "unknown";
 }
 

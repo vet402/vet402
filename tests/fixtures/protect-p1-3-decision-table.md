@@ -34,7 +34,7 @@
 
 ライブ 402 を金額源にするとき（(a)② 360）: まず使える行に絞る。使える行は USDC で、額が正の有限、`payTo` と `network` が揃う行。0 円・負・非有限・形の壊れた行は、一意性を数える前に捨てる。計画の `pay_to` と `network` が両方あるときは、両方一致する使える行だけを採用する。片方でも無いときは、手元のキーで絞った使える行を見る。採用候補は `payTo`・`network`・USD 額の組で数える。同じ組の重複行は1件として扱う。組が1つならその額を既知とする。使える行のうち、同じ `payTo`・`network` の正の額が2つ以上違えば一意でない（未検証）。同じ USD 額でも `payTo` か `network` が違う組が複数あれば一意でない。使える行が無く、一致する 0 円行だけがあるときは R24 の不正額とする。
 
-額の帯の境界は (a)2（363〜365）。`0.50` と `5.00` は `0.5〜5` に入れる。呼び出し元の `amount_usd <= 0` は (a') 369 の MCP エラー `invalid_amount_usd` で拒否する。`suggested_max_usd` とライブ 402 の既知額が 0 以下または非有限のときは、この表の R24 で支払いなしにする。
+額の帯の境界は (a)2（363〜365）。`0.50` と `5.00` は `0.5〜5` に入れる。呼び出し元の `amount_usd <= 0` は (a') 369 の MCP エラー `invalid_amount_usd` で拒否する。呼び出し額が `1e9` を超えるときも (a') の `invalid_amount_usd` とし、この表の R26 で支払いなしにする。`suggested_max_usd` とライブ 402 の既知額が 0 以下または非有限のときは、この表の R24 で支払いなしにする。
 
 ## 評価の順
 
@@ -44,7 +44,7 @@
 2. カタログ外 → 支払いなし。
 3. 本体判定 `null` → 支払いなし。
 4. 本体判定が `ALLOW` / `WARN` / `BLOCK` / `null` のいずれでもない → 支払いなし。S3 にしない。
-5. 既知額が 0 以下または非有限 → 支払いなし。台帳もライブ 402 も、直接額が不正なら読まない。
+5. 既知額が 0 以下または非有限、または呼び出し額が `1e9` 超 → 支払いなし。台帳もライブ 402 も、直接額が不正なら読まない。
 6. 登録が台帳読めない → 支払いなし。未登録とは言わない。ライブ 402 は取りに行かない。
 7. 登録無かつ `ALLOW` → S2。ライブ 402 は取りに行かない。
 8. 登録無かつ `WARN` → S4。ライブ 402 は取りに行かない。
@@ -105,6 +105,7 @@
 | R23 | 本体判定が `ALLOW` / `WARN` / `BLOCK` / `null` のいずれでもない。カタログ 内。登録・金額・帯・旗のすべて | false | null | `recommendation_unavailable` | null | false | `abort` | `recommendation_unavailable` | 無 | R01 と同じ金額規則 | R01 と同じ | `SPEC_GAP`。S1〜S6（398〜403）は判定が4値の行だけ。最終行を S3 成功と兼ねない。選んだ値: R03 と同じ `recommendation_unavailable`、`abort`、`sdk_call` 無。理由: 未知の判定を WARN 登録済の Protect 支払いにしない。(d) 414: 一覧外なので `retryable=false` |
 | R24 | 本体判定 `ALLOW`/`WARN`、カタログ 内、既知額が 0 以下または非有限。登録・帯・旗のすべて。`BLOCK` とカタログ外と判定欠測は先の行 | false | null | `invalid_amount_usd` | null | false | `abort` | `invalid_amount_usd` | 無 | `unknown_price` | null | (a') 369: `amount_usd <= 0` は MCP エラー `invalid_amount_usd`。(a) 364 の session-batch は `0 < amount_usd < 0.50`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`protect_error_code` は `E_BELOW_SINGLE_MIN` にしない。`below_single_min` は `0 < 額 < 0.50` かつ単発強制の S6 であり、0 以下には使わない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、ライブ 402 と `suggested_max_usd` の 0 以下も同じ扱いにする。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
 | R25 | 本体判定 `ALLOW`/`WARN`、カタログ 内、登録 有、ライブ 402 取得が throw。金額は直接額が無い。帯は無視。旗のすべて。`BLOCK` とカタログ外と判定欠測と不正額と台帳読めないと未登録は先の行 | false | null | `live_quote_unavailable` | null | false | `abort` | `live_quote_unavailable` | 無 | `unknown_price` | null | `SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=false`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前。`retryable` は §3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無い `live_quote_unavailable` は `false`。`retry_after_seconds` も付けない |
+| R26 | 本体判定 `ALLOW`/`WARN`、カタログ 内、呼び出し額または既知額が `1e9` 超。登録・帯・旗のすべて。`BLOCK` とカタログ外と判定欠測は先の行 | false | null | `invalid_amount_usd` | null | false | `abort` | `invalid_amount_usd` | 無 | `unknown_price` | null | (a') : 呼び出し額は正の有限かつ `1e9` 以下。`1e9` 超は MCP エラー `invalid_amount_usd`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`above_lite_max` と `call_standard_x402` にはしない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、同じ不正額として閉じる |
 
 S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_supported: true` 優先」（401）は、`action_kind` を増やさない付記とする。支払い指示は R05 なら `call_standard_x402` だけ、R06 なら出さない。
 
@@ -117,6 +118,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 - カタログ内かつ判定 `null` は R03。台帳読めないより先に判定欠測を見る。どちらも支払いを出さない。
 - カタログ内かつ判定が4値以外は R23。S3 にしない。
 - カタログ内、判定 `ALLOW`/`WARN`、既知額が 0 以下または非有限は R24。台帳より先に返す。
+- カタログ内、判定 `ALLOW`/`WARN`、呼び出し額または既知額が `1e9` 超は R26。台帳より先に返す。
 - カタログ内、判定 `ALLOW`/`WARN`、台帳読めないは R04。ライブ 402 取得より先に返す。
 - カタログ内、登録無、`ALLOW` は金額と旗をすべて R05。`WARN` は R06。ライブ 402 は取りに行かない。
 - カタログ内、登録有、ライブ 402 取得が throw は R25。金額不明より先に返す。
@@ -154,6 +156,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 | G22 | ライブ 402 取得が throw したとき | R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=false`。評価順は登録有の直後、金額不明より前 | 構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。§3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無いので `retryable=false`、`retry_after_seconds` も付けない。本体判定 `BLOCK` は取得より前に決める |
 | G23 | 既知額が 0 以下または非有限 | R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方 |
 | G24 | ライブ 402 本文が 256 KiB を超える | ストリームを読みながら数え、超えたらそこで止めて読めない扱い。金額不明、支払いなし | 巨大本文を全部文字列化しない。読めない 402 で Protect 支払いを出さない |
+| G25 | 呼び出し額が `1e9` 超 | R26。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd` | (a') は `1e9` 超を `invalid_amount_usd` で拒否する。`above_lite_max` と標準 x402 にはしない |
 
 ## r1〜r5 の点検の高と、この表の行
 
@@ -208,6 +211,7 @@ S2 の「Protect 登録済代替を併記」（399）と S4 の「`protect_suppo
 - `protect.reason_code` と `next_action.reason_code` が違う → 全行の失敗。
 - `protect.reason_code` が公開契約の一覧の外 → 全行の失敗。
 - 既知額 0 以下または非有限なのに支払い指示が出る、または `below_single_min` になる → R24 の失敗。
+- 呼び出し額が `1e9` 超なのに `above_lite_max` または標準 x402 になる → R26 の失敗。
 - 台帳が読めたのにライブ 402 取得失敗を `bridge_unavailable` にする → R25 の失敗。
 - 同じ USD 額でも `payTo` か `network` が違うライブ 402 行を既知額にする → 金額軸の失敗（R09/R10）。
 - 同じ `payTo`・`network` の 0 円行が、正の一意額の Protect 支払いを止める → 金額軸の失敗（使える行に絞る前の一意性）。

@@ -398,6 +398,21 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
     "rationale": "`SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=false`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前。`retryable` は §3.3(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧に無い `live_quote_unavailable` は `false`。`retry_after_seconds` も付けない"
+  },
+  {
+    "id": "R26",
+    "input_summary": "本体判定 `ALLOW`/`WARN`、カタログ 内、呼び出し額または既知額が `1e9` 超。登録・帯・旗のすべて。`BLOCK` とカタログ外と判定欠測は先の行",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`invalid_amount_usd`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`abort`",
+    "next_reason_code": "`invalid_amount_usd`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "(a') : 呼び出し額は正の有限かつ `1e9` 以下。`1e9` 超は MCP エラー `invalid_amount_usd`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`above_lite_max` と `call_standard_x402` にはしない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、同じ不正額として閉じる"
   }
 ];
 
@@ -545,5 +560,11 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
     "missing": "ライブ 402 本文が 256 KiB を超える",
     "chosen": "ストリームを読みながら数え、超えたらそこで止めて読めない扱い。金額不明、支払いなし",
     "reason": "巨大本文を全部文字列化しない。読めない 402 で Protect 支払いを出さない"
+  },
+  {
+    "id": "G25",
+    "missing": "呼び出し額が `1e9` 超",
+    "chosen": "R26。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd`",
+    "reason": "(a') は `1e9` 超を `invalid_amount_usd` で拒否する。`above_lite_max` と標準 x402 にはしない"
   }
 ];

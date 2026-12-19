@@ -76,7 +76,7 @@ function expectedFee(row: ProtectP13DecisionRow, input: CaseInput): {
   if (row.id === "R02" || row.id === "R03" || row.id === "R04" || row.id === "R23") {
     return expectedFee(rowById("R01"), input);
   }
-  if (row.id === "R24" || row.id === "R25") {
+  if (row.id === "R24" || row.id === "R25" || row.id === "R26") {
     return { basis: "unknown_price", usd: null, units: null };
   }
   if (row.id === "R06") {
@@ -471,6 +471,17 @@ const CASES: TableCase[] = [
     },
   },
   {
+    rowId: "R26",
+    label: "ALLOW registered caller amount over 1e9",
+    input: {
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: 1_000_000_001,
+      planUrl: PLAN_URL,
+      sessionEconomicOk: true,
+    },
+  },
+  {
     rowId: "R25",
     label: "WARN registered live quote unavailable",
     input: {
@@ -497,8 +508,8 @@ const CASES: TableCase[] = [
   },
 ];
 
-test("decision table has 25 rows and every row has at least one representative case", () => {
-  assert.equal(PROTECT_P13_DECISION_TABLE.length, 25);
+test("decision table has 26 rows and every row has at least one representative case", () => {
+  assert.equal(PROTECT_P13_DECISION_TABLE.length, 26);
   const covered = new Set(CASES.map((c) => c.rowId));
   for (const row of PROTECT_P13_DECISION_TABLE) {
     assert.ok(covered.has(row.id), `${row.id} has no representative input`);
