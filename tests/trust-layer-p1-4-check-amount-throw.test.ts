@@ -135,7 +135,7 @@ test("D15 check amount throw with verified $9 uses S6 above_lite_max", async () 
   const { deps, calls } = throwingAmountDeps("9000000");
   const out = await checkSeller(deps, { url: "https://api.example.org/x", method: "GET" });
   assert.equal(calls.count > 0, true, "amount resolver must run so the throw path is observed");
-  const next = out.next_action as { action_kind: string; reason_code: string; sdk_call: unknown };
+  const next = out.next_action as unknown as { action_kind: string; reason_code: string; sdk_call: unknown };
   assert.equal(next.action_kind, "call_standard_x402");
   assert.equal(next.reason_code, "above_lite_max");
   assert.equal(next.sdk_call, null);
@@ -148,7 +148,7 @@ test("D16 check amount throw without verified amount does not recommend Protect 
   const { deps, calls } = throwingAmountDeps(null);
   const out = await checkSeller(deps, { url: "https://api.example.org/x", method: "GET" });
   assert.equal(calls.count > 0, true, "amount resolver must run so the throw path is observed");
-  const next = out.next_action as { action_kind: string; reason_code: string };
+  const next = out.next_action as unknown as { action_kind: string; reason_code: string };
   assert.notEqual(next.action_kind, "call_sdk_protect_pay");
   assert.match(row("D16").next_action, /call_sdk_protect_pay/);
 });
