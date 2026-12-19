@@ -457,12 +457,11 @@ test("AUDIT_MED_TAG_READ: tag failure does not return signed 200", async () => {
     select() {
       return {
         from() {
-          return {
-            where: async () => {
-              pass += 1;
-              throw Object.assign(new Error("permission denied"), { code: "42501" });
-            },
+          const fail = async () => {
+            pass += 1;
+            throw Object.assign(new Error("permission denied"), { code: "42501" });
           };
+          return { innerJoin: () => ({ where: fail }), where: fail };
         },
       };
     },

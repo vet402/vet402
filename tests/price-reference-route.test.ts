@@ -23,13 +23,12 @@ function missingTagTableDb() {
       reads += 1;
       return {
         from() {
-          return {
-            where: async () => {
-              throw Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), {
-                code: "42P01",
-              });
-            },
+          const fail = async () => {
+            throw Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), {
+              code: "42P01",
+            });
           };
+          return { innerJoin: () => ({ where: fail }), where: fail };
         },
       };
     },

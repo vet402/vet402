@@ -38,8 +38,10 @@ function emptySigned(input: PriceReferenceInput, now: Date): PriceReferenceV1 | 
 /**
  * Signed cohort is operator-tagged listings for the requested bucket.
  * SQL filters on x402_endpoint_capability_tags.use_bucket (indexed) so each
- * request does not read the full active catalog. A process cache would still
- * miss on first request and could serve a stale signed price.
+ * request does not read the full active catalog. Tag rows JOIN x402_endpoints
+ * so a leftover tag whose listing is gone stays out of the signed cohort.
+ * A process cache would still miss on first request and could serve a stale
+ * signed price.
  */
 export async function loadBucketAggregate(
   db: Db,
@@ -54,6 +56,7 @@ export async function loadBucketAggregate(
       useBucket: x402EndpointCapabilityTags.useBucket,
     })
     .from(x402EndpointCapabilityTags)
+    .innerJoin(x402Endpoints, eq(x402EndpointCapabilityTags.endpointId, x402Endpoints.id))
     .where(eq(x402EndpointCapabilityTags.useBucket, input.use_bucket));
 
   const taggedIds = [...new Set(bucketTagRows.map((row) => row.endpointId))];
@@ -98,6 +101,7 @@ export async function loadBucketAggregate(
         useBucket: x402EndpointCapabilityTags.useBucket,
       })
       .from(x402EndpointCapabilityTags)
+      .innerJoin(x402Endpoints, eq(x402EndpointCapabilityTags.endpointId, x402Endpoints.id))
       .where(inArray(x402EndpointCapabilityTags.endpointId, endpointIds));
   }
 

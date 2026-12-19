@@ -131,39 +131,38 @@ function mockDb(opts: {
         from(table: unknown) {
           const name = getTableName(table as never);
           queried.push(name);
-          return {
-            where: async (condition: unknown) => {
-              const q = sqlOf(condition);
-              if (name === getTableName(x402Endpoints)) {
-                const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
-                if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
-                const activeOnly =
-                  q.sql.includes('"status" = $1') &&
-                  q.params[0] === "active" &&
-                  !q.sql.includes("last_seen_at") &&
-                  !q.sql.includes("delisted_at");
-                return activeOnly ? opts.listings.filter((r) => r.status === "active") : opts.listings;
+          const where = async (condition: unknown) => {
+            const q = sqlOf(condition);
+            if (name === getTableName(x402Endpoints)) {
+              const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
+              if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
+              const activeOnly =
+                q.sql.includes('"status" = $1') &&
+                q.params[0] === "active" &&
+                !q.sql.includes("last_seen_at") &&
+                !q.sql.includes("delisted_at");
+              return activeOnly ? opts.listings.filter((r) => r.status === "active") : opts.listings;
+            }
+            if (name === getTableName(x402EndpointCapabilityTags)) {
+              const tags = opts.tags ?? [];
+              if (q.params.includes("weather") || q.params.some((p) => typeof p === "string" && tags.some((t) => t.useBucket === p))) {
+                const bucket = q.params.find((p) => typeof p === "string" && tags.some((t) => t.useBucket === p));
+                if (typeof bucket === "string") return tags.filter((t) => t.useBucket === bucket);
               }
-              if (name === getTableName(x402EndpointCapabilityTags)) {
-                const tags = opts.tags ?? [];
-                if (q.params.includes("weather") || q.params.some((p) => typeof p === "string" && tags.some((t) => t.useBucket === p))) {
-                  const bucket = q.params.find((p) => typeof p === "string" && tags.some((t) => t.useBucket === p));
-                  if (typeof bucket === "string") return tags.filter((t) => t.useBucket === bucket);
-                }
-                const ids = q.params.filter((p): p is string => typeof p === "string");
-                if (ids.length > 0) return tags.filter((t) => ids.includes(t.endpointId));
-                return tags;
-              }
-              if (name === getTableName(x402L1Purchases)) {
-                return opts.purchases ?? [];
-              }
-              if (name === getTableName(protectOutcomes)) {
-                if (opts.protectThrows) throw new Error("protect read failed");
-                return opts.protect ?? [];
-              }
-              return [];
-            },
+              const ids = q.params.filter((p): p is string => typeof p === "string");
+              if (ids.length > 0) return tags.filter((t) => ids.includes(t.endpointId));
+              return tags;
+            }
+            if (name === getTableName(x402L1Purchases)) {
+              return opts.purchases ?? [];
+            }
+            if (name === getTableName(protectOutcomes)) {
+              if (opts.protectThrows) throw new Error("protect read failed");
+              return opts.protect ?? [];
+            }
+            return [];
           };
+          return { innerJoin: () => ({ where }), where };
         },
       };
     },
@@ -464,17 +463,16 @@ test("table: exclusivity origin lookup does not use a prefix LIKE", async () => 
       return {
         from(table: unknown) {
           const name = getTableName(table as never);
-          return {
-            where: async (condition: unknown) => {
-              const q = sqlOf(condition);
-              if (q.sql.toLowerCase().includes("like")) likeSql.push(q.sql);
-              if (name === getTableName(x402Endpoints)) return listings;
-              if (name === getTableName(x402EndpointCapabilityTags)) return tags;
-              if (name === getTableName(x402L1Purchases)) return purchases;
-              if (name === getTableName(protectOutcomes)) return [];
-              return [];
-            },
+          const where = async (condition: unknown) => {
+            const q = sqlOf(condition);
+            if (q.sql.toLowerCase().includes("like")) likeSql.push(q.sql);
+            if (name === getTableName(x402Endpoints)) return listings;
+            if (name === getTableName(x402EndpointCapabilityTags)) return tags;
+            if (name === getTableName(x402L1Purchases)) return purchases;
+            if (name === getTableName(protectOutcomes)) return [];
+            return [];
           };
+          return { innerJoin: () => ({ where }), where };
         },
       };
     },

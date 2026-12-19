@@ -206,27 +206,26 @@ test("loadBucketAggregate filters listings by operator tag and does not LIKE-sca
         from(table: unknown) {
           const name = getTableName(table as never);
           queried.push(name);
-          return {
-            where: async (condition: unknown) => {
-              const q = sqlOf(condition);
-              seenSql.push(`${name} ${q.sql} ${q.params.join(",")}`);
-              if (name === getTableName(x402EndpointCapabilityTags)) {
-                const bucket = q.params.find((p) => p === "weather");
-                if (bucket) return tags;
-                const ids = q.params.filter((p): p is string => typeof p === "string");
-                return tags.filter((t) => ids.includes(t.endpointId));
-              }
-              if (name === getTableName(x402Endpoints)) {
-                if (q.sql.toLowerCase().includes("like")) return listings;
-                const ids = q.params.filter((p): p is string => typeof p === "string" && p.startsWith("w"));
-                if (ids.length > 0) return tagged.filter((row) => ids.includes(row.id));
-                return listings;
-              }
-              if (name === getTableName(x402L1Purchases)) return purchases;
-              if (name === getTableName(protectOutcomes)) return [];
-              return [];
-            },
+          const where = async (condition: unknown) => {
+            const q = sqlOf(condition);
+            seenSql.push(`${name} ${q.sql} ${q.params.join(",")}`);
+            if (name === getTableName(x402EndpointCapabilityTags)) {
+              const bucket = q.params.find((p) => p === "weather");
+              if (bucket) return tags;
+              const ids = q.params.filter((p): p is string => typeof p === "string");
+              return tags.filter((t) => ids.includes(t.endpointId));
+            }
+            if (name === getTableName(x402Endpoints)) {
+              if (q.sql.toLowerCase().includes("like")) return listings;
+              const ids = q.params.filter((p): p is string => typeof p === "string" && p.startsWith("w"));
+              if (ids.length > 0) return tagged.filter((row) => ids.includes(row.id));
+              return listings;
+            }
+            if (name === getTableName(x402L1Purchases)) return purchases;
+            if (name === getTableName(protectOutcomes)) return [];
+            return [];
           };
+          return { innerJoin: () => ({ where }), where };
         },
       };
     },

@@ -2500,9 +2500,7 @@ export const protectOutcomes = pgTable(
 export const x402EndpointCapabilityTags = pgTable(
   "x402_endpoint_capability_tags",
   {
-    endpointId: uuid("endpoint_id")
-      .notNull()
-      .references(() => x402Endpoints.id, { onDelete: "cascade" }),
+    endpointId: uuid("endpoint_id").notNull(),
     useBucket: text("use_bucket").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   },

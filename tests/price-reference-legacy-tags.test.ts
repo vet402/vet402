@@ -106,33 +106,32 @@ function productionLikeDb(opts: {
       return {
         from(table: unknown) {
           const name = getTableName(table as never);
-          return {
-            where: async (condition: unknown) => {
-              const q = sqlOf(condition);
-              if (name === getTableName(x402Endpoints)) {
-                if (q.sql.toLowerCase().includes("like")) {
-                  return opts.listings.filter((r) => r.resourceUrl.startsWith(ORIGIN));
-                }
-                const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
-                if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
-                return opts.listings.filter(inFirstSelectWindow);
+          const where = async (condition: unknown) => {
+            const q = sqlOf(condition);
+            if (name === getTableName(x402Endpoints)) {
+              if (q.sql.toLowerCase().includes("like")) {
+                return opts.listings.filter((r) => r.resourceUrl.startsWith(ORIGIN));
               }
-              if (name === getTableName(x402EndpointCapabilityTags)) {
-                if (q.params.includes("weather")) {
-                  const rows = opts.tags.filter((t) => t.useBucket === "weather");
-                  opts.tagReadIds?.push(rows.map((t) => t.endpointId));
-                  return rows;
-                }
-                const ids = q.params.filter((p): p is string => typeof p === "string");
-                opts.tagReadIds?.push(ids);
-                if (opts.extraTagThrows && ids.includes("legacy")) throw opts.extraTagThrows;
-                return opts.tags.filter((t) => ids.includes(t.endpointId));
+              const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
+              if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
+              return opts.listings.filter(inFirstSelectWindow);
+            }
+            if (name === getTableName(x402EndpointCapabilityTags)) {
+              if (q.params.includes("weather")) {
+                const rows = opts.tags.filter((t) => t.useBucket === "weather");
+                opts.tagReadIds?.push(rows.map((t) => t.endpointId));
+                return rows;
               }
-              if (name === getTableName(x402L1Purchases)) return opts.purchases;
-              if (name === getTableName(protectOutcomes)) return opts.protect;
-              return [];
-            },
+              const ids = q.params.filter((p): p is string => typeof p === "string");
+              opts.tagReadIds?.push(ids);
+              if (opts.extraTagThrows && ids.includes("legacy")) throw opts.extraTagThrows;
+              return opts.tags.filter((t) => ids.includes(t.endpointId));
+            }
+            if (name === getTableName(x402L1Purchases)) return opts.purchases;
+            if (name === getTableName(protectOutcomes)) return opts.protect;
+            return [];
           };
+          return { innerJoin: () => ({ where }), where };
         },
       };
     },
@@ -280,20 +279,19 @@ test("cohort tag read failure does not return signed 200", async () => {
       return {
         from(table: unknown) {
           const name = getTableName(table as never);
-          return {
-            where: async (condition: unknown) => {
-              const q = sqlOf(condition);
-              if (name === getTableName(x402EndpointCapabilityTags)) {
-                if (q.params.includes("weather")) {
-                  return fixture.tags.filter((t) => t.useBucket === "weather");
-                }
-                throw Object.assign(new Error("permission denied"), { code: "42501" });
+          const where = async (condition: unknown) => {
+            const q = sqlOf(condition);
+            if (name === getTableName(x402EndpointCapabilityTags)) {
+              if (q.params.includes("weather")) {
+                return fixture.tags.filter((t) => t.useBucket === "weather");
               }
-              if (name === getTableName(x402Endpoints)) return fixture.listings.filter((r) => r.status === "active");
-              if (name === getTableName(x402L1Purchases)) return fixture.purchases;
-              return [];
-            },
+              throw Object.assign(new Error("permission denied"), { code: "42501" });
+            }
+            if (name === getTableName(x402Endpoints)) return fixture.listings.filter((r) => r.status === "active");
+            if (name === getTableName(x402L1Purchases)) return fixture.purchases;
+            return [];
           };
+          return { innerJoin: () => ({ where }), where };
         },
       };
     },

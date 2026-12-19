@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sql, type SQL } from "drizzle-orm";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import {
   x402EndpointCapabilityTags,
   x402Endpoints,
@@ -274,6 +274,44 @@ test("EURC settled purchases do not affect price_usd median", async (t) => {
       await deleteOwnRows(db, host);
     } catch {
       // Keep the shared tag table.
+    }
+    await client.end({ timeout: 3 });
+  }
+});
+
+test("orphan capability tag rows whose endpoint is gone stay out of the signed cohort", async (t) => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) {
+    t.skip("TEST_DATABASE_URL is not set");
+    return;
+  }
+  installTestKey();
+  const { drizzle } = await import("drizzle-orm/postgres-js");
+  const postgres = (await import("postgres")).default;
+  const schema = await import("@/lib/db/schema");
+  const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
+  const db = drizzle(client, { schema });
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  const orphanId = randomUUID();
+  try {
+    const before = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
+    const beforeListings = before?.listings_n ?? 0;
+
+    await db.insert(x402EndpointCapabilityTags).values({ endpointId: orphanId, useBucket: "doc-parse" });
+    const orphanRows = await db.execute(
+      sql`SELECT endpoint_id FROM x402_endpoint_capability_tags WHERE endpoint_id = ${orphanId}::uuid`,
+    );
+    assert.equal((orphanRows as unknown as { endpoint_id: string }[]).length, 1);
+
+    const body = await loadBucketAggregate(db, { use_bucket: "doc-parse", network: null }, now);
+    assert.ok(body);
+    assert.equal(body!.listings_n, beforeListings);
+    assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
+  } finally {
+    try {
+      await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id = ${orphanId}::uuid`);
+    } catch {
+      // Keep the shared tag table. Cleanup is limited to this orphan id.
     }
     await client.end({ timeout: 3 });
   }

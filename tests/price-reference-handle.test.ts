@@ -7,11 +7,10 @@ test("medium5: loadSignedPriceReference maps loadBucketAggregate failures to tem
     select() {
       return {
         from() {
-          return {
-            where: async () => {
-              throw new Error("connection reset");
-            },
+          const fail = async () => {
+            throw new Error("connection reset");
           };
+          return { innerJoin: () => ({ where: fail }), where: fail };
         },
       };
     },
