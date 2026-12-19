@@ -72,12 +72,14 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
   assert.equal(l.res.status, 200);
   const tools = (l.json.result as { tools: ToolDef[] }).tools;
   const { FIND_TOOL_ENABLED, agentTrustProfileToolListed, priceReferenceToolListed } = await import("@/lib/mcp/tools");
+  const { protectAgreedTermsEnabled } = await import("@/lib/protect/config");
   const expected = [
     "check_8004_agent",
     "check_concordium_agent",
     "check_nearai_attestation",
     "check_x402_seller",
     ...(agentTrustProfileToolListed() ? ["get_agent_trust_profile"] : []),
+    ...(protectAgreedTermsEnabled() ? ["verify_agreed_terms"] : []),
     "check_my_x402_endpoint",
     "check_payment_proof",
     "check_after_payment",
@@ -305,6 +307,20 @@ test("PRICE_REFERENCE_ENABLED=true のとき tools/list に get_price_reference 
   } finally {
     if (prev === undefined) delete process.env.PRICE_REFERENCE_ENABLED;
     else process.env.PRICE_REFERENCE_ENABLED = prev;
+  }
+});
+
+test("PROTECT_AGREED_TERMS_ENABLED=true のとき tools/list に verify_agreed_terms が載る", async () => {
+  const prev = process.env.PROTECT_AGREED_TERMS_ENABLED;
+  process.env.PROTECT_AGREED_TERMS_ENABLED = "true";
+  try {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+    assert.equal(l.res.status, 200);
+    const names = (l.json.result as { tools: ToolDef[] }).tools.map((t) => t.name);
+    assert.ok(names.includes("verify_agreed_terms"));
+  } finally {
+    if (prev === undefined) delete process.env.PROTECT_AGREED_TERMS_ENABLED;
+    else process.env.PROTECT_AGREED_TERMS_ENABLED = prev;
   }
 });
 

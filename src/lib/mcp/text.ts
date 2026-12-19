@@ -77,6 +77,13 @@ export const TOOL_TEXT = {
       "vet402 does not charge for this read and does not pay any seller. " +
       `Allowed use_bucket values are at ${SITE}/docs/api#capability-tags.`,
   },
+  verify_agreed_terms: {
+    title: "Verify negotiated AgreedTerms signatures",
+    description:
+      "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, and payment_info_max_amount_base. Omitting payment_info_hash or chain_id returns valid false with reason_code agreed_terms_malformed. " +
+      "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
+      "Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key.",
+  },
   verify_parent_order_ref: {
     title: "Verify subcontract parent order linkage",
     description:
@@ -302,6 +309,10 @@ export const ERROR_TEXT = {
     "Pass child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
+  agreed_terms_disabled:
+    "verify_agreed_terms is off until PROTECT_AGREED_TERMS_ENABLED is on (same switch as POST /api/v1/verify-agreed-terms).",
+  invalid_agreed_terms_request:
+    "agreed_terms must be agreed_terms.v1 with valid hex fields. capture_amount_base and payment_info_max_amount_base must be decimal base-unit strings.",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",
