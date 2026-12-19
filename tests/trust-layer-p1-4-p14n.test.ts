@@ -329,6 +329,7 @@ test("p14n low: agent card trust skill names GET /api/v1/agent-trust", () => {
 });
 
 test("p14n: find capability_tags web-search keeps a listing whose path segment is web-search", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const row = listing("https://a.example/v1/web-search", "hourly forecast");
   row.capabilityTags = ["web-search"];
   const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"), {

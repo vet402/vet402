@@ -182,6 +182,7 @@ test("p14l medium 3: capability_tags stay inside the registered vocabulary", () 
 });
 
 test("p14l medium 3: find rows do not emit tags outside the registered vocabulary", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const row = listing("a.example", 15, 18);
   row.description = "hourly xyzzy forecast";
   row.url = "https://a.example/v1/web-search";
@@ -329,6 +330,8 @@ test("p14l medium 4: both flags on ALLOW registered plan has one payment instruc
 });
 
 test("p14l low 1: agent card pay-plan skill name matches the spec example", () => {
+  setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const skill = agentCardForSettled(17_000).skills.find((s) => s.id === "safe_pay_plan");
   assert.ok(skill);
   assert.equal(skill!.name, "Safe Pay Plan with Protect Escrow");

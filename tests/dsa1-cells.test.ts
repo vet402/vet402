@@ -31,10 +31,7 @@ test("cell 1: 17,000+ is one function, and the share image does not bake the cou
 });
 
 test("cell 2: public sentences drop safe, we, every result, and top 3", () => {
-  const card = JSON.stringify(agentCardForSettled(17_000)).replaceAll(
-    "Safe Pay Plan with Protect Escrow",
-    "Pay Plan with Protect Escrow",
-  );
+  const card = JSON.stringify(agentCardForSettled(17_000));
   const spoken = [
     HOME_H1,
     HOME_BODY_WITH_COUNT,

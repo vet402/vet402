@@ -154,6 +154,8 @@ test("p14i low 3: WARN unregistered URL with no use terms does not fall back to 
 });
 
 test("p14i low 4: six capability_tags are invalid_capability_tag on REST and MCP schema", async () => {
+  const prevBlend = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
   const six = "web-search,market-data,crypto-price,news-feed,weather,llm-inference";
   const res = await handleFind(new Request(`https://vet402.com/api/v1/find?q=search&capability_tags=${six}`), {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
@@ -177,13 +179,32 @@ test("p14i low 4: six capability_tags are invalid_capability_tag on REST and MCP
     capability_tags: ["web-search", "market-data", "crypto-price", "news-feed", "weather", "llm-inference"],
   });
   assert.equal(out, "invalid_capability_tag");
+  if (prevBlend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = prevBlend;
 });
 
 test("p14i low 4: agent card pay-plan skill name matches the spec completed example", () => {
-  const skill = agentCardForSettled(17_000).skills.find((s) => s.id === "safe_pay_plan");
-  assert.ok(skill);
-  assert.equal(skill!.name, "Safe Pay Plan with Protect Escrow");
-  assert.equal(skill!.id, "safe_pay_plan");
+  const prev = {
+    blend: process.env.PROTECT_RANKING_BLEND_ENABLED,
+    funnel: process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED,
+    protect: process.env.SAFE_PAY_PLAN_PROTECT_ENABLED,
+  };
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
+  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
+  process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "true";
+  try {
+    const skill = agentCardForSettled(17_000).skills.find((s) => s.id === "safe_pay_plan");
+    assert.ok(skill);
+    assert.equal(skill!.name, "Safe Pay Plan with Protect Escrow");
+    assert.equal(skill!.id, "safe_pay_plan");
+  } finally {
+    if (prev.blend === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = prev.blend;
+    if (prev.funnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev.funnel;
+    if (prev.protect === undefined) delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
+    else process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = prev.protect;
+  }
 });
 
 

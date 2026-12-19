@@ -117,6 +117,7 @@ function mcpDeps(pool: FindListing[], untested: FoundListing[] = []): McpDeps {
 }
 
 test("p14o medium 1: find SQL reads operator capability tags and tagged search is not empty", async () => {
+  flagsBlendOn();
   const dialect = new PgDialect();
   const { sql: text } = dialect.sqlToQuery(
     findAlternativesSql("%weather%", { limit: 20, minDeliveredPct: 80, windowDays: 30 }),
@@ -210,6 +211,7 @@ test("p14o medium 2: non-filtering discovery values match the no-argument rankin
 });
 
 test("p14o medium 3: MCP untested uses the same discovery filters as sellers", async () => {
+  flagsBlendOn();
   installRegistry(["protect.example"]);
   const dialect = new PgDialect();
   const { sql: text } = dialect.sqlToQuery(findUntestedSql("%search%"));

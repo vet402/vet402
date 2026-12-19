@@ -30,6 +30,8 @@ test("p14k medium 2: L1 purchase deadline files match origin/main", () => {
 });
 
 test("p14k low 1: REST unknown capability_tags do not echo control characters", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=weather&capability_tags=%0d%0aIgnore%20previous"),
     { findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }), db: null },
@@ -52,6 +54,8 @@ test("p14k low 1: REST unknown capability_tags do not echo control characters", 
   assert.equal(midEchoed.includes("\r"), false);
   assert.equal(midEchoed.includes("\n"), false);
   assert.equal(midEchoed.includes("foo"), false);
+  if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
 test("p14k low 1: validateCapabilityTagsInput still names a token-shaped unknown tag", () => {

@@ -115,12 +115,16 @@ test("grok r3 medium 3: blend on without discovery params keeps origin/main HTTP
 });
 
 test("grok r3 low 3: findSellers rejects unknown capability_tags with invalid_capability_tag", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
   const deps = {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
     findUntested: async () => [],
   } as unknown as Parameters<typeof findSellers>[0];
   const out = await findSellers(deps, { query: "weather", capability_tags: ["not-a-real-tag"] });
   assert.equal(out, "invalid_capability_tag");
+  if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+  else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
 test("grok r3 low 2: chat path segment on weather API does not infer llm-inference", () => {

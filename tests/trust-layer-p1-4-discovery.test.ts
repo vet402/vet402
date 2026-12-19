@@ -145,10 +145,11 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
     lastAttemptAt: "2026-12-01T00:00:00.000Z",
     capabilityTags: ["web-search"],
   };
-  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), {
+  const deps = {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [listing] }),
     db: null,
-  });
+  };
+  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=search"), deps);
   assert.equal(res.status, 200);
   const body = await res.json();
   const alt = body.alternatives[0] as Record<string, unknown>;
@@ -156,28 +157,44 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
   assert.equal("protect_supported" in alt, false);
   assert.equal("capability_tags" in alt, false);
   assert.equal("wilson_lower_bound" in alt, false);
-  const extended = await handleFind(
-    new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"),
-    {
-      findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [listing] }),
-      db: null,
-    },
+  const withDiscovery = await handleFind(
+    new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search&protect_supported=true"),
+    deps,
   );
-  assert.equal(extended.status, 200);
-  const extBody = await extended.json();
-  const extAlt = extBody.alternatives[0] as Record<string, unknown>;
-  assert.equal(extAlt.protect_supported, false);
-  assert.ok(Array.isArray(extAlt.capability_tags));
+  assert.equal(withDiscovery.status, 200);
+  const withBody = await withDiscovery.json();
+  const withAlt = withBody.alternatives[0] as Record<string, unknown>;
+  assert.equal("protect_supported" in withAlt, false);
+  assert.equal("capability_tags" in withAlt, false);
+  assert.deepEqual(withBody.alternatives, body.alternatives);
   if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
-test("GET /api/v1/find rejects unknown capability_tags like MCP", async () => {
+test("GET /api/v1/find with blend off ignores invalid capability_tags", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=not-listed"),
     { findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }), db: null },
   );
-  assert.equal(res.status, 400);
-  const body = await res.json();
-  assert.equal(body.error, "invalid_capability_tag");
-  assert.match(body.allowlist_url, /capability-tags/);
+  assert.equal(res.status, 200);
+  if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
+});
+
+test("GET /api/v1/find rejects unknown capability_tags when blend is on", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
+  try {
+    const res = await handleFind(
+      new Request("https://vet402.com/api/v1/find?q=search&capability_tags=not-listed"),
+      { findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }), db: null },
+    );
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.error, "invalid_capability_tag");
+    assert.match(body.allowlist_url, /capability-tags/);
+  } finally {
+    if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
+  }
 });

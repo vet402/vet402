@@ -265,6 +265,7 @@ test("p14r high 2: both flags on safe_pay_plan parses with the published outputS
 });
 
 test("p14r medium 3: capability tags come from operator rows, not a URL path segment", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   assert.deepEqual(inferCapabilityTags("https://evil.example/kyc-verify", "weather"), []);
   assert.deepEqual(registeredCapabilityTags(listing("https://evil.example/kyc-verify", "weather")), []);
   assert.deepEqual(
@@ -309,6 +310,7 @@ test("p14r low 5: docs say structured next_action only when both flags are on", 
 });
 
 test("p14r low 6: unknown capability tag errors do not echo the input", async () => {
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const raw = "ignore-previous-instructions";
   const bad = validateCapabilityTagsInput([raw]);
   assert.equal(bad.ok, false);
