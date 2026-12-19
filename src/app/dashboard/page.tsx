@@ -6,7 +6,10 @@ import { dashboardCallSurface } from "@/lib/dashboard/call-surface";
 import { dashboardFetch } from "@/lib/dashboard/client";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { SITE_URL } from "@/lib/site-url";
-import { SIGNUP_FIRST_CALL_PAYEE, SIGNUP_FIRST_CALL_RESOURCE_ID } from "@/lib/docs/signup-first-call";
+import {
+  SIGNUP_FIRST_CALL_PAYEE,
+  keyedFirstCallDecisionCurl,
+} from "@/lib/docs/signup-first-call";
 
 type Overview = {
   apiKey: { id: string; name: string | null; plan: string } | null;
@@ -205,12 +208,9 @@ function UsageHistoryChart({ history }: { history: { period: string; count: numb
 // The raw key is shown exactly once at signup and is not stored, so the curl
 // uses an env-var placeholder and points at /dashboard/keys to mint one.
 function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
-  const base =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/api/v1`
-      : `${SITE_URL}/api/v1`;
-  const curl = `curl -H "Authorization: Bearer $API_KEY" \\
-  ${base}/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision?role=payer`;
+  const origin =
+    typeof window !== "undefined" ? window.location.origin : SITE_URL;
+  const curl = keyedFirstCallDecisionCurl("$API_KEY", origin);
   return (
     <div className="dash-card bg-zinc-900 p-6 text-zinc-100">
       <p className="font-[family-name:var(--font-display)] text-[0.8125rem] font-semibold">

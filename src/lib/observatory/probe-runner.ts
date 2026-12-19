@@ -7,15 +7,23 @@
 // delisting detection doesn't depend on this: catalog-sync covers presence
 // every day; the probe answers "does the payment wall actually stand".
 // ============================================================
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
+import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
+import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { payeeId } from "@/lib/ids/canonical";
 import { getDb } from "@/lib/db/client";
-import { isMissingSchemaError } from "@/lib/db/pg-errors";
+import type * as schema from "@/lib/db/schema";
+import { isMissingSchemaError, isQueryCanceledError } from "@/lib/db/pg-errors";
 import { insertProbeWithTransition } from "./probe-transition";
 import { probeEndpoint, type ProbeResult } from "./l0-probe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { withDailyFallback } from "@/lib/settlements/rollup";
-import { l0OrderBy, l0ProbeTierWhere } from "./coverage";
+import {
+  l0CoverageHostReceiptCteSql,
+  l0CoverageHostReceiptJoinSql,
+  l0OrderBy,
+  l0ProbeTierWhere,
+} from "./coverage";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
@@ -53,6 +61,23 @@ import {
   runWithDomainInterval,
   selectReprobePriority,
 } from "./reprobe-priority";
+
+type ObservatoryDb = NonNullable<ReturnType<typeof getDb>>;
+
+/** set_config(..., true) は同一トランザクションの次の文から効く（同一 SELECT 内の CTE では効かない）。 */
+async function executeWithLocalStatementTimeout(db: ObservatoryDb, timeoutMs: number, query: SQL) {
+  const ms = Math.max(1, Math.floor(timeoutMs));
+  const setCap = sql`SELECT set_config('statement_timeout', ${String(ms)}, true)`;
+  if (typeof (db as { batch?: unknown }).batch === "function") {
+    const neon = db as NeonHttpDatabase<typeof schema>;
+    const [, result] = await neon.batch([neon.execute(setCap), neon.execute(query)]);
+    return result;
+  }
+  return await (db as PostgresJsDatabase<typeof schema>).transaction(async (tx) => {
+    await tx.execute(setCap);
+    return await tx.execute(query);
+  });
+}
 
 export type ProbeBatchSummary = {
   probed: number;
@@ -225,11 +250,19 @@ export async function runL0ProbeBatch(
     } else {
     // 候補 SQL は settlement_daily を読む（30 日窓が生行の保持期間へ縮まないため）。
     // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
-    const candidatesSql = (daily: boolean, pageSize: number, offset: number) => sql`
+    const candidatesSql = (daily: boolean, pageSize: number, offset: number) => {
+      const withParts = coverageTier ? [l0CoverageHostReceiptCteSql(daily)] : [];
+      const withClause =
+        withParts.length === 0
+          ? sql``
+          : sql`WITH ${sql.join(withParts, sql`, `)}`;
+      return sql`
+      ${withClause}
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
              e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
              lp.rule_change_reprobe
       FROM x402_endpoints e
+      ${coverageTier ? l0CoverageHostReceiptJoinSql() : sql``}
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at,
                count(*)::int AS probe_count,
@@ -245,6 +278,7 @@ export async function runL0ProbeBatch(
       ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined)}
       LIMIT ${pageSize} OFFSET ${offset}
     `;
+    };
     const mapRow = (r: Record<string, unknown>): Candidate => {
       const probeTarget = attachDeclarationFreshness(
         {
@@ -280,10 +314,20 @@ export async function runL0ProbeBatch(
         return [];
       }
       const page = withDailyFallback(
-        async () => await db.execute(candidatesSql(true, pageSize, offset)),
-        async () => await db.execute(candidatesSql(false, pageSize, offset)),
+        async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(true, pageSize, offset)),
+        async () => await executeWithLocalStatementTimeout(db!, left, candidatesSql(false, pageSize, offset)),
       );
-      const rows = await withTotalLimit(page, left);
+      let rows;
+      try {
+        rows = await withTotalLimit(page, left);
+      } catch (error) {
+        page.catch(() => {});
+        if (isQueryCanceledError(error)) {
+          capped.add("candidate_select");
+          return [];
+        }
+        throw error;
+      }
       if (rows === TOTAL_LIMIT_EXCEEDED) {
         page.catch(() => {});
         capped.add("candidate_select");
