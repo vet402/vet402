@@ -1,8 +1,53 @@
 // TEST_DATABASE_URL=postgres:///vouch_wt_p14_1219 env -u DATABASE_URL \
 //   ./node_modules/.bin/tsx --test --test-force-exit --test-concurrency=1 tests/trust-layer-p1-4-find.pg.test.ts
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign as edSign } from "node:crypto";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { jcsSerialize } from "@/lib/signing/jcs";
+import { REGISTRY_SNAPSHOT_TYPE, resetProtectRegistryCacheForTests } from "@/lib/protect/registry-snapshot";
+
+const savedEnv: Record<string, string | undefined> = {};
+
+function setEnv(key: string, value: string | undefined) {
+  if (!(key in savedEnv)) savedEnv[key] = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  for (const k of Object.keys(savedEnv)) delete savedEnv[k];
+  resetProtectRegistryCacheForTests();
+});
+
+/** Signed registry snapshot so isListingProtectSupported sees origin + pay_to as registered. */
+function installSignedRegistry(items: { origin: string; deliveryKey: string }[]) {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const body = {
+    type: REGISTRY_SNAPSHOT_TYPE,
+    asOf: Math.floor(Date.now() / 1000),
+    items: items.map((it) => ({ ...it, declarations: [] })),
+  };
+  const sig = edSign(null, Buffer.from(jcsSerialize(body), "utf8"), privateKey).toString("hex");
+  const der = publicKey.export({ format: "der", type: "spki" }) as Buffer;
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_PUBLIC_KEY", `0x${der.subarray(der.length - 32).toString("hex")}`);
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_JSON", JSON.stringify({ ...body, signature: `0x${sig}` }));
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_URL", undefined);
+  resetProtectRegistryCacheForTests();
+}
+
+async function payToOf(db: { execute: (q: unknown) => Promise<unknown> }, endpointId: string): Promise<string> {
+  const { sql } = await import("drizzle-orm");
+  const raw = await db.execute(sql`SELECT pay_to FROM x402_endpoints WHERE id = ${endpointId}::uuid`);
+  const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: { pay_to: string }[] }).rows ?? [])) as {
+    pay_to: string;
+  }[];
+  return rows[0]!.pay_to;
+}
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 if (!TEST_DB) {
@@ -53,6 +98,7 @@ if (!TEST_DB) {
     const plain = await insertEp("https://plain.example/v1/search");
     await buy(prot, "p");
     await buy(plain, "q");
+    installSignedRegistry([{ origin: "protect.example", deliveryKey: await payToOf(db as never, prot) }]);
 
     await db.execute(sql`
       INSERT INTO protect_outcomes (
@@ -93,6 +139,9 @@ if (!TEST_DB) {
     if (typeof all === "string") return;
     assert.equal(all.sellers.length, 2);
 
+    // Structured next_action is emitted only when both P1-4 flags are on.
+    setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+    setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
     const filtered = await findSellers(deps, { query, limit: 10, protect_supported: true });
     assert.notEqual(typeof filtered, "string");
     if (typeof filtered === "string") return;
@@ -144,6 +193,7 @@ if (!TEST_DB) {
     const plain = await insertEp("https://plain.example/v1/search");
     await buy(prot, "p");
     await buy(plain, "q");
+    installSignedRegistry([{ origin: "protect.example", deliveryKey: await payToOf(db as never, prot) }]);
 
     await db.execute(sql`
       INSERT INTO protect_outcomes (
