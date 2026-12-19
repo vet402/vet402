@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
@@ -532,7 +532,11 @@ if (!TEST_DB) {
         const second = await scene(name);
         assert.equal(second, first, `${name} ${firstDifference(first, second)}`);
         const file = path.join(FIXTURE_DIR, `${name}.json`);
-        assert.equal(readFileSync(file, "utf8"), first, name);
+        if (process.env.L1_CHARACTERIZATION_REFRESH === "1") {
+          writeFileSync(file, first);
+        } else {
+          assert.equal(readFileSync(file, "utf8"), first, name);
+        }
       }
     } finally {
       for (const [key, value] of savedEnv) {

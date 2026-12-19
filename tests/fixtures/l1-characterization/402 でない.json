@@ -14,6 +14,13 @@
     "gatewayPostBodyUnknownSignSkipped": 0,
     "haltReason": null,
     "halted": false,
+    "index402Discovery": {
+      "candidates": 0,
+      "paid": 0,
+      "skipReason": "no_eligible_hosts",
+      "skipReasons": [],
+      "skipped": 0
+    },
     "laneFetchMs": {},
     "laneFloor": {
       "arbitrum": 0,
@@ -52,6 +59,9 @@
     "pinnedActive": 0,
     "pinnedFetchQueries": 0,
     "primaryFetchMs": "«redacted»",
+    "requiredInputSignSkipped": 0,
+    "requiredInputSignSkippedByHost": {},
+    "requiredInputSignSkips": [],
     "retestCandidates": 0,
     "sellerCapped": 0,
     "sellerRequestCandidates": 0,
