@@ -3,10 +3,6 @@
 import { getAddress, type Hex } from "viem";
 
 import {
-  BASE_USDC_EIP712_NAME,
-  BASE_USDC_EIP712_VERSION,
-} from "@/lib/observatory/x402-payer";
-import {
   BASE_CHAIN_ID,
   USDC,
   b64json,
@@ -146,8 +142,8 @@ export async function signSellerPlanPayment(
   const typedData = {
     types: TRANSFER_TYPES,
     domain: {
-      name: BASE_USDC_EIP712_NAME,
-      version: BASE_USDC_EIP712_VERSION,
+      name: "USD Coin",
+      version: "2",
       chainId: BASE_CHAIN_ID,
       verifyingContract: USDC,
     },
