@@ -35,7 +35,10 @@ import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
 import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
-import { mcpFindDiscoveryExtended } from "@/lib/find/find-discovery-query";
+import {
+  mcpFindDiscoveryBlendEnabled,
+  mcpFindDiscoveryFilterActive,
+} from "@/lib/find/find-discovery-query";
 import { jobOf } from "@/lib/find/terms";
 import {
   FIND_WINDOW_DAYS,
@@ -60,6 +63,7 @@ import {
   p14FindDiscoveryFiltersEnabled,
 } from "@/lib/find/find-discovery-query";
 import { CapabilityTagsTableMissingError } from "@/lib/find/reads";
+import { mandateVerifyEnabled } from "@/lib/mandate/config";
 import {
   agentTrustProfileEnabled,
   protectAgreedTermsEnabled,
@@ -110,6 +114,8 @@ import {
   getPaymentApprovalOutput,
   getAgentTrustProfileInput,
   getAgentTrustProfileOutput,
+  verifyMandateInput,
+  verifyMandateOutput,
   verifyAgreedTermsInput,
   verifyAgreedTermsOutput,
   verifyParentOrderRefInput,
@@ -183,6 +189,7 @@ export const TOOL_NAMES = {
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
   getAgentTrustProfile: "get_agent_trust_profile",
+  verifyMandate: "verify_mandate",
   verifyAgreedTerms: "verify_agreed_terms",
   verifyParentOrderRef: "verify_parent_order_ref",
 } as const;
@@ -211,6 +218,10 @@ export async function runCheckAfterPayment(
  * 測定は tests/mcp-find-p95.pg.test.ts（満たさなくなったらそのテストが落ちる）。
  */
 export const FIND_TOOL_ENABLED = true;
+
+export function mandateVerifyToolListed(): boolean {
+  return mandateVerifyEnabled();
+}
 
 export function agentTrustProfileToolListed(): boolean {
   return agentTrustProfileEnabled();
@@ -1238,12 +1249,17 @@ export async function findSellers(
   FindSellersOutput | "invalid_query" | "invalid_capability_tag" | typeof FIND_DISCOVERY_FILTER_REASON_CODE
 > {
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
+  if (!discoveryOn) {
+    if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
+    const raw = input.capability_tags;
+    if (raw && raw.some((t) => typeof t === "string" && t.trim().length > 0)) {
+      return FIND_DISCOVERY_FILTER_REASON_CODE;
+    }
+  }
   const tagCheck = validateCapabilityTagsInput(input.capability_tags);
   if (!tagCheck.ok) return "invalid_capability_tag";
-  if (!discoveryOn && (input.protect_supported === true || tagCheck.tags.length > 0)) {
-    return FIND_DISCOVERY_FILTER_REASON_CODE;
-  }
-  const extended = mcpFindDiscoveryExtended({
+  const blendOn = mcpFindDiscoveryBlendEnabled();
+  const filterActive = mcpFindDiscoveryFilterActive({
     protect_supported: input.protect_supported,
     capability_tags: tagCheck.tags,
   });
@@ -1281,11 +1297,11 @@ export async function findSellers(
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
-  const registryPromise = extended ? loadProtectRegistryForSellers() : null;
-  const readCtx = extended
+  const registryPromise = blendOn ? loadProtectRegistryForSellers() : null;
+  const readCtx = blendOn
     ? ({
-        requireCapabilityTagsTable: true,
-        discoveryFilterActive: true,
+        requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
+        discoveryFilterActive: filterActive,
       } as const)
     : undefined;
   const [pool, untestedLists, registry] = await Promise.all([
@@ -1295,7 +1311,7 @@ export async function findSellers(
   ]);
 
   let listings = pool.listings;
-  if (extended && tagCheck.tags.length > 0) {
+  if (filterActive && tagCheck.tags.length > 0) {
     listings = listings.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
   if (input.protect_supported === true && registry) {
@@ -1303,9 +1319,10 @@ export async function findSellers(
   }
 
   const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-  const protectMeta = extended && registry ? await buildFindProtectRankMeta(getDb(), listings, registry) : null;
-  const protectRanking =
-    extended && protectMeta && protectRankingBlendEnabled()
+  const protectMeta = blendOn && registry ? await buildFindProtectRankMeta(getDb(), listings, registry) : null;
+  const protectRanking = !blendOn
+    ? null
+    : protectMeta
       ? protectFindRankingFromMeta(protectMeta)
       : await protectFindRankingForListings(listings);
   const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
@@ -1316,7 +1333,7 @@ export async function findSellers(
     seenUrl.add(row.url);
     return true;
   });
-  if (extended && tagCheck.tags.length > 0) {
+  if (filterActive && tagCheck.tags.length > 0) {
     untestedPool = untestedPool.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
   }
   if (input.protect_supported === true && registry) {
@@ -1340,7 +1357,7 @@ export async function findSellers(
       last_attempt_at: s.lastAttemptAt,
       record_url: recordUrlOf(s.observatoryId),
     };
-    if (!extended) return base;
+    if (!blendOn) return base;
     const meta = protectMeta!.get(s.resourceKey.toLowerCase());
     return {
       ...base,
@@ -1555,6 +1572,29 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
             return fail("temporarily_unavailable");
           }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
+  if (mandateVerifyEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyMandate,
+      {
+        title: TOOL_TEXT.verify_mandate.title,
+        description: TOOL_TEXT.verify_mandate.description,
+        inputSchema: verifyMandateInput,
+        outputSchema: verifyMandateOutput,
+        annotations: { title: TOOL_TEXT.verify_mandate.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyMandate, async () => {
+          const { verifyMandate } = await import("@/lib/mandate/verify");
+          const result = await verifyMandate({
+            mandate: args.mandate,
+            requested_amount_base: args.requested_amount_base,
+            target_origin: args.target_origin,
+          });
+          if ("error" in result) return fail("invalid_mandate_input");
           return ok(result as Record<string, unknown>);
         }),
     );

@@ -68,6 +68,18 @@ export const TOOL_TEXT = {
       "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
+  verify_mandate: {
+    title: "Verify enterprise payment mandate",
+    description:
+      "Required: mandate (mandate.v1), requested_amount_base (unsigned integer string), and target_origin (https seller origin). " +
+      "A body that fails the mandate.v1 schema returns invalid_mandate_input. " +
+      "Production issuer check stays fail-closed because mandate.v1 has no principal address, so a schema-valid body returns valid false, within_budget null, origin_allowed null, and reason_code mandate_signature_invalid. " +
+      "Later stages check issued_at, expires_at, revocation, nonce, origin hash, and budget. " +
+      "For disclosure_mode minimal with proof_system none, after those earlier stages pass, vet402 cannot check the hidden cap, so within_budget stays null and reason_code is mandate_budget_unverified. " +
+      "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid after the earlier stages pass. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
+      "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
+      "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.",
+  },
   verify_agreed_terms: {
     title: "Verify negotiated AgreedTerms signatures",
     description:
@@ -298,6 +310,10 @@ export const ERROR_TEXT = {
     "Pass child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
+  invalid_mandate_input:
+    "mandate must be mandate.v1, requested_amount_base must be digits only, and target_origin must be an https URL within 253 characters.",
+  mandate_verify_disabled:
+    "verify_mandate is off until MANDATE_VERIFY_ENABLED is on.",
   agreed_terms_disabled:
     "verify_agreed_terms is off until PROTECT_AGREED_TERMS_ENABLED is on (same switch as POST /api/v1/verify-agreed-terms).",
   invalid_agreed_terms_request:
