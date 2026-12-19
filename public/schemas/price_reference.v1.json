@@ -44,7 +44,7 @@
             "storage"
           ]
         },
-        "network": { "type": ["string", "null"] }
+        "network": { "type": ["string", "null"], "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$" }
       }
     },
     "status": { "type": "string", "enum": ["ok", "insufficient_sample"] },
@@ -57,16 +57,16 @@
           "additionalProperties": false,
           "required": ["p25", "median", "p75"],
           "properties": {
-            "p25": { "type": "string" },
-            "median": { "type": "string" },
-            "p75": { "type": "string" }
+            "p25": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" },
+            "median": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" },
+            "p75": { "type": "string", "pattern": "^[0-9]+\\.[0-9]{6}$" }
           }
         },
         { "type": "null" }
       ]
     },
     "delivered_rate_30d": { "type": ["number", "null"] },
-    "effective_price_median_usd": { "type": ["string", "null"] },
+    "effective_price_median_usd": { "type": ["string", "null"], "pattern": "^[0-9]+\\.[0-9]{6}$" },
     "delivered_per_dollar": { "type": ["number", "null"] },
     "protect_pass_rate_30d": { "type": ["number", "null"] },
     "signature_envelope": {
@@ -76,7 +76,7 @@
       "properties": {
         "algorithm": { "type": "string", "const": "Ed25519" },
         "canonicalization": { "type": "string", "const": "RFC8785-JCS" },
-        "key_id": { "type": "string" },
+        "key_id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{4,64}$" },
         "issued_at": { "type": "string", "format": "date-time" },
         "expires_at": { "type": "string", "format": "date-time" },
         "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]{128}$" }
