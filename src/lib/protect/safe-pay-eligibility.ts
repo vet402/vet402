@@ -48,6 +48,8 @@ export async function runSafePayProtectEligibility(
     amountUsd,
     forceSingleOrder: input.force_single_order,
     sessionEconomicOk: protectLiteSessionEconomicOk(),
+    notInCatalog: base.not_in_catalog,
+    planUrl: input.url,
   });
 
   if (require) {

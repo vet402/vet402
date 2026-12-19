@@ -21,7 +21,8 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max";
+    | "above_lite_max"
+    | "bridge_unavailable";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -49,7 +50,12 @@ export type SafePayNextAction = {
     | "check_after_payment"
     | null;
   mcp_args: Record<string, unknown> | null;
-  sdk_call: { package: "@vet402/sdk"; method: "protect_pay"; mode: "session-batch" | "single-order" } | null;
+  sdk_call: {
+    package: "@vet402/sdk";
+    method: "protect_pay";
+    mode: "session-batch" | "single-order";
+    session_budget_max_usd?: "5.000000";
+  } | null;
   protect_recommended: boolean;
   reason_code: string;
 };
@@ -99,7 +105,6 @@ export async function live402AmountUsdForPlan(
   if (!live.ok || live.body.http_status !== 402) return null;
   const payTo = plan.pay_to?.toLowerCase();
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
-  let fallback: number | null = null;
   for (const row of live.payableAccepts) {
     const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
     if (!pin || pin.kind !== "usdc") continue;
@@ -110,9 +115,8 @@ export async function live402AmountUsdForPlan(
     const net = canonicalNetwork(row.network);
     const rowPayTo = row.payTo?.toLowerCase();
     if (planNet && net === planNet && payTo && rowPayTo === payTo) return usd;
-    if (fallback === null) fallback = usd;
   }
-  return fallback;
+  return null;
 }
 
 export async function resolveProtectPlanAmountUsd(
@@ -180,6 +184,10 @@ export type ProtectPlanEvalInput = {
   amountUsd: number | null;
   forceSingleOrder?: boolean;
   sessionEconomicOk?: boolean;
+  /** Plan URL for next_action MCP args (amount verification). */
+  planUrl?: string;
+  /** When true, steer is abort-only (not in §3.3(b) six-state matrix). */
+  notInCatalog?: boolean;
 };
 
 export type ProtectPlanEval = {
@@ -188,29 +196,45 @@ export type ProtectPlanEval = {
   unavailableReason: ProtectUnavailableReasonCode | null;
 };
 
+type NextForOpts = {
+  mcp_tool?: SafePayNextAction["mcp_tool"];
+  mcp_args?: Record<string, unknown> | null;
+  /** Secondary protect_pay hint (e.g. session-batch when single-order forced below min). */
+  sdk_call?: SafePayNextAction["sdk_call"];
+  session_budget_max_usd?: "5.000000";
+};
+
 function nextFor(
   action_kind: SafePayNextAction["action_kind"],
   reason_code: string,
   protect_recommended: boolean,
   mode: "session-batch" | "single-order" | null,
+  opts?: NextForOpts,
 ): SafePayNextAction {
+  const sdkFromMode =
+    action_kind === "call_sdk_protect_pay" && mode
+      ? {
+          package: "@vet402/sdk" as const,
+          method: "protect_pay" as const,
+          mode,
+          ...(opts?.session_budget_max_usd ? { session_budget_max_usd: opts.session_budget_max_usd } : {}),
+        }
+      : null;
   return {
     action_kind,
-    mcp_tool: null,
-    mcp_args: null,
-    sdk_call:
-      action_kind === "call_sdk_protect_pay" && mode
-        ? { package: "@vet402/sdk", method: "protect_pay", mode }
-        : null,
+    mcp_tool: opts?.mcp_tool ?? null,
+    mcp_args: opts?.mcp_args ?? null,
+    sdk_call: opts?.sdk_call ?? sdkFromMode,
     protect_recommended,
     reason_code,
   };
 }
 
+const FIND_PROTECT_REGISTERED_ARGS = { protect_supported: true } as const;
+
 /** Six-state matrix (spec P1-3 §3.3(b)). Pure; used by MCP and REST eligibility. */
 export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEval {
   const sessionOk = input.sessionEconomicOk ?? protectLiteSessionEconomicOk();
-  const feesUnknown = input.amountUsd === null;
 
   if (input.recommendation === "BLOCK") {
     return {
@@ -226,7 +250,40 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  if (input.amountUsd !== null && input.amountUsd > LITE_PER_ORDER_MAX_USD) {
+  if (input.notInCatalog || input.recommendation === null) {
+    return {
+      protect: baseProtectFields({
+        available: false,
+        mode: null,
+        reason_code: "seller_not_registered",
+        protect_error_code: null,
+        ...unknownFeeFields(),
+      }),
+      next_action: nextFor("abort", "not_in_catalog", false, null),
+      unavailableReason: "not_in_catalog",
+    };
+  }
+
+  if (input.amountUsd === null) {
+    return {
+      protect: baseProtectFields({
+        available: false,
+        mode: null,
+        reason_code: "below_single_min",
+        protect_error_code: null,
+        ...unknownFeeFields(),
+      }),
+      next_action: nextFor("call_mcp_tool", "amount_unverified", false, null, {
+        mcp_tool: "check_x402_seller",
+        mcp_args: input.planUrl ? { url: input.planUrl } : null,
+      }),
+      unavailableReason: "amount_unverified",
+    };
+  }
+
+  const feesUnknown = false;
+
+  if (input.amountUsd > LITE_PER_ORDER_MAX_USD) {
     return {
       protect: baseProtectFields({
         available: false,
@@ -240,7 +297,12 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  if (input.forceSingleOrder && input.amountUsd !== null && input.amountUsd < SINGLE_ORDER_MIN_USD) {
+  if (input.forceSingleOrder && input.amountUsd < SINGLE_ORDER_MIN_USD) {
+    const batchEligible =
+      sessionOk && input.recommendation === "ALLOW" && input.registered;
+  const batchSdk: SafePayNextAction["sdk_call"] = batchEligible
+      ? { package: "@vet402/sdk", method: "protect_pay", mode: "session-batch" }
+      : null;
     return {
       protect: baseProtectFields({
         available: false,
@@ -249,7 +311,9 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: "E_BELOW_SINGLE_MIN",
         ...feeFieldsForAmount(input.amountUsd, "single-order"),
       }),
-      next_action: nextFor("call_standard_x402", "below_single_min", false, null),
+      next_action: nextFor("call_standard_x402", "below_single_min", batchEligible, null, {
+        sdk_call: batchSdk,
+      }),
       unavailableReason: "below_single_min",
     };
   }
@@ -270,16 +334,9 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   const mode: "session-batch" | "single-order" =
-    input.amountUsd === null
-      ? "single-order"
-      : input.amountUsd < SINGLE_ORDER_MIN_USD
-        ? "session-batch"
-        : "single-order";
+    input.amountUsd < SINGLE_ORDER_MIN_USD ? "session-batch" : "single-order";
 
-  const feePart =
-    input.amountUsd === null
-      ? unknownFeeFields()
-      : feeFieldsForAmount(input.amountUsd, mode === "session-batch" ? "session-batch" : "single-order");
+  const feePart = feeFieldsForAmount(input.amountUsd, mode === "session-batch" ? "session-batch" : "single-order");
 
   if (input.recommendation === "ALLOW" && !input.registered) {
     return {
@@ -290,7 +347,10 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: null,
         ...feePart,
       }),
-      next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
+      next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
+        mcp_tool: "find_x402_sellers",
+        mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+      }),
       unavailableReason: "seller_not_registered",
     };
   }
@@ -304,7 +364,10 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: null,
         ...feePart,
       }),
-      next_action: nextFor("select_alternative", "warn_unprotected", false, null),
+      next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
+        mcp_tool: "find_x402_sellers",
+        mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+      }),
       unavailableReason: "warn_unprotected",
     };
   }
@@ -332,24 +395,10 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: null,
         ...feePart,
       }),
-      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
-      unavailableReason: null,
-    };
-  }
-
-  // Spec §3.3(b) has no row for recommendation null (e.g. not_in_catalog). Nearest match: S2 — treat as
-  // Protect-not-actionable and steer to standard x402 rather than abort.
-  if (input.recommendation === null) {
-    return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "seller_not_registered",
-        protect_error_code: null,
-        ...feePart,
+      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode, {
+        session_budget_max_usd: SESSION_BUDGET_MAX,
       }),
-      next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
-      unavailableReason: "seller_not_registered",
+      unavailableReason: null,
     };
   }
 
@@ -368,13 +417,12 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
 export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
-  // protect.reason_code stays within §3.3(e); bridge_unavailable is only on E_PROTECT_UNAVAILABLE (§3.3(d)).
   return {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "session_uneconomic",
-      protect_error_code: "E_SESSION_UNECONOMIC",
+      reason_code: "bridge_unavailable",
+      protect_error_code: null,
       ...unknownFeeFields(),
     }),
     next_action: nextFor("abort", "bridge_unavailable", false, null),
@@ -431,6 +479,8 @@ export async function attachSafePayProtect(
     registered,
     amountUsd,
     forceSingleOrder: opts.force_single_order,
+    notInCatalog: plan.not_in_catalog,
+    planUrl: url,
   });
 
   return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };

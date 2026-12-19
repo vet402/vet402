@@ -301,7 +301,7 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
 
-/** Spec v2.2 §3.3(e): protect.reason_code (eight values; bridge_unavailable is E_PROTECT_UNAVAILABLE only). */
+/** Spec v2.2 §3.3(e) matrix codes plus bridge_unavailable when registry cannot load (abort-only). */
 export const SAFE_PAY_PROTECT_REASON_CODES = [
   "eligible",
   "seller_not_registered",
@@ -311,6 +311,7 @@ export const SAFE_PAY_PROTECT_REASON_CODES = [
   "session_uneconomic",
   "below_single_min",
   "above_lite_max",
+  "bridge_unavailable",
 ] as const;
 
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
@@ -344,6 +345,7 @@ export function buildSafePayPlanNextActionSchema(opts?: { includeTrustProfile?: 
           package: z.literal("@vet402/sdk"),
           method: z.literal("protect_pay"),
           mode: z.enum(["session-batch", "single-order"]),
+          session_budget_max_usd: z.literal("5.000000").optional(),
         })
         .strict()
         .nullable(),

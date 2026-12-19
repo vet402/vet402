@@ -164,20 +164,20 @@ const STATES = [
     mode: null,
   },
   {
-    name: "S1 ALLOW registered unknown price",
-    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null },
-    available: true,
-    reason: "eligible",
-    action: "call_sdk_protect_pay",
-    mode: "single-order" as const,
+    name: "unknown price ALLOW registered",
+    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
+    available: false,
+    reason: "below_single_min",
+    action: "call_mcp_tool",
+    mode: null,
   },
   {
-    name: "S3 WARN registered unknown price",
-    in: { recommendation: "WARN" as const, registered: true, amountUsd: null },
-    available: true,
-    reason: "warn_use_escrow",
-    action: "call_sdk_protect_pay",
-    mode: "single-order" as const,
+    name: "unknown price WARN registered",
+    in: { recommendation: "WARN" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
+    available: false,
+    reason: "below_single_min",
+    action: "call_mcp_tool",
+    mode: null,
   },
 ] as const;
 
@@ -238,21 +238,21 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/m
   assert.equal(parsed.success, true);
 });
 
-test("evaluateProtectBridgeUnavailable maps protect block to session_uneconomic (spec 3.3(e))", () => {
+test("evaluateProtectBridgeUnavailable aligns protect.reason_code with bridge_unavailable", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "session_uneconomic");
-  assert.equal(out.protect.protect_error_code, "E_SESSION_UNECONOMIC");
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.protect_recommended, false);
   assert.equal(out.unavailableReason, "bridge_unavailable");
 });
 
-test("evaluateProtectPlan null recommendation aligns with S2 (seller_not_registered + call_standard_x402)", () => {
-  const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2 });
-  assert.equal(out.protect.reason_code, "seller_not_registered");
-  assert.equal(out.next_action.action_kind, "call_standard_x402");
-  assert.equal(out.unavailableReason, "seller_not_registered");
+test("evaluateProtectPlan null recommendation aborts (no §3.3(b) row)", () => {
+  const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2, notInCatalog: true });
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.reason_code, "not_in_catalog");
+  assert.equal(out.unavailableReason, "not_in_catalog");
 });
 
 test("registeredFromRegistry treats unconfigured as bridgeUnavailable", () => {
@@ -274,7 +274,7 @@ test("attachSafePayProtect returns bridge_unavailable when registry cannot load"
   const out = await attachSafePayProtect(url, plan, seller, {
     registry: { ok: false, reason: "unavailable" },
   });
-  assert.equal(out.protect?.reason_code, "session_uneconomic");
+  assert.equal(out.protect?.reason_code, "bridge_unavailable");
   assert.equal(out.next_action?.action_kind, "abort");
   assert.equal(out.next_action?.reason_code, "bridge_unavailable");
 });
