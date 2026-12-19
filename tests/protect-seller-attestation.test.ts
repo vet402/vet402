@@ -18,6 +18,7 @@ import { buildRevokedAttestationsDocument } from "@/lib/seller-attestation/revoc
 import {
   sellerAttestationPaidPlanFrequencyEnabled,
   sellerAttestationApiEnabled,
+  SELLER_ATTESTATION_TTL_SECONDS,
 } from "@/lib/seller-attestation/config";
 import { SELLER_ATTESTATION_JUDGMENT_MODULES } from "@/lib/seller-attestation/neutrality";
 
@@ -144,9 +145,24 @@ test("GET /api/v1/seller-attestation returns seller_attestation.v1 when signing 
   const req = new NextRequest("http://localhost/api/v1/seller-attestation?origin=seller.example");
   const res = await GET(req);
   assert.equal(res.status, 200);
-  const body = (await res.json()) as { type: string; signature_envelope: { signature: string } };
+  const body = (await res.json()) as {
+    type: string;
+    signature_envelope: { signature: string; issued_at: string; expires_at: string };
+  };
   assert.equal(body.type, "seller_attestation.v1");
   assert.match(body.signature_envelope.signature, /^0x[0-9a-fA-F]{128}$/);
+  const issued = Date.parse(body.signature_envelope.issued_at);
+  const expires = Date.parse(body.signature_envelope.expires_at);
+  const ttlSec = (expires - issued) / 1000;
+  assert.ok(ttlSec > 0 && ttlSec <= SELLER_ATTESTATION_TTL_SECONDS + 2);
+});
+
+test("GET /.well-known/vet402-revoked-attestations.json uses max-age=300", async () => {
+  installTestSigningKey();
+  const { GET } = await import("@/app/.well-known/vet402-revoked-attestations.json/route");
+  const res = await GET();
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Cache-Control"), "public, max-age=300");
 });
 
 test("seller attestation API respects disable flag without touching payment modules", () => {
