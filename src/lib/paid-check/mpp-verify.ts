@@ -287,12 +287,12 @@ function readU64LE(data: Uint8Array, offset: number): bigint {
  * vet402 co-signs a pull tx that names our fee-payer as account 0. Returns signed bytes
  * or a `sponsored_tx_rejected:<reason>` error (no secrets in the string).
  */
-export function sponsorSignMppPullTransaction(
+export async function sponsorSignMppPullTransaction(
   tx: VersionedTransaction,
   expectedAmount: string,
   expectedRecipient: string,
-): { raw: Uint8Array } | { error: string } {
-  const sponsor = paidCheckSolanaFeePayerKeypair();
+): Promise<{ raw: Uint8Array } | { error: string }> {
+  const sponsor = await paidCheckSolanaFeePayerKeypair();
   const sponsorAddr = sponsor?.publicKey.toBase58() ?? "";
   if (!sponsor) return { error: "sponsored_tx_rejected:sponsor_unavailable" };
 
@@ -300,7 +300,7 @@ export function sponsorSignMppPullTransaction(
   const keys = msg.staticAccountKeys.map((k) => k.toBase58());
   if (keys[0] !== sponsorAddr) return { error: "sponsored_tx_rejected:fee_payer_mismatch" };
 
-  if ((msg.addressTableLookups?.length ?? 0) > 0) {
+  if ("addressTableLookups" in msg && (msg.addressTableLookups?.length ?? 0) > 0) {
     return { error: "sponsored_tx_rejected:address_lookup_tables" };
   }
 
@@ -381,7 +381,7 @@ export function sponsorSignMppPullTransaction(
     if (tx.signatures[i]!.every((b) => b === 0)) return { error: "sponsored_tx_rejected:payer_not_signed" };
   }
 
-  tx.sign([sponsor]);
+  await tx.sign([sponsor]);
   return { raw: tx.serialize() };
 }
 
@@ -414,11 +414,11 @@ export async function prepareMppPullPayment(header: string, deps: MppVerifyDeps)
   }
 
   const keys = tx.message.staticAccountKeys.map((k) => k.toBase58());
-  const sponsorPk = paidCheckSolanaFeePayerPublicKey();
+  const sponsorPk = await paidCheckSolanaFeePayerPublicKey();
   const wantsSponsor = sponsorPk !== null && keys[0] === sponsorPk && paidCheckMppFeeSponsorEnabled();
 
   if (wantsSponsor) {
-    const signed = sponsorSignMppPullTransaction(tx, deps.expectedAmount, deps.expectedRecipient);
+    const signed = await sponsorSignMppPullTransaction(tx, deps.expectedAmount, deps.expectedRecipient);
     if ("error" in signed) return signed;
     raw = signed.raw;
     tx = VersionedTransaction.deserialize(raw);

@@ -45,8 +45,8 @@ if (!TEST_DB) {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
-    const solPayTo = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(70 + n)).publicKey.toBase58();
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+    const solPayTo = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(70 + n))).publicKey.toBase58();
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
 
     const saved = {
       l1: process.env.OBSERVATORY_L1_ENABLED,
@@ -82,7 +82,7 @@ if (!TEST_DB) {
     const baseAccept = (n: number, amount = "3000") => ({ scheme: "exact", network: BASE, amount, asset: BASE_USDC, payTo: payToFor(n), maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" } });
     // 2026-09-29 監査 5 周目: 免除された Arc の accept は宣言額以下（以前は 3 倍まで・既定 4000 だった）。
     const arcAccept = (n: number, amount = "2500", network = ARC_CAIP2) => ({ scheme: "exact", network, amount, asset: ARC_USDC, payTo: payToFor(n), maxTimeoutSeconds: 300, extra: { assetTransferMethod: "eip3009", name: "USDC", version: "2", acceptId: "arc-usdc-circle" } });
-    const solAccept = (n: number) => ({ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } });
+    const solAccept = async (n: number) => ({ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: await solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } });
 
     type Item = { url: string; accepts: unknown[]; demand: "hi" | "lo" };
     let ACCEPTS: Record<string, unknown[]> = {};
@@ -178,8 +178,8 @@ if (!TEST_DB) {
     });
 
     await t.test("W1: Solana 主ネットワークの endpoint は Solana で settled 済みでも Solana の枠に載る（従来の意味）", async () => {
-      await seed([{ url: "https://solseller1.example/api", accepts: [solAccept(1)], demand: "lo" }]);
-      await history("https://solseller1.example/api", SOL_CAIP2, "settled", 8, solPayTo(1));
+      await seed([{ url: "https://solseller1.example/api", accepts: [await solAccept(1)], demand: "lo" }]);
+      await history("https://solseller1.example/api", SOL_CAIP2, "settled", 8, await solPayTo(1));
       const w = wall();
       const summary = await run(w);
       assert.equal(summary.laneFloor.solana, 1, "主ネットワーク一致の枝には settled の除外を掛けない");

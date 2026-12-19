@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey, VersionedTransaction } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
 import {
   SOLANA_MAINNET_CAIP2,
   SOLANA_USDC_MINT,
@@ -25,7 +25,7 @@ import {
 const FEE_PAYER = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
 const PAY_TO = "GqSs5L9aPWGJwyRQe35YKQaWMDPh3R1dMqfSEPhSgkM";
 // 決定的なテスト鍵（本物の資金とは無関係）。
-const KEYPAIR = Keypair.fromSeed(new Uint8Array(32).fill(7));
+import { keypairFromSeedFill } from "./helpers/solana-keypair";
 const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
 
 function accept(overrides: Record<string, unknown> = {}) {
@@ -90,6 +90,7 @@ test("selectSolanaAccept: 壁がカタログと違う受取先を要求 → payt
 });
 
 test("buildSolanaPaymentTransaction: spec MUST constraints hold on the deserialized tx", async () => {
+  const KEYPAIR = await keypairFromSeedFill(7);
   const sel = selectSolanaAccept([accept()], { declaredAmount: "10000", declaredPayTo: PAY_TO });
   assert.equal(sel.reason, null);
   const built = await buildSolanaPaymentTransaction({
@@ -152,6 +153,7 @@ test("buildSolanaPaymentTransaction: spec MUST constraints hold on the deseriali
 // 既知の代償: extra.memo を請求書の突合に使うファシリテータとは噛み合わない
 // （Solana の L1 購入は 2026-09-04 時点で settled 0 件なので、壊れる実績は無い）。
 test("売り手の extra.memo は使わず、常に我々の乱数 memo を載せる", async () => {
+  const KEYPAIR = await keypairFromSeedFill(7);
   const sel = selectSolanaAccept([accept({ extra: { feePayer: FEE_PAYER, memo: "pi_3abc" } })], {
     declaredAmount: "10000",
     declaredPayTo: PAY_TO,

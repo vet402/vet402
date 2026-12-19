@@ -127,8 +127,9 @@ export type SvmKeypairLike = { publicKey: { toBase58(): string }; secretKey: Uin
  *
  * ```ts
  * import { Keypair } from "@solana/web3.js";
+ * const kp = await Keypair.fromSecretKey(secret);
  * const r = await payOrRefuse({ payee, resource, amountUsd, fetch,
- *   svm: { account: svmAccountFromKeypair(Keypair.fromSecretKey(secret)), rpcUrl } });
+ *   svm: { account: svmAccountFromKeypair(kp), rpcUrl } });
  * ```
  */
 export function svmAccountFromKeypair(keypair: SvmKeypairLike): SvmPayerAccount {
@@ -136,11 +137,11 @@ export function svmAccountFromKeypair(keypair: SvmKeypairLike): SvmPayerAccount 
   return {
     address,
     async signTransaction(tx) {
-      const signable = tx as SvmTransactionLike & { sign?: (signers: SvmKeypairLike[]) => void };
+      const signable = tx as SvmTransactionLike & { sign?: (signers: SvmKeypairLike[]) => void | Promise<void> };
       if (typeof signable.sign !== "function") {
         throw new Error("invalid_svm_transaction: expected a @solana/web3.js VersionedTransaction with sign(signers)");
       }
-      signable.sign([keypair]);
+      await signable.sign([keypair]);
       return tx;
     },
   };

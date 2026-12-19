@@ -83,9 +83,9 @@
     "@modelcontextprotocol/server": "2.3.1",
     "@neondatabase/serverless": "^1.1.0",
     "@phala/dcap-qvl": "^0.7.3",
-    "@solana/web3.js": "^1.98.4",
+    "@solana/web3.js": "^3.2.1",
     "@stellar/stellar-sdk": "16.3.1",
-    "@vet402/sdk": "file:vendor/vet402-sdk-0.11.0.tgz",
+    "@vet402/sdk": "file:vendor/vet402-sdk-0.12.0.tgz",
     "@x402/hedera": "2.31.0",
     "@x402/stellar": "2.31.0",
     "drizzle-orm": "^0.45.2",
@@ -99,11 +99,10 @@
     "stripe": "^22.3.1",
     "undici": "^8.12.2",
     "viem": "^2.55.1",
-    "xrpl": "^4.6.0",
+    "xrpl": "^5.4.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@solana/spl-token": "^0.4.15",
     "@tailwindcss/postcss": "^4",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.13.3",
@@ -111,7 +110,6 @@
     "@types/react-dom": "^19",
     "@x402/evm": "2.30.0",
     "axe-core": "^4.13.0",
-    "bigint-buffer": "file:vendor/bigint-buffer-1.1.5-vet402.0.tgz",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
@@ -139,7 +137,6 @@
     },
     "cross-spawn": "^7.1.2",
     "elliptic": "$elliptic",
-    "bigint-buffer": "$bigint-buffer",
     "protobufjs@>=8.0.0 <8.7.3": "^8.8.1"
   }
 }

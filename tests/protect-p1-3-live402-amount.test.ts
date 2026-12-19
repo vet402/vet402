@@ -1,0 +1,80 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-p1-3-live402-amount.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { BASE_USDC } from "@/lib/observatory/x402-payer";
+import { live402AmountUsdForPlan } from "@/lib/protect/safe-pay-plan-protect";
+
+const URL = "https://seller.example/paid";
+const PAY = "0x1111111111111111111111111111111111111111";
+const PUBLIC = [{ address: "93.184.216.34", family: 4 as const }];
+
+function challengeBody(accepts: unknown[]) {
+  return JSON.stringify({ x402Version: 2, resource: { url: URL }, accepts });
+}
+
+function accept(amount: string) {
+  return {
+    scheme: "exact",
+    network: "eip155:8453",
+    amount,
+    asset: BASE_USDC,
+    payTo: PAY,
+  };
+}
+
+const planBase = {
+  pay_to: PAY,
+  network: "eip155:8453",
+};
+
+test("live402AmountUsdForPlan reads matching accept amount", async () => {
+  const usd = await live402AmountUsdForPlan(URL, "GET", planBase, {
+    fetchImpl: async () =>
+      new Response(challengeBody([accept("2500000")]), {
+        status: 402,
+        headers: { "content-type": "application/json" },
+      }),
+    resolve: async () => PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent",
+  });
+  assert.equal(usd, 2.5);
+});
+
+test("live402AmountUsdForPlan returns null when no USDC accept", async () => {
+  const usd = await live402AmountUsdForPlan(URL, "GET", planBase, {
+    fetchImpl: async () =>
+      new Response(challengeBody([]), {
+        status: 402,
+        headers: { "content-type": "application/json" },
+      }),
+    resolve: async () => PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent",
+  });
+  assert.equal(usd, null);
+});
+
+test("live402AmountUsdForPlan returns null when response is not 402", async () => {
+  const usd = await live402AmountUsdForPlan(URL, "GET", planBase, {
+    fetchImpl: async () => new Response("ok", { status: 200 }),
+    resolve: async () => PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent",
+  });
+  assert.equal(usd, null);
+});
+
+test("live402AmountUsdForPlan returns null on fetch timeout", async () => {
+  const usd = await live402AmountUsdForPlan(URL, "GET", planBase, {
+    timeoutMs: 5,
+    fetchImpl: async (_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }),
+    resolve: async () => PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent",
+  });
+  assert.equal(usd, null);
+});

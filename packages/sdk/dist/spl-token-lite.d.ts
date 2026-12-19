@@ -11,8 +11,8 @@
  *     runs in a browser or an edge runtime. `DataView.setBigUint64` wraps silently where
  *     `Buffer.writeBigUInt64LE` throws, so the u64 and u8 ranges are checked explicitly.
  *
- * Parity with `@solana/spl-token` (the oracle, a devDependency only) is asserted byte for byte in
- * `test/spl-token-lite.test.mjs`, the same checks production runs in `tests/spl-token-lite.test.ts`.
+ * Parity with `@solana/spl-token` on web3.js v1 is asserted byte for byte in `test/spl-token-lite.test.mjs`
+ * via `tests/fixtures/solana-web3-v1-oracle` (spl-token cannot use v3 PublicKey at runtime).
  * Sources of truth: SPL Token `TransferChecked` = instruction 12, data = u8 tag ‖ u64 LE amount ‖
  * u8 decimals; the associated token account is PDA(owner ‖ token_program ‖ mint) under the
  * Associated Token program.
@@ -28,7 +28,7 @@
  *   - `Buffer` を使わない。命令データは `DataView` で書いた `Uint8Array`。`DataView.setBigUint64` は
  *     範囲外を黙って丸める（`Buffer.writeBigUInt64LE` は throw する）ので、u64 と u8 の範囲を明示的に検査する
  *
- * `@solana/spl-token`（devDependency のみ・正解の役）とのバイト一致は `test/spl-token-lite.test.mjs` が見る。
+ * `@solana/spl-token`（devDependency・web3 v1 専用オラクル）とのバイト一致は `test/spl-token-lite.test.mjs` が見る。
  */
 import type * as Web3 from "@solana/web3.js";
 export type SolanaWeb3 = typeof Web3;

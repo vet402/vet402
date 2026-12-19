@@ -216,11 +216,11 @@ test("U7 payOrRefuse: ブラウザでは vet402 の API にも付けない・支
 // ---------- payOrRefuse（Solana の payee）----------
 
 test("U8 Solana: /decision には付け、RPC と売り手への要求には付けない", async () => {
-  const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-  const payer = kp(1);
-  const payee = kp(7).publicKey.toBase58();
+  const { keypairFromSeedFill } = await import("./_solana-keypair.mjs");
+  const payer = await keypairFromSeedFill(1);
+  const payee = (await keypairFromSeedFill(7)).publicKey.toBase58();
   const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-  const accept = { scheme: "exact", network: SOLANA_MAINNET, amount: "20000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: payee, extra: { feePayer: kp(9).publicKey.toBase58() } };
+  const accept = { scheme: "exact", network: SOLANA_MAINNET, amount: "20000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: payee, extra: { feePayer: (await keypairFromSeedFill(9)).publicKey.toBase58() } };
   const resource = "https://sol-seller.example/api/v1/price/sol";
   const rpcUrl = "https://rpc.solana.example/";
   const seen = { decision: [], rpc: [], wall: [], paid: [] };
@@ -234,7 +234,7 @@ test("U8 Solana: /decision には付け、RPC と売り手への要求には付�
       };
       return { ok: true, status: 200, json: async () => body, headers: new Map() };
     }
-    if (u === rpcUrl) { seen.rpc.push(init); return { ok: true, status: 200, json: async () => ({ result: { value: { blockhash: kp(3).publicKey.toBase58() } } }), headers: new Map() }; }
+    if (u === rpcUrl) { seen.rpc.push(init); return { ok: true, status: 200, json: async () => ({ result: { value: { blockhash: (await keypairFromSeedFill(3)).publicKey.toBase58() } } }), headers: new Map() }; }
     if (u.startsWith(resource)) {
       if (!(init?.headers ?? {})["PAYMENT-SIGNATURE"]) { seen.wall.push(init); return { ok: false, status: 402, json: async () => ({}), headers: new Map([["payment-required", b64({ x402Version: 2, accepts: [accept] })]]) }; }
       seen.paid.push(init);
@@ -244,7 +244,7 @@ test("U8 Solana: /decision には付け、RPC と売り手への要求には付�
   });
   const r = await payOrRefuse({
     payee, resource, amountUsd: 0.02, fetch,
-    svm: { account: { address: payer.publicKey.toBase58(), signTransaction: async (tx) => { tx.sign([payer]); return tx; } }, rpcUrl },
+    svm: { account: { address: payer.publicKey.toBase58(), signTransaction: async (tx) => { await tx.sign([payer]); return tx; } }, rpcUrl },
   });
   assert.equal(r.status, "paid", r.decision.reason_codes.join(","));
   assert.equal(userAgentOf(seen.decision[0]), EXPECTED_UA);

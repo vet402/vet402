@@ -123,13 +123,13 @@ test("/check の 402 は MPP を出さず、MPP の支払いも受けない。de
   const { buildKeylessDailyLimitResponse } = await import("@/lib/keyless-daily/limit-response");
   const { handleKeylessDailyOveragePayment } = await import("@/lib/keyless-daily/overage-payment");
   const { LEDGER_ROUTE_SURFACE } = await import("@/lib/keyless-daily/limit-route");
-  const check402 = buildKeylessDailyLimitResponse(
+  const check402 = await buildKeylessDailyLimitResponse(
     new NextRequest("https://vet402.com/api/v1/check?url=https://example.com/x"),
     {},
     "c",
     { mpp: LEDGER_ROUTE_SURFACE["overage:check"].mpp },
   );
-  const decision402 = buildKeylessDailyLimitResponse(
+  const decision402 = await buildKeylessDailyLimitResponse(
     new NextRequest("https://vet402.com/api/v1/decision?url=https://example.com/x"),
     {},
     "r",

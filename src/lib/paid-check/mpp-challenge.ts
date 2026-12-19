@@ -69,24 +69,24 @@ export function verifyMppChallengeId(secret: string, id: string, realm: string, 
   }
 }
 
-export function buildMppSolanaChallenge(
+export async function buildMppSolanaChallenge(
   rails: NonNullable<PaidCheckRails["solana"]>,
   amount: string,
   nowMs: number = Date.now(),
   supportedModes: readonly ("push" | "pull")[] = ["push"],
-): {
+): Promise<{
   wwwAuthenticate: string;
   request: MppSolanaRequest;
   requestB64: string;
   expires: string;
   id: string;
-} {
+}> {
   const methodDetails: MppSolanaRequest["methodDetails"] = {
     network: "mainnet",
     decimals: SOLANA_USDC_DECIMALS,
     supportedModes: [...supportedModes],
   };
-  const feePayerKey = paidCheckMppFeeSponsorEnabled() ? paidCheckSolanaFeePayerPublicKey() : null;
+  const feePayerKey = paidCheckMppFeeSponsorEnabled() ? await paidCheckSolanaFeePayerPublicKey() : null;
   if (feePayerKey) {
     methodDetails.feePayer = true;
     methodDetails.feePayerKey = feePayerKey;

@@ -15,6 +15,7 @@ import assert from "node:assert/strict";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { payOrRefuse } from "../dist/index.js";
 import { decisionFreshness, defaultVerifiedTerms, withAutoResolve } from "./_pay-or-refuse-harness.mjs";
+import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 import { after as __tmpAfter } from "node:test";
 import { rmSync as __tmpRm } from "node:fs";
 const __tmpDirs = [];
@@ -219,11 +220,10 @@ test("R4c 決定行の JSONL には receipt を足さない（0.7.0 の行の形
 
 const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-const SVM_PAYER = kp(1);
-const SVM_PAYEE = kp(7).publicKey.toBase58();
-const FEE_PAYER = kp(9).publicKey.toBase58();
-const BLOCKHASH = kp(3).publicKey.toBase58();
+const SVM_PAYER = await keypairFromSeedFill(1);
+const SVM_PAYEE = (await keypairFromSeedFill(7)).publicKey.toBase58();
+const FEE_PAYER = (await keypairFromSeedFill(9)).publicKey.toBase58();
+const BLOCKHASH = (await keypairFromSeedFill(3)).publicKey.toBase58();
 const SVM_RESOURCE = "https://sol-seller.example/api/v1/price/sol";
 const RPC_URL = "https://rpc.solana.example/";
 const solAccept = { scheme: "exact", network: SOLANA_MAINNET, amount: "20000", asset: SOLANA_USDC, payTo: SVM_PAYEE, maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } };
@@ -257,7 +257,7 @@ function svmWorld({ paidAnswer }) {
 function svmSigner() {
   const accessed = [];
   const account = new Proxy(
-    { address: SVM_PAYER.publicKey.toBase58(), signTransaction: async (tx) => { tx.sign([SVM_PAYER]); return tx; } },
+    { address: SVM_PAYER.publicKey.toBase58(), signTransaction: async (tx) => { await tx.sign([SVM_PAYER]); return tx; } },
     { get(t, p) { accessed.push(String(p)); return Reflect.get(t, p); } },
   );
   return { account, accessed };
@@ -333,7 +333,7 @@ test("R9 Solana: 署名者が別の取引を返した（送らない）→ svmTr
     address: SVM_PAYER.publicKey.toBase58(),
     // 最後の1バイトを変えた別物を返す（message は元のまま、serialize だけ別のバイト列）。
     signTransaction: async (tx) => {
-      tx.sign([SVM_PAYER]);
+      await tx.sign([SVM_PAYER]);
       const bytes = tx.serialize();
       bytes[bytes.length - 1] ^= 0xff;
       return { serialize: () => bytes, message: tx.message };

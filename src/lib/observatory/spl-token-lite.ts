@@ -6,15 +6,16 @@
 // pulls `bigint-buffer`, which has an unpatched high-severity advisory
 // (GHSA-3gc7-fjrx-p6mg) in every published version, so `npm audit --omit=dev`
 // stayed red on a library we use for exactly two pure functions. The library is
-// kept as a devDependency and tests/spl-token-lite.test.ts asserts byte-for-byte
-// parity against it (ATA derivation and the TransferChecked instruction), so a
-// drift here fails the suite rather than a payment.
+// kept as a devDependency. tests/spl-token-lite.test.ts and tests/solana-payment-main-v3-parity.test.ts
+// assert byte-for-byte parity via an isolated web3.js v1 + @solana/spl-token oracle (spl-token does not
+// accept v3 PublicKey), so a drift here fails the suite rather than a payment.
 //
 // Sources of truth: SPL Token program `TransferChecked` = instruction index 12,
 // data = u8 tag ‖ u64 LE amount ‖ u8 decimals; the associated token account is
 // PDA(owner ‖ token_program ‖ mint) under the Associated Token program.
 // ============================================================
 import { PublicKey, TransactionInstruction } from "@solana/web3.js";
+import { findProgramAddressSync } from "@/lib/chain/solana-pda";
 
 /** SPL Token program (not Token-2022; USDC on Solana mainnet is a classic SPL mint). */
 export const TOKEN_PROGRAM_ID = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
@@ -35,11 +36,11 @@ export function getAssociatedTokenAddressSync(
   programId: PublicKey = TOKEN_PROGRAM_ID,
   associatedTokenProgramId: PublicKey = ASSOCIATED_TOKEN_PROGRAM_ID,
 ): PublicKey {
-  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBuffer())) {
+  if (!allowOwnerOffCurve && !PublicKey.isOnCurve(owner.toBytes())) {
     throw new TokenOwnerOffCurveError();
   }
-  const [address] = PublicKey.findProgramAddressSync(
-    [owner.toBuffer(), programId.toBuffer(), mint.toBuffer()],
+  const [address] = findProgramAddressSync(
+    [owner.toBytes(), programId.toBytes(), mint.toBytes()],
     associatedTokenProgramId,
   );
   return address;

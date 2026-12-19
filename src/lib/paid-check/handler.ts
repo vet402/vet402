@@ -74,11 +74,11 @@ function exposeHeaders(extra: Record<string, string>): Record<string, string> {
   };
 }
 
-function payment402(
+async function payment402(
   request: NextRequest,
   rateHeaders: Record<string, string>,
   error?: string,
-): NextResponse {
+): Promise<NextResponse> {
   const rails = paidCheckRails();
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
   const amount = paidCheckPriceAtomic();
@@ -86,7 +86,7 @@ function payment402(
 
   if (rails.solana) {
     const modes: ("push" | "pull")[] = paidCheckMppPullEnabled() ? ["push", "pull"] : ["push"];
-    headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount, Date.now(), modes).wwwAuthenticate;
+    headers["WWW-Authenticate"] = (await buildMppSolanaChallenge(rails.solana, amount, Date.now(), modes)).wwwAuthenticate;
   }
 
   if (rails.base) {
@@ -154,7 +154,7 @@ async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> 
 
 async function gated402(request: NextRequest, error?: string): Promise<NextResponse> {
   const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-  return payment402(request, gate.ok ? gate.headers : {}, error);
+  return await payment402(request, gate.ok ? gate.headers : {}, error);
 }
 
 const CORE_RESPONDERS: BaseCoreResponders = {
@@ -190,7 +190,7 @@ export async function handlePaidCheck(
   if (!hasMpp && !hasX402) {
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
     if (!gate.ok) return gate.response as NextResponse;
-    return payment402(request, gate.headers);
+    return await payment402(request, gate.headers);
   }
 
   const check = deps.handleCheck ?? handleCheck;
@@ -236,7 +236,7 @@ export async function handlePaidCheck(
       if (err instanceof BadPayment) {
         const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
         const rh = gate.ok ? gate.headers : {};
-        return payment402(request, rh, err.reason);
+        return await payment402(request, rh, err.reason);
       }
       throw err;
     }
@@ -244,7 +244,7 @@ export async function handlePaidCheck(
     if (!(await checkSignature(payment))) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return payment402(request, rh, "signature_does_not_match_from");
+      return await payment402(request, rh, "signature_does_not_match_from");
     }
 
     if (!cdpConfigured()) {
@@ -256,7 +256,7 @@ export async function handlePaidCheck(
       if (!verified.isValid) {
         const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
         const rh = gate.ok ? gate.headers : {};
-        return payment402(request, rh, verified.invalidReason ?? "payment_invalid");
+        return await payment402(request, rh, verified.invalidReason ?? "payment_invalid");
       }
     } catch (err) {
       logServerErrorSafe("paid_check_verify", err);
@@ -277,7 +277,7 @@ export async function handlePaidCheck(
     if (outcome.kind === "failed") {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return payment402(request, rh, outcome.result.errorReason ?? "settlement_failed");
+      return await payment402(request, rh, outcome.result.errorReason ?? "settlement_failed");
     }
 
     if (outcome.kind === "unknown") {
@@ -320,7 +320,7 @@ export async function handlePaidCheck(
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return payment402(request, rh, verified.error);
+      return await payment402(request, rh, verified.error);
     }
 
     // The signature is claimed only after the answer is ready, as the last step
@@ -335,7 +335,7 @@ export async function handlePaidCheck(
     if (!claimed) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return payment402(request, rh, "signature_reused");
+      return await payment402(request, rh, "signature_reused");
     }
 
     const receipt = {
@@ -364,7 +364,7 @@ export async function handlePaidCheck(
 
   const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
   const rh = gate.ok ? gate.headers : {};
-  return payment402(request, rh, "payment_rail_mismatch");
+  return await payment402(request, rh, "payment_rail_mismatch");
 }
 /**
  * MPP pull mode (2026-11-30). The order keeps the payer's money still until the
@@ -386,7 +386,7 @@ async function handleMppPull(
   if ("error" in prepared) {
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_prepare:${prepared.error}`));
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-    return payment402(request, gate.ok ? gate.headers : {}, prepared.error);
+    return await payment402(request, gate.ok ? gate.headers : {}, prepared.error);
   }
 
   if (prepared.sponsored) {
@@ -416,7 +416,7 @@ async function handleMppPull(
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-    return payment402(request, gate.ok ? gate.headers : {}, settled.error);
+    return await payment402(request, gate.ok ? gate.headers : {}, settled.error);
   }
 
   // One checked tx buys one answer: the claim is unique per signature, so of two
@@ -424,7 +424,7 @@ async function handleMppPull(
   const claimed = await (mppDeps.claimSignature ?? claimMppSignature)(settled.signature);
   if (!claimed) {
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
-    return payment402(request, gate.ok ? gate.headers : {}, "signature_reused");
+    return await payment402(request, gate.ok ? gate.headers : {}, "signature_reused");
   }
 
   const receipt = {
