@@ -41,7 +41,7 @@ function invalidTagResult(count: number): CapabilityTagValidation {
   return {
     ok: false,
     code: "invalid_capability_tag",
-    unknown: Array.from({ length: n }, () => "invalid"),
+    unknown: ["invalid"],
     unknown_count: n,
   };
 }

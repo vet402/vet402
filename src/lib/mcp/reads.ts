@@ -15,6 +15,10 @@ import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { sellerHostSql } from "@/lib/sellers/host";
 import type { L1PurchaseOut } from "./schemas";
+import {
+  capabilityTagsFromSql,
+  isMissingCapabilityTagsTable,
+} from "@/lib/find/reads";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -109,6 +113,8 @@ export type FoundListing = {
   url: string;
   description: string | null;
   priceAmount: string | null;
+  payTo?: string | null;
+  capabilityTags?: readonly string[] | null;
   network: string | null;
   delivered30d: number;
   paidAttempts30d: number;
@@ -119,17 +125,19 @@ export const FIND_UNTESTED_MAX = 3;
 
 function findHitsSql(like: string) {
   return sql`
-    SELECT e.id, e.resource_url, e.description, e.price_amount, e.network
+    SELECT e.id, e.resource_url, e.description, e.price_amount, e.pay_to, e.network
     FROM x402_endpoints e
     WHERE e.status = 'active' AND (e.resource_key ILIKE ${like} OR e.description ILIKE ${like})`;
 }
 
-function toFoundListing(r: Record<string, unknown>): FoundListing {
+export function foundListingFromRow(r: Record<string, unknown>): FoundListing {
   return {
     observatoryId: String(r.id),
     url: String(r.resource_url),
     description: str(r.description),
     priceAmount: str(r.price_amount),
+    payTo: str(r.pay_to),
+    capabilityTags: capabilityTagsFromSql(r.capability_tags),
     network: str(r.network),
     delivered30d: Number(r.delivered_30d ?? 0),
     paidAttempts30d: Number(r.paid_attempts_30d ?? 0),
@@ -137,15 +145,41 @@ function toFoundListing(r: Record<string, unknown>): FoundListing {
   };
 }
 
-/** vet402 が一度も払っていない掲載中の出品（最大 FIND_UNTESTED_MAX 件、id 順）。 */
-export async function readFindUntested(db: Db, like: string): Promise<FoundListing[]> {
+export function findUntestedSql(like: string) {
   const hits = findHitsSql(like);
-  const untestedRaw = await db.execute(sql`
+  return sql`
     WITH hits AS (${hits})
-    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.network
+    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network,
+           COALESCE((
+             SELECT array_agg(t.use_bucket ORDER BY t.use_bucket)
+             FROM x402_endpoint_capability_tags t
+             WHERE t.endpoint_id = h.id
+           ), '{}'::text[]) AS capability_tags
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
-    LIMIT ${FIND_UNTESTED_MAX}`);
-  return rowsOf(untestedRaw).map(toFoundListing);
+    LIMIT ${FIND_UNTESTED_MAX}`;
+}
+
+function findUntestedSqlWithoutTags(like: string) {
+  const hits = findHitsSql(like);
+  return sql`
+    WITH hits AS (${hits})
+    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network
+    FROM hits h
+    WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
+    ORDER BY h.id
+    LIMIT ${FIND_UNTESTED_MAX}`;
+}
+
+/** vet402 が一度も払っていない掲載中の出品（最大 FIND_UNTESTED_MAX 件、id 順）。 */
+export async function readFindUntested(db: Db, like: string): Promise<FoundListing[]> {
+  try {
+    const untestedRaw = await db.execute(findUntestedSql(like));
+    return rowsOf(untestedRaw).map(foundListingFromRow);
+  } catch (error) {
+    if (!isMissingCapabilityTagsTable(error)) throw error;
+    const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like));
+    return rowsOf(untestedRaw).map(foundListingFromRow);
+  }
 }

@@ -1219,7 +1219,10 @@ export async function findSellers(
 ): Promise<FindSellersOutput | "invalid_query" | "invalid_capability_tag"> {
   const tagCheck = validateCapabilityTagsInput(input.capability_tags);
   if (!tagCheck.ok) return "invalid_capability_tag";
-  const extended = mcpFindDiscoveryExtended(input);
+  const extended = mcpFindDiscoveryExtended({
+    protect_supported: input.protect_supported,
+    capability_tags: tagCheck.tags,
+  });
 
   const query = (input.query ?? "").trim();
   const emptyBase = (asOf: string, q: string): FindSellersOutput => ({
@@ -1278,11 +1281,18 @@ export async function findSellers(
   const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
 
   const seenUrl = new Set<string>();
-  const untested = untestedLists.flat().filter((row) => {
+  let untestedPool = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
     seenUrl.add(row.url);
     return true;
   });
+  if (extended && tagCheck.tags.length > 0) {
+    untestedPool = untestedPool.filter((s) => listingMatchesCapabilityTags(s, tagCheck.tags));
+  }
+  if (input.protect_supported === true && registry) {
+    untestedPool = untestedPool.filter((s) => isListingProtectSupported(registry, s.url, s.payTo ?? null));
+  }
+  const untested = untestedPool;
 
   const mapSeller = (s: FindListing) => {
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));

@@ -1,7 +1,19 @@
 import type { Recommendation } from "@/lib/decision/rules";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
-import { amountUsdFromVerifiedAmount, nextAfterCheck } from "@/lib/discovery/next-action";
+import {
+  amountUsdFromVerifiedAmount,
+  nextAfterCheck,
+  type NextActionKind,
+} from "@/lib/discovery/next-action";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
+
+const NEXT_STEP_BY_KIND: Record<NextActionKind, string> = {
+  call_sdk_protect_pay: "Follow next_action for the payment instruction.",
+  call_standard_x402: "Follow next_action for the payment instruction.",
+  select_alternative: "Follow next_action to choose another seller.",
+  call_mcp_tool: "Follow next_action for the next tool call.",
+  abort: "Follow next_action. Do not pay this seller.",
+};
 
 export function checkSellerNextFields(input: {
   recommendation: Recommendation | null;
@@ -26,10 +38,7 @@ export function checkSellerNextFields(input: {
         : amountUsdFromVerifiedAmount(input.verifiedAmount),
   });
   return {
-    next_step:
-      next_action.action_kind === "call_sdk_protect_pay"
-        ? "Follow next_action for the payment instruction."
-        : input.legacyNext,
+    next_step: NEXT_STEP_BY_KIND[next_action.action_kind],
     next_action,
   };
 }

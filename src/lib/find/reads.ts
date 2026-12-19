@@ -73,8 +73,47 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
 
 const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
 
-export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
+/** Operator tags from P2-2 x402_endpoint_capability_tags.use_bucket. Path and description are not used. */
+export function capabilityTagsFromSql(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === "string" && item !== "");
+  }
+  if (typeof value === "string" && value.startsWith("{") && value.endsWith("}")) {
+    const inner = value.slice(1, -1).trim();
+    if (inner === "") return [];
+    return inner
+      .split(",")
+      .map((part) => part.replace(/^"(.*)"$/, "$1").trim())
+      .filter((part) => part.length > 0);
+  }
+  return [];
+}
+
+export function isMissingCapabilityTagsTable(error: unknown): boolean {
+  let current: unknown = error;
+  for (let i = 0; i < 5 && current && typeof current === "object"; i++) {
+    const rec = current as { code?: unknown; cause?: unknown; message?: unknown };
+    if (rec.code === "42P01") return true;
+    const message = typeof rec.message === "string" ? rec.message : "";
+    if (message.includes("x402_endpoint_capability_tags") && /does not exist/i.test(message)) return true;
+    current = rec.cause;
+  }
+  return false;
+}
+
+const CAPABILITY_TAGS_SELECT = sql.raw(`COALESCE((
+             SELECT array_agg(t.use_bucket ORDER BY t.use_bucket)
+             FROM x402_endpoint_capability_tags t
+             WHERE t.endpoint_id = ranked.id
+           ), '{}'::text[]) AS capability_tags`);
+
+export function findAlternativesSql(
+  like: string,
+  opts: FindAlternativesOpts,
+  includeCapabilityTags = true,
+) {
   const { limit, minDeliveredPct, windowDays } = opts;
+  const tagsSelect = includeCapabilityTags ? sql`, ${CAPABILITY_TAGS_SELECT}` : sql``;
   return sql`
     WITH l1 AS (
       SELECT pu.endpoint_id,
@@ -134,7 +173,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
            delivered_30d,
            paid_attempts_30d,
            result_unseen_30d,
-           to_char(last_attempt_at AT TIME ZONE 'utc', ${ISO}) AS last_attempt_at
+           to_char(last_attempt_at AT TIME ZONE 'utc', ${ISO}) AS last_attempt_at${tagsSelect}
     FROM ranked
     ORDER BY wilson_lb DESC,
              delivered_30d DESC,
@@ -143,7 +182,7 @@ export function findAlternativesSql(like: string, opts: FindAlternativesOpts) {
     LIMIT ${limit}::int`;
 }
 
-function toListing(r: Record<string, unknown>): FindListing {
+export function findListingFromRow(r: Record<string, unknown>): FindListing {
   return {
     observatoryId: String(r.id),
     resourceKey: String(r.resource_key),
@@ -151,6 +190,7 @@ function toListing(r: Record<string, unknown>): FindListing {
     description: str(r.description),
     priceAmount: str(r.price_amount),
     payTo: str(r.pay_to),
+    capabilityTags: capabilityTagsFromSql(r.capability_tags),
     network: str(r.network),
     method: str(r.method),
     delivered30d: Number(r.delivered_30d ?? 0),
@@ -166,6 +206,12 @@ export async function readFindAlternatives(
   opts: FindAlternativesOpts,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   const fetchedAt = new Date().toISOString();
-  const raw = await db.execute(findAlternativesSql(like, opts));
-  return { fetchedAt, listings: rowsOf(raw).map(toListing) };
+  try {
+    const raw = await db.execute(findAlternativesSql(like, opts));
+    return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
+  } catch (error) {
+    if (!isMissingCapabilityTagsTable(error)) throw error;
+    const raw = await db.execute(findAlternativesSql(like, opts, false));
+    return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
+  }
 }

@@ -80,7 +80,7 @@ test("grok r3 medium 4: WARN unregistered find_x402_sellers mcp_args includes qu
 
 test("grok r3 medium 3: blend alone does not activate find discovery extended", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
-  assert.equal(findDiscoveryExtendedActive(false, false), false);
+  assert.equal(findDiscoveryExtendedActive(false, 0), false);
 });
 
 test("grok r3 medium 3: blend on without discovery params keeps origin/main HTTP alt keys", async () => {

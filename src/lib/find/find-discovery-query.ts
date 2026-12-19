@@ -38,8 +38,12 @@ function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
   return parts;
 }
 
-export function findDiscoveryExtendedActive(hasProtectParam: boolean, hasTagsParam: boolean): boolean {
-  return hasProtectParam || hasTagsParam;
+/** Extended ranking and extra fields run only when a value actually filters. */
+export function findDiscoveryExtendedActive(
+  protectSupportedFilter: boolean,
+  capabilityTagCount: number,
+): boolean {
+  return protectSupportedFilter || capabilityTagCount > 0;
 }
 
 export function mcpFindDiscoveryExtended(input: {
@@ -47,15 +51,14 @@ export function mcpFindDiscoveryExtended(input: {
   capability_tags?: string[];
 }): boolean {
   return findDiscoveryExtendedActive(
-    input.protect_supported !== undefined,
-    input.capability_tags !== undefined,
+    input.protect_supported === true,
+    input.capability_tags?.length ?? 0,
   );
 }
 
 export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
-  const extended = findDiscoveryExtendedActive(hasProtect, hasTags);
 
   let protectSupportedFilter = false;
   if (hasProtect) {
@@ -79,6 +82,8 @@ export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDi
     }
     capabilityTags = tagCheck.tags;
   }
+
+  const extended = findDiscoveryExtendedActive(protectSupportedFilter, capabilityTags.length);
 
   return {
     ok: true,
