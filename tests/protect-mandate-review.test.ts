@@ -634,3 +634,38 @@ test("review r5 high1: proof_system none minimal never returns within_budget tru
   assert.equal("salt" in out, false);
   assert.equal(JSON.stringify(out).includes("salt"), false);
 });
+
+test("nonce table missing before the SQL is applied: verify answers mandate_nonce_check_unavailable, retryable, without throwing", async () => {
+  const { __setDbForTests } = await import("@/lib/db/client");
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(null);
+  const { setMandateZkRangeVerifierForTests } = await import("@/lib/mandate/zk");
+  setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+  let executes = 0;
+  __setDbForTests({
+    execute: async () => {
+      executes += 1;
+      const err = new Error('relation "mandate_used_nonces" does not exist') as Error & { code?: string };
+      err.code = "42P01";
+      throw err;
+    },
+  });
+  try {
+    const zkMandate = await buildZkRangeMandate({ maxAmountBase: 10n });
+    const out = await verifyMandate(
+      { mandate: zkMandate, requested_amount_base: "10", target_origin: "https://seller.example" },
+      { revocationFetcher: emptyRevocations },
+    );
+    assertVerified(out);
+    assert.equal(out.valid, false);
+    assert.equal(out.reason_code, "mandate_nonce_check_unavailable");
+    assert.equal(out.retryable, true);
+    assert.equal(out.revoked, false);
+    assert.ok(executes > 0);
+  } finally {
+    __setDbForTests(null);
+    setMandateZkRangeVerifierForTests(null);
+  }
+});
