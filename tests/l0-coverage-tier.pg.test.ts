@@ -20,6 +20,23 @@ if (!TEST_DB) {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
+  test("候補 SELECT と同型: トランザクション内 set_config のあと pg_sleep が statement_timeout で打ち切られる", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { isQueryCanceledError } = await import("@/lib/db/pg-errors");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    assert.equal(typeof (db as { transaction?: unknown }).transaction, "function");
+    const timeoutMs = 200;
+    await assert.rejects(
+      () =>
+        (db as import("drizzle-orm/postgres-js").PostgresJsDatabase<typeof import("@/lib/db/schema")>).transaction(async (tx) => {
+          await tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
+          await tx.execute(sql`SELECT pg_sleep(2)`);
+        }),
+      (error: unknown) => isQueryCanceledError(error),
+    );
+  });
+
   test("coverage の回: 窓の内の更新と窓の外を選び、太いドメインは頭打ちして他のドメインで埋める。all は頭打ちしない", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { getDb } = await import("@/lib/db/client");
