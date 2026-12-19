@@ -8,9 +8,15 @@ function envBool(name: string, defaultValue: boolean): boolean {
   return defaultValue;
 }
 
-/** When false, GET /api/v1/seller-attestation and MCP seller_attestation stay off (503). Default on. */
+/** When false, GET /api/v1/seller-attestation and MCP seller_attestation stay off (503). Default off (main-compatible MCP shape). */
 export function sellerAttestationApiEnabled(): boolean {
-  return envBool("SELLER_ATTESTATION_API_ENABLED", true);
+  return envBool("SELLER_ATTESTATION_API_ENABLED", false);
+}
+
+/** TTL for signature_envelope.expires_at (max 7 days on the public API). Paid frequency flag may shorten cadence only. */
+export function sellerAttestationTtlSeconds(): number {
+  if (sellerAttestationPaidPlanFrequencyEnabled()) return 24 * 60 * 60;
+  return SELLER_ATTESTATION_TTL_SECONDS;
 }
 
 /**

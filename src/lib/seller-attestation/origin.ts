@@ -8,11 +8,12 @@ export function parseSellerAttestationOrigin(raw: string | null | undefined): { 
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > MAX_ORIGIN) return null;
+  if (trimmed.startsWith("http://")) return null;
   let host: string | null;
-  if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+  if (trimmed.startsWith("https://")) {
     try {
       const u = new URL(trimmed);
-      if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+      if (u.protocol !== "https:") return null;
       host = hostLookupHostOf(u.origin + "/");
       if (!host) return null;
       const origin = u.origin.length <= MAX_ORIGIN ? u.origin : null;

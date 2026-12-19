@@ -673,8 +673,10 @@ export const checkEndpointOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
-    /** Signed seller_attestation.v1 for this host (spec P2-3). null when signing or build is unavailable. */
+    /** Signed seller_attestation.v1 for this host (spec P2-3). Omitted when SELLER_ATTESTATION_API_ENABLED is off. */
     seller_attestation: sellerAttestationV1.nullable().optional(),
+    /** Present when the API is on but signing could not produce seller_attestation (same message as REST 503 body). */
+    seller_attestation_unavailable: z.literal("signing_unavailable").optional(),
   })
   .strict();
 

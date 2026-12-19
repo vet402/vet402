@@ -18,8 +18,13 @@ import { buildRevokedAttestationsDocument } from "@/lib/seller-attestation/revoc
 import {
   sellerAttestationPaidPlanFrequencyEnabled,
   sellerAttestationApiEnabled,
+  sellerAttestationTtlSeconds,
   SELLER_ATTESTATION_TTL_SECONDS,
 } from "@/lib/seller-attestation/config";
+import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
+import { checkEndpoint, type McpDeps } from "@/lib/mcp/tools";
+import { checkEndpointOutput } from "@/lib/mcp/schemas";
+import { buildSellerBoard } from "@/lib/sellers/board";
 import { SELLER_ATTESTATION_JUDGMENT_MODULES } from "@/lib/seller-attestation/neutrality";
 
 const ROOT = process.cwd();
@@ -93,6 +98,7 @@ test("parseSellerAttestationOrigin accepts hostname and https URL", () => {
   assert.ok(u);
   assert.equal(u.host, "seller.example");
   assert.equal(u.origin, "https://seller.example");
+  assert.equal(parseSellerAttestationOrigin("http://seller.example/"), null);
 });
 
 test("revoked attestations document is signed and cached-friendly shape", () => {
@@ -165,9 +171,9 @@ test("GET /.well-known/vet402-revoked-attestations.json uses max-age=300", async
   assert.equal(res.headers.get("Cache-Control"), "public, max-age=300");
 });
 
-test("seller attestation API respects disable flag without touching payment modules", () => {
+test("seller attestation API defaults off without touching payment modules", () => {
   const prev = process.env.SELLER_ATTESTATION_API_ENABLED;
-  process.env.SELLER_ATTESTATION_API_ENABLED = "false";
+  delete process.env.SELLER_ATTESTATION_API_ENABLED;
   assert.equal(sellerAttestationApiEnabled(), false);
   if (prev === undefined) delete process.env.SELLER_ATTESTATION_API_ENABLED;
   else process.env.SELLER_ATTESTATION_API_ENABLED = prev;
@@ -185,4 +191,87 @@ test("PLAN_2.1.0_candidates registers P2-3", () => {
   const plan = readFileSync(join(ROOT, "docs/PLAN_2.1.0_candidates.md"), "utf8");
   assert.match(plan, /P2-3/);
   assert.match(plan, /seller_attestation\.v1/);
+});
+
+test("sellerAttestationTtlSeconds shortens cadence only when paid frequency flag is on", () => {
+  const prev = process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  delete process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  assert.equal(sellerAttestationTtlSeconds(), SELLER_ATTESTATION_TTL_SECONDS);
+  process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED = "true";
+  assert.equal(sellerAttestationTtlSeconds(), 24 * 60 * 60);
+  if (prev === undefined) delete process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  else process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED = prev;
+});
+
+test("buildSellerAttestation path does not reference seller-plan", () => {
+  const src = readFileSync(join(ROOT, "src/lib/seller-attestation/build.ts"), "utf8");
+  assert.equal(/seller-plan/.test(src), false);
+});
+
+const FETCHED = "2026-12-12T00:00:00.000Z";
+
+function mcpDepsForCheckEndpoint(): McpDeps {
+  return {
+    resolve: async () => {
+      throw new Error("unused");
+    },
+    decide: async () => {
+      throw new Error("unused");
+    },
+    l1Purchases: async () => [],
+    sellerPage: {
+      board: async () => buildSellerBoard([], [], FETCHED),
+      detail: async () => null,
+      purchasedHosts: async () => [],
+      otherChains: async () => null,
+    },
+    hostExtras: async () => ({ fetchedAt: FETCHED, listings: [], purchases: [] }),
+    findAlternatives: async () => ({ fetchedAt: FETCHED, listings: [] }),
+    findUntested: async () => [],
+  };
+}
+
+test("check_my_x402_endpoint omits seller_attestation when API flag is off (main-shaped JSON)", async () => {
+  const prev = process.env.SELLER_ATTESTATION_API_ENABLED;
+  process.env.SELLER_ATTESTATION_API_ENABLED = "false";
+  const out = await checkEndpoint(mcpDepsForCheckEndpoint(), { url: "https://seller.example/path" });
+  if (prev === undefined) delete process.env.SELLER_ATTESTATION_API_ENABLED;
+  else process.env.SELLER_ATTESTATION_API_ENABLED = prev;
+  assert.notEqual(out, "invalid_host");
+  assert.equal("seller_attestation" in (out as object), false);
+  const parsed = checkEndpointOutput.safeParse(out);
+  assert.equal(parsed.success, true, parsed.success ? "" : parsed.error.message);
+});
+
+test("check_my_x402_endpoint includes seller_attestation when API flag is on and signing key is set", async () => {
+  installTestSigningKey();
+  const prev = process.env.SELLER_ATTESTATION_API_ENABLED;
+  process.env.SELLER_ATTESTATION_API_ENABLED = "true";
+  const out = await checkEndpoint(mcpDepsForCheckEndpoint(), { url: "https://seller.example/path" });
+  if (prev === undefined) delete process.env.SELLER_ATTESTATION_API_ENABLED;
+  else process.env.SELLER_ATTESTATION_API_ENABLED = prev;
+  assert.notEqual(out, "invalid_host");
+  if (out === "invalid_host") return;
+  assert.equal(out.seller_attestation?.type, "seller_attestation.v1");
+  assert.match(out.seller_attestation?.signature_envelope.signature ?? "", /^0x[0-9a-fA-F]{128}$/);
+  const parsed = checkEndpointOutput.safeParse(out);
+  assert.equal(parsed.success, true, parsed.success ? "" : parsed.error.message);
+});
+
+test("check_my_x402_endpoint surfaces signing_unavailable like REST when API is on without a key", async () => {
+  const prevKey = process.env.VET402_RESPONSE_SIGNING_KEY;
+  const prevApi = process.env.SELLER_ATTESTATION_API_ENABLED;
+  delete process.env.VET402_RESPONSE_SIGNING_KEY;
+  resetResponseSigningCacheForTests();
+  process.env.SELLER_ATTESTATION_API_ENABLED = "true";
+  const out = await checkEndpoint(mcpDepsForCheckEndpoint(), { url: "https://seller.example/path" });
+  if (prevKey === undefined) delete process.env.VET402_RESPONSE_SIGNING_KEY;
+  else process.env.VET402_RESPONSE_SIGNING_KEY = prevKey;
+  if (prevApi === undefined) delete process.env.SELLER_ATTESTATION_API_ENABLED;
+  else process.env.SELLER_ATTESTATION_API_ENABLED = prevApi;
+  assert.notEqual(out, "invalid_host");
+  if (out === "invalid_host") return;
+  assert.equal(out.seller_attestation, null);
+  assert.equal(out.seller_attestation_unavailable, "signing_unavailable");
+  assert.ok(out.notes.includes(SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE));
 });

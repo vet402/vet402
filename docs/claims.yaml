@@ -3059,6 +3059,13 @@ claims:
     check: null
     why_unverifiable: "署名付き JSON の 1 回の形は公開 GET で読めるが、判定式が有料フラグに入らないことは tests/protect-seller-attestation.test.ts の中立性試験が固定する"
     verified_at: 2026-12-19
+  - id: mcp_check_endpoint_seller_attestation_p2_3
+    surface: src/lib/mcp/text.ts
+    quote: "check_my_x402_endpoint"
+    means: "MCP check_my_x402_endpoint の structuredContent に seller_attestation（seller_attestation.v1 または null）を載せる。SELLER_ATTESTATION_API_ENABLED が off のときは main と同様キー自体を省略する"
+    check: null
+    why_unverifiable: "フラグ off/on と署名失敗時の形は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19
   - id: well_known_revoked_attestations_cache
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "Revocation list at /.well-known/vet402-revoked-attestations.json"

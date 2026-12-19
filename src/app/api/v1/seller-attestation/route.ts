@@ -5,6 +5,7 @@ import { publicReadOptionsResponse } from "@/lib/api/public-read-cors";
 import { buildSellerAttestation } from "@/lib/seller-attestation/build";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { mcpDeps } from "@/lib/mcp/deps";
+import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
     }
     if (built.reason === "signing_unavailable") {
       return NextResponse.json(
-        { error: "temporarily_unavailable", message: "Signing key is not configured." },
+        { error: "temporarily_unavailable", message: SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE },
         { status: 503, headers: gate.headers },
       );
     }

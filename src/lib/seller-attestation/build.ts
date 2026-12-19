@@ -2,26 +2,23 @@ import { aggregateProtectEvidence } from "@/lib/protect/evidence";
 import { buildAffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { loadProtectOutcomesForHost } from "@/lib/protect/outcomes-query";
 import { findJudgedAttempts, wilsonLower } from "@/lib/find/rank";
-import { checkSeller, type CheckSellerDeps } from "@/lib/mcp/tools";
+import { resolveSellerPage } from "@/lib/sellers/board";
+import type { SellerPageData } from "@/lib/sellers/board";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { readSellerErc8004Binding } from "@/lib/sellers/erc8004-binding";
-import { originToCheckUrl } from "@/lib/protect/trust-view";
 import {
   SELLER_ATTESTATION_PERIOD_DAYS,
-  SELLER_ATTESTATION_TTL_SECONDS,
   sellerAttestationApiEnabled,
+  sellerAttestationTtlSeconds,
 } from "@/lib/seller-attestation/config";
+import { vet402EvidenceFromSellerPage, type Vet402EvidenceBlock } from "@/lib/seller-attestation/vet402-evidence";
+import { signBytesWithResponseKey } from "@/lib/signing/response-signature";
 import { SELLER_ATTESTATION_NEUTRALITY_POLICY_VERSION } from "@/lib/seller-attestation/neutrality";
 import { protectEvidencePublicV1, type ProtectEvidencePublicV1 } from "@/lib/seller-attestation/protect-evidence-public";
 import { attachSignatureEnvelope, newAttestationId } from "@/lib/seller-attestation/signature-envelope";
 import type { SignatureEnvelope } from "@/lib/seller-attestation/signature-envelope";
 
-export type Vet402EvidenceBlock = {
-  settled: number;
-  delivered: number;
-  notDelivered: number;
-  resultUnseen: number;
-  inconclusive4xx: number;
-};
+export type { Vet402EvidenceBlock } from "@/lib/seller-attestation/vet402-evidence";
 
 export type SellerAttestationV1 = {
   type: "seller_attestation.v1";
@@ -40,32 +37,34 @@ export type BuildSellerAttestationResult =
   | { ok: true; attestation: SellerAttestationV1 }
   | { ok: false; reason: "disabled" | "bad_origin" | "signing_unavailable" };
 
-async function vet402EvidenceForOrigin(
-  origin: string,
-  host: string,
-  deps: CheckSellerDeps,
+export type BuildSellerAttestationDeps = CheckSellerDeps & {
+  sellerPage?: Parameters<typeof resolveSellerPage>[1];
+};
+
+export type BuildSellerAttestationOptions = {
+  /** When set, vet402_evidence matches check_my_x402_endpoint without a second page read. */
+  sellerPageData?: SellerPageData;
+};
+
+function responseSigningKeyReady(): boolean {
+  return signBytesWithResponseKey(Buffer.from("vet402-attestation-probe", "utf8")) !== null;
+}
+
+async function resolveVet402Evidence(
+  query: { host: string },
+  deps: BuildSellerAttestationDeps,
+  options: BuildSellerAttestationOptions | undefined,
 ): Promise<Vet402EvidenceBlock> {
-  const url = originToCheckUrl(origin) ?? originToCheckUrl(`https://${host}/`);
-  const empty: Vet402EvidenceBlock = {
-    settled: 0,
-    delivered: 0,
-    notDelivered: 0,
-    resultUnseen: 0,
-    inconclusive4xx: 0,
-  };
-  if (!url) return empty;
-  try {
-    const seller = await checkSeller(deps, { url, method: "GET", network: "eip155:8453" });
-    const delivery = seller.delivery;
-    const settled = delivery?.paid_attempts ?? 0;
-    const delivered = delivery?.delivered ?? 0;
-    const notDelivered = delivery?.settled_not_delivered ?? 0;
-    const resultUnseen = delivery?.result_unseen ?? 0;
-    const inconclusive4xx = Math.max(0, settled - delivered - notDelivered - resultUnseen);
-    return { settled, delivered, notDelivered, resultUnseen, inconclusive4xx };
-  } catch {
-    return empty;
+  if (options?.sellerPageData) return vet402EvidenceFromSellerPage(options.sellerPageData);
+  if (deps.sellerPage) {
+    try {
+      const page = await resolveSellerPage(query.host, deps.sellerPage);
+      return vet402EvidenceFromSellerPage(page);
+    } catch {
+      return vet402EvidenceFromSellerPage({ kind: "none" });
+    }
   }
+  return vet402EvidenceFromSellerPage({ kind: "none" });
 }
 
 async function erc8004AgentIdForHost(host: string): Promise<string | null> {
@@ -76,15 +75,18 @@ async function erc8004AgentIdForHost(host: string): Promise<string | null> {
 
 export async function buildSellerAttestation(
   query: { origin: string; host: string },
-  deps: CheckSellerDeps,
+  deps: BuildSellerAttestationDeps,
+  options?: BuildSellerAttestationOptions,
 ): Promise<BuildSellerAttestationResult> {
   if (!sellerAttestationApiEnabled()) return { ok: false, reason: "disabled" };
+  if (!responseSigningKeyReady()) return { ok: false, reason: "signing_unavailable" };
   const now = new Date();
   const period_end = now.toISOString();
   const period_start = new Date(now.getTime() - SELLER_ATTESTATION_PERIOD_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const expiresAt = new Date(now.getTime() + SELLER_ATTESTATION_TTL_SECONDS * 1000);
+  const ttlSec = sellerAttestationTtlSeconds();
+  const expiresAt = new Date(now.getTime() + ttlSec * 1000);
 
-  const vet402_evidence = await vet402EvidenceForOrigin(query.origin, query.host, deps);
+  const vet402_evidence = await resolveVet402Evidence(query, deps, options);
 
   const affiliatedLists = await buildAffiliatedListsState({ fetchImpl: undefined });
   const outcomes = await loadProtectOutcomesForHost(query.host);

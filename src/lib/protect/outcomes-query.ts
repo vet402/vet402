@@ -49,28 +49,37 @@ export async function loadProtectOutcomesForHost(host: string): Promise<Outcomes
     const mapped = rowsOf<Record<string, unknown>>(raw).map(mapRow);
     const rows: ProtectOutcomeRow[] = mapped.map(({ id: _id, ...r }) => r);
     const payerByUnitKey = new Map<string, PayerResolution>();
-    for (const row of mapped) {
-      const pay = await db.execute(sql`
-        SELECT payer_key, resolution
+    const ids = mapped.map((r) => r.id);
+    if (ids.length > 0) {
+      const payRows = await db.execute(sql`
+        SELECT outcome_id::text AS outcome_id, payer_key, resolution
         FROM protect_outcome_payers_internal
-        WHERE outcome_id = ${row.id}::uuid
-        LIMIT 1
+        WHERE outcome_id = ANY(ARRAY[${sql.join(
+          ids.map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )}])
       `);
-      const p = rowsOf<Record<string, unknown>>(pay)[0];
-      if (!p) continue;
-      const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
-      const unresolved = String(p.resolution) === "unresolved" || String(p.payer_key) === "unresolved";
-      let amountAtomic = 0n;
-      try {
-        amountAtomic = BigInt(row.amount);
-      } catch {
-        amountAtomic = 0n;
+      const payByOutcome = new Map<string, Record<string, unknown>>();
+      for (const p of rowsOf<Record<string, unknown>>(payRows)) {
+        payByOutcome.set(String(p.outcome_id), p);
       }
-      payerByUnitKey.set(unitKey, {
-        payerKey: unresolved ? null : String(p.payer_key),
-        unresolved,
-        amountAtomic,
-      });
+      for (const row of mapped) {
+        const p = payByOutcome.get(row.id);
+        if (!p) continue;
+        const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
+        const unresolved = String(p.resolution) === "unresolved" || String(p.payer_key) === "unresolved";
+        let amountAtomic = 0n;
+        try {
+          amountAtomic = BigInt(row.amount);
+        } catch {
+          amountAtomic = 0n;
+        }
+        payerByUnitKey.set(unitKey, {
+          payerKey: unresolved ? null : String(p.payer_key),
+          unresolved,
+          amountAtomic,
+        });
+      }
     }
     return { ok: true, rows, payerByUnitKey };
   } catch (error) {

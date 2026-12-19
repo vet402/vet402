@@ -52,6 +52,7 @@ import { pct1 } from "@/lib/util/pct";
 import { buildSellerAttestation } from "@/lib/seller-attestation/build";
 import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
+import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
@@ -1010,12 +1011,23 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       ? lostSalesMcpPayload(lostRead, (path) => `${SITE}${path}`)
       : null;
 
-  let seller_attestation: CheckEndpointOutput["seller_attestation"] = null;
+  let seller_attestation: CheckEndpointOutput["seller_attestation"] | undefined;
+  let seller_attestation_unavailable: CheckEndpointOutput["seller_attestation_unavailable"];
   if (sellerAttestationApiEnabled()) {
     const originParsed = parseSellerAttestationOrigin(`https://${host}/`);
     if (originParsed) {
-      const built = await buildSellerAttestation(originParsed, deps);
-      if (built.ok) seller_attestation = built.attestation;
+      const built = await buildSellerAttestation(originParsed, deps, { sellerPageData: page });
+      if (built.ok) {
+        seller_attestation = built.attestation;
+      } else if (built.reason === "signing_unavailable") {
+        seller_attestation = null;
+        seller_attestation_unavailable = "signing_unavailable";
+        notes.push(SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE);
+      } else {
+        seller_attestation = null;
+      }
+    } else {
+      seller_attestation = null;
     }
   }
 
@@ -1038,7 +1050,8 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       method_url: METHOD_URL,
       as_of: asOf,
       truncated: false,
-      seller_attestation,
+      ...(seller_attestation !== undefined ? { seller_attestation } : {}),
+      ...(seller_attestation_unavailable ? { seller_attestation_unavailable } : {}),
     },
     ["listings", "l1_failure_modes", "listed_in", "l1_purchases"],
   );
