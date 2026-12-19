@@ -50,7 +50,7 @@ const mcpDeps = (pool: FindListing[]) =>
   ({
     findAlternatives: async () => ({ fetchedAt, listings: pool }),
     findUntested: async () => [],
-  }) as Parameters<typeof findSellers>[0];
+  }) as unknown as Parameters<typeof findSellers>[0];
 
 test("flags off: Wilson rank order matches origin/main legacy (unequal scores)", async () => {
   const restore = clearP14TrustFlags();

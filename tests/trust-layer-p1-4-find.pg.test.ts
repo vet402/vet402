@@ -99,7 +99,7 @@ if (!TEST_DB) {
     assert.equal(filtered.sellers.length, 1);
     assert.match(filtered.sellers[0]!.url, /protect\.example/);
     assert.equal(filtered.sellers[0]!.protect_supported, true);
-    assert.ok(filtered.next_action.action_kind);
+    assert.ok(filtered.next_action?.action_kind);
   });
 
   test("handleFind protect_supported=true matches findSellers filter", async () => {
