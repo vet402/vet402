@@ -12,6 +12,7 @@ import {
   SITE_EVENTS,
   pathGroup,
   recordSiteEvent,
+  sellerPlanHostViewHost,
   shouldCount,
   sourceLabel,
   homeResultStateSource,
@@ -205,9 +206,30 @@ test("pathGroup: /sellers/plan, /sellers/fix-first and /watch are not folded int
 });
 
 test("seller funnel events are in SITE_EVENTS", () => {
-  for (const name of ["seller_plan_click", "waitlist_submit_ok", "waitlist_submit_failed"]) {
+  for (const name of [
+    "seller_plan_click",
+    "waitlist_submit_ok",
+    "waitlist_submit_failed",
+    "seller_plan_host_view",
+  ]) {
     assert.ok(SITE_EVENTS.includes(name as (typeof SITE_EVENTS)[number]), name);
   }
+});
+
+test("sellerPlanHostViewHost: /sellers/plan の ?host= だけ、parseSellerHostParam と同じ規則", () => {
+  assert.equal(sellerPlanHostViewHost("/sellers/plan", "Shop.Example:443"), "shop.example");
+  assert.equal(sellerPlanHostViewHost("/sellers/plan", "%20shop.example%20"), "shop.example");
+  assert.equal(sellerPlanHostViewHost("/sellers/plan", "shop.example"), "shop.example");
+  assert.equal(sellerPlanHostViewHost("/sellers/plan", "<script>"), null);
+  assert.equal(sellerPlanHostViewHost("/sellers/plan", ""), null);
+  assert.equal(sellerPlanHostViewHost("/sellers/api.example.com", "shop.example"), null);
+  assert.equal(sellerPlanHostViewHost("/watch", "shop.example"), null);
+});
+
+test("privacy page: seller_plan_host_view on /sellers/plan ?host=", () => {
+  const privacy = readFileSync(join(ROOT, "src/app/legal/privacy/page.tsx"), "utf8");
+  assert.match(privacy, /seller_plan_host_view/);
+  assert.match(privacy, /does not store a visitor identifier with that count/);
 });
 
 test("waitlistSubmitSource keeps only a form kind and failure class", () => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { sendSiteEvent } from "@/lib/analytics";
+import { parseSellerHostParam } from "@/lib/sellers/host";
 
 function initialReferrerLabel(): string {
   if (typeof document === "undefined") return "direct";
@@ -29,6 +30,13 @@ export default function PageViewBeacon() {
     const r = isFirst.current ? firstRef.current : "internal";
     isFirst.current = false;
     sendSiteEvent({ e: "page_view", p: pathname, r });
+    if (pathname === "/sellers/plan" && typeof window !== "undefined") {
+      const raw = new URLSearchParams(window.location.search).get("host");
+      if (raw) {
+        const host = parseSellerHostParam(raw);
+        if (host) sendSiteEvent({ e: "seller_plan_host_view", p: pathname, r: host });
+      }
+    }
   }, [pathname]);
 
   return null;
