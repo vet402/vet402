@@ -243,7 +243,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
 
     const readCtx: FindAlternativesReadContext | undefined = discovery.options.extended
       ? {
-          requireCapabilityTagsTable: discovery.options.capabilityTags.length > 0,
+          requireCapabilityTagsTable: true,
           discoveryFilterActive: true,
         }
       : undefined;

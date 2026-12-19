@@ -1284,7 +1284,7 @@ export async function findSellers(
   const registryPromise = extended ? loadProtectRegistryForSellers() : null;
   const readCtx = extended
     ? ({
-        requireCapabilityTagsTable: tagCheck.tags.length > 0,
+        requireCapabilityTagsTable: true,
         discoveryFilterActive: true,
       } as const)
     : undefined;

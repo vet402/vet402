@@ -11,7 +11,13 @@ import {
   mcpFindDiscoveryExtended,
   parseFindDiscoveryOptions,
 } from "@/lib/find/find-discovery-query";
-import { findAlternativesSql, findListingFromRow, type FindListing } from "@/lib/find/reads";
+import {
+  findAlternativesSql,
+  findListingFromRow,
+  readFindAlternatives,
+  type FindAlternativesReadContext,
+  type FindListing,
+} from "@/lib/find/reads";
 import { handleFind } from "@/lib/find/find-handler";
 import { findSellers } from "@/lib/mcp/tools";
 import type { FoundListing } from "@/lib/mcp/reads";
@@ -116,13 +122,61 @@ function mcpDeps(pool: FindListing[], untested: FoundListing[] = []): McpDeps {
   } as unknown as McpDeps;
 }
 
+test("p14o high1: protect_supported alone reads tag table and returns operator tags", async () => {
+  flagsBlendOn();
+  installRegistry(["weather.example"]);
+  let sawTagTableSql = false;
+  const failIfNoTagsCtx = (ctx?: FindAlternativesReadContext) => {
+    assert.equal(ctx?.requireCapabilityTagsTable, true, "extended find must require the tag table");
+  };
+  const db = {
+    execute: async (query: unknown) => {
+      const dialect = new PgDialect();
+      const { sql: text } = dialect.sqlToQuery(query as never);
+      if (text.includes("x402_endpoint_capability_tags")) sawTagTableSql = true;
+      return { rows: [sqlRow()] };
+    },
+  };
+  const readWithCtx = (like: string, limit: number, ctx?: FindAlternativesReadContext) => {
+    failIfNoTagsCtx(ctx);
+    return readFindAlternatives(db as never, like, { limit, minDeliveredPct: 80, windowDays: 30, ...ctx });
+  };
+  const res = await handleFind(
+    new Request("https://vet402.com/api/v1/find?q=weather&protect_supported=true"),
+    { findAlternatives: readWithCtx, db: null },
+  );
+  assert.equal(sawTagTableSql, true);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  const alt = (body.alternatives as { capability_tags: string[] }[])[0];
+  assert.deepEqual(alt?.capability_tags, ["weather"]);
+
+  const mcp = await findSellers(
+    {
+      findAlternatives: readWithCtx,
+      findUntested: async (_like, ctx) => {
+        failIfNoTagsCtx(ctx);
+        return [];
+      },
+    } as unknown as McpDeps,
+    { query: "weather", protect_supported: true },
+  );
+  assert.notEqual(typeof mcp, "string");
+  if (typeof mcp === "string") return;
+  assert.deepEqual(mcp.sellers[0]?.capability_tags, ["weather"]);
+});
+
 test("p14o medium 1: find SQL reads operator capability tags and tagged search is not empty", async () => {
   flagsBlendOn();
   const dialect = new PgDialect();
   const { sql: text } = dialect.sqlToQuery(
     findAlternativesSql("%weather%", { limit: 20, minDeliveredPct: 80, windowDays: 30 }),
   );
+  const { sql: noTags } = dialect.sqlToQuery(
+    findAlternativesSql("%weather%", { limit: 20, minDeliveredPct: 80, windowDays: 30 }, false),
+  );
   assert.match(text, /x402_endpoint_capability_tags/);
+  assert.doesNotMatch(noTags, /x402_endpoint_capability_tags/);
   assert.match(text, /use_bucket/);
   assert.match(text, /capability_tags/);
 
