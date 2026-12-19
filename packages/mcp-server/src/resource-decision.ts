@@ -20,7 +20,7 @@ import {
   type DecisionQuery,
   type DecisionResult,
   type ResolveEndpointRef,
-} from "./vouch-client.js";
+} from "./api-client.js";
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 

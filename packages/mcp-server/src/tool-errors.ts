@@ -4,9 +4,9 @@
  * would connect a stdio transport inside the test process. Behaviour is
  * unchanged; only the file it lives in moved.
  */
-import { VouchApiError } from "./vouch-client.js";
+import { VouchApiError } from "./api-client.js";
 
-// Every error code the Vouch API can return for the endpoints this MCP server calls
+// Every error code the vet402 API can return for the endpoints this MCP server calls
 // (agents/:id/score, wallets/:address/score, payees/:address/score, payments/x402).
 // Keep in sync with src/app/api/v1/* and docs/openapi.yaml ErrorResponse.error enum.
 export const KNOWN_ERROR_CODES = new Set([
@@ -30,7 +30,7 @@ export const KNOWN_ERROR_CODES = new Set([
   // request_failed に潰すと障害に見える。下の KNOWN_ERROR_EXPLANATIONS の固定文を添えて返す。
   "not_found",
   "invalid_query",
-  // fetchDecision が通信の前に投げる呼び手の誤り（vouch-client.ts）。
+  // fetchDecision が通信の前に投げる呼び手の誤り（api-client.ts）。
   "invalid_resource_id",
   "payer_required",
   // GET /api/v1/diagnose（鍵なしの 402 読み取り）。
@@ -83,7 +83,7 @@ export const LOOKUP_TIMEOUT_MESSAGE =
 export function sanitizeToolError(error: unknown): string {
   if (!(error instanceof Error)) return "request_failed";
   // A timed-out lookup, named rather than flattened into "request_failed"
-  // (2026-08-22, when vouch-client gained AbortSignal.timeout). The model's
+  // (2026-08-22, when api-client gained AbortSignal.timeout). The model's
   // correct move differs: "request_failed" reads as a bad request it should
   // stop repeating, while a timeout is an upstream that may answer on retry.
   // Either way the payee was NOT vetted — fail closed, do not pay. The return

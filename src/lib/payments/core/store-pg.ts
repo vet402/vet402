@@ -1,3 +1,7 @@
+// ============================================================
+// createPgPaymentStore、paymentCoreSchemaReady、proUsdcSchemaReady、resetPaymentCoreSchemaReadyForTest を export する。
+// 入口: createPgPaymentStore、paymentCoreSchemaReady、proUsdcSchemaReady、resetPaymentCoreSchemaReadyForTest。
+// ============================================================
 import { sql, type SQL } from "drizzle-orm";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { rowsOf } from "@/lib/settlements/upsert";

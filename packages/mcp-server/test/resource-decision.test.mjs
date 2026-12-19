@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { resourceDecision, assertTarget, INVALID_TARGET_PREFIX } from "../dist/resource-decision.js";
 import { sanitizeToolError } from "../dist/tool-errors.js";
-import { VouchApiError } from "../dist/vouch-client.js";
+import { VouchApiError } from "../dist/api-client.js";
 
 const API = "https://vet402.test/api/v1";
 const RID = "a".repeat(64);
@@ -36,12 +36,13 @@ function withRoutes(routes, body) {
   };
   process.env.VOUCH_API_URL = API;
   delete process.env.VOUCH_API_KEY;
+  delete process.env.VET402_API_KEY;
   return (async () => {
     try {
       return await body(calls);
     } finally {
       globalThis.fetch = realFetch;
-      for (const k of ["VOUCH_API_URL", "VOUCH_API_KEY"]) {
+      for (const k of ["VOUCH_API_URL", "VOUCH_API_KEY", "VET402_API_KEY"]) {
         if (k in saved) process.env[k] = saved[k];
         else delete process.env[k];
       }

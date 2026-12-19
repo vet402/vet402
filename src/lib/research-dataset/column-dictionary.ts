@@ -1,3 +1,7 @@
+// ============================================================
+// DataDictionaryColumn、DATA_DICTIONARY_SCHEMA、buildExportColumnDictionary、dictionaryColumnNames を export する。
+// 入口: DataDictionaryColumn、DATA_DICTIONARY_SCHEMA、buildExportColumnDictionary、dictionaryColumnNames。
+// ============================================================
 import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import { LEDGER_FREEZE_DELIVERY_COLUMNS } from "@/lib/observatory/ledger-export";
 

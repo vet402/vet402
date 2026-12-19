@@ -127,6 +127,9 @@ import {
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
 import { requestPaymentApproval } from "@/lib/approve/request";
 import { getPaymentApproval } from "@/lib/approve/get";
+import type { CheckSellerDeps } from "./check-seller-deps";
+
+export type { CheckSellerDeps } from "./check-seller-deps";
 
 async function defaultPurchaseReceipts(
   target: { url: string; limit: number } | { purchaseId: string },
@@ -220,22 +223,6 @@ export type McpDeps = {
   endpointById?: (observatoryId: string) => Promise<{ ref: EndpointRef; network: string | null } | null>;
   /** 同じ resource_id の他の出品（same_resource_listings）。省略時は lookup の alternateEndpointRowsForResourceId。 */
   sameResourceListings?: (resourceIdHex: string, primaryObservatoryId: string) => Promise<{ ref: EndpointRef; network: string | null }[]>;
-  now?: () => Date;
-};
-
-/** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
-export type CheckSellerDeps = Pick<
-  McpDeps,
-  | "resolve"
-  | "resolveForRoute"
-  | "captureUsageNetwork"
-  | "decide"
-  | "l1Purchases"
-  | "verdictAlternativesIndex"
-  | "verdictAlternativesGate"
-  | "endpointById"
-  | "sameResourceListings"
-> & {
   now?: () => Date;
 };
 
@@ -1592,13 +1579,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const db = getDb();
         if (!db) throw new Error("approval_db_unavailable");
-        const out = await requestPaymentApproval(db, deps, {
-          url: args.url,
-          method: args.method,
-          network: args.network,
-          max_amount_usd: args.max_amount_usd,
-          agent_purpose: args.agent_purpose,
-        });
+        const out = await requestPaymentApproval(
+          db,
+          deps,
+          {
+            url: args.url,
+            method: args.method,
+            network: args.network,
+            max_amount_usd: args.max_amount_usd,
+            agent_purpose: args.agent_purpose,
+          },
+          checkSeller,
+        );
         if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
         return ok(out);
       }),

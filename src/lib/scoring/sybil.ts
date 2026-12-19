@@ -1,3 +1,7 @@
+// ============================================================
+// SybilContext、ReputationSybilContext、detectSybilFlags、detectReputationSybilFlags、assessSybilRisk、SybilRisk を export する。
+// 入口: SybilContext、ReputationSybilContext、detectSybilFlags、detectReputationSybilFlags、assessSybilRisk、SybilRisk。
+// ============================================================
 import { countAgentsByOwner } from "@/lib/chain/agent-resolver";
 import { getOwnerIndexerStatus } from "@/lib/db/owner-index";
 import { OWNER_INDEX_STALE_SECONDS } from "@/lib/chain/config";

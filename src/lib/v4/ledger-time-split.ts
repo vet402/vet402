@@ -1,3 +1,7 @@
+// ============================================================
+// LedgerTimeSplitRow、TimeSplitSpec、partitionLedgerByTimeSplit を export する。
+// 入口: LedgerTimeSplitRow、TimeSplitSpec、partitionLedgerByTimeSplit。
+// ============================================================
 export type LedgerTimeSplitRow = {
   attemptedAt: string;
   delivered: boolean;

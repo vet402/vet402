@@ -1,3 +1,7 @@
+// ============================================================
+// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan を export する。
+// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan。
+// ============================================================
 import { eq, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
 import { generateApiKey, hashApiKey, normalizePlan } from "./api-keys";

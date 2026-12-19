@@ -1,3 +1,7 @@
+// ============================================================
+// PRO_USDC_PRICE_ATOMIC、PRO_USDC_PERIOD_DAYS、PRO_USDC_PATH、PRO_USDC_ROUTE、PRO_USDC_PAY_TO、PRO_USDC_NETWORK、PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC、PRO_USDC_MAX_WINDOW_SEC、ほか 17 個 を export する。
+// 入口: PRO_USDC_PRICE_ATOMIC、PRO_USDC_PERIOD_DAYS、PRO_USDC_PATH、PRO_USDC_ROUTE、PRO_USDC_PAY_TO、PRO_USDC_NETWORK、PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC、PRO_USDC_MAX_WINDOW_SEC、PRO_USDC_CONFIRM_SEC、PRO_USDC_MAX_SWEEP_ROWS、PRO_USDC_DEADLINE_MS、PRO_USDC_FACILITATOR_MS、ほか 13 個。
+// ============================================================
 import { RWA_PAY_TO } from "../../../packages/rwa/addresses";
 
 /** 49 USDC on Base (6 decimals). Fixed. Not an environment variable. */

@@ -1,3 +1,7 @@
+// ============================================================
+// PaymentProduct、BindingKind、PaymentRow、NewAuthorization、LedgerEntry、ProGrantResult、PaymentStore を export する。
+// 入口: PaymentProduct、BindingKind、PaymentRow、NewAuthorization、LedgerEntry、ProGrantResult、PaymentStore。
+// ============================================================
 import type { AuthorizationKey } from "./identity";
 import type { FailureReason, PaymentState } from "./machine";
 

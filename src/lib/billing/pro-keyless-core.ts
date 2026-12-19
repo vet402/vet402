@@ -1,3 +1,7 @@
+// ============================================================
+// ProKeylessDeps、handleProKeyless、handleProKeylessRecovery を export する。
+// 入口: ProKeylessDeps、handleProKeyless、handleProKeylessRecovery。
+// ============================================================
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress, isAddress, verifyMessage, type Hex } from "viem";

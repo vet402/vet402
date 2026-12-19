@@ -1,3 +1,7 @@
+// ============================================================
+// Home head / HomeIntro status line from the newest purchase time and the observatory read time.
+// 入口: liveStatusLabel。
+// ============================================================
 const FORTY_EIGHT_H_MS = 48 * 60 * 60 * 1000;
 // 統計の readAt と購入例は別のキャッシュ（どちらも PUBLIC_READ_REVALIDATE の 300 秒）から来るので、
 // 購入例の方が新しく埋まると age が負になる。その窓の分だけ未来側を許す。

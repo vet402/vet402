@@ -1,3 +1,7 @@
+// ============================================================
+// OG_IMAGE_SIZE、OG_CONTENT_TYPE、ogImageFonts を export する。
+// 入口: OG_IMAGE_SIZE、OG_CONTENT_TYPE、ogImageFonts。
+// ============================================================
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 

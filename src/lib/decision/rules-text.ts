@@ -13,7 +13,8 @@ import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES, MONEY_DOC, SELLER_CONFIRM_DAYS 
 import { L1_PAID_BODY_CAP_BYTES } from "@/lib/observatory/l2-check";
 import { L1_FRESH_DAYS, L1_PAID_UNDELIVERED_BLOCK, L1_WINDOW_DAYS } from "./rules";
 import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW, DECISION_RULES_VERSION_SCHEDULE, INTEGRITY_1_3_RELEASE, rulesVersionAt, type Integrity13Release } from "./rules-version";
-import { integrity13Active } from "@/lib/integrity/integrity-copy";
+import { METHOD_LIMIT_TEXT_1_3, METHOD_LIMIT_TEXT_LEGACY, methodLimitText } from "./method-limit-text";
+export { METHOD_LIMIT_TEXT_1_3, METHOD_LIMIT_TEXT_LEGACY, methodLimitText };
 
 const KIB = Math.round(L1_PAID_BODY_CAP_BYTES / 1024);
 const TWO = L1_PAID_UNDELIVERED_BLOCK === 2 ? "two" : String(L1_PAID_UNDELIVERED_BLOCK);
@@ -113,20 +114,6 @@ export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> 
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };
 
-/** 方法の限界（/docs/api・openapi の説明に同じ文を置く）。Integrity 1.3 より前。 */
-export const METHOD_LIMIT_TEXT_LEGACY =
-  "Limit of the method: vet402 buys with a fixed, published User-Agent, so a seller could answer vet402 differently from other buyers; other buyers' settlements show that they paid, not that they received, so the decision cannot detect this.";
-
-/** 方法の限界（Integrity 1.3 以降）。 */
-export const METHOD_LIMIT_TEXT_1_3 =
-  "Limit of the method: most purchases use a fixed, published User-Agent and listed wallets. The share made from unlisted wallets is small, so a seller that answers vet402 differently can still go unseen for a while. Other buyers' settlements show that they paid. They do not show what those buyers received.";
-
-export function methodLimitText(
-  at: Date = new Date(),
-  release: Integrity13Release | null = INTEGRITY_1_3_RELEASE,
-): string {
-  return integrity13Active(at, release) ? METHOD_LIMIT_TEXT_1_3 : METHOD_LIMIT_TEXT_LEGACY;
-}
 
 /** openapi の DecisionResult.reason_codes の説明（scripts/gen-rules-text.ts が書き出す）。 */
 export function openapiReasonCodesTextAt(at: Date = new Date()): string {

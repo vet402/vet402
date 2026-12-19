@@ -1,3 +1,7 @@
+// ============================================================
+// ERC8004_PAGE_MATCH_RULE と、チェーン別の見出し・一致数・住所の短縮を export する。
+// 入口: ERC8004_PAGE_MATCH_RULE, ERC8004_PAGE_NOT_COUNTED, ERC8004_OBSERVATORY_CHAINS, Erc8004ObservatoryChainKey, erc8004HeadlineChainLabel, erc8004MatchedFraction, erc8004BaseTotals, shortErc8004Address, erc8004KeylessCheckHref, erc8004ChainRow。
+// ============================================================
 import type { Erc8004ExtraChain, Erc8004MatchRead } from "@/lib/observatory/erc8004-match";
 import { ERC8004_INDEXED_CHAIN, type Erc8004ScannedChain, type Erc8004UnavailableChain } from "@/lib/observatory/erc8004-match";
 import { ERC8004_ATTEST_WRITER } from "@/lib/observatory/erc8004-attest";

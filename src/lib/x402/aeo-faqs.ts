@@ -1,3 +1,7 @@
+// ============================================================
+// AeoFaqItem、chainsHubFaq、chainSlugFaq、statisticsFaq、trustScoreFaq、sellerReputationApiFaq、agentPaymentSafetyFaq、AeoLedgerCounts、ほか 7 個 を export する。
+// 入口: AeoFaqItem、chainsHubFaq、chainSlugFaq、statisticsFaq、trustScoreFaq、sellerReputationApiFaq、agentPaymentSafetyFaq、AeoLedgerCounts、statisticsHeadlineSentence、ledgerCountsSentence、checkASellerFaq、howToJsonLd、ほか 3 個。
+// ============================================================
 import { CHAINS_HUB, measuredChainsSentence } from "@/components/site/x402-answers";
 import type { GuideChain } from "@/components/site/x402-guides";
 import type { L1ChainStats } from "@/lib/observatory/reader";

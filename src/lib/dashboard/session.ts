@@ -1,3 +1,7 @@
+// ============================================================
+// DASHBOARD_COOKIE、LEGACY_DASHBOARD_SESSION_HASH_UNTIL、createDashboardSession、resolveDashboardSession、deleteDashboardSession、deleteDashboardSessionsForApiKey、getDashboardSessionFromCookies、dashboardCookieOptions を export する。
+// 入口: DASHBOARD_COOKIE、LEGACY_DASHBOARD_SESSION_HASH_UNTIL、createDashboardSession、resolveDashboardSession、deleteDashboardSession、deleteDashboardSessionsForApiKey、getDashboardSessionFromCookies、dashboardCookieOptions。
+// ============================================================
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { cookies } from "next/headers";

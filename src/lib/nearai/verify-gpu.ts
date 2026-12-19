@@ -1,3 +1,7 @@
+// ============================================================
+// GpuVerifyResult、VerifyNvidiaGpuOptions、jwtFailureClass、verifyNvidiaGpu、NVIDIA_ISSUER、NVIDIA_JWKS_URL を export する。
+// 入口: GpuVerifyResult、VerifyNvidiaGpuOptions、jwtFailureClass、verifyNvidiaGpu、NVIDIA_ISSUER、NVIDIA_JWKS_URL。
+// ============================================================
 import { normalizeExternalFailure } from "./failure-class";
 import {
   decodeJwks,
