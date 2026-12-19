@@ -9,6 +9,7 @@ import type { FindListing } from "@/lib/find/reads";
 import {
   CapabilityTagsTableMissingError,
   findAlternativesSql,
+  isMissingCapabilityTagsTable,
   readFindAlternatives,
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
@@ -90,6 +91,65 @@ test("flags off: readFindAlternatives does not query the tag table", async () =>
     assert.equal(sawTagTable, false);
   } finally {
     restore();
+  }
+});
+
+test("isMissingCapabilityTagsTable: only x402_endpoint_capability_tags 42P01", () => {
+  const tagTable = Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), {
+    code: "42P01",
+  });
+  const otherTable = Object.assign(new Error('relation "x402_endpoints" does not exist'), { code: "42P01" });
+  assert.equal(isMissingCapabilityTagsTable(tagTable), true);
+  assert.equal(isMissingCapabilityTagsTable(otherTable), false);
+});
+
+test("blend on: protect_supported alone with missing tag table returns reasoned 503", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
+  const err = Object.assign(new Error('relation "x402_endpoint_capability_tags" does not exist'), { code: "42P01" });
+  const failDb = { execute: async () => Promise.reject(err) };
+  try {
+    const http = await handleFind(new Request("https://vet402.com/api/v1/find?q=search&protect_supported=true"), {
+      findAlternatives: (like: string, limit: number, ctx?: FindAlternativesReadContext) =>
+        readFindAlternatives(failDb as never, like, {
+          limit,
+          minDeliveredPct: 80,
+          windowDays: 30,
+          ...ctx,
+        }),
+      db: null,
+    });
+    assert.equal(http.status, 503);
+    const body = await http.json();
+    assert.equal(body.reason, "capability_tags_unavailable");
+  } finally {
+    if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
+  }
+});
+
+test("blend on: unrelated 42P01 is not treated as missing tag table", async () => {
+  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
+  process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
+  const err = Object.assign(new Error('relation "x402_endpoints" does not exist'), { code: "42P01" });
+  const failDb = { execute: async () => Promise.reject(err) };
+  try {
+    await assert.rejects(
+      () =>
+        readFindAlternatives(failDb as never, "%search%", {
+          limit: 5,
+          minDeliveredPct: 80,
+          windowDays: 30,
+          requireCapabilityTagsTable: true,
+        }),
+      (e: unknown) => {
+        assert.notEqual(e instanceof CapabilityTagsTableMissingError, true);
+        return true;
+      },
+    );
+  } finally {
+    if (prev === undefined) delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+    else process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
   }
 });
 

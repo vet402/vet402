@@ -108,8 +108,8 @@ export function isMissingCapabilityTagsTable(error: unknown): boolean {
   let current: unknown = error;
   for (let i = 0; i < 5 && current && typeof current === "object"; i++) {
     const rec = current as { code?: unknown; cause?: unknown; message?: unknown };
-    if (rec.code === "42P01") return true;
     const message = typeof rec.message === "string" ? rec.message : "";
+    if (rec.code === "42P01" && message.includes("x402_endpoint_capability_tags")) return true;
     if (message.includes("x402_endpoint_capability_tags") && /does not exist/i.test(message)) return true;
     current = rec.cause;
   }
