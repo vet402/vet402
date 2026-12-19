@@ -247,7 +247,7 @@ test("affiliated list fetch failure forces insufficient_independence in aggregat
   });
   assert.equal(ev.status, "insufficient_independence");
   assert.equal(ev.resolved_30d, null);
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
 });
 
 test("affiliated lists unavailable masks counts bucket bounds and last_decided_at", () => {
@@ -276,7 +276,7 @@ test("affiliated lists unavailable masks counts bucket bounds and last_decided_a
     affiliatedLists: { ok: false },
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
   assert.equal(ev.resolved_30d, null);
   assert.equal(ev.distinct_payers_30d, null);
   assert.equal(ev.pass_30d, null);
@@ -311,7 +311,7 @@ test("omitted affiliatedLists at runtime masks like list fetch failure", () => {
     affiliatedLists: undefined as unknown as AffiliatedListsState,
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
   assert.equal(ev.resolved_30d, null);
 });
 
@@ -377,7 +377,7 @@ test("list ok false still excludes static operator receiver from eligible set", 
     affiliatedLists: { ok: false },
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "0");
 });
 
 test("hashed payer_key from list address matches", async () => {

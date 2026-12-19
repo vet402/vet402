@@ -189,10 +189,25 @@ function affiliatedExclude(
   };
 }
 
-function insufficientAffiliatedMask(): ProtectEvidence {
+function bucketForAffiliatedListsUnavailable(input: ProtectEvidenceInput): CountBucket {
+  const observedMs = input.observedAt.getTime();
+  const staticExclude = (row: ProtectOutcomeRow) => {
+    const unitKey = normalizedUnitKey(row.paymentInfoHash, row.itemIndex);
+    const payer = input.payerByUnitKey.get(unitKey);
+    return isStaticallyAffiliatedForProtect(row.receiver, payer?.payerKey ?? null, row.chain);
+  };
+  const eligible = selectDeduplicatedRows(input.rows, staticExclude).filter((r) => {
+    const decided = Date.parse(r.decidedAt);
+    if (!Number.isFinite(decided) || decided > observedMs) return false;
+    return observedMs - decided >= 0 && observedMs - decided <= WINDOW_MS;
+  });
+  return countBucket(eligible.length);
+}
+
+function insufficientAffiliatedMask(count_bucket: CountBucket): ProtectEvidence {
   return {
     status: "insufficient_independence",
-    count_bucket: null,
+    count_bucket,
     resolved_30d: null,
     distinct_payers_30d: null,
     pass_30d: null,
@@ -292,11 +307,11 @@ export function summarizeProtectEligible(
 
 export function aggregateProtectEvidence(input: ProtectEvidenceInput): ProtectEvidence {
   if (affiliatedListsUnavailable(input)) {
-    return insufficientAffiliatedMask();
+    return insufficientAffiliatedMask(bucketForAffiliatedListsUnavailable(input));
   }
 
   const summary = summarizeProtectEligible(input);
-  if (!summary) return insufficientAffiliatedMask();
+  if (!summary) return insufficientAffiliatedMask(bucketForAffiliatedListsUnavailable(input));
 
   const {
     resolved_30d,

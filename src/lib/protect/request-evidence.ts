@@ -4,18 +4,21 @@ import type { FindListing } from "@/lib/find/reads";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import {
   aggregateProtectEvidence,
+  selectDeduplicatedRows,
   type ProtectEvidence,
   type ProtectOutcomeRow,
 } from "@/lib/protect/evidence";
 import {
   buildAffiliatedListsState,
+  isAffiliatedForProtect,
+  isStaticallyAffiliatedForProtect,
   type AffiliatedListsState,
 } from "@/lib/protect/affiliated-lists";
-import { protectOriginKeyFromUrl } from "@/lib/protect/origin-key";
+import { protectResourceKeyFromCanonicalUrl } from "@/lib/protect/origin-key";
 import {
   loadPayerResolutionsForRows,
-  loadProtectOutcomesForOrigin,
-  loadProtectOutcomesForOrigins,
+  loadProtectOutcomesForResourceKey,
+  loadProtectOutcomesForResourceKeys,
   type Db,
 } from "@/lib/protect/outcomes-read";
 import { maybeLogProtectBlendAnomaly } from "@/lib/protect/blend-anomaly";
@@ -23,7 +26,6 @@ import { protectConsecutiveFailBlock } from "@/lib/protect/consecutive-fail";
 import { applyProtectVerdictAdjust } from "@/lib/protect/verdict-adjust";
 import { toPublicProtectEvidence, type PublicProtectEvidence } from "@/lib/protect/evidence-public";
 import type { Recommendation } from "@/lib/decision/rules";
-import { isAffiliatedForProtect, isStaticallyAffiliatedForProtect } from "@/lib/protect/affiliated-lists";
 import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 
 let affiliatedCache: { at: number; state: AffiliatedListsState } | null = null;
@@ -66,11 +68,21 @@ function affiliatedRowExclude(
   };
 }
 
+function protectSupportedFromRows(
+  rows: readonly ProtectOutcomeRow[],
+  lists: AffiliatedListsState,
+  payerByUnitKey: ReadonlyMap<string, { payerKey: string | null; unresolved: boolean }>,
+): boolean {
+  const exclude = affiliatedRowExclude(lists, payerByUnitKey);
+  return selectDeduplicatedRows(rows, exclude).length > 0;
+}
+
 export type ProtectSellerContext = {
   evidence: ProtectEvidence;
   publicEvidence: PublicProtectEvidence;
   rankingLowerBound: number;
   protectSupported: boolean;
+  consecutiveFailBlock: boolean;
 };
 
 export async function buildProtectSellerContext(params: {
@@ -84,9 +96,9 @@ export async function buildProtectSellerContext(params: {
 }): Promise<ProtectSellerContext | null> {
   const db = params.db ?? getDb();
   if (!db) return null;
-  const originKey = protectOriginKeyFromUrl(params.canonicalUrl);
-  if (!originKey) return null;
-  const rows = await loadProtectOutcomesForOrigin(db, originKey);
+  const resourceKey = protectResourceKeyFromCanonicalUrl(params.canonicalUrl);
+  if (!resourceKey) return null;
+  const rows = await loadProtectOutcomesForResourceKey(db, resourceKey);
   const payerByUnitKey = await loadPayerResolutionsForRows(db, rows);
   const lists = params.affiliatedLists ?? (await affiliatedListsForRequest());
   const judged = findJudgedAttempts({
@@ -105,15 +117,23 @@ export async function buildProtectSellerContext(params: {
     affiliatedLists: lists,
   };
   const evidence = aggregateProtectEvidence(evidenceInput);
-  maybeLogProtectBlendAnomaly({ origin: originKey, input: evidenceInput });
+  maybeLogProtectBlendAnomaly({ origin: resourceKey, input: evidenceInput });
   const rankingLowerBound =
     evidence.protect_adjusted_lower_bound ?? (judged > 0 ? vet402WilsonLb : 0);
-  const protectSupported = rows.some((r) => !r.affiliated);
+  const exclude = affiliatedRowExclude(lists, payerByUnitKey);
+  const consecutiveFailBlock = protectConsecutiveFailBlock({
+    rows,
+    payerByUnitKey,
+    observedAt,
+    extraExclude: exclude,
+  });
+  const protectSupported = protectSupportedFromRows(rows, lists, payerByUnitKey);
   return {
     evidence,
     publicEvidence: toPublicProtectEvidence(evidence),
     rankingLowerBound,
     protectSupported,
+    consecutiveFailBlock,
   };
 }
 
@@ -124,24 +144,24 @@ export async function protectFindRankingForListings(
   if (!protectRankingBlendEnabled()) return null;
   const db = getDb();
   if (!db) return null;
-  const originByUrl = new Map<string, string>();
+  const resourceByUrl = new Map<string, string>();
   for (const s of listings) {
-    const key = protectOriginKeyFromUrl(s.url);
-    if (key) originByUrl.set(s.url, key);
+    const key = protectResourceKeyFromCanonicalUrl(s.url);
+    if (key) resourceByUrl.set(s.url, key);
   }
   const lists = affiliatedLists ?? (await affiliatedListsForRequest());
-  const byOrigin = await loadProtectOutcomesForOrigins(db, [...originByUrl.values()]);
+  const byResource = await loadProtectOutcomesForResourceKeys(db, [...resourceByUrl.values()]);
   const observedAt = new Date();
   const lowerByUrl = new Map<string, number>();
   const supportedByUrl = new Map<string, boolean>();
   for (const s of listings) {
-    const originKey = originByUrl.get(s.url);
-    if (!originKey) {
+    const resourceKey = resourceByUrl.get(s.url);
+    if (!resourceKey) {
       lowerByUrl.set(s.url, wilsonLower(s.delivered30d, findJudgedAttempts(s)));
       supportedByUrl.set(s.url, false);
       continue;
     }
-    const rows = byOrigin.get(originKey) ?? [];
+    const rows = byResource.get(resourceKey.toLowerCase()) ?? [];
     const payerByUnitKey = await loadPayerResolutionsForRows(db, rows);
     const judged = findJudgedAttempts(s);
     const vet402WilsonLb = judged > 0 ? wilsonLower(s.delivered30d, judged) : 0;
@@ -154,12 +174,12 @@ export async function protectFindRankingForListings(
       affiliatedLists: lists,
     };
     const evidence = aggregateProtectEvidence(evidenceInput);
-    if (originKey) maybeLogProtectBlendAnomaly({ origin: originKey, input: evidenceInput });
+    maybeLogProtectBlendAnomaly({ origin: resourceKey, input: evidenceInput });
     lowerByUrl.set(
       s.url,
       evidence.protect_adjusted_lower_bound ?? (judged > 0 ? vet402WilsonLb : 0),
     );
-    supportedByUrl.set(s.url, rows.some((r) => !r.affiliated));
+    supportedByUrl.set(s.url, protectSupportedFromRows(rows, lists, payerByUnitKey));
   }
   return {
     enabled: true,
@@ -177,6 +197,13 @@ export async function adjustRecommendationWithProtect(params: {
   vet402ResultUnseen30d: number;
   ctx?: ProtectSellerContext | null;
 }): Promise<{ recommendation: Recommendation; reason_codes: string[]; protect_evidence: PublicProtectEvidence | null }> {
+  if (!protectRankingBlendEnabled()) {
+    return {
+      recommendation: params.recommendation,
+      reason_codes: [...params.reason_codes],
+      protect_evidence: null,
+    };
+  }
   let ctx = params.ctx;
   if (ctx === undefined) {
     ctx = await buildProtectSellerContext({
@@ -193,27 +220,17 @@ export async function adjustRecommendationWithProtect(params: {
       protect_evidence: null,
     };
   }
-  const db = getDb();
-  const originKey = protectOriginKeyFromUrl(params.canonicalUrl);
-  const rows = db && originKey ? await loadProtectOutcomesForOrigin(db, originKey) : [];
-  const payerByUnitKey =
-    db && rows.length > 0 ? await loadPayerResolutionsForRows(db, rows) : new Map();
-  const lists = await affiliatedListsForRequest();
-  const exclude = affiliatedRowExclude(lists, payerByUnitKey);
-  const consecutiveFailBlock = protectConsecutiveFailBlock({
-    rows,
-    payerByUnitKey,
-    observedAt: new Date(),
-    extraExclude: exclude,
-  });
   const adjusted = applyProtectVerdictAdjust({
     recommendation: params.recommendation,
     reason_codes: params.reason_codes,
     evidence: ctx.evidence,
-    consecutiveFailBlock,
+    consecutiveFailBlock: ctx.consecutiveFailBlock,
   });
   return {
     ...adjusted,
     protect_evidence: ctx.publicEvidence,
   };
 }
+
+/** @internal tests */
+export const __protectSupportedFromRowsForTests = protectSupportedFromRows;

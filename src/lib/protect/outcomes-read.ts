@@ -8,6 +8,30 @@ import { mapRow } from "@/lib/protect/outcomes-read-map";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
+/** In-memory scope for tests and batch find (spec 3.1: same resource URL). */
+export function filterProtectRowsForResourceKey(
+  rows: readonly ProtectOutcomeRow[],
+  resourceKey: string,
+): ProtectOutcomeRow[] {
+  const want = resourceKey.trim().toLowerCase();
+  if (!want) return [];
+  return rows.filter((r) => r.origin.trim().toLowerCase() === want);
+}
+
+export async function loadProtectOutcomesForResourceKey(db: Db, resourceKey: string): Promise<ProtectOutcomeRow[]> {
+  const raw = await db.execute(sql`
+    SELECT idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
+           capture_tx_hash, void_tx_hash, decided_at, affiliated, origin, receiver, chain
+    FROM protect_outcomes
+    WHERE lower(origin) = lower(${resourceKey})
+      AND decided_at > now() - interval '30 days'
+  `);
+  return rowsOf<Record<string, unknown>>(raw)
+    .map(mapRow)
+    .filter((r) => isProtectAggregateChain(r.chain));
+}
+
+/** @deprecated Prefer loadProtectOutcomesForResourceKey (resource URL unit). */
 export async function loadProtectOutcomesForOrigin(db: Db, originKey: string): Promise<ProtectOutcomeRow[]> {
   const raw = await db.execute(sql`
     SELECT idempotency_key, payment_info_hash, item_index, lane, amount, verdict, reason_codes,
@@ -35,11 +59,11 @@ export async function loadProtectOutcomesForReceiver(db: Db, receiver: string): 
     .filter((r) => isProtectAggregateChain(r.chain));
 }
 
-export async function loadProtectOutcomesForOrigins(
+export async function loadProtectOutcomesForResourceKeys(
   db: Db,
-  originKeys: readonly string[],
+  resourceKeys: readonly string[],
 ): Promise<Map<string, ProtectOutcomeRow[]>> {
-  const keys = [...new Set(originKeys.map((k) => k.trim().toLowerCase()).filter(Boolean))];
+  const keys = [...new Set(resourceKeys.map((k) => k.trim().toLowerCase()).filter(Boolean))];
   const out = new Map<string, ProtectOutcomeRow[]>();
   for (const k of keys) out.set(k, []);
   if (keys.length === 0) return out;
@@ -58,6 +82,14 @@ export async function loadProtectOutcomesForOrigins(
     if (list) list.push(row);
   }
   return out;
+}
+
+/** @deprecated Prefer loadProtectOutcomesForResourceKeys. */
+export async function loadProtectOutcomesForOrigins(
+  db: Db,
+  originKeys: readonly string[],
+): Promise<Map<string, ProtectOutcomeRow[]>> {
+  return loadProtectOutcomesForResourceKeys(db, originKeys);
 }
 
 export async function loadPayerResolutionsForRows(

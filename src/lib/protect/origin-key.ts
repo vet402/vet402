@@ -1,4 +1,17 @@
-/** Matches protect_outcomes.origin (host only, lower case). */
+import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
+
+/** Matches protect_outcomes.origin (vet402 resource_key: host+path, lower case host). */
+export function protectResourceKeyFromCanonicalUrl(canonicalUrl: string): string | null {
+  const trimmed = canonicalUrl.trim();
+  if (!trimmed) return null;
+  try {
+    return normalizeResourceKey(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+/** Seller host for domain-style queries (agent trust origin param). */
 export function protectOriginKeyFromUrl(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase();

@@ -33,10 +33,16 @@ export function emptyPublicProtectEvidence(): PublicProtectEvidence {
   };
 }
 
+function publicCountBucket(ev: ProtectEvidence): PublicProtectEvidence["count_bucket"] {
+  if (ev.count_bucket != null) return ev.count_bucket;
+  if (ev.status === "no_data") return "0";
+  return "1-2";
+}
+
 export function toPublicProtectEvidence(ev: ProtectEvidence): PublicProtectEvidence {
   return {
     status: ev.status,
-    count_bucket: ev.count_bucket ?? "0",
+    count_bucket: publicCountBucket(ev),
     resolved_30d: ev.resolved_30d,
     distinct_payers_30d: ev.distinct_payers_30d,
     pass_30d: ev.pass_30d,

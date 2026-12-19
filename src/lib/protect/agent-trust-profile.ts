@@ -6,6 +6,7 @@ import { payeeId } from "@/lib/ids/canonical";
 import { parseAgentId } from "@/lib/chain/client";
 import { resolveAgentPayTargets } from "@/lib/erc8004-check/payto";
 import { protectOriginKeyFromOriginParam, protectOriginKeyFromUrl } from "@/lib/protect/origin-key";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { signAgentTrustProfile } from "@/lib/protect/agent-trust-sign";
 import {
   adjustRecommendationWithProtect,
@@ -36,7 +37,7 @@ export type AgentTrustListing = {
   verdict: "ALLOW" | "WARN" | "BLOCK" | "UNKNOWN";
   reason_codes: string[];
   protect_supported: boolean;
-  protect_adjusted_lower_bound: number;
+  protect_adjusted_lower_bound: number | null;
 };
 
 function worstVerdict(a: Recommendation | "UNKNOWN", b: Recommendation | "UNKNOWN"): Recommendation | "UNKNOWN" {
@@ -158,7 +159,7 @@ export async function buildAgentTrustProfile(
         verdict: "UNKNOWN",
         reason_codes: [],
         protect_supported: false,
-        protect_adjusted_lower_bound: 0,
+        protect_adjusted_lower_bound: null,
       });
       continue;
     }
@@ -170,21 +171,36 @@ export async function buildAgentTrustProfile(
       paid: facts.l1.n_attempts,
       unseen: decision.l1_result_unseen ?? 0,
     };
-    const adjusted = await adjustRecommendationWithProtect({
-      canonicalUrl: ep.canonical_url,
-      recommendation: decision.recommendation,
-      reason_codes: decision.reason_codes,
-      vet402Delivered30d: delivery.delivered,
-      vet402PaidAttempts30d: delivery.paid,
-      vet402ResultUnseen30d: delivery.unseen,
+    const blendOn = protectRankingBlendEnabled();
+    const adjusted = blendOn
+      ? await adjustRecommendationWithProtect({
+          canonicalUrl: ep.canonical_url,
+          recommendation: decision.recommendation,
+          reason_codes: decision.reason_codes,
+          vet402Delivered30d: delivery.delivered,
+          vet402PaidAttempts30d: delivery.paid,
+          vet402ResultUnseen30d: delivery.unseen,
+        })
+      : {
+          recommendation: decision.recommendation,
+          reason_codes: [...decision.reason_codes],
+          protect_evidence: null,
+        };
+    const ctx = blendOn
+      ? await buildProtectSellerContext({
+          canonicalUrl: ep.canonical_url,
+          vet402Delivered30d: delivery.delivered,
+          vet402PaidAttempts30d: delivery.paid,
+          vet402ResultUnseen30d: delivery.unseen,
+        })
+      : null;
+    const judgedForLb = findJudgedAttempts({
+      paidAttempts30d: delivery.paid,
+      resultUnseen30d: delivery.unseen,
     });
-    const ctx = await buildProtectSellerContext({
-      canonicalUrl: ep.canonical_url,
-      vet402Delivered30d: delivery.delivered,
-      vet402PaidAttempts30d: delivery.paid,
-      vet402ResultUnseen30d: delivery.unseen,
-    });
-    const lb = ctx?.rankingLowerBound ?? 0;
+    const lb =
+      ctx?.rankingLowerBound ??
+      (judgedForLb > 0 ? wilsonLower(delivery.delivered, judgedForLb) : null);
     if (ctx?.evidence.status === "qualified") protectQualified += 1;
     const judged = findJudgedAttempts({ paidAttempts30d: delivery.paid, resultUnseen30d: delivery.unseen });
     if (judged > 0) {
@@ -204,7 +220,7 @@ export async function buildAgentTrustProfile(
   }
 
   const delivered_rate_30d = judgedSum > 0 ? Math.round((deliveredSum / judgedSum) * 1_000_000) / 1_000_000 : null;
-  const aggregateWilson = judgedSum > 0 ? wilsonLower(deliveredSum, judgedSum) : 0;
+  const aggregateWilson = judgedSum > 0 ? wilsonLower(deliveredSum, judgedSum) : null;
 
   const unsigned = {
     type: "agent_trust_profile.v1" as const,
@@ -217,15 +233,15 @@ export async function buildAgentTrustProfile(
     identities: identities.slice(0, 32),
     listings,
     erc8004_feedback_summary: {
-      verified_paid: 0,
-      mismatch: 0,
-      no_proof: 0,
-      unfetchable: 0,
+      verified_paid: null,
+      mismatch: null,
+      no_proof: null,
+      unfetchable: null,
     },
     aggregate: {
       overall_verdict: overall,
       delivered_rate_30d,
-      wilson_lower_bound: judgedSum > 0 ? aggregateWilson : 0,
+      wilson_lower_bound: aggregateWilson,
       protect_qualified_listings: protectQualified,
     },
     next_action: {
