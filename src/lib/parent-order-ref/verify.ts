@@ -16,17 +16,21 @@ const hexSig = z.string().regex(/^0x[0-9a-fA-F]+$/);
 
 export const verifyParentOrderRefRequestSchema = z.object({
   child_payment_info_hash: bytes32,
-  parent_order_ref: z.object({
-    parent_commitment: bytes32,
-    subcontract_bind: z.object({
-      child_payment_info_hash: bytes32,
+  parent_order_ref: z
+    .object({
       parent_commitment: bytes32,
-      role: z.literal("subcontract"),
-      issued_at: z.number().int().nonnegative(),
-      signature: hexSig,
-    }),
-    subcontractor_agent: address,
-  }),
+      subcontract_bind: z
+        .object({
+          child_payment_info_hash: bytes32,
+          parent_commitment: bytes32,
+          role: z.literal("subcontract"),
+          issued_at: z.number().int().nonnegative(),
+          signature: hexSig,
+        })
+        .strict(),
+      subcontractor_agent: address,
+    })
+    .strict(),
   chain_id: z.number().int().positive(),
   parent_reveal: z
     .object({
@@ -34,6 +38,7 @@ export const verifyParentOrderRefRequestSchema = z.object({
       parent_chain_hash: bytes32,
       salt: bytes32,
     })
+    .strict()
     .optional(),
   max_bind_age_seconds: z.number().int().positive().max(2_592_000).optional(),
 });
@@ -102,19 +107,24 @@ export async function verifyParentOrderRefParsed(
     }
   }
 
-  const sigValid = await verifyTypedData({
-    address: req.parent_order_ref.subcontractor_agent as Hex,
-    domain: subcontractBindDomain(req.chain_id),
-    types: SUBCONTRACT_BIND_TYPES,
-    primaryType: "SubcontractBind",
-    message: {
-      childPaymentInfoHash: bind.child_payment_info_hash as Hex,
-      parentCommitment: bind.parent_commitment as Hex,
-      role: bind.role,
-      issuedAt: BigInt(bind.issued_at),
-    },
-    signature: bind.signature as Hex,
-  });
+  let sigValid = false;
+  try {
+    sigValid = await verifyTypedData({
+      address: req.parent_order_ref.subcontractor_agent as Hex,
+      domain: subcontractBindDomain(req.chain_id),
+      types: SUBCONTRACT_BIND_TYPES,
+      primaryType: "SubcontractBind",
+      message: {
+        childPaymentInfoHash: bind.child_payment_info_hash as Hex,
+        parentCommitment: bind.parent_commitment as Hex,
+        role: bind.role,
+        issuedAt: BigInt(bind.issued_at),
+      },
+      signature: bind.signature as Hex,
+    });
+  } catch {
+    return response(false, "subcontract_signature_invalid", parentCommitment, checked_at);
+  }
   if (!sigValid) {
     return response(false, "subcontract_signature_invalid", parentCommitment, checked_at);
   }
