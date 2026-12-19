@@ -15,17 +15,21 @@ export function checkSellerNextFields(input: {
   if (!trustLayerStructuredNextActionEnabled()) {
     return { next_action: input.legacyNext };
   }
+  const next_action = nextAfterCheck({
+    recommendation: input.recommendation,
+    notInCatalog: input.notInCatalog,
+    url: input.url,
+    protectSupported: input.protectSupported,
+    amountUsd:
+      input.amountUsd !== undefined
+        ? input.amountUsd
+        : amountUsdFromVerifiedAmount(input.verifiedAmount),
+  });
   return {
-    next_step: input.legacyNext,
-    next_action: nextAfterCheck({
-      recommendation: input.recommendation,
-      notInCatalog: input.notInCatalog,
-      url: input.url,
-      protectSupported: input.protectSupported,
-      amountUsd:
-        input.amountUsd !== undefined
-          ? input.amountUsd
-          : amountUsdFromVerifiedAmount(input.verifiedAmount),
-    }),
+    next_step:
+      next_action.action_kind === "call_sdk_protect_pay"
+        ? "Follow next_action for the payment instruction."
+        : input.legacyNext,
+    next_action,
   };
 }

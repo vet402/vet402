@@ -2,19 +2,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { protectPayFunnelEnabled } from "@/lib/discovery/config";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { nextAfterCheck, nextAfterSafePayPlan } from "@/lib/discovery/next-action";
 import { evaluateProtectPlan } from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 
 function withFunnelOn(run: () => void) {
-  const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  const prevFunnel = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+  const prevProtect = process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
   process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
+  process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "true";
   assert.equal(protectPayFunnelEnabled(), true);
+  assert.equal(trustLayerStructuredNextActionEnabled(), true);
   try {
     run();
   } finally {
-    if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
+    if (prevFunnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prevFunnel;
+    if (prevProtect === undefined) delete process.env.SAFE_PAY_PLAN_PROTECT_ENABLED;
+    else process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = prevProtect;
   }
 }
 

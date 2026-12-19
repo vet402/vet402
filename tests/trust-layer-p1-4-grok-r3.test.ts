@@ -33,6 +33,7 @@ function setEnv(key: string, value: string | undefined) {
 
 test("grok r3 high: funnel on ALLOW protect $0.05 uses session-batch not single-order eligible", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterCheck({
     recommendation: "ALLOW",
     notInCatalog: false,
@@ -48,6 +49,7 @@ test("grok r3 high: funnel on ALLOW protect $0.05 uses session-batch not single-
 
 test("grok r3 high: funnel on ALLOW protect $9 is above_lite_max without protect_pay", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterCheck({
     recommendation: "ALLOW",
     notInCatalog: false,
@@ -63,6 +65,7 @@ test("grok r3 high: funnel on ALLOW protect $9 is above_lite_max without protect
 
 test("grok r3 medium 4: WARN unregistered find_x402_sellers mcp_args includes query", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterCheck({
     recommendation: "WARN",
     notInCatalog: false,

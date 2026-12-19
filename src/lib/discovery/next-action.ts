@@ -1,4 +1,4 @@
-import { protectPayFunnelEnabled } from "@/lib/discovery/config";
+import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import type { Recommendation } from "@/lib/decision/rules";
 import { jobOfPath, termsOfUrl } from "@/lib/find/terms";
 import {
@@ -190,7 +190,7 @@ export function nextAfterCheck(input: {
   }
   const amountUsd = input.amountUsd ?? null;
   if (rec === "WARN") {
-    if (protectPayFunnelEnabled()) {
+    if (trustLayerStructuredNextActionEnabled()) {
       return protectFunnelNextFromEval({
         recommendation: "WARN",
         url: input.url,
@@ -209,7 +209,7 @@ export function nextAfterCheck(input: {
     };
   }
   if (rec === "ALLOW") {
-    if (protectPayFunnelEnabled()) {
+    if (trustLayerStructuredNextActionEnabled()) {
       return protectFunnelNextFromEval({
         recommendation: "ALLOW",
         url: input.url,
@@ -245,7 +245,7 @@ export function nextAfterSafePayPlan(input: {
   amountUsd?: number | null;
 }): NextActionV1 {
   const base = nextAfterCheck(input);
-  if (base.action_kind === "call_sdk_protect_pay" && !protectPayFunnelEnabled()) {
+  if (base.action_kind === "call_sdk_protect_pay" && !trustLayerStructuredNextActionEnabled()) {
     return {
       action_kind: "call_standard_x402",
       mcp_tool: null,

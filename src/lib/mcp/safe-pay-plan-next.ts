@@ -16,7 +16,7 @@ export function safePayPlanNextFields(input: {
   };
 }
 
-/** Funnel-only safe_pay_plan keeps one payment instruction, matching P1-3 next_action. */
+/** When next_action is protect_pay, keep one payment instruction on the plan body. */
 export function funnelOnlySafePayPlanBody(
   base: SafePayPlanOutput,
   nextFields: { next_action?: NextActionV1Out },

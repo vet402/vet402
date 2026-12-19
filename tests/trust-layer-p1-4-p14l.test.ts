@@ -60,8 +60,8 @@ function installRegistry(origins: string[]) {
 
 function listing(host: string, delivered: number, attempts: number): FindListing {
   return {
-    resourceKey: `${host}/v1/search`,
-    url: `https://${host}/v1/search`,
+    resourceKey: `${host}/v1/web-search`,
+    url: `https://${host}/v1/web-search`,
     description: "Search the web",
     observatoryId: host.startsWith("a")
       ? "00000000-0000-4000-8000-00000000000a"
@@ -120,12 +120,12 @@ test("p14l medium 2: find display scores descend in the same order as the return
 
   const pool = [listing("a.example", 15, 18), listing("b.example", 15, 18)];
   const outcomes = [
-    outcomeRow("a.example/v1/search", "fail", 1),
-    outcomeRow("a.example/v1/search", "fail", 2),
-    outcomeRow("a.example/v1/search", "fail", 3),
-    outcomeRow("b.example/v1/search", "pass", 4),
-    outcomeRow("b.example/v1/search", "pass", 5),
-    outcomeRow("b.example/v1/search", "pass", 6),
+    outcomeRow("a.example/v1/web-search", "fail", 1),
+    outcomeRow("a.example/v1/web-search", "fail", 2),
+    outcomeRow("a.example/v1/web-search", "fail", 3),
+    outcomeRow("b.example/v1/web-search", "pass", 4),
+    outcomeRow("b.example/v1/web-search", "pass", 5),
+    outcomeRow("b.example/v1/web-search", "pass", 6),
   ];
   const payers = [
     payerRow(1, "payer-a1"),
@@ -161,12 +161,12 @@ test("p14l medium 2: find display scores descend in the same order as the return
       `row ${i - 1} score ${rows[i - 1]!.protect_adjusted_lower_bound} < row ${i} score ${rows[i]!.protect_adjusted_lower_bound}`,
     );
   }
-  assert.equal(rows[0]!.url, "https://b.example/v1/search");
+  assert.equal(rows[0]!.url, "https://b.example/v1/web-search");
 });
 
 test("p14l medium 3: capability_tags stay inside the registered vocabulary", () => {
   const tags = inferCapabilityTags(
-    "https://api.example/v1/xyzzy-forecast-search?q=not-a-real-tag",
+    "https://api.example/v1/weather?q=not-a-real-tag",
     "hourly xyzzy forecast with the word search",
   );
   assert.ok(tags.length > 0);
@@ -183,8 +183,8 @@ test("p14l medium 3: capability_tags stay inside the registered vocabulary", () 
 test("p14l medium 3: find rows do not emit tags outside the registered vocabulary", async () => {
   const row = listing("a.example", 15, 18);
   row.description = "hourly xyzzy forecast";
-  row.url = "https://a.example/v1/xyzzy-search";
-  row.resourceKey = "a.example/v1/xyzzy-search";
+  row.url = "https://a.example/v1/web-search";
+  row.resourceKey = "a.example/v1/web-search";
   const res = await handleFind(
     new Request("https://vet402.com/api/v1/find?q=search&capability_tags=web-search"),
     {
@@ -304,10 +304,11 @@ function paymentKinds(out: Record<string, unknown>): string[] {
   return [...kinds];
 }
 
-test("p14l medium 4: funnel only on ALLOW registered plan has one payment instruction", async () => {
+test("p14l medium 4: both flags on ALLOW registered plan has one payment instruction", async () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
-  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
+  installRegistry(["api.example.org"]);
 
   type Handler = (args: Record<string, unknown>) => Promise<{
     isError?: boolean;

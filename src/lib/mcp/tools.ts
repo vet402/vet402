@@ -59,7 +59,7 @@ import { agentTrustProfileEnabled, protectRankingBlendEnabled, safePayPlanProtec
 import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
-import { funnelOnlySafePayPlanBody, safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
+import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -1656,38 +1656,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
         if (!safePayPlanProtectEnabled()) {
-          const base = safePayPlanOf(args.url, seller);
-          if (!trustLayerStructuredNextActionEnabled()) return ok(base);
-          const protectSupported = await protectSupportedForListing(
-            deps,
-            seller.canonical_url ?? args.url,
-            seller.verified_terms?.pay_to,
-          );
-          const callerAmount = (args as { amount_usd?: number | null }).amount_usd;
-          const amountUsd = await resolveProtectPlanAmountUsd(
-            args.url,
-            args.method,
-            base,
-            callerAmount,
-          );
-          return ok(
-            funnelOnlySafePayPlanBody(
-              base,
-              safePayPlanNextFields({
-                recommendation: seller.recommendation,
-                notInCatalog: seller.not_in_catalog,
-                url: args.url,
-                protectSupported,
-                amountUsd,
-              }),
-            ),
-          );
+          return ok(safePayPlanOf(args.url, seller));
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
+        const built = await buildSafePayPlan(args.url, seller, {
+          amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+        });
+        if (!trustLayerStructuredNextActionEnabled()) return ok(built);
+        const nextAction = (built as { next_action?: { action_kind?: string } }).next_action;
         return ok(
-          await buildSafePayPlan(args.url, seller, {
-            amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+          funnelOnlySafePayPlanBody(built, {
+            next_action: nextAction as Parameters<typeof funnelOnlySafePayPlanBody>[1]["next_action"],
           }),
         );
       }),

@@ -55,7 +55,7 @@ test("p14i medium 2: L1 purchase deadline stop matches origin/main", () => {
 
 test("p14i medium 3: funnel on ALLOW unregistered safe_pay_plan uses seller_not_registered", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
-  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterSafePayPlan({
     recommendation: "ALLOW",
     notInCatalog: false,
@@ -71,6 +71,7 @@ test("p14i medium 3: funnel on ALLOW unregistered safe_pay_plan uses seller_not_
 
 test("p14i medium 3: funnel on BLOCK is abort score_blocked and presents alternatives", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const check = nextAfterCheck({
     recommendation: "BLOCK",
     notInCatalog: false,
@@ -101,6 +102,7 @@ test("p14i low 1: verified $1 ignores caller amount_usd 9 on funnel-only plan", 
     /\(args as \{ amount_usd\?: number \| null \}\)\.amount_usd \?\?\s*amountUsdFromVerifiedAmount/,
   );
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const verifiedUsd = 1;
   const na = nextAfterSafePayPlan({
     recommendation: "ALLOW",
@@ -137,6 +139,7 @@ test("p14i low 2: assertReasonCode rejects rule_violation that fails the spec pa
 
 test("p14i low 3: WARN unregistered URL with no use terms does not fall back to search", () => {
   setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
   const na = nextAfterCheck({
     recommendation: "WARN",
     notInCatalog: false,

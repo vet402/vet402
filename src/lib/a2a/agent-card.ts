@@ -61,9 +61,9 @@ export function agentCardForSettled(settled: number | null) {
         id: "agent_trust_profile",
         name: "Get Agent Trust Profile",
         description:
-          "Retrieve a signed agent-level trust profile unifying ERC-8004 agentId, origin, payTo, and Protect escrow outcomes via MCP get_agent_trust_profile.",
+          `Retrieve a signed agent-level trust profile unifying ERC-8004 agentId, origin, payTo, and Protect escrow outcomes via GET ${site}/api/v1/agent-trust or MCP get_agent_trust_profile.`,
         tags: ["x402", "erc-8004", "identity", "reputation"],
-        examples: [`MCP get_agent_trust_profile at ${site}/mcp`],
+        examples: [`GET ${site}/api/v1/agent-trust?origin=https://api.exa.ai`],
       },
       {
         id: "safe_pay_plan",

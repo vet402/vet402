@@ -71,9 +71,9 @@ test("p14k low 1: raw control characters in unknown tags are not returned", () =
   }
 });
 
-test("p14k low 2: path segment search infers web-search the same way find treats search", () => {
+test("p14k low 2: path segment search does not infer web-search unless the vocabulary tag matches", () => {
   const tags = inferCapabilityTags("https://api.example/v1/search", "hourly forecast");
-  assert.equal(tags.includes("web-search"), true);
+  assert.equal(tags.includes("web-search"), false);
   const research = inferCapabilityTags("https://research.example/v1", "feedback form");
   assert.equal(research.includes("web-search"), false);
 });

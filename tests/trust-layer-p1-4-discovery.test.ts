@@ -130,8 +130,8 @@ test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () =
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
   delete process.env.PROTECT_RANKING_BLEND_ENABLED;
   const listing: FindListing = {
-    resourceKey: "a.example/v1/search",
-    url: "https://a.example/v1/search",
+    resourceKey: "a.example/v1/web-search",
+    url: "https://a.example/v1/web-search",
     description: "Search the web",
     observatoryId: "00000000-0000-4000-8000-000000000001",
     network: "eip155:8453",
