@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { canManageApiKey, getApiKeyById, rotateApiKey } from "@/lib/db/api-keys";
+import { scheduleKeyIssuanceMailForUser } from "@/lib/onboarding/key-issuance-mail";
 import { authorizeDashboardRequest, setDashboardSessionCookie } from "@/lib/dashboard/auth";
 import { createDashboardSession, deleteDashboardSessionsForApiKey } from "@/lib/dashboard/session";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { allowedSiteOrigin } from "@/lib/site-url";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -49,6 +51,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   if (id === auth.ctx.apiKeyId) {
     const token = await createDashboardSession(id);
     setDashboardSessionCookie(res, token);
+  }
+  if (key?.userId) {
+    scheduleKeyIssuanceMailForUser({
+      userId: key.userId,
+      apiKey: rotated.key,
+      siteUrl: allowedSiteOrigin(request.nextUrl.origin),
+    });
   }
   return res;
 }
