@@ -1,3 +1,7 @@
+// ============================================================
+// JudgmentCacheFn、JudgmentReaders、makeJudgmentReaders、judgmentReaders を export する。
+// 入口: JudgmentCacheFn、JudgmentReaders、makeJudgmentReaders、judgmentReaders。
+// ============================================================
 import { unstable_cache } from "next/cache";
 import { buildJudgment, buildJudgmentShard, type JudgmentShardRow } from "./build";
 import { isTransientJudgment } from "./public-judgment";

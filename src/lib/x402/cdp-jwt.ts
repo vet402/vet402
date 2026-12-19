@@ -1,3 +1,7 @@
+// ============================================================
+// CdpJwtParams、cdpJwt を export する。
+// 入口: CdpJwtParams、cdpJwt。
+// ============================================================
 import { createPrivateKey, createSign, randomBytes, sign, type KeyObject } from "node:crypto";
 
 export type CdpJwtParams = {

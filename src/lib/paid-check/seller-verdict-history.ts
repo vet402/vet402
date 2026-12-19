@@ -1,3 +1,7 @@
+// ============================================================
+// PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS、PAID_CHECK_SELLER_HISTORY_MAX_CHANGES、PAID_CHECK_SELLER_HISTORY_DEDUP_WINDOW_MS、PaidCheckSellerHistoryChange、PaidCheckSellerHistory、dedupePaidCheckSellerHistoryChanges、readPaidCheckSellerVerdictHistory を export する。
+// 入口: PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS、PAID_CHECK_SELLER_HISTORY_MAX_CHANGES、PAID_CHECK_SELLER_HISTORY_DEDUP_WINDOW_MS、PaidCheckSellerHistoryChange、PaidCheckSellerHistory、dedupePaidCheckSellerHistoryChanges、readPaidCheckSellerVerdictHistory。
+// ============================================================
 import { desc, eq, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";

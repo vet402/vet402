@@ -1,3 +1,7 @@
+// ============================================================
+// FeedbackEventRow、recordFeedbackEvents、pruneFeedbackEvents、lowerFeedbackCoverageStart を export する。
+// 入口: FeedbackEventRow、recordFeedbackEvents、pruneFeedbackEvents、lowerFeedbackCoverageStart。
+// ============================================================
 import { and, eq, lt, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { feedbackEvents, indexerCheckpoints } from "./schema";

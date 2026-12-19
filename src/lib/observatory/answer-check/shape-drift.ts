@@ -1,3 +1,7 @@
+// ============================================================
+// 応答の AnswerShape を作り、endpoint ごとに基準形と比べて check が shape_drift の判定を返す。
+// 入口: JsonKeyType, AnswerShape, shapeToReadable, answerShapeOf, judgeShapeDriftWithExternalBaseline, checkShapeDrift。
+// ============================================================
 import { answerShapeOf as failureBodyShapeOf } from "@/lib/observatory/answer-shape";
 import {
   binaryKindOfDecodedText,

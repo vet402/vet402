@@ -1,3 +1,7 @@
+// ============================================================
+// getPublicClient、getLogScanClient、getIndexerPublicClient、isValidAddress、parseAgentId、CHAIN_ID を export する。
+// 入口: getPublicClient、getLogScanClient、getIndexerPublicClient、isValidAddress、parseAgentId、CHAIN_ID。
+// ============================================================
 import { createPublicClient, http, type Address } from "viem";
 import { base } from "viem/chains";
 import { BASE_CHAIN_ID } from "./config";

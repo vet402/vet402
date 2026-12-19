@@ -1,3 +1,7 @@
+// ============================================================
+// Constant-time string compare (length-independent via SHA-256).
+// 入口: secureCompare。
+// ============================================================
 import { createHash, timingSafeEqual } from "node:crypto";
 
 /**

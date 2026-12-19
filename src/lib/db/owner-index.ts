@@ -1,3 +1,7 @@
+// ============================================================
+// OWNER_INDEX_CHECKPOINT、AGENT_WALLET_INDEX_CHECKPOINT、INDEX_CATCHUP_MARGIN_BLOCKS、getOwnerIndexerLagThreshold、OwnerIndexerStatus、getIndexerCheckpoint、setIndexerCheckpoint、resetIndexerCheckpoint、ほか 5 個 を export する。
+// 入口: OWNER_INDEX_CHECKPOINT、AGENT_WALLET_INDEX_CHECKPOINT、INDEX_CATCHUP_MARGIN_BLOCKS、getOwnerIndexerLagThreshold、OwnerIndexerStatus、getIndexerCheckpoint、setIndexerCheckpoint、resetIndexerCheckpoint、setIndexerCheckpoints、getIndexerCheckpointWithCursor、getOwnerIndexerStatus、isOwnerIndexCaughtUp、ほか 1 個。
+// ============================================================
 import { count, eq, sql } from "drizzle-orm";
 import type { Address } from "viem";
 import { getDb } from "./client";

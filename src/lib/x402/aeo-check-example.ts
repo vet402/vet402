@@ -1,3 +1,7 @@
+// ============================================================
+// AEO_CHECK_RESPONSE_EXAMPLE、aeoCheckCurlForUrl、AEO_CHECK_CURL_EXAMPLE_COM、AEO_CHECK_CURL_GEDX402 を export する。
+// 入口: AEO_CHECK_RESPONSE_EXAMPLE、aeoCheckCurlForUrl、AEO_CHECK_CURL_EXAMPLE_COM、AEO_CHECK_CURL_GEDX402。
+// ============================================================
 import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
 import { SITE_URL } from "@/lib/site-url";

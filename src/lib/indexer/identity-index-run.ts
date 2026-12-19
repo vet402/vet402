@@ -1,3 +1,7 @@
+// ============================================================
+// IDENTITY_INDEX_LEASE、IDENTITY_INDEX_LEASE_TTL_SECONDS、identityIndexCaughtUp、IdentityIndexSkippedBody、IdentityIndexRunBody、runIdentityIndexes を export する。
+// 入口: IDENTITY_INDEX_LEASE、IDENTITY_INDEX_LEASE_TTL_SECONDS、identityIndexCaughtUp、IdentityIndexSkippedBody、IdentityIndexRunBody、runIdentityIndexes。
+// ============================================================
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { indexAgentWallets, type AgentWalletIndexResult } from "./agent-wallet-indexer";
 import { indexOwnerAgents, type OwnerIndexResult } from "./owner-indexer";

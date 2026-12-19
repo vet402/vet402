@@ -1,3 +1,7 @@
+// ============================================================
+// OperatorOverrideAction、OperatorOverrideEntry、recordOperatorOverride、listOperatorOverrides を export する。
+// 入口: OperatorOverrideAction、OperatorOverrideEntry、recordOperatorOverride、listOperatorOverrides。
+// ============================================================
 import { desc } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
