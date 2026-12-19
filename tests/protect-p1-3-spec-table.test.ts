@@ -27,6 +27,7 @@ type SpecRow = {
   verdict: "ALLOW" | "WARN" | "BLOCK" | null;
   available: boolean;
   reason_code: (typeof SPEC_PROTECT_REASON_CODES)[number];
+  next_reason_code: string;
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   retryable: boolean | null;
   action_kind: "call_mcp_tool" | "call_sdk_protect_pay" | "call_standard_x402" | "select_alternative" | "abort";
@@ -34,11 +35,12 @@ type SpecRow = {
   mode: "session-batch" | "single-order" | null;
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
   unavailableReason: string | null;
+  /** spec_v2.2.md §3.3 (a)(b)(d) line refs */
+  spec_ref: string;
 };
 
 const PLAN_URL = "https://seller.example/v1";
 
-/** Spec-derived rows. Fail-closed rows use score_blocked because that is the only §3.3(e) code whose §3.3(b) steer is abort. */
 const SPEC_TABLE: SpecRow[] = [
   {
     id: "S1 ALLOW registered 2.00 single-order",
@@ -46,6 +48,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: true,
     reason_code: "eligible",
+    next_reason_code: "eligible",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -53,6 +56,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "single-order",
     fee_estimate_basis: "single_order_exact",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L363–364 §3.3(a); L398 §3.3(b) S1",
   },
   {
     id: "S1 ALLOW registered 0.50 boundary single-order",
@@ -60,6 +64,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: true,
     reason_code: "eligible",
+    next_reason_code: "eligible",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -67,6 +72,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "single-order",
     fee_estimate_basis: "single_order_exact",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L363 §3.3(a) 0.50<=amount<=5.00; L398 §3.3(b) S1",
   },
   {
     id: "S1 ALLOW registered 5.00 boundary single-order",
@@ -74,6 +80,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: true,
     reason_code: "eligible",
+    next_reason_code: "eligible",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -81,6 +88,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "single-order",
     fee_estimate_basis: "single_order_exact",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L363 §3.3(a); L398 §3.3(b) S1",
   },
   {
     id: "S1 ALLOW registered 0.37 session-batch",
@@ -88,6 +96,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: true,
     reason_code: "eligible",
+    next_reason_code: "eligible",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -95,6 +104,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "session-batch",
     fee_estimate_basis: "session_batch_1usd_target",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L364 §3.3(a) 0<amount<0.50 session-batch; L398 §3.3(b) S1",
   },
   {
     id: "S2 ALLOW unregistered 2.00",
@@ -102,6 +112,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "seller_not_registered",
+    next_reason_code: "seller_not_registered",
     protect_error_code: null,
     retryable: false,
     action_kind: "call_standard_x402",
@@ -109,6 +120,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "seller_not_registered",
+    spec_ref: "spec_v2.2.md L399 §3.3(b) S2",
   },
   {
     id: "S2 ALLOW unregistered amount unknown still S2",
@@ -116,6 +128,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "seller_not_registered",
+    next_reason_code: "seller_not_registered",
     protect_error_code: null,
     retryable: false,
     action_kind: "call_standard_x402",
@@ -123,6 +136,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "seller_not_registered",
+    spec_ref: "spec_v2.2.md L399 §3.3(b) S2 (verdict preserved without amount)",
   },
   {
     id: "S3 WARN registered 2.00 escrow",
@@ -130,6 +144,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "WARN",
     available: true,
     reason_code: "warn_use_escrow",
+    next_reason_code: "warn_use_escrow",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -137,6 +152,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "single-order",
     fee_estimate_basis: "single_order_exact",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L400 §3.3(b) S3",
   },
   {
     id: "S3 WARN registered 0.37 session-batch",
@@ -144,6 +160,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "WARN",
     available: true,
     reason_code: "warn_use_escrow",
+    next_reason_code: "warn_use_escrow",
     protect_error_code: null,
     retryable: null,
     action_kind: "call_sdk_protect_pay",
@@ -151,6 +168,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: "session-batch",
     fee_estimate_basis: "session_batch_1usd_target",
     unavailableReason: null,
+    spec_ref: "spec_v2.2.md L364 §3.3(a); L400 §3.3(b) S3",
   },
   {
     id: "S4 WARN unregistered 2.00",
@@ -158,6 +176,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "WARN",
     available: false,
     reason_code: "warn_unprotected",
+    next_reason_code: "warn_unprotected",
     protect_error_code: null,
     retryable: false,
     action_kind: "select_alternative",
@@ -165,6 +184,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "warn_unprotected",
+    spec_ref: "spec_v2.2.md L401 §3.3(b) S4",
   },
   {
     id: "S4 WARN unregistered amount unknown still S4",
@@ -172,6 +192,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "WARN",
     available: false,
     reason_code: "warn_unprotected",
+    next_reason_code: "warn_unprotected",
     protect_error_code: null,
     retryable: false,
     action_kind: "select_alternative",
@@ -179,6 +200,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "warn_unprotected",
+    spec_ref: "spec_v2.2.md L401 §3.3(b) S4",
   },
   {
     id: "S5 BLOCK registered 2.00",
@@ -186,6 +208,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "BLOCK",
     available: false,
     reason_code: "score_blocked",
+    next_reason_code: "score_blocked",
     protect_error_code: "E_SCORE_BLOCK",
     retryable: false,
     action_kind: "abort",
@@ -193,6 +216,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "score_blocked",
+    spec_ref: "spec_v2.2.md L402 §3.3(b) S5",
   },
   {
     id: "S5 BLOCK wins over catalog-out and unknown amount",
@@ -206,6 +230,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "BLOCK",
     available: false,
     reason_code: "score_blocked",
+    next_reason_code: "score_blocked",
     protect_error_code: "E_SCORE_BLOCK",
     retryable: false,
     action_kind: "abort",
@@ -213,6 +238,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "score_blocked",
+    spec_ref: "spec_v2.2.md L402 §3.3(b) S5 (BLOCK precedes catalog/amount)",
   },
   {
     id: "S6 ALLOW registered 6.00 above lite max",
@@ -220,6 +246,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "above_lite_max",
+    next_reason_code: "above_lite_max",
     protect_error_code: null,
     retryable: false,
     action_kind: "call_standard_x402",
@@ -227,6 +254,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "above_lite_max",
+    spec_ref: "spec_v2.2.md L365 §3.3(a); L403 §3.3(b) S6 above_lite_max",
   },
   {
     id: "S6 WARN registered 6.00 above lite max",
@@ -234,6 +262,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "WARN",
     available: false,
     reason_code: "above_lite_max",
+    next_reason_code: "above_lite_max",
     protect_error_code: null,
     retryable: false,
     action_kind: "call_standard_x402",
@@ -241,9 +270,10 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "above_lite_max",
+    spec_ref: "spec_v2.2.md L365 §3.3(a); L403 §3.3(b) S6",
   },
   {
-    id: "S6 ALLOW registered 0.20 force single batch-eligible one payment",
+    id: "S6 ALLOW registered 0.20 force single standard x402 only",
     input: {
       recommendation: "ALLOW",
       registered: true,
@@ -254,13 +284,15 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "below_single_min",
+    next_reason_code: "below_single_min",
     protect_error_code: "E_BELOW_SINGLE_MIN",
     retryable: false,
-    action_kind: "call_sdk_protect_pay",
-    payment_kind: "call_sdk_protect_pay",
+    action_kind: "call_standard_x402",
+    payment_kind: "call_standard_x402",
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "below_single_min",
+    spec_ref: "spec_v2.2.md L364 §3.3(a) force-single S6; L403 §3.3(b) call_standard_x402",
   },
   {
     id: "S6 ALLOW unregistered 0.20 force single standard only",
@@ -274,6 +306,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "below_single_min",
+    next_reason_code: "below_single_min",
     protect_error_code: "E_BELOW_SINGLE_MIN",
     retryable: false,
     action_kind: "call_standard_x402",
@@ -281,6 +314,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "below_single_min",
+    spec_ref: "spec_v2.2.md L403 §3.3(b) S6 below_single_min",
   },
   {
     id: "S6 ALLOW registered session uneconomic",
@@ -294,6 +328,7 @@ const SPEC_TABLE: SpecRow[] = [
     verdict: "ALLOW",
     available: false,
     reason_code: "session_uneconomic",
+    next_reason_code: "session_uneconomic",
     protect_error_code: "E_SESSION_UNECONOMIC",
     retryable: true,
     action_kind: "call_standard_x402",
@@ -301,83 +336,95 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "single_order_exact",
     unavailableReason: "session_uneconomic",
+    spec_ref: "spec_v2.2.md L403 §3.3(b) S6 session_uneconomic; L414 §3.3(d) retryable",
   },
   {
     id: "FC catalog-out null verdict abort",
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "warn_unprotected",
+    next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "score_blocked",
+    unavailableReason: "not_in_catalog",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed steer (no §3.3(b) row)",
   },
   {
     id: "FC catalog-out ALLOW registered must not be eligible",
     input: { recommendation: "ALLOW", registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "warn_unprotected",
+    next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "score_blocked",
+    unavailableReason: "not_in_catalog",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (catalog-out, not S1)",
   },
   {
     id: "FC in-catalog recommendation null abort",
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: false, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "warn_unprotected",
+    next_reason_code: "recommendation_unavailable",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "score_blocked",
+    unavailableReason: "recommendation_unavailable",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed (no matrix steer)",
   },
   {
     id: "FC unknown amount ALLOW registered abort",
     input: { recommendation: "ALLOW", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "session_uneconomic",
+    next_reason_code: "amount_unverified",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "score_blocked",
+    unavailableReason: "amount_unverified",
+    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③ unknown_price; L414 §3.3(d) fail-closed",
   },
   {
     id: "FC unknown amount WARN registered abort",
     input: { recommendation: "WARN", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "WARN",
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "session_uneconomic",
+    next_reason_code: "amount_unverified",
     protect_error_code: null,
     retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
     fee_estimate_basis: "unknown_price",
-    unavailableReason: "score_blocked",
+    unavailableReason: "amount_unverified",
+    spec_ref: "spec_v2.2.md L361–362 §3.3(a)③; L414 §3.3(d)",
   },
   {
     id: "FC registry bridge unavailable abort retryable",
     input: "bridge",
     verdict: null,
     available: false,
-    reason_code: "score_blocked",
+    reason_code: "seller_not_registered",
+    next_reason_code: "bridge_unavailable",
     protect_error_code: null,
     retryable: true,
     action_kind: "abort",
@@ -385,6 +432,7 @@ const SPEC_TABLE: SpecRow[] = [
     mode: null,
     fee_estimate_basis: "unknown_price",
     unavailableReason: "bridge_unavailable",
+    spec_ref: "spec_v2.2.md L413–414 §3.3(d) bridge_unavailable retryable",
   },
 ];
 
@@ -397,6 +445,13 @@ function paymentKindsOf(action_kind: string, sdk_call: unknown): string[] {
 
 test("SAFE_PAY_PROTECT_REASON_CODES matches spec §3.3(e) eight values", () => {
   assert.deepEqual([...SAFE_PAY_PROTECT_REASON_CODES], [...SPEC_PROTECT_REASON_CODES]);
+});
+
+test("SPEC_TABLE rows cite spec_v2.2 §3.3", () => {
+  for (const row of SPEC_TABLE) {
+    assert.match(row.spec_ref, /spec_v2\.2\.md L\d+/);
+    assert.match(row.spec_ref, /§3\.3/);
+  }
 });
 
 test("unknown E_PROTECT_UNAVAILABLE reason is not retryable", () => {
@@ -424,7 +479,16 @@ for (const row of SPEC_TABLE) {
     assert.equal(out.protect.mode, row.mode, row.id);
     assert.equal(out.protect.fee_estimate_basis, row.fee_estimate_basis, row.id);
     assert.equal(out.next_action.action_kind, row.action_kind, row.id);
+    assert.equal(out.next_action.reason_code, row.next_reason_code, row.id);
     assert.equal(out.unavailableReason, row.unavailableReason, row.id);
+
+    if (row.reason_code === "score_blocked") {
+      assert.equal(row.verdict, "BLOCK", `${row.id}: score_blocked only when verdict BLOCK`);
+      assert.equal(row.protect_error_code, "E_SCORE_BLOCK", row.id);
+      assert.equal(row.next_reason_code, "score_blocked", row.id);
+    } else {
+      assert.notEqual(row.protect_error_code, "E_SCORE_BLOCK", row.id);
+    }
 
     const payments = paymentKindsOf(out.next_action.action_kind, out.next_action.sdk_call);
     assert.ok(payments.length <= 1, `${row.id} must emit at most one payment instruction, got ${payments.join(",")}`);
@@ -433,6 +497,10 @@ for (const row of SPEC_TABLE) {
       assert.equal(out.next_action.sdk_call, null);
     } else {
       assert.deepEqual(payments, [row.payment_kind]);
+    }
+
+    if (!row.available) {
+      assert.equal(out.next_action.sdk_call, null, `${row.id}: available=false must not emit sdk_call`);
     }
 
     if (row.available) {
@@ -467,9 +535,8 @@ for (const row of SPEC_TABLE) {
     if (row.id.startsWith("FC ")) {
       assert.equal(out.protect.available, false);
       assert.equal(out.next_action.action_kind, "abort");
-      assert.notEqual(out.protect.reason_code, "warn_unprotected");
-      assert.notEqual(out.protect.reason_code, "seller_not_registered");
-      assert.notEqual(out.protect.reason_code, "session_uneconomic");
+      assert.notEqual(out.protect.reason_code, "score_blocked");
+      assert.notEqual(out.next_action.reason_code, "score_blocked");
     }
   });
 }

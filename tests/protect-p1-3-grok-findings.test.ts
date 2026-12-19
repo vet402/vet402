@@ -81,19 +81,21 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.equal(out.protect.available, false);
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
-  assert.equal(out.protect.reason_code, "score_blocked");
-  assert.notEqual(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.next_action.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "eligible");
 });
 
-test("high2: bridge unavailable align protect.reason_code with next_action (not session_uneconomic)", () => {
+test("high2: bridge unavailable steer bridge_unavailable without score_blocked", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "score_blocked");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.protect.protect_error_code, null);
+  assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
+  assert.equal(out.unavailableReason, "bridge_unavailable");
   assert.notEqual(out.protect.reason_code, "session_uneconomic");
-  assert.notEqual(out.protect.reason_code, "seller_not_registered");
 });
 
 test("high3: unknown amount must not set protect.available true for ALLOW registered", () => {
@@ -115,12 +117,14 @@ test("high3: unknown amount protect.reason_code is amount_unverified not below_s
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.protect.reason_code, "score_blocked");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
   assert.notEqual(out.protect.reason_code, "below_single_min");
-  assert.notEqual(out.protect.reason_code, "session_uneconomic");
+  assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.reason_code, "amount_unverified");
+  assert.equal(out.unavailableReason, "amount_unverified");
 });
 
 test("high3: WARN unregistered with null amount keeps warn_unprotected (not early below_single_min)", () => {
@@ -175,33 +179,30 @@ test("high4: live402AmountUsdForPlan ignores non-matching payTo rows", async () 
 });
 
 test("medium5: S2 lists find_x402_sellers with protect_supported alongside standard x402", () => {
-  const out = evaluateProtectPlan({ recommendation: "ALLOW", registered: false, amountUsd: 2 });
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: false,
+    amountUsd: 2,
+    planUrl: "https://api.exa.ai/search",
+  });
   assert.equal(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.mcp_tool, "find_x402_sellers");
   assert.equal(out.next_action.mcp_args?.protect_supported, true);
+  assert.equal(out.next_action.mcp_args?.query, "api.exa.ai");
 });
 
-test("m3: force_single_order below min must expose only one payment steer when batch-eligible", () => {
+test("m3: force_single_order below min with available=false must not call_sdk_protect_pay", () => {
   const out = evaluateProtectPlan({
     recommendation: "ALLOW",
     registered: true,
     amountUsd: 0.2,
     forceSingleOrder: true,
   });
+  assert.equal(out.protect.available, false);
   assert.equal(out.protect.reason_code, "below_single_min");
-  const kind = out.next_action.action_kind;
-  assert.notEqual(
-    kind === "call_standard_x402" && out.next_action.sdk_call !== null,
-    true,
-    "must not combine standard x402 and protect_pay sdk_call (double-pay risk)",
-  );
-  if (kind === "call_sdk_protect_pay") {
-    assert.equal(out.next_action.sdk_call?.mode, "session-batch");
-    assert.equal(out.next_action.mcp_tool, null);
-  } else {
-    assert.equal(kind, "call_standard_x402");
-    assert.equal(out.next_action.sdk_call, null);
-  }
+  assert.equal(out.next_action.action_kind, "call_standard_x402");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.equal(out.next_action.protect_recommended, false);
 });
 
 test("m3: force_single_order below min without batch eligibility uses standard x402 only", () => {
@@ -246,7 +247,9 @@ test("m2: catalog listing without verdict is not labeled not_in_catalog", () => 
   });
   assert.equal(out.next_action.action_kind, "abort");
   assert.notEqual(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.protect.reason_code, "score_blocked");
+  assert.equal(out.next_action.reason_code, "recommendation_unavailable");
+  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
 });
 
@@ -257,14 +260,14 @@ test("m4: amount_unverified is retryable for require-mode unavailable", () => {
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.unavailableReason, "score_blocked");
+  assert.equal(out.unavailableReason, "amount_unverified");
   assert.equal(protectUnavailableRetryable("amount_unverified"), false);
-  const body = protectUnavailableBody("score_blocked");
+  const body = protectUnavailableBody("amount_unverified");
   assert.equal(body.retryable, false);
   assert.equal(body.retry_after_seconds, null);
 });
 
-test("low7: S3 warn_use_escrow sdk_call includes session budget ceiling", () => {
+test("low7: S3 warn_use_escrow sdk_call shape matches §3.3.4 schema", () => {
   const out = evaluateProtectPlan({ recommendation: "WARN", registered: true, amountUsd: 2 });
   assert.equal(out.protect.reason_code, "warn_use_escrow");
   assert.deepEqual(Object.keys(out.next_action.sdk_call ?? {}).sort(), ["method", "mode", "package"]);

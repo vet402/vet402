@@ -12,7 +12,10 @@ export type ProtectUnavailableReasonCode =
   | "session_uneconomic"
   | "below_single_min"
   | "above_lite_max"
-  | "bridge_unavailable";
+  | "bridge_unavailable"
+  | "amount_unverified"
+  | "not_in_catalog"
+  | "recommendation_unavailable";
 
 const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set(["session_uneconomic", "bridge_unavailable"]);
 

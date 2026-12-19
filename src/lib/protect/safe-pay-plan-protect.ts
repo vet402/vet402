@@ -226,6 +226,7 @@ function nextFor(
   };
 }
 
+/** Plan hostname seeds find_x402_sellers (spec §3.4(b); same host as listing). */
 function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, unknown> {
   const args: Record<string, unknown> = { protect_supported: true };
   if (!planUrl) return args;
@@ -238,18 +239,22 @@ function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, u
   return args;
 }
 
-/** Fail-closed: no §3.3(b) pay row. score_blocked is the only §3.3(e) code whose matrix steer is abort. */
-function failClosedAbort(): ProtectPlanEval {
+/** Fail-closed abort when there is no §3.3(b) pay row. Matrix reason stays on eight-value enum; steer may differ. */
+function abortOutsideMatrix(
+  matrixReason: SafePayProtectBlock["reason_code"],
+  steerReason: string,
+  unavailableReason: ProtectUnavailableReasonCode,
+): ProtectPlanEval {
   return {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "score_blocked",
+      reason_code: matrixReason,
       protect_error_code: null,
       ...unknownFeeFields(),
     }),
-    next_action: nextFor("abort", "score_blocked", false, null),
-    unavailableReason: "score_blocked",
+    next_action: nextFor("abort", steerReason, false, null),
+    unavailableReason,
   };
 }
 
@@ -272,11 +277,15 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.notInCatalog) {
-    return failClosedAbort();
+    return abortOutsideMatrix("warn_unprotected", "not_in_catalog", "not_in_catalog");
   }
 
   if (input.recommendation === null) {
-    return failClosedAbort();
+    return abortOutsideMatrix(
+      "warn_unprotected",
+      "recommendation_unavailable",
+      "recommendation_unavailable",
+    );
   }
 
   if (input.amountUsd === null) {
@@ -312,7 +321,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         unavailableReason: "seller_not_registered",
       };
     }
-    return failClosedAbort();
+    return abortOutsideMatrix("session_uneconomic", "amount_unverified", "amount_unverified");
   }
 
   const feesUnknown = false;
@@ -332,7 +341,6 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.forceSingleOrder && input.amountUsd < SINGLE_ORDER_MIN_USD) {
-    const batchEligible = sessionOk && input.recommendation === "ALLOW" && input.registered;
     const protectFields = baseProtectFields({
       available: false,
       mode: null,
@@ -340,13 +348,6 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       protect_error_code: "E_BELOW_SINGLE_MIN",
       ...feeFieldsForAmount(input.amountUsd, "single-order"),
     });
-    if (batchEligible) {
-      return {
-        protect: protectFields,
-        next_action: nextFor("call_sdk_protect_pay", "below_single_min", true, "session-batch"),
-        unavailableReason: "below_single_min",
-      };
-    }
     return {
       protect: protectFields,
       next_action: nextFor("call_standard_x402", "below_single_min", false, null),
@@ -436,7 +437,11 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  return failClosedAbort();
+  return abortOutsideMatrix(
+    "warn_unprotected",
+    "recommendation_unavailable",
+    "recommendation_unavailable",
+  );
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
@@ -445,7 +450,7 @@ export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
     protect: baseProtectFields({
       available: false,
       mode: null,
-      reason_code: "score_blocked",
+      reason_code: "seller_not_registered",
       protect_error_code: null,
       ...unknownFeeFields(),
     }),

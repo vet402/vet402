@@ -301,7 +301,7 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
 
-/** Spec v2.2 §3.3(e) six-state matrix reason_code enum (eight values). */
+/** Spec v2.2 §3.3(e) six-state matrix reason_code enum (eight values). Steer-only codes (e.g. bridge_unavailable) live on next_action / E_PROTECT_UNAVAILABLE. */
 export const SAFE_PAY_PROTECT_REASON_CODES = [
   "eligible",
   "seller_not_registered",
