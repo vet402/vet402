@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/mandate.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "adapter_kind",
+    "chain_id",
+    "nonce",
+    "principal_commitment",
+    "delegate_agent",
+    "disclosure_mode",
+    "proof_system",
+    "budget_commitment",
+    "zk_proof_hex",
+    "allowed_origins_hash",
+    "requires_refundability",
+    "revocation_source",
+    "issued_at",
+    "expires_at",
+    "signature"
+  ],
+  "properties": {
+    "type": { "const": "mandate.v1" },
+    "adapter_kind": { "type": "string", "enum": ["erc7710", "erc7715", "ap2_intent_v0"] },
+    "chain_id": { "type": "string", "pattern": "^[a-z0-9-]+:[a-zA-Z0-9-]+$" },
+    "nonce": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "principal_commitment": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "delegate_agent": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" },
+    "disclosure_mode": { "type": "string", "enum": ["minimal", "zk_range_proof"] },
+    "proof_system": { "type": "string", "enum": ["none", "groth16_bn254", "bulletproofs_ristretto255", "plonk_bn254"] },
+    "budget_commitment": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "zk_proof_hex": { "type": ["string", "null"], "pattern": "^0x(?:[0-9a-fA-F]{2})+$", "maxLength": 8194 },
+    "allowed_origins_hash": { "type": ["string", "null"], "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "requires_refundability": { "type": "boolean" },
+    "revocation_source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "locator"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["onchain_erc7710", "https_signed_list"] },
+        "locator": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" },
+    "signature": { "type": "string", "pattern": "^0x(?:[0-9a-fA-F]{2})+$", "minLength": 132, "maxLength": 16386 }
+  }
+}

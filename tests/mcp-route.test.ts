@@ -310,6 +310,20 @@ test("PRICE_REFERENCE_ENABLED=true のとき tools/list に get_price_reference 
   }
 });
 
+test("MANDATE_VERIFY_ENABLED=true のとき tools/list に verify_mandate が載る", async () => {
+  const prev = process.env.MANDATE_VERIFY_ENABLED;
+  process.env.MANDATE_VERIFY_ENABLED = "true";
+  try {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+    assert.equal(l.res.status, 200);
+    const names = (l.json.result as { tools: ToolDef[] }).tools.map((t) => t.name);
+    assert.ok(names.includes("verify_mandate"));
+  } finally {
+    if (prev === undefined) delete process.env.MANDATE_VERIFY_ENABLED;
+    else process.env.MANDATE_VERIFY_ENABLED = prev;
+  }
+});
+
 test("PROTECT_AGREED_TERMS_ENABLED=true のとき tools/list に verify_agreed_terms が載る", async () => {
   const prev = process.env.PROTECT_AGREED_TERMS_ENABLED;
   process.env.PROTECT_AGREED_TERMS_ENABLED = "true";

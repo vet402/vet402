@@ -480,6 +480,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "valid": true, "reason_code": "parent_order_ref_valid", "checked_at": "…", "parent_commitment": "0x…" }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/mandate/verify",
+    note: "P3-1 mandate.v1 verification. Keyless when MANDATE_VERIFY_ENABLED is on (default off returns 403 mandate_verify_disabled). Body matches verify_mandate_io.v1 request. Bodies over 64 KiB return 413 body_too_large. Production issuer check stays fail-closed because mandate.v1 has no principal address, so the example body returns valid false and reason_code mandate_signature_invalid. 60 requests per minute per IP. Does not execute payments.",
+    request: `{ "mandate": { "type": "mandate.v1", "adapter_kind": "ap2_intent_v0", "chain_id": "eip155:8453", "nonce": "0x1111111111111111111111111111111111111111111111111111111111111111", "principal_commitment": "0x2222222222222222222222222222222222222222222222222222222222222222", "delegate_agent": "0x70997970c51812dc3a010c7d01b50e0d17dc79c8", "disclosure_mode": "minimal", "proof_system": "none", "budget_commitment": "0x57377abe2e22493537cc0402a3bf708749862e142ebbca1a17398988d10b6d03", "zk_proof_hex": null, "allowed_origins_hash": "0x9437f43cf55c13ced64192f7072897dffd9ab55679097ec0af97d4d6d3bc33bd", "requires_refundability": true, "revocation_source": { "kind": "https_signed_list", "locator": "https://issuer.example/mandate-revocations.json" }, "issued_at": "2026-01-01T00:00:00.000Z", "expires_at": "2027-01-01T00:00:00.000Z", "signature": "0x9e40185fb18d2543559871533dee4d6dea6a4b0a7c162b2da46c649c5fda5d1d05a252a1b004075a1b1a442c292975683cfc6f63c3c96b23cfccdaf2cae3b4231b" }, "requested_amount_base": "500000", "target_origin": "https://seller.example" }`,
+    response: `{ "valid": false, "revoked": null, "within_budget": null, "origin_allowed": null, "requires_refundability": null, "reason_code": "mandate_signature_invalid", "retryable": false, "checked_at": "…" }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/protect-bridge/trust?origin=seller.example",
     note: "vet402 Protect bridge read. Requires Bearer PROTECT_VET402_API_KEY (issued to the Protect service, no paid credits). Returns a signed vet402_trust.v1 view built from vet402 measurements for origin (hostname or https URL), optional payTo and chain (default eip155:8453). UNKNOWN means no catalog record, not a bridge failure. Errors use { code, message } with E_BAD_REQUEST, E_UNAUTHORIZED, E_RATE_LIMITED or E_BRIDGE_UNAVAILABLE. 600 reads per minute per caller IP.",
