@@ -350,6 +350,67 @@ test("review low 6: flag-off bridge does not reveal enablement before auth", asy
   assert.equal(noKeyText.includes("E_UNAUTHORIZED"), false);
 });
 
+test("review mid 1: flag-on bridge auth failure is identical whether JWKS is empty or present", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  setEnv("PROTECT_VET402_API_KEY", BRIDGE_KEY);
+  const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
+
+  async function post(auth: string | undefined, ip: string) {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-real-ip": ip };
+    if (auth) headers.authorization = `Bearer ${auth}`;
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+        method: "POST",
+        headers,
+        body: "{}",
+      }),
+    );
+    return { status: res.status, body: await res.text() };
+  }
+
+  setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", undefined);
+  const noKeyEmpty = await post(undefined, "203.0.113.61");
+  const badKeyEmpty = await post("wrong-key", "203.0.113.62");
+
+  setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", JWKS);
+  const noKeyJwks = await post(undefined, "203.0.113.63");
+  const badKeyJwks = await post("wrong-key", "203.0.113.64");
+
+  assert.equal(noKeyEmpty.status, 401);
+  assert.equal(badKeyEmpty.status, 401);
+  assert.equal(noKeyEmpty.status, noKeyJwks.status);
+  assert.equal(badKeyEmpty.status, badKeyJwks.status);
+  assert.equal(noKeyEmpty.body, noKeyJwks.body);
+  assert.equal(badKeyEmpty.body, badKeyJwks.body);
+  assert.equal(noKeyEmpty.body.includes("E_BRIDGE_UNAVAILABLE"), false);
+  assert.equal(noKeyEmpty.body.includes("not enabled"), false);
+  assert.equal(noKeyEmpty.body.includes("JWKS"), false);
+});
+
+test("review mid 1: after auth, empty JWKS is a temporary failure with a reason", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  setEnv("PROTECT_VET402_API_KEY", BRIDGE_KEY);
+  setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", JSON.stringify({ keys: [] }));
+  const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${BRIDGE_KEY}`,
+        "x-real-ip": "203.0.113.65",
+      },
+      body: "{}",
+    }),
+  );
+  assert.equal(res.status, 503);
+  const json = (await res.json()) as { code?: string; message?: string };
+  assert.equal(json.code, "E_BRIDGE_UNAVAILABLE");
+  assert.equal(typeof json.message, "string");
+  assert.ok((json.message ?? "").length > 0);
+  assert.equal((json.message ?? "").includes("not enabled"), false);
+});
+
 test("review mid 4: public POST body over 64 KiB is 413", async () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
   const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");

@@ -62,11 +62,11 @@ export async function POST(request: NextRequest) {
   if (!raw.ok) {
     return bridgeErrorResponse(413, "E_PAYLOAD_TOO_LARGE", "Request body too large.");
   }
-  if (!(await protectAgreedTermsBridgeReady())) {
-    return bridgeErrorResponse(503, "E_BRIDGE_UNAVAILABLE", "AgreedTerms evaluate is not enabled.");
-  }
   if (!authorizeProtectBridge(request)) {
     return bridgeErrorResponse(401, "E_UNAUTHORIZED", "Missing or invalid API key.");
+  }
+  if (!(await protectAgreedTermsBridgeReady())) {
+    return bridgeErrorResponse(503, "E_BRIDGE_UNAVAILABLE", "AgreedTerms evaluate signing keys are unavailable.");
   }
   const limited = await rateLimitRead(request);
   const rlHeaders = ipRateLimitHeaders(limited);
