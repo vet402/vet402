@@ -211,6 +211,9 @@ test("seller funnel events are in SITE_EVENTS", () => {
     "waitlist_submit_ok",
     "waitlist_submit_failed",
     "seller_plan_host_view",
+    "seller_plan_proof_issued",
+    "seller_plan_proof_confirmed",
+    "seller_plan_paid",
   ]) {
     assert.ok(SITE_EVENTS.includes(name as (typeof SITE_EVENTS)[number]), name);
   }

@@ -84,6 +84,10 @@ export const SITE_EVENTS = [
   "waitlist_submit_failed",
   // 2026-12-19: /sellers/plan?host= で一覧にある host だけ。source はその host（参照元ラベルではない）。公開集計には出さない。
   "seller_plan_host_view",
+  // 2026-12-19: browser seller-plan funnel on /sellers/plan?host=. source is the host; not in public aggregates.
+  "seller_plan_proof_issued",
+  "seller_plan_proof_confirmed",
+  "seller_plan_paid",
 ] as const;
 
 /** home_result_state: stored in `source` (state word only, not a referrer host). */
@@ -379,6 +383,47 @@ async function upsertSellerPlanHostView(host: string, now: Date): Promise<void> 
     return;
   }
   await upsertSiteEvent("seller_plan_host_view", "/sellers/plan", host, now);
+}
+
+const SELLER_PLAN_FUNNEL_EVENTS = new Set([
+  "seller_plan_proof_issued",
+  "seller_plan_proof_confirmed",
+  "seller_plan_paid",
+]);
+
+/**
+ * seller_plan_proof_* and seller_plan_paid on /sellers/plan?host=. Same host gate as seller_plan_host_view.
+ */
+export function recordSellerPlanFunnelStep(pathRaw: string, refRaw: string, event: string): void {
+  try {
+    if (!SELLER_PLAN_FUNNEL_EVENTS.has(event)) return;
+    const host = sellerPlanHostViewHost(pathRaw, refRaw);
+    if (!host) return;
+    const now = new Date();
+    runAfterResponse(() => upsertSellerPlanFunnelStep(host, event, now));
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_funnel.schedule")(error);
+  }
+}
+
+async function upsertSellerPlanFunnelStep(host: string, event: string, now: Date): Promise<void> {
+  let db: ReturnType<typeof getDb>;
+  try {
+    db = getDb();
+  } catch (error) {
+    logAndSwallowSafe("seller_plan_funnel.record")(error);
+    return;
+  }
+  if (!db) return;
+  try {
+    const listed = await readSellerHostListed(db, host);
+    if (!listed) return;
+  } catch (error) {
+    if (isMissingSchemaError(error)) return;
+    logAndSwallowSafe("seller_plan_funnel.list")(error);
+    return;
+  }
+  await upsertSiteEvent(event, "/sellers/plan", host, now);
 }
 
 async function upsertSellerPageView(host: string, now: Date): Promise<void> {

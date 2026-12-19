@@ -14,6 +14,7 @@ import {
   homeResultStateSource,
   pathGroup,
   recordSellerPageView,
+  recordSellerPlanFunnelStep,
   recordSellerPlanHostView,
   recordSiteEvent,
   shouldCount,
@@ -59,6 +60,11 @@ export async function POST(request: NextRequest) {
 
   if (event === "seller_plan_host_view") {
     recordSellerPlanHostView(pathRaw, refRaw);
+    return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
+  }
+
+  if (event === "seller_plan_proof_issued" || event === "seller_plan_proof_confirmed" || event === "seller_plan_paid") {
+    recordSellerPlanFunnelStep(pathRaw, refRaw, event);
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
 
