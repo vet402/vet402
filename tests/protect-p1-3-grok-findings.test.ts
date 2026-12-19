@@ -10,7 +10,9 @@ import {
   live402AmountUsdForPlan,
 } from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanOf } from "@/lib/mcp/tools";
+import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/mcp/schemas";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -174,7 +176,7 @@ test("medium5: S2 lists find_x402_sellers with protect_supported alongside stand
   assert.deepEqual(out.next_action.mcp_args, { protect_supported: true });
 });
 
-test("medium6: force_single_order below min still shows session-batch sdk_call when batch-eligible", () => {
+test("m3: force_single_order below min must expose only one payment steer when batch-eligible", () => {
   const out = evaluateProtectPlan({
     recommendation: "ALLOW",
     registered: true,
@@ -182,10 +184,78 @@ test("medium6: force_single_order below min still shows session-batch sdk_call w
     forceSingleOrder: true,
   });
   assert.equal(out.protect.reason_code, "below_single_min");
+  const kind = out.next_action.action_kind;
+  assert.notEqual(
+    kind === "call_standard_x402" && out.next_action.sdk_call !== null,
+    true,
+    "must not combine standard x402 and protect_pay sdk_call (double-pay risk)",
+  );
+  if (kind === "call_sdk_protect_pay") {
+    assert.equal(out.next_action.sdk_call?.mode, "session-batch");
+    assert.equal(out.next_action.mcp_tool, null);
+  } else {
+    assert.equal(kind, "call_standard_x402");
+    assert.equal(out.next_action.sdk_call, null);
+  }
+});
+
+test("m3: force_single_order below min without batch eligibility uses standard x402 only", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: false,
+    amountUsd: 0.2,
+    forceSingleOrder: true,
+  });
   assert.equal(out.next_action.action_kind, "call_standard_x402");
-  assert.ok(out.next_action.sdk_call);
-  assert.equal(out.next_action.sdk_call?.mode, "session-batch");
-  assert.equal(out.next_action.protect_recommended, false);
+  assert.equal(out.next_action.sdk_call, null);
+});
+
+test("m1: SAFE_PAY_PROTECT_REASON_CODES are spec §3.3(e) matrix eight only", () => {
+  assert.deepEqual([...SAFE_PAY_PROTECT_REASON_CODES], [
+    "eligible",
+    "seller_not_registered",
+    "warn_use_escrow",
+    "warn_unprotected",
+    "score_blocked",
+    "session_uneconomic",
+    "below_single_min",
+    "above_lite_max",
+  ]);
+});
+
+const MATRIX_PROTECT = new Set(SAFE_PAY_PROTECT_REASON_CODES);
+
+test("m1: protect.reason_code stays on matrix enum for steer-only bridge abort", () => {
+  const out = evaluateProtectBridgeUnavailable();
+  assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
+  assert.equal(out.next_action.reason_code, "bridge_unavailable");
+});
+
+test("m2: catalog listing without verdict is not labeled not_in_catalog", () => {
+  const out = evaluateProtectPlan({
+    recommendation: null,
+    notInCatalog: false,
+    registered: true,
+    amountUsd: 2,
+    planUrl: "https://seller.example/v1",
+  });
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.notEqual(out.next_action.reason_code, "not_in_catalog");
+  assert.equal(out.next_action.reason_code, "recommendation_unavailable");
+  assert.ok(MATRIX_PROTECT.has(out.protect.reason_code));
+});
+
+test("m4: amount_unverified is retryable for require-mode unavailable", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: true,
+    amountUsd: null,
+    planUrl: "https://seller.example/v1",
+  });
+  assert.equal(out.unavailableReason, "amount_unverified");
+  const body = protectUnavailableBody("amount_unverified");
+  assert.equal(body.retryable, true);
+  assert.equal(body.retry_after_seconds, 30);
 });
 
 test("low7: S3 warn_use_escrow sdk_call includes session budget ceiling", () => {
