@@ -16,6 +16,7 @@ export const MCP_TOOLS_LIST_FLAGS_OFF = [
   "SAFE_PAY_PLAN_PROTECT_ENABLED",
   "PROTECT_LITE_SESSION_ECONOMIC",
   "PROTECT_DECLARATION_V2_ENABLED",
+  "PROTECT_AGREED_TERMS_ENABLED",
 ] as const;
 
 /** tools/list entries that P1-3 changes when flags are on; must match origin/main when flags are off. */

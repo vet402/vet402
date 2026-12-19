@@ -68,6 +68,13 @@ export const TOOL_TEXT = {
       "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
+  verify_agreed_terms: {
+    title: "Verify negotiated AgreedTerms signatures",
+    description:
+      "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, and payment_info_max_amount_base. " +
+      "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
+      "Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key.",
+  },
   get_agent_trust_profile: {
     title: "Signed agent delivery and Protect profile",
     description:
@@ -275,6 +282,10 @@ export const ERROR_TEXT = {
   missing_query: "Pass at least one of agentId, origin, or payTo.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
+  agreed_terms_disabled:
+    "verify_agreed_terms is off until PROTECT_AGREED_TERMS_ENABLED is on (same switch as POST /api/v1/verify-agreed-terms).",
+  invalid_agreed_terms_request:
+    "agreed_terms must be agreed_terms.v1 with valid hex fields. capture_amount_base and payment_info_max_amount_base must be decimal base-unit strings.",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

@@ -607,6 +607,46 @@ export const getAgentTrustProfileOutput = z
   })
   .strict();
 
+const agreedTermsMessageMcpSchema = z
+  .object({
+    paymentInfoHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    price: z.string().regex(/^[0-9]+$/),
+    declarationHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    deadline: z.string().regex(/^[0-9]+$/),
+    buyerAgent: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    sellerAgreementKey: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    quoteRef: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    chainId: z.string().regex(/^[0-9]+$/),
+  })
+  .strict();
+
+export const verifyAgreedTermsInput = z.object({
+  agreed_terms: z
+    .object({
+      type: z.literal("agreed_terms.v1"),
+      message: agreedTermsMessageMcpSchema,
+      buyer_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+      seller_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+    })
+    .strict(),
+  capture_amount_base: z.string().regex(/^[0-9]+$/),
+  payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
+  payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  now_unix: z.number().int().min(0).optional(),
+});
+
+export const verifyAgreedTermsOutput = z
+  .object({
+    valid: z.boolean(),
+    reason_code: z.string(),
+    protect_error_code: z.string().nullable(),
+    within_price_bounds: z.boolean().nullable(),
+    buyer_signature_ok: z.boolean().nullable(),
+    seller_signature_ok: z.boolean().nullable(),
+    checked_at: z.string(),
+  })
+  .strict();
+
 export const decisionHostRefundsSchema = z
   .object({
     window_days: z.number().int(),
