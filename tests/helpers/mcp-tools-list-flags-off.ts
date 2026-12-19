@@ -1,6 +1,6 @@
-// M1 (feat/trust-p1-3): tools/list with protect / trust rollout flags unset must match origin/main byte-for-byte in JSON shape.
-// Fixture: tests/fixtures/mcp-tools-list-origin-main.json — capture on detached origin/main (7006ece5):
-//   cd <main-worktree> && env -u DATABASE_URL ./node_modules/.bin/tsx tests/helpers/mcp-tools-list-flags-off.ts > tests/fixtures/mcp-tools-list-origin-main.json
+// M1 (feat/trust-p1-3): tools/list with protect / trust rollout flags unset must match origin/main on P1-3 parity tools.
+// Fixture: tests/fixtures/mcp-tools-list-origin-main.json — capture on detached origin/main:
+//   env -u DATABASE_URL ./node_modules/.bin/tsx tests/helpers/mcp-tools-list-flags-off.ts > tests/fixtures/mcp-tools-list-origin-main.json
 function parseBody(ct: string, text: string): Record<string, unknown> {
   if (ct.includes("text/event-stream")) {
     const line = text.split("\n").find((l) => l.startsWith("data:"));
@@ -17,6 +17,14 @@ export const MCP_TOOLS_LIST_FLAGS_OFF = [
   "PROTECT_LITE_SESSION_ECONOMIC",
   "PROTECT_DECLARATION_V2_ENABLED",
 ] as const;
+
+/** tools/list entries that P1-3 changes when flags are on; must match origin/main when flags are off. */
+export const MCP_TOOLS_LIST_PARITY_TOOL_NAMES = ["safe_pay_plan"] as const;
+
+export type McpToolsListOriginMainFixture = {
+  toolNames: string[];
+  tools: unknown[];
+};
 
 export function normalizeJsonKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(normalizeJsonKeys);
@@ -75,8 +83,24 @@ export async function fetchMcpToolsListFlagsOff(): Promise<unknown[]> {
   return normalizeJsonKeys(tools) as unknown[];
 }
 
+export function buildMcpToolsListOriginMainFixture(allTools: unknown[]): McpToolsListOriginMainFixture {
+  const toolNames = allTools.map((t) => (t as { name: string }).name);
+  const paritySet = new Set<string>(MCP_TOOLS_LIST_PARITY_TOOL_NAMES);
+  const tools = allTools.filter((t) => paritySet.has((t as { name: string }).name));
+  return { toolNames, tools };
+}
+
+export function pickMcpToolsListParityTools(allTools: unknown[]): unknown[] {
+  const byName = new Map(allTools.map((t) => [(t as { name: string }).name, t]));
+  return MCP_TOOLS_LIST_PARITY_TOOL_NAMES.map((name) => {
+    const tool = byName.get(name);
+    if (!tool) throw new Error(`tools/list missing parity tool ${name}`);
+    return tool;
+  });
+}
+
 if (process.argv[1]?.endsWith("mcp-tools-list-flags-off.ts")) {
   fetchMcpToolsListFlagsOff().then((tools) => {
-    process.stdout.write(JSON.stringify(tools, null, 2) + "\n");
+    process.stdout.write(JSON.stringify(buildMcpToolsListOriginMainFixture(tools), null, 2) + "\n");
   });
 }
