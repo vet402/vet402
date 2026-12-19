@@ -11,7 +11,7 @@ const read = (p: string) => readFileSync(p, "utf8");
 test("coverage ORDER BY: hostSpread が受取より先（受取が違うホストでも交互に届く）", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const sql = flat(new PgDialect().sqlToQuery(l0OrderBy("coverage")).sql);
-  const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(split_part");
+  const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(regexp_replace(split_part(e.resource_key");
   const receipt = sql.indexOf("hr.receipt");
   assert.ok(spread >= 0 && receipt > spread, sql);
   assert.ok(sql.indexOf("DESC", receipt) > receipt, sql);
@@ -70,4 +70,19 @@ test("受取キー: 生行だけのホストと日次だけのホストが同額
   assert.match(cte, /FROM settlements s/);
   assert.match(cte, /FROM settlement_daily sd/);
   assert.match(cte, /GROUP BY host/);
+});
+
+test("受取 CTE: 同一 endpoint・日が生行と日次の両方にあるとき生行は数えない（二重計上の再現）", async () => {
+  const { l0CoverageHostReceiptCteSql } = await import("@/lib/observatory/coverage");
+  const cte = flat(new PgDialect().sqlToQuery(l0CoverageHostReceiptCteSql(true)).sql);
+  assert.match(cte, /NOT EXISTS \(\s*SELECT 1 FROM settlement_daily sd_ov/);
+  assert.match(cte, /sd_ov\.endpoint_id = s\.endpoint_id/);
+  assert.match(cte, /sd_ov\.day = /);
+});
+
+test("coverage hostSpread は受取 JOIN と同じ censusHost(resource_key) 単位", async () => {
+  const { l0OrderBy } = await import("@/lib/observatory/coverage");
+  const sql = flat(new PgDialect().sqlToQuery(l0OrderBy("coverage")).sql);
+  assert.match(sql, /PARTITION BY lower\(regexp_replace\(split_part\(e\.resource_key, '\/', 1\), ':\[0-9\]\+\$', ''\)\)/);
+  assert.doesNotMatch(sql, /PARTITION BY lower\(split_part\(split_part\(e\.resource_url/);
 });

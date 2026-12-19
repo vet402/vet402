@@ -15,7 +15,7 @@ test("列の先頭: 未測定は窓の外の古い測定より前の段", () => 
 test("coverage の ORDER BY: hostSpread のあと 30 日受取（同順位の重み）", async () => {
   const { l0OrderBy } = await import("@/lib/observatory/coverage");
   const sql = new PgDialect().sqlToQuery(l0OrderBy("coverage")).sql.replace(/\s+/g, " ");
-  const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(split_part");
+  const spread = sql.indexOf("row_number() OVER (PARTITION BY lower(regexp_replace(split_part(e.resource_key");
   const receipt = sql.indexOf("hr.receipt");
   assert.ok(spread >= 0 && receipt > spread, sql);
 });
