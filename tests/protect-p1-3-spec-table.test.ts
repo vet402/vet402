@@ -378,7 +378,7 @@ const SPEC_TABLE: SpecRow[] = [
     reason_code: "recommendation_unavailable",
     next_reason_code: "recommendation_unavailable",
     protect_error_code: null,
-    retryable: true,
+    retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
@@ -394,7 +394,7 @@ const SPEC_TABLE: SpecRow[] = [
     reason_code: "amount_unknown",
     next_reason_code: "amount_unknown",
     protect_error_code: null,
-    retryable: true,
+    retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
@@ -410,7 +410,7 @@ const SPEC_TABLE: SpecRow[] = [
     reason_code: "amount_unknown",
     next_reason_code: "amount_unknown",
     protect_error_code: null,
-    retryable: true,
+    retryable: false,
     action_kind: "abort",
     payment_kind: null,
     mode: null,
@@ -455,9 +455,9 @@ test("SPEC_TABLE rows cite spec_v2.2 §3.3", () => {
 });
 
 test("unknown E_PROTECT_UNAVAILABLE reason is not retryable", () => {
-  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
-  assert.equal(protectUnavailableRetryable("amount_unknown"), true);
-  assert.equal(protectUnavailableRetryable("recommendation_unavailable"), true);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  assert.equal(protectUnavailableRetryable("amount_unknown"), false);
+  assert.equal(protectUnavailableRetryable("recommendation_unavailable"), false);
   assert.equal(protectUnavailableRetryable("not_in_catalog"), false);
   assert.equal(protectUnavailableRetryable("unknown_reason"), false);
   assert.equal(protectUnavailableBody("session_uneconomic").retryable, true);

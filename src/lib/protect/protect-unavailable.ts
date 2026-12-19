@@ -21,9 +21,6 @@ export type ProtectUnavailableReasonCode =
 const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set([
   "session_uneconomic",
   "bridge_unavailable",
-  "amount_unknown",
-  "amount_unverified",
-  "recommendation_unavailable",
 ]);
 
 export type ProtectUnavailableBody = {

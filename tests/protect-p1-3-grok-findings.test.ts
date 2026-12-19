@@ -8,6 +8,7 @@ import {
   evaluateProtectBridgeUnavailable,
   evaluateProtectPlan,
   live402AmountUsdForPlan,
+  resolveProtectPlanAmount,
 } from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanOf } from "@/lib/mcp/tools";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/mcp/schemas";
@@ -259,7 +260,7 @@ test("m2: catalog listing without verdict is not labeled not_in_catalog", () => 
   assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), false);
 });
 
-test("m4: amount_unverified is retryable for require-mode unavailable (R09)", () => {
+test("m4: amount_unverified is not retryable for require-mode unavailable (R09, spec 414)", () => {
   const out = evaluateProtectPlan({
     recommendation: "ALLOW",
     registered: true,
@@ -268,10 +269,10 @@ test("m4: amount_unverified is retryable for require-mode unavailable (R09)", ()
     planUrl: "https://seller.example/v1",
   });
   assert.equal(out.unavailableReason, "amount_unverified");
-  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
   const body = protectUnavailableBody("amount_unverified");
-  assert.equal(body.retryable, true);
-  assert.equal(body.retry_after_seconds, 30);
+  assert.equal(body.retryable, false);
+  assert.equal(body.retry_after_seconds, null);
 });
 
 test("low7: S3 warn_use_escrow sdk_call shape matches §3.3.4 schema", () => {
@@ -291,4 +292,118 @@ test("high1 integration: attachSafePayProtect not_in_catalog does not recommend 
     registry: { ok: true, active: new Map() },
   });
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
+});
+
+const LIVE_PAY = "0x1111111111111111111111111111111111111111";
+const LIVE_PUBLIC = [{ address: "93.184.216.34", family: 4 as const }];
+
+function live402Deps(onFetch?: () => void) {
+  return {
+    fetchImpl: async () => {
+      onFetch?.();
+      return new Response(
+        JSON.stringify({
+          x402Version: 2,
+          resource: { url: "https://seller.example/v1" },
+          accepts: [
+            {
+              scheme: "exact",
+              network: "eip155:8453",
+              amount: "1000000",
+              asset: BASE_USDC,
+              payTo: LIVE_PAY,
+            },
+          ],
+        }),
+        { status: 402, headers: { "content-type": "application/json" } },
+      );
+    },
+    resolve: async () => LIVE_PUBLIC,
+    dbPresent: false,
+    catalogLookup: async () => "absent" as const,
+  };
+}
+
+test("r_i m1: missing network with one live USDC row is known amount (spec 360)", async () => {
+  const resolved = await resolveProtectPlanAmount(
+    "https://seller.example/v1",
+    "GET",
+    { suggested_max_usd: null, pay_to: LIVE_PAY, network: null },
+    null,
+    live402Deps(),
+  );
+  assert.equal(resolved.amountStatus, "known");
+  assert.equal(resolved.amountUsd, 1);
+});
+
+test("r_i m1: registered ALLOW missing network uses live amount and can protect-pay", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const seller = stubSeller("ALLOW", {
+    canonical_url: "https://seller.example/v1",
+    verified_terms: null,
+  });
+  const url = "https://seller.example/v1";
+  const plan = { ...safePayPlanOf(url, seller), suggested_max_usd: null, network: null, pay_to: LIVE_PAY };
+  const out = await attachSafePayProtect(url, plan, seller, {
+    registry: { ok: true, active: new Map([["seller.example", LIVE_PAY]]) },
+    liveDeps: live402Deps(),
+  });
+  assert.equal(out.protect.available, true);
+  assert.equal(out.protect.reason_code, "eligible");
+  assert.equal(out.next_action.action_kind, "call_sdk_protect_pay");
+});
+
+test("r_i m2: unreadable registry returns bridge_unavailable without calling diagnoseLive", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  let fetches = 0;
+  const seller = stubSeller("ALLOW", { canonical_url: "https://seller.example/v1", verified_terms: null });
+  const url = "https://seller.example/v1";
+  const plan = safePayPlanOf(url, seller);
+  assert.equal(plan.suggested_max_usd, null);
+  const out = await attachSafePayProtect(url, plan, seller, {
+    registry: { ok: false, reason: "unavailable" },
+    liveDeps: live402Deps(() => {
+      fetches += 1;
+    }),
+  });
+  assert.equal(fetches, 0);
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+});
+
+test("r_i m2: live 402 throw becomes structured retryable bridge_unavailable", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const seller = stubSeller("ALLOW", { canonical_url: "https://seller.example/v1", verified_terms: null });
+  const url = "https://seller.example/v1";
+  const plan = { ...safePayPlanOf(url, seller), pay_to: LIVE_PAY, suggested_max_usd: null };
+  const out = await attachSafePayProtect(url, plan, seller, {
+    registry: { ok: true, active: new Map([["seller.example", LIVE_PAY]]) },
+    liveDeps: {
+      ...live402Deps(),
+      catalogLookup: async () => {
+        throw new Error("live 402 failed");
+      },
+    },
+  });
+  assert.equal(out.protect.available, false);
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
+});
+
+test("r_i low2: unrecognized recommendation is fail-closed not S3 protect pay", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "UNKNOWN" as "ALLOW",
+    registered: true,
+    amountUsd: 2,
+    sessionEconomicOk: true,
+    planUrl: "https://seller.example/v1",
+  });
+  assert.equal(out.protect.available, false);
+  assert.equal(out.protect.reason_code, "recommendation_unavailable");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.sdk_call, null);
+  assert.notEqual(out.protect.reason_code, "warn_use_escrow");
 });

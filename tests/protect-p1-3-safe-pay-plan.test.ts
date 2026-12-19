@@ -210,7 +210,9 @@ test("E_PROTECT_UNAVAILABLE retryable flags match spec", () => {
   assert.equal(retryable.retryable, true);
   assert.equal(retryable.retry_after_seconds, 30);
   assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
-  assert.equal(protectUnavailableRetryable("amount_unverified"), true);
+  assert.equal(protectUnavailableRetryable("amount_unverified"), false);
+  assert.equal(protectUnavailableRetryable("amount_unknown"), false);
+  assert.equal(protectUnavailableRetryable("recommendation_unavailable"), false);
   assert.equal(protectUnavailableBody("warn_unprotected").retryable, false);
   assert.equal(protectUnavailableBody("seller_not_registered").retry_after_seconds, null);
   assert.equal(protectUnavailableRetryable("unknown_reason"), false);

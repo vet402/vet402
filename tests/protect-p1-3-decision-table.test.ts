@@ -68,7 +68,7 @@ function expectedFee(row: ProtectP13DecisionRow, input: CaseInput): {
   const basisCell = row.fee_estimate_basis;
   const feeCell = row.fee;
 
-  if (row.id === "R02" || row.id === "R03" || row.id === "R04") {
+  if (row.id === "R02" || row.id === "R03" || row.id === "R04" || row.id === "R23") {
     return expectedFee(rowById("R01"), input);
   }
   if (row.id === "R06") {
@@ -425,10 +425,22 @@ const CASES: TableCase[] = [
       planUrl: PLAN_URL,
     },
   },
+  {
+    rowId: "R23",
+    label: "unrecognized recommendation UNKNOWN registered 2.00",
+    input: {
+      recommendation: "UNKNOWN" as ProtectPlanEvalInput["recommendation"],
+      registered: true,
+      amountUsd: 2,
+      notInCatalog: false,
+      planUrl: PLAN_URL,
+      sessionEconomicOk: true,
+    },
+  },
 ];
 
-test("decision table has 22 rows and every row has at least one representative case", () => {
-  assert.equal(PROTECT_P13_DECISION_TABLE.length, 22);
+test("decision table has 23 rows and every row has at least one representative case", () => {
+  assert.equal(PROTECT_P13_DECISION_TABLE.length, 23);
   const covered = new Set(CASES.map((c) => c.rowId));
   for (const row of PROTECT_P13_DECISION_TABLE) {
     assert.ok(covered.has(row.id), `${row.id} has no representative input`);

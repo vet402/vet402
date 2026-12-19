@@ -98,11 +98,19 @@ export type ProtectAmountStatus = "known" | "unknown" | "unverified";
 export type ProtectAmountResolution = {
   amountUsd: number | null;
   amountStatus: ProtectAmountStatus;
+  liveFetchFailed?: boolean;
 };
 
 type Live402Scan = {
   matchedUsd: number | null;
   sawCandidate: boolean;
+  liveFetchFailed: boolean;
+};
+
+type UsdcCandidate = {
+  usd: number;
+  net: string;
+  payTo: string | undefined;
 };
 
 async function scanLive402Amount(
@@ -111,15 +119,22 @@ async function scanLive402Amount(
   plan: Pick<SafePayPlanOutput, "pay_to" | "network">,
   deps?: Live402AmountUsdDeps,
 ): Promise<Live402Scan> {
-  const live = await diagnoseLive({
-    url,
-    method: method?.toUpperCase() === "POST" ? "POST" : "GET",
-    ...deps,
-  });
-  if (!live.ok || live.body.http_status !== 402) return { matchedUsd: null, sawCandidate: false };
-  const payTo = plan.pay_to?.toLowerCase();
+  let live: Awaited<ReturnType<typeof diagnoseLive>>;
+  try {
+    live = await diagnoseLive({
+      url,
+      method: method?.toUpperCase() === "POST" ? "POST" : "GET",
+      ...deps,
+    });
+  } catch {
+    return { matchedUsd: null, sawCandidate: false, liveFetchFailed: true };
+  }
+  if (!live.ok || live.body.http_status !== 402) {
+    return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
+  }
+  const payTo = plan.pay_to?.toLowerCase() || null;
   const planNet = plan.network ? canonicalNetwork(plan.network) : null;
-  let sawCandidate = false;
+  const candidates: UsdcCandidate[] = [];
   for (const row of live.payableAccepts) {
     const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
     if (!pin || pin.kind !== "usdc") continue;
@@ -127,14 +142,27 @@ async function scanLive402Amount(
     if (!ledger) continue;
     const usd = usdNumberFromAtomicLedger(ledger);
     if (usd === null) continue;
-    sawCandidate = true;
-    const net = canonicalNetwork(row.network);
-    const rowPayTo = row.payTo?.toLowerCase();
-    if (planNet && net === planNet && payTo && rowPayTo === payTo) {
-      return { matchedUsd: usd, sawCandidate: true };
-    }
+    candidates.push({
+      usd,
+      net: canonicalNetwork(row.network),
+      payTo: row.payTo?.toLowerCase(),
+    });
   }
-  return { matchedUsd: null, sawCandidate };
+  if (candidates.length === 0) return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
+
+  if (planNet && payTo) {
+    const match = candidates.find((row) => row.net === planNet && row.payTo === payTo);
+    if (match) return { matchedUsd: match.usd, sawCandidate: true, liveFetchFailed: false };
+    return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
+  }
+
+  const filtered = candidates.filter((row) => {
+    if (planNet && row.net !== planNet) return false;
+    if (payTo && row.payTo !== payTo) return false;
+    return true;
+  });
+  if (filtered.length === 1) return { matchedUsd: filtered[0]!.usd, sawCandidate: true, liveFetchFailed: false };
+  return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
 }
 
 /** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
@@ -145,6 +173,7 @@ export async function live402AmountUsdForPlan(
   deps?: Live402AmountUsdDeps,
 ): Promise<number | null> {
   const scan = await scanLive402Amount(url, method, plan, deps);
+  if (scan.liveFetchFailed) return null;
   return scan.matchedUsd;
 }
 
@@ -158,9 +187,28 @@ export async function resolveProtectPlanAmount(
   const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
   if (direct !== null) return { amountUsd: direct, amountStatus: "known" };
   const scan = await scanLive402Amount(url, method, plan, deps);
+  if (scan.liveFetchFailed) return { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
   if (scan.matchedUsd !== null) return { amountUsd: scan.matchedUsd, amountStatus: "known" };
   if (scan.sawCandidate) return { amountUsd: null, amountStatus: "unverified" };
   return { amountUsd: null, amountStatus: "unknown" };
+}
+
+function directProtectPlanAmount(
+  plan: Pick<SafePayPlanOutput, "suggested_max_usd">,
+  callerAmountUsd?: number | null,
+): ProtectAmountResolution {
+  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
+  if (direct !== null) return { amountUsd: direct, amountStatus: "known" };
+  return { amountUsd: null, amountStatus: "unknown" };
+}
+
+function liveFetchFailedEval(): ProtectPlanEval {
+  return closedEval(
+    "bridge_unavailable",
+    "bridge_unavailable",
+    unknownFeeFields(),
+    nextFor("abort", "bridge_unavailable", false, null),
+  );
 }
 
 export async function resolveProtectPlanAmountUsd(
@@ -356,6 +404,15 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     );
   }
 
+  if (input.recommendation !== "ALLOW" && input.recommendation !== "WARN") {
+    return closedEval(
+      "recommendation_unavailable",
+      "recommendation_unavailable",
+      closedFees,
+      nextFor("abort", "recommendation_unavailable", false, null),
+    );
+  }
+
   if (input.registryUnreadable) {
     return closedEval(
       "bridge_unavailable",
@@ -446,17 +503,26 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  return {
-    protect: baseProtectFields({
-      available: true,
-      mode,
-      reason_code: "warn_use_escrow",
-      protect_error_code: null,
-      ...feePart,
-    }),
-    next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
-    unavailableReason: null,
-  };
+  if (input.recommendation === "WARN" && input.registered) {
+    return {
+      protect: baseProtectFields({
+        available: true,
+        mode,
+        reason_code: "warn_use_escrow",
+        protect_error_code: null,
+        ...feePart,
+      }),
+      next_action: nextFor("call_sdk_protect_pay", "warn_use_escrow", true, mode),
+      unavailableReason: null,
+    };
+  }
+
+  return closedEval(
+    "recommendation_unavailable",
+    "recommendation_unavailable",
+    closedFees,
+    nextFor("abort", "recommendation_unavailable", false, null),
+  );
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (P1-3 decision table R04). */
@@ -503,7 +569,12 @@ export async function attachSafePayProtect(
   url: string,
   plan: SafePayPlanOutput,
   seller: CheckSellerOutput,
-  opts: { amount_usd?: number | null; force_single_order?: boolean; registry?: RegistryLoadResult },
+  opts: {
+    amount_usd?: number | null;
+    force_single_order?: boolean;
+    registry?: RegistryLoadResult;
+    liveDeps?: Live402AmountUsdDeps;
+  },
 ): Promise<SafePayPlanOutput & { protect: SafePayProtectBlock; next_action: SafePayNextAction }> {
   if (!safePayPlanProtectEnabled()) {
     throw new Error("safe_pay_plan_protect_disabled");
@@ -512,18 +583,29 @@ export async function attachSafePayProtect(
   const registry = opts.registry ?? (await loadProtectRegistry());
   const origin = sellerOriginFromUrl(url, plan.canonical_url);
   const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url);
-  const amount = await resolveProtectPlanAmount(url, seller.method ?? undefined, plan, opts.amount_usd);
+  let amount: ProtectAmountResolution;
+  if (bridgeUnavailable) {
+    amount = directProtectPlanAmount(plan, opts.amount_usd);
+  } else {
+    try {
+      amount = await resolveProtectPlanAmount(url, seller.method ?? undefined, plan, opts.amount_usd, opts.liveDeps);
+    } catch {
+      amount = { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
+    }
+  }
 
-  const evalOut = evaluateProtectPlan({
-    recommendation: plan.recommendation,
-    registered,
-    registryUnreadable: bridgeUnavailable,
-    amountUsd: amount.amountUsd,
-    amountStatus: amount.amountStatus,
-    forceSingleOrder: opts.force_single_order,
-    notInCatalog: plan.not_in_catalog,
-    planUrl: url,
-  });
+  const evalOut = amount.liveFetchFailed
+    ? liveFetchFailedEval()
+    : evaluateProtectPlan({
+        recommendation: plan.recommendation,
+        registered,
+        registryUnreadable: bridgeUnavailable,
+        amountUsd: amount.amountUsd,
+        amountStatus: amount.amountStatus,
+        forceSingleOrder: opts.force_single_order,
+        notInCatalog: plan.not_in_catalog,
+        planUrl: url,
+      });
 
   return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
 }

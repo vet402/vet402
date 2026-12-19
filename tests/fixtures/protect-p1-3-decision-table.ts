@@ -61,13 +61,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`recommendation_unavailable`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`recommendation_unavailable`",
     "sdk_call": "無",
     "fee_estimate_basis": "R01 と同じ金額規則",
     "fee": "R01 と同じ",
-    "rationale": "`SPEC_GAP`。S1〜S6 は判定が `ALLOW`/`WARN`/`BLOCK` の行だけ（398〜403）。選んだ値: `recommendation_unavailable`、`abort`、`retryable=true`。理由: 判定が無いことを WARN や未登録や BLOCK と言わない。判定の欠測は一時障害になり得るので再試行可。支払い指示は出さない"
+    "rationale": "`SPEC_GAP`。S1〜S6 は判定が `ALLOW`/`WARN`/`BLOCK` の行だけ（398〜403）。選んだ値: `recommendation_unavailable`、`abort`。理由: 判定が無いことを WARN や未登録や BLOCK と言わない。支払い指示は出さない。`retryable` は (d) 414: `recommendation_unavailable` は一覧に無いので `false`（フェイルクローズ）"
   },
   {
     "id": "R04",
@@ -121,13 +121,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`amount_unknown`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`amount_unknown`",
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "361: 取得不能なら手数料 null、`fee_estimate_basis: \"unknown_price\"`。available と reason と next_action は `SPEC_GAP`。選んだ値: available false、`amount_unknown`、`abort`、`sdk_call` 無、`retryable=true`。理由: 額が無いと (a)2 の3区分（363〜365）のどれにも入らず、S1 の経済性 OK も言えない。`below_single_min` や `session_uneconomic` や `score_blocked` にしない。取得失敗は一時障害になり得る"
+    "rationale": "361: 取得不能なら手数料 null、`fee_estimate_basis: \"unknown_price\"`。available と reason と next_action は `SPEC_GAP`。選んだ値: available false、`amount_unknown`、`abort`、`sdk_call` 無。理由: 額が無いと (a)2 の3区分（363〜365）のどれにも入らず、S1 の経済性 OK も言えない。`below_single_min` や `session_uneconomic` や `score_blocked` にしない。`retryable` は (d) 414: `amount_unknown` は一覧に無いので `false`"
   },
   {
     "id": "R08",
@@ -136,13 +136,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`amount_unknown`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`amount_unknown`",
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "R07 と同じ。S3 も経済性 OK が条件（400）"
+    "rationale": "R07 と同じ。S3 も経済性 OK が条件（400）。`retryable` は (d) 414 で一覧外のため `false`"
   },
   {
     "id": "R09",
@@ -151,13 +151,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`amount_unverified`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`amount_unverified`",
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。検証の失敗は一時障害になり得るので `retryable=true`"
+    "rationale": "`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。`retryable` は (d) 414: `amount_unverified` は一覧に無いので `false`"
   },
   {
     "id": "R10",
@@ -166,13 +166,13 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "mode": "null",
     "protect_reason_code": "`amount_unverified`",
     "protect_error_code": "null",
-    "retryable": "true",
+    "retryable": "false",
     "action_kind": "`abort`",
     "next_reason_code": "`amount_unverified`",
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "R09 と同じ。`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。検証の失敗は一時障害になり得るので `retryable=true`"
+    "rationale": "R09 と同じ。`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。`retryable` は (d) 414 で一覧外のため `false`"
   },
   {
     "id": "R11",
@@ -353,6 +353,21 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "fee_estimate_basis": "`single_order_exact`",
     "fee": "`batchFeeFor`",
     "rationale": "363 は R21 と同じ。400: S3"
+  },
+  {
+    "id": "R23",
+    "input_summary": "本体判定が `ALLOW` / `WARN` / `BLOCK` / `null` のいずれでもない。カタログ 内。登録・金額・帯・旗のすべて",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`recommendation_unavailable`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`abort`",
+    "next_reason_code": "`recommendation_unavailable`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "R01 と同じ金額規則",
+    "fee": "R01 と同じ",
+    "rationale": "`SPEC_GAP`。S1〜S6（398〜403）は判定が4値の行だけ。最終行を S3 成功と兼ねない。選んだ値: R03 と同じ `recommendation_unavailable`、`abort`、`sdk_call` 無。理由: 未知の判定を WARN 登録済の Protect 支払いにしない。(d) 414: 一覧外なので `retryable=false`"
   }
 ];
 
@@ -366,8 +381,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G2",
     "missing": "本体判定 `null` の行",
-    "chosen": "R03。`recommendation_unavailable`、`abort`、`retryable=true`",
-    "reason": "判定欠測を WARN や未登録や BLOCK と言わない。一時障害になり得る"
+    "chosen": "R03。`recommendation_unavailable`、`abort`、`retryable=false`",
+    "reason": "判定欠測を WARN や未登録や BLOCK と言わない。(d) 414 の一覧外なので再試行不可"
   },
   {
     "id": "G3",
@@ -384,8 +399,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G5",
     "missing": "金額未検証",
-    "chosen": "R09/R10。`amount_unverified`、`abort`、`unknown_price`、`retryable=true`",
-    "reason": "仕様に語が無い。未検証額で払わせない。`session_uneconomic` にしない"
+    "chosen": "R09/R10。`amount_unverified`、`abort`、`unknown_price`、`retryable=false`",
+    "reason": "仕様に語が無い。未検証額で払わせない。`session_uneconomic` にしない。(d) 414 の一覧外なので再試行不可"
   },
   {
     "id": "G6",
@@ -444,8 +459,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G15",
     "missing": "金額不明・未検証・判定欠測の `retryable`",
-    "chosen": "true",
-    "reason": "(d) の一覧外は false だが、この表の規則は一時障害を再試行可にする。取得・判定・検証の失敗は一時になり得る"
+    "chosen": "false",
+    "reason": "(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧にない値は `retryable: false`（フェイルクローズ）"
   },
   {
     "id": "G16",
@@ -468,7 +483,25 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G19",
     "missing": "登録無かつ金額既知で S2/S4 と S6 が同時に真になる優先",
-    "chosen": "評価順 5/6 で S2/S4 を先にする（R05/R06）。S6 には入れない",
+    "chosen": "評価順 6/7 で S2/S4 を先にする（R05/R06）。S6 には入れない",
     "reason": "S2/S4 は金額を条件にしていない。未登録の `$6`（`above_lite_max`）や、未登録で単発強制の `$0.20`（`below_single_min`）を S6 にすると、未登録を上限超過や単発下限と言い換える。仕様はこの同時成立の優先を書いていない"
+  },
+  {
+    "id": "G20",
+    "missing": "計画の `pay_to` か `network` が無いときのライブ 402 額",
+    "chosen": "手元のキーで絞った USDC 行が1件なら (a)② 360 の額を既知にする。複数で一意にできないときだけ未検証。両方のキーがあって食い違う行は採用しない",
+    "reason": "(a)② 360 はライブ 402 を金額源にする。照合キー欠落を不一致と同じ未検証にすると、検証済み価格が無い登録売り手が支払い経路に入れない"
+  },
+  {
+    "id": "G21",
+    "missing": "判定が4値以外、またはどの行にも当たらない入力",
+    "chosen": "R23。`recommendation_unavailable`、`abort`、`retryable=false`",
+    "reason": "最終 return を S3 成功と兼ねない。未知判定で Protect 支払いを出さない"
+  },
+  {
+    "id": "G22",
+    "missing": "ライブ 402 取得が throw したとき",
+    "chosen": "`bridge_unavailable`、`abort`、`retryable=true`（R04 と同じ一時障害の形）",
+    "reason": "構造化せずに落とさない。(d) 414 の再試行可は `session_uneconomic` と `bridge_unavailable`。取得失敗は台帳不能と同じく一時障害として再試行可にする"
   }
 ];
