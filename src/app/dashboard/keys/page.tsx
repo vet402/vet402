@@ -7,6 +7,7 @@ import { track } from "@/lib/analytics";
 import { buttonClass } from "@/components/ui/Button";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import { DeleteAccountSection } from "./delete-account";
+import { FirstCallSnippets } from "@/components/dashboard/FirstCallSnippets";
 
 type KeyInfo = {
   id: string;
@@ -223,6 +224,9 @@ export default function DashboardKeysPage() {
               </a>
             </>
           )}
+          <div className="mt-4">
+            <FirstCallSnippets apiKey={newKey} />
+          </div>
         </div>
       )}
 

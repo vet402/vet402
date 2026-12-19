@@ -8,7 +8,7 @@ import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { track } from "@/lib/analytics";
 import { signupAction, type SignupState } from "./actions";
 import { buttonClass } from "@/components/ui/Button";
-import CodeBlock from "@/components/docs/CodeBlock";
+import { FirstCallSnippets } from "@/components/dashboard/FirstCallSnippets";
 import { SITE_URL } from "@/lib/site-url";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
@@ -147,12 +147,8 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
   }, [state]);
 
   if (apiKey) {
-    const base =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/api/v1`
-        : `${SITE_URL}/api/v1`;
-    const curlExample = `curl -H "Authorization: Bearer ${apiKey}" \\
-  "${base}/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"`;
+    const pageOrigin =
+      typeof window !== "undefined" ? window.location.origin : SITE_URL;
 
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
@@ -182,32 +178,16 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
 
           <h2 className="sec-head">
             <span className="sec-no">1.</span>
-            <span>Read a resource decision</span>
+            <span>Make a first keyed call</span>
           </h2>
           <p className="doc-p">
-            This call reads the decision for https://api.exa.ai/search. Run it now to confirm the key
-            works. While keyless reads are on, the same path answers up to{" "}
-            {keylessDecisionPerMinute()} calls a minute per IP without a key
-            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it draws on your monthly quota of{" "}
-            {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead. A payee score is a separate call and needs
-            this key.
+            Copy the curl line or the MCP config and run it now to confirm the key works. While
+            keyless reads are on, the same decision path answers up to {keylessDecisionPerMinute()}{" "}
+            calls a minute per IP without a key
+            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it
+            draws on your monthly quota of {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead.
           </p>
-          {/* 2026-08-13 全盲ペルソナ監査 R2: ここは素の <pre className="overflow-x-auto">
-              だった。サイト内の他 24 個のコードブロックには role="region" +
-              tabIndex + 説明的 aria-label + コピーボタンが付いているのに、この1個
-              だけ付いていない——横スクロールする領域にキーボードで入れず、
-              axe も scrollable-region-focusable (serious) を出す。
-              この画面が誰にも到達できなかった間、それが見つからなかっただけ
-              （送信ボタンが disabled で、キーボード利用者はここへ来られなかった）。
-              docs と同じ CodeBlock に寄せる。鍵を配る画面なのでコピーボタンが
-              付くこと自体も効く。 */}
-          <div>
-            <CodeBlock
-              className="mt-4"
-              label="curl: read a resource decision"
-              code={curlExample}
-            />
-          </div>
+          <FirstCallSnippets apiKey={apiKey} origin={pageOrigin} />
           <p className="doc-p">
             Prefer the browser? Open a public{" "}
             <Link href={`/payee/${SAMPLE_WALLET}`} className="doc-link">

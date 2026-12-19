@@ -4,6 +4,7 @@ import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";
 import { createDashboardSession } from "@/lib/dashboard/session";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
+import { queueKeyIssuanceMail } from "@/lib/onboarding/key-issuance-mail";
 
 // 2026-08-06 (UX audit item 7 — progressive enhancement). Signup now has TWO
 // entry points that must behave identically: the JSON API route (used by the
@@ -86,6 +87,7 @@ export async function runSignup(input: unknown, ip: string): Promise<SignupSucce
     // 2026-12-13: 日の上限の get_key_url（?ref=）から来た鍵の作成を数える。応答の後に走り、作成の結果は変えない。
     // ref は検証の schema に入れない（形が変でも登録を 400 にしない）。どちらの道（API と Server Action）もここを通る。
     recordLimitRefKeyCreated(refOf(input));
+    queueKeyIssuanceMail({ to: parsed.data.email, apiKey: created.apiKey.key });
     return {
       ok: true,
       apiKey: created.apiKey.key,

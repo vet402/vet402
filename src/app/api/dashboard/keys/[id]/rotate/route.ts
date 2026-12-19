@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
+import { getAccountById } from "@/lib/db/accounts";
 import { canManageApiKey, getApiKeyById, rotateApiKey } from "@/lib/db/api-keys";
+import { queueKeyIssuanceMail } from "@/lib/onboarding/key-issuance-mail";
 import { authorizeDashboardRequest, setDashboardSessionCookie } from "@/lib/dashboard/auth";
 import { createDashboardSession, deleteDashboardSessionsForApiKey } from "@/lib/dashboard/session";
 import { UUID_RE } from "@/lib/validation/uuid";
@@ -41,6 +43,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   await deleteDashboardSessionsForApiKey(id);
   const key = await getApiKeyById(rotated.id);
+  if (key?.userId) {
+    const account = await getAccountById(key.userId);
+    if (account?.email) queueKeyIssuanceMail({ to: account.email, apiKey: rotated.key });
+  }
   const plan = await planEnforcedForKey(rotated.plan, key?.userId ?? rotated.id);
   const res = NextResponse.json(
     { id: rotated.id, key: rotated.key, plan, rotated: true },
