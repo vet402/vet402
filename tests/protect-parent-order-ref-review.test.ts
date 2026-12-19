@@ -59,6 +59,7 @@ async function signedBody() {
   return {
     child_payment_info_hash: childHash,
     parent_order_ref: {
+      type: "parent_order_ref.v1" as const,
       parent_commitment: parentCommitment,
       subcontract_bind: {
         child_payment_info_hash: childHash,
@@ -162,5 +163,7 @@ test("review low: HTTP and MCP agree when parent_order_ref includes type parent_
   const mcpResult = mcp.json.result as { isError?: boolean; structuredContent?: { valid?: boolean } } | undefined;
   const mcpRejected = mcpResult?.isError === true;
   const httpAccepted = http.status === 200 && http.json.valid === true;
+  assert.equal(httpAccepted, true);
+  assert.equal(mcpRejected, false);
   assert.equal(httpAccepted, !mcpRejected);
 });

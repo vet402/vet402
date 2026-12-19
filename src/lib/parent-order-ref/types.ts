@@ -17,7 +17,7 @@ export type ParentOrderRefV1 = {
 
 export type VerifyParentOrderRefRequest = {
   child_payment_info_hash: Hex;
-  parent_order_ref: Omit<ParentOrderRefV1, "type">;
+  parent_order_ref: ParentOrderRefV1;
   chain_id: number;
   parent_reveal?: {
     parent_payment_info_hash: Hex;

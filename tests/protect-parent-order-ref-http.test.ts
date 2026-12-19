@@ -62,6 +62,7 @@ test("POST verify returns 200 when flag on and bind is valid", async () => {
     body: JSON.stringify({
       child_payment_info_hash: childHash,
       parent_order_ref: {
+        type: "parent_order_ref.v1",
         parent_commitment: parentCommitment,
         subcontract_bind: {
           child_payment_info_hash: childHash,

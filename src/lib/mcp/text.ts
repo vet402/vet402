@@ -72,7 +72,7 @@ export const TOOL_TEXT = {
     title: "Verify subcontract parent order linkage",
     description:
       "Validates parentOrderRef for multi-hop subcontract chains (spec P3-3). " +
-      "Required: child_payment_info_hash, parent_order_ref (parent_commitment and B-signed EIP-712 SubcontractBind), and chain_id. " +
+      "Required: child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, and B-signed EIP-712 SubcontractBind), and chain_id. " +
       "Optional parent_reveal checks the salted parentCommitment without exposing raw parent hashes in the response. " +
       "Listed only when PARENT_ORDER_REF_ENABLED is on. Read-only. No API key. The matching HTTP route is POST /api/v1/parent-order-ref/verify.",
   },
@@ -284,7 +284,7 @@ export const ERROR_TEXT = {
   parent_order_ref_disabled:
     "verify_parent_order_ref is off until PARENT_ORDER_REF_ENABLED is on (same switch as POST /api/v1/parent-order-ref/verify).",
   invalid_parent_order_ref_request:
-    "Pass child_payment_info_hash, parent_order_ref (parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
+    "Pass child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
   invalid_host: "The host of url is not one vet402 can look up.",

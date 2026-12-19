@@ -1,50 +1,20 @@
 import { verifyTypedData, type Hex } from "viem";
-import { z } from "zod";
-import { computeParentCommitment, isBytes32Hex } from "@/lib/parent-order-ref/commitment";
+import type { z } from "zod";
+import { computeParentCommitment } from "@/lib/parent-order-ref/commitment";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import {
-  SUBCONTRACT_BIND_ROLE,
   SUBCONTRACT_BIND_TYPES,
   subcontractBindDomain,
 } from "@/lib/parent-order-ref/eip712";
 import type { ParentOrderRefReasonCode } from "@/lib/parent-order-ref/reason-codes";
+import {
+  DEFAULT_MAX_BIND_AGE_SECONDS,
+  MAX_ISSUED_AT_FUTURE_SKEW_SECONDS,
+  verifyParentOrderRefRequestSchema,
+} from "@/lib/parent-order-ref/schema";
 import type { VerifyParentOrderRefRequest, VerifyParentOrderRefResponse } from "@/lib/parent-order-ref/types";
 
-const bytes32 = z.string().refine((v) => isBytes32Hex(v), "expected 0x-prefixed 32-byte hex");
-const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
-const hexSig = z.string().regex(/^0x[0-9a-fA-F]+$/);
-
-export const verifyParentOrderRefRequestSchema = z.object({
-  child_payment_info_hash: bytes32,
-  parent_order_ref: z
-    .object({
-      parent_commitment: bytes32,
-      subcontract_bind: z
-        .object({
-          child_payment_info_hash: bytes32,
-          parent_commitment: bytes32,
-          role: z.literal("subcontract"),
-          issued_at: z.number().int().nonnegative(),
-          signature: hexSig,
-        })
-        .strict(),
-      subcontractor_agent: address,
-    })
-    .strict(),
-  chain_id: z.number().int().positive(),
-  parent_reveal: z
-    .object({
-      parent_payment_info_hash: bytes32,
-      parent_chain_hash: bytes32,
-      salt: bytes32,
-    })
-    .strict()
-    .optional(),
-  max_bind_age_seconds: z.number().int().positive().max(2_592_000).optional(),
-});
-
-export const DEFAULT_MAX_BIND_AGE_SECONDS = 604_800;
-export const MAX_ISSUED_AT_FUTURE_SKEW_SECONDS = 300;
+export { DEFAULT_MAX_BIND_AGE_SECONDS, MAX_ISSUED_AT_FUTURE_SKEW_SECONDS, verifyParentOrderRefRequestSchema };
 
 export type VerifyParentOrderRefCoreInput = VerifyParentOrderRefRequest & { nowUnix?: number };
 
@@ -55,6 +25,11 @@ function response(
   checked_at: string,
 ): VerifyParentOrderRefResponse {
   return { valid, reason_code, parent_commitment, checked_at };
+}
+
+function bindAgeSeconds(requested: number | undefined): number {
+  if (requested === undefined) return DEFAULT_MAX_BIND_AGE_SECONDS;
+  return Math.min(requested, DEFAULT_MAX_BIND_AGE_SECONDS);
 }
 
 export async function verifyParentOrderRef(
@@ -85,13 +60,10 @@ export async function verifyParentOrderRefParsed(
   if (bind.child_payment_info_hash.toLowerCase() !== req.child_payment_info_hash.toLowerCase()) {
     return response(false, "subcontract_child_hash_mismatch", parentCommitment, checked_at);
   }
-  if (bind.role !== SUBCONTRACT_BIND_ROLE) {
-    return response(false, "subcontract_role_invalid", parentCommitment, checked_at);
-  }
   if (bind.issued_at > nowUnix + MAX_ISSUED_AT_FUTURE_SKEW_SECONDS) {
     return response(false, "subcontract_bind_not_yet_valid", parentCommitment, checked_at);
   }
-  const maxAge = req.max_bind_age_seconds ?? DEFAULT_MAX_BIND_AGE_SECONDS;
+  const maxAge = bindAgeSeconds(req.max_bind_age_seconds);
   if (nowUnix - bind.issued_at > maxAge) {
     return response(false, "subcontract_bind_expired", parentCommitment, checked_at);
   }

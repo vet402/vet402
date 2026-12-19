@@ -77,6 +77,7 @@ test("valid SubcontractBind and reveal → parent_order_ref_valid", async () => 
     {
       child_payment_info_hash: childHash,
       parent_order_ref: {
+        type: "parent_order_ref.v1",
         parent_commitment: parentCommitment,
         subcontract_bind: {
           child_payment_info_hash: childHash,
@@ -121,6 +122,7 @@ test("subcontract_signature_invalid when signer mismatches", async () => {
     {
       child_payment_info_hash: childHash,
       parent_order_ref: {
+        type: "parent_order_ref.v1",
         parent_commitment: parentCommitment,
         subcontract_bind: {
           child_payment_info_hash: childHash,
@@ -157,6 +159,7 @@ test("subcontract_bind_expired fail-closed", async () => {
     {
       child_payment_info_hash: childHash,
       parent_order_ref: {
+        type: "parent_order_ref.v1",
         parent_commitment: parentCommitment,
         subcontract_bind: {
           child_payment_info_hash: childHash,
@@ -194,6 +197,7 @@ test("parent_reveal_commitment_mismatch fail-closed", async () => {
     {
       child_payment_info_hash: childHash,
       parent_order_ref: {
+        type: "parent_order_ref.v1",
         parent_commitment: parentCommitment,
         subcontract_bind: {
           child_payment_info_hash: childHash,
