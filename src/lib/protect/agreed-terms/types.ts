@@ -33,10 +33,19 @@ export const AGREED_TERMS_REASON_CODES = [
 
 export type AgreedTermsReasonCode = (typeof AGREED_TERMS_REASON_CODES)[number];
 
+export const AGREED_TERMS_PROTECT_ERROR_CODES = [
+  null,
+  "E_QUOTE_EXPIRED",
+  "E_SIGNATURE",
+  "SPEC_GAP",
+] as const;
+
+export type AgreedTermsProtectErrorCode = (typeof AGREED_TERMS_PROTECT_ERROR_CODES)[number];
+
 export type AgreedTermsVerifyResponse = {
   valid: boolean;
   reason_code: AgreedTermsReasonCode;
-  protect_error_code: string | null;
+  protect_error_code: AgreedTermsProtectErrorCode;
   within_price_bounds: boolean | null;
   buyer_signature_ok: boolean | null;
   seller_signature_ok: boolean | null;

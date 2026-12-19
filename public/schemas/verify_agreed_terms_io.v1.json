@@ -47,8 +47,7 @@
           ]
         },
         "protect_error_code": {
-          "type": ["string", "null"],
-          "pattern": "^E_[A-Z0-9_]{2,46}$"
+          "enum": [null, "E_QUOTE_EXPIRED", "E_SIGNATURE", "SPEC_GAP"]
         },
         "within_price_bounds": { "type": ["boolean", "null"] },
         "buyer_signature_ok": { "type": ["boolean", "null"] },

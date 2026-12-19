@@ -5,6 +5,7 @@ import {
 } from "@/lib/protect/agreed-terms/eip712";
 import {
   parseAgreedTermsMessage,
+  type AgreedTermsProtectErrorCode,
   type AgreedTermsReasonCode,
   type AgreedTermsVerifyResponse,
   type SignedAgreedTermsV1,
@@ -33,7 +34,7 @@ function isoNow(now: Date): string {
 
 function fail(
   reason_code: AgreedTermsReasonCode,
-  protect_error_code: string | null,
+  protect_error_code: AgreedTermsProtectErrorCode,
   now: Date,
   partial: Partial<
     Pick<
@@ -145,12 +146,12 @@ export async function verifyAgreedTermsCapture(
   }
 
   if (input.capture_amount_base > parsed.price) {
-    return fail("agreed_terms_capture_exceeds_price", "E_BAD_REQUEST", now, {
+    return fail("agreed_terms_capture_exceeds_price", "SPEC_GAP", now, {
       within_price_bounds: false,
     });
   }
   if (parsed.price > input.payment_info_max_amount_base) {
-    return fail("agreed_terms_price_exceeds_max", "E_BAD_REQUEST", now, {
+    return fail("agreed_terms_price_exceeds_max", "SPEC_GAP", now, {
       within_price_bounds: false,
     });
   }

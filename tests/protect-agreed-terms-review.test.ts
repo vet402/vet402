@@ -9,7 +9,7 @@ import {
   type AgreedTermsEip712Message,
 } from "@/lib/protect/agreed-terms/eip712";
 import { verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
-import { AGREED_TERMS_REASON_CODES } from "@/lib/protect/agreed-terms/types";
+import { AGREED_TERMS_PROTECT_ERROR_CODES, AGREED_TERMS_REASON_CODES } from "@/lib/protect/agreed-terms/types";
 import { resetProtectBridgeJwksCacheForTests } from "@/lib/protect/bridge-ready";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -533,6 +533,129 @@ test("review mid 3: public reason_code list equals the codes implementation can 
   assert.equal(disabled.status, 403);
   const disabledBody = (await disabled.json()) as { error?: string };
   produced.add(disabledBody.error ?? "");
+
+  assert.deepEqual([...produced].sort(), publicCodes);
+});
+
+test("review low 1: capture above signed price uses SPEC_GAP, not E_BAD_REQUEST", async () => {
+  const terms = await signedTerms(1_700_000_000 + 3600);
+  const out = await verifyAgreedTermsCapture({
+    terms,
+    capture_amount_base: PRICE + 1n,
+    payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+    now_unix: 1_700_000_000,
+  });
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "agreed_terms_capture_exceeds_price");
+  assert.equal(out.protect_error_code, "SPEC_GAP");
+  assert.notEqual(out.protect_error_code, "E_BAD_REQUEST");
+});
+
+test("review low 1: price above payment max uses SPEC_GAP, not E_BAD_REQUEST", async () => {
+  const terms = await signedTerms(1_700_000_000 + 3600);
+  const out = await verifyAgreedTermsCapture({
+    terms,
+    capture_amount_base: CAPTURE,
+    payment_info_max_amount_base: PRICE - 1n,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+    now_unix: 1_700_000_000,
+  });
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "agreed_terms_price_exceeds_max");
+  assert.equal(out.protect_error_code, "SPEC_GAP");
+  assert.notEqual(out.protect_error_code, "E_BAD_REQUEST");
+});
+
+test("review low 1: public POST schema failure stays E_BAD_REQUEST on the bridge", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  setEnv("PROTECT_VET402_API_KEY", BRIDGE_KEY);
+  setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", JWKS);
+  const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${BRIDGE_KEY}`,
+        "x-real-ip": "203.0.113.71",
+      },
+      body: "{}",
+    }),
+  );
+  assert.equal(res.status, 400);
+  const json = (await res.json()) as { code?: string };
+  assert.equal(json.code, "E_BAD_REQUEST");
+});
+
+test("review low 1: public protect_error_code list equals the codes implementation can return", async () => {
+  const io = JSON.parse(
+    readFileSync(join(process.cwd(), "public/schemas/verify_agreed_terms_io.v1.json"), "utf8"),
+  ) as { properties: { response: { properties: { protect_error_code: { enum: Array<string | null> } } } } };
+  const publicCodes = [...io.properties.response.properties.protect_error_code.enum].map(String).sort();
+  const listed = [...AGREED_TERMS_PROTECT_ERROR_CODES].map(String).sort();
+  assert.deepEqual(publicCodes, listed);
+  assert.equal(listed.includes("SPEC_GAP"), true);
+  assert.equal(listed.includes("E_BAD_REQUEST"), false);
+
+  const now = 1_700_000_000;
+  const base = {
+    capture_amount_base: CAPTURE,
+    payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+    now_unix: now,
+  };
+  const validTerms = await signedTerms(now + 3600);
+  const produced = new Set<string>();
+  produced.add(String((await verifyAgreedTermsCapture({ ...base, terms: validTerms })).protect_error_code));
+  produced.add(String((await verifyAgreedTermsCapture({ ...base, terms: await signedTerms(now - 1) })).protect_error_code));
+  produced.add(
+    String(
+      (
+        await verifyAgreedTermsCapture({
+          ...base,
+          terms: validTerms,
+          capture_amount_base: PRICE + 1n,
+        })
+      ).protect_error_code,
+    ),
+  );
+  produced.add(
+    String(
+      (
+        await verifyAgreedTermsCapture({
+          ...base,
+          terms: validTerms,
+          payment_info_max_amount_base: PRICE - 1n,
+        })
+      ).protect_error_code,
+    ),
+  );
+
+  const otherBuyer = privateKeyToAccount(
+    "0x59c6995e998f97a5a004497654fba5d805eecdea0bf408aa7e3e0aa7c9d4cf26",
+  );
+  const buyerBad = await signedTerms(now + 3600);
+  const buyerMsg: AgreedTermsEip712Message = {
+    paymentInfoHash: PAYMENT_HASH,
+    price: PRICE,
+    declarationHash: `0x${"22".repeat(32)}`,
+    deadline: BigInt(now + 3600),
+    buyerAgent: BUYER.address,
+    sellerAgreementKey: SELLER.address,
+    quoteRef: `0x${"33".repeat(32)}`,
+    chainId: 8453n,
+  };
+  buyerBad.buyer_signature = await otherBuyer.signTypedData({
+    domain: agreedTermsTypedDataDomain(8453n),
+    types: AGREED_TERMS_EIP712_TYPES,
+    primaryType: "AgreedTerms",
+    message: buyerMsg,
+  });
+  produced.add(String((await verifyAgreedTermsCapture({ ...base, terms: buyerBad })).protect_error_code));
 
   assert.deepEqual([...produced].sort(), publicCodes);
 });

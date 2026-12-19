@@ -34,7 +34,7 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
 
 - EIP-712 dual signatures on domain `Vet402AgreedTerms` / `1` (`sellerAgreementKey` separable from seller delivery keys).
 - JSON Schema: `https://vet402.com/schemas/agreed_terms.v1.json`, `verify_agreed_terms_io.v1.json`.
-- `quoteRef` + `deadline`: fail-closed `E_QUOTE_EXPIRED` when `now > deadline`; M30 bounds `capture_amount <= price <= paymentInfo.maxAmount`.
+- `quoteRef` + `deadline`: fail-closed `E_QUOTE_EXPIRED` when `now > deadline`; M30 bounds `capture_amount <= price <= paymentInfo.maxAmount`. Bound violations return `protect_error_code` `SPEC_GAP`. Schema errors stay `E_BAD_REQUEST`.
 - vet402 bridge (behind `PROTECT_AGREED_TERMS_ENABLED`, default `false`): MCP `verify_agreed_terms`, `POST /api/v1/verify-agreed-terms`, `POST /api/v1/protect-bridge/agreed-terms-evaluate`.
 
 ## P3-3: parentOrderRef

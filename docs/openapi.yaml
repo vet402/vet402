@@ -4741,7 +4741,8 @@ paths:
         Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_AGREED_TERMS_ENABLED=true.
         Verifies dual EIP-712 signatures, quote deadline, and capture bounds for M30.
         Expired quotes return reason_code agreed_terms_expired with protect_error_code
-        E_QUOTE_EXPIRED. 600 reads per minute per caller IP.
+        E_QUOTE_EXPIRED. Capture bound violations return protect_error_code SPEC_GAP.
+        600 reads per minute per caller IP.
       security:
         - bearerAuth: []
       requestBody:
@@ -9776,8 +9777,7 @@ components:
             - agreed_terms_disabled
             - agreed_terms_malformed
         protect_error_code:
-          type: ["string", "null"]
-          pattern: "^E_[A-Z0-9_]{2,46}$"
+          enum: [null, E_QUOTE_EXPIRED, E_SIGNATURE, SPEC_GAP]
         within_price_bounds: { type: ["boolean", "null"] }
         buyer_signature_ok: { type: ["boolean", "null"] }
         seller_signature_ok: { type: ["boolean", "null"] }
@@ -9814,8 +9814,7 @@ components:
             - agreed_terms_disabled
             - agreed_terms_malformed
         protect_error_code:
-          type: ["string", "null"]
-          pattern: "^E_[A-Z0-9_]{2,46}$"
+          enum: [null, E_QUOTE_EXPIRED, E_SIGNATURE, SPEC_GAP]
         within_price_bounds: { type: ["boolean", "null"] }
         buyer_signature_ok: { type: ["boolean", "null"] }
         seller_signature_ok: { type: ["boolean", "null"] }
