@@ -220,7 +220,7 @@ export function l0CoverageHostReceiptJoinSql(): SQL {
   return sql`LEFT JOIN host_receipt_30d hr ON hr.host = ${censusHostSql(sql`e.resource_key`)}`;
 }
 
-export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobedCap?: number, daily = true): SQL {
+export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobedCap?: number): SQL {
   const coverage7dFirst = l0Coverage7dQueueClassSql();
   const oldestFirst = sql`lp.last_probed_at ASC NULLS FIRST, e.first_seen_at ASC`;
   const host = sql`lower(split_part(split_part(e.resource_url, '://', 2), '/', 1))`;
