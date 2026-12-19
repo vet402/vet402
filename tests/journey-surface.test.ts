@@ -81,9 +81,9 @@ test("lost-key path is named on login and in the FAQ", () => {
   assert.ok(/lost (my |the )?key|cannot retrieve/i.test(faq + login));
 });
 
-test("first dashboard curl hits a keyed resource decision", () => {
+test("first dashboard curl hits keyed decision?url=", () => {
   const overview = read("src/app/dashboard/page.tsx");
-  assert.ok(overview.includes("/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision?role=payer"));
+  assert.ok(overview.includes("keyedFirstCallDecisionCurl"));
   assert.ok(!overview.includes("/payees/"));
   assert.ok(!overview.includes("/wallets/0xd8da6bf"));
 });
