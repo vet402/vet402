@@ -9448,7 +9448,10 @@ paths:
         When vet402 reads the earlier payment on chain as
         paid, the plan is applied from it and the new signature is not used.
         A cron reads unfinished payments on chain and applies the plan without
-        a resend. Purchases are counted on
+        a resend. On HTTP 200, `charged` says whether this call took a payment.
+        The first settle and a later extend set `charged` true. The same
+        signature sent again returns `already_settled` with `charged` false.
+        Purchases are counted on
         `GET /api/v1/usage/weekly` as `pro.seller_plan` (ledger route
         `seller:plan-30d`). They are not in `paid_ledger` and not in
         `revenue_4w_atomic`. Every call to this route (the catalog, a host's
@@ -9474,7 +9477,11 @@ paths:
         "200":
           description: >
             Seller plan applied for the host. `renews` is false. `extended` is
-            false when the same signature is sent again.
+            false when the same signature is sent again. `charged` says whether
+            this call took a payment. The first settle and a later extend set
+            `charged` true. The same signature sent again returns
+            `X-Payment-Status` `already_settled`, `extended` false, and
+            `charged` false.
         "202":
           description: >
             The same signature is still unresolved. Do not pay again. Send the

@@ -199,8 +199,9 @@ for (const listedNow of [true, false]) {
     const again = await handleSellerPlan(payReq(HOST, { "PAYMENT-SIGNATURE": header }), w.deps);
     const body = (await again.json()) as Record<string, unknown>;
     assert.equal(again.status, 200, JSON.stringify(body));
-    assert.notEqual(body.charged, false);
+    assert.equal(body.charged, false);
     assert.equal(body.extended, false);
+    assert.equal(again.headers.get("X-Payment-Status"), "already_settled");
     assert.equal(w.settles.length, 1);
   });
 

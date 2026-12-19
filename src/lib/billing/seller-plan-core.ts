@@ -475,7 +475,7 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
   return json(
     {
       ok: true,
-      charged: true,
+      charged: first || granted.extended,
       plan: "seller",
       host: c.host,
       period_end: granted.periodEnd,
