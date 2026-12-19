@@ -3073,3 +3073,24 @@ claims:
     check: null
     why_unverifiable: "失効 ID の運用値は公開 GET から先読みできない。応答の型と署名は tests/protect-seller-attestation.test.ts が固定する"
     verified_at: 2026-12-19
+  - id: api_agent_trust_keyless_signed_profile
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on"
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき GET /api/v1/agent-trust は agentId・origin・payTo のいずれかで鍵なしの署名付き agent_trust_profile.v1 を返す（既定 chain eip155:8453）。既定 off は 403 agent_trust_profile_disabled"
+    check: null
+    why_unverifiable: "応答は署名と DB の Protect 集計に依存し、カナリア 1 URL では形を固定できない。tests/agent-trust-http.test.ts が off/on の HTTP ゲートを固定する"
+    verified_at: 2026-12-19
+  - id: mcp_get_agent_trust_profile_read_only
+    surface: src/lib/mcp/text.ts
+    quote: "Read-only. No API key."
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき MCP get_agent_trust_profile は読み取り専用で API キー不要（HTTP は GET /api/v1/agent-trust）。既定 off では tools/list に載らず HTTP は 403"
+    check: null
+    why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
+    verified_at: 2026-12-19
+  - id: api_protect_bridge_trust_scope
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Requires Bearer PROTECT_VET402_API_KEY"
+    means: "GET /api/v1/protect-bridge/trust と POST /api/v1/protect-bridge/outcomes は Protect サービス向け Bearer 鍵のみ（docs/openapi.yaml の protect-bridge 節）"
+    check: null
+    why_unverifiable: "tests/protect-bridge-outcomes-http.test.ts と tests/protect-bridge.pg.test.ts が認証と本文契約を固定する"
+    verified_at: 2026-12-19
