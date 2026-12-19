@@ -74,6 +74,8 @@ export const TOOL_TEXT = {
       "Required: url (absolute https, for example https://api.exa.ai/search). " +
       "Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. " +
       "pay_original is true when vet402 says ALLOW for the URL. pay_to, network and asset are the terms of the last purchase where content came back, and suggested_max_usd is its price, to pass as maxUsd. " +
+      "When vet402 Protect routing is enabled on this deployment, the response may also include protect and next_action: protect.available true means @vet402/sdk protect_pay is appropriate for this order. " +
+      "Optional input amount_usd names the planned order amount in USD when suggested_max_usd is absent. " +
       "alternatives lists listings from other sellers that delivered the same use in the last 30 days when vet402 says WARN or BLOCK. same_input_shape is true when a listing's input_shape_hash equals this listing's, and pay_automatically is true when safePay would pay it without asking. " +
       "Any other alternative needs your own decision before a payment. steps says the order in plain words, and sdk_call is the SDK line that runs it. " +
       "A URL that vet402 has no record of comes back with not_in_catalog set to true and pay_original false. " +

@@ -3,6 +3,8 @@ import {
   batchFeeFor,
   formatFeeEstimateUsd,
 } from "@/lib/protect/batch-fee";
+import { diagnoseLive } from "@/lib/diagnose/diagnose";
+import { canonicalNetwork, pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import type { ProtectUnavailableReasonCode } from "@/lib/protect/protect-unavailable";
 import { type RegistryLoadResult, isOriginRegistered, loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import { protectLiteSessionEconomicOk, safePayPlanProtectEnabled } from "@/lib/protect/config";
@@ -19,7 +21,8 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max";
+    | "above_lite_max"
+    | "bridge_unavailable";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -69,6 +72,49 @@ export function resolvePlanAmountUsd(
     return callerAmountUsd;
   }
   return null;
+}
+
+function usdNumberFromAtomicLedger(ledger: string): number | null {
+  if (!/^[0-9]+$/.test(ledger)) return null;
+  const n = Number(ledger) / 1_000_000;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
+export async function live402AmountUsdForPlan(
+  url: string,
+  method: string | undefined,
+  plan: Pick<SafePayPlanOutput, "pay_to" | "network">,
+): Promise<number | null> {
+  const live = await diagnoseLive({ url, method: method?.toUpperCase() === "POST" ? "POST" : "GET" });
+  if (!live.ok || live.body.http_status !== 402) return null;
+  const payTo = plan.pay_to?.toLowerCase();
+  const planNet = plan.network ? canonicalNetwork(plan.network) : null;
+  let fallback: number | null = null;
+  for (const row of live.payableAccepts) {
+    const pin = pinnedAssetFor(canonicalNetwork(row.network), row.asset);
+    if (!pin || pin.kind !== "usdc") continue;
+    const ledger = usdAtomic(row.amount, pin.decimals);
+    if (!ledger) continue;
+    const usd = usdNumberFromAtomicLedger(ledger);
+    if (usd === null) continue;
+    const net = canonicalNetwork(row.network);
+    const rowPayTo = row.payTo?.toLowerCase();
+    if (planNet && net === planNet && payTo && rowPayTo === payTo) return usd;
+    if (fallback === null) fallback = usd;
+  }
+  return fallback;
+}
+
+export async function resolveProtectPlanAmountUsd(
+  url: string,
+  method: string | undefined,
+  plan: Pick<SafePayPlanOutput, "suggested_max_usd" | "pay_to" | "network">,
+  callerAmountUsd?: number | null,
+): Promise<number | null> {
+  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
+  if (direct !== null) return direct;
+  return live402AmountUsdForPlan(url, method, plan);
 }
 
 function feeFieldsForAmount(amountUsd: number, mode: "single-order" | "session-batch"): Pick<
@@ -214,9 +260,9 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  const mode: "session-batch" | "single-order" | null =
+  const mode: "session-batch" | "single-order" =
     input.amountUsd === null
-      ? null
+      ? "single-order"
       : input.amountUsd < SINGLE_ORDER_MIN_USD
         ? "session-batch"
         : "single-order";
@@ -290,8 +336,23 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       protect_error_code: null,
       ...unknownFeeFields(),
     }),
-    next_action: nextFor("call_standard_x402", "seller_not_registered", false, null),
+    next_action: nextFor("abort", "seller_not_registered", false, null),
     unavailableReason: "seller_not_registered",
+  };
+}
+
+/** Registry unreadable or unconfigured: do not treat as seller_not_registered (spec P1-3 §3.3). */
+export function evaluateProtectBridgeUnavailable(): ProtectPlanEval {
+  return {
+    protect: baseProtectFields({
+      available: false,
+      mode: null,
+      reason_code: "bridge_unavailable",
+      protect_error_code: null,
+      ...unknownFeeFields(),
+    }),
+    next_action: nextFor("abort", "bridge_unavailable", false, null),
+    unavailableReason: "bridge_unavailable",
   };
 }
 
@@ -308,15 +369,16 @@ export function registeredFromRegistry(
   registry: RegistryLoadResult,
   origin: string | null,
   payTo: string | null | undefined,
+  canonicalUrl?: string | null,
 ): { registered: boolean; bridgeUnavailable: boolean } {
-  if (registry.ok === false && registry.reason === "unavailable") {
+  if (registry.ok === false) {
     return { registered: false, bridgeUnavailable: true };
   }
-  if (registry.ok === false) {
-    return { registered: false, bridgeUnavailable: false };
-  }
   if (!origin) return { registered: false, bridgeUnavailable: false };
-  return { registered: isOriginRegistered(registry.active, origin, payTo), bridgeUnavailable: false };
+  return {
+    registered: isOriginRegistered(registry.active, origin, payTo, canonicalUrl ?? null),
+    bridgeUnavailable: false,
+  };
 }
 
 export async function attachSafePayProtect(
@@ -331,12 +393,16 @@ export async function attachSafePayProtect(
 
   const registry = opts.registry ?? (await loadProtectRegistry());
   const origin = sellerOriginFromUrl(url, plan.canonical_url);
-  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to);
-  const amountUsd = resolvePlanAmountUsd(plan, opts.amount_usd);
+  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url);
+  if (bridgeUnavailable) {
+    const evalOut = evaluateProtectBridgeUnavailable();
+    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
+  }
+  const amountUsd = await resolveProtectPlanAmountUsd(url, seller.method ?? undefined, plan, opts.amount_usd);
 
   const evalOut = evaluateProtectPlan({
     recommendation: plan.recommendation,
-    registered: bridgeUnavailable ? false : registered,
+    registered,
     amountUsd,
     forceSingleOrder: opts.force_single_order,
   });

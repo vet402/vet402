@@ -73,15 +73,45 @@ export function verifyRegistrySnapshot(json: unknown, pub: KeyObject, nowSec: nu
   return active;
 }
 
+function originLookupKeys(origin: string, canonicalUrl: string | null): string[] {
+  const keys = new Set<string>([origin]);
+  keys.add(`https://${origin}`);
+  keys.add(`http://${origin}`);
+  if (canonicalUrl) {
+    try {
+      const u = new URL(canonicalUrl);
+      keys.add(u.origin);
+      keys.add(u.hostname.toLowerCase());
+    } catch {
+      /* ignore */
+    }
+  }
+  return [...keys];
+}
+
 export function isOriginRegistered(
   active: ProtectRegistryActive,
   origin: string,
   payTo: string | null | undefined,
+  canonicalUrl: string | null = null,
 ): boolean {
   if (!payTo || !ADDR.test(payTo)) return false;
-  const key = active.get(origin);
-  if (!key) return false;
-  return key === payTo.toLowerCase();
+  const want = payTo.toLowerCase();
+  for (const key of originLookupKeys(origin, canonicalUrl)) {
+    const found = active.get(key);
+    if (found && found === want) return true;
+  }
+  const wantHost = origin.toLowerCase();
+  for (const [regOrigin, deliveryKey] of active) {
+    if (deliveryKey !== want) continue;
+    try {
+      const host = new URL(regOrigin.includes("://") ? regOrigin : `https://${regOrigin}`).hostname.toLowerCase();
+      if (host === wantHost) return true;
+    } catch {
+      if (regOrigin.toLowerCase() === wantHost) return true;
+    }
+  }
+  return false;
 }
 
 async function fetchSnapshotJson(url: string): Promise<unknown | null> {

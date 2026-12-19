@@ -79,6 +79,7 @@ import {
   findSellersInput,
   findSellersOutput,
   safePayPlanInput,
+  safePayPlanInputLegacy,
   safePayPlanOutput,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
@@ -1437,7 +1438,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     {
       title: TOOL_TEXT.safe_pay_plan.title,
       description: TOOL_TEXT.safe_pay_plan.description,
-      inputSchema: safePayPlanInput,
+      inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
       outputSchema: safePayPlanOutput,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
@@ -1445,10 +1446,15 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       guarded(state, TOOL_NAMES.safePayPlan, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
-        const amountCheck = validateSafePayPlanAmountUsd(args.amount_usd);
-        if (amountCheck !== "ok") return fail(amountCheck);
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
-        return ok(await buildSafePayPlan(args.url, seller, { amount_usd: args.amount_usd }));
+        if (!safePayPlanProtectEnabled()) return ok(safePayPlanOf(args.url, seller));
+        const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
+        if (amountCheck !== "ok") return fail(amountCheck);
+        return ok(
+          await buildSafePayPlan(args.url, seller, {
+            amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+          }),
+        );
       }),
   );
   server.registerTool(

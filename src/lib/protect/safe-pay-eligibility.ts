@@ -4,8 +4,9 @@ import { protectUnavailableBody } from "@/lib/protect/protect-unavailable";
 import { loadProtectRegistry } from "@/lib/protect/registry-snapshot";
 import {
   evaluateProtectPlan,
+  evaluateProtectBridgeUnavailable,
   registeredFromRegistry,
-  resolvePlanAmountUsd,
+  resolveProtectPlanAmountUsd,
   sellerOriginFromUrl,
   type ProtectPlanEval,
 } from "@/lib/protect/safe-pay-plan-protect";
@@ -32,8 +33,15 @@ export async function runSafePayProtectEligibility(
   const base = safePayPlanOf(input.url, seller);
   const registry = await loadProtectRegistry();
   const origin = sellerOriginFromUrl(input.url, base.canonical_url);
-  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to);
-  const amountUsd = resolvePlanAmountUsd(base, input.amount_usd);
+  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
+  const require = input.protect_mode === "require";
+  if (bridgeUnavailable) {
+    if (require) {
+      return { enabled: true, status: 503, unavailable: protectUnavailableBody("bridge_unavailable") };
+    }
+    return { enabled: true, status: 200, eval: evaluateProtectBridgeUnavailable(), plan_url: input.url };
+  }
+  const amountUsd = await resolveProtectPlanAmountUsd(input.url, input.method, base, input.amount_usd);
   const evalOut = evaluateProtectPlan({
     recommendation: base.recommendation,
     registered,
@@ -42,11 +50,7 @@ export async function runSafePayProtectEligibility(
     sessionEconomicOk: protectLiteSessionEconomicOk(),
   });
 
-  const require = input.protect_mode === "require";
   if (require) {
-    if (bridgeUnavailable) {
-      return { enabled: true, status: 503, unavailable: protectUnavailableBody("bridge_unavailable") };
-    }
     if (!evalOut.protect.available) {
       const reason = evalOut.unavailableReason ?? evalOut.protect.reason_code;
       return {

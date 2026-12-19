@@ -14,6 +14,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkIpRateLimitedNextStep, mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
+import { safePayPlanProtectEnabled } from "@/lib/protect/config";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
@@ -129,7 +130,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
       )
         continue;
       if (t.name === "request_payment_approval" && banned === "approve") continue;
-      if (t.name === "safe_pay_plan" && banned === "amount_usd") continue;
+      if (t.name === "safe_pay_plan" && banned === "amount_usd" && safePayPlanProtectEnabled()) continue;
       assert.ok(!props.includes(banned), `${t.name} が入力 ${banned} を受ける`);
     }
   }

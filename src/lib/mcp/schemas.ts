@@ -281,14 +281,18 @@ export const verdictAlternativeSchema = z
   })
   .strict();
 
-/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). The same reads as check_x402_seller, laid out as the plan safePay follows. */
-export const safePayPlanInput = z.object({
+/** safe_pay_plan (SAFE_PAY A4, 2026-12-06). Legacy input: identical to origin/main when protect flag is off. */
+export const safePayPlanInputLegacy = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
     .string()
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
     .optional()
     .describe(INPUT_TEXT.method),
+});
+
+/** Protect-enabled deployments may pass amount_usd when suggested_max_usd is absent. */
+export const safePayPlanInput = safePayPlanInputLegacy.extend({
   amount_usd: z
     .number()
     .positive()
@@ -342,6 +346,7 @@ export const safePayProtectBlockSchema = z
       "session_uneconomic",
       "below_single_min",
       "above_lite_max",
+      "bridge_unavailable",
     ]),
     protect_error_code: z.enum(["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN"]).nullable(),
     fee_payer: z.literal("seller_deducted"),

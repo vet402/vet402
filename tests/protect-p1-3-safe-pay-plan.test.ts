@@ -14,8 +14,16 @@ import {
   resetProtectRegistryCacheForTests,
   verifyRegistrySnapshot,
 } from "@/lib/protect/registry-snapshot";
-import { evaluateProtectPlan, resolvePlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
+import {
+  attachSafePayProtect,
+  evaluateProtectBridgeUnavailable,
+  evaluateProtectPlan,
+  registeredFromRegistry,
+  resolvePlanAmountUsd,
+} from "@/lib/protect/safe-pay-plan-protect";
+import { isOriginRegistered } from "@/lib/protect/registry-snapshot";
 import { safePayPlanOf, buildSafePayPlan } from "@/lib/mcp/tools";
+import { safePayPlanInputLegacy } from "@/lib/mcp/schemas";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 
 const saved: Record<string, string | undefined> = {};
@@ -153,6 +161,22 @@ const STATES = [
     action: "call_standard_x402",
     mode: null,
   },
+  {
+    name: "S1 ALLOW registered unknown price",
+    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null },
+    available: true,
+    reason: "eligible",
+    action: "call_sdk_protect_pay",
+    mode: "single-order" as const,
+  },
+  {
+    name: "S3 WARN registered unknown price",
+    in: { recommendation: "WARN" as const, registered: true, amountUsd: null },
+    available: true,
+    reason: "warn_use_escrow",
+    action: "call_sdk_protect_pay",
+    mode: "single-order" as const,
+  },
 ] as const;
 
 for (const row of STATES) {
@@ -162,6 +186,13 @@ for (const row of STATES) {
     assert.equal(out.protect.reason_code, row.reason);
     assert.equal(out.next_action.action_kind, row.action);
     assert.equal(out.protect.mode, row.mode);
+    if (out.next_action.action_kind === "call_sdk_protect_pay") {
+      assert.ok(out.next_action.sdk_call, `${row.name} must include sdk_call when recommending protect_pay`);
+      assert.equal(out.next_action.protect_recommended, true);
+    }
+    if (out.protect.available === true) {
+      assert.ok(out.protect.mode, `${row.name} must set protect.mode when available`);
+    }
   });
 }
 
@@ -191,6 +222,50 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off keeps safe_pay_plan JSON identical to sa
   const built = await buildSafePayPlan(url, seller);
   assert.deepEqual(built, legacy);
   assert.equal("protect" in built, false);
+});
+
+test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/main", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  const seller = stubSeller("ALLOW");
+  const url = "https://seller.example/v1";
+  const legacy = safePayPlanOf(url, seller);
+  const built = await buildSafePayPlan(url, seller, { amount_usd: -3 });
+  assert.deepEqual(built, legacy);
+  assert.equal("protect" in built, false);
+  const parsed = safePayPlanInputLegacy.safeParse({ url, method: "GET", amount_usd: -3 });
+  assert.equal(parsed.success, true);
+});
+
+test("evaluateProtectBridgeUnavailable aborts without call_standard_x402", () => {
+  const out = evaluateProtectBridgeUnavailable();
+  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.next_action.action_kind, "abort");
+  assert.equal(out.next_action.protect_recommended, false);
+  assert.equal(out.unavailableReason, "bridge_unavailable");
+});
+
+test("registeredFromRegistry treats unconfigured as bridgeUnavailable", () => {
+  const r = registeredFromRegistry({ ok: false, reason: "unconfigured" }, "seller.example", "0x1111111111111111111111111111111111111111");
+  assert.equal(r.bridgeUnavailable, true);
+  assert.equal(r.registered, false);
+});
+
+test("isOriginRegistered matches registry origins stored as https URLs", () => {
+  const active = new Map([["https://api.exa.ai", "0x1111111111111111111111111111111111111111"]]);
+  assert.equal(isOriginRegistered(active, "api.exa.ai", "0x1111111111111111111111111111111111111111"), true);
+});
+
+test("attachSafePayProtect returns bridge_unavailable when registry cannot load", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const seller = stubSeller("ALLOW");
+  const url = "https://seller.example/v1";
+  const plan = safePayPlanOf(url, seller);
+  const out = await attachSafePayProtect(url, plan, seller, {
+    registry: { ok: false, reason: "unavailable" },
+  });
+  assert.equal(out.protect?.reason_code, "bridge_unavailable");
+  assert.equal(out.next_action?.action_kind, "abort");
+  assert.notEqual(out.next_action?.action_kind, "call_standard_x402");
 });
 
 test("registry snapshot verifies Ed25519 signature and matches deliveryKey", () => {
