@@ -4454,6 +4454,8 @@ paths:
           description: invalid_request or invalid_json.
         "403":
           description: agreed_terms_disabled when PROTECT_AGREED_TERMS_ENABLED is off.
+        "413":
+          description: payload_too_large when the body exceeds 64 KiB.
         "429":
           description: Rate limited (120 requests per minute per IP).
         "503":

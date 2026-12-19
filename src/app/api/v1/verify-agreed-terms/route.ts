@@ -11,6 +11,28 @@ export const maxDuration = 30;
 
 const RL_LIMIT = 120;
 const RL_WINDOW_MS = 60_000;
+/** Same 64 KiB cap as MCP, presign, and protect-bridge POST bodies. */
+export const VERIFY_AGREED_TERMS_MAX_BODY_BYTES = 64 * 1024;
+
+async function readBodyCapped(request: Request): Promise<string | null> {
+  const declared = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > VERIFY_AGREED_TERMS_MAX_BODY_BYTES) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > VERIFY_AGREED_TERMS_MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
 
 const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -55,9 +77,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const raw = await readBodyCapped(request);
+  if (raw === null) {
+    return NextResponse.json(
+      { error: "payload_too_large" },
+      { status: 413, headers: { ...gate.headers, "Cache-Control": "no-store" } },
+    );
+  }
   let json: unknown;
   try {
-    json = (await request.json()) as unknown;
+    json = JSON.parse(raw) as unknown;
   } catch {
     return NextResponse.json(
       { error: "invalid_json" },

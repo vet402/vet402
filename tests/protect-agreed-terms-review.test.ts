@@ -287,6 +287,20 @@ test("review high 1: internal verifier still accepts a frozen now_unix argument"
   assert.equal(out.reason_code, "agreed_terms_valid");
 });
 
+test("review mid 4: public POST body over 64 KiB is 413", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const huge = "9".repeat(70_000);
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.49" },
+      body: JSON.stringify({ capture_amount_base: huge }),
+    }),
+  );
+  assert.equal(res.status, 413);
+});
+
 test("review mid 3: public reason_code list equals the codes implementation can return", async () => {
   const io = JSON.parse(
     readFileSync(join(process.cwd(), "public/schemas/verify_agreed_terms_io.v1.json"), "utf8"),
