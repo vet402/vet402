@@ -8,6 +8,7 @@ import { nextActionV1Schema, findSellersInput } from "@/lib/mcp/schemas";
 import { handleFind } from "@/lib/find/find-handler";
 import { findSellers } from "@/lib/mcp/tools";
 import { agentCardForSettled } from "@/lib/a2a/agent-card";
+import { CAPABILITY_TAGS_MAX, CAPABILITY_TAGS_V1, validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -166,7 +167,7 @@ test("p14i low 4: six capability_tags are invalid_capability_tag on REST and MCP
     query: "weather",
     capability_tags: ["web-search", "market-data", "crypto-price", "news-feed", "weather", "llm-inference"],
   });
-  assert.equal(parsed.success, true);
+  assert.equal(parsed.success, false);
   const deps = {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
     findUntested: async () => [],
@@ -185,3 +186,18 @@ test("p14i low 4: agent card pay-plan skill name matches the spec completed exam
   assert.equal(skill!.id, "safe_pay_plan");
 });
 
+
+test("p14r low 2: findSellersInput enforces the server capability vocabulary and max at the schema", () => {
+  const atMax = CAPABILITY_TAGS_V1.slice(0, CAPABILITY_TAGS_MAX);
+  assert.equal(findSellersInput.safeParse({ query: "weather", capability_tags: [...atMax] }).success, true);
+  assert.equal(
+    findSellersInput.safeParse({ query: "weather", capability_tags: CAPABILITY_TAGS_V1.slice(0, CAPABILITY_TAGS_MAX + 1) })
+      .success,
+    false,
+  );
+  assert.equal(findSellersInput.safeParse({ query: "weather", capability_tags: ["not-a-real-tag"] }).success, false);
+  for (const tag of CAPABILITY_TAGS_V1) {
+    assert.equal(findSellersInput.safeParse({ query: "weather", capability_tags: [tag] }).success, true, tag);
+    assert.equal(validateCapabilityTagsInput([tag]).ok, true, tag);
+  }
+});

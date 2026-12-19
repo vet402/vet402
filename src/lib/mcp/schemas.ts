@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
+import { CAPABILITY_TAGS_MAX, CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { INPUT_TEXT } from "./text";
 
 export const MAX_URL_CHARS = 2048;
@@ -100,9 +101,10 @@ export const findSellersInput = z.object({
     .optional()
     .describe("When true, return only sellers registered for vet402 Protect escrow."),
   capability_tags: z
-    .array(z.string())
+    .array(z.enum(CAPABILITY_TAGS_V1))
+    .max(CAPABILITY_TAGS_MAX)
     .optional()
-    .describe("Up to 5 controlled capability tags. Unknown tags are rejected."),
+    .describe(`Up to ${CAPABILITY_TAGS_MAX} controlled capability tags. Unknown tags are rejected.`),
 });
 
 export const check8004AgentInput = z.object({
