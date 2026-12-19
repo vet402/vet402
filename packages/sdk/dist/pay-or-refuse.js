@@ -92,8 +92,9 @@ export const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
  *
  * ```ts
  * import { Keypair } from "@solana/web3.js";
+ * const kp = await Keypair.fromSecretKey(secret);
  * const r = await payOrRefuse({ payee, resource, amountUsd, fetch,
- *   svm: { account: svmAccountFromKeypair(Keypair.fromSecretKey(secret)), rpcUrl } });
+ *   svm: { account: svmAccountFromKeypair(kp), rpcUrl } });
  * ```
  */
 export function svmAccountFromKeypair(keypair) {
@@ -105,7 +106,7 @@ export function svmAccountFromKeypair(keypair) {
             if (typeof signable.sign !== "function") {
                 throw new Error("invalid_svm_transaction: expected a @solana/web3.js VersionedTransaction with sign(signers)");
             }
-            signable.sign([keypair]);
+            await signable.sign([keypair]);
             return tx;
         },
     };

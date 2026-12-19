@@ -3052,3 +3052,45 @@ claims:
     check: null
     why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts と tests/seller-plan-weekly-retest-cap.test.ts が選ぶ規則と上限を固定する"
     verified_at: 2026-12-18
+  - id: api_seller_attestation_signed_p2_3
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Signed seller_attestation.v1 for one seller origin"
+    means: "GET /api/v1/seller-attestation は origin（ホスト名または https URL）に対し vet402 購入実績と protect_evidence を束ねた seller_attestation.v1 を Ed25519+RFC8785-JCS の signature_envelope で返す。TTL は expires_at で最大 7 日。neutrality_policy_version v1-frequency-only は有料プランが判定ではなく再テスト頻度だけに効く方針を示す。鍵不要・30/分/IP"
+    check: null
+    why_unverifiable: "署名付き JSON の 1 回の形は公開 GET で読めるが、判定式が有料フラグに入らないことは tests/protect-seller-attestation.test.ts の中立性試験が固定する"
+    verified_at: 2026-12-19
+  - id: mcp_check_endpoint_seller_attestation_p2_3
+    surface: src/lib/mcp/text.ts
+    quote: "check_my_x402_endpoint"
+    means: "MCP check_my_x402_endpoint の structuredContent に seller_attestation（seller_attestation.v1 または null）を載せる。SELLER_ATTESTATION_API_ENABLED が off のときは main と同様キー自体を省略する"
+    check: null
+    why_unverifiable: "フラグ off/on と署名失敗時の形は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19
+  - id: well_known_revoked_attestations_cache
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Revocation list at /.well-known/vet402-revoked-attestations.json"
+    means: "失効した attestation_id の署名付きリストを返す。Cache-Control public max-age=300。VET402_REVOKED_ATTESTATION_IDS 環境変数（運用設定）が空なら revoked 配列は空"
+    check: null
+    why_unverifiable: "失効 ID の運用値は公開 GET から先読みできない。応答の型と署名は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19
+  - id: api_agent_trust_keyless_signed_profile
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on"
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき GET /api/v1/agent-trust は agentId・origin・payTo のいずれかで鍵なしの署名付き agent_trust_profile.v1 を返す（既定 chain eip155:8453）。既定 off は 403 agent_trust_profile_disabled"
+    check: null
+    why_unverifiable: "応答は署名と DB の Protect 集計に依存し、カナリア 1 URL では形を固定できない。tests/agent-trust-http.test.ts が off/on の HTTP ゲートを固定する"
+    verified_at: 2026-12-19
+  - id: mcp_get_agent_trust_profile_read_only
+    surface: src/lib/mcp/text.ts
+    quote: "Read-only. No API key."
+    means: "AGENT_TRUST_PROFILE_ENABLED=true のとき MCP get_agent_trust_profile は読み取り専用で API キー不要（HTTP は GET /api/v1/agent-trust）。既定 off では tools/list に載らず HTTP は 403"
+    check: null
+    why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
+    verified_at: 2026-12-19
+  - id: api_protect_bridge_trust_scope
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Requires Bearer PROTECT_VET402_API_KEY"
+    means: "GET /api/v1/protect-bridge/trust と POST /api/v1/protect-bridge/outcomes は Protect サービス向け Bearer 鍵のみ（docs/openapi.yaml の protect-bridge 節）"
+    check: null
+    why_unverifiable: "tests/protect-bridge-outcomes-http.test.ts と tests/protect-bridge.pg.test.ts が認証と本文契約を固定する"
+    verified_at: 2026-12-19

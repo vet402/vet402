@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/seller_attestation.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "attestation_id",
+    "origin",
+    "period_start",
+    "period_end",
+    "vet402_evidence",
+    "protect_evidence",
+    "erc8004_agent_id",
+    "neutrality_policy_version",
+    "signature_envelope"
+  ],
+  "properties": {
+    "type": { "const": "seller_attestation.v1" },
+    "attestation_id": { "type": "string", "pattern": "^att_[a-zA-Z0-9]{16,48}$" },
+    "origin": { "type": "string", "maxLength": 253 },
+    "period_start": { "type": "string", "format": "date-time" },
+    "period_end": { "type": "string", "format": "date-time" },
+    "vet402_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["settled", "delivered", "notDelivered", "resultUnseen", "inconclusive4xx"],
+      "properties": {
+        "settled": { "type": "integer", "minimum": 0 },
+        "delivered": { "type": "integer", "minimum": 0 },
+        "notDelivered": { "type": "integer", "minimum": 0 },
+        "resultUnseen": { "type": "integer", "minimum": 0 },
+        "inconclusive4xx": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "protect_evidence": { "$ref": "https://vet402.com/schemas/protect_evidence.v1.json" },
+    "erc8004_agent_id": { "type": ["string", "null"], "pattern": "^[0-9]{1,78}$" },
+    "neutrality_policy_version": { "const": "v1-frequency-only" },
+    "signature_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["algorithm", "canonicalization", "key_id", "issued_at", "expires_at", "signature"],
+      "properties": {
+        "algorithm": { "const": "Ed25519" },
+        "canonicalization": { "const": "RFC8785-JCS" },
+        "key_id": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{4,64}$" },
+        "issued_at": { "type": "string", "format": "date-time" },
+        "expires_at": { "type": "string", "format": "date-time" },
+        "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]{128}$" }
+      }
+    }
+  }
+}

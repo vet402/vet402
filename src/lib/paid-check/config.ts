@@ -75,35 +75,46 @@ function base58Decode(s: string): Uint8Array | null {
   return new Uint8Array([...new Array(zeros).fill(0), ...bytes]);
 }
 
-function loadPaidCheckFeePayerKeypair(): Keypair | null {
+function parseFeePayerSecretBytes(): Uint8Array | null {
   const raw = process.env.PAID_CHECK_SOLANA_FEE_PAYER_SECRET?.trim() ?? "";
   if (!raw) return null;
   try {
     if (raw.startsWith("[")) {
       const arr = JSON.parse(raw) as number[];
       if (!Array.isArray(arr) || arr.length !== 64) return null;
-      return Keypair.fromSecretKey(Uint8Array.from(arr));
+      return Uint8Array.from(arr);
     }
     const bytes = base58Decode(raw);
     if (!bytes) return null;
-    if (bytes.length === 64) return Keypair.fromSecretKey(bytes);
-    if (bytes.length === 32) return Keypair.fromSeed(bytes);
+    if (bytes.length === 64 || bytes.length === 32) return bytes;
     return null;
   } catch {
     return null;
   }
 }
 
-let feePayerKeypairCache: Keypair | null | undefined;
+async function loadPaidCheckFeePayerKeypair(): Promise<Keypair | null> {
+  const bytes = parseFeePayerSecretBytes();
+  if (!bytes) return null;
+  if (bytes.length === 64) return Keypair.fromSecretKey(bytes);
+  if (bytes.length === 32) return Keypair.fromSeed(bytes);
+  return null;
+}
 
-function feePayerKeypair(): Keypair | null {
-  if (feePayerKeypairCache === undefined) feePayerKeypairCache = loadPaidCheckFeePayerKeypair();
+let feePayerKeypairCache: Keypair | null | undefined;
+let feePayerKeypairLoad: Promise<Keypair | null> | undefined;
+
+async function feePayerKeypair(): Promise<Keypair | null> {
+  if (feePayerKeypairCache !== undefined) return feePayerKeypairCache;
+  if (!feePayerKeypairLoad) feePayerKeypairLoad = loadPaidCheckFeePayerKeypair();
+  feePayerKeypairCache = await feePayerKeypairLoad;
   return feePayerKeypairCache;
 }
 
 /** Clears the in-process fee-payer key cache (tests only). */
 export function resetPaidCheckFeePayerKeypairCache(): void {
   feePayerKeypairCache = undefined;
+  feePayerKeypairLoad = undefined;
 }
 
 /**
@@ -113,17 +124,18 @@ export function resetPaidCheckFeePayerKeypairCache(): void {
 export function paidCheckMppFeeSponsorEnabled(): boolean {
   if (process.env.PAID_CHECK_MPP_FEE_SPONSOR?.trim() !== "1") return false;
   if (!paidCheckMppPullEnabled()) return false;
-  return feePayerKeypair() !== null;
+  return parseFeePayerSecretBytes() !== null;
 }
 
 /** Public key (base58) of the fee sponsor, or null when sponsorship is off. */
-export function paidCheckSolanaFeePayerPublicKey(): string | null {
+export async function paidCheckSolanaFeePayerPublicKey(): Promise<string | null> {
   if (!paidCheckMppFeeSponsorEnabled()) return null;
-  return feePayerKeypair()!.publicKey.toBase58();
+  const kp = await feePayerKeypair();
+  return kp?.publicKey.toBase58() ?? null;
 }
 
 /** Keypair for co-signing sponsored pull txs. Never log or expose the return value. */
-export function paidCheckSolanaFeePayerKeypair(): Keypair | null {
+export async function paidCheckSolanaFeePayerKeypair(): Promise<Keypair | null> {
   if (!paidCheckMppFeeSponsorEnabled()) return null;
   return feePayerKeypair();
 }

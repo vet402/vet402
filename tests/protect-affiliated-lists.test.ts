@@ -222,6 +222,7 @@ test("affiliated fetch uses per-fetch timeouts so slow json still allows sha sid
 test("affiliated list fetch failure forces insufficient_independence in aggregation", async () => {
   setEnv("PROTECT_AFFILIATED_LIST_URL", "https://example.com/lists.json");
   const row: ProtectOutcomeRow = {
+    idempotencyKey: "0x" + "55".repeat(32),
     paymentInfoHash: "0x" + "55".repeat(32),
     itemIndex: null,
     lane: "lite",
@@ -246,12 +247,13 @@ test("affiliated list fetch failure forces insufficient_independence in aggregat
   });
   assert.equal(ev.status, "insufficient_independence");
   assert.equal(ev.resolved_30d, null);
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
 });
 
 test("affiliated lists unavailable masks counts bucket bounds and last_decided_at", () => {
   const decidedAt = "2026-12-01T12:00:00.000Z";
   const row: ProtectOutcomeRow = {
+    idempotencyKey: "0x" + "88".repeat(32),
     paymentInfoHash: "0x" + "88".repeat(32),
     itemIndex: null,
     lane: "lite",
@@ -274,7 +276,7 @@ test("affiliated lists unavailable masks counts bucket bounds and last_decided_a
     affiliatedLists: { ok: false },
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
   assert.equal(ev.resolved_30d, null);
   assert.equal(ev.distinct_payers_30d, null);
   assert.equal(ev.pass_30d, null);
@@ -287,6 +289,7 @@ test("affiliated lists unavailable masks counts bucket bounds and last_decided_a
 
 test("omitted affiliatedLists at runtime masks like list fetch failure", () => {
   const row: ProtectOutcomeRow = {
+    idempotencyKey: "0x" + "66".repeat(32),
     paymentInfoHash: "0x" + "66".repeat(32),
     itemIndex: null,
     lane: "lite",
@@ -308,7 +311,7 @@ test("omitted affiliatedLists at runtime masks like list fetch failure", () => {
     affiliatedLists: undefined as unknown as AffiliatedListsState,
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "1-2");
   assert.equal(ev.resolved_30d, null);
 });
 
@@ -320,6 +323,7 @@ test("verified empty affiliated list allows normal aggregation when payers quali
   for (let j = 0; j < 10; j++) {
     const h = `0x${(j + 10).toString(16).padStart(2, "0")}${"cc".repeat(31)}`;
     rows.push({
+      idempotencyKey: h,
       paymentInfoHash: h,
       itemIndex: null,
       lane: "lite",
@@ -349,6 +353,7 @@ test("verified empty affiliated list allows normal aggregation when payers quali
 test("list ok false still excludes static operator receiver from eligible set", () => {
   setEnv("VET402_PAYER_HASH_SECRET", "x".repeat(32));
   const row: ProtectOutcomeRow = {
+    idempotencyKey: "0x" + "77".repeat(32),
     paymentInfoHash: "0x" + "77".repeat(32),
     itemIndex: null,
     lane: "lite",
@@ -372,7 +377,7 @@ test("list ok false still excludes static operator receiver from eligible set", 
     affiliatedLists: { ok: false },
   });
   assert.equal(ev.status, "insufficient_independence");
-  assert.equal(ev.count_bucket, null);
+  assert.equal(ev.count_bucket, "0");
 });
 
 test("hashed payer_key from list address matches", async () => {

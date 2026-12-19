@@ -28,7 +28,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Keypair } from "@solana/web3.js";
+import { keypairFromSeedFill } from "./helpers/solana-keypair";
 import { buildAuthorization, selectAccept, BASE_USDC, BASE_CAIP2 } from "@/lib/observatory/x402-payer";
 import { selectSolanaAccept, SOLANA_MAINNET_CAIP2, SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 
@@ -104,24 +104,26 @@ const solAccept = (over: Record<string, unknown> = {}) => ({
   extra: { feePayer: SOL_FEE_PAYER },
   ...over,
 });
-const solOpts = { declaredAmount: "1000", declaredPayTo: null, payerAddress: Keypair.generate().publicKey.toBase58() };
+async function solOpts() {
+  return { declaredAmount: "1000", declaredPayTo: null, payerAddress: (await keypairFromSeedFill(42)).publicKey.toBase58() };
+}
 
-test("base58 として不正な payTo は予約より前に no_eligible_accept（Solana）", () => {
-  const r = selectSolanaAccept([solAccept({ payTo: "0IlO-not-base58" })], solOpts);
+test("base58 として不正な payTo は予約より前に no_eligible_accept（Solana）", async () => {
+  const r = selectSolanaAccept([solAccept({ payTo: "0IlO-not-base58" })], await solOpts());
   assert.equal(r.accept, null);
   assert.equal(r.reason, "no_eligible_accept");
 });
 
-test("off-curve（PDA）の payTo は予約より前に no_eligible_accept（Solana）", () => {
+test("off-curve（PDA）の payTo は予約より前に no_eligible_accept（Solana）", async () => {
   // ATA は必ず off-curve。宛先に指定されると getAssociatedTokenAddressSync が throw する。
   const pda = "8t8mYRK1dEA9zvGdZTgcqUwx1kwbnUDVAnGZTPX3TqrM";
-  const r = selectSolanaAccept([solAccept({ payTo: pda })], solOpts);
+  const r = selectSolanaAccept([solAccept({ payTo: pda })], await solOpts());
   assert.equal(r.accept, null);
   assert.equal(r.reason, "no_eligible_accept");
 });
 
-test("正常な base58 の payTo は通る（Solana）", () => {
-  const r = selectSolanaAccept([solAccept()], solOpts);
+test("正常な base58 の payTo は通る（Solana）", async () => {
+  const r = selectSolanaAccept([solAccept()], await solOpts());
   assert.equal(r.reason, null);
 });
 

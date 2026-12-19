@@ -4213,6 +4213,51 @@ paths:
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
+  /api/v1/agent-trust:
+    get:
+      operationId: getAgentTrustProfile
+      tags: [Trust]
+      summary: Signed agent-level trust profile (public read)
+      description: |
+        Keyless. Off by default until `AGENT_TRUST_PROFILE_ENABLED` is true (same
+        switch as MCP `get_agent_trust_profile`). Pass at least one of agentId
+        (ERC-8004 decimal token id), origin (https seller URL or hostname), or payTo
+        (0x address). chain defaults to eip155:8453. Returns agent_trust_profile.v1
+        with identities, catalog listings, aggregate verdict, and an Ed25519
+        signature envelope (RFC 8785 JCS; verify with /.well-known/vet402-keys.json).
+        30 requests per minute per IP.
+      parameters:
+        - name: agentId
+          in: query
+          required: false
+          schema: { type: string, pattern: "^[0-9]{1,78}$" }
+        - name: origin
+          in: query
+          required: false
+          schema: { type: string, maxLength: 253 }
+        - name: payTo
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+        - name: chain
+          in: query
+          required: false
+          schema: { type: string, default: "eip155:8453" }
+      responses:
+        "200":
+          description: Signed agent trust profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTrustProfileV1" }
+        "400":
+          description: missing_query or invalid_agent_id.
+        "403":
+          description: agent_trust_profile_disabled when AGENT_TRUST_PROFILE_ENABLED is off.
+        "429":
+          description: Rate limited (30 requests per minute per IP).
+        "503":
+          description: temporarily_unavailable or signing_unavailable.
+
   /api/v1/protect-bridge/trust:
     get:
       operationId: getProtectBridgeTrust
@@ -4269,6 +4314,39 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
+
+  /api/v1/seller-attestation:
+    get:
+      operationId: getSellerAttestation
+      tags: [Protect]
+      summary: Signed seller performance attestation (seller_attestation.v1, P2-3)
+      description: |
+        Key-less read. Returns a signed seller_attestation.v1 JSON document for one seller
+        origin (hostname or https URL). vet402 evidence is from existing vet402 purchase
+        records; protect_evidence is aggregated from protect_outcomes with k-anonymity
+        masking. Neutrality policy v1-frequency-only means paid seller plans affect only
+        re-test cadence, never these judgment fields (see neutrality_policy_version). TTL
+        is at most 7 days in signature_envelope.expires_at. Revoked attestations are listed
+        at /.well-known/vet402-revoked-attestations.json (Cache-Control max-age=300).
+        30 requests per minute per IP. When signing keys are unset, returns 503 unavailable.
+      parameters:
+        - name: origin
+          in: query
+          required: true
+          schema: { type: string, maxLength: 253 }
+          description: Seller origin hostname or https URL.
+      responses:
+        "200":
+          description: Signed seller_attestation.v1.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SellerAttestationV1" }
+        "400":
+          description: Missing or invalid origin.
+        "429":
+          description: Rate limited.
+        "503":
+          description: Feature disabled or signing unavailable.
 
   /api/v1/protect-bridge/outcomes:
     post:
@@ -9223,6 +9301,87 @@ components:
             - E_BRIDGE_UNAVAILABLE
             - E_INVALID_DECLARATION
         message: { type: string }
+    Vet402TrustSignatureEnvelope:
+      type: object
+      required: [algorithm, canonicalization, key_id, issued_at, expires_at, signature]
+      properties:
+        algorithm: { type: string, enum: [Ed25519] }
+        canonicalization: { type: string, enum: [RFC8785-JCS] }
+        key_id: { type: string }
+        issued_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        signature: { type: string, pattern: "^0x[0-9a-fA-F]{128}$" }
+    ProtectEvidencePublicV1:
+      type: object
+      required:
+        - status
+        - count_bucket
+        - resolved_30d
+        - distinct_payers_30d
+        - pass_30d
+        - fail_30d
+        - pass_rate_30d
+        - wilson_lower_bound
+        - fail_breakdown
+        - blend_weight
+        - blend_applied
+        - last_decided_at
+      properties:
+        status: { type: string, enum: [qualified, insufficient_independence, no_data] }
+        count_bucket: { type: string, enum: ["0", "1-2", "3-9", "10+"] }
+        resolved_30d: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        distinct_payers_30d: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        pass_30d: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        fail_30d: { oneOf: [{ type: integer, minimum: 0 }, { type: "null" }] }
+        pass_rate_30d: { oneOf: [{ type: number, minimum: 0, maximum: 1 }, { type: "null" }] }
+        wilson_lower_bound: { oneOf: [{ type: number, minimum: 0, maximum: 1 }, { type: "null" }] }
+        fail_breakdown:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [equivocation, body_reveal, zktls_mismatch, undecryptable, declaration_mismatch, other]
+              properties:
+                equivocation: { type: integer }
+                body_reveal: { type: integer }
+                zktls_mismatch: { type: integer }
+                undecryptable: { type: integer }
+                declaration_mismatch: { type: integer }
+                other: { type: integer }
+        blend_weight: { type: number, minimum: 0, maximum: 0.5 }
+        blend_applied: { type: boolean }
+        last_decided_at: { oneOf: [{ type: string, format: date-time }, { type: "null" }] }
+    SellerAttestationV1:
+      type: object
+      required:
+        - type
+        - attestation_id
+        - origin
+        - period_start
+        - period_end
+        - vet402_evidence
+        - protect_evidence
+        - erc8004_agent_id
+        - neutrality_policy_version
+        - signature_envelope
+      properties:
+        type: { type: string, enum: [seller_attestation.v1] }
+        attestation_id: { type: string, pattern: "^att_[a-zA-Z0-9]{16,48}$" }
+        origin: { type: string, maxLength: 253 }
+        period_start: { type: string, format: date-time }
+        period_end: { type: string, format: date-time }
+        vet402_evidence:
+          type: object
+          required: [settled, delivered, notDelivered, resultUnseen, inconclusive4xx]
+          properties:
+            settled: { type: integer, minimum: 0 }
+            delivered: { type: integer, minimum: 0 }
+            notDelivered: { type: integer, minimum: 0 }
+            resultUnseen: { type: integer, minimum: 0 }
+            inconclusive4xx: { type: integer, minimum: 0 }
+        protect_evidence: { $ref: "#/components/schemas/ProtectEvidencePublicV1" }
+        erc8004_agent_id: { oneOf: [{ type: string, pattern: "^[0-9]{1,78}$" }, { type: "null" }] }
+        neutrality_policy_version: { type: string, enum: [v1-frequency-only] }
+        signature_envelope: { $ref: "#/components/schemas/Vet402TrustSignatureEnvelope" }
     DeclarationAcceptanceV2:
       type: object
       additionalProperties: false
@@ -9297,6 +9456,113 @@ components:
             type: string
             pattern: "^rule_violation:(schema|size|freshness|latency)$"
         pass: { type: boolean }
+    AgentTrustProfileV1:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - query
+        - identities
+        - listings
+        - erc8004_feedback_summary
+        - aggregate
+        - next_action
+        - signature_envelope
+      properties:
+        type: { const: agent_trust_profile.v1 }
+        query:
+          type: object
+          additionalProperties: false
+          properties:
+            agentId: { type: string, nullable: true }
+            chain: { type: string }
+            origin: { type: string, nullable: true }
+            payTo: { type: string, nullable: true }
+        identities:
+          type: array
+          maxItems: 32
+          items: { $ref: "#/components/schemas/AgentTrustProfileIdentityV1" }
+        listings:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/AgentTrustProfileListingV1" }
+        erc8004_feedback_summary: { $ref: "#/components/schemas/AgentTrustErc8004FeedbackSummaryV1" }
+        aggregate: { $ref: "#/components/schemas/AgentTrustAggregateV1" }
+        next_action: { $ref: "#/components/schemas/AgentTrustNextActionV1" }
+        signature_envelope:
+          type: object
+          additionalProperties: false
+          required: [algorithm, canonicalization, key_id, issued_at, expires_at, signature]
+          properties:
+            algorithm: { const: Ed25519 }
+            canonicalization: { const: RFC8785-JCS }
+            key_id: { type: string }
+            issued_at: { type: string, format: date-time }
+            expires_at: { type: string, format: date-time }
+            signature: { type: string, pattern: "^0x[0-9a-fA-F]{128}$" }
+    AgentTrustProfileIdentityV1:
+      type: object
+      additionalProperties: false
+      required: [kind, value, verification_basis, protect_seller_binding]
+      properties:
+        kind:
+          type: string
+          enum: [erc8004_agent_id, origin, pay_to, concordium_cis8004]
+        value: { type: string, maxLength: 253 }
+        verification_basis:
+          type: string
+          enum:
+            - registry_agent_wallet_match
+            - well_known_seller_binding
+            - payment_proof_tx_match
+            - concordium_registry
+        protect_seller_binding: { type: boolean }
+    AgentTrustProfileListingV1:
+      type: object
+      additionalProperties: false
+      required: [url, verdict, reason_codes, protect_supported, protect_adjusted_lower_bound]
+      properties:
+        url: { type: string, maxLength: 512 }
+        verdict: { type: string, enum: [ALLOW, WARN, BLOCK, UNKNOWN] }
+        reason_codes: { type: array, items: { type: string } }
+        protect_supported: { type: boolean }
+        protect_adjusted_lower_bound: { type: number, minimum: 0, maximum: 1 }
+    AgentTrustErc8004FeedbackSummaryV1:
+      type: object
+      additionalProperties: false
+      required: [verified_paid, mismatch, no_proof, unfetchable]
+      properties:
+        verified_paid: { type: integer, minimum: 0 }
+        mismatch: { type: integer, minimum: 0 }
+        no_proof: { type: integer, minimum: 0 }
+        unfetchable: { type: integer, minimum: 0 }
+    AgentTrustAggregateV1:
+      type: object
+      additionalProperties: false
+      required: [overall_verdict, delivered_rate_30d, wilson_lower_bound, protect_qualified_listings]
+      properties:
+        overall_verdict: { type: string, enum: [ALLOW, WARN, BLOCK, UNKNOWN] }
+        delivered_rate_30d: { type: number, nullable: true, minimum: 0, maximum: 1 }
+        wilson_lower_bound: { type: number, minimum: 0, maximum: 1 }
+        protect_qualified_listings: { type: integer, minimum: 0 }
+    AgentTrustNextActionV1:
+      type: object
+      additionalProperties: false
+      required: [action_kind, protect_recommended, reason_code]
+      properties:
+        action_kind:
+          type: string
+          enum:
+            - call_mcp_tool
+            - call_sdk_protect_pay
+            - call_standard_x402
+            - select_alternative
+            - abort
+        mcp_tool: { type: string, nullable: true }
+        mcp_args: { type: object, nullable: true }
+        sdk_call: { type: object, nullable: true }
+        protect_recommended: { type: boolean }
+        reason_code: { type: string }
     ProtectTrustScoreView:
       type: object
       required: [type, origin, payTo, chain, verdict, score, evidence, asOf, ttlSeconds, keyId, signature]
@@ -11824,6 +12090,7 @@ components:
             # error リテラル ⊆ この enum」を機械検査する。
             # --- §7.3 / §9.1 resolve / resources / endpoints / payees / facts ---
             - invalid_query
+            - missing_query
             - invalid_url
             - invalid_method
             - invalid_network
@@ -11867,6 +12134,7 @@ components:
             - endpoint_id_required
             - invalid_level
             - demo_l1_disabled
+            - agent_trust_profile_disabled
             - demo_budget_exhausted
             # 2026-09-04: デモ経由の L1 実購入が cron と同じ l1-purchase リースを取るようになった（409）。
             - l1_busy

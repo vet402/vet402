@@ -443,9 +443,21 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/api/v1/agent-trust?origin=https://api.exa.ai",
+    note: "Keyless signed agent_trust_profile.v1 when AGENT_TRUST_PROFILE_ENABLED is on (default off returns 403 agent_trust_profile_disabled). ERC-8004 agentId, seller origin, or payTo on Base (chain default eip155:8453). Pass at least one of agentId, origin, or payTo. Includes catalog listings with ALLOW/WARN/BLOCK, Protect evidence bounds, and an Ed25519 signature envelope (RFC 8785 JCS, keys at /.well-known/vet402-keys.json). 30 requests per minute per IP.",
+    response: `{ "type": "agent_trust_profile.v1", "query": { "agentId": null, "chain": "eip155:8453", "origin": "https://api.exa.ai", "payTo": null }, "identities": [], "listings": [], "erc8004_feedback_summary": { "verified_paid": 0, "mismatch": 0, "no_proof": 0, "unfetchable": 0 }, "aggregate": { "overall_verdict": "UNKNOWN", "delivered_rate_30d": null, "wilson_lower_bound": 0, "protect_qualified_listings": 0 }, "next_action": { "action_kind": "call_mcp_tool", "mcp_tool": "check_x402_seller", "mcp_args": { "url": "https://api.exa.ai/" }, "sdk_call": null, "protect_recommended": false, "reason_code": "identity_resolution_not_implemented" }, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/protect-bridge/trust?origin=seller.example",
     note: "vet402 Protect bridge read. Requires Bearer PROTECT_VET402_API_KEY (issued to the Protect service, no paid credits). Returns a signed vet402_trust.v1 view built from vet402 measurements for origin (hostname or https URL), optional payTo and chain (default eip155:8453). UNKNOWN means no catalog record, not a bridge failure. Errors use { code, message } with E_BAD_REQUEST, E_UNAUTHORIZED, E_RATE_LIMITED or E_BRIDGE_UNAVAILABLE. 600 reads per minute per caller IP.",
     response: `{ "type": "vet402_trust.v1", "origin": "seller.example", "payTo": null, "chain": "eip155:8453", "verdict": "WARN", "score": 72, "evidence": { "settled": 10, "delivered": 8, "notDelivered": 1, "resultUnseen": 1, "inconclusive4xx": 0 }, "asOf": "…", "ttlSeconds": 600, "keyId": "…", "signature": "0x…" }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/seller-attestation?origin=seller.example",
+    note: "Signed seller_attestation.v1 for one seller origin (hostname or https URL). Combines vet402 purchase evidence with protect_evidence from protect_outcomes (k-anonymity masked when status is not qualified). Ed25519 signature in signature_envelope over RFC 8785 JCS bytes (signature field excluded). TTL at most 7 days in expires_at. neutrality_policy_version v1-frequency-only means paid plans may change re-test cadence only, not judgment fields. Revocation list at /.well-known/vet402-revoked-attestations.json. No API key. 30 requests per minute per IP.",
+    response: `{ "type": "seller_attestation.v1", "attestation_id": "att_…", "origin": "seller.example", "period_start": "…", "period_end": "…", "vet402_evidence": { "settled": 0, "delivered": 0, "notDelivered": 0, "resultUnseen": 0, "inconclusive4xx": 0 }, "protect_evidence": { "status": "no_data", "count_bucket": "0", … }, "erc8004_agent_id": null, "neutrality_policy_version": "v1-frequency-only", "signature_envelope": { … } }`,
   },
   {
     method: "POST",

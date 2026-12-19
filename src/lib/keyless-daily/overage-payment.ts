@@ -22,12 +22,12 @@ import { dailyLimitUsageRoute, overageAcceptsMpp, overageLimitSurface } from "./
 import { overagePriceAtomic } from "./config";
 import { overageExposeHeaders, overageResource, overageX402Body, overageX402Headers } from "./x402-response";
 
-function payment402(
+async function payment402(
   request: NextRequest,
   rateHeaders: Record<string, string>,
   error: string | undefined,
   ledgerRoute: string,
-): NextResponse {
+): Promise<NextResponse> {
   const rails = paidCheckRails();
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}`;
   const amount = overagePriceAtomic();
@@ -37,7 +37,7 @@ function payment402(
   const headers: Record<string, string> = { ...rateHeaders, ...overageExposeHeaders() };
 
   if (overageAcceptsMpp(ledgerRoute) && rails.solana) {
-    headers["WWW-Authenticate"] = buildMppSolanaChallenge(rails.solana, amount).wwwAuthenticate;
+    headers["WWW-Authenticate"] = (await buildMppSolanaChallenge(rails.solana, amount)).wwwAuthenticate;
   }
 
   if (rails.base) {
@@ -204,12 +204,12 @@ export async function handleKeylessDailyOveragePayment(
     try {
       payment = parsePaymentHeader(paymentSig!, undefined, req);
     } catch (err) {
-      if (err instanceof BadPayment) return payment402(request, rateHeaders, err.reason, ledgerRoute);
+      if (err instanceof BadPayment) return await payment402(request, rateHeaders, err.reason, ledgerRoute);
       throw err;
     }
 
     if (!(await checkSignature(payment))) {
-      return payment402(request, rateHeaders, "signature_does_not_match_from", ledgerRoute);
+      return await payment402(request, rateHeaders, "signature_does_not_match_from", ledgerRoute);
     }
 
     if (!cdpConfigured()) {
@@ -227,7 +227,7 @@ export async function handleKeylessDailyOveragePayment(
     try {
       const verified = await (deps.verifyPayment ?? verifyPayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
       if (!verified.isValid) {
-        return payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid", ledgerRoute);
+        return await payment402(request, rateHeaders, verified.invalidReason ?? "payment_invalid", ledgerRoute);
       }
     } catch (err) {
       logServerErrorSafe("keyless_daily_verify", err);
@@ -246,7 +246,7 @@ export async function handleKeylessDailyOveragePayment(
     if (now() - started > OVERAGE_SETTLE_START_BY_MS) return tooSlow();
     const outcome = await (deps.settlePayment ?? settlePayment)(toFacilitator, resourceUrl, fetch, req, { bazaar: false });
     if (outcome.kind === "failed") {
-      return payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed", ledgerRoute);
+      return await payment402(request, rateHeaders, outcome.result.errorReason ?? "settlement_failed", ledgerRoute);
     }
 
     if (outcome.kind === "unknown") {
@@ -286,7 +286,7 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
-      return payment402(request, rateHeaders, verified.error, ledgerRoute);
+      return await payment402(request, rateHeaders, verified.error, ledgerRoute);
     }
 
     let res: Response;
@@ -313,7 +313,7 @@ export async function handleKeylessDailyOveragePayment(
       return unusedPrepaidAnswer(tooSlow(), verified, kept);
     }
     if (!(await (mppDeps.claimSignature ?? claimMppSignature)(verified.signature))) {
-      return payment402(request, rateHeaders, "signature_reused", ledgerRoute);
+      return await payment402(request, rateHeaders, "signature_reused", ledgerRoute);
     }
 
     const receipt = {
@@ -346,5 +346,5 @@ export async function handleKeylessDailyOveragePayment(
     });
   }
 
-  return payment402(request, rateHeaders, "payment_rail_mismatch", ledgerRoute);
+  return await payment402(request, rateHeaders, "payment_rail_mismatch", ledgerRoute);
 }

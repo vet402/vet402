@@ -50,7 +50,7 @@ export async function resolveSvmPayer(secretKey, rpcUrl) {
         const secret = raw.startsWith("[")
             ? Uint8Array.from(JSON.parse(raw))
             : Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-        const keypair = web3.Keypair.fromSecretKey(secret);
+        const keypair = await web3.Keypair.fromSecretKey(secret);
         const signer = {
             address: keypair.publicKey.toBase58(),
             // SDK の `svmAccountFromKeypair` と同じ形。SDK をここで値として import すると、拒否経路でも SDK が
@@ -59,7 +59,7 @@ export async function resolveSvmPayer(secretKey, rpcUrl) {
                 const signable = tx;
                 if (typeof signable.sign !== "function")
                     throw new Error("invalid_svm_transaction: expected a VersionedTransaction");
-                signable.sign([keypair]);
+                await signable.sign([keypair]);
                 return tx;
             },
         };
