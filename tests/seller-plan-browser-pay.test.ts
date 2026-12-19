@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
-import type { Hex } from "viem";
+import { getAddress, type Hex } from "viem";
 
 import { SellerPlanArticle } from "@/app/sellers/plan/page";
 import {
@@ -16,9 +16,12 @@ import {
   mayRequestPaymentSignature,
   pageAmountMatches402,
   priceLabelFromAtomic,
+  sellerPlanBrowserPaymentSettled,
+  sellerPlanQuoteSafeToSign,
   signSellerPlanPayment,
   SELLER_PLAN_FUNNEL_EVENTS,
 } from "@/lib/billing/seller-plan-browser";
+import { SELLER_PLAN_PAY_TO } from "@/lib/billing/seller-plan-terms";
 import { sellerPlanPaymentRequired } from "@/lib/billing/seller-plan-core";
 import { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } from "@/lib/billing/seller-plan-core";
 import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
@@ -26,7 +29,7 @@ import type { SellerPlanDeps } from "@/lib/billing/seller-plan-core";
 import { SELLER_PLAN_PATH, SELLER_PLAN_TIER_99 } from "@/lib/billing/seller-plan-terms";
 import { SITE_EVENTS, sellerPlanHostViewHost } from "@/lib/site-events";
 import type { EthProvider } from "@/lib/wallet/eip1193";
-import { facilitatorFor, FakeBaseChain, headerFor, signAuthorization } from "./helpers/pro-usdc-fakes";
+import { facilitatorFor, FakeBaseChain, headerFor, payer, signAuthorization } from "./helpers/pro-usdc-fakes";
 
 const HOST = "shop.example";
 const T0 = Date.parse("2026-12-12T00:00:00.000Z");
@@ -59,13 +62,19 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.equal(mayRequestPaymentSignature("idle"), false);
   assert.equal(mayRequestPaymentSignature("issued"), false);
   assert.equal(mayRequestPaymentSignature("proven"), true);
+  assert.equal(mayRequestPaymentSignature("paid"), false);
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, host, loadQuote, phase]);");
+  const payEnd = src.indexOf("}, [account, busy, host, loadQuote, phase, quotedAtomic]);");
   assert.ok(payStart > 0 && payEnd > payStart);
-  assert.match(src.slice(payStart, payEnd), /signSellerPlanPayment/);
+  const payBody = src.slice(payStart, payEnd);
+  assert.match(payBody, /signSellerPlanPayment/);
+  assert.match(payBody, /payInFlight\.current/);
+  assert.match(payBody, /setPhase\("paid"\)/);
+  assert.match(payBody, /sellerPlanQuoteSafeToSign/);
+  assert.match(payBody, /sellerPlanBrowserPaymentSettled/);
 });
 
 test("Base chain gate blocks signing before payment", () => {
@@ -140,6 +149,40 @@ test("proven host: one mocked wallet signature verifies on the server", async ()
   assert.notEqual(paidBody.error, "host_not_proven");
 });
 
+test("r3 high: after paid phase pay guard blocks another signature", () => {
+  assert.equal(mayRequestPaymentSignature("paid"), false);
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /phase === "paid" \?/);
+  assert.match(src, /busy \|\| payInFlight\.current/);
+});
+
+test("r3 medium: quote safe to sign rejects amount above displayed 99 USDC cap", () => {
+  const displayAtomic = SELLER_PLAN_TIER_99.amountAtomic;
+  const evil = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: "1000000000000",
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: "0x00000000000000000000000000000000000000bb",
+        maxTimeoutSeconds: 120,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+  assert.equal(pageAmountMatches402(displayAtomic, evil), false);
+  assert.equal(sellerPlanQuoteSafeToSign(displayAtomic, evil), false);
+});
+
+test("r3 medium: payment settled helper rejects 200 with charged false", () => {
+  assert.equal(sellerPlanBrowserPaymentSettled({ charged: false }), false);
+  assert.equal(sellerPlanBrowserPaymentSettled({}), false);
+  assert.equal(sellerPlanBrowserPaymentSettled({ ok: true }), true);
+  assert.equal(sellerPlanBrowserPaymentSettled({ charged: true }), true);
+});
+
 test("mock wallet signs once through signSellerPlanPayment", async () => {
   const quote = {
     tier: "99" as const,
@@ -162,6 +205,107 @@ test("mock wallet signs once through signSellerPlanPayment", async () => {
   };
   await signSellerPlanPayment(eth, "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", quoteBody, Math.floor(T0 / 1000));
   assert.equal(signCalls, 1);
+});
+
+test("r3 low: signSellerPlanPayment uses accept extra for EIP-712 domain", async () => {
+  const quote = {
+    tier: "99" as const,
+    amountAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    receivedAtomic: "500000000",
+    receivedUsd: "500",
+    windowEnd: "2026-12-16T00:00:00.000Z",
+  };
+  const quoteBody = await (await sellerPlanPaymentRequired(HOST, undefined, quote)).json();
+  let domainName = "";
+  let domainVersion = "";
+  const eth: EthProvider = {
+    request: async (args) => {
+      if (args.method === "eth_signTypedData_v4") {
+        const raw = (args.params as [string, string])[1];
+        const parsed = JSON.parse(raw) as { domain: { name: string; version: string } };
+        domainName = parsed.domain.name;
+        domainVersion = parsed.domain.version;
+        return "0x" + "44".repeat(65);
+      }
+      throw new Error("unexpected");
+    },
+  };
+  await signSellerPlanPayment(eth, payer.address, quoteBody, Math.floor(T0 / 1000));
+  assert.equal(domainName, "USD Coin");
+  assert.equal(domainVersion, "2");
+});
+
+test("r3 low: signSellerPlanPayment header verifies on handleSellerPlan", async () => {
+  const deps = payDeps();
+  const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
+  const { token } = (await issued.json()) as { token: string };
+  const confirmed = await handleSellerPlanProofConfirm(
+    req(SELLER_PLAN_PATH),
+    {
+      ...deps,
+      fetchImpl: async (url) => {
+        assert.equal(url, `https://${HOST}/.well-known/vet402-seller-plan`);
+        return new Response(token);
+      },
+    },
+    { host: HOST },
+  );
+  assert.equal(confirmed.status, 200);
+
+  const unsigned = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+    deps,
+  );
+  assert.equal(unsigned.status, 402);
+  const quoteBody = await unsigned.json();
+  assert.equal(sellerPlanQuoteSafeToSign(SELLER_PLAN_TIER_99.amountAtomic, quoteBody), true);
+  const eth: EthProvider = {
+    request: async (args) => {
+      if (args.method === "eth_signTypedData_v4") {
+        const raw = (args.params as [string, string])[1];
+        const td = JSON.parse(raw) as {
+          domain: { name: string; version: string; chainId: number; verifyingContract: Hex };
+          message: { from: string; to: string; value: string; validAfter: string; validBefore: string; nonce: Hex };
+        };
+        return payer.signTypedData({
+          domain: td.domain,
+          types: {
+            TransferWithAuthorization: [
+              { name: "from", type: "address" },
+              { name: "to", type: "address" },
+              { name: "value", type: "uint256" },
+              { name: "validAfter", type: "uint256" },
+              { name: "validBefore", type: "uint256" },
+              { name: "nonce", type: "bytes32" },
+            ],
+          },
+          primaryType: "TransferWithAuthorization",
+          message: {
+            from: td.message.from as Hex,
+            to: td.message.to as Hex,
+            value: BigInt(td.message.value),
+            validAfter: BigInt(td.message.validAfter),
+            validBefore: BigInt(td.message.validBefore),
+            nonce: td.message.nonce,
+          },
+        });
+      }
+      throw new Error("unexpected");
+    },
+  };
+  const { header, amountAtomic } = await signSellerPlanPayment(eth, payer.address, quoteBody, Math.floor(T0 / 1000));
+  assert.equal(amountAtomic, SELLER_PLAN_TIER_99.amountAtomic);
+  assert.equal(getAddress(quoteBody.accepts[0].payTo), getAddress(SELLER_PLAN_PAY_TO));
+  const paid = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: { "PAYMENT-SIGNATURE": header },
+    }),
+    deps,
+  );
+  assert.notEqual(paid.status, 403);
+  const paidBody = await paid.json();
+  assert.notEqual(paidBody.error, "host_not_proven");
 });
 
 test("funnel events are listed and stored per host on /sellers/plan", async () => {

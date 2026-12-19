@@ -205,6 +205,14 @@ test("pathGroup: /sellers/plan, /sellers/fix-first and /watch are not folded int
   assert.equal(pathGroup("/sellers/planet.example.com"), "/sellers/[host]");
 });
 
+test("r3 low: seller plan funnel upsert stays inside listed check try", () => {
+  const src = readFileSync(join(ROOT, "src/lib/site-events.ts"), "utf8");
+  const fn = src.slice(src.indexOf("async function upsertSellerPlanFunnelStep"), src.indexOf("async function upsertSellerPageView"));
+  assert.match(fn, /await upsertSiteEvent\(event, "\/sellers\/plan", host, now\);/);
+  const listedBlock = fn.slice(fn.indexOf("const listed = await readSellerHostListed"));
+  assert.match(listedBlock, /await upsertSiteEvent\(event, "\/sellers\/plan", host, now\);[\s\S]*} catch/);
+});
+
 test("seller funnel events are in SITE_EVENTS", () => {
   for (const name of [
     "seller_plan_click",

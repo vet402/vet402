@@ -13,6 +13,7 @@ import {
   SELLER_PLAN_PATH,
   SELLER_PLAN_PROOF_CONFIRM_PATH,
   SELLER_PLAN_PROOF_PATH,
+  SELLER_PLAN_PAY_TO,
   SELLER_PLAN_TIER_299,
   sellerPlanWellKnownUrl,
 } from "@/lib/billing/seller-plan-terms";
@@ -25,7 +26,7 @@ export const SELLER_PLAN_FUNNEL_EVENTS = {
   paid: "seller_plan_paid",
 } as const;
 
-export type SellerPlanBrowserPhase = "idle" | "issued" | "proven";
+export type SellerPlanBrowserPhase = "idle" | "issued" | "proven" | "paid";
 
 export function sellerPlanPayPostUrl(host: string): string {
   return `${SELLER_PLAN_PATH}?host=${encodeURIComponent(host)}`;
@@ -75,6 +76,36 @@ export function priceLabelFromAtomic(amountAtomic: string): string {
 /** Client spend cap for @x402 (default $1 cap). Highest seller tier only. */
 export function sellerPlanBrowserSpendCap(): string {
   return `$${SELLER_PLAN_TIER_299.usd}`;
+}
+
+const SELLER_PLAN_MAX_ATOMIC = SELLER_PLAN_TIER_299.amountAtomic;
+
+/** Fresh 402 must match what the page showed and stay within the seller-plan tier cap (and payTo). */
+export function sellerPlanQuoteSafeToSign(
+  displayAtomic: string | null,
+  paymentRequiredBody: SellerPlan402Body & { x402Version?: number },
+): boolean {
+  if (!displayAtomic || !pageAmountMatches402(displayAtomic, paymentRequiredBody)) return false;
+  const atomic = amountAtomicFromSellerPlan402(paymentRequiredBody);
+  if (!atomic || BigInt(atomic) > BigInt(SELLER_PLAN_MAX_ATOMIC)) return false;
+  const accept = paymentRequiredBody.accepts?.[0];
+  if (!accept?.payTo) return false;
+  try {
+    return getAddress(accept.payTo) === getAddress(SELLER_PLAN_PAY_TO);
+  } catch {
+    return false;
+  }
+}
+
+/** 200 with charged:false or without ok/charged must not drive the paid UI or funnel. */
+export function sellerPlanBrowserPaymentSettled(body: {
+  ok?: boolean;
+  charged?: boolean | "unknown";
+}): boolean {
+  if (body.charged === false) return false;
+  if (body.ok === true) return true;
+  if (body.charged === true) return true;
+  return false;
 }
 
 function randomNonce(): Hex {
@@ -142,8 +173,8 @@ export async function signSellerPlanPayment(
   const typedData = {
     types: TRANSFER_TYPES,
     domain: {
-      name: "USD Coin",
-      version: "2",
+      name: accepted.extra.name,
+      version: accepted.extra.version,
       chainId: BASE_CHAIN_ID,
       verifyingContract: USDC,
     },

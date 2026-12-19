@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { sendSiteEvent } from "@/lib/analytics";
 import {
@@ -9,7 +9,9 @@ import {
   baseChainGateMessage,
   mayRequestPaymentSignature,
   priceLabelFromAtomic,
+  sellerPlanBrowserPaymentSettled,
   sellerPlanPayPostUrl,
+  sellerPlanQuoteSafeToSign,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
   sellerPlanWellKnownDisplay,
@@ -34,6 +36,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [quotedAtomic, setQuotedAtomic] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const payInFlight = useRef(false);
 
   const connect = useCallback(async () => {
     const eth = browserEthProvider();
@@ -125,14 +128,16 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   }, [host, loadQuote]);
 
   const pay = useCallback(async () => {
-    if (!mayRequestPaymentSignature(phase) || !account) return;
+    if (!mayRequestPaymentSignature(phase) || !account || busy || payInFlight.current) return;
     const eth = browserEthProvider();
     if (!eth) {
       setMessage("No browser wallet found (EIP-1193).");
       return;
     }
+    payInFlight.current = true;
     setBusy(true);
     setMessage(null);
+    const displayAtomic = quotedAtomic;
     try {
       const chainId = await ethChainId(eth);
       const gate = baseChainGateMessage(chainId);
@@ -142,23 +147,33 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       }
       const quoteBody = await loadQuote();
       if (!quoteBody) return;
+      if (!sellerPlanQuoteSafeToSign(displayAtomic, quoteBody)) {
+        setMessage("The quoted price changed or is out of range. Refresh the page and try again.");
+        return;
+      }
       const { header } = await signSellerPlanPayment(eth, account, quoteBody);
       const payHeaders = new Headers();
       payHeaders.set("PAYMENT-SIGNATURE", header);
       const res = await fetch(sellerPlanPayPostUrl(host), { method: "POST", headers: payHeaders });
-      const json = (await res.json().catch(() => ({}))) as { error?: string; charged?: boolean };
+      const json = (await res.json().catch(() => ({}))) as { error?: string; charged?: boolean | "unknown"; ok?: boolean };
       if (!res.ok) {
         setMessage(json.error ?? "payment_failed");
         return;
       }
+      if (!sellerPlanBrowserPaymentSettled(json)) {
+        setMessage(json.error ?? "payment_not_settled");
+        return;
+      }
       funnelEvent("paid", host);
+      setPhase("paid");
       setMessage("Payment received. The seller plan activates when settlement finishes on Base.");
     } catch {
       setMessage("Signing or payment failed.");
     } finally {
+      payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, host, loadQuote, phase]);
+  }, [account, busy, host, loadQuote, phase, quotedAtomic]);
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
@@ -196,7 +211,9 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           </button>
         </li>
         <li>
-          {mayRequestPaymentSignature(phase) ? (
+          {phase === "paid" ? (
+            <p className="text-sm text-brand-deep">Payment signature submitted for this host. vet402 records the plan when settlement finishes on Base.</p>
+          ) : mayRequestPaymentSignature(phase) ? (
             <>
               {priceLine ? (
                 <p className="mb-2">

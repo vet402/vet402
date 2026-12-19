@@ -418,12 +418,11 @@ async function upsertSellerPlanFunnelStep(host: string, event: string, now: Date
   try {
     const listed = await readSellerHostListed(db, host);
     if (!listed) return;
+    await upsertSiteEvent(event, "/sellers/plan", host, now);
   } catch (error) {
     if (isMissingSchemaError(error)) return;
-    logAndSwallowSafe("seller_plan_funnel.list")(error);
-    return;
+    logAndSwallowSafe("seller_plan_funnel.record")(error);
   }
-  await upsertSiteEvent(event, "/sellers/plan", host, now);
 }
 
 async function upsertSellerPageView(host: string, now: Date): Promise<void> {
