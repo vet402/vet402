@@ -1720,6 +1720,39 @@ test("missing proofs.token_hash returns 503 with a reason on proof-token paths o
   assert.notEqual(post.status, 503);
 });
 
+test("pp10 low: missing proofs.token_hash 503 does not name the migration file path", async () => {
+  resetSellerPlanSchemaReadyForTest();
+  __setDbForTests(dbWithSellerPlanSchema({ proofTokenHash: false }) as never);
+  const proofGet = await handleSellerPlanGrantStatusHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "GET",
+      headers: { "x-vet402-seller-plan-proof": "ab".repeat(32) },
+    }),
+  );
+  const proofGetBody = await proofGet.json();
+  const proofGetText = JSON.stringify(proofGetBody);
+  assert.equal(proofGet.status, 503, proofGetText);
+  assert.equal(proofGetBody.error, "seller_plan_not_ready");
+  assert.equal(proofGetBody.reason, "seller_plan_proof_token_hash_not_ready");
+  assert.doesNotMatch(proofGetText, /scripts\/sql\//);
+  assert.doesNotMatch(proofGetText, /2026-12-20-seller-plan-proof-token-hash\.sql/);
+
+  const confirm = await handleSellerPlanProofConfirmHttp(
+    new NextRequest("https://vet402.com/api/v1/billing/seller-plan/proof/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ host: HOST }),
+    }),
+  );
+  const confirmBody = await confirm.json();
+  const confirmText = JSON.stringify(confirmBody);
+  assert.equal(confirm.status, 503, confirmText);
+  assert.equal(confirmBody.error, "seller_plan_not_ready");
+  assert.equal(confirmBody.reason, "seller_plan_proof_token_hash_not_ready");
+  assert.doesNotMatch(confirmText, /scripts\/sql\//);
+  assert.doesNotMatch(confirmText, /2026-12-20-seller-plan-proof-token-hash\.sql/);
+});
+
 test("docs say to apply the 2026-12-20 seller-plan token_hash SQL before deploy", () => {
   const spec = readFileSync("docs/openapi.yaml", "utf8");
   assert.match(spec, /2026-12-20-seller-plan-proof-token-hash\.sql/);

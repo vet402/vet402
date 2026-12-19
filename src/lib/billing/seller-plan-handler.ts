@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
+import { logServerWarnSafe } from "@/lib/util/log-safe";
 
 import { createProUsdcChainResolver } from "./pro-usdc-chain-resolver";
 import { handleSellerPlan, handleSellerPlanGrantStatus, handleSellerPlanProof, handleSellerPlanProofConfirm, sellerPlanPaymentRequired, type SellerPlanDeps } from "./seller-plan-core";
@@ -29,8 +30,7 @@ export function resetSellerPlanSchemaReadyForTest(): void {
 }
 
 export const SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY = "seller_plan_proof_token_hash_not_ready";
-export const SELLER_PLAN_PROOF_TOKEN_HASH_REASON =
-  "seller_plan_proofs.token_hash is missing. Apply scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql before deploy.";
+const SELLER_PLAN_PROOF_TOKEN_HASH_SQL = "scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql";
 
 type ReadyExec = { execute(q: ReturnType<typeof sql>): Promise<unknown> };
 
@@ -138,8 +138,12 @@ function grantStatusNotReady(): NextResponse {
 }
 
 function proofTokenHashNotReady(headers: Record<string, string> = noStore): NextResponse {
+  logServerWarnSafe(
+    "seller_plan_proof_token_hash_not_ready",
+    `seller_plan_proofs.token_hash is missing. Apply ${SELLER_PLAN_PROOF_TOKEN_HASH_SQL} before deploy.`,
+  );
   return NextResponse.json(
-    { error: SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY, reason: SELLER_PLAN_PROOF_TOKEN_HASH_REASON },
+    { error: "seller_plan_not_ready", reason: SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY },
     { status: 503, headers },
   );
 }
