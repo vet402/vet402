@@ -104,7 +104,7 @@ test("loadBucketAggregate reads curated tags and L1 purchases", async (t) => {
   }
 });
 
-test("loadBucketAggregate infers use_bucket when capability tag rows are absent", async (t) => {
+test("loadBucketAggregate does not count untagged listings in the signed cohort", async (t) => {
   const url = process.env.TEST_DATABASE_URL;
   if (!url) {
     t.skip("TEST_DATABASE_URL is not set");
@@ -139,7 +139,8 @@ test("loadBucketAggregate infers use_bucket when capability tag rows are absent"
 
     const body = await loadBucketAggregate(db, { use_bucket: "kyc-verify", network: null }, now);
     assert.ok(body);
-    assert.equal(body!.listings_n, beforeN + 1);
+    assert.equal(body!.listings_n, beforeN);
+    assert.equal(body!.protect_pass_rate_30d, null);
     assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
   } finally {
     await client.end({ timeout: 3 });

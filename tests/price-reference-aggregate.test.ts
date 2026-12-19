@@ -52,7 +52,7 @@ test("effective price uses median over delivered rate when sample is sufficient"
   assert.ok(out.price_usd);
   assert.equal(out.price_usd!.median, "2.500000");
   assert.equal(out.effective_price_median_usd, "3.333334");
-  assert.equal(out.protect_pass_rate_30d, 0.666667);
+  assert.equal(out.protect_pass_rate_30d, null);
 });
 
 test("medium1: protect_pass_rate stays null when protectRatePublishable is false", () => {

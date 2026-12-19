@@ -315,14 +315,16 @@ test("spec42 diff: audit review cases match implementation", () => {
     if (scenario.id === "AUDIT_HIGH1_dual_tag_weather_median") {
       const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
       assert.equal(body.status, "ok");
-      assert.equal(body.listings_n, 20);
-      assert.equal(body.price_usd?.median, "2.000000");
+      assert.equal(body.listings_n, 10);
+      assert.equal(body.price_usd?.median, "3.000000");
+      assert.equal(body.protect_pass_rate_30d, null);
     }
     if (scenario.id === "AUDIT_HIGH2_future_purchase_excluded") {
       const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
       assert.equal(body.status, "insufficient_sample");
       assert.equal(body.price_usd, null);
-      assert.equal(body.distinct_settled_30d, 9);
+      assert.equal(body.listings_n, 0);
+      assert.equal(body.distinct_settled_30d, 0);
     }
     if (scenario.id === "AUDIT_MED_protect_delisted_other_use_off_origin") {
       const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
@@ -458,20 +460,6 @@ test("AUDIT_MED_TAG_READ: tag failure does not return signed 200", async () => {
           return {
             where: async () => {
               pass += 1;
-              if (pass === 1) {
-                return [
-                  {
-                    id: "ep1",
-                    resourceUrl: "https://vendor.example/v1/weather",
-                    description: null,
-                    network: NETWORK,
-                    status: "active",
-                    lastSeenAt: NOW,
-                    delistedAt: null,
-                    firstSeenAt: NOW,
-                  },
-                ];
-              }
               throw Object.assign(new Error("permission denied"), { code: "42501" });
             },
           };

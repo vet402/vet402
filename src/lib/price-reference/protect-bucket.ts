@@ -10,6 +10,7 @@ import {
   type PayerResolution,
   type ProtectOutcomeRow,
 } from "@/lib/protect/evidence";
+import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 
 const PROTECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -39,10 +40,15 @@ export function filterProtectRowsForOrigins(
 export function countProtectVerdicts(
   rows: readonly ProtectOutcomeRow[],
   affiliatedLists: Extract<AffiliatedListsState, { ok: true }>,
+  payerByUnitKey?: ReadonlyMap<string, PayerResolution>,
 ): { pass: number; fail: number } {
-  const exclude = (row: ProtectOutcomeRow) =>
-    isAffiliatedForProtect(row.receiver, null, row.paymentInfoHash, affiliatedLists) ||
-    isStaticallyAffiliatedForProtect(row.receiver, null, row.chain);
+  const exclude = (row: ProtectOutcomeRow) => {
+    const payerKey = payerByUnitKey?.get(normalizedUnitKey(row.paymentInfoHash, row.itemIndex))?.payerKey ?? null;
+    return (
+      isAffiliatedForProtect(row.receiver, payerKey, row.paymentInfoHash, affiliatedLists) ||
+      isStaticallyAffiliatedForProtect(row.receiver, payerKey, row.chain)
+    );
+  };
 
   const eligible = selectDeduplicatedRows(rows, exclude);
   let pass = 0;

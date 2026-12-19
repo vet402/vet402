@@ -1,5 +1,4 @@
 import { isCapabilityTag, type CapabilityTag } from "@/lib/discovery/capability-tags";
-import { inferUseBucket } from "@/lib/price-reference/infer-bucket";
 
 export type BucketEndpoint = {
   id: string;
@@ -70,41 +69,34 @@ function validCuratedTags(curated: Set<CapabilityTag>): CapabilityTag[] {
   return out;
 }
 
-/** Curated multi-tag: listing is in bucket when use_bucket is among operator tags (§4.2 / capability-tags ops doc). */
+/**
+ * Signed prices use operator tags only (§4.2 L642: use_bucket is the
+ * capability_tags vocabulary). Untagged listings do not enter the signed cohort.
+ */
 export function listingMatchesUseBucket(
   ep: BucketEndpoint,
   useBucket: CapabilityTag,
   tagsByEndpoint: Map<string, Set<CapabilityTag>>,
-  options?: BucketMatchOptions,
+  _options?: BucketMatchOptions,
 ): boolean {
-  const inferUntagged = options?.inferUntagged !== false;
   const curated = tagsByEndpoint.get(ep.id);
-  if (curated && curated.size > 0) {
-    const valid = validCuratedTags(curated);
-    if (valid.length === 0) return false;
-    return valid.includes(useBucket);
-  }
-  if (options?.tagsReadFor && !options.tagsReadFor.has(ep.id)) return false;
-  if (!inferUntagged) return false;
-  return inferUseBucket(ep.resourceUrl, ep.description) === useBucket;
+  if (!curated || curated.size === 0) return false;
+  const valid = validCuratedTags(curated);
+  if (valid.length === 0) return false;
+  return valid.includes(useBucket);
 }
 
 /** Unique inferred or single-tag bucket, or null when attribution is not unique (protect / diagnostics). */
 export function uniqueUseBucket(
   ep: BucketEndpoint,
   tagsByEndpoint: Map<string, Set<CapabilityTag>>,
-  options?: BucketMatchOptions,
+  _options?: BucketMatchOptions,
 ): CapabilityTag | null {
-  const inferUntagged = options?.inferUntagged !== false;
   const curated = tagsByEndpoint.get(ep.id);
-  if (curated && curated.size > 0) {
-    const valid = validCuratedTags(curated);
-    if (valid.length !== 1) return null;
-    return valid[0]!;
-  }
-  if (options?.tagsReadFor && !options.tagsReadFor.has(ep.id)) return null;
-  if (!inferUntagged) return null;
-  return inferUseBucket(ep.resourceUrl, ep.description);
+  if (!curated || curated.size === 0) return null;
+  const valid = validCuratedTags(curated);
+  if (valid.length !== 1) return null;
+  return valid[0]!;
 }
 
 export function matchesBucket(

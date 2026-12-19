@@ -3,11 +3,7 @@
  * No imports from @/lib/price-reference/* (written against the spec block only).
  */
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
-import {
-  summarizeProtectEligible,
-  type PayerResolution,
-  type ProtectOutcomeRow,
-} from "@/lib/protect/evidence";
+import type { PayerResolution, ProtectOutcomeRow } from "@/lib/protect/evidence";
 
 /** L672–679 §4.2 input.use_bucket enum */
 export const SPEC42_USE_BUCKETS = [
@@ -81,14 +77,6 @@ function round6(n: number): number {
   return Math.round(n * 1_000_000) / 1_000_000;
 }
 
-function originOf(resourceUrl: string): string | null {
-  try {
-    return new URL(resourceUrl).origin;
-  } catch {
-    return null;
-  }
-}
-
 function networkMatches(endpointNetwork: string | null, filter: string | null): boolean {
   if (!filter) return true;
   if (!endpointNetwork) return false;
@@ -121,61 +109,6 @@ function listingExistedInWindow(
   return false;
 }
 
-/**
- * §4.2 names the 16-tag vocabulary and does not define URL inference.
- * Signed prices fail closed: an untagged listing counts only when tokens
- * uniquely name one bucket. Ambiguous tokens (token, chat, feed, price) do not count.
- */
-type InferRule = { tag: Spec42UseBucket; any: readonly string[]; all?: readonly string[] };
-const INFER_RULES: readonly InferRule[] = [
-  { tag: "weather", any: ["weather"] },
-  { tag: "translation", any: ["translate", "translation"] },
-  { tag: "image-gen", any: ["draw", "generate", "png", "webp"], all: ["image"] },
-  { tag: "llm-inference", any: ["llm", "inference", "completion"] },
-  { tag: "embedding", any: ["embed", "embedding"] },
-  { tag: "crypto-price", any: ["crypto"], all: ["price"] },
-  { tag: "crypto-price", any: ["token"], all: ["price"] },
-  { tag: "market-data", any: ["stock", "forex", "equity"] },
-  { tag: "news-feed", any: ["news", "rss", "headline"] },
-  { tag: "audio-tts", any: ["tts"] },
-  { tag: "code-exec", any: ["sandbox", "runtime"] },
-  { tag: "code-exec", any: ["code"], all: ["exec"] },
-  { tag: "doc-parse", any: ["pdf", "ocr"] },
-  { tag: "doc-parse", any: ["parse"], all: ["document"] },
-  { tag: "kyc-verify", any: ["kyc"] },
-  { tag: "onchain-analytics", any: ["onchain", "blockchain", "defi"] },
-  { tag: "social-data", any: ["twitter", "instagram", "tiktok", "reddit", "linkedin"] },
-  { tag: "storage", any: ["ipfs"] },
-  { tag: "web-search", any: ["serp"] },
-  { tag: "web-search", any: ["search", "query"], all: ["search", "query"] },
-];
-
-function inferBucket(resourceUrl: string, description: string | null): Spec42UseBucket | null {
-  const tokens = new Set<string>();
-  const add = (w: string) => {
-    const t = w.toLowerCase();
-    if (t.length >= 3) tokens.add(t);
-  };
-  try {
-    const u = new URL(resourceUrl);
-    for (const part of u.pathname.split(/[^a-z0-9]+/)) add(part);
-    for (const part of u.hostname.split(/[^a-z0-9]+/)) add(part);
-  } catch {
-    return null;
-  }
-  if (description) {
-    for (const part of description.toLowerCase().split(/[^a-z0-9]+/)) add(part);
-  }
-  const hits = new Set<Spec42UseBucket>();
-  for (const rule of INFER_RULES) {
-    if (!rule.any.some((w) => tokens.has(w))) continue;
-    if (rule.all && !rule.all.every((w) => tokens.has(w))) continue;
-    hits.add(rule.tag);
-  }
-  if (hits.size !== 1) return null;
-  return [...hits][0]!;
-}
-
 function tagsByEndpointFromRows(tagRows: readonly Spec42TagRow[]): Map<string, Set<Spec42UseBucket>> {
   const map = new Map<string, Set<Spec42UseBucket>>();
   for (const row of tagRows) {
@@ -188,50 +121,17 @@ function tagsByEndpointFromRows(tagRows: readonly Spec42TagRow[]): Map<string, S
 }
 
 /**
- * L642: requested use_bucket among curated capability_tags (multi-tag allowed).
- * Out-of-vocabulary rows are ignored. A listing whose curated rows are all
- * outside the 16-tag vocabulary stays out and does not fall through to inference.
+ * L642: use_bucket is the capability_tags vocabulary. Signed cohort membership
+ * is the requested tag among operator rows. Untagged listings stay out.
+ * Out-of-vocabulary rows are ignored.
  */
 function listingInBucket(
   ep: Spec42ListingRow,
   useBucket: Spec42UseBucket,
   tags: Map<string, Set<Spec42UseBucket>>,
-  inferUntagged: boolean,
-  taggedIds: ReadonlySet<string>,
-  tagsReadFor?: ReadonlySet<string>,
 ): boolean {
-  if (taggedIds.has(ep.id)) {
-    const curated = tags.get(ep.id);
-    return Boolean(curated && curated.has(useBucket));
-  }
-  if (tagsReadFor && !tagsReadFor.has(ep.id)) return false;
-  if (!inferUntagged) return false;
-  return inferBucket(ep.resourceUrl, ep.description) === useBucket;
-}
-
-function originsExclusive(
-  endpoints: readonly Spec42ListingRow[],
-  useBucket: Spec42UseBucket,
-  tags: Map<string, Set<Spec42UseBucket>>,
-  inferUntagged: boolean,
-  taggedIds: ReadonlySet<string>,
-  tagsReadFor?: ReadonlySet<string>,
-): Set<string> {
-  const byOrigin = new Map<string, Spec42ListingRow[]>();
-  for (const ep of endpoints) {
-    const origin = originOf(ep.resourceUrl);
-    if (!origin) continue;
-    const list = byOrigin.get(origin) ?? [];
-    list.push(ep);
-    byOrigin.set(origin, list);
-  }
-  const out = new Set<string>();
-  for (const [origin, eps] of byOrigin) {
-    if (eps.every((ep) => listingInBucket(ep, useBucket, tags, inferUntagged, taggedIds, tagsReadFor))) {
-      out.add(origin);
-    }
-  }
-  return out;
+  const curated = tags.get(ep.id);
+  return Boolean(curated && curated.has(useBucket));
 }
 
 const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
@@ -328,14 +228,11 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
   const { input, now } = params;
   const since = new Date(now.getTime() - WINDOW_MS);
   const tags = tagsByEndpointFromRows(params.tagRows);
-  const taggedIds = new Set(params.tagRows.map((row) => row.endpointId));
 
   const windowListings = params.listings.filter((e) => listingExistedInWindow(e, since, now));
   const active = windowListings.filter((e) => e.status === "active" || !e.status);
   const inBucket = active.filter(
-    (ep) =>
-      listingInBucket(ep, input.use_bucket, tags, params.inferUntagged, taggedIds, params.tagsReadFor) &&
-      networkMatches(ep.network, input.network),
+    (ep) => listingInBucket(ep, input.use_bucket, tags) && networkMatches(ep.network, input.network),
   );
   const listings_n = inBucket.length;
   const bucketIds = new Set(inBucket.map((e) => e.id));
@@ -400,47 +297,15 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
     }
   }
 
-  const exclusive = originsExclusive(
-    params.exclusivityListings,
-    input.use_bucket,
-    tags,
-    params.inferUntagged,
-    taggedIds,
-    params.tagsReadFor,
-  );
-  const protectOrigins = new Set<string>();
-  for (const ep of inBucket) {
-    const o = originOf(ep.resourceUrl);
-    if (o && exclusive.has(o)) protectOrigins.add(o);
-  }
-
-  let protect_pass_rate_30d: number | null = null;
-  if (status === "ok" && protectOrigins.size > 0) {
-    const scoped = params.protectRows.filter((row) => {
-      if (!protectOrigins.has(row.origin)) return false;
-      if (!networkMatches(row.chain, input.network)) return false;
-      const decided = Date.parse(row.decidedAt);
-      if (!Number.isFinite(decided) || decided > nowMs) return false;
-      return nowMs - decided <= WINDOW_MS;
-    });
-    const summary = summarizeProtectEligible({
-      rows: scoped,
-      payerByUnitKey: params.payerByUnitKey,
-      observedAt: now,
-      affiliatedLists: params.affiliatedLists,
-    });
-    if (summary?.status === "qualified") {
-      const n = summary.pass_30d + summary.fail_30d;
-      if (n >= 3) protect_pass_rate_30d = round6(summary.pass_30d / n);
-    }
-  }
+  // L662 required field, L700 number|null. Spec names no computation and no
+  // reason field. v1 leaves the rate null (SPEC_GAP not_computed_in_v1).
+  const protect_pass_rate_30d: number | null = null;
 
   if (status !== "ok") {
     price_usd = null;
     delivered_rate_30d = null;
     effective_price_median_usd = null;
     delivered_per_dollar = null;
-    protect_pass_rate_30d = null;
   }
 
   return {

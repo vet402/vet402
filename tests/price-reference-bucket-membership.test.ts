@@ -70,7 +70,7 @@ test("high1: tag read failure disables inference (counterexample A without curat
     description: null,
   };
   assert.equal(matchesBucket(ep, "weather", tags, { inferUntagged: false }), false);
-  assert.equal(matchesBucket(ep, "weather", tags, { inferUntagged: true }), true);
+  assert.equal(matchesBucket(ep, "weather", tags, { inferUntagged: true }), false);
 });
 
 test("high2: price cohort keeps weather listing on mixed-origin host", () => {
@@ -81,9 +81,9 @@ test("high2: price cohort keeps weather listing on mixed-origin host", () => {
     { id: "w2", resourceUrl: "https://pure.example/v1/weather/forecast", description: "weather" },
   ];
   const cohort = endpointsForPriceCohort(endpoints, "weather", tags, null);
-  assert.equal(cohort.length, 2);
-  assert.ok(cohort.some((e) => e.id === "w1"));
-  assert.ok(cohort.some((e) => e.id === "w2"));
+  assert.equal(cohort.length, 0);
+  assert.equal(cohort.some((e) => e.id === "w1"), false);
+  assert.equal(cohort.some((e) => e.id === "w2"), false);
   assert.equal(cohort.some((e) => e.id === "t1"), false);
 });
 
@@ -96,7 +96,7 @@ test("originsExclusive drops hosts that also list another use bucket", () => {
   ];
   const exclusive = originsExclusiveToUseBucket(endpoints, "weather", tags);
   assert.equal(exclusive.has("https://mixed.example"), false);
-  assert.equal(exclusive.has("https://pure.example"), true);
-  assert.equal(matchesBucket(endpoints[0]!, "weather", tags), true);
+  assert.equal(exclusive.has("https://pure.example"), false);
+  assert.equal(matchesBucket(endpoints[0]!, "weather", tags), false);
   assert.equal(matchesBucket(endpoints[1]!, "weather", tags), false);
 });

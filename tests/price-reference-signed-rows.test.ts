@@ -133,8 +133,10 @@ function mockDb(opts: {
           queried.push(name);
           return {
             where: async (condition: unknown) => {
+              const q = sqlOf(condition);
               if (name === getTableName(x402Endpoints)) {
-                const q = sqlOf(condition);
+                const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
+                if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
                 const activeOnly =
                   q.sql.includes('"status" = $1') &&
                   q.params[0] === "active" &&
@@ -143,7 +145,14 @@ function mockDb(opts: {
                 return activeOnly ? opts.listings.filter((r) => r.status === "active") : opts.listings;
               }
               if (name === getTableName(x402EndpointCapabilityTags)) {
-                return opts.tags ?? [];
+                const tags = opts.tags ?? [];
+                if (q.params.includes("weather") || q.params.some((p) => typeof p === "string" && tags.some((t) => t.useBucket === p))) {
+                  const bucket = q.params.find((p) => typeof p === "string" && tags.some((t) => t.useBucket === p));
+                  if (typeof bucket === "string") return tags.filter((t) => t.useBucket === bucket);
+                }
+                const ids = q.params.filter((p): p is string => typeof p === "string");
+                if (ids.length > 0) return tags.filter((t) => ids.includes(t.endpointId));
+                return tags;
               }
               if (name === getTableName(x402L1Purchases)) {
                 return opts.purchases ?? [];
@@ -230,7 +239,7 @@ const ATTRIBUTION_ROWS = [
     tags: new Map<string, Set<CapabilityTag>>(),
     listing: { id: "w1", resourceUrl: "https://pure.example/v1/weather", description: "weather" },
     bucket: "weather" as const,
-    want: true,
+    want: false,
   },
   {
     id: "R-attr-other-use",
@@ -332,7 +341,7 @@ test("table: R-status-delisted-other-use drops origin from exclusive set", () =>
   endpoints[1]!.description = "translation API";
   const exclusive = originsExclusiveToUseBucket(endpoints, "weather", tags);
   assert.equal(exclusive.has("https://shop.example"), false);
-  assert.equal(exclusive.has("https://pure.example"), true);
+  assert.equal(exclusive.has("https://pure.example"), false);
 });
 
 test("table: R-price-cohort stays listing-level when origin is mixed", () => {
@@ -348,8 +357,7 @@ test("table: R-price-cohort stays listing-level when origin is mixed", () => {
     tags,
     null,
   );
-  assert.equal(cohort.length, 1);
-  assert.equal(cohort[0]!.id, "w1");
+  assert.equal(cohort.length, 0);
 });
 
 test("table: R-payer-bias single payer cannot publish protect_pass_rate", () => {
@@ -415,6 +423,7 @@ test("table: R-high-delisted-other-use does not load mixed-origin Protect rows",
   const queried: string[] = [];
   const db = mockDb({
     listings,
+    tags: listings.filter((l) => l.status === "active").map((l) => ({ endpointId: l.id, useBucket: "weather" })),
     purchases,
     protect: [0, 1, 2].map((i) => ({
       idempotencyKey: `0x${String(i).repeat(64)}`,
@@ -447,8 +456,9 @@ test("table: exclusivity origin lookup does not use a prefix LIKE", async () => 
   const listings = Array.from({ length: 10 }, (_, i) =>
     weatherListing(`w${i}`, "https://shop.example", `/v1/weather/${i}`),
   );
+  const tags = listings.map((l) => ({ endpointId: l.id, useBucket: "weather" }));
   const purchases = listings.map((l) => settledPurchase(l.id));
-  const patterns: string[] = [];
+  const likeSql: string[] = [];
   const db = {
     select() {
       return {
@@ -457,11 +467,9 @@ test("table: exclusivity origin lookup does not use a prefix LIKE", async () => 
           return {
             where: async (condition: unknown) => {
               const q = sqlOf(condition);
-              if (name === getTableName(x402Endpoints) && q.sql.toLowerCase().includes("like")) {
-                patterns.push(...q.params.filter((p): p is string => typeof p === "string"));
-              }
+              if (q.sql.toLowerCase().includes("like")) likeSql.push(q.sql);
               if (name === getTableName(x402Endpoints)) return listings;
-              if (name === getTableName(x402EndpointCapabilityTags)) return [];
+              if (name === getTableName(x402EndpointCapabilityTags)) return tags;
               if (name === getTableName(x402L1Purchases)) return purchases;
               if (name === getTableName(protectOutcomes)) return [];
               return [];
@@ -474,13 +482,8 @@ test("table: exclusivity origin lookup does not use a prefix LIKE", async () => 
   };
   const body = await loadBucketAggregate(db as never, { use_bucket: "weather", network: null }, NOW);
   assert.ok(body);
-  assert.ok(patterns.length > 0);
-  for (const pattern of patterns) {
-    const bounded =
-      pattern.endsWith("/%") || pattern.endsWith("?%") || pattern.endsWith("#%") || !pattern.endsWith("%");
-    assert.equal(bounded, true, pattern);
-    assert.equal(pattern.includes("shop.example%"), false, pattern);
-  }
+  assert.equal(likeSql.length, 0);
+  assert.equal(body!.protect_pass_rate_30d, null);
 });
 
 test("table: R-protect-read-failure does not sign a guessed rate", async () => {
@@ -489,8 +492,19 @@ test("table: R-protect-read-failure does not sign a guessed rate", async () => {
     weatherListing(`w${i}`, `https://pure-${i}.example`, "/v1/weather"),
   );
   const purchases = listings.map((l) => settledPurchase(l.id));
-  const db = mockDb({ listings, purchases, protectThrows: true });
+  const queried: string[] = [];
+  const db = mockDb({
+    listings,
+    tags: listings.map((l) => ({ endpointId: l.id, useBucket: "weather" })),
+    purchases,
+    protectThrows: true,
+    queried,
+  });
   const result = await loadSignedPriceReference(db as never, { use_bucket: "weather", network: null });
-  assert.equal(result.ok, false);
-  if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.body.status, "ok");
+    assert.equal(result.body.protect_pass_rate_30d, null);
+  }
+  assert.equal(queried.includes(getTableName(protectOutcomes)), false);
 });

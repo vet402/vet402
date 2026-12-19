@@ -92,11 +92,10 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     }
   }
 
-  let protect_pass_rate_30d: number | null = null;
-  const protectN = body.protectPass + body.protectFail;
-  if (status === "ok" && protectN >= 3 && body.protectRatePublishable === true) {
-    protect_pass_rate_30d = round6(body.protectPass / protectN);
-  }
+  // SPEC_GAP: spec v2.2 §4.2 L662 requires the field and L700 allows null,
+  // but names no reason field (additionalProperties: false). v1 does not
+  // compute the rate (not_computed_in_v1) until Protect rows carry use_bucket.
+  const protect_pass_rate_30d: number | null = null;
 
   return {
     type: "price_reference.v1",

@@ -4,15 +4,9 @@ import {
   endpointsForPriceCohort,
   listingExistedInWindow,
   networkMatches,
-  originOf,
-  originsExclusiveToUseBucket,
   type BucketEndpoint,
 } from "@/lib/price-reference/bucket-membership";
 import { ledgerUnitsToEur6, ledgerUnitsToUsd6, usd6ToMicro } from "@/lib/price-reference/ledger-usd";
-import {
-  filterProtectOutcomesForPriceReference,
-  protectStatsForPriceReference,
-} from "@/lib/price-reference/protect-bucket";
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 import type { PayerResolution } from "@/lib/protect/evidence";
@@ -108,17 +102,9 @@ export function priceReferenceUnsignedFromSnapshot(
 ): Omit<PriceReferenceV1, "signature_envelope"> {
   const { input, now } = snapshot;
   const since = sinceFrom(now);
-  const bucketMatch = { inferUntagged: snapshot.inferUntagged, tagsReadFor: snapshot.tagsReadFor };
   const tagsByEndpoint = snapshot.tagsByEndpoint as Map<string, Set<CapabilityTag>>;
 
   const endpoints = snapshot.endpoints.filter((e) => listingExistedInWindow(e, since, now));
-
-  const bucketExclusiveOrigins = originsExclusiveToUseBucket(
-    snapshot.exclusivityEndpoints,
-    input.use_bucket,
-    tagsByEndpoint,
-    bucketMatch,
-  );
 
   const activeEndpoints = endpoints.filter((e) => e.status === "active" || e.status == null);
   const inBucket = endpointsForPriceCohort(
@@ -126,7 +112,6 @@ export function priceReferenceUnsignedFromSnapshot(
     input.use_bucket,
     tagsByEndpoint,
     input.network,
-    bucketMatch,
   );
   const listings_n = inBucket.length;
   const bucketIds = inBucket.map((e) => e.id);
@@ -136,42 +121,15 @@ export function priceReferenceUnsignedFromSnapshot(
       ? { purchases: [] as PurchaseRow[], distinct_settled_30d: 0, distinct_settled_usd_30d: 0 }
       : mapPurchases(snapshot.purchaseRows, bucketIds, input.network, since, now);
 
-  const protectOrigins = new Set<string>();
-  for (const ep of inBucket) {
-    const o = originOf(ep.resourceUrl);
-    if (o && bucketExclusiveOrigins.has(o)) protectOrigins.add(o);
-  }
-
-  let protectPass = 0;
-  let protectFail = 0;
-  let protectRatePublishable = false;
-  if (protectOrigins.size > 0) {
-    const scopedEvidence = filterProtectOutcomesForPriceReference(
-      [...snapshot.protectRows],
-      protectOrigins,
-      input.network,
-      now,
-    );
-    const stats = protectStatsForPriceReference(
-      scopedEvidence,
-      snapshot.affiliatedLists,
-      snapshot.payerByUnitKey,
-      now,
-    );
-    protectPass = stats.protectPass;
-    protectFail = stats.protectFail;
-    protectRatePublishable = stats.protectRatePublishable;
-  }
-
   const body: BucketAggregateInput = {
     input,
     listings_n,
     distinct_settled_30d,
     distinct_settled_usd_30d,
     purchases,
-    protectPass,
-    protectFail,
-    protectRatePublishable,
+    protectPass: 0,
+    protectFail: 0,
+    protectRatePublishable: false,
   };
   return buildBucketAggregate(body);
 }

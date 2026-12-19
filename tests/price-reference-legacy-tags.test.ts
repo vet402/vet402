@@ -113,9 +113,16 @@ function productionLikeDb(opts: {
                 if (q.sql.toLowerCase().includes("like")) {
                   return opts.listings.filter((r) => r.resourceUrl.startsWith(ORIGIN));
                 }
+                const ids = q.params.filter((p): p is string => typeof p === "string" && opts.listings.some((r) => r.id === p));
+                if (ids.length > 0) return opts.listings.filter((r) => ids.includes(r.id));
                 return opts.listings.filter(inFirstSelectWindow);
               }
               if (name === getTableName(x402EndpointCapabilityTags)) {
+                if (q.params.includes("weather")) {
+                  const rows = opts.tags.filter((t) => t.useBucket === "weather");
+                  opts.tagReadIds?.push(rows.map((t) => t.endpointId));
+                  return rows;
+                }
                 const ids = q.params.filter((p): p is string => typeof p === "string");
                 opts.tagReadIds?.push(ids);
                 if (opts.extraTagThrows && ids.includes("legacy")) throw opts.extraTagThrows;
@@ -188,7 +195,7 @@ test("review high1: legacy translation tag keeps protect_pass_rate_30d null", as
   assert.equal(body!.status, "ok");
   assert.equal(body!.listings_n, 10);
   assert.equal(body!.price_usd?.median, "1.000000");
-  assert.equal(tagReadIds.some((ids) => ids.includes("legacy")), true);
+  assert.equal(tagReadIds.some((ids) => ids.includes("legacy")), false);
   assert.equal(body!.protect_pass_rate_30d, null);
 });
 
@@ -265,13 +272,33 @@ test("unread extra listing keeps signed protect_pass_rate_30d null", () => {
   assert.equal(body.protect_pass_rate_30d, null);
 });
 
-test("extra listing tag read failure does not return signed 200", async () => {
+test("cohort tag read failure does not return signed 200", async () => {
   installTestKey();
   const fixture = reviewFixture();
-  const db = productionLikeDb({
-    ...fixture,
-    extraTagThrows: Object.assign(new Error("permission denied"), { code: "42501" }),
-  });
+  const db = {
+    select() {
+      return {
+        from(table: unknown) {
+          const name = getTableName(table as never);
+          return {
+            where: async (condition: unknown) => {
+              const q = sqlOf(condition);
+              if (name === getTableName(x402EndpointCapabilityTags)) {
+                if (q.params.includes("weather")) {
+                  return fixture.tags.filter((t) => t.useBucket === "weather");
+                }
+                throw Object.assign(new Error("permission denied"), { code: "42501" });
+              }
+              if (name === getTableName(x402Endpoints)) return fixture.listings.filter((r) => r.status === "active");
+              if (name === getTableName(x402L1Purchases)) return fixture.purchases;
+              return [];
+            },
+          };
+        },
+      };
+    },
+    execute: async () => [],
+  };
   const result = await loadSignedPriceReference(db as never, { use_bucket: "weather", network: null });
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.code, "temporarily_unavailable");
