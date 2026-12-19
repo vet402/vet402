@@ -1,3 +1,5 @@
+import { canonicalUrl } from "@/lib/ids/canonical";
+
 /** Sample payee on post-signup copy and dashboard first-call guides (vitalik.eth). */
 export const SIGNUP_FIRST_CALL_PAYEE = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045";
 
@@ -22,8 +24,10 @@ export function siteOriginFromApiBase(apiV1Base: string): string {
 /** Payee URL for first-call copy: caller input or the public sample listing. */
 export function normalizeFirstCallPayeeUrl(input?: string | null): string {
   const trimmed = (input ?? "").trim();
-  if (trimmed && /^https:\/\//i.test(trimmed)) return trimmed;
-  return SIGNUP_FIRST_CALL_SAMPLE_URL;
+  if (!trimmed) return SIGNUP_FIRST_CALL_SAMPLE_URL;
+  if (!/^https:\/\//i.test(trimmed)) return SIGNUP_FIRST_CALL_SAMPLE_URL;
+  const c = canonicalUrl(trimmed);
+  return c?.url ?? trimmed;
 }
 
 function firstCallMethodQuery(payeeUrl: string): string {
@@ -65,11 +69,16 @@ export function keyedFirstCallHostedMcpJson(apiKey: string, origin: string): str
   );
 }
 
+/** Max visible secret characters in mail (always leaves at least one character hidden). */
+export const API_KEY_MAIL_PREFIX_VISIBLE_MAX = 12;
+
 /** First characters of the secret for email copy (full secret is never mailed). */
 export function apiKeyMailPrefix(key: string): string {
   const flat = key.trim();
-  if (flat.length <= 20) return `${flat}…`;
-  return `${flat.slice(0, 20)}…`;
+  if (!flat) return "…";
+  const visible = Math.min(API_KEY_MAIL_PREFIX_VISIBLE_MAX, Math.max(0, flat.length - 1));
+  if (visible <= 0) return "…";
+  return `${flat.slice(0, visible)}…`;
 }
 
 /** @deprecated Use keyedFirstCallDecisionCurl for the resolve→decision path. */
