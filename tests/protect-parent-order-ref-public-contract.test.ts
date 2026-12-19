@@ -32,7 +32,10 @@ function verifyRequestSchemaFromOpenApi(): JsonSchema {
   return schema;
 }
 
-test("docs parent-order-ref request example parses and matches schema.ts", async () => {
+// The docs example carries a fixed issued_at (1700000000). It is valid only when the clock is pinned
+// inside the bind window (here nowUnix = issued_at). Sent at the real current time it is expired, and the
+// docs note must say so.
+test("docs parent-order-ref request example parses and is valid only with the clock pinned to issued_at", async () => {
   const endpoint = apiDocEndpoints().find((row) => row.path === "/api/v1/parent-order-ref/verify");
   assert.ok(endpoint?.request, "docs request example");
   const body = JSON.parse(endpoint.request) as {
@@ -48,6 +51,18 @@ test("docs parent-order-ref request example parses and matches schema.ts", async
   if ("error" in out) return;
   assert.equal(out.valid, true, JSON.stringify(out));
   assert.equal(out.reason_code, "parent_order_ref_valid");
+  const expired = await verifyParentOrderRef(body, {
+    ignoreEnabledGate: true,
+    nowUnix: issuedAt + DEFAULT_MAX_BIND_AGE_SECONDS + 1,
+  });
+  assert.equal("error" in expired, false, JSON.stringify(expired));
+  if ("error" in expired) return;
+  assert.equal(expired.valid, false);
+  assert.equal(expired.reason_code, "subcontract_bind_expired");
+  assert.equal(typeof endpoint.note, "string");
+  const note = endpoint.note as string;
+  assert.match(note, new RegExp(`within ${DEFAULT_MAX_BIND_AGE_SECONDS} seconds`));
+  assert.match(note, /subcontract_bind_expired/);
 });
 
 test("openapi parent_order_ref matches schema.ts fields, required keys, and bind-age max", () => {
