@@ -744,6 +744,47 @@ test("review mid 1 r_d: unsigned capture above price returns E_SIGNATURE, not a 
   assert.notEqual(out.reason_code, "agreed_terms_capture_exceeds_price");
 });
 
+test("review low 3 r_d: flag-on bridge checks auth before body size", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  setEnv("PROTECT_VET402_API_KEY", BRIDGE_KEY);
+  setEnv("PROTECT_BRIDGE_PUBLIC_JWKS", JWKS);
+  const { POST } = await import("@/app/api/v1/protect-bridge/agreed-terms-evaluate/route");
+  const huge = "9".repeat(70_000);
+
+  const smallNoKey = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.83" },
+      body: "{}",
+    }),
+  );
+  const hugeNoKey = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.84" },
+      body: JSON.stringify({ capture_amount_base: huge }),
+    }),
+  );
+  assert.equal(smallNoKey.status, 401);
+  assert.equal(hugeNoKey.status, 401);
+  assert.equal(await hugeNoKey.text(), await smallNoKey.text());
+
+  const hugeWithKey = await POST(
+    new NextRequest("http://localhost/api/v1/protect-bridge/agreed-terms-evaluate", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${BRIDGE_KEY}`,
+        "x-real-ip": "203.0.113.85",
+      },
+      body: JSON.stringify({ capture_amount_base: huge }),
+    }),
+  );
+  assert.equal(hugeWithKey.status, 413);
+  const json = (await hugeWithKey.json()) as { code?: string };
+  assert.equal(json.code, "E_PAYLOAD_TOO_LARGE");
+});
+
 test("review mid 1 r_d: later verify stages are not called after an earlier stage fails", async () => {
   const { mock } = await import("node:test");
   const verifyMod = await import("@/lib/protect/agreed-terms/verify");
