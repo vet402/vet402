@@ -22,7 +22,9 @@ export type SafePayProtectBlock = {
     | "session_uneconomic"
     | "below_single_min"
     | "above_lite_max"
-    | "bridge_unavailable";
+    | "bridge_unavailable"
+    | "not_in_catalog"
+    | "amount_unverified";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -255,7 +257,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
       protect: baseProtectFields({
         available: false,
         mode: null,
-        reason_code: "seller_not_registered",
+        reason_code: "not_in_catalog",
         protect_error_code: null,
         ...unknownFeeFields(),
       }),
@@ -265,11 +267,43 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.amountUsd === null) {
+    if (input.recommendation === "WARN" && !input.registered) {
+      return {
+        protect: baseProtectFields({
+          available: false,
+          mode: null,
+          reason_code: "warn_unprotected",
+          protect_error_code: null,
+          ...unknownFeeFields(),
+        }),
+        next_action: nextFor("select_alternative", "warn_unprotected", false, null, {
+          mcp_tool: "find_x402_sellers",
+          mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+        }),
+        unavailableReason: "warn_unprotected",
+      };
+    }
+    if (input.recommendation === "ALLOW" && !input.registered) {
+      return {
+        protect: baseProtectFields({
+          available: false,
+          mode: null,
+          reason_code: "seller_not_registered",
+          protect_error_code: null,
+          ...unknownFeeFields(),
+        }),
+        next_action: nextFor("call_standard_x402", "seller_not_registered", false, null, {
+          mcp_tool: "find_x402_sellers",
+          mcp_args: { ...FIND_PROTECT_REGISTERED_ARGS },
+        }),
+        unavailableReason: "seller_not_registered",
+      };
+    }
     return {
       protect: baseProtectFields({
         available: false,
         mode: null,
-        reason_code: "below_single_min",
+        reason_code: "amount_unverified",
         protect_error_code: null,
         ...unknownFeeFields(),
       }),
@@ -311,7 +345,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         protect_error_code: "E_BELOW_SINGLE_MIN",
         ...feeFieldsForAmount(input.amountUsd, "single-order"),
       }),
-      next_action: nextFor("call_standard_x402", "below_single_min", batchEligible, null, {
+      next_action: nextFor("call_standard_x402", "below_single_min", false, null, {
         sdk_call: batchSdk,
       }),
       unavailableReason: "below_single_min",

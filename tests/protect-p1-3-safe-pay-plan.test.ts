@@ -167,7 +167,7 @@ const STATES = [
     name: "unknown price ALLOW registered",
     in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "below_single_min",
+    reason: "amount_unverified",
     action: "call_mcp_tool",
     mode: null,
   },
@@ -175,7 +175,7 @@ const STATES = [
     name: "unknown price WARN registered",
     in: { recommendation: "WARN" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "below_single_min",
+    reason: "amount_unverified",
     action: "call_mcp_tool",
     mode: null,
   },
@@ -252,6 +252,7 @@ test("evaluateProtectPlan null recommendation aborts (no §3.3(b) row)", () => {
   const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2, notInCatalog: true });
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "not_in_catalog");
   assert.equal(out.unavailableReason, "not_in_catalog");
 });
 

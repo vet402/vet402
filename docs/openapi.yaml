@@ -9675,6 +9675,8 @@ components:
             - below_single_min
             - above_lite_max
             - bridge_unavailable
+            - not_in_catalog
+            - amount_unverified
         protect_error_code:
           type: string
           nullable: true

@@ -312,6 +312,8 @@ export const SAFE_PAY_PROTECT_REASON_CODES = [
   "below_single_min",
   "above_lite_max",
   "bridge_unavailable",
+  "not_in_catalog",
+  "amount_unverified",
 ] as const;
 
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
