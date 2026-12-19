@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { apiMethodNotAllowed, headFromGet } from "@/lib/api/method-not-allowed";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { recordClientUsage } from "@/lib/api/client-usage";
 import { runGetPriceReference, USE_BUCKET_ERROR_HINT } from "@/lib/price-reference/handle";
+import { priceReferenceEnabled } from "@/lib/price-reference/config";
+import { priceReferenceHiddenNotFound } from "@/lib/price-reference/hidden";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -14,6 +16,7 @@ function errorJson(code: string, message: string, status: number) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!priceReferenceEnabled()) return priceReferenceHiddenNotFound(request);
   const gate = await publicRateLimit(request, "price-reference", RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
   if (!gate.ok) {
     const headers = new Headers(gate.response.headers);
@@ -43,6 +46,14 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(result.body, { status: 200, headers });
 }
 
-const __disallowed = exportDisallowedMethodHandlers(["GET"]);
-export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
+function hiddenOrMethodNotAllowed(request: NextRequest) {
+  if (!priceReferenceEnabled()) return priceReferenceHiddenNotFound(request);
+  return apiMethodNotAllowed(["GET"]);
+}
+
+export const POST = hiddenOrMethodNotAllowed;
+export const PUT = hiddenOrMethodNotAllowed;
+export const PATCH = hiddenOrMethodNotAllowed;
+export const DELETE = hiddenOrMethodNotAllowed;
+export const OPTIONS = hiddenOrMethodNotAllowed;
 export const HEAD = headFromGet(GET);

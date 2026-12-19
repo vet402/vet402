@@ -5,6 +5,7 @@ import {
 } from "@/lib/discovery/capability-tags";
 import { getDb } from "@/lib/db/client";
 import { loadBucketAggregate } from "@/lib/price-reference/query";
+import { priceReferenceEnabled } from "@/lib/price-reference/config";
 import type { PriceReferenceV1 } from "@/lib/price-reference/types";
 
 const NETWORK_PATTERN = /^[a-z0-9-]+:[a-zA-Z0-9-]+$/;
@@ -46,6 +47,7 @@ export async function runGetPriceReference(
   useBucketRaw: string | null | undefined,
   networkRaw: string | null | undefined,
 ): Promise<{ ok: true; body: PriceReferenceV1 } | { ok: false; code: PriceReferenceParseError }> {
+  if (!priceReferenceEnabled()) return { ok: false, code: "temporarily_unavailable" };
   const parsed = parsePriceReferenceQuery(useBucketRaw, networkRaw);
   if (!parsed.ok) return parsed;
   const db = getDb();
