@@ -187,6 +187,12 @@ export function getResponseSigningJwks(): Vet402Jwks {
  * 新しい鍵は作らない。呼び手はバイト列の先頭に用途の接頭辞を付け、応答署名（JCS の "{" で始まる）と取り違えない形にする。
  * 鍵が無い・読めないときは null。
  */
+/** Kid of the configured response signing key without signing probe bytes. */
+export function getResponseSigningKid(): string | null {
+  const loaded = loadSigningKey();
+  return loaded?.kid ?? null;
+}
+
 export function signBytesWithResponseKey(bytes: Uint8Array): { kid: string; sig: string } | null {
   const loaded = loadSigningKey();
   if (!loaded) return null;
