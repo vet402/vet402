@@ -1,7 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-config.test.ts
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { protectDeclarationV2Enabled, protectRankingBlendEnabled } from "@/lib/protect/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -29,6 +29,11 @@ function setEnv(key: string, value: string | undefined) {
 test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);
   assert.equal(protectRankingBlendEnabled(), false);
+});
+
+test("PROTECT_DECLARATION_V2_ENABLED defaults to false when unset", () => {
+  setEnv("PROTECT_DECLARATION_V2_ENABLED", undefined);
+  assert.equal(protectDeclarationV2Enabled(), false);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED: 1 and true enable blend", () => {

@@ -185,6 +185,63 @@ if (!TEST_DB) {
     }
   });
 
+  test("seller_plan_host_view: /sellers/plan?host= で一覧の host だけ site_events_daily に source=host", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
+    const { POST } = await import("../src/app/api/v1/site-events/route");
+    const db = getDb()!;
+    const rows = (raw: unknown) =>
+      (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+
+    const pending: Promise<unknown>[] = [];
+    setAfterResponseSchedulerForTest((fn) => {
+      pending.push(Promise.resolve().then(fn));
+    });
+    const flush = async () => {
+      await Promise.all(pending.splice(0));
+    };
+    const send = async (body: { e: string; p: string; r: string }) => {
+      const res = await POST(
+        new Request("http://localhost/api/v1/site-events", {
+          method: "POST",
+          headers: {
+            "user-agent": "Mozilla/5.0",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(body),
+        }) as never,
+      );
+      await flush();
+      return res;
+    };
+    try {
+      await db.execute(sql`TRUNCATE x402_endpoints, site_events_daily`);
+      await db.insert(schema.x402Endpoints).values([
+        { resourceKey: "shop.example/a", resourceUrl: "https://shop.example/a", network: "eip155:8453", method: "GET", status: "active", priceAmount: "1000" },
+      ]);
+      await send({ e: "page_view", p: "/sellers/plan", r: "direct" });
+      await send({ e: "seller_plan_host_view", p: "/sellers/plan", r: "shop.example" });
+      await send({ e: "seller_plan_host_view", p: "/sellers/plan", r: "nobody.example" });
+      const planRows = rows(
+        await db.execute(
+          sql`SELECT event, path, source, count FROM site_events_daily WHERE path = '/sellers/plan' ORDER BY event, source`,
+        ),
+      );
+      assert.deepEqual(
+        planRows.map((r) => ({ event: r.event, path: r.path, source: r.source, count: Number(r.count) })),
+        [
+          { event: "page_view", path: "/sellers/plan", source: "direct", count: 1 },
+          { event: "seller_plan_host_view", path: "/sellers/plan", source: "shop.example", count: 1 },
+        ],
+      );
+    } finally {
+      setAfterResponseSchedulerForTest(null);
+    }
+  });
+
   test("scripts/seller-page-views-weekly.ts は週と host ごとに読むだけ", async () => {
     const { spawnSync } = await import("node:child_process");
     const { getDb } = await import("@/lib/db/client");

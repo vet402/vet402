@@ -1,5 +1,5 @@
 import type { AuditFinding, AuditResult } from "./run.js";
-import { ruleMeta } from "./catalog.js";
+import { legacyPricingRuleId, ruleMeta } from "./catalog.js";
 import { purchaseEvidenceForRule } from "./purchase-evidence.js";
 
 type SarifLog = {
@@ -13,11 +13,35 @@ type SarifLog = {
 
 type SarifRule = {
   id: string;
+  deprecatedIds?: string[];
   shortDescription: { text: string };
   fullDescription?: { text: string };
   helpUri?: string;
   defaultConfiguration: { level: "error" | "warning" | "note" };
 };
+
+const PRICING_SUCCESSORS = new Set(["payto_from_request", "price_from_request"]);
+const LEGACY_PRICING = legacyPricingRuleId();
+
+function buildSarifRules(findings: readonly AuditFinding[]): SarifRule[] {
+  const ruleIds = new Set(findings.map((f) => f.id));
+
+  return [...ruleIds].map((id) => {
+    const meta = ruleMeta(id);
+    const evidence = meta ? purchaseEvidenceForRule(meta) : undefined;
+    const text = meta?.fix ?? id;
+    const deprecatedIds =
+      id === "payto_from_request" || id === "price_from_request" ? [LEGACY_PRICING] : undefined;
+    return {
+      id,
+      ...(deprecatedIds ? { deprecatedIds } : {}),
+      shortDescription: { text },
+      ...(evidence ? { fullDescription: { text: `${text} ${evidence}` } } : {}),
+      helpUri: meta?.learnMoreUrl,
+      defaultConfiguration: { level: meta ? ruleLevel(meta.severity) : "warning" },
+    };
+  });
+}
 
 type SarifResult = {
   ruleId: string;
@@ -42,21 +66,10 @@ function ruleLevel(sev: AuditFinding["severity"]): SarifRule["defaultConfigurati
 }
 
 export function renderAuditSarif(result: AuditResult, toolVersion = "0.0.0"): string {
-  const ruleIds = [...new Set(result.findings.map((f) => f.id))];
-  const rules: SarifRule[] = ruleIds.map((id) => {
-    const meta = ruleMeta(id);
-    const evidence = meta ? purchaseEvidenceForRule(meta) : undefined;
-    const text = meta?.fix ?? id;
-    return {
-      id,
-      shortDescription: { text },
-      ...(evidence ? { fullDescription: { text: `${text} ${evidence}` } } : {}),
-      helpUri: meta?.learnMoreUrl,
-      defaultConfiguration: { level: meta ? ruleLevel(meta.severity) : "warning" },
-    };
-  });
+  const findings = result.findings;
+  const rules = buildSarifRules(findings);
 
-  const results: SarifResult[] = result.findings.map((f) => {
+  const results: SarifResult[] = findings.map((f) => {
     const bits = [f.fix];
     if (f.purchaseEvidence) bits.push(f.purchaseEvidence);
     return {
