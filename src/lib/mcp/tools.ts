@@ -55,6 +55,7 @@ import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
 import { agentTrustProfileEnabled } from "@/lib/protect/config";
+import { mandateVerifyEnabled } from "@/lib/mandate/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -94,6 +95,8 @@ import {
   getPaymentApprovalOutput,
   getAgentTrustProfileInput,
   getAgentTrustProfileOutput,
+  verifyMandateInput,
+  verifyMandateOutput,
   type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
   SELLER_TEXT_MAX_CHARS,
@@ -149,6 +152,7 @@ export const TOOL_NAMES = {
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
   getAgentTrustProfile: "get_agent_trust_profile",
+  verifyMandate: "verify_mandate",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -175,6 +179,10 @@ export async function runCheckAfterPayment(
  * 測定は tests/mcp-find-p95.pg.test.ts（満たさなくなったらそのテストが落ちる）。
  */
 export const FIND_TOOL_ENABLED = true;
+
+export function mandateVerifyToolListed(): boolean {
+  return mandateVerifyEnabled();
+}
 
 export function agentTrustProfileToolListed(): boolean {
   return agentTrustProfileEnabled();
@@ -1347,6 +1355,29 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             if (result.error === "agent_trust_profile_disabled") return fail("agent_trust_profile_disabled");
             return fail("temporarily_unavailable");
           }
+          return ok(result as Record<string, unknown>);
+        }),
+    );
+  }
+  if (mandateVerifyEnabled()) {
+    server.registerTool(
+      TOOL_NAMES.verifyMandate,
+      {
+        title: TOOL_TEXT.verify_mandate.title,
+        description: TOOL_TEXT.verify_mandate.description,
+        inputSchema: verifyMandateInput,
+        outputSchema: verifyMandateOutput,
+        annotations: { title: TOOL_TEXT.verify_mandate.title, ...ANNOTATIONS },
+      },
+      async (args) =>
+        guarded(state, TOOL_NAMES.verifyMandate, async () => {
+          const { verifyMandate } = await import("@/lib/mandate/verify");
+          const result = await verifyMandate({
+            mandate: args.mandate,
+            requested_amount_base: args.requested_amount_base,
+            target_origin: args.target_origin,
+          });
+          if ("error" in result) return fail("invalid_mandate_input");
           return ok(result as Record<string, unknown>);
         }),
     );

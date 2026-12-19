@@ -8,6 +8,7 @@ import {
   protectRankingBlendEnabled,
   safePayPlanProtectEnabled,
 } from "@/lib/protect/config";
+import { mandateVerifyEnabled } from "@/lib/mandate/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -62,6 +63,18 @@ test("AGENT_TRUST_PROFILE_ENABLED: 1 and true enable agent trust profile", () =>
 test("PROTECT_DECLARATION_V2_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_DECLARATION_V2_ENABLED", undefined);
   assert.equal(protectDeclarationV2Enabled(), false);
+});
+
+test("MANDATE_VERIFY_ENABLED defaults to false when unset", () => {
+  setEnv("MANDATE_VERIFY_ENABLED", undefined);
+  assert.equal(mandateVerifyEnabled(), false);
+});
+
+test("MANDATE_VERIFY_ENABLED: 1 and true enable verify_mandate", () => {
+  setEnv("MANDATE_VERIFY_ENABLED", "1");
+  assert.equal(mandateVerifyEnabled(), true);
+  setEnv("MANDATE_VERIFY_ENABLED", "true");
+  assert.equal(mandateVerifyEnabled(), true);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED: 1 and true enable blend", () => {

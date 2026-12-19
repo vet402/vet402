@@ -68,6 +68,13 @@ export const TOOL_TEXT = {
       "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
+  verify_mandate: {
+    title: "Verify enterprise payment mandate",
+    description:
+      "Required: mandate (mandate.v1), requested_amount_base (unsigned integer string), and target_origin (https seller origin). " +
+      "Checks EIP-712 issuer signature, expiry, origin hash, minimal or zk_range_proof budget rules, and fail-closed revocation (HTTPS list cache TTL 60s). " +
+      "Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. Does not execute payments.",
+  },
   get_agent_trust_profile: {
     title: "Signed agent delivery and Protect profile",
     description:
@@ -275,6 +282,10 @@ export const ERROR_TEXT = {
   missing_query: "Pass at least one of agentId, origin, or payTo.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
+  invalid_mandate_input:
+    "mandate must be mandate.v1, requested_amount_base must be digits only, and target_origin must be an https URL within 253 characters.",
+  mandate_verify_disabled:
+    "verify_mandate is off until MANDATE_VERIFY_ENABLED is on.",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

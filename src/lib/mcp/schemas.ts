@@ -9,6 +9,7 @@ import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
 import { INPUT_TEXT } from "./text";
+import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
 
 export const MAX_URL_CHARS = 2048;
 export const MAX_QUERY_CHARS = 80;
@@ -1091,6 +1092,37 @@ export const checkAfterPaymentOutput = z
     refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
     as_of: iso,
     documentation: z.string(),
+  })
+  .strict();
+
+export const verifyMandateInput = z
+  .object({
+    mandate: mandateV1Schema,
+    requested_amount_base: z.string().regex(/^[0-9]+$/).describe("Requested spend in base atomic units."),
+    target_origin: z
+      .string()
+      .max(253)
+      .refine((s) => {
+        try {
+          const u = new URL(s);
+          return u.protocol === "https:" && u.hostname.length > 0;
+        } catch {
+          return false;
+        }
+      })
+      .describe("HTTPS origin for this purchase (seller)."),
+  })
+  .strict();
+
+export const verifyMandateOutput = z
+  .object({
+    valid: z.boolean(),
+    revoked: z.boolean().nullable(),
+    within_budget: z.boolean().nullable(),
+    origin_allowed: z.boolean().nullable(),
+    requires_refundability: z.boolean(),
+    reason_code: verifyMandateReasonCodeSchema,
+    checked_at: iso,
   })
   .strict();
 

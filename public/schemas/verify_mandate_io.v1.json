@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/verify_mandate_io.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["request", "response"],
+  "properties": {
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mandate", "requested_amount_base", "target_origin"],
+      "properties": {
+        "mandate": { "$ref": "https://vet402.com/schemas/mandate.v1.json" },
+        "requested_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
+        "target_origin": { "type": "string", "format": "uri", "maxLength": 253 }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "valid",
+        "revoked",
+        "within_budget",
+        "origin_allowed",
+        "requires_refundability",
+        "reason_code",
+        "checked_at"
+      ],
+      "properties": {
+        "valid": { "type": "boolean" },
+        "revoked": { "type": ["boolean", "null"] },
+        "within_budget": { "type": ["boolean", "null"] },
+        "origin_allowed": { "type": ["boolean", "null"] },
+        "requires_refundability": { "type": "boolean" },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "mandate_valid",
+            "mandate_expired",
+            "mandate_revoked",
+            "mandate_signature_invalid",
+            "mandate_budget_exceeded",
+            "mandate_origin_disallowed",
+            "mandate_zk_proof_invalid",
+            "revocation_check_unavailable"
+          ]
+        },
+        "checked_at": { "type": "string", "format": "date-time" }
+      }
+    }
+  }
+}
