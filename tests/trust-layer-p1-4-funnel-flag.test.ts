@@ -3,55 +3,115 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { protectPayFunnelEnabled } from "@/lib/discovery/config";
 import { nextAfterCheck, nextAfterSafePayPlan } from "@/lib/discovery/next-action";
+import { evaluateProtectPlan } from "@/lib/protect/safe-pay-plan-protect";
 import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 
-test("when funnel flag is on, ALLOW + protect uses protect_pay recommendation", () => {
+function withFunnelOn(run: () => void) {
   const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
   process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
   assert.equal(protectPayFunnelEnabled(), true);
-  const na = nextAfterCheck({
-    recommendation: "ALLOW",
-    notInCatalog: false,
-    url: "https://api.exa.ai/search",
-    protectSupported: true,
+  try {
+    run();
+  } finally {
+    if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
+    else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
+  }
+}
+
+/** P1-3 §3.3(a)③: neither suggested_max_usd nor amount_usd nor live 402 price — no protect_pay. */
+test("when funnel flag is on, ALLOW + protect without resolved amount does not recommend protect_pay", () => {
+  withFunnelOn(() => {
+    const input = {
+      recommendation: "ALLOW" as const,
+      notInCatalog: false,
+      url: "https://api.exa.ai/search",
+      protectSupported: true,
+      amountUsd: null as number | null,
+    };
+    const check = nextAfterCheck(input);
+    const plan = nextAfterSafePayPlan(input);
+    for (const na of [check, plan]) {
+      assert.equal(na.action_kind, "call_standard_x402");
+      assert.equal(na.reason_code, "unknown_price");
+      assert.equal(na.protect_recommended, false);
+      assert.equal(na.sdk_call, null);
+    }
   });
-  assert.equal(na.action_kind, "call_sdk_protect_pay");
-  assert.equal(na.protect_recommended, true);
-  if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-  else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
+});
+
+test("when funnel flag is on, check and safe_pay_plan match evaluateProtectPlan for resolved amount", () => {
+  withFunnelOn(() => {
+    const input = {
+      recommendation: "ALLOW" as const,
+      notInCatalog: false,
+      url: "https://api.exa.ai/search",
+      protectSupported: true,
+      amountUsd: 9,
+    };
+    const evalNa = evaluateProtectPlan({
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: 9,
+    }).next_action;
+    const check = nextAfterCheck(input);
+    const plan = nextAfterSafePayPlan(input);
+    for (const na of [check, plan]) {
+      assert.equal(na.action_kind, evalNa.action_kind);
+      assert.equal(na.reason_code, evalNa.reason_code);
+      assert.equal(na.protect_recommended, evalNa.protect_recommended);
+      assert.equal(na.sdk_call?.mode ?? null, evalNa.sdk_call?.mode ?? null);
+    }
+    assert.equal(check.action_kind, "call_standard_x402");
+    assert.equal(check.reason_code, "above_lite_max");
+  });
+});
+
+test("when funnel flag is on, ALLOW + protect with economic amount uses protect_pay", () => {
+  withFunnelOn(() => {
+    const na = nextAfterCheck({
+      recommendation: "ALLOW",
+      notInCatalog: false,
+      url: "https://api.exa.ai/search",
+      protectSupported: true,
+      amountUsd: 2,
+    });
+    assert.equal(na.action_kind, "call_sdk_protect_pay");
+    assert.equal(na.protect_recommended, true);
+  });
 });
 
 test("when funnel flag is on, BLOCK next_action is abort", () => {
-  const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
-  const na = nextAfterCheck({
-    recommendation: "BLOCK",
-    notInCatalog: false,
-    url: "https://api.exa.ai/search",
-    protectSupported: false,
+  withFunnelOn(() => {
+    const na = nextAfterCheck({
+      recommendation: "BLOCK",
+      notInCatalog: false,
+      url: "https://api.exa.ai/search",
+      protectSupported: false,
+    });
+    assert.equal(na.action_kind, "abort");
+    assert.equal(na.mcp_tool, "find_x402_sellers");
   });
-  assert.equal(na.action_kind, "abort");
-  assert.equal(na.mcp_tool, "find_x402_sellers");
-  if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-  else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
 });
 
 test("when funnel flag is on, safe_pay_plan gets structured next_action", () => {
-  const prev = process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-  process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = "true";
-  const fields = safePayPlanNextFields({
-    recommendation: "ALLOW",
-    notInCatalog: false,
-    url: "https://api.exa.ai/search",
-    protectSupported: false,
+  withFunnelOn(() => {
+    const fields = safePayPlanNextFields({
+      recommendation: "ALLOW",
+      notInCatalog: false,
+      url: "https://api.exa.ai/search",
+      protectSupported: false,
+      amountUsd: 1,
+    });
+    assert.equal(fields.next_action?.action_kind, "call_standard_x402");
+    assert.equal(
+      nextAfterSafePayPlan({
+        recommendation: "ALLOW",
+        notInCatalog: false,
+        url: "https://api.exa.ai/search",
+        protectSupported: false,
+        amountUsd: 1,
+      }).reason_code,
+      "seller_not_registered",
+    );
   });
-  assert.equal(fields.next_action?.action_kind, "call_standard_x402");
-  assert.equal(nextAfterSafePayPlan({
-    recommendation: "ALLOW",
-    notInCatalog: false,
-    url: "https://api.exa.ai/search",
-    protectSupported: false,
-  }).reason_code, "seller_not_registered");
-  if (prev === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
-  else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = prev;
 });

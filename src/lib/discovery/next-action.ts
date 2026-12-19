@@ -85,38 +85,53 @@ function nextActionV1FromProtectEval(na: SafePayNextAction, url: string): NextAc
   };
 }
 
-function protectFunnelNextAfterCheck(input: {
+/** P1-3 §3.3(a)③: no resolvable price — steer to standard x402, not protect_pay. */
+function unknownPriceNextAction(): SafePayNextAction {
+  return {
+    action_kind: "call_standard_x402",
+    mcp_tool: null,
+    mcp_args: null,
+    sdk_call: null,
+    protect_recommended: false,
+    reason_code: "unknown_price",
+  };
+}
+
+function protectFunnelNextFromEval(input: {
   recommendation: Recommendation;
   url: string;
   protectSupported: boolean;
   amountUsd: number | null;
+  /** check_x402_seller still routes unregistered ALLOW to safe_pay_plan before pay. */
+  steerCheckToPlan: boolean;
 }): NextActionV1 {
-  if (input.protectSupported) {
-    const evalOut = evaluateProtectPlan({
-      recommendation: input.recommendation,
-      registered: true,
-      amountUsd: input.amountUsd,
-    });
-    return nextActionV1FromProtectEval(evalOut.next_action, input.url);
-  }
-  if (input.recommendation === "WARN") {
+  const priceKnown = input.amountUsd !== null;
+  const evalNa =
+    input.protectSupported && !priceKnown && (input.recommendation === "ALLOW" || input.recommendation === "WARN")
+      ? unknownPriceNextAction()
+      : evaluateProtectPlan({
+          recommendation: input.recommendation,
+          registered: input.protectSupported,
+          amountUsd: input.amountUsd,
+        }).next_action;
+
+  if (
+    input.steerCheckToPlan &&
+    input.recommendation === "ALLOW" &&
+    !input.protectSupported &&
+    evalNa.action_kind === "call_standard_x402" &&
+    evalNa.reason_code === "seller_not_registered"
+  ) {
     return {
-      action_kind: "select_alternative",
-      mcp_tool: "find_x402_sellers",
-      mcp_args: { query: findQueryForAlternatives(input.url), protect_supported: true },
+      action_kind: "call_mcp_tool",
+      mcp_tool: "safe_pay_plan",
+      mcp_args: { url: input.url },
       sdk_call: null,
       protect_recommended: false,
-      reason_code: assertReasonCode("warn_unprotected"),
+      reason_code: assertReasonCode("plan_standard_pay"),
     };
   }
-  return {
-    action_kind: "call_mcp_tool",
-    mcp_tool: "safe_pay_plan",
-    mcp_args: { url: input.url },
-    sdk_call: null,
-    protect_recommended: false,
-    reason_code: assertReasonCode("plan_standard_pay"),
-  };
+  return nextActionV1FromProtectEval(evalNa, input.url);
 }
 
 export function nextAfterFind(input: {
@@ -176,11 +191,12 @@ export function nextAfterCheck(input: {
   const amountUsd = input.amountUsd ?? null;
   if (rec === "WARN") {
     if (protectPayFunnelEnabled()) {
-      return protectFunnelNextAfterCheck({
+      return protectFunnelNextFromEval({
         recommendation: "WARN",
         url: input.url,
         protectSupported: input.protectSupported,
         amountUsd,
+        steerCheckToPlan: true,
       });
     }
     return {
@@ -193,12 +209,13 @@ export function nextAfterCheck(input: {
     };
   }
   if (rec === "ALLOW") {
-    if (input.protectSupported && protectPayFunnelEnabled()) {
-      return protectFunnelNextAfterCheck({
+    if (protectPayFunnelEnabled()) {
+      return protectFunnelNextFromEval({
         recommendation: "ALLOW",
         url: input.url,
-        protectSupported: true,
+        protectSupported: input.protectSupported,
         amountUsd,
+        steerCheckToPlan: true,
       });
     }
     return {

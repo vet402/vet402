@@ -56,7 +56,7 @@ import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
 import { agentTrustProfileEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
-import { attachSafePayProtect } from "@/lib/protect/safe-pay-plan-protect";
+import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
@@ -746,6 +746,18 @@ export async function checkSeller(
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
+  const funnelProtectAmountUsd = trustLayerStructuredNextActionEnabled()
+    ? await resolveProtectPlanAmountUsd(resource.canonical_url, resource.method ?? undefined, {
+        suggested_max_usd: amountUsdFromVerifiedAmount(vt?.amount),
+        pay_to: vt?.pay_to ?? null,
+        network: vt?.network ?? null,
+      }, null)
+    : undefined;
+  const checkNextFields = (fields: Parameters<typeof checkSellerNextFields>[0]) =>
+    checkSellerNextFields({
+      ...fields,
+      amountUsd: funnelProtectAmountUsd,
+    });
   const out = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
@@ -819,7 +831,7 @@ export async function checkSeller(
     // 判定は 5 分キャッシュされる。キャッシュから返した文書に「今」を付けない（判定を作った時刻）。
     as_of: decision.scoredAt,
     truncated: false,
-    ...checkSellerNextFields({
+    ...checkNextFields({
       recommendation: decision.recommendation,
       notInCatalog: false,
       url: resource.canonical_url,
@@ -854,7 +866,7 @@ export async function checkSeller(
   out.reason_codes = adjusted.reason_codes;
   Object.assign(
     out,
-    checkSellerNextFields({
+    checkNextFields({
       recommendation: adjusted.recommendation,
       notInCatalog: false,
       url: resource.canonical_url,
@@ -1648,6 +1660,13 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             seller.canonical_url ?? args.url,
             seller.verified_terms?.pay_to,
           );
+          const callerAmount = (args as { amount_usd?: number | null }).amount_usd;
+          const amountUsd = await resolveProtectPlanAmountUsd(
+            args.url,
+            args.method,
+            base,
+            callerAmount,
+          );
           return ok({
             ...base,
             ...safePayPlanNextFields({
@@ -1655,9 +1674,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
               notInCatalog: seller.not_in_catalog,
               url: args.url,
               protectSupported,
-              amountUsd:
-                base.suggested_max_usd ??
-                amountUsdFromVerifiedAmount(seller.verified_terms?.amount),
+              amountUsd,
             }),
           });
         }

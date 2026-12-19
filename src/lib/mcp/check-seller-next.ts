@@ -10,6 +10,7 @@ export function checkSellerNextFields(input: {
   protectSupported: boolean;
   legacyNext: string | null;
   verifiedAmount?: string | null;
+  amountUsd?: number | null;
 }): { next_action: string | NextActionV1Out | null; next_step?: string | null } {
   if (!trustLayerStructuredNextActionEnabled()) {
     return { next_action: input.legacyNext };
@@ -21,7 +22,10 @@ export function checkSellerNextFields(input: {
       notInCatalog: input.notInCatalog,
       url: input.url,
       protectSupported: input.protectSupported,
-      amountUsd: amountUsdFromVerifiedAmount(input.verifiedAmount),
+      amountUsd:
+        input.amountUsd !== undefined
+          ? input.amountUsd
+          : amountUsdFromVerifiedAmount(input.verifiedAmount),
     }),
   };
 }
