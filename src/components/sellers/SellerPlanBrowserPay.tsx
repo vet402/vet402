@@ -13,6 +13,9 @@ import {
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
+  sellerPlanBrowserReadProof,
+  sellerPlanBrowserRememberProof,
+  sellerPlanGrantStatusHeaders,
   sellerPlanGrantStatusUrl,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
@@ -50,7 +53,17 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch(sellerPlanGrantStatusUrl(host), { method: "GET" });
+        let storedProof: string | null = null;
+        try {
+          storedProof = sellerPlanBrowserReadProof(host, sessionStorage);
+        } catch {
+          storedProof = null;
+        }
+        if (storedProof) setToken(storedProof);
+        const res = await fetch(sellerPlanGrantStatusUrl(host), {
+          method: "GET",
+          headers: sellerPlanGrantStatusHeaders(storedProof),
+        });
         const json = (await res.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
         if (cancelled) return;
         if (res.ok && json.active === true && typeof json.period_end === "string" && json.period_end) {
@@ -103,6 +116,11 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       setToken(json.token);
+      try {
+        sellerPlanBrowserRememberProof(host, json.token, sessionStorage);
+      } catch {
+        /* ignore */
+      }
       setPhase((p) => transitionSellerPlanBrowserPhase(p, "issue_proof"));
       funnelEvent("proofIssued", host);
     } catch {
@@ -149,7 +167,10 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       }
       setPhase((p) => transitionSellerPlanBrowserPhase(p, "confirm_proof"));
       funnelEvent("proofConfirmed", host);
-      const statusRes = await fetch(sellerPlanGrantStatusUrl(host), { method: "GET" });
+      const statusRes = await fetch(sellerPlanGrantStatusUrl(host), {
+        method: "GET",
+        headers: sellerPlanGrantStatusHeaders(token),
+      });
       const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
       if (statusRes.ok && status.active === true && typeof status.period_end === "string" && status.period_end) {
         setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
@@ -165,7 +186,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   }, [host, loadQuote, phase, token]);
 
   const pay = useCallback(async () => {
-    if (!mayRequestPaymentSignature(phase) || !account || busy || payInFlight.current) return;
+    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current) return;
     const eth = browserEthProvider();
     if (!eth) {
       setMessage("No browser wallet found (EIP-1193).");
@@ -186,6 +207,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         account,
         phase,
         displayAtomic: quotedAtomic,
+        proofToken: token,
         eth,
       });
       if (result.kind === "active") {
@@ -206,7 +228,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, busy, host, phase, quotedAtomic]);
+  }, [account, busy, host, phase, quotedAtomic, token]);
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
@@ -233,6 +255,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
             </button>
           ) : phase === "paid" ? (
             <p className="text-sm text-brand-deep">Proof step complete for this payment.</p>
+          ) : phase === "proven" ? (
+            <p className="text-sm text-brand-deep">Proof confirmed.</p>
           ) : (
             <p className="text-sm text-brand-deep">Proof token issued. Confirm it in step 2 before paying.</p>
           )}
@@ -269,7 +293,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                   Price for 30 days on Base: <strong>{priceLine}</strong>
                 </p>
               ) : null}
-              <button type="button" className={buttonClass()} disabled={busy || !account} onClick={() => void pay()}>
+              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic} onClick={() => void pay()}>
                 Sign payment on Base
               </button>
             </>

@@ -39,6 +39,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
   const listedHosts = options.listedHosts ? new Set(options.listedHosts) : null;
   const challenges = new Map<string, Challenge[]>();
   const proofs = new Set<string>();
+  const proofHashes = new Map<string, string>();
   const rows = new Map<string, MemRow>();
   const grants = new Map<string, GrantRow>();
   const ledger: SellerLedgerRow[] = [];
@@ -94,6 +95,10 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       if (provenFailure) throw provenFailure;
       return proofs.has(host);
     },
+    async proofMatches(host, tokenHash) {
+      if (provenFailure) throw provenFailure;
+      return proofs.has(host) && proofHashes.get(host) === tokenHash;
+    },
     async issueChallenge(host, tokenHash, expiresAtIso, nowIso) {
       const nowMs = Date.parse(nowIso);
       const live = (challenges.get(host) ?? []).filter((c) => c.expiresAtMs > nowMs && c.tokenHash !== tokenHash);
@@ -106,6 +111,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       if (!found) return false;
       challenges.set(host, list.filter((c) => c !== found));
       proofs.add(host);
+      proofHashes.set(host, tokenHash);
       return true;
     },
     async listed(host) {

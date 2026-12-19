@@ -79,6 +79,12 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
       const row = rowsOf<Raw>(await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host}`))[0];
       return Boolean(row);
     },
+    async proofMatches(host, tokenHash) {
+      const row = rowsOf<Raw>(
+        await db.execute(sql`SELECT 1 AS n FROM seller_plan_proofs WHERE host = ${host} AND token_hash = ${tokenHash}`),
+      )[0];
+      return Boolean(row);
+    },
     // 枠の中身（測り直し）を届ける側が買える listing があるかだけを見る。条件は届ける側と同じ式・同じ上限
     // （l1-runner が sellerPlanWaitlistRetestRequests に渡す MAX_PER_PURCHASE_UNITS）。2026-12-14 監査 中A。
     async listed(host) {
@@ -110,9 +116,9 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
             WHERE host = ${host} AND token_hash = ${tokenHash} AND expires_at > ${nowIso}::timestamptz
             RETURNING host
           )
-          INSERT INTO seller_plan_proofs (host, method)
-          SELECT DISTINCT host, 'well_known' FROM consumed
-          ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method
+          INSERT INTO seller_plan_proofs (host, method, token_hash)
+          SELECT DISTINCT host, 'well_known', ${tokenHash} FROM consumed
+          ON CONFLICT (host) DO UPDATE SET method = EXCLUDED.method, token_hash = EXCLUDED.token_hash
           RETURNING host
         `),
       )[0];

@@ -72,7 +72,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic]);");
+  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, token]);");
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /runSellerPlanBrowserPay/);
@@ -821,8 +821,21 @@ test("GET seller-plan status is read-only and reports an active grant", async ()
   );
   assert.equal(paid.status, 200);
   const paidBody = await paid.json();
+  const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
+  const { token } = (await issued.json()) as { token: string };
+  await handleSellerPlanProofConfirm(
+    req(SELLER_PLAN_PATH),
+    {
+      ...deps,
+      fetchImpl: async () => new Response(token),
+    },
+    { host: HOST },
+  );
   const status = await handleSellerPlanGrantStatus(
-    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "GET" }),
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "GET",
+      headers: { "x-vet402-seller-plan-proof": token },
+    }),
     deps,
   );
   const body = await status.json();
@@ -832,6 +845,288 @@ test("GET seller-plan status is read-only and reports an active grant", async ()
   assert.equal(body.tier, "99");
   const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
   assert.equal(store.ledger.length, 1);
+});
+
+test("empty display amount does not call the sign function", async () => {
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  let signCalls = 0;
+  const quoteBody = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: SELLER_PLAN_TIER_99.amountAtomic,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: SELLER_PLAN_PAY_TO,
+        maxTimeoutSeconds: 120,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: "",
+    eth: {
+      request: async () => {
+        throw new Error("wallet must not be asked to sign");
+      },
+    },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic });
+      }
+      return Response.json(quoteBody, { status: 402 });
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: "should-not-sign", amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 0);
+  assert.equal(result.kind, "error");
+});
+
+test("missing display amount does not treat the 402 amount as a match and does not sign", async () => {
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  let signCalls = 0;
+  const quoteBody = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: SELLER_PLAN_TIER_99.amountAtomic,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: SELLER_PLAN_PAY_TO,
+        maxTimeoutSeconds: 120,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: null,
+    eth: {
+      request: async () => {
+        throw new Error("wallet must not be asked to sign");
+      },
+    },
+    fetchImpl: async (_url, init) => {
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic });
+      }
+      return Response.json(quoteBody, { status: 402 });
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: "should-not-sign", amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 0);
+  assert.equal(result.kind, "error");
+});
+
+test("maxTimeoutSeconds 60 keeps validBefore within 60 seconds of now", async () => {
+  const quoteBody = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: SELLER_PLAN_TIER_99.amountAtomic,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: SELLER_PLAN_PAY_TO,
+        maxTimeoutSeconds: 60,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+  const nowSec = Math.floor(T0 / 1000);
+  let validBefore = 0;
+  const eth: EthProvider = {
+    request: async (args) => {
+      if (args.method === "eth_signTypedData_v4") {
+        const parsed = JSON.parse((args.params as [string, string])[1]) as { message: { validBefore: string } };
+        validBefore = Number(parsed.message.validBefore);
+        return "0x" + "22".repeat(65);
+      }
+      throw new Error("unexpected");
+    },
+  };
+  await signSellerPlanPayment(eth, payer.address, quoteBody, nowSec);
+  assert.ok(validBefore - nowSec <= 60);
+  assert.ok(validBefore > nowSec);
+});
+
+test("missing maxTimeoutSeconds uses a short default window", async () => {
+  const quoteBody = {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: SELLER_PLAN_TIER_99.amountAtomic,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: SELLER_PLAN_PAY_TO,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+  const nowSec = Math.floor(T0 / 1000);
+  let validBefore = 0;
+  const eth: EthProvider = {
+    request: async (args) => {
+      if (args.method === "eth_signTypedData_v4") {
+        const parsed = JSON.parse((args.params as [string, string])[1]) as { message: { validBefore: string } };
+        validBefore = Number(parsed.message.validBefore);
+        return "0x" + "22".repeat(65);
+      }
+      throw new Error("unexpected");
+    },
+  };
+  await signSellerPlanPayment(eth, payer.address, quoteBody, nowSec);
+  assert.ok(validBefore - nowSec <= 300);
+  assert.ok(validBefore > nowSec);
+});
+
+test("GET seller-plan without proof returns only the public plan amount", async () => {
+  const { handleSellerPlanGrantStatus } = await import("@/lib/billing/seller-plan-core");
+  const deps = payDeps();
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const paid = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "91", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(paid.status, 200);
+  const status = await handleSellerPlanGrantStatus(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "GET" }),
+    deps,
+  );
+  const body = await status.json();
+  assert.equal(status.status, 200);
+  assert.equal(body.amountAtomic, SELLER_PLAN_TIER_99.amountAtomic);
+  assert.equal(body.tier, undefined);
+  assert.equal(body.period_end, undefined);
+  assert.equal(body.active, undefined);
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  assert.equal(store.ledger.length, 1);
+});
+
+test("GET seller-plan with the host proof token returns tier and period_end", async () => {
+  const { handleSellerPlanGrantStatus } = await import("@/lib/billing/seller-plan-core");
+  const deps = payDeps();
+  const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
+  const { token } = (await issued.json()) as { token: string };
+  await handleSellerPlanProofConfirm(
+    req(SELLER_PLAN_PATH),
+    {
+      ...deps,
+      fetchImpl: async (url) => {
+        assert.equal(url, `https://${HOST}/.well-known/vet402-seller-plan`);
+        return new Response(token);
+      },
+    },
+    { host: HOST },
+  );
+  const quoteBody = await quoteHost(deps);
+  const paid = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "92", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(paid.status, 200);
+  const paidBody = await paid.json();
+  const status = await handleSellerPlanGrantStatus(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "GET",
+      headers: { "x-vet402-seller-plan-proof": token },
+    }),
+    deps,
+  );
+  const body = await status.json();
+  assert.equal(status.status, 200);
+  assert.equal(body.active, true);
+  assert.equal(body.period_end, paidBody.period_end);
+  assert.equal(body.tier, "99");
+});
+
+test("signSellerPlanPayment typed data omits EIP712Domain from types", async () => {
+  const quote = {
+    tier: "99" as const,
+    amountAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    receivedAtomic: "500000000",
+    receivedUsd: "500",
+    windowEnd: "2026-12-16T00:00:00.000Z",
+  };
+  const quoteBody = await (await sellerPlanPaymentRequired(HOST, undefined, quote)).json();
+  let typeKeys: string[] = [];
+  const eth: EthProvider = {
+    request: async (args) => {
+      if (args.method === "eth_signTypedData_v4") {
+        const parsed = JSON.parse((args.params as [string, string])[1]) as { types: Record<string, unknown> };
+        typeKeys = Object.keys(parsed.types);
+        return "0x" + "22".repeat(65);
+      }
+      throw new Error("unexpected");
+    },
+  };
+  await signSellerPlanPayment(eth, payer.address, quoteBody, Math.floor(T0 / 1000));
+  assert.deepEqual(typeKeys, ["TransferWithAuthorization"]);
+});
+
+test("proven phase step 1 does not still ask to confirm in step 2", () => {
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  const step1 = src.slice(src.indexOf("<ol"), src.indexOf("</li>"));
+  assert.match(step1, /phase === "proven"/);
+  assert.match(step1, /Confirm it in step 2 before paying/);
+});
+
+test("browser already-paid refusal is not ok true", async () => {
+  const deps = payDeps();
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const first = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "81", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  assert.equal(first.status, 200);
+  const second = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "82", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  const body = await second.json();
+  assert.equal(body.error, "seller_plan_already_paid");
+  assert.equal(body.charged, false);
+  assert.notEqual(body.ok, true);
 });
 
 test("latestFulfilledGrant ignores an expired period_end", async () => {

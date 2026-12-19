@@ -21,7 +21,7 @@ import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-li
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
 
 import { PRO_USDC_CONFIRM_SEC, PRO_USDC_MAX_VALID_BEFORE_AHEAD_SEC, PRO_USDC_MAX_WINDOW_SEC } from "./pro-usdc-plan";
-import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch } from "./seller-plan-proof";
+import { confirmSellerPlanChallenge, issueSellerPlanChallenge, sellerPlanSafeFetch, sellerPlanTokenHash } from "./seller-plan-proof";
 import type { SellerAuthRow, SellerPlanStore } from "./seller-plan-store";
 import { sellerPlanBracketLabel } from "@/lib/sellers/seller-plan-labels";
 import { isSellerPlanPrice, normalizeReceiptAtomic, sellerPlanTierForReceipt, sellerPlanUsdFromAtomic, type SellerPlanTierName } from "./seller-plan-tiers";
@@ -604,7 +604,7 @@ async function refuseBrowserDuplicatePayment(
   if (!prior || !grantIsActive(prior.periodEnd, nowMs)) return null;
   return json(
     {
-      ok: true,
+      ok: false,
       charged: false,
       error: "seller_plan_already_paid",
       host,
@@ -819,12 +819,28 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   return openAndSettle(c, intake, loaded.quote);
 }
 
+/** Matches seller-plan-browser SELLER_PLAN_PROOF_HEADER. */
+export const SELLER_PLAN_PROOF_HEADER = "x-vet402-seller-plan-proof";
+
+function readSellerPlanProofToken(request: NextRequest): string | null {
+  const raw = request.headers.get(SELLER_PLAN_PROOF_HEADER);
+  if (typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw)) return raw;
+  return null;
+}
+
 /** Read-only grant status for /sellers/plan. Does not settle. */
 export async function handleSellerPlanGrantStatus(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
   const read = readHost(request);
   if ("error" in read) return json({ error: "host_invalid" }, 400);
   if (!read.host) return json({ error: "host_required" }, 400);
   try {
+    const token = readSellerPlanProofToken(request);
+    const holdsProof = Boolean(token && (await deps.store.proofMatches(read.host, sellerPlanTokenHash(token))));
+    if (!holdsProof) {
+      const loaded = await loadQuote(deps.store, read.host);
+      if (!loaded.ok) return loaded.response;
+      return json({ host: read.host, amountAtomic: loaded.quote.amountAtomic }, 200);
+    }
     const grant = await deps.store.grantForHost(read.host);
     const nowMs = nowOf(deps);
     const active = Boolean(grant && grantIsActive(grant.periodEnd, nowMs));

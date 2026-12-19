@@ -31,6 +31,12 @@ export type SellerPlanBrowserPhase = "idle" | "issued" | "proven" | "paid";
 /** Matches seller-plan-core SELLER_PLAN_BROWSER_PAY_HEADER. */
 export const SELLER_PLAN_BROWSER_PAY_HEADER = "x-vet402-seller-plan-browser";
 
+/** Matches seller-plan-core SELLER_PLAN_PROOF_HEADER. */
+export const SELLER_PLAN_PROOF_HEADER = "x-vet402-seller-plan-proof";
+
+/** Short default when the 402 omits maxTimeoutSeconds. */
+export const SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC = 300;
+
 export type SellerPlanBrowserPhaseAction = "issue_proof" | "confirm_proof" | "pay_settled";
 
 /** paid is terminal: no action changes phase away from paid. */
@@ -67,6 +73,28 @@ export function sellerPlanBrowserMayPay(phase: SellerPlanBrowserPhase): boolean 
 
 export function sellerPlanBrowserPaymentStorageKey(host: string): string {
   return `vet402:seller-plan:payment-header:${host}`;
+}
+
+export function sellerPlanBrowserProofStorageKey(host: string): string {
+  return `vet402:seller-plan:proof:${host}`;
+}
+
+export function sellerPlanBrowserRememberProof(
+  host: string,
+  token: string,
+  storage: Pick<Storage, "setItem">,
+): void {
+  storage.setItem(sellerPlanBrowserProofStorageKey(host), token);
+}
+
+export function sellerPlanBrowserReadProof(host: string, storage: Pick<Storage, "getItem">): string | null {
+  const token = storage.getItem(sellerPlanBrowserProofStorageKey(host));
+  return typeof token === "string" && /^[0-9a-f]{64}$/.test(token) ? token : null;
+}
+
+export function sellerPlanGrantStatusHeaders(proofToken: string | null | undefined): HeadersInit | undefined {
+  if (!proofToken) return undefined;
+  return { [SELLER_PLAN_PROOF_HEADER]: proofToken };
 }
 
 export function sellerPlanBrowserForgetStoredSignature(
@@ -185,12 +213,6 @@ function randomNonce(): Hex {
 }
 
 const TRANSFER_TYPES = {
-  EIP712Domain: [
-    { name: "name", type: "string" },
-    { name: "version", type: "string" },
-    { name: "chainId", type: "uint256" },
-    { name: "verifyingContract", type: "address" },
-  ],
   TransferWithAuthorization: [
     { name: "from", type: "address" },
     { name: "to", type: "address" },
@@ -225,7 +247,13 @@ export async function signSellerPlanPayment(
   if (!/^[1-9]\d*$/.test(amountAtomic) || BigInt(amountAtomic) > BigInt(SELLER_PLAN_MAX_ATOMIC)) {
     throw new Error("payment_required_amount");
   }
-  const validBefore = nowSec + (accepted.maxTimeoutSeconds ?? 3600);
+  const timeoutSec =
+    typeof accepted.maxTimeoutSeconds === "number" &&
+    Number.isInteger(accepted.maxTimeoutSeconds) &&
+    accepted.maxTimeoutSeconds > 0
+      ? accepted.maxTimeoutSeconds
+      : SELLER_PLAN_SIGN_TIMEOUT_DEFAULT_SEC;
+  const validBefore = nowSec + timeoutSec;
   const nonce = randomNonce();
   const from = getAddress(account);
   const to = getAddress(accepted.payTo);
@@ -298,6 +326,7 @@ export async function runSellerPlanBrowserPay(input: {
   account: string;
   phase: SellerPlanBrowserPhase;
   displayAtomic: string | null;
+  proofToken?: string | null;
   fetchImpl?: typeof fetch;
   eth?: EthProvider;
   signPayment?: SignPayment;
@@ -306,8 +335,14 @@ export async function runSellerPlanBrowserPay(input: {
   if (!mayRequestPaymentSignature(input.phase)) {
     return { kind: "error", message: "Confirm the proof before vet402 asks for a payment signature." };
   }
+  if (!input.displayAtomic || !/^[1-9]\d*$/.test(input.displayAtomic)) {
+    return { kind: "error", message: "The quoted price changed or is out of range. Refresh the page and try again." };
+  }
   const fetchImpl = input.fetchImpl ?? fetch;
-  const statusRes = await fetchImpl(sellerPlanGrantStatusUrl(input.host), { method: "GET" });
+  const statusRes = await fetchImpl(sellerPlanGrantStatusUrl(input.host), {
+    method: "GET",
+    headers: sellerPlanGrantStatusHeaders(input.proofToken),
+  });
   const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
   if (statusRes.ok && status.active === true && typeof status.period_end === "string" && status.period_end) {
     return {
@@ -328,7 +363,7 @@ export async function runSellerPlanBrowserPay(input: {
   if (quoteRes.status !== 402) {
     return { kind: "error", message: quoteBody.error ?? "quote_failed" };
   }
-  const displayAtomic = input.displayAtomic ?? amountAtomicFromSellerPlan402(quoteBody);
+  const displayAtomic = input.displayAtomic;
   if (!sellerPlanQuoteSafeToSign(displayAtomic, quoteBody)) {
     return { kind: "error", message: "The quoted price changed or is out of range. Refresh the page and try again." };
   }

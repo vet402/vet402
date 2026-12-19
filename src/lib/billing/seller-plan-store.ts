@@ -48,6 +48,8 @@ export interface SellerPlanStore {
   /** 直近30日の受取。表が無いときは例外（安い段の 0 を返さない）。 */
   receipt(host: string): Promise<SellerReceipt>;
   proven(host: string): Promise<boolean>;
+  /** True when this host was proven with this token hash. */
+  proofMatches(host: string, tokenHash: string): Promise<boolean>;
   /** 期限内の他のトークンは消さない（他人の連打で持ち主の証明を消させない）。期限切れだけ掃除する。 */
   issueChallenge(host: string, tokenHash: string, expiresAtIso: string, nowIso: string): Promise<void>;
   consumeChallenge(host: string, tokenHash: string, nowIso: string): Promise<boolean>;
