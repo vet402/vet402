@@ -64,7 +64,7 @@ function parseSpecGaps(md: string): ProtectP13SpecGap[] {
 test("machine decision table matches markdown row IDs and every column", () => {
   const md = readFileSync(MD_PATH, "utf8");
   const fromMd = parseDecisionRows(md);
-  assert.equal(fromMd.length, 24);
+  assert.equal(fromMd.length, 25);
   assert.equal(PROTECT_P13_DECISION_TABLE.length, fromMd.length);
   assert.deepEqual(
     PROTECT_P13_DECISION_TABLE.map((r) => r.id),

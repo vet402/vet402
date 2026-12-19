@@ -341,6 +341,8 @@ export type ProtectPlanEvalInput = {
   notInCatalog?: boolean;
   /** Registry snapshot could not be read. Distinct from registered=false. */
   registryUnreadable?: boolean;
+  /** Live 402 quote fetch threw. Distinct from registryUnreadable and amount_unknown. */
+  liveQuoteUnavailable?: boolean;
 };
 
 export type ProtectBridgeEvalInput = Omit<ProtectPlanEvalInput, "registered" | "registryUnreadable">;
@@ -499,6 +501,10 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
         mcp_args: findRegisteredSellerArgs(input.planUrl),
       }),
     );
+  }
+
+  if (input.liveQuoteUnavailable) {
+    return gapAbortEval("live_quote_unavailable", unknownFeeFields(), "live_quote_unavailable");
   }
 
   if (amountStatus === "unknown") {
@@ -685,7 +691,7 @@ export async function attachSafePayProtect(
   const evalOut = evaluateProtectPlan({
     ...evalBase,
     registered: true,
-    registryUnreadable: amount.liveFetchFailed === true,
+    liveQuoteUnavailable: amount.liveFetchFailed === true,
     amountUsd: amount.liveFetchFailed ? directAmount.amountUsd : amount.amountUsd,
     amountStatus: amount.liveFetchFailed ? directAmount.amountStatus : amount.amountStatus,
     forceSingleOrder: opts.force_single_order,

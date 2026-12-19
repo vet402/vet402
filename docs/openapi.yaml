@@ -3797,7 +3797,7 @@ paths:
         Key-less. Returns the protect block and next_action that safe_pay_plan would add when
         SAFE_PAY_PLAN_PROTECT_ENABLED is true on this deployment. With protect_mode require,
         returns 503 E_PROTECT_UNAVAILABLE when @vet402/sdk protect_pay cannot proceed
-        (retryable for session_uneconomic and bridge_unavailable). When the feature flag is off,
+        (retryable for session_uneconomic, bridge_unavailable, and live_quote_unavailable). When the feature flag is off,
         returns 404 E_NOT_ENABLED. Does not move funds.
       security: []
       requestBody:
@@ -3866,6 +3866,7 @@ paths:
                       - not_in_catalog
                       - recommendation_unavailable
                       - invalid_amount_usd
+                      - live_quote_unavailable
                   retryable: { type: boolean }
                   retry_after_seconds: { type: integer, nullable: true }
         "500":
@@ -9786,6 +9787,7 @@ components:
             - not_in_catalog
             - recommendation_unavailable
             - invalid_amount_usd
+            - live_quote_unavailable
         protect_error_code:
           type: string
           nullable: true

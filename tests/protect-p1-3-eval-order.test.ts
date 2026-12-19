@@ -404,6 +404,13 @@ test("protect.reason_code stays on the public contract list on gap rows", () => 
       amountUsd: 0,
       amountStatus: "known",
     }),
+    evaluateProtectPlan({
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: null,
+      amountStatus: "unknown",
+      liveQuoteUnavailable: true,
+    }),
   ];
   const expected = [
     "not_in_catalog",
@@ -412,6 +419,7 @@ test("protect.reason_code stays on the public contract list on gap rows", () => 
     "amount_unknown",
     "amount_unverified",
     "invalid_amount_usd",
+    "live_quote_unavailable",
   ];
   for (let i = 0; i < rows.length; i++) {
     const out = rows[i]!;

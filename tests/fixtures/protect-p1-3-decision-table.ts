@@ -382,7 +382,22 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "(a') 369: `amount_usd <= 0` は MCP エラー `invalid_amount_usd`。(a) 364 の session-batch は `0 < amount_usd < 0.50`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`protect_error_code` は `E_BELOW_SINGLE_MIN` にしない。`below_single_min` は `0 < 額 < 0.50` かつ単発強制の S6 であり、0 以下には使わない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、ライブ 402 と `suggested_max_usd` の 0 以下も同じ扱いにする"
+    "rationale": "(a') 369: `amount_usd <= 0` は MCP エラー `invalid_amount_usd`。(a) 364 の session-batch は `0 < amount_usd < 0.50`。選んだ値: available false、`protect.reason_code` も `invalid_amount_usd`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`protect_error_code` は `E_BELOW_SINGLE_MIN` にしない。`below_single_min` は `0 < 額 < 0.50` かつ単発強制の S6 であり、0 以下には使わない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、ライブ 402 と `suggested_max_usd` の 0 以下も同じ扱いにする。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方"
+  },
+  {
+    "id": "R25",
+    "input_summary": "本体判定 `ALLOW`/`WARN`、カタログ 内、登録 有、ライブ 402 取得が throw。金額は直接額が無い。帯は無視。旗のすべて。`BLOCK` とカタログ外と判定欠測と不正額と台帳読めないと未登録は先の行",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`live_quote_unavailable`",
+    "protect_error_code": "null",
+    "retryable": "true",
+    "action_kind": "`abort`",
+    "next_reason_code": "`live_quote_unavailable`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "`SPEC_GAP`。§3.3 にライブ 402 取得失敗の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `live_quote_unavailable`、`abort`、`retryable=true`、支払い指示なし。理由: 台帳は読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。金額不明の `amount_unknown` にもしない。評価順は登録有の直後、金額不明より前"
   }
 ];
 
@@ -420,8 +435,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G6",
     "missing": "(e) の8値と、(d) の7値と、正直な reason の衝突",
-    "chosen": "G1〜G5 と R24 の reason は8値の外に出し、公開契約の `protect.reason_code` 一覧に足す",
-    "reason": "8値に押し込むと、金額不明・台帳不能・カタログ外を偽の行列コードで返す。公開契約と実装は同じ一覧から作る"
+    "chosen": "G1〜G5 と R24 と R25 の reason は8値の外に出し、公開契約の `protect.reason_code` 一覧に足す",
+    "reason": "8値に押し込むと、金額不明・台帳不能・カタログ外・ライブ 402 取得失敗を偽の行列コードで返す。公開契約と実装は同じ一覧から作る"
   },
   {
     "id": "G7",
@@ -475,7 +490,7 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
     "id": "G15",
     "missing": "金額不明・未検証・判定欠測の `retryable`",
     "chosen": "false",
-    "reason": "(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable` だけ。一覧にない値は `retryable: false`（フェイルクローズ）"
+    "reason": "(d) 414: 再試行可は `session_uneconomic` と `bridge_unavailable`。この表は `live_quote_unavailable` も再試行可にする。それ以外の一覧にない値は `retryable: false`（フェイルクローズ）"
   },
   {
     "id": "G16",
@@ -516,13 +531,13 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G22",
     "missing": "ライブ 402 取得が throw したとき",
-    "chosen": "`protect.reason_code` も `next_action.reason_code` も `bridge_unavailable`、`abort`、`retryable=true`（R04 と同じ一時障害の形）。`BLOCK` より後の段だけで扱う",
-    "reason": "構造化せずに落とさない。(d) 414 の再試行可は `session_uneconomic` と `bridge_unavailable`。取得失敗は台帳不能と同じく一時障害として再試行可にする。本体判定 `BLOCK` は取得より前に決める"
+    "chosen": "R25。`protect.reason_code` も `next_action.reason_code` も `live_quote_unavailable`、`abort`、`retryable=true`。評価順は登録有の直後、金額不明より前",
+    "reason": "構造化せずに落とさない。台帳が読めたのに売り手の 402 だけ取れないことを `bridge_unavailable` と言わない。(d) 414 の再試行可一覧に無いが、一時障害として再試行可にする。本体判定 `BLOCK` は取得より前に決める"
   },
   {
     "id": "G23",
     "missing": "既知額が 0 以下または非有限",
     "chosen": "R24。`abort`、支払いなし、`protect.reason_code` と `next_action.reason_code` は `invalid_amount_usd`",
-    "reason": "(a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない"
+    "reason": "(a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない。`below_single_min` にしない。検証済み価格が 0 以下なら呼び出し側の額で置き換えない閉じ方"
   }
 ];

@@ -67,6 +67,13 @@ function implementationProtectReasons(): string[] {
       amountUsd: 0,
       amountStatus: "known",
     }),
+    evaluateProtectPlan({
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: null,
+      amountStatus: "unknown",
+      liveQuoteUnavailable: true,
+    }),
   ];
   return [...new Set(samples.map((row) => row.protect.reason_code))].sort();
 }

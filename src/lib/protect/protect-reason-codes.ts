@@ -15,6 +15,7 @@ export const SAFE_PAY_PROTECT_REASON_CODES = [
   "not_in_catalog",
   "recommendation_unavailable",
   "invalid_amount_usd",
+  "live_quote_unavailable",
 ] as const;
 
 export type SafePayProtectReasonCode = (typeof SAFE_PAY_PROTECT_REASON_CODES)[number];

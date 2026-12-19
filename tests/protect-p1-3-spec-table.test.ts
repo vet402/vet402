@@ -29,6 +29,7 @@ const PUBLIC_PROTECT_REASON_CODES = [
   "not_in_catalog",
   "recommendation_unavailable",
   "invalid_amount_usd",
+  "live_quote_unavailable",
 ] as const;
 
 type SpecRow = {
@@ -444,6 +445,29 @@ const SPEC_TABLE: SpecRow[] = [
     unavailableReason: "bridge_unavailable",
     spec_ref: "spec_v2.2.md L413–414 §3.3(d) bridge_unavailable retryable; decision table R04",
   },
+  {
+    id: "FC live quote unavailable abort retryable",
+    input: {
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: null,
+      amountStatus: "unknown",
+      liveQuoteUnavailable: true,
+      planUrl: PLAN_URL,
+    },
+    verdict: "ALLOW",
+    available: false,
+    reason_code: "live_quote_unavailable",
+    next_reason_code: "live_quote_unavailable",
+    protect_error_code: null,
+    retryable: true,
+    action_kind: "abort",
+    payment_kind: null,
+    mode: null,
+    fee_estimate_basis: "unknown_price",
+    unavailableReason: "live_quote_unavailable",
+    spec_ref: "spec_v2.2.md L414 §3.3(d) fail-closed retry list; decision table R25 SPEC_GAP live_quote_unavailable",
+  },
 ];
 
 function paymentKindsOf(action_kind: string, sdk_call: unknown): string[] {
@@ -483,6 +507,9 @@ test("unknown E_PROTECT_UNAVAILABLE reason is not retryable", () => {
   assert.equal(protectUnavailableBody("session_uneconomic").retryable, true);
   assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
   assert.equal(protectUnavailableBody("bridge_unavailable").retry_after_seconds, 30);
+  assert.equal(protectUnavailableRetryable("live_quote_unavailable"), true);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retryable, true);
+  assert.equal(protectUnavailableBody("live_quote_unavailable").retry_after_seconds, 30);
 });
 
 for (const row of SPEC_TABLE) {

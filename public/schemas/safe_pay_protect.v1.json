@@ -38,7 +38,8 @@
         "amount_unverified",
         "not_in_catalog",
         "recommendation_unavailable",
-        "invalid_amount_usd"
+        "invalid_amount_usd",
+        "live_quote_unavailable"
       ]
     },
     "protect_error_code": {

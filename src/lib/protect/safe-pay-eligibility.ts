@@ -98,7 +98,7 @@ export async function runSafePayProtectEligibility(
       evalOut = evaluateProtectPlan({
         ...evalBase,
         registered: true,
-        registryUnreadable: amount.liveFetchFailed === true,
+        liveQuoteUnavailable: amount.liveFetchFailed === true,
         amountUsd: amount.liveFetchFailed ? directAmount.amountUsd : amount.amountUsd,
         amountStatus: amount.liveFetchFailed ? directAmount.amountStatus : amount.amountStatus,
       });

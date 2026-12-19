@@ -17,11 +17,13 @@ export type ProtectUnavailableReasonCode =
   | "amount_unverified"
   | "not_in_catalog"
   | "recommendation_unavailable"
-  | "invalid_amount_usd";
+  | "invalid_amount_usd"
+  | "live_quote_unavailable";
 
 const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set([
   "session_uneconomic",
   "bridge_unavailable",
+  "live_quote_unavailable",
 ]);
 
 export type ProtectUnavailableBody = {
