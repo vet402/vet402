@@ -2508,6 +2508,31 @@ export const protectOutcomePayersInternal = pgTable(
   ],
 );
 
+/**
+ * protect_declaration_registrations — seller declaration.v2 acceptance criteria (P2-1).
+ * SQL: scripts/sql/2026-12-19-protect-declarations.sql
+ */
+export const protectDeclarationRegistrations = pgTable(
+  "protect_declaration_registrations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    type: text("type").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    origin: text("origin").notNull(),
+    declarationHash: text("declaration_hash").notNull(),
+    acceptance: jsonb("acceptance").notNull(),
+    jsonSchema: jsonb("json_schema").notNull(),
+    keyId: text("key_id").notNull(),
+    signature: text("signature").notNull(),
+    bodyJcs: text("body_jcs").notNull(),
+    ingestedAt: timestamp("ingested_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("protect_declaration_registrations_idempotency_key_uq").on(t.idempotencyKey),
+    index("protect_declaration_registrations_origin_hash_idx").on(t.origin, t.declarationHash, t.ingestedAt),
+  ],
+);
+
 /** MCP funnel events (caller_hash + tool + time only). Purged after 35 days. SQL: scripts/sql/2026-12-18-protect-outcomes.sql */
 export const funnelEvents = pgTable(
   "funnel_events",

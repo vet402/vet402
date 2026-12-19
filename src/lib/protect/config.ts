@@ -22,3 +22,8 @@ export function protectRankingBlendEnabled(): boolean {
 export function protectBlendWpMax(): number {
   return envFloat("PROTECT_BLEND_WP_MAX", 0.5);
 }
+
+/** P2-1 declaration.v2 bridge ingest and evaluate (default off; does not affect payments). */
+export function protectDeclarationV2Enabled(): boolean {
+  return envBool("PROTECT_DECLARATION_V2_ENABLED", false);
+}

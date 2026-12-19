@@ -30,7 +30,7 @@
   "devDependencies": {
     "@coinbase/agentkit": "^0.10.4",
     "@types/node": "^22.20.1",
-    "typescript": "^5"
+    "typescript": "^7"
   },
   "description": "Coinbase AgentKit action provider that checks an x402 seller with vet402, then pays through payOrRefuse only after checks pass.",
   "license": "MIT",
