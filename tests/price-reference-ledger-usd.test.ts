@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { buildBucketAggregate } from "@/lib/price-reference/aggregate";
 import { ledgerUnitsToUsd6 } from "@/lib/price-reference/ledger-usd";
 
 test("ledgerUnitsToUsd6 converts Base USDC 6-decimal units", () => {
@@ -8,10 +9,39 @@ test("ledgerUnitsToUsd6 converts Base USDC 6-decimal units", () => {
   assert.equal(ledgerUnitsToUsd6("1000000", "eip155:8453", "usdc"), "1.000000");
 });
 
-test("ledgerUnitsToUsd6 converts Base EURC with the same 6-decimal scale", () => {
+test("ledgerUnitsToUsd6 does not treat EURC as USD", () => {
   const eurc = "0x60a3E35Cc4bA33E8699B11cFa08Cb3788595954C";
-  assert.equal(ledgerUnitsToUsd6("2500000", "eip155:8453", eurc), "2.500000");
-  assert.equal(ledgerUnitsToUsd6("500000", "eip155:8453", "eurc"), "0.500000");
+  assert.equal(ledgerUnitsToUsd6("2500000", "eip155:8453", eurc), null);
+  assert.equal(ledgerUnitsToUsd6("500000", "eip155:8453", "eurc"), null);
+});
+
+test("EURC ledger rows do not shift USD price bands in bucket aggregate", () => {
+  const purchases = [
+    {
+      endpointId: "usdc",
+      status: "settled" as const,
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      amountMicro: 1_000_000n,
+    },
+    {
+      endpointId: "eurc",
+      status: "settled" as const,
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      amountMicro: null,
+    },
+  ];
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    purchases,
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "ok");
+  assert.equal(out.price_usd!.median, "1.000000");
 });
 
 test("ledgerUnitsToUsd6 returns null for unsupported assets", () => {

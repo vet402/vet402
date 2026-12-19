@@ -145,3 +145,126 @@ test("loadBucketAggregate infers use_bucket when capability tag rows are absent"
     await client.end({ timeout: 3 });
   }
 });
+
+test("loadBucketAggregate answers when x402_endpoint_capability_tags is missing", async (t) => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) {
+    t.skip("TEST_DATABASE_URL is not set");
+    return;
+  }
+  installTestKey();
+  const { drizzle } = await import("drizzle-orm/postgres-js");
+  const postgres = (await import("postgres")).default;
+  const schema = await import("@/lib/db/schema");
+  const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
+  const db = drizzle(client, { schema });
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  const capabilityTagsSql = `CREATE TABLE IF NOT EXISTS x402_endpoint_capability_tags (
+  endpoint_id uuid NOT NULL REFERENCES x402_endpoints(id) ON DELETE CASCADE,
+  use_bucket text NOT NULL,
+  created_at timestamptz DEFAULT now(),
+  CONSTRAINT x402_endpoint_capability_tags_uq UNIQUE (endpoint_id, use_bucket)
+);
+CREATE INDEX IF NOT EXISTS x402_endpoint_capability_tags_bucket_idx
+  ON x402_endpoint_capability_tags (use_bucket);`;
+  try {
+    const host = `wt-p22-notags-${Date.now()}.example`;
+    const resourceUrl = `https://${host}/v1/weather/forecast`;
+
+    await db.execute(sql`DROP TABLE IF EXISTS x402_endpoint_capability_tags`);
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url = ${resourceUrl}`);
+
+    await db.insert(x402Endpoints).values({
+      resourceKey: resourceUrl,
+      resourceUrl,
+      source: "cdp_bazaar",
+      status: "active",
+      description: "weather forecast api",
+      network: "eip155:8453",
+    });
+
+    const body = await loadBucketAggregate(db, { use_bucket: "weather", network: null }, now);
+    assert.ok(body);
+    assert.match(body!.signature_envelope.signature, /^0x[0-9a-f]{128}$/);
+
+    await db.execute(sql.raw(capabilityTagsSql));
+  } finally {
+    await client.end({ timeout: 3 });
+  }
+});
+
+test("EURC settled purchases do not affect price_usd median", async (t) => {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) {
+    t.skip("TEST_DATABASE_URL is not set");
+    return;
+  }
+  installTestKey();
+  const { drizzle } = await import("drizzle-orm/postgres-js");
+  const postgres = (await import("postgres")).default;
+  const schema = await import("@/lib/db/schema");
+  const client = postgres(url, { max: 1, idle_timeout: 2, connect_timeout: 5 });
+  const db = drizzle(client, { schema });
+  const now = new Date("2026-12-19T00:00:00.000Z");
+  const usdc = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const eurc = "0x60a3E35Cc4bA33E8699B11cFa08Cb3788595954C";
+  try {
+    const host = `wt-p22-eurc-${Date.now()}.example`;
+    const resourceUrl = `https://${host}/v1/weather/live`;
+
+    await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`})`);
+    await db.execute(sql`DELETE FROM x402_endpoint_capability_tags WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`})`);
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_url LIKE ${`https://${host}%`}`);
+
+    const endpointIds: string[] = [];
+    for (let i = 0; i < 10; i++) {
+      const u = i === 0 ? resourceUrl : `https://${host}/edge-${i}`;
+      const [row] = await db
+        .insert(x402Endpoints)
+        .values({
+          resourceKey: u,
+          resourceUrl: u,
+          source: "cdp_bazaar",
+          status: "active",
+          description: "weather forecast",
+          network: "eip155:8453",
+        })
+        .returning({ id: x402Endpoints.id });
+      endpointIds.push(row!.id);
+      await db.insert(x402EndpointCapabilityTags).values({ endpointId: row!.id, useBucket: "weather" });
+    }
+
+    const purchaseAt = new Date(now.getTime() - 2 * 86_400_000);
+    for (const endpointId of endpointIds) {
+      await db.insert(x402L1Purchases).values({
+        endpointId,
+        attemptedAt: purchaseAt,
+        status: "settled",
+        network: "eip155:8453",
+        asset: usdc,
+        amountUnits: "1000000",
+        spentUnits: "1000000",
+        httpStatusPaid: 200,
+        payloadNonEmpty: true,
+      });
+    }
+    await db.insert(x402L1Purchases).values({
+      endpointId: endpointIds[0]!,
+      attemptedAt: purchaseAt,
+      status: "settled",
+      network: "eip155:8453",
+      asset: eurc,
+      amountUnits: "99000000",
+      spentUnits: "99000000",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+    });
+
+    const body = await loadBucketAggregate(db, { use_bucket: "weather", network: null }, now);
+    assert.ok(body);
+    assert.equal(body!.status, "ok");
+    assert.equal(body!.price_usd!.median, "1.000000");
+  } finally {
+    await client.end({ timeout: 3 });
+  }
+});
