@@ -86,8 +86,8 @@
     "@solana/web3.js": "^3.2.1",
     "@stellar/stellar-sdk": "16.3.1",
     "@vet402/sdk": "file:vendor/vet402-sdk-0.12.0.tgz",
-    "@x402/hedera": "2.31.0",
-    "@x402/stellar": "2.31.0",
+    "@x402/hedera": "2.33.0",
+    "@x402/stellar": "2.33.0",
     "drizzle-orm": "^0.45.2",
     "elliptic": "file:vendor/elliptic-6.6.1-vet402.0.tgz",
     "mcp-handler": "2.3.0",
@@ -136,6 +136,7 @@
       "ws": "^8.23.1"
     },
     "cross-spawn": "^7.1.2",
+    "semver": "^7.8.6",
     "elliptic": "$elliptic",
     "protobufjs@>=8.0.0 <8.7.3": "^8.8.1"
   }
