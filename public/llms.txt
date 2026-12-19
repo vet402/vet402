@@ -123,6 +123,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 
 - https://vet402.com/.well-known/api-catalog: RFC 9727 linkset for public API endpoints and OpenAPI
 - OpenAPI 3.1: https://vet402.com/openapi.yaml and https://vet402.com/openapi.json
+- Protect bridge (Bearer PROTECT_VET402_API_KEY, service-to-service): GET /api/v1/protect-bridge/trust, POST /api/v1/protect-bridge/outcomes, and when PROTECT_DECLARATION_V2_ENABLED is true, POST /api/v1/protect-bridge/declarations and POST /api/v1/protect-bridge/declaration-evaluate. Contract detail lives in OpenAPI under the Protect tag.
 
 
 ## Optional
