@@ -8,9 +8,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import {
+  BUDGET_ZERO_SELLER_RETEST_CATALOG_ENTRY,
+  BUDGET_ZERO_SELLER_RETEST_SCENE_NOW_MS,
+  budgetZeroSellerRetestPayTo,
+  budgetZeroSellerRetestRunOptions,
+} from "./helpers/l1-budget-zero-seller-retest-scene";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
-const FIXED_NOW = 1_735_689_600_000;
+const FIXED_NOW = BUDGET_ZERO_SELLER_RETEST_SCENE_NOW_MS;
 
 if (!TEST_DB) {
   test("l1 zero purchase budget (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
@@ -183,32 +189,29 @@ if (!TEST_DB) {
         RESTART IDENTITY CASCADE
       `);
       const sellerCalls: { paid: boolean }[] = [];
-      const sellerSummary = await runL1Batch({
+      const sellerPayTo = budgetZeroSellerRetestPayTo(payToFor);
+      const sellerRunOpts = budgetZeroSellerRetestRunOptions({
         now: () => FIXED_NOW,
         getPayerUsdcBalance: async () => 1_000_000_000n,
-        timeoutMs: 30_000,
-        limit: 1,
-        batchBudgetMs: 0,
-        sellerRetestCatalog: [
-          {
-            id: "char-seller-retest-skip",
-            requestedOn: "2026-10-30",
-            sellerDomain: "char-skip.example",
-            url: "https://char-skip.example/retest",
-            method: "GET",
-            network: "eip155:8453",
-            payTo: payToFor(4),
-            expiresOn: "2027-01-01",
-            amountUnits: "3000",
-          },
-        ],
+        payTo: sellerPayTo,
         fetchImpl: async (_url, init) => {
           sellerCalls.push({ paid: isPaid(init) });
           return new Response("", { status: 500 });
         },
       });
+      assert.deepEqual(sellerRunOpts.sellerRetestCatalog, [
+        { ...BUDGET_ZERO_SELLER_RETEST_CATALOG_ENTRY, payTo: sellerPayTo },
+      ]);
+      assert.equal(sellerRunOpts.batchBudgetMs, 0);
+      assert.equal(sellerRunOpts.timeoutMs, 30_000);
+      assert.equal(sellerRunOpts.limit, 1);
+      const sellerSummary = await runL1Batch(sellerRunOpts);
       assert.equal(sellerCalls.length, 0, "seller retest fetch at budget 0");
-      assert.equal(sellerSummary.sellerRequestCandidates, 0, "origin/main returns before the seller-request lane");
+      assert.equal(
+        sellerSummary.sellerRequestCandidates,
+        0,
+        "budget 0: purchase deadline fires before the seller-request lane counts candidates",
+      );
       assert.deepEqual(sellerSummary.sellerRequestSkips, []);
       assert.equal(sellerSummary.stoppedForDeadline, true);
       assert.equal(sellerSummary.attempted, 0);

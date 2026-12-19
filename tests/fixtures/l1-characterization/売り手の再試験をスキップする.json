@@ -64,13 +64,8 @@
     "requiredInputSignSkips": [],
     "retestCandidates": 0,
     "sellerCapped": 0,
-    "sellerRequestCandidates": 1,
-    "sellerRequestSkips": [
-      {
-        "id": "char-seller-retest-skip",
-        "reason": "deadline"
-      }
-    ],
+    "sellerRequestCandidates": 0,
+    "sellerRequestSkips": [],
     "settleFailed": 0,
     "settled": 0,
     "setupMs": "«redacted»",

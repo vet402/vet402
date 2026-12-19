@@ -8,10 +8,16 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import {
+  BUDGET_ZERO_SELLER_RETEST_CATALOG_ENTRY,
+  BUDGET_ZERO_SELLER_RETEST_SCENE_NOW_MS,
+  budgetZeroSellerRetestPayTo,
+  budgetZeroSellerRetestRunOptions,
+} from "./helpers/l1-budget-zero-seller-retest-scene";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 const FIXTURE_DIR = path.join(__dirname, "fixtures", "l1-characterization");
-const FIXED_NOW = 1_735_689_600_000;
+const FIXED_NOW = BUDGET_ZERO_SELLER_RETEST_SCENE_NOW_MS;
 const BASE_TX = `0x${"11".repeat(32)}`;
 const XRPL_TX = "a".repeat(64);
 const STELLAR_TX = "ab".repeat(32);
@@ -403,33 +409,26 @@ if (!TEST_DB) {
       if (name === "売り手の再試験をスキップする") {
         await resetLedger();
         touchEnv("OBSERVATORY_SELLER_RETEST_ENABLED", "true");
+        const sellerPayTo = budgetZeroSellerRetestPayTo(payToFor);
+        const sellerSceneOpts = budgetZeroSellerRetestRunOptions({
+          now: common.now,
+          getPayerUsdcBalance: common.getPayerUsdcBalance,
+          payTo: sellerPayTo,
+          fetchImpl: async (url, init) => {
+            note(url, init);
+            return new Response("", { status: 500 });
+          },
+        });
+        assert.deepEqual(sellerSceneOpts.sellerRetestCatalog, [
+          { ...BUDGET_ZERO_SELLER_RETEST_CATALOG_ENTRY, payTo: sellerPayTo },
+        ]);
+        assert.equal(sellerSceneOpts.batchBudgetMs, 0);
+        assert.equal(sellerSceneOpts.timeoutMs, 30_000);
         return capture(async () => {
-          const summary = await runL1Batch({
-            ...common,
-            limit: 1,
-            batchBudgetMs: 0,
-            timeoutMs: 30_000,
-            sellerRetestCatalog: [
-              {
-                id: "char-seller-retest-skip",
-                requestedOn: "2026-10-30",
-                sellerDomain: "char-skip.example",
-                url: "https://char-skip.example/retest",
-                method: "GET",
-                network: "eip155:8453",
-                payTo: payToFor(4),
-                expiresOn: "2027-01-01",
-                amountUnits: "3000",
-              },
-            ],
-            fetchImpl: async (url, init) => {
-              note(url, init);
-              return new Response("", { status: 500 });
-            },
-          });
+          const summary = await runL1Batch(sellerSceneOpts);
           assert.equal(calls.length, 0, name);
-          assert.equal(summary.sellerRequestCandidates, 1, name);
-          assert.deepEqual(summary.sellerRequestSkips, [{ id: "char-seller-retest-skip", reason: "deadline" }], name);
+          assert.equal(summary.sellerRequestCandidates, 0, name);
+          assert.deepEqual(summary.sellerRequestSkips, [], name);
           assert.equal(summary.stoppedForDeadline, true, name);
           assert.equal(summary.attempted, 0, name);
           return summary;
