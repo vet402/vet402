@@ -1,7 +1,10 @@
 // 用途の語ごとに find の SQL を 1 回打ち、observatory id で足す。
 // 文の順位は呼び出し側の rankFindAlternatives（仕事への合い方、Wilson 下限、最大 3）。
 import type { FindAlternativesReadContext, FindListing } from "@/lib/find/reads";
-import { FIND_DISCOVERY_FILTER_POOL_SIZE, FIND_POOL_SIZE } from "@/lib/find/rank";
+import { FIND_POOL_SIZE } from "@/lib/find/rank";
+
+/** Wider SQL pool when P1-4 discovery filters run after the read (post-filter ranking). */
+export const FIND_DISCOVERY_FILTER_POOL_SIZE = 100;
 import { searchLikePattern } from "@/lib/observatory/reader";
 
 export function likesOfTerms(terms: string[]): string[] {

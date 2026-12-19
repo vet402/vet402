@@ -291,6 +291,7 @@ test("p14r medium 3: capability tags come from operator rows, not a URL path seg
 
 test("p14r low 4: find_x402_sellers next_action is present with or without discovery filters", async () => {
   flagsBothOn();
+  setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   const deps = planDeps("ALLOW", "1000000");
   const plain = await findSellers(deps, { query: "weather" });
   const filtered = await findSellers(deps, { query: "weather", capability_tags: ["weather"] });

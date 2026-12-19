@@ -8,7 +8,8 @@ import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
 import { nextAfterCheck } from "@/lib/discovery/next-action";
 import { FIND_DISCOVERY_FILTER_REASON_CODE } from "@/lib/find/find-discovery-query";
 import { handleFind } from "@/lib/find/find-handler";
-import { FIND_DISCOVERY_FILTER_POOL_SIZE, FIND_POOL_SIZE } from "@/lib/find/rank";
+import { FIND_POOL_SIZE } from "@/lib/find/rank";
+import { FIND_DISCOVERY_FILTER_POOL_SIZE } from "@/lib/find/pool";
 import { findAlternativesSql, readFindAlternatives, type FindListing } from "@/lib/find/reads";
 import { findSellers } from "@/lib/mcp/tools";
 import { REGISTRY_SNAPSHOT_TYPE, resetProtectRegistryCacheForTests } from "@/lib/protect/registry-snapshot";
@@ -196,7 +197,7 @@ test("p14rq low5: discovery filter uses wider SQL pool and can surface registere
   setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
   installRegistry(["protect.example"]);
   const limits: number[] = [];
-  const registered = listing("protect.example", 3, 5, "0x2222222222222222222222222222222222222222");
+  const registered = listing("protect.example", 16, 18, "0x2222222222222222222222222222222222222222");
   const unregistered = listing("plain.example", 30, 32);
   const out = await findSellers(
     {

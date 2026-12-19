@@ -8,8 +8,6 @@ import { listingFit, type JobRoles } from "@/lib/find/fit";
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
 export const FIND_POOL_SIZE = 25;
-/** Wider SQL pool when P1-4 discovery filters run after the read (post-filter ranking). */
-export const FIND_DISCOVERY_FILTER_POOL_SIZE = 100;
 export const FIND_WINDOW_DAYS = 30;
 
 const WILSON_Z = 1.96;
