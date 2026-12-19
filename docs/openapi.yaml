@@ -3788,6 +3788,73 @@ paths:
           description: invalid_json or invalid_input.
         "429": { description: Rate limited }
 
+  /api/v1/safe-pay/protect-eligibility:
+    post:
+      operationId: postSafePayProtectEligibility
+      tags: [Protect]
+      summary: Check vet402 Protect routing for one x402 URL (P1-3)
+      description: |
+        Key-less. Returns the protect block and next_action that safe_pay_plan would add when
+        SAFE_PAY_PLAN_PROTECT_ENABLED is true on this deployment. With protect_mode require,
+        returns 503 E_PROTECT_UNAVAILABLE when @vet402/sdk protect_pay cannot proceed
+        (retryable for session_uneconomic and bridge_unavailable). When the feature flag is off,
+        returns 404 E_NOT_ENABLED. Does not move funds.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Absolute https x402 URL (same as safe_pay_plan).
+                method:
+                  type: string
+                  description: Optional HTTP method pin.
+                amount_usd:
+                  type: number
+                  description: Planned order amount when suggested_max_usd is absent.
+                force_single_order:
+                  type: boolean
+                  description: When true, amounts below $0.50 return below_single_min.
+                protect_mode:
+                  type: string
+                  enum: [require, optional]
+                  default: optional
+      responses:
+        "200":
+          description: Eligibility evaluated. protect.available true means protect_pay is appropriate.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, protect, next_action]
+                properties:
+                  url: { type: string }
+                  protect: { type: object }
+                  next_action: { type: object }
+        "400":
+          description: Invalid JSON or input.
+        "404":
+          description: SAFE_PAY_PLAN_PROTECT_ENABLED is false on this deployment.
+        "503":
+          description: E_PROTECT_UNAVAILABLE when protect_mode is require and Protect cannot proceed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, reason_code, retryable, retry_after_seconds]
+                properties:
+                  code: { type: string, enum: [E_PROTECT_UNAVAILABLE] }
+                  message: { type: string }
+                  reason_code: { type: string }
+                  retryable: { type: boolean }
+                  retry_after_seconds: { type: integer, nullable: true }
+
   /api/v1/safepay/reports:
     post:
       operationId: reportSafePayReceipt

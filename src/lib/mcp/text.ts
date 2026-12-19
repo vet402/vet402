@@ -244,6 +244,8 @@ export const ERROR_TEXT = {
     "url must start with https:// (up to 2048 characters). Example: https://api.exa.ai/search. Bare paths such as api.exa.ai/search are rejected.",
   missing_x402_url:
     "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
+  invalid_amount_usd:
+    "amount_usd must be a number greater than 0 and at most 1000000000. Omit it when suggested_max_usd from vet402 is enough.",
   missing_endpoint_url:
     "Pass url: any https URL on your host, such as https://llm.gedx402.com/v1/chat or https://api.exa.ai/search.",
   invalid_method: "method must be 1 to 10 letters, such as GET or POST.",

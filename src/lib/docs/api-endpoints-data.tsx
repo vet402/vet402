@@ -455,6 +455,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "accepted": true, "replay": false }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/safe-pay/protect-eligibility",
+    note: "Key-less Protect routing check for one x402 URL (P1-3). Active only when SAFE_PAY_PLAN_PROTECT_ENABLED is true; otherwise 404 E_NOT_ENABLED. Body includes url, optional method, amount_usd, force_single_order, and protect_mode (require returns 503 E_PROTECT_UNAVAILABLE with reason_code and retryable when protect_pay cannot proceed). Does not move funds.",
+    request: `{ "url": "https://api.example.com/v1/quote", "protect_mode": "require" }`,
+    response: `{ "url": "https://api.example.com/v1/quote", "protect": { "available": true, "mode": "single-order", "reason_code": "eligible", "sdk_method": "protect_pay" }, "next_action": { "action_kind": "call_sdk_protect_pay", "protect_recommended": true, "reason_code": "eligible" } }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/kys?host=shop.example",
     note: "Know Your Seller read for one host name. Key-less. vet402 returns a single JSON document of public records vet402 already publishes for that host. It is not identity verification. host must be a bare hostname (lowercase after normalization). Scheme, port, path, whitespace or an IP address return 400 invalid_host. Active listing count zero returns 404 not_in_catalog. Fields include listings, payTo, firstSeenAt, l1, outcomes, erc8004, corrections, as_of, record_url, method_url, record_sha256, and optionally receipt. 30 requests per minute per IP. Cache-Control public, s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.",

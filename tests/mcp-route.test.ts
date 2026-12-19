@@ -129,6 +129,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
       )
         continue;
       if (t.name === "request_payment_approval" && banned === "approve") continue;
+      if (t.name === "safe_pay_plan" && banned === "amount_usd") continue;
       assert.ok(!props.includes(banned), `${t.name} が入力 ${banned} を受ける`);
     }
   }

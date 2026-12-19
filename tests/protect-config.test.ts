@@ -1,7 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-config.test.ts
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { protectLiteSessionEconomicOk, protectRankingBlendEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -25,6 +25,16 @@ function setEnv(key: string, value: string | undefined) {
   if (value === undefined) delete process.env[key];
   else process.env[key] = value;
 }
+
+test("SAFE_PAY_PLAN_PROTECT_ENABLED defaults to false when unset", () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  assert.equal(safePayPlanProtectEnabled(), false);
+});
+
+test("PROTECT_LITE_SESSION_ECONOMIC defaults to true when unset", () => {
+  setEnv("PROTECT_LITE_SESSION_ECONOMIC", undefined);
+  assert.equal(protectLiteSessionEconomicOk(), true);
+});
 
 test("PROTECT_RANKING_BLEND_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_RANKING_BLEND_ENABLED", undefined);

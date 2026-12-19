@@ -22,3 +22,13 @@ export function protectRankingBlendEnabled(): boolean {
 export function protectBlendWpMax(): number {
   return envFloat("PROTECT_BLEND_WP_MAX", 0.5);
 }
+
+/** P1-3: expose protect block + next_action on safe_pay_plan (default off; legacy JSON byte-stable). */
+export function safePayPlanProtectEnabled(): boolean {
+  return envBool("SAFE_PAY_PLAN_PROTECT_ENABLED", false);
+}
+
+/** P1-3 S6 session_uneconomic when false (operator kill-switch; default on). */
+export function protectLiteSessionEconomicOk(): boolean {
+  return envBool("PROTECT_LITE_SESSION_ECONOMIC", true);
+}

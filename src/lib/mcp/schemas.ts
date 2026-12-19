@@ -289,7 +289,72 @@ export const safePayPlanInput = z.object({
     .regex(/^[A-Za-z]{1,10}$/, "invalid_method")
     .optional()
     .describe(INPUT_TEXT.method),
+  amount_usd: z
+    .number()
+    .positive()
+    .max(1_000_000_000)
+    .nullish()
+    .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
+
+export const safePayPlanNextActionSchema = z
+  .object({
+    action_kind: z.enum([
+      "call_mcp_tool",
+      "call_sdk_protect_pay",
+      "call_standard_x402",
+      "select_alternative",
+      "abort",
+    ]),
+    mcp_tool: z
+      .enum([
+        "find_x402_sellers",
+        "check_x402_seller",
+        "get_agent_trust_profile",
+        "safe_pay_plan",
+        "check_after_payment",
+      ])
+      .nullable(),
+    mcp_args: z.record(z.string(), z.unknown()).nullable(),
+    sdk_call: z
+      .object({
+        package: z.literal("@vet402/sdk"),
+        method: z.literal("protect_pay"),
+        mode: z.enum(["session-batch", "single-order"]),
+      })
+      .strict()
+      .nullable(),
+    protect_recommended: z.boolean(),
+    reason_code: z.string(),
+  })
+  .strict();
+
+export const safePayProtectBlockSchema = z
+  .object({
+    available: z.boolean(),
+    mode: z.enum(["session-batch", "single-order"]).nullable(),
+    reason_code: z.enum([
+      "eligible",
+      "seller_not_registered",
+      "warn_use_escrow",
+      "warn_unprotected",
+      "score_blocked",
+      "session_uneconomic",
+      "below_single_min",
+      "above_lite_max",
+    ]),
+    protect_error_code: z.enum(["E_SCORE_BLOCK", "E_SESSION_UNECONOMIC", "E_BELOW_SINGLE_MIN"]).nullable(),
+    fee_payer: z.literal("seller_deducted"),
+    fee_estimate_basis: z.enum(["single_order_exact", "session_batch_1usd_target", "unknown_price"]),
+    fee_base_units: z.string().regex(/^[0-9]+$/).nullable(),
+    fee_estimate_usd: z.string().regex(/^[0-9]+\.[0-9]{6}$/).nullable(),
+    session_batch_1usd_fee_usd: z.literal("0.010000"),
+    session_budget_min_usd: z.literal("0.500000"),
+    session_budget_max_usd: z.literal("5.000000"),
+    sdk_package: z.literal("@vet402/sdk"),
+    sdk_method: z.literal("protect_pay"),
+  })
+  .strict();
 
 export const safePayPlanAlternativeSchema = z
   .object({
@@ -325,6 +390,8 @@ export const safePayPlanOutput = z
     method_url: z.string(),
     as_of: z.string(),
     rules_version: z.string(),
+    protect: safePayProtectBlockSchema.optional(),
+    next_action: safePayPlanNextActionSchema.optional(),
   })
   .strict();
 

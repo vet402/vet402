@@ -1,0 +1,212 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-p1-3-safe-pay-plan.test.ts
+import { generateKeyPairSync, sign as edSign } from "node:crypto";
+import { test, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { jcsSerialize } from "@/lib/signing/jcs";
+import { batchFeeFor, formatFeeEstimateUsd, amountBaseFromUsd } from "@/lib/protect/batch-fee";
+import {
+  E_PROTECT_UNAVAILABLE,
+  protectUnavailableBody,
+  protectUnavailableRetryable,
+} from "@/lib/protect/protect-unavailable";
+import {
+  REGISTRY_SNAPSHOT_TYPE,
+  resetProtectRegistryCacheForTests,
+  verifyRegistrySnapshot,
+} from "@/lib/protect/registry-snapshot";
+import { evaluateProtectPlan, resolvePlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
+import { safePayPlanOf, buildSafePayPlan } from "@/lib/mcp/tools";
+import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+
+const saved: Record<string, string | undefined> = {};
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(saved)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  for (const k of Object.keys(saved)) delete saved[k];
+  resetProtectRegistryCacheForTests();
+});
+
+function setEnv(key: string, value: string | undefined) {
+  if (!(key in saved)) saved[key] = process.env[key];
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+test("batchFeeFor matches BP:1063 five reference points", () => {
+  assert.equal(batchFeeFor(amountBaseFromUsd(5)), 50_000n);
+  assert.equal(formatFeeEstimateUsd(50_000n), "0.050000");
+  assert.equal(batchFeeFor(amountBaseFromUsd(1)), 10_000n);
+  assert.equal(batchFeeFor(amountBaseFromUsd(0.5)), 10_000n);
+  assert.equal(batchFeeFor(amountBaseFromUsd(0.37)), 10_000n);
+  assert.equal(batchFeeFor(amountBaseFromUsd(0.05)), 5_000n);
+});
+
+test("resolvePlanAmountUsd prefers suggested_max_usd over caller amount_usd", () => {
+  assert.equal(resolvePlanAmountUsd({ suggested_max_usd: 2 }, 9), 2);
+  assert.equal(resolvePlanAmountUsd({ suggested_max_usd: null }, 1.5), 1.5);
+  assert.equal(resolvePlanAmountUsd({ suggested_max_usd: null }, null), null);
+});
+
+function stubSeller(recommendation: "ALLOW" | "WARN" | "BLOCK"): CheckSellerOutput {
+  return {
+    evidence_age: null,
+    canonical_url: "https://seller.example/v1",
+    method: "GET",
+    not_in_catalog: false,
+    recommendation,
+    reason_codes: [],
+    reasons: [],
+    refunds: null,
+    delivery: null,
+    l0_status: "pass",
+    verified_terms: {
+      amount: "1000000",
+      pay_to: "0x1111111111111111111111111111111111111111",
+      network: "eip155:8453",
+      asset: "USDC",
+    },
+    verified_pay_to_by_network: [],
+    pay_to_flags: [],
+    spending_halted: null,
+    alternatives: [],
+    same_host_listings: [],
+    same_resource_listings: [],
+    diagnose_url: null,
+    record_url: null,
+    inputShapeHash: null,
+    rules_version: "2026-12-12.3",
+    as_of: "2026-01-01T00:00:00.000Z",
+    watch_hint: null,
+  } as unknown as CheckSellerOutput;
+}
+
+const STATES = [
+  {
+    name: "S1 ALLOW registered economic",
+    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: 2 },
+    available: true,
+    reason: "eligible",
+    action: "call_sdk_protect_pay",
+    mode: "single-order" as const,
+  },
+  {
+    name: "S2 ALLOW not registered",
+    in: { recommendation: "ALLOW" as const, registered: false, amountUsd: 2 },
+    available: false,
+    reason: "seller_not_registered",
+    action: "call_standard_x402",
+    mode: null,
+  },
+  {
+    name: "S3 WARN registered",
+    in: { recommendation: "WARN" as const, registered: true, amountUsd: 2 },
+    available: true,
+    reason: "warn_use_escrow",
+    action: "call_sdk_protect_pay",
+    mode: "single-order" as const,
+  },
+  {
+    name: "S4 WARN not registered",
+    in: { recommendation: "WARN" as const, registered: false, amountUsd: 2 },
+    available: false,
+    reason: "warn_unprotected",
+    action: "select_alternative",
+    mode: null,
+  },
+  {
+    name: "S5 BLOCK",
+    in: { recommendation: "BLOCK" as const, registered: true, amountUsd: 2 },
+    available: false,
+    reason: "score_blocked",
+    action: "abort",
+    mode: null,
+  },
+  {
+    name: "S6 above lite max",
+    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: 6 },
+    available: false,
+    reason: "above_lite_max",
+    action: "call_standard_x402",
+    mode: null,
+  },
+  {
+    name: "S6 below single min forced",
+    in: { recommendation: "ALLOW" as const, registered: true, amountUsd: 0.2, forceSingleOrder: true },
+    available: false,
+    reason: "below_single_min",
+    action: "call_standard_x402",
+    mode: null,
+  },
+  {
+    name: "S6 session uneconomic",
+    in: {
+      recommendation: "ALLOW" as const,
+      registered: true,
+      amountUsd: 2,
+      sessionEconomicOk: false,
+    },
+    available: false,
+    reason: "session_uneconomic",
+    action: "call_standard_x402",
+    mode: null,
+  },
+] as const;
+
+for (const row of STATES) {
+  test(`six-state matrix: ${row.name}`, () => {
+    const out = evaluateProtectPlan(row.in);
+    assert.equal(out.protect.available, row.available);
+    assert.equal(out.protect.reason_code, row.reason);
+    assert.equal(out.next_action.action_kind, row.action);
+    assert.equal(out.protect.mode, row.mode);
+  });
+}
+
+test("small order uses session-batch mode when registered ALLOW", () => {
+  const out = evaluateProtectPlan({ recommendation: "ALLOW", registered: true, amountUsd: 0.37 });
+  assert.equal(out.protect.available, true);
+  assert.equal(out.protect.mode, "session-batch");
+  assert.equal(out.protect.fee_estimate_basis, "session_batch_1usd_target");
+});
+
+test("E_PROTECT_UNAVAILABLE retryable flags match spec", () => {
+  const retryable = protectUnavailableBody("session_uneconomic");
+  assert.equal(retryable.retryable, true);
+  assert.equal(retryable.retry_after_seconds, 30);
+  assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
+  assert.equal(protectUnavailableBody("warn_unprotected").retryable, false);
+  assert.equal(protectUnavailableBody("seller_not_registered").retry_after_seconds, null);
+  assert.equal(protectUnavailableRetryable("unknown_reason"), false);
+  assert.equal(protectUnavailableBody("score_blocked").code, E_PROTECT_UNAVAILABLE);
+});
+
+test("SAFE_PAY_PLAN_PROTECT_ENABLED off keeps safe_pay_plan JSON identical to safePayPlanOf", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  const seller = stubSeller("ALLOW");
+  const url = "https://seller.example/v1";
+  const legacy = safePayPlanOf(url, seller);
+  const built = await buildSafePayPlan(url, seller);
+  assert.deepEqual(built, legacy);
+  assert.equal("protect" in built, false);
+});
+
+test("registry snapshot verifies Ed25519 signature and matches deliveryKey", () => {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const asOf = Math.floor(Date.now() / 1000);
+  const body = {
+    type: REGISTRY_SNAPSHOT_TYPE,
+    asOf,
+    items: [{ origin: "seller.example", deliveryKey: "0x1111111111111111111111111111111111111111", declarations: [] }],
+  };
+  const sig = edSign(null, Buffer.from(jcsSerialize(body), "utf8"), privateKey).toString("hex");
+  const snap = { ...body, signature: `0x${sig}` };
+  const der = publicKey.export({ format: "der", type: "spki" }) as Buffer;
+  const rawHex = `0x${der.subarray(der.length - 32).toString("hex")}`;
+  setEnv("PROTECT_REGISTRY_SNAPSHOT_PUBLIC_KEY", rawHex);
+  const active = verifyRegistrySnapshot(snap, publicKey, asOf);
+  assert.ok(active);
+  assert.equal(active!.get("seller.example"), "0x1111111111111111111111111111111111111111");
+});
