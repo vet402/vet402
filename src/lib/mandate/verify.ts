@@ -7,7 +7,7 @@ import {
   recoverMandateSigner,
 } from "./eip712";
 import { verifyMandateIssuer } from "./issuer";
-import { consumeMandateNonce, peekMandateNonce } from "./nonce-store";
+import { peekMandateNonce } from "./nonce-store";
 import { verifyMandateZkRange } from "./zk";
 import type { MandateV1, VerifyMandateResponse } from "./types";
 import { mandateV1Schema, verifyMandateInputSchema } from "./types";
@@ -104,7 +104,7 @@ export async function verifyMandate(
     return failure({ reason_code: "mandate_revoked", revoked: true }, at);
   }
 
-  // Stage: nonce peek. Consume only after every later stage passes.
+  // Stage: nonce peek. Public verify is read-only and does not consume.
   const noncePeek = await peekMandateNonce(mandate.chain_id, mandate.nonce);
   if (noncePeek === "unavailable") {
     return failure(
@@ -189,31 +189,6 @@ export async function verifyMandate(
         origin_allowed: true,
         within_budget: withinBudget,
         requires_refundability: null,
-      },
-      at,
-    );
-  }
-
-  const nonceStatus = await consumeMandateNonce(mandate.chain_id, mandate.nonce);
-  if (nonceStatus === "unavailable") {
-    return failure(
-      {
-        reason_code: "mandate_nonce_check_unavailable",
-        revoked: false,
-        origin_allowed: true,
-        within_budget: true,
-        retryable: true,
-      },
-      at,
-    );
-  }
-  if (nonceStatus === "reused") {
-    return failure(
-      {
-        reason_code: "mandate_nonce_reused",
-        revoked: false,
-        origin_allowed: true,
-        within_budget: true,
       },
       at,
     );

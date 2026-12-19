@@ -312,11 +312,16 @@ async function runRow(row: DecisionRow): Promise<VerifyMandateResponse | { error
       const first = await verifyMandate(req, { now, revocationFetcher: emptyRevocations });
       assert.equal("error" in first, false);
       if (!("error" in first)) assert.equal(first.valid, true);
+      const { consumeMandateNonce } = await import("@/lib/mandate/nonce-store");
+      assert.equal(await consumeMandateNonce(mandate.chain_id, mandate.nonce), "fresh");
       return verifyMandate(req, { now, revocationFetcher: emptyRevocations });
     }
     case "NONCE-2": {
       armLaterChecks();
       setMandateNonceStoreForTests({
+        has: async () => {
+          throw new Error("mandate_used_nonces missing");
+        },
         consume: async () => {
           throw new Error("mandate_used_nonces missing");
         },

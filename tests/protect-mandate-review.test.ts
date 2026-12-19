@@ -186,6 +186,31 @@ test("review mid4: unsigned https_signed_list is not mandate_valid", async () =>
   assert.notEqual(out.reason_code, "mandate_valid");
 });
 
+test("review r6 low1: verifying the same mandate twice does not mark the nonce reused", async () => {
+  setMandateRevocationFetcherForTests(emptyRevocations);
+  setMandateRevocationListVerifierForTests(async () => true);
+  setMandateIssuerVerifierForTests(async () => true);
+  setMandateNonceStoreForTests(createMemoryMandateNonceStore());
+  const { setMandateZkRangeVerifierForTests } = await import("@/lib/mandate/zk");
+  setMandateZkRangeVerifierForTests(async () => ({ ok: true, within_budget: true }));
+  const zkMandate = await buildZkRangeMandate({ maxAmountBase: 10n });
+  const zkReq = {
+    mandate: zkMandate,
+    requested_amount_base: "10",
+    target_origin: "https://seller.example",
+  };
+  const first = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  const second = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  setMandateZkRangeVerifierForTests(null);
+  assertVerified(first);
+  assertVerified(second);
+  assert.equal(first.valid, true);
+  assert.equal(first.reason_code, "mandate_valid");
+  assert.notEqual(second.reason_code, "mandate_nonce_reused");
+  assert.equal(second.valid, true);
+  assert.equal(second.reason_code, "mandate_valid");
+});
+
 test("review mid5: second use of the same nonce is rejected", async () => {
   setMandateRevocationFetcherForTests(emptyRevocations);
   setMandateRevocationListVerifierForTests(async () => true);
@@ -205,7 +230,9 @@ test("review mid5: second use of the same nonce is rejected", async () => {
     requested_amount_base: "10",
     target_origin: "https://seller.example",
   };
+  const { consumeMandateNonce } = await import("@/lib/mandate/nonce-store");
   const first = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  assert.equal(await consumeMandateNonce(zkMandate.chain_id, zkMandate.nonce), "fresh");
   const second = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
   setMandateZkRangeVerifierForTests(null);
   assertVerified(first);
@@ -391,7 +418,9 @@ test("review r3 mid2: second use of the same nonce is reused, revoked false", as
     requested_amount_base: "10",
     target_origin: "https://seller.example",
   };
+  const { consumeMandateNonce } = await import("@/lib/mandate/nonce-store");
   const first = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
+  assert.equal(await consumeMandateNonce(zkMandate.chain_id, zkMandate.nonce), "fresh");
   const second = await verifyMandate(zkReq, { revocationFetcher: emptyRevocations });
   setMandateZkRangeVerifierForTests(null);
   assertVerified(first);
@@ -407,6 +436,9 @@ test("review r3 mid2: nonce store exception is retryable unavailable, revoked fa
   setMandateRevocationListVerifierForTests(async () => true);
   setMandateIssuerVerifierForTests(async () => true);
   setMandateNonceStoreForTests({
+    has: async () => {
+      throw new Error("mandate_used_nonces missing");
+    },
     consume: async () => {
       throw new Error("mandate_used_nonces missing");
     },

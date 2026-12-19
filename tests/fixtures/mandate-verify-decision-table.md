@@ -10,7 +10,7 @@
 - `budget_commitment` は発行者だけが持つ 32 バイト salt を含む `keccak256(abi.encode(nonce, salt, max))`。salt は mandate にも応答にも載せない。salt 無しの `keccak256(abi.encode(nonce, max))` は公開値から上限を総当たりできる。
 - 返金性を確かめる手段が無い chain では `requires_refundability` は `null`（`false` と言わない）。
 - `reason_code` は公開契約の一覧だけ。仕様にも公開契約にも無かった値は SPEC_GAP として公開契約へ足す。
-- nonce は origin と予算より先に「使用済みか」を見る。消費は全段が通った成功時だけ。途中失敗で nonce を焼かない。
+- nonce は origin と予算より先に「使用済みか」を見る。公開 verify は読むだけで消費しない。消費は支払い経路（この差分では試験からの consumeMandateNonce）だけ。
 - 仕様: `spec_v2.2.md` §4.4 779〜898 行、§1.2 58 行。
 
 SPEC_GAP（仕様の応答 enum 880〜891 に無い。公開契約へ足す）:
