@@ -7,6 +7,7 @@ import {
   ComputeBudgetProgram,
   Keypair,
   PublicKey,
+  TransactionInstruction,
   TransactionMessage,
   VersionedTransaction,
 } from "@solana/web3.js";
@@ -20,8 +21,11 @@ import {
 } from "../src/lib/paid-check/mpp-verify";
 import { resetPaidCheckFeePayerKeypairCache } from "../src/lib/paid-check/config";
 import { SOLANA_USDC_MINT } from "../src/lib/observatory/sol402-payer";
-import { createAssociatedTokenAccountInstruction } from "@solana/spl-token";
-import { ASSOCIATED_TOKEN_PROGRAM_ID, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "../src/lib/observatory/spl-token-lite";
+import {
+  ASSOCIATED_TOKEN_PROGRAM_ID,
+  createTransferCheckedInstruction,
+  getAssociatedTokenAddressSync,
+} from "../src/lib/observatory/spl-token-lite";
 import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 
 const RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
@@ -199,12 +203,17 @@ async function rejectCases(): Promise<[string, TxOpts, string][]> {
       "associated token create",
       {
         extraInstructions: [
-          createAssociatedTokenAccountInstruction(
-            payer.publicKey,
-            getAssociatedTokenAddressSync(MINT, randomOwner, true),
-            (await Keypair.generate()).publicKey,
-            MINT,
-          ),
+          // spl-token は web3 v3 の PublicKey を受け取れない。mpp-verify は Associated Token プログラム ID だけ見る。
+          new TransactionInstruction({
+            programId: ASSOCIATED_TOKEN_PROGRAM_ID,
+            keys: [
+              { pubkey: payer.publicKey, isSigner: true, isWritable: true },
+              { pubkey: getAssociatedTokenAddressSync(MINT, randomOwner, true), isSigner: false, isWritable: true },
+              { pubkey: randomOwner, isSigner: false, isWritable: false },
+              { pubkey: MINT, isSigner: false, isWritable: false },
+            ],
+            data: Buffer.alloc(0),
+          }),
         ],
       },
       "associated_token_instruction",

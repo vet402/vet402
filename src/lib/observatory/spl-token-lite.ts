@@ -6,9 +6,9 @@
 // pulls `bigint-buffer`, which has an unpatched high-severity advisory
 // (GHSA-3gc7-fjrx-p6mg) in every published version, so `npm audit --omit=dev`
 // stayed red on a library we use for exactly two pure functions. The library is
-// kept as a devDependency and tests/spl-token-lite.test.ts asserts byte-for-byte
-// parity against it (ATA derivation and the TransferChecked instruction), so a
-// drift here fails the suite rather than a payment.
+// kept as a devDependency. tests/spl-token-lite.test.ts and tests/solana-payment-main-v3-parity.test.ts
+// assert byte-for-byte parity via an isolated web3.js v1 + @solana/spl-token oracle (spl-token does not
+// accept v3 PublicKey), so a drift here fails the suite rather than a payment.
 //
 // Sources of truth: SPL Token program `TransferChecked` = instruction index 12,
 // data = u8 tag ‖ u64 LE amount ‖ u8 decimals; the associated token account is

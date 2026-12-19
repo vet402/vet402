@@ -257,7 +257,7 @@ test("Solana FAILED: second call while blockhash lives refuses with one signatur
   const w = watchedSigners();
   w.svmSigner.signTransaction = async (tx) => {
     signs++;
-    await     await tx.sign([PAYER]);
+    await tx.sign([PAYER]);
     return tx;
   };
   const first = await payIfTrusted(input(w, { fetch, paid: [], rpcCalls: () => rpc }));

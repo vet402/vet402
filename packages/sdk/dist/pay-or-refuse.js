@@ -92,8 +92,9 @@ export const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
  *
  * ```ts
  * import { Keypair } from "@solana/web3.js";
+ * const kp = await Keypair.fromSecretKey(secret);
  * const r = await payOrRefuse({ payee, resource, amountUsd, fetch,
- *   svm: { account: svmAccountFromKeypair(Keypair.fromSecretKey(secret)), rpcUrl } });
+ *   svm: { account: svmAccountFromKeypair(kp), rpcUrl } });
  * ```
  */
 export function svmAccountFromKeypair(keypair) {

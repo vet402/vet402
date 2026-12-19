@@ -26,7 +26,8 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 // 2026-09-07: `@solana/spl-token` は本番依存から外した（bigint-buffer の未修正 high）。
-// 同じ 2 関数を web3.js だけで実装し、tests/spl-token-lite.test.ts がライブラリとのバイト一致を検査する。
+// 同じ 2 関数を web3.js だけで実装し、tests/spl-token-lite.test.ts と tests/solana-payment-main-v3-parity.test.ts が
+// 隔離した web3 v1 上の @solana/spl-token（オラクル）とのバイト一致を検査する。
 import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "./spl-token-lite";
 import { MAX_PER_PURCHASE_UNITS, type ChallengeAccept } from "./x402-payer";

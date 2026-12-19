@@ -175,7 +175,11 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
   return {
     getGenesisHash: () => conn.getGenesisHash(),
     sendRawTransaction: (raw) =>
-      conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed" }),
+      conn.sendRawTransaction(raw, {
+        skipPreflight: false,
+        preflightCommitment: "confirmed",
+        maxRetries: 3n,
+      }),
     getSignatureStatus: async (signature) => {
       const res = await conn.getSignatureStatus(signature, { searchTransactionHistory: true });
       return {

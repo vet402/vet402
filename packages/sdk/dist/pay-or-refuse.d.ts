@@ -60,8 +60,9 @@ export type SvmKeypairLike = {
  *
  * ```ts
  * import { Keypair } from "@solana/web3.js";
+ * const kp = await Keypair.fromSecretKey(secret);
  * const r = await payOrRefuse({ payee, resource, amountUsd, fetch,
- *   svm: { account: svmAccountFromKeypair(Keypair.fromSecretKey(secret)), rpcUrl } });
+ *   svm: { account: svmAccountFromKeypair(kp), rpcUrl } });
  * ```
  */
 export declare function svmAccountFromKeypair(keypair: SvmKeypairLike): SvmPayerAccount;
