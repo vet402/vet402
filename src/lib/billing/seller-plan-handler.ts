@@ -18,15 +18,23 @@ const noStore = { "Cache-Control": "no-store" } as const;
 
 let readyAt: number | null = null;
 let notReadyUntil = 0;
+let tokenHashReadyAt: number | null = null;
+let tokenHashNotReadyUntil = 0;
 
 export function resetSellerPlanSchemaReadyForTest(): void {
   readyAt = null;
   notReadyUntil = 0;
+  tokenHashReadyAt = null;
+  tokenHashNotReadyUntil = 0;
 }
+
+export const SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY = "seller_plan_proof_token_hash_not_ready";
+export const SELLER_PLAN_PROOF_TOKEN_HASH_REASON =
+  "seller_plan_proofs.token_hash is missing. Apply scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql before deploy.";
 
 type ReadyExec = { execute(q: ReturnType<typeof sql>): Promise<unknown> };
 
-/** 売り手枠の表・列・関所の索引・トークンの主キーがそろっているか（そろっていなければ 503 seller_plan_not_ready）。 */
+/** 既存の seller-plan POST に要る表・列・関所の索引・トークンの主キーがそろっているか（そろっていなければ 503 seller_plan_not_ready）。proofs.token_hash は見ない。 */
 export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
   const row = rowsOf<{ ready: boolean }>(
     await db.execute(sql`
@@ -46,16 +54,25 @@ export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
          -- 2026-12-14 再監査 新5: 同時の 2 本目を止める関所（部分一意索引）と、トークンを上書きしない主キーが無い表では払わせない。
          AND to_regclass('public.seller_plan_authorizations_one_open_per_host') IS NOT NULL
          AND EXISTS (
-           SELECT 1 FROM information_schema.columns
-           WHERE table_schema = 'public' AND table_name = 'seller_plan_proofs' AND column_name = 'token_hash'
-         )
-         AND EXISTS (
            SELECT 1 FROM information_schema.key_column_usage k
            JOIN information_schema.table_constraints t
              ON t.constraint_name = k.constraint_name AND t.table_schema = k.table_schema
            WHERE t.table_schema = 'public' AND t.table_name = 'seller_plan_challenges'
              AND t.constraint_type = 'PRIMARY KEY' AND k.column_name = 'token_hash'
          ) AS ready
+    `),
+  )[0];
+  return row?.ready === true;
+}
+
+/** 証明トークンを照合・保存する経路だけが見る。列が無ければその経路だけ 503。 */
+export async function sellerPlanProofTokenHashReadyOn(db: ReadyExec): Promise<boolean> {
+  const row = rowsOf<{ ready: boolean }>(
+    await db.execute(sql`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'seller_plan_proofs' AND column_name = 'token_hash'
+      ) AS ready
     `),
   )[0];
   return row?.ready === true;
@@ -78,6 +95,28 @@ async function schemaReady(nowMs: number): Promise<boolean> {
   return false;
 }
 
+async function proofTokenHashReady(nowMs: number): Promise<boolean> {
+  const db = getDb();
+  if (!db) return false;
+  if (tokenHashReadyAt !== null) return true;
+  if (nowMs < tokenHashNotReadyUntil) return false;
+  try {
+    if (await sellerPlanProofTokenHashReadyOn(db)) {
+      tokenHashReadyAt = nowMs;
+      return true;
+    }
+  } catch {
+    /* 列が無い */
+  }
+  tokenHashNotReadyUntil = nowMs + 60_000;
+  return false;
+}
+
+function requestUsesProofTokenHash(request: NextRequest): boolean {
+  const raw = request.headers.get("x-vet402-seller-plan-proof");
+  return typeof raw === "string" && /^[0-9a-f]{64}$/.test(raw);
+}
+
 async function defaultDeps(nowMs: number): Promise<SellerPlanDeps | null> {
   const db = getDb();
   if (!db || !(await schemaReady(nowMs))) return null;
@@ -96,6 +135,13 @@ function notReady(): NextResponse {
 
 function grantStatusNotReady(): NextResponse {
   return NextResponse.json({ error: "seller_plan_not_ready" }, { status: 503, headers: grantStatusHeaders });
+}
+
+function proofTokenHashNotReady(headers: Record<string, string> = noStore): NextResponse {
+  return NextResponse.json(
+    { error: SELLER_PLAN_PROOF_TOKEN_HASH_NOT_READY, reason: SELLER_PLAN_PROOF_TOKEN_HASH_REASON },
+    { status: 503, headers },
+  );
 }
 
 function unavailable(error: unknown): NextResponse {
@@ -122,6 +168,10 @@ export async function handleSellerPlanHttp(request: NextRequest, override?: Sell
 
 export async function handleSellerPlanGrantStatusHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
   try {
+    if (!override && requestUsesProofTokenHash(request)) {
+      if (!(await schemaReady(Date.now()))) return grantStatusNotReady();
+      if (!(await proofTokenHashReady(Date.now()))) return proofTokenHashNotReady(grantStatusHeaders);
+    }
     const deps = override ?? (await defaultDeps(Date.now()));
     if (!deps) return grantStatusNotReady();
     const response = await handleSellerPlanGrantStatus(request, deps);
@@ -153,6 +203,10 @@ export async function handleSellerPlanProofHttp(request: NextRequest, override?:
 
 export async function handleSellerPlanProofConfirmHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
   try {
+    if (!override && !(await proofTokenHashReady(Date.now()))) {
+      if (!(await schemaReady(Date.now()))) return notReady();
+      return proofTokenHashNotReady();
+    }
     const deps = override ?? (await defaultDeps(Date.now()));
     if (!deps) return notReady();
     return await handleSellerPlanProofConfirm(request, deps, { host: await hostFromBody(request) });

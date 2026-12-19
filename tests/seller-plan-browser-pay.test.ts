@@ -29,6 +29,12 @@ import {
 import { SELLER_PLAN_PAY_TO } from "@/lib/billing/seller-plan-terms";
 import { sellerPlanPaymentRequired } from "@/lib/billing/seller-plan-core";
 import { handleSellerPlan, handleSellerPlanProof, handleSellerPlanProofConfirm } from "@/lib/billing/seller-plan-core";
+import {
+  handleSellerPlanGrantStatusHttp,
+  handleSellerPlanHttp,
+  handleSellerPlanProofConfirmHttp,
+  resetSellerPlanSchemaReadyForTest,
+} from "@/lib/billing/seller-plan-handler";
 import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
 import type { SellerPlanDeps } from "@/lib/billing/seller-plan-core";
 import { SELLER_PLAN_PATH, SELLER_PLAN_TIER_29, SELLER_PLAN_TIER_99 } from "@/lib/billing/seller-plan-terms";
@@ -41,6 +47,7 @@ import { facilitatorFor, FakeBaseChain, headerFor, payer, signAuthorization } fr
 afterEach(() => {
   setAfterResponseSchedulerForTest(null);
   __setDbForTests(null);
+  resetSellerPlanSchemaReadyForTest();
 });
 
 const HOST = "shop.example";
@@ -79,7 +86,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   assert.match(src, /mayRequestPaymentSignature\(phase\)/);
   assert.match(src, /Confirm the proof before/);
   const payStart = src.indexOf("const pay = useCallback");
-  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, token]);");
+  const payEnd = src.indexOf("}, [account, busy, host, phase, quotedAtomic, statusUnknown, token]);");
   assert.ok(payStart > 0 && payEnd > payStart);
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /runSellerPlanBrowserPay/);
@@ -1492,4 +1499,227 @@ test("latestFulfilledGrant ignores an expired period_end", async () => {
     new Date(Date.parse(paidBody.period_end) + 1000).toISOString(),
   );
   assert.equal(expired, null);
+});
+
+const STATUS_UNKNOWN_MESSAGE = "状態を確かめられませんでした。少し待ってからもう一度";
+
+function matchingQuote402() {
+  return {
+    x402Version: 2 as const,
+    accepts: [
+      {
+        scheme: "exact" as const,
+        network: "eip155:8453",
+        amount: SELLER_PLAN_TIER_99.amountAtomic,
+        asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        payTo: SELLER_PLAN_PAY_TO,
+        maxTimeoutSeconds: 120,
+        extra: { name: "USD Coin", version: "2" },
+      },
+    ],
+  };
+}
+
+async function payWithStatusFetch(fetchImpl: typeof fetch) {
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  let signCalls = 0;
+  const fetchCalls: string[] = [];
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: {
+      request: async () => {
+        throw new Error("wallet must not be asked to sign");
+      },
+    },
+    fetchImpl: async (url, init) => {
+      fetchCalls.push(`${init?.method ?? "GET"} ${String(url)}`);
+      return fetchImpl(url, init);
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: "should-not-sign", amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  return { result, signCalls, fetchCalls };
+}
+
+test("status GET 503 does not quote or call signPayment", async () => {
+  const { result, signCalls, fetchCalls } = await payWithStatusFetch(async (_url, init) => {
+    if ((init?.method ?? "GET") === "GET") {
+      return Response.json({ error: "seller_plan_not_ready" }, { status: 503 });
+    }
+    return Response.json(matchingQuote402(), { status: 402 });
+  });
+  assert.equal(signCalls, 0);
+  assert.equal(fetchCalls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") assert.equal(result.message, STATUS_UNKNOWN_MESSAGE);
+});
+
+test("status GET throw does not quote or call signPayment", async () => {
+  const { result, signCalls, fetchCalls } = await payWithStatusFetch(async (_url, init) => {
+    if ((init?.method ?? "GET") === "GET") {
+      throw new Error("network down");
+    }
+    return Response.json(matchingQuote402(), { status: 402 });
+  });
+  assert.equal(signCalls, 0);
+  assert.equal(fetchCalls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") assert.equal(result.message, STATUS_UNKNOWN_MESSAGE);
+});
+
+test("status GET 200 without active does not quote or call signPayment", async () => {
+  const { result, signCalls, fetchCalls } = await payWithStatusFetch(async (_url, init) => {
+    if ((init?.method ?? "GET") === "GET") {
+      return Response.json({ host: HOST, amountAtomic: SELLER_PLAN_TIER_99.amountAtomic });
+    }
+    return Response.json(matchingQuote402(), { status: 402 });
+  });
+  assert.equal(signCalls, 0);
+  assert.equal(fetchCalls.some((c) => c.startsWith("POST ")), false);
+  assert.equal(result.kind, "error");
+  if (result.kind === "error") assert.equal(result.message, STATUS_UNKNOWN_MESSAGE);
+});
+
+test("status GET 200 active false still asks for a quote", async () => {
+  const { runSellerPlanBrowserPay } = await import("@/lib/billing/seller-plan-browser");
+  let signCalls = 0;
+  const fetchCalls: string[] = [];
+  const result = await runSellerPlanBrowserPay({
+    host: HOST,
+    account: payer.address,
+    phase: "proven",
+    displayAtomic: SELLER_PLAN_TIER_99.amountAtomic,
+    proofToken: "ab".repeat(32),
+    eth: {
+      request: async () => {
+        throw new Error("wallet signs in this path");
+      },
+    },
+    fetchImpl: async (url, init) => {
+      fetchCalls.push(`${init?.method ?? "GET"} ${String(url)}`);
+      if ((init?.method ?? "GET") === "GET") {
+        return Response.json({ host: HOST, active: false });
+      }
+      if (!init?.headers || !(init.headers instanceof Headers) || !init.headers.get("PAYMENT-SIGNATURE")) {
+        return Response.json(matchingQuote402(), { status: 402 });
+      }
+      return Response.json({ ok: true, charged: true, period_end: "2027-01-19T00:00:00.000Z" });
+    },
+    signPayment: async () => {
+      signCalls += 1;
+      return { header: "signed", amountAtomic: SELLER_PLAN_TIER_99.amountAtomic };
+    },
+  });
+  assert.equal(signCalls, 1);
+  assert.equal(fetchCalls.some((c) => c.startsWith("POST ")), true);
+  assert.equal(result.kind, "settled");
+});
+
+test("unknown grant status disables the sign button and shows the wait message", async () => {
+  const { SELLER_PLAN_STATUS_UNKNOWN_MESSAGE } = await import("@/lib/billing/seller-plan-browser");
+  assert.equal(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE, STATUS_UNKNOWN_MESSAGE);
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /SELLER_PLAN_STATUS_UNKNOWN_MESSAGE/);
+  assert.match(src, /statusUnknown/);
+  assert.match(src, /disabled=\{busy \|\| !account \|\| !quotedAtomic \|\| statusUnknown\}/);
+});
+
+function sellerPlanSqlText(q: unknown): string {
+  return sqlOf(q).text;
+}
+
+function dbWithSellerPlanSchema(opts: { proofTokenHash: boolean }) {
+  return {
+    insert: () => ({
+      values: () => ({
+        onConflictDoUpdate: () => ({
+          returning: async () => [{ bucketKey: "seller-plan", count: 1, resetAt: new Date(Date.now() + 60_000) }],
+        }),
+      }),
+    }),
+    execute: async (q: unknown) => {
+      const text = sellerPlanSqlText(q);
+      if (text.includes("AS ready") || text.includes("as ready")) {
+        const asksProofTokenHash =
+          text.includes("table_name = 'seller_plan_proofs'") && text.includes("column_name = 'token_hash'");
+        if (asksProofTokenHash && !opts.proofTokenHash) return { rows: [{ ready: false }] };
+        return { rows: [{ ready: true }] };
+      }
+      if (text.includes("FROM seller_plan_proofs") && text.includes("token_hash")) {
+        if (!opts.proofTokenHash) {
+          const err = Object.assign(new Error("column seller_plan_proofs.token_hash does not exist"), { code: "42703" });
+          throw err;
+        }
+        return { rows: [{ n: 1 }] };
+      }
+      if (text.includes("FROM seller_plan_proofs")) {
+        return { rows: [{ n: 1 }] };
+      }
+      if (text.includes("FROM x402_endpoints")) {
+        return { rows: [{ n: 1 }] };
+      }
+      if (text.includes("received_atomic")) {
+        return { rows: [{ received_atomic: "500000000", window_end: "2026-12-12T00:00:00.000Z" }] };
+      }
+      if (text.includes("FROM seller_plan_grants")) {
+        return { rows: [] };
+      }
+      return { rows: [], rowCount: 0 };
+    },
+  };
+}
+
+test("2026-12-12 columns without proofs.token_hash do not 503 the existing seller-plan POST", async () => {
+  resetSellerPlanSchemaReadyForTest();
+  __setDbForTests(dbWithSellerPlanSchema({ proofTokenHash: false }) as never);
+  const res = await handleSellerPlanHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+  );
+  const body = await res.json();
+  assert.notEqual(res.status, 503, JSON.stringify(body));
+  assert.equal(res.status, 402, JSON.stringify(body));
+});
+
+test("missing proofs.token_hash returns 503 with a reason on proof-token paths only", async () => {
+  resetSellerPlanSchemaReadyForTest();
+  __setDbForTests(dbWithSellerPlanSchema({ proofTokenHash: false }) as never);
+  const proofGet = await handleSellerPlanGrantStatusHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "GET",
+      headers: { "x-vet402-seller-plan-proof": "ab".repeat(32) },
+    }),
+  );
+  const proofGetBody = await proofGet.json();
+  assert.equal(proofGet.status, 503, JSON.stringify(proofGetBody));
+  assert.equal(typeof proofGetBody.reason, "string");
+  assert.match(String(proofGetBody.reason), /token_hash/);
+
+  const confirm = await handleSellerPlanProofConfirmHttp(
+    new NextRequest("https://vet402.com/api/v1/billing/seller-plan/proof/confirm", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ host: HOST }),
+    }),
+  );
+  const confirmBody = await confirm.json();
+  assert.equal(confirm.status, 503, JSON.stringify(confirmBody));
+  assert.equal(typeof confirmBody.reason, "string");
+  assert.match(String(confirmBody.reason), /token_hash/);
+
+  const post = await handleSellerPlanHttp(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+  );
+  assert.notEqual(post.status, 503);
+});
+
+test("docs say to apply the 2026-12-20 seller-plan token_hash SQL before deploy", () => {
+  const spec = readFileSync("docs/openapi.yaml", "utf8");
+  assert.match(spec, /2026-12-20-seller-plan-proof-token-hash\.sql/);
+  assert.match(spec, /before deploy/i);
 });

@@ -9240,6 +9240,7 @@ paths:
         with `charged` false and no `PAYMENT-REQUIRED` header, before settle.
         Prove the host with `POST /api/v1/billing/seller-plan/proof` and
         `POST /api/v1/billing/seller-plan/proof/confirm` first.
+        Apply `scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql` before deploy.
         A proven host with no listing the plan's re-measure can buy returns
         404 `host_not_listed` with `charged` false and a `detail`, before the
         402 and before settle. A listing counts when it is active in the

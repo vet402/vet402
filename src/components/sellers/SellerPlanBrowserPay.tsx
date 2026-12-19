@@ -10,6 +10,7 @@ import {
   mayRequestPaymentSignature,
   priceLabelFromAtomic,
   runSellerPlanBrowserPay,
+  SELLER_PLAN_STATUS_UNKNOWN_MESSAGE,
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
@@ -20,6 +21,7 @@ import {
   sellerPlanBrowserRememberProof,
   sellerPlanGrantAlreadyActiveMessage,
   sellerPlanGrantStatusHeaders,
+  sellerPlanGrantStatusKnown,
   sellerPlanGrantStatusUrl,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
@@ -45,6 +47,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [quotedAtomic, setQuotedAtomic] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [statusUnknown, setStatusUnknown] = useState(false);
   const payInFlight = useRef(false);
   const hostRef = useRef(host);
   hostRef.current = host;
@@ -54,6 +57,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
     setToken(null);
     setQuotedAtomic(null);
     setMessage(null);
+    setStatusUnknown(false);
     try {
       sellerPlanBrowserForgetStoredSignature(host, sessionStorage);
     } catch {
@@ -76,7 +80,21 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         });
         const json = (await res.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
         if (cancelled || hostRef.current !== host) return;
-        const proofAccepted = res.ok && typeof json.active === "boolean";
+        if (!sellerPlanGrantStatusKnown(res, json)) {
+          if (storedProof) {
+            setStatusUnknown(true);
+            setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+          }
+          const next = sellerPlanBrowserPhaseFromHostState({
+            storedProof,
+            proofAccepted: false,
+            active: false,
+          });
+          setPhase(next);
+          return;
+        }
+        setStatusUnknown(false);
+        const proofAccepted = true;
         const next = sellerPlanBrowserPhaseFromHostState({
           storedProof,
           proofAccepted,
@@ -96,7 +114,18 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           }
         }
       } catch {
-        /* ignore */
+        if (!cancelled && hostRef.current === host) {
+          let storedProof: string | null = null;
+          try {
+            storedProof = sellerPlanBrowserReadProof(host, sessionStorage);
+          } catch {
+            storedProof = null;
+          }
+          if (storedProof) {
+            setStatusUnknown(true);
+            setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+          }
+        }
       }
     })();
     return () => {
@@ -204,21 +233,30 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       });
       const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
       if (hostRef.current !== startedHost) return;
-      if (statusRes.ok && status.active === true) {
+      if (!sellerPlanGrantStatusKnown(statusRes, status)) {
+        setStatusUnknown(true);
+        setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+        return;
+      }
+      setStatusUnknown(false);
+      if (status.active === true) {
         setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
         setMessage(sellerPlanGrantAlreadyActiveMessage());
         return;
       }
       await loadQuote();
     } catch {
-      if (hostRef.current === startedHost) setMessage("Could not confirm the proof.");
+      if (hostRef.current === startedHost) {
+        setStatusUnknown(true);
+        setMessage(SELLER_PLAN_STATUS_UNKNOWN_MESSAGE);
+      }
     } finally {
       setBusy(false);
     }
   }, [host, loadQuote, phase, token]);
 
   const pay = useCallback(async () => {
-    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current) return;
+    if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current || statusUnknown) return;
     const startedHost = host;
     const eth = browserEthProvider();
     if (!eth) {
@@ -250,6 +288,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       if (result.kind === "error") {
+        if (result.message === SELLER_PLAN_STATUS_UNKNOWN_MESSAGE) setStatusUnknown(true);
         setMessage(result.message);
         return;
       }
@@ -262,7 +301,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       payInFlight.current = false;
       setBusy(false);
     }
-  }, [account, busy, host, phase, quotedAtomic, token]);
+  }, [account, busy, host, phase, quotedAtomic, statusUnknown, token]);
 
   const wellKnown = sellerPlanWellKnownDisplay(host);
   const priceLine = quotedAtomic ? priceLabelFromAtomic(quotedAtomic) : null;
@@ -327,7 +366,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
                   Price for 30 days on Base: <strong>{priceLine}</strong>
                 </p>
               ) : null}
-              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic} onClick={() => void pay()}>
+              <button type="button" className={buttonClass()} disabled={busy || !account || !quotedAtomic || statusUnknown} onClick={() => void pay()}>
                 Sign payment on Base
               </button>
             </>

@@ -149,6 +149,17 @@ export function sellerPlanGrantAlreadyActiveMessage(): string {
   return "This seller plan is already active for this host.";
 }
 
+/** Status GET did not return 200 with a boolean active field. Do not quote or sign. */
+export const SELLER_PLAN_STATUS_UNKNOWN_MESSAGE =
+  "状態を確かめられませんでした。少し待ってからもう一度";
+
+export function sellerPlanGrantStatusKnown(
+  statusRes: { ok: boolean },
+  status: SellerPlanGrantStatusBody,
+): status is SellerPlanGrantStatusBody & { active: boolean } {
+  return statusRes.ok && typeof status.active === "boolean";
+}
+
 export function sellerPlanProofUrl(): string {
   return SELLER_PLAN_PROOF_PATH;
 }
@@ -387,12 +398,20 @@ export async function runSellerPlanBrowserPay(input: {
     return { kind: "error", message: "The quoted price changed or is out of range. Refresh the page and try again." };
   }
   const fetchImpl = input.fetchImpl ?? fetch;
-  const statusRes = await fetchImpl(sellerPlanGrantStatusUrl(input.host), {
-    method: "GET",
-    headers: sellerPlanGrantStatusHeaders(input.proofToken),
-  });
+  let statusRes: Response;
+  try {
+    statusRes = await fetchImpl(sellerPlanGrantStatusUrl(input.host), {
+      method: "GET",
+      headers: sellerPlanGrantStatusHeaders(input.proofToken),
+    });
+  } catch {
+    return { kind: "error", message: SELLER_PLAN_STATUS_UNKNOWN_MESSAGE };
+  }
   const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
-  if (statusRes.ok && status.active === true) {
+  if (!sellerPlanGrantStatusKnown(statusRes, status)) {
+    return { kind: "error", message: SELLER_PLAN_STATUS_UNKNOWN_MESSAGE };
+  }
+  if (status.active === true) {
     return {
       kind: "active",
       message: sellerPlanGrantAlreadyActiveMessage(),
