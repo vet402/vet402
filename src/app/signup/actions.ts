@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { getClientIp } from "@/lib/api/ip-rate-limit";
 import { dashboardCookieOptions } from "@/lib/dashboard/session";
 import { runSignup } from "@/lib/dashboard/signup-core";
+import { requestOriginFromHeaders } from "@/lib/site-url";
 
 // 2026-08-06 (UX audit item 7 — progressive enhancement).
 // A Server Action drives the SAME <form> as the JS fetch path. React renders
@@ -50,6 +51,7 @@ export async function signupAction(
       ref: refRaw || undefined,
     },
     ip,
+    { siteUrl: requestOriginFromHeaders(requestHeaders) },
   );
 
   if (!result.ok) {

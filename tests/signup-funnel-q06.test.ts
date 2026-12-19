@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  SIGNUP_FIRST_CALL_RESOURCE_ID,
+  SIGNUP_FIRST_CALL_SAMPLE_URL,
   docsKeyedDecisionCurl,
-  signupFirstResourceDecisionCurl,
+  keyedFirstCallDecisionCurl,
 } from "@/lib/docs/signup-first-call";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
@@ -20,21 +20,20 @@ function assertPublicEnglish(text: string, label: string) {
   assert.doesNotMatch(text, /;/, label);
 }
 
-test("signupFirstResourceDecisionCurl embeds the issued key and hits payer decision", () => {
+test("keyedFirstCallDecisionCurl embeds the issued key and hits decision?url=", () => {
   const key = "vouch_test_key_abc";
-  const curl = signupFirstResourceDecisionCurl(key, "https://vet402.com/api/v1");
+  const curl = keyedFirstCallDecisionCurl(key, "https://vet402.com");
   assert.match(curl, /Authorization: Bearer vouch_test_key_abc/);
-  assert.match(curl, new RegExp(`/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision\\?role=payer`));
+  assert.match(curl, /\/api\/v1\/decision\?url=/);
+  assert.ok(curl.includes(encodeURIComponent(SIGNUP_FIRST_CALL_SAMPLE_URL)));
   assert.doesNotMatch(curl, /\/payees\/.*\/score/);
+  assert.doesNotMatch(curl, /\/resources\//);
 });
 
-test("post-signup success starts with resource decision and restores billing and keys links", () => {
+test("post-signup success wires FirstCallSnippets and billing and keys links", () => {
   const client = read("src/app/signup/SignupPageClient.tsx");
-  assert.match(
-    client,
-    /baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb\/decision\?role=payer/,
-  );
-  assert.match(client, /Read a resource decision/);
+  assert.match(client, /FirstCallSnippets apiKey=\{apiKey\}/);
+  assert.match(client, /Make a first keyed call/);
   const successStart = client.indexOf("if (apiKey)");
   const success = client.slice(successStart, client.indexOf("  return (\n    <main", successStart + 1));
   assert.match(success, /href="\/docs\/api"/);
@@ -77,7 +76,7 @@ test("docs quickstart lists a keyed decision with a signup link before resolve",
   assert.match(docs, /href="\/signup"/);
   const curl = docsKeyedDecisionCurl("https://vet402.com");
   assert.match(curl, /\$VET402_API_KEY/);
-  assert.match(curl, new RegExp(`/resources/${SIGNUP_FIRST_CALL_RESOURCE_ID}/decision\\?role=payer`));
+  assert.match(curl, /\/api\/v1\/decision\?url=/);
   assert.doesNotMatch(curl, /\/payees\/.*\/score/);
   const introEnd = docs.indexOf("1. Check an x402 seller", qs);
   const intro = docs.slice(qs, introEnd);
@@ -85,13 +84,12 @@ test("docs quickstart lists a keyed decision with a signup link before resolve",
   assert.match(intro, /Step 2 needs a free API key/);
 });
 
-test("funnel step budget: form needs email, terms, submit, then one decision curl copy", () => {
+test("funnel step budget: form needs email, terms, submit, then first-call snippets", () => {
   const client = read("src/app/signup/SignupPageClient.tsx");
   const form = client.slice(client.indexOf("<form"), client.indexOf("</form>") + "</form>".length);
   assert.match(form, /name="email"/);
   assert.match(form, /name="acceptedTerms"/);
   assert.equal((form.match(/type="submit"/g) ?? []).length, 1);
-  assert.match(client, /Authorization: Bearer \$\{apiKey\}/);
-  assert.match(client, /decision\?role=payer/);
+  assert.match(client, /FirstCallSnippets/);
   assert.equal((client.match(/<h2 className="sec-head">/g) ?? []).length, 1, "success view exposes one numbered action");
 });
