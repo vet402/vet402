@@ -77,7 +77,6 @@ export async function loadBucketAggregate(
 
   const tagsByEndpoint = new Map<string, Set<CapabilityTag>>();
   for (const row of tagRows) {
-    if (row.useBucket !== input.use_bucket) continue;
     const set = tagsByEndpoint.get(row.endpointId) ?? new Set();
     set.add(row.useBucket as CapabilityTag);
     tagsByEndpoint.set(row.endpointId, set);
@@ -147,10 +146,10 @@ export async function loadBucketAggregate(
         };
       });
 
-    const settledEndpoints = new Set(
-      purchaseRows.filter((r) => r.status === "settled" && networkMatches(r.network, input.network)).map((r) => r.endpointId),
+    const settledRowsFiltered = purchaseRows.filter(
+      (r) => r.status === "settled" && networkMatches(r.network, input.network),
     );
-    distinct_settled_30d = settledEndpoints.size;
+    distinct_settled_30d = new Set(settledRowsFiltered.map((r) => r.endpointId)).size;
   }
 
   const protectOrigins = new Set<string>();

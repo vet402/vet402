@@ -14,6 +14,28 @@ test("network filter omits listings without network when filter is set", () => {
   assert.equal(networkMatches(null, null), true);
 });
 
+test("counterexample A: operator market-data tag blocks weather inference on forecast URL", () => {
+  const tags = new Map<string, Set<CapabilityTag>>([["w-tagged", new Set<CapabilityTag>(["market-data"])]]);
+  const ep = {
+    id: "w-tagged",
+    resourceUrl: "https://vendor.example/v1/weather/forecast",
+    description: null,
+  };
+  assert.equal(matchesBucket(ep, "weather", tags), false);
+  assert.equal(matchesBucket(ep, "market-data", tags), true);
+});
+
+test("counterexample B: operator embedding tag blocks exa web-search inference", () => {
+  const tags = new Map<string, Set<CapabilityTag>>([["exa-tagged", new Set<CapabilityTag>(["embedding"])]]);
+  const ep = {
+    id: "exa-tagged",
+    resourceUrl: "https://api.vendor.example/v1/exa/search",
+    description: null,
+  };
+  assert.equal(matchesBucket(ep, "web-search", tags), false);
+  assert.equal(matchesBucket(ep, "embedding", tags), true);
+});
+
 test("originsExclusive drops hosts that also list another use bucket", () => {
   const tags = new Map<string, Set<CapabilityTag>>();
   const endpoints = [

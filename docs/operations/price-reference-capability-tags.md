@@ -34,7 +34,7 @@ When finished: `cd - && git worktree remove /tmp/vet402-cap-tags`.
 
 - Rows are optional. An empty table does not break the API: inference still assigns buckets.
 - To curate a listing, insert `(endpoint_id, use_bucket)` where `use_bucket` is one of the 16 tags in `src/lib/discovery/capability-tags.ts`.
-- Tags on an endpoint override inference for `get_price_reference` when the tag matches the requested bucket.
+- When an endpoint has any curated tag rows, inference is disabled for that listing. It is included only if the requested `use_bucket` is among those tags. Listings tagged for other buckets only are excluded even when the URL would infer the requested bucket.
 
 ## Rollback
 

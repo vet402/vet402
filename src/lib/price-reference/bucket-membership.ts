@@ -28,8 +28,9 @@ export function matchesBucket(
   tagsByEndpoint: Map<string, Set<CapabilityTag>>,
 ): boolean {
   const curated = tagsByEndpoint.get(ep.id);
+  if (curated && curated.size > 0) return curated.has(useBucket);
   const inferred = inferUseBucket(ep.resourceUrl, ep.description);
-  return curated?.has(useBucket) === true || (!curated?.size && inferred === useBucket);
+  return inferred === useBucket;
 }
 
 /** Origins whose every active listing maps only to useBucket (all networks). */
