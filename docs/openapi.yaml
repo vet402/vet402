@@ -9682,13 +9682,14 @@ components:
         - origin_allowed
         - requires_refundability
         - reason_code
+        - retryable
         - checked_at
       properties:
         valid: { type: boolean }
         revoked: { type: boolean, nullable: true }
         within_budget: { type: boolean, nullable: true }
         origin_allowed: { type: boolean, nullable: true }
-        requires_refundability: { type: boolean }
+        requires_refundability: { type: boolean, nullable: true }
         reason_code:
           type: string
           enum:
@@ -9700,6 +9701,12 @@ components:
             - mandate_origin_disallowed
             - mandate_zk_proof_invalid
             - revocation_check_unavailable
+            - mandate_budget_unverified
+            - mandate_nonce_reused
+            - mandate_nonce_check_unavailable
+            - mandate_not_yet_valid
+            - mandate_datetime_invalid
+        retryable: { type: boolean }
         checked_at: { type: string, format: date-time }
     AgentTrustProfileV1:
       type: object

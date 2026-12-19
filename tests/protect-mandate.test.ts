@@ -123,6 +123,7 @@ test("zk_range_proof over cap still returns mandate_zk_proof_invalid until a rea
 });
 
 test("expired mandate rejected", async () => {
+  armLaterChecks();
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({
     amountBase: 1n,

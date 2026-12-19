@@ -25,6 +25,7 @@
         "origin_allowed",
         "requires_refundability",
         "reason_code",
+        "retryable",
         "checked_at"
       ],
       "properties": {
@@ -32,7 +33,7 @@
         "revoked": { "type": ["boolean", "null"] },
         "within_budget": { "type": ["boolean", "null"] },
         "origin_allowed": { "type": ["boolean", "null"] },
-        "requires_refundability": { "type": "boolean" },
+        "requires_refundability": { "type": ["boolean", "null"] },
         "reason_code": {
           "type": "string",
           "enum": [
@@ -43,9 +44,15 @@
             "mandate_budget_exceeded",
             "mandate_origin_disallowed",
             "mandate_zk_proof_invalid",
-            "revocation_check_unavailable"
+            "revocation_check_unavailable",
+            "mandate_budget_unverified",
+            "mandate_nonce_reused",
+            "mandate_nonce_check_unavailable",
+            "mandate_not_yet_valid",
+            "mandate_datetime_invalid"
           ]
         },
+        "retryable": { "type": "boolean" },
         "checked_at": { "type": "string", "format": "date-time" }
       }
     }

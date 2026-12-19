@@ -9,9 +9,11 @@ import {
   recoverMandateSigner,
 } from "./eip712";
 import { verifyMandateIssuer } from "./issuer";
-import { consumeMandateNonce } from "./nonce-store";
+import { consumeMandateNonce, peekMandateNonce } from "./nonce-store";
+import { verifyMandateZkRange } from "./zk";
 import type { MandateV1, VerifyMandateResponse } from "./types";
 import { mandateV1Schema, verifyMandateInputSchema } from "./types";
+import type { VerifyMandateReasonCode } from "./reason-codes";
 
 export { minimalBudgetCommitment, allowedOriginsHashForTargetOrigin };
 
@@ -25,8 +27,9 @@ function failure(
     revoked: partial.revoked ?? null,
     within_budget: partial.within_budget ?? null,
     origin_allowed: partial.origin_allowed ?? null,
-    requires_refundability: partial.requires_refundability ?? false,
+    requires_refundability: partial.requires_refundability ?? null,
     reason_code: partial.reason_code,
+    retryable: partial.retryable ?? false,
     checked_at: at.toISOString(),
   };
 }
@@ -39,11 +42,12 @@ function success(mandate: MandateV1, at: Date): VerifyMandateResponse {
     origin_allowed: true,
     requires_refundability: mandate.requires_refundability,
     reason_code: "mandate_valid",
+    retryable: false,
     checked_at: at.toISOString(),
   };
 }
 
-function checkOrigin(mandate: MandateV1, targetOrigin: string): boolean | null {
+function checkOrigin(mandate: MandateV1, targetOrigin: string): boolean {
   if (mandate.allowed_origins_hash === null) return false;
   const hash = allowedOriginsHashForTargetOrigin(targetOrigin);
   return hash.toLowerCase() === mandate.allowed_origins_hash.toLowerCase();
@@ -71,148 +75,128 @@ export async function verifyMandate(
   if (!mandateParsed.success) return { error: "invalid_input" };
   const mandate = mandateParsed.data;
   const at = options.now ?? new Date();
+
+  // Stage: signature and issuer. Non-eip155 cannot recover EIP-712 or check refundability.
   if (parseEvmChainId(mandate.chain_id) === null) {
     return failure({ reason_code: "mandate_signature_invalid" }, at);
   }
-
-  const issued = Date.parse(mandate.issued_at);
-  const expires = Date.parse(mandate.expires_at);
-  // SPEC_GAP: spec_v2.2.md §4.4 lines 880-891 have no not-yet-valid or invalid-datetime code.
-  if (!Number.isFinite(issued) || !Number.isFinite(expires)) {
-    return failure(
-      {
-        reason_code: "mandate_datetime_invalid",
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
-  }
-  if (issued > at.getTime()) {
-    return failure(
-      {
-        reason_code: "mandate_not_yet_valid",
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
-  }
-  if (at.getTime() >= expires) {
-    return failure(
-      {
-        reason_code: "mandate_expired",
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
-  }
-
   const recovered = await recoverMandateSigner(mandate);
   const issuerOk = await verifyMandateIssuer(mandate);
-  // Production issuer check is fail-closed (SPEC_GAP). A recovered delegate
-  // signature is never treated as issuer approval.
   if (!issuerOk || recovered === null) {
-    return failure(
-      {
-        reason_code: "mandate_signature_invalid",
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
+    return failure({ reason_code: "mandate_signature_invalid" }, at);
   }
   if (recovered.toLowerCase() === delegateAddress(mandate).toLowerCase()) {
+    return failure({ reason_code: "mandate_signature_invalid" }, at);
+  }
+
+  // Stage: datetime. SPEC_GAP codes: mandate_datetime_invalid, mandate_not_yet_valid.
+  const issued = Date.parse(mandate.issued_at);
+  const expires = Date.parse(mandate.expires_at);
+  if (!Number.isFinite(issued) || !Number.isFinite(expires)) {
+    return failure({ reason_code: "mandate_datetime_invalid" }, at);
+  }
+  if (issued > at.getTime()) {
+    return failure({ reason_code: "mandate_not_yet_valid" }, at);
+  }
+  if (at.getTime() >= expires) {
+    return failure({ reason_code: "mandate_expired" }, at);
+  }
+
+  // Stage: revocation fetch.
+  const rev = await checkMandateRevoked(mandate, options.revocationFetcher);
+  if (rev.unavailable) {
+    return failure({ reason_code: "revocation_check_unavailable", retryable: true }, at);
+  }
+  if (rev.revoked) {
+    return failure({ reason_code: "mandate_revoked", revoked: true }, at);
+  }
+
+  // Stage: nonce peek. Consume only after every later stage passes.
+  const noncePeek = await peekMandateNonce(mandate.chain_id, mandate.nonce);
+  if (noncePeek === "unavailable") {
     return failure(
-      {
-        reason_code: "mandate_signature_invalid",
-        requires_refundability: mandate.requires_refundability,
-      },
+      { reason_code: "mandate_nonce_check_unavailable", revoked: false, retryable: true },
       at,
     );
   }
+  if (noncePeek === "reused") {
+    return failure({ reason_code: "mandate_nonce_reused", revoked: false }, at);
+  }
 
+  // Stage: origin.
   const originOk = checkOrigin(mandate, target_origin);
-  if (originOk === false) {
+  if (!originOk) {
     return failure(
       {
         reason_code: "mandate_origin_disallowed",
+        revoked: false,
         origin_allowed: false,
-        within_budget: null,
-        revoked: null,
-        requires_refundability: mandate.requires_refundability,
       },
       at,
     );
   }
 
+  // Stage: budget (none / zk).
   let withinBudget: boolean;
   if (mandate.disclosure_mode === "minimal" && mandate.proof_system === "none") {
     withinBudget = checkMinimalBudget(mandate, requested_amount_base);
+    if (!withinBudget) {
+      return failure(
+        {
+          reason_code: "mandate_budget_unverified",
+          revoked: false,
+          origin_allowed: true,
+          within_budget: null,
+        },
+        at,
+      );
+    }
   } else if (mandate.disclosure_mode === "zk_range_proof") {
-    // SPEC_GAP: spec_v2.2.md §4.4 lines 785-788 select groth16_bn254, but no
-    // real verifier or verification key is specified. Fail closed. Closest
-    // listed code: mandate_zk_proof_invalid (lines 889). Over-cap zk also
-    // returns this code until a real verifier exists.
-    return failure(
-      {
-        reason_code: "mandate_zk_proof_invalid",
-        origin_allowed: originOk,
-        within_budget: false,
-        revoked: null,
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
+    const zk = await verifyMandateZkRange(mandate, requested_amount_base);
+    if (zk === "unavailable" || zk.ok === false) {
+      return failure(
+        {
+          reason_code: "mandate_zk_proof_invalid",
+          revoked: false,
+          origin_allowed: true,
+          within_budget: null,
+        },
+        at,
+      );
+    }
+    if (!zk.within_budget) {
+      return failure(
+        {
+          reason_code: "mandate_budget_exceeded",
+          revoked: false,
+          origin_allowed: true,
+          within_budget: false,
+        },
+        at,
+      );
+    }
+    withinBudget = true;
   } else {
     return failure(
       {
         reason_code: "mandate_zk_proof_invalid",
-        origin_allowed: originOk,
-        within_budget: false,
-        revoked: null,
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
-  }
-
-  if (!withinBudget) {
-    // SPEC_GAP: spec_v2.2.md §4.4 line 58 asks for "within cap", but minimal
-    // + proof_system none hides the cap. hash(nonce, requested) can confirm
-    // an exact-amount mandate. A mismatch cannot tell under-cap from over-cap.
-    // Closest listed code would be mandate_budget_exceeded (line 887), which
-    // is false for requested 400000 against a 500000 commitment.
-    return failure(
-      {
-        reason_code: "mandate_budget_unverified",
-        origin_allowed: originOk,
+        revoked: false,
+        origin_allowed: true,
         within_budget: null,
-        revoked: null,
-        requires_refundability: mandate.requires_refundability,
       },
       at,
     );
   }
 
-  const rev = await checkMandateRevoked(mandate, options.revocationFetcher);
-  if (rev.unavailable) {
+  // Stage: refundability. eip155 signed field is the check. Other chains never reach here.
+  if (parseEvmChainId(mandate.chain_id) === null) {
     return failure(
       {
-        reason_code: "revocation_check_unavailable",
-        origin_allowed: originOk,
-        within_budget: true,
-        revoked: null,
-        requires_refundability: mandate.requires_refundability,
-      },
-      at,
-    );
-  }
-  if (rev.revoked) {
-    return failure(
-      {
-        reason_code: "mandate_revoked",
-        origin_allowed: originOk,
-        within_budget: true,
-        revoked: true,
-        requires_refundability: mandate.requires_refundability,
+        reason_code: "mandate_signature_invalid" as VerifyMandateReasonCode,
+        revoked: false,
+        origin_allowed: true,
+        within_budget: withinBudget,
+        requires_refundability: null,
       },
       at,
     );
@@ -220,28 +204,24 @@ export async function verifyMandate(
 
   const nonceStatus = await consumeMandateNonce(mandate.chain_id, mandate.nonce);
   if (nonceStatus === "unavailable") {
-    // SPEC_GAP: §4.4 has no retryable nonce-store failure code. Response
-    // schema lines 863-893 also have no retryable field.
     return failure(
       {
         reason_code: "mandate_nonce_check_unavailable",
-        origin_allowed: originOk,
-        within_budget: true,
         revoked: false,
-        requires_refundability: mandate.requires_refundability,
+        origin_allowed: true,
+        within_budget: true,
+        retryable: true,
       },
       at,
     );
   }
   if (nonceStatus === "reused") {
-    // SPEC_GAP: §4.4 line 885 lists mandate_revoked, which is a different event.
     return failure(
       {
         reason_code: "mandate_nonce_reused",
-        origin_allowed: originOk,
-        within_budget: true,
         revoked: false,
-        requires_refundability: mandate.requires_refundability,
+        origin_allowed: true,
+        within_budget: true,
       },
       at,
     );

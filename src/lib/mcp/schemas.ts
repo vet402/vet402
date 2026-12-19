@@ -1120,8 +1120,9 @@ export const verifyMandateOutput = z
     revoked: z.boolean().nullable(),
     within_budget: z.boolean().nullable(),
     origin_allowed: z.boolean().nullable(),
-    requires_refundability: z.boolean(),
+    requires_refundability: z.boolean().nullable(),
     reason_code: verifyMandateReasonCodeSchema,
+    retryable: z.boolean(),
     checked_at: iso,
   })
   .strict();

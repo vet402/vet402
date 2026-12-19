@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VERIFY_MANDATE_REASON_CODES } from "./reason-codes";
 
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 const hex40 = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
@@ -46,32 +47,18 @@ export const mandateV1Schema = z
 
 export type MandateV1 = z.infer<typeof mandateV1Schema>;
 
-export const verifyMandateReasonCodeSchema = z.enum([
-  "mandate_valid",
-  "mandate_expired",
-  "mandate_revoked",
-  "mandate_signature_invalid",
-  "mandate_budget_exceeded",
-  "mandate_origin_disallowed",
-  "mandate_zk_proof_invalid",
-  "revocation_check_unavailable",
-  // SPEC_GAP: spec_v2.2.md §4.4 lines 880-891 list none of the codes below.
-  "mandate_budget_unverified",
-  "mandate_nonce_reused",
-  "mandate_nonce_check_unavailable",
-  "mandate_not_yet_valid",
-  "mandate_datetime_invalid",
-]);
+export const verifyMandateReasonCodeSchema = z.enum(VERIFY_MANDATE_REASON_CODES);
 
-export type VerifyMandateReasonCode = z.infer<typeof verifyMandateReasonCodeSchema>;
+export type { VerifyMandateReasonCode } from "./reason-codes";
 
 export type VerifyMandateResponse = {
   valid: boolean;
   revoked: boolean | null;
   within_budget: boolean | null;
   origin_allowed: boolean | null;
-  requires_refundability: boolean;
-  reason_code: VerifyMandateReasonCode;
+  requires_refundability: boolean | null;
+  reason_code: z.infer<typeof verifyMandateReasonCodeSchema>;
+  retryable: boolean;
   checked_at: string;
 };
 

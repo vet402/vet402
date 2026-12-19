@@ -410,6 +410,7 @@ test("review r3 mid2: nonce store exception is retryable unavailable, revoked fa
 });
 
 test("review r3 low1: issued_at in 2099 is not mandate_expired", async () => {
+  setMandateIssuerVerifierForTests(async () => true);
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({
     amountBase: 1n,
@@ -431,6 +432,7 @@ test("review r3 low1: issued_at in 2099 is not mandate_expired", async () => {
 });
 
 test("review r3 low1: unparseable issued_at is not mandate_expired", async () => {
+  setMandateIssuerVerifierForTests(async () => true);
   setMandateRevocationFetcherForTests(emptyRevocations);
   const mandate = await buildMinimalExactMandate({
     amountBase: 1n,
