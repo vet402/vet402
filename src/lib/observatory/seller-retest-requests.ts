@@ -983,6 +983,60 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-20",
     amountUnits: "150000",
   },
+  // 無料の測り直し（2026-12-20 売り手のメール・zaptoll.com・design partner として不足と壊れた所を知りたい）。
+  // 対象は https://zaptoll.com/.well-known/x402 の manifest にある GET の 4 件。今回の URL は、2026-12-20 に未払いで読んだ
+  // 各 402 の例をそのまま: token-verdict は extensions.bazaar.info.input.queryParams（本文に example.request が無い）、
+  // 他の 3 件は本文の example.request。例付きの要求でも 402 は同じ条件: Base USDC の exact（extra.name "USD Coin" / version "2"）・
+  // payTo 0xC37944C2…（EIP-55 一致）・maxTimeoutSeconds 60。本文は x402Version 1（maxAmountRequired）、PAYMENT-REQUIRED は v2。
+  // 入れないもの: /x402/slipcheck は POST で領収書の画像（base64）が要る。/x402/fieldpanel/* は 2〜10 USDC で 1 件の線（0.25 USDC）を超える。
+  // /v1/* は accepts が空（ZapToll の API キーとクレジットで払う）で 402 の支払いが無い。
+  // zaptoll.com は vet402 の台帳に delivered の行が無い（実績のない売り手）。4 件とも 1 件 $0.10 の枠の内側。
+  // 4 件の合計 0.076 USDC。受取先の日次 $2・登録ドメインの日次 $3・実績のない売り手の日次 $3 の内側。期限は依頼日の 1 か月後。
+  // 表の末尾に置く（Celo の feed の塊の位置は tests が固定）。
+  {
+    id: "zaptoll-2026-12-20-token-verdict",
+    requestedOn: "2026-12-20",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/token-verdict?address=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN&chain=solana",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-20",
+    amountUnits: "20000",
+  },
+  {
+    id: "zaptoll-2026-12-20-property-lookup",
+    requestedOn: "2026-12-20",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/property-lookup?address=350+5th+Ave%2C+New+York%2C+NY+10118",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-20",
+    amountUnits: "50000",
+  },
+  {
+    id: "zaptoll-2026-12-20-stock-quote",
+    requestedOn: "2026-12-20",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/stock-quote?tickers=NVDA%2CAAPL",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-20",
+    amountUnits: "3000",
+  },
+  {
+    id: "zaptoll-2026-12-20-crypto-quote",
+    requestedOn: "2026-12-20",
+    sellerDomain: "zaptoll.com",
+    url: "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xC37944C2d2328e7F3409b5feB9B21A2c762dC2dD",
+    expiresOn: "2027-01-20",
+    amountUnits: "3000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
