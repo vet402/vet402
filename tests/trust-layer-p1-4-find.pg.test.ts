@@ -139,7 +139,8 @@ if (!TEST_DB) {
     if (typeof all === "string") return;
     assert.equal(all.sellers.length, 2);
 
-    // Structured next_action is emitted only when both P1-4 flags are on.
+    // protect_supported is a blend-on filter (D05). Structured next_action needs both funnel flags.
+    setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
     setEnv("VET402_PROTECT_PAY_FUNNEL_ENABLED", "true");
     setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
     const filtered = await findSellers(deps, { query, limit: 10, protect_supported: true });
@@ -224,6 +225,7 @@ if (!TEST_DB) {
       db,
     };
 
+    setEnv("PROTECT_RANKING_BLEND_ENABLED", "true");
     const mcpFiltered = await findSellers(deps as never, { query, limit: 10, protect_supported: true });
     assert.notEqual(typeof mcpFiltered, "string");
     if (typeof mcpFiltered === "string") return;
