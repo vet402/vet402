@@ -38,11 +38,26 @@ export const AUDIT_RULES = [
         fixFirstKey: "price_mismatch",
     },
     {
-        id: "pricing_from_request",
+        id: "payto_from_request",
         severity: "high",
-        fix: "Take payTo, asset, network and amount from catalog or env, not from the incoming request.",
+        fix: "Set payTo from seller config or env, not from req body, query, params, headers or parsed JSON on the request.",
+        learnMoreUrl: METHODOLOGY,
+        fixFirstKey: "payto_mismatch",
+    },
+    {
+        id: "price_from_request",
+        severity: "high",
+        fix: "Set amount, maxAmountRequired, price, asset and network from catalog or env, not from the incoming request.",
         learnMoreUrl: METHODOLOGY,
         fixFirstKey: "price_mismatch",
+    },
+    {
+        id: "pricing_from_request",
+        severity: "high",
+        fix: "Retired rule id. Use payto_from_request and price_from_request: bind payTo and price in seller code, not from the request.",
+        learnMoreUrl: METHODOLOGY,
+        fixFirstKey: "price_mismatch",
+        supersededBy: ["payto_from_request", "price_from_request"],
     },
     {
         id: "testnet_left_in_config",
@@ -101,6 +116,26 @@ export const AUDIT_RULES = [
     },
 ];
 const META_BY_ID = new Map(AUDIT_RULES.map((r) => [r.id, r]));
+const LEGACY_PRICING_ID = "pricing_from_request";
+const PRICING_SUCCESSORS = ["payto_from_request", "price_from_request"];
+/** Expand a configured rule id (ignore list, fail-on, SARIF filters) to ids used by the scanner. */
+export function expandAuditRuleFilter(ruleId) {
+    if (ruleId === LEGACY_PRICING_ID)
+        return PRICING_SUCCESSORS;
+    return [ruleId];
+}
+/** True when a finding satisfies a configured rule id, including the retired pricing alias. */
+export function auditFindingMatchesRule(findingId, filterRuleId) {
+    if (filterRuleId === findingId)
+        return true;
+    if (filterRuleId === LEGACY_PRICING_ID) {
+        return findingId === LEGACY_PRICING_ID || PRICING_SUCCESSORS.includes(findingId);
+    }
+    return false;
+}
+export function legacyPricingRuleId() {
+    return LEGACY_PRICING_ID;
+}
 export function ruleMeta(id) {
     return META_BY_ID.get(id);
 }
