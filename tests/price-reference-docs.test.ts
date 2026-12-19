@@ -64,10 +64,11 @@ test("OpenAPI and API list name the USD-readable listing floor from the implemen
   const { apiDocEndpoints } = await import("@/lib/docs/api-endpoints-data");
   const card = apiDocEndpoints().find((e) => e.path.startsWith("/api/v1/price-reference?"));
   assert.ok(card, "price-reference API list card");
-  assert.match(card!.note, new RegExp(`listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N}`));
-  assert.match(card!.note, new RegExp(`distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}`));
+  const note = String(card!.note);
+  assert.match(note, new RegExp(`listings_n is below ${PRICE_REFERENCE_MIN_LISTINGS_N}`));
+  assert.match(note, new RegExp(`distinct_settled_30d is below ${PRICE_REFERENCE_MIN_DISTINCT_SETTLED_30D}`));
   assert.match(
-    card!.note,
+    note,
     new RegExp(`at least ${PRICE_REFERENCE_MIN_USD_READABLE_LISTINGS} listing[s]? .*USD-readable`, "i"),
   );
 });
