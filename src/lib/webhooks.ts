@@ -551,6 +551,7 @@ async function deliverOne(
   const headers = {
     "Content-Type": "application/json",
     "Vouch-Signature": signature,
+    "X-Vet402-Signature": signature,
     "User-Agent": "vouch-webhooks/1",
   };
   const ok = webhookDeliveryForTests?.post

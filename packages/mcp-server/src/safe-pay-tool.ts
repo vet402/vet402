@@ -156,7 +156,8 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     const headers: Record<string, string> = {};
     if (input.body !== undefined) headers["content-type"] = input.contentType ?? "application/json";
     const init: RequestInit = { method, ...(input.body !== undefined && method !== "GET" ? { body: input.body, headers } : {}) };
-    const rawKey = deps.env.VOUCH_API_KEY;
+    // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
+    const rawKey = deps.env["VET402_API_KEY"] ?? deps.env["VOUCH_API_KEY"];
     const result = await safePay(input.url, init, {
       account: deps.signer,
       maxUsd,
