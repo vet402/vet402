@@ -45,7 +45,10 @@ export async function sellerPlanSchemaReadyOn(db: ReadyExec): Promise<boolean> {
          )
          -- 2026-12-14 再監査 新5: 同時の 2 本目を止める関所（部分一意索引）と、トークンを上書きしない主キーが無い表では払わせない。
          AND to_regclass('public.seller_plan_authorizations_one_open_per_host') IS NOT NULL
-         AND to_regclass('public.seller_plan_browser_refused_nonces') IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = 'seller_plan_proofs' AND column_name = 'token_hash'
+         )
          AND EXISTS (
            SELECT 1 FROM information_schema.key_column_usage k
            JOIN information_schema.table_constraints t
@@ -85,8 +88,14 @@ async function defaultDeps(nowMs: number): Promise<SellerPlanDeps | null> {
   };
 }
 
+const grantStatusHeaders = { ...noStore, Vary: "x-vet402-seller-plan-proof" } as const;
+
 function notReady(): NextResponse {
   return NextResponse.json({ error: "seller_plan_not_ready" }, { status: 503, headers: noStore });
+}
+
+function grantStatusNotReady(): NextResponse {
+  return NextResponse.json({ error: "seller_plan_not_ready" }, { status: 503, headers: grantStatusHeaders });
 }
 
 function unavailable(error: unknown): NextResponse {
@@ -114,10 +123,16 @@ export async function handleSellerPlanHttp(request: NextRequest, override?: Sell
 export async function handleSellerPlanGrantStatusHttp(request: NextRequest, override?: SellerPlanDeps): Promise<NextResponse> {
   try {
     const deps = override ?? (await defaultDeps(Date.now()));
-    if (!deps) return notReady();
-    return await handleSellerPlanGrantStatus(request, deps);
+    if (!deps) return grantStatusNotReady();
+    const response = await handleSellerPlanGrantStatus(request, deps);
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Vary", "x-vet402-seller-plan-proof");
+    return response;
   } catch (error) {
-    return unavailable(error);
+    const response = unavailable(error);
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Vary", "x-vet402-seller-plan-proof");
+    return response;
   }
 }
 

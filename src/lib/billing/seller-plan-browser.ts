@@ -51,6 +51,17 @@ export function sellerPlanBrowserPhaseFromHostState(input: {
   return "idle";
 }
 
+/** Apply an async phase change only when the host that started the work is still on screen. */
+export function sellerPlanBrowserPhaseAfterHostAsync(
+  startedHost: string,
+  currentHost: string,
+  phase: SellerPlanBrowserPhase,
+  action: SellerPlanBrowserPhaseAction,
+): SellerPlanBrowserPhase {
+  if (startedHost !== currentHost) return phase;
+  return transitionSellerPlanBrowserPhase(phase, action);
+}
+
 /** paid is terminal: no action changes phase away from paid. */
 export function transitionSellerPlanBrowserPhase(
   phase: SellerPlanBrowserPhase,
@@ -132,6 +143,10 @@ export function sellerPlanAtomicAmountsEqual(left: string, right: string): boole
 
 export function sellerPlanGrantActiveMessage(periodEnd: string): string {
   return `This seller plan is active until ${periodEnd}.`;
+}
+
+export function sellerPlanGrantAlreadyActiveMessage(): string {
+  return "This seller plan is already active for this host.";
 }
 
 export function sellerPlanProofUrl(): string {
@@ -316,13 +331,11 @@ export function pageAmountMatches402(pageAtomic: string, paymentRequiredBody: Se
 export type SellerPlanGrantStatusBody = {
   host?: string;
   active?: boolean;
-  period_end?: string | null;
-  tier?: string | null;
   amountAtomic?: string | null;
 };
 
 export type SellerPlanBrowserPayResult =
-  | { kind: "active"; periodEnd: string; message: string }
+  | { kind: "active"; periodEnd?: string; message: string }
   | { kind: "settled"; body: { ok?: boolean; charged?: boolean | "unknown"; error?: string; period_end?: string } }
   | { kind: "error"; message: string };
 
@@ -357,11 +370,10 @@ export async function runSellerPlanBrowserPay(input: {
     headers: sellerPlanGrantStatusHeaders(input.proofToken),
   });
   const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
-  if (statusRes.ok && status.active === true && typeof status.period_end === "string" && status.period_end) {
+  if (statusRes.ok && status.active === true) {
     return {
       kind: "active",
-      periodEnd: status.period_end,
-      message: sellerPlanGrantActiveMessage(status.period_end),
+      message: sellerPlanGrantAlreadyActiveMessage(),
     };
   }
   const quoteRes = await fetchImpl(sellerPlanPayPostUrl(input.host), { method: "POST" });

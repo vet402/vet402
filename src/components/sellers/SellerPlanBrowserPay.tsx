@@ -13,15 +13,16 @@ import {
   sellerPlanBrowserForgetStoredSignature,
   sellerPlanBrowserMayConfirmProof,
   sellerPlanBrowserMayIssueProof,
+  sellerPlanBrowserPhaseAfterHostAsync,
   sellerPlanBrowserPhaseFromHostState,
   sellerPlanBrowserReadProof,
   sellerPlanBrowserRememberProof,
+  sellerPlanGrantAlreadyActiveMessage,
   sellerPlanGrantStatusHeaders,
   sellerPlanGrantStatusUrl,
   sellerPlanProofConfirmUrl,
   sellerPlanProofUrl,
   sellerPlanWellKnownDisplay,
-  transitionSellerPlanBrowserPhase,
   type SellerPlan402Body,
   type SellerPlanBrowserPhase,
   type SellerPlanGrantStatusBody,
@@ -44,6 +45,8 @@ export default function SellerPlanBrowserPay({ host }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const payInFlight = useRef(false);
+  const hostRef = useRef(host);
+  hostRef.current = host;
 
   useEffect(() => {
     setPhase("idle");
@@ -71,7 +74,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           headers: sellerPlanGrantStatusHeaders(storedProof),
         });
         const json = (await res.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
-        if (cancelled) return;
+        if (cancelled || hostRef.current !== host) return;
         const proofAccepted = res.ok && typeof json.active === "boolean";
         const next = sellerPlanBrowserPhaseFromHostState({
           storedProof,
@@ -79,13 +82,13 @@ export default function SellerPlanBrowserPay({ host }: Props) {
           active: json.active === true,
         });
         setPhase(next);
-        if (next === "paid" && typeof json.period_end === "string" && json.period_end) {
-          setMessage(`This seller plan is active until ${json.period_end}.`);
+        if (next === "paid") {
+          setMessage(sellerPlanGrantAlreadyActiveMessage());
         }
         if (next === "proven") {
           const quoteRes = await fetch(`/api/v1/billing/seller-plan?host=${encodeURIComponent(host)}`, { method: "POST" });
           const quoteBody = (await quoteRes.json().catch(() => ({}))) as SellerPlan402Body & { error?: string };
-          if (cancelled) return;
+          if (cancelled || hostRef.current !== host) return;
           if (quoteRes.status === 402) {
             const atomic = amountAtomicFromSellerPlan402(quoteBody);
             if (atomic) setQuotedAtomic(atomic);
@@ -119,15 +122,17 @@ export default function SellerPlanBrowserPay({ host }: Props) {
 
   const issueProof = useCallback(async () => {
     if (!sellerPlanBrowserMayIssueProof(phase)) return;
+    const startedHost = host;
     setBusy(true);
     setMessage(null);
     try {
       const res = await fetch(sellerPlanProofUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ host }),
+        body: JSON.stringify({ host: startedHost }),
       });
       const json = (await res.json().catch(() => ({}))) as { token?: string; error?: string };
+      if (hostRef.current !== startedHost) return;
       if (!res.ok) {
         setMessage(json.error ?? "proof_issue_failed");
         return;
@@ -138,22 +143,24 @@ export default function SellerPlanBrowserPay({ host }: Props) {
       }
       setToken(json.token);
       try {
-        sellerPlanBrowserRememberProof(host, json.token, sessionStorage);
+        sellerPlanBrowserRememberProof(startedHost, json.token, sessionStorage);
       } catch {
         /* ignore */
       }
-      setPhase((p) => transitionSellerPlanBrowserPhase(p, "issue_proof"));
-      funnelEvent("proofIssued", host);
+      setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "issue_proof"));
+      funnelEvent("proofIssued", startedHost);
     } catch {
-      setMessage("Could not issue the proof token.");
+      if (hostRef.current === startedHost) setMessage("Could not issue the proof token.");
     } finally {
       setBusy(false);
     }
   }, [host, phase]);
 
   const loadQuote = useCallback(async (): Promise<(SellerPlan402Body & { x402Version?: number; resource?: unknown }) | null> => {
-    const res = await fetch(`/api/v1/billing/seller-plan?host=${encodeURIComponent(host)}`, { method: "POST" });
+    const startedHost = host;
+    const res = await fetch(`/api/v1/billing/seller-plan?host=${encodeURIComponent(startedHost)}`, { method: "POST" });
     const body = (await res.json().catch(() => ({}))) as SellerPlan402Body & { x402Version?: number; resource?: unknown; error?: string };
+    if (hostRef.current !== startedHost) return null;
     if (res.status === 403 && body.error === "host_not_proven") {
       setMessage("host_not_proven");
       return null;
@@ -173,34 +180,37 @@ export default function SellerPlanBrowserPay({ host }: Props) {
 
   const confirmProof = useCallback(async () => {
     if (!sellerPlanBrowserMayConfirmProof(phase, Boolean(token))) return;
+    const startedHost = host;
     setBusy(true);
     setMessage(null);
     try {
       const res = await fetch(sellerPlanProofConfirmUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ host }),
+        body: JSON.stringify({ host: startedHost }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (hostRef.current !== startedHost) return;
       if (!res.ok) {
         setMessage(json.error ?? "host_not_proven");
         return;
       }
-      setPhase((p) => transitionSellerPlanBrowserPhase(p, "confirm_proof"));
-      funnelEvent("proofConfirmed", host);
-      const statusRes = await fetch(sellerPlanGrantStatusUrl(host), {
+      setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "confirm_proof"));
+      funnelEvent("proofConfirmed", startedHost);
+      const statusRes = await fetch(sellerPlanGrantStatusUrl(startedHost), {
         method: "GET",
         headers: sellerPlanGrantStatusHeaders(token),
       });
       const status = (await statusRes.json().catch(() => ({}))) as SellerPlanGrantStatusBody;
-      if (statusRes.ok && status.active === true && typeof status.period_end === "string" && status.period_end) {
-        setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
-        setMessage(`This seller plan is active until ${status.period_end}.`);
+      if (hostRef.current !== startedHost) return;
+      if (statusRes.ok && status.active === true) {
+        setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
+        setMessage(sellerPlanGrantAlreadyActiveMessage());
         return;
       }
       await loadQuote();
     } catch {
-      setMessage("Could not confirm the proof.");
+      if (hostRef.current === startedHost) setMessage("Could not confirm the proof.");
     } finally {
       setBusy(false);
     }
@@ -208,6 +218,7 @@ export default function SellerPlanBrowserPay({ host }: Props) {
 
   const pay = useCallback(async () => {
     if (!mayRequestPaymentSignature(phase) || !account || !quotedAtomic || busy || payInFlight.current) return;
+    const startedHost = host;
     const eth = browserEthProvider();
     if (!eth) {
       setMessage("No browser wallet found (EIP-1193).");
@@ -224,15 +235,16 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         return;
       }
       const result = await runSellerPlanBrowserPay({
-        host,
+        host: startedHost,
         account,
         phase,
         displayAtomic: quotedAtomic,
         proofToken: token,
         eth,
       });
+      if (hostRef.current !== startedHost) return;
       if (result.kind === "active") {
-        setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
+        setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
         setMessage(result.message);
         return;
       }
@@ -240,11 +252,11 @@ export default function SellerPlanBrowserPay({ host }: Props) {
         setMessage(result.message);
         return;
       }
-      funnelEvent("paid", host);
-      setPhase((p) => transitionSellerPlanBrowserPhase(p, "pay_settled"));
+      funnelEvent("paid", startedHost);
+      setPhase((p) => sellerPlanBrowserPhaseAfterHostAsync(startedHost, hostRef.current, p, "pay_settled"));
       setMessage("Payment received. The seller plan activates when settlement finishes on Base.");
     } catch {
-      setMessage("Signing or payment failed.");
+      if (hostRef.current === startedHost) setMessage("Signing or payment failed.");
     } finally {
       payInFlight.current = false;
       setBusy(false);

@@ -35,6 +35,7 @@ import {
 } from "./seller-plan-terms";
 
 const noStore = { "Cache-Control": "no-store" } as const;
+const grantStatusCache = { "Cache-Control": "no-store", Vary: "x-vet402-seller-plan-proof" } as const;
 const EXPOSE = "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status";
 
 export type SellerFetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -487,18 +488,6 @@ async function grantResponse(c: Ctx, key: AuthorizationKey, tx: string, paymentR
   );
 }
 
-function refusedNonceResponse(): NextResponse {
-  return json(
-    {
-      ok: false,
-      charged: false,
-      error: "seller_plan_signature_refused",
-      detail: "This payment signature was refused earlier and vet402 will not settle it.",
-    },
-    200,
-  );
-}
-
 const SAME_SIGNATURE_DETAIL =
   "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result. A new signature is refused until this payment is finished.";
 
@@ -835,24 +824,9 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   const blocked = await settleOpenRowsFirst(c, intake.key.payer, nowSec);
   if (blocked) return blocked;
-  try {
-    if (await deps.store.hasRefusedNonce(intake.key)) return refusedNonceResponse();
-  } catch (error) {
-    if (error instanceof RowStoreUnreadable) return rowStoreUnavailable();
-    if (isMissingSchemaError(error)) return notReady();
-    throw error;
-  }
   if (browserPayRequest(request)) {
     const dup = await refuseBrowserDuplicatePayment(deps.store, read.host, intake.key.payer, now());
-    if (dup) {
-      try {
-        await deps.store.rememberRefusedNonce(intake.key, read.host);
-      } catch (error) {
-        if (isMissingSchemaError(error)) return notReady();
-        throw error;
-      }
-      return dup;
-    }
+    if (dup) return dup;
   }
   return openAndSettle(c, intake, loaded.quote);
 }
@@ -869,31 +843,30 @@ function readSellerPlanProofToken(request: NextRequest): string | null {
 /** Read-only grant status for /sellers/plan. Does not settle. */
 export async function handleSellerPlanGrantStatus(request: NextRequest, deps: SellerPlanDeps): Promise<NextResponse> {
   const read = readHost(request);
-  if ("error" in read) return json({ error: "host_invalid" }, 400);
-  if (!read.host) return json({ error: "host_required" }, 400);
+  if ("error" in read) return json({ error: "host_invalid" }, 400, grantStatusCache);
+  if (!read.host) return json({ error: "host_required" }, 400, grantStatusCache);
   try {
     const token = readSellerPlanProofToken(request);
     const holdsProof = Boolean(token && (await deps.store.proofMatches(read.host, sellerPlanTokenHash(token))));
     if (!holdsProof) {
       const loaded = await loadQuote(deps.store, read.host);
-      if (!loaded.ok) return loaded.response;
-      return json({ host: read.host, amountAtomic: loaded.quote.amountAtomic }, 200);
+      if (!loaded.ok) {
+        loaded.response.headers.set("Cache-Control", "no-store");
+        loaded.response.headers.set("Vary", "x-vet402-seller-plan-proof");
+        return loaded.response;
+      }
+      return json({ host: read.host, amountAtomic: loaded.quote.amountAtomic }, 200, grantStatusCache);
     }
     const grant = await deps.store.grantForHost(read.host);
     const nowMs = nowOf(deps);
     const active = Boolean(grant && grantIsActive(grant.periodEnd, nowMs));
-    return json(
-      {
-        host: read.host,
-        active,
-        period_end: grant?.periodEnd ?? null,
-        tier: grant?.tier ?? null,
-        amountAtomic: grant?.amountAtomic ?? null,
-      },
-      200,
-    );
+    return json({ host: read.host, active }, 200, grantStatusCache);
   } catch (error) {
-    if (isMissingSchemaError(error)) return notReady();
+    if (isMissingSchemaError(error)) {
+      const response = notReady();
+      response.headers.set("Vary", "x-vet402-seller-plan-proof");
+      return response;
+    }
     throw error;
   }
 }

@@ -141,20 +141,4 @@ ALTER TABLE seller_plan_challenges ADD CONSTRAINT seller_plan_challenges_pkey PR
 CREATE UNIQUE INDEX IF NOT EXISTS seller_plan_authorizations_one_open_per_host
   ON seller_plan_authorizations (host) WHERE state IN ('received', 'settling', 'pending');
 
--- 2026-12-20: browser already-paid refusal records the unused nonce so a later headerless POST cannot settle it.
-CREATE TABLE IF NOT EXISTS seller_plan_browser_refused_nonces (
-  network text NOT NULL,
-  payer text NOT NULL,
-  nonce text NOT NULL,
-  host text NOT NULL,
-  refused_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (network, payer, nonce),
-  CONSTRAINT seller_plan_browser_refused_nonces_network_check CHECK (network = 'eip155:8453'),
-  CONSTRAINT seller_plan_browser_refused_nonces_payer_check CHECK (payer ~ '^0x[0-9a-f]{40}$'),
-  CONSTRAINT seller_plan_browser_refused_nonces_nonce_check CHECK (nonce ~ '^0x[0-9a-f]{64}$'),
-  CONSTRAINT seller_plan_browser_refused_nonces_host_check CHECK (
-    host ~ '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$' AND position('..' in host) = 0 AND char_length(host) <= 253
-  )
-);
-
 COMMIT;

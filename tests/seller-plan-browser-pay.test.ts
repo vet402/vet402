@@ -2,7 +2,7 @@
 // Run: env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/seller-plan-browser-pay.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
@@ -77,7 +77,7 @@ test("mayRequestPaymentSignature: unproven host never asks for a signature", () 
   const payBody = src.slice(payStart, payEnd);
   assert.match(payBody, /runSellerPlanBrowserPay/);
   assert.match(payBody, /payInFlight\.current/);
-  assert.match(payBody, /transitionSellerPlanBrowserPhase\(p, "pay_settled"\)/);
+  assert.match(payBody, /sellerPlanBrowserPhaseAfterHostAsync/);
   const browserSrc = readFileSync("src/lib/billing/seller-plan-browser.ts", "utf8");
   assert.match(browserSrc, /signSellerPlanPayment/);
   assert.match(browserSrc, /sellerPlanQuoteSafeToSign/);
@@ -170,7 +170,7 @@ test("pp2 high: paid is terminal and proof steps cannot move phase backward", ()
   assert.equal(sellerPlanBrowserMayConfirmProof("proven", true), false);
   assert.equal(sellerPlanBrowserMayConfirmProof("issued", true), true);
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
-  assert.match(src, /transitionSellerPlanBrowserPhase/);
+  assert.match(src, /sellerPlanBrowserPhaseAfterHostAsync/);
   assert.match(src, /sellerPlanBrowserMayIssueProof\(phase\)/);
   assert.match(src, /sellerPlanBrowserMayConfirmProof\(phase/);
   assert.match(src, /phase === "paid" \?/);
@@ -543,9 +543,6 @@ test("valid grant: browser pay asks the server first and does not call the sign 
         return Response.json({
           host: HOST,
           active: true,
-          period_end: "2027-01-11T00:00:00.000Z",
-          tier: "99",
-          amountAtomic: SELLER_PLAN_TIER_99.amountAtomic,
         });
       }
       throw new Error("payment POST must not run when the grant is active");
@@ -558,8 +555,8 @@ test("valid grant: browser pay asks the server first and does not call the sign 
   assert.equal(signCalls, 0);
   assert.equal(result.kind, "active");
   if (result.kind === "active") {
-    assert.equal(result.periodEnd, "2027-01-11T00:00:00.000Z");
-    assert.match(result.message, /2027-01-11/);
+    assert.equal(result.periodEnd, undefined);
+    assert.match(result.message, /active/);
   }
   assert.equal(fetchCalls.some((c) => c.startsWith("GET ")), true);
   assert.equal(fetchCalls.some((c) => c.startsWith("POST ")), false);
@@ -651,11 +648,10 @@ test("unsettled already-paid response is charged false and is not treated as a n
     deps,
   );
   const reuseBody = await reuse.json();
-  // Spec change (2026-12-20): a nonce refused on the browser path is recorded and is never settled,
-  // including a later headerless POST. charged stays false and the ledger does not grow.
-  assert.equal(reuseBody.charged, false, JSON.stringify(reuseBody));
-  assert.notEqual(reuseBody.extended, true);
-  assert.equal(store.ledger.length, 1);
+  // The payer may send their own unused signature to the headerless API. That is a documented extend, not a replay attack.
+  assert.equal(reuse.status, 200, JSON.stringify(reuseBody));
+  assert.equal(reuseBody.extended, true);
+  assert.equal(store.ledger.length, 2);
 });
 
 test("sessionStorage does not keep PAYMENT-SIGNATURE and clears a leftover value", async () => {
@@ -843,10 +839,14 @@ test("GET seller-plan status is read-only and reports an active grant", async ()
   const body = await status.json();
   assert.equal(status.status, 200);
   assert.equal(body.active, true);
-  assert.equal(body.period_end, paidBody.period_end);
-  assert.equal(body.tier, "99");
+  assert.equal(body.period_end, undefined);
+  assert.equal(body.tier, undefined);
+  assert.equal(body.amountAtomic, undefined);
+  assert.match(status.headers.get("cache-control") ?? "", /no-store/);
+  assert.match(status.headers.get("vary") ?? "", /x-vet402-seller-plan-proof/i);
   const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
   assert.equal(store.ledger.length, 1);
+  void paidBody;
 });
 
 test("empty display amount does not call the sign function", async () => {
@@ -1054,11 +1054,13 @@ test("GET seller-plan without proof returns only the public plan amount", async 
   assert.equal(body.tier, undefined);
   assert.equal(body.period_end, undefined);
   assert.equal(body.active, undefined);
+  assert.match(status.headers.get("cache-control") ?? "", /no-store/);
+  assert.match(status.headers.get("vary") ?? "", /x-vet402-seller-plan-proof/i);
   const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
   assert.equal(store.ledger.length, 1);
 });
 
-test("GET seller-plan with the host proof token returns tier and period_end", async () => {
+test("GET seller-plan with the host proof token returns only whether payment is needed", async () => {
   const { handleSellerPlanGrantStatus } = await import("@/lib/billing/seller-plan-core");
   const deps = payDeps();
   const issued = await handleSellerPlanProof(req(SELLER_PLAN_PATH), deps, { host: HOST });
@@ -1097,8 +1099,12 @@ test("GET seller-plan with the host proof token returns tier and period_end", as
   const body = await status.json();
   assert.equal(status.status, 200);
   assert.equal(body.active, true);
-  assert.equal(body.period_end, paidBody.period_end);
-  assert.equal(body.tier, "99");
+  assert.equal(body.period_end, undefined);
+  assert.equal(body.tier, undefined);
+  assert.equal(body.amountAtomic, undefined);
+  assert.match(status.headers.get("cache-control") ?? "", /no-store/);
+  assert.match(status.headers.get("vary") ?? "", /x-vet402-seller-plan-proof/i);
+  void paidBody;
 });
 
 test("signSellerPlanPayment typed data omits EIP712Domain from types", async () => {
@@ -1193,6 +1199,7 @@ test("host B does not inherit host A paid phase", async () => {
   const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
   assert.match(src, /sellerPlanBrowserPhaseFromHostState/);
   assert.match(src, /setPhase\("idle"\)|setPhase\(sellerPlanBrowserPhaseFromHostState/);
+  assert.match(src, /sellerPlanBrowserPhaseAfterHostAsync/);
 });
 
 test("failed settlement does not record seller_plan_paid", async () => {
@@ -1277,15 +1284,62 @@ test("manual POST instructions say an active grant still charges on a headerless
   assert.doesNotMatch(sentence, /;/);
 });
 
-test("refused-nonce SQL is additive and memory store exposes the same record", () => {
-  const sql = readFileSync("scripts/sql/2026-12-20-seller-plan-refused-nonces.sql", "utf8");
-  assert.match(sql, /CREATE TABLE IF NOT EXISTS seller_plan_browser_refused_nonces/);
-  assert.match(sql, /PRIMARY KEY \(network, payer, nonce\)/);
+test("refused-nonce table and migration are not on this branch", () => {
+  assert.equal(existsSync("scripts/sql/2026-12-20-seller-plan-refused-nonces.sql"), false);
+  const sqlDir = readdirSync("scripts/sql").filter((name) => name.endsWith(".sql"));
+  for (const name of sqlDir) {
+    const text = readFileSync(`scripts/sql/${name}`, "utf8");
+    assert.doesNotMatch(text, /seller_plan_browser_refused_nonces/);
+  }
   const memory = readFileSync("src/lib/billing/seller-plan-memory.ts", "utf8");
-  assert.match(memory, /rememberRefusedNonce/);
-  assert.match(memory, /hasRefusedNonce/);
+  assert.doesNotMatch(memory, /rememberRefusedNonce|hasRefusedNonce/);
   const pg = readFileSync("src/lib/billing/seller-plan-pg.ts", "utf8");
-  assert.match(pg, /seller_plan_browser_refused_nonces/);
+  assert.doesNotMatch(pg, /seller_plan_browser_refused_nonces/);
+  const handler = readFileSync("src/lib/billing/seller-plan-handler.ts", "utf8");
+  assert.doesNotMatch(handler, /seller_plan_browser_refused_nonces/);
+});
+
+test("forward SQL adds seller_plan_proofs.token_hash for databases that already applied 2026-12-12", () => {
+  const sql = readFileSync("scripts/sql/2026-12-20-seller-plan-proof-token-hash.sql", "utf8");
+  assert.match(sql, /ALTER TABLE seller_plan_proofs ADD COLUMN IF NOT EXISTS token_hash text/);
+  assert.doesNotMatch(sql, /seller_plan_browser_refused_nonces/);
+});
+
+test("unproven host can confirm proof and then pay", async () => {
+  const deps = payDeps();
+  const store = deps.store as ReturnType<typeof createMemorySellerPlanStore>;
+  const unpaid = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, { method: "POST" }),
+    deps,
+  );
+  assert.equal(unpaid.status, 403);
+  assert.equal((await unpaid.json()).error, "host_not_proven");
+  await proveHost(deps);
+  const quoteBody = await quoteHost(deps);
+  const paid = await handleSellerPlan(
+    new NextRequest(`https://vet402.com${SELLER_PLAN_PATH}?host=${encodeURIComponent(HOST)}`, {
+      method: "POST",
+      headers: {
+        "PAYMENT-SIGNATURE": await signedHeader(quoteBody, "a9", SELLER_PLAN_TIER_99.amountAtomic, T0),
+        [SELLER_PLAN_BROWSER_PAY_HEADER]: "1",
+      },
+    }),
+    deps,
+  );
+  const paidBody = await paid.json();
+  assert.equal(paid.status, 200, JSON.stringify(paidBody));
+  assert.equal(store.ledger.length, 1);
+});
+
+test("async pay completion does not change phase after the host switches", async () => {
+  const { sellerPlanBrowserPhaseAfterHostAsync } = await import("@/lib/billing/seller-plan-browser");
+  const hostBPhase = sellerPlanBrowserPhaseAfterHostAsync("a.example", "b.example", "proven", "pay_settled");
+  assert.equal(hostBPhase, "proven");
+  const sameHost = sellerPlanBrowserPhaseAfterHostAsync("a.example", "a.example", "proven", "pay_settled");
+  assert.equal(sameHost, "paid");
+  const src = readFileSync("src/components/sellers/SellerPlanBrowserPay.tsx", "utf8");
+  assert.match(src, /sellerPlanBrowserPhaseAfterHostAsync/);
+  assert.match(src, /hostRef/);
 });
 
 test("latestFulfilledGrant ignores an expired period_end", async () => {
