@@ -633,6 +633,7 @@ export const verifyAgreedTermsInput = z
     capture_amount_base: z.string().regex(/^[0-9]+$/),
     payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
     payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+    chain_id: z.string().regex(/^[0-9]+$/).optional(),
   })
   .strict();
 

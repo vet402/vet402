@@ -9738,12 +9738,13 @@ components:
     VerifyAgreedTermsRequest:
       type: object
       additionalProperties: false
-      required: [agreed_terms, capture_amount_base, payment_info_max_amount_base, payment_info_hash]
+      required: [agreed_terms, capture_amount_base, payment_info_max_amount_base, payment_info_hash, chain_id]
       properties:
         agreed_terms: { $ref: "#/components/schemas/AgreedTermsV1" }
         capture_amount_base: { type: string, pattern: "^[0-9]+$" }
         payment_info_max_amount_base: { type: string, pattern: "^[0-9]+$" }
         payment_info_hash: { type: string, pattern: "^0x[0-9a-fA-F]{64}$" }
+        chain_id: { type: string, pattern: "^[0-9]+$" }
     AgreedTermsVerifyResponse:
       type: object
       additionalProperties: false

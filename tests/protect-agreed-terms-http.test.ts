@@ -72,6 +72,7 @@ async function signedBody(deadline: number = Math.floor(Date.now() / 1000) + 360
     capture_amount_base: CAPTURE.toString(),
     payment_info_max_amount_base: MAX_AMOUNT.toString(),
     payment_info_hash: `0x${"11".repeat(32)}`,
+    chain_id: "8453",
   };
 }
 

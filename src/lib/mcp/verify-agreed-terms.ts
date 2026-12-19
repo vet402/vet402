@@ -7,6 +7,7 @@ export type VerifyAgreedTermsMcpArgs = {
   capture_amount_base: string;
   payment_info_max_amount_base: string;
   payment_info_hash?: string;
+  chain_id?: string;
 };
 
 export async function runVerifyAgreedTerms(
@@ -22,6 +23,7 @@ export async function runVerifyAgreedTerms(
       capture_amount_base: BigInt(args.capture_amount_base),
       payment_info_max_amount_base: BigInt(args.payment_info_max_amount_base),
       payment_info_hash: args.payment_info_hash,
+      chain_id: args.chain_id,
       now_unix: options?.now_unix ?? Math.floor(Date.now() / 1000),
     });
   } catch {

@@ -9,7 +9,10 @@ import {
   type AgreedTermsEip712Message,
 } from "@/lib/protect/agreed-terms/eip712";
 import { verifyAgreedTermsCapture } from "@/lib/protect/agreed-terms/verify";
+import { AGREED_TERMS_REASON_CODES } from "@/lib/protect/agreed-terms/types";
 import { resetProtectBridgeJwksCacheForTests } from "@/lib/protect/bridge-ready";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const saved: Record<string, string | undefined> = {};
 
@@ -88,6 +91,7 @@ async function publicBody(deadline: number) {
     capture_amount_base: CAPTURE.toString(),
     payment_info_max_amount_base: MAX_AMOUNT.toString(),
     payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
   };
 }
 
@@ -232,6 +236,43 @@ test("review mid 2: public POST without payment_info_hash is not valid true", as
   assert.equal(json.reason_code, "agreed_terms_malformed");
 });
 
+test("review mid 3: signed chainId 1 against capture chain 8453 is agreed_terms_chain_mismatch", async () => {
+  const terms = await signedTerms(1_700_000_000 + 3600, 1n);
+  const out = await verifyAgreedTermsCapture({
+    terms,
+    capture_amount_base: CAPTURE,
+    payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+    now_unix: 1_700_000_000,
+  });
+  assert.equal(out.valid, false);
+  assert.equal(out.reason_code, "agreed_terms_chain_mismatch");
+});
+
+test("review mid 3: public POST with signed chainId different from chain_id is chain mismatch", async () => {
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", "true");
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const body = {
+    agreed_terms: await signedTerms(Math.floor(Date.now() / 1000) + 3600, 1n),
+    capture_amount_base: CAPTURE.toString(),
+    payment_info_max_amount_base: MAX_AMOUNT.toString(),
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+  };
+  const res = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.47" },
+      body: JSON.stringify(body),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { valid?: boolean; reason_code?: string };
+  assert.equal(json.valid, false);
+  assert.equal(json.reason_code, "agreed_terms_chain_mismatch");
+});
+
 test("review high 1: internal verifier still accepts a frozen now_unix argument", async () => {
   const terms = await signedTerms(1_700_000_000 + 3600);
   const out = await verifyAgreedTermsCapture({
@@ -239,8 +280,121 @@ test("review high 1: internal verifier still accepts a frozen now_unix argument"
     capture_amount_base: CAPTURE,
     payment_info_max_amount_base: MAX_AMOUNT,
     payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
     now_unix: 1_700_000_000,
   });
   assert.equal(out.valid, true);
   assert.equal(out.reason_code, "agreed_terms_valid");
+});
+
+test("review mid 3: public reason_code list equals the codes implementation can return", async () => {
+  const io = JSON.parse(
+    readFileSync(join(process.cwd(), "public/schemas/verify_agreed_terms_io.v1.json"), "utf8"),
+  ) as { properties: { response: { properties: { reason_code: { enum: string[] } } } } };
+  const publicCodes = [...io.properties.response.properties.reason_code.enum].sort();
+  const listed = [...AGREED_TERMS_REASON_CODES].sort();
+  assert.deepEqual(publicCodes, listed);
+
+  const now = 1_700_000_000;
+  const base = {
+    capture_amount_base: CAPTURE,
+    payment_info_max_amount_base: MAX_AMOUNT,
+    payment_info_hash: PAYMENT_HASH,
+    chain_id: "8453",
+    now_unix: now,
+  };
+  const validTerms = await signedTerms(now + 3600);
+  const produced = new Set<string>();
+
+  produced.add((await verifyAgreedTermsCapture({ ...base, terms: validTerms })).reason_code);
+  produced.add(
+    (await verifyAgreedTermsCapture({ ...base, terms: await signedTerms(now - 1) })).reason_code,
+  );
+  produced.add(
+    (
+      await verifyAgreedTermsCapture({
+        ...base,
+        terms: validTerms,
+        capture_amount_base: PRICE + 1n,
+      })
+    ).reason_code,
+  );
+  produced.add(
+    (
+      await verifyAgreedTermsCapture({
+        ...base,
+        terms: await signedTerms(now + 3600),
+        payment_info_max_amount_base: PRICE - 1n,
+      })
+    ).reason_code,
+  );
+  produced.add(
+    (
+      await verifyAgreedTermsCapture({
+        ...base,
+        terms: validTerms,
+        payment_info_hash: `0x${"ff".repeat(32)}`,
+      })
+    ).reason_code,
+  );
+  produced.add(
+    (await verifyAgreedTermsCapture({ ...base, terms: await signedTerms(now + 3600, 1n) })).reason_code,
+  );
+  produced.add(
+    (
+      await verifyAgreedTermsCapture({
+        ...base,
+        terms: { ...validTerms, type: "agreed_terms.v0" as "agreed_terms.v1" },
+      })
+    ).reason_code,
+  );
+
+  const otherBuyer = privateKeyToAccount(
+    "0x59c6995e998f97a5a004497654fba5d805eecdea0bf408aa7e3e0aa7c9d4cf26",
+  );
+  const buyerBad = await signedTerms(now + 3600);
+  const buyerMsg: AgreedTermsEip712Message = {
+    paymentInfoHash: PAYMENT_HASH,
+    price: PRICE,
+    declarationHash: `0x${"22".repeat(32)}`,
+    deadline: BigInt(now + 3600),
+    buyerAgent: BUYER.address,
+    sellerAgreementKey: SELLER.address,
+    quoteRef: `0x${"33".repeat(32)}`,
+    chainId: 8453n,
+  };
+  buyerBad.buyer_signature = await otherBuyer.signTypedData({
+    domain: agreedTermsTypedDataDomain(8453n),
+    types: AGREED_TERMS_EIP712_TYPES,
+    primaryType: "AgreedTerms",
+    message: buyerMsg,
+  });
+  produced.add((await verifyAgreedTermsCapture({ ...base, terms: buyerBad })).reason_code);
+
+  const otherSeller = privateKeyToAccount(
+    "0xdf57089febbacf7ba9bcbe9a4da8e72a658af66420347a19a780eca598f8627f",
+  );
+  const sellerBad = await signedTerms(now + 3600);
+  sellerBad.seller_signature = await otherSeller.signTypedData({
+    domain: agreedTermsTypedDataDomain(8453n),
+    types: AGREED_TERMS_EIP712_TYPES,
+    primaryType: "AgreedTerms",
+    message: buyerMsg,
+  });
+  produced.add((await verifyAgreedTermsCapture({ ...base, terms: sellerBad })).reason_code);
+
+  setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
+  const { POST } = await import("@/app/api/v1/verify-agreed-terms/route");
+  const disabled = await POST(
+    new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-real-ip": "203.0.113.48" },
+      body: JSON.stringify({}),
+    }),
+  );
+  assert.equal(disabled.status, 403);
+  const disabledBody = (await disabled.json()) as { error?: string };
+  produced.add(disabledBody.error ?? "");
+
+  assert.deepEqual([...produced].sort(), publicCodes);
 });

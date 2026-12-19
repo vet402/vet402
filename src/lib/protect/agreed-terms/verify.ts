@@ -75,6 +75,7 @@ export type VerifyAgreedTermsCaptureInput = {
   capture_amount_base: bigint;
   payment_info_max_amount_base: bigint;
   payment_info_hash?: string;
+  chain_id?: string;
   now_unix: number;
 };
 
@@ -110,6 +111,16 @@ export async function verifyAgreedTermsCapture(
   }
   if (input.payment_info_hash.toLowerCase() !== m.paymentInfoHash.toLowerCase()) {
     return fail("agreed_terms_payment_info_mismatch", null, now);
+  }
+
+  if (!input.chain_id || !/^[0-9]+$/.test(input.chain_id)) {
+    return fail("agreed_terms_malformed", null, now);
+  }
+  if (BigInt(input.chain_id) !== parsed.chainId) {
+    return fail("agreed_terms_chain_mismatch", null, now);
+  }
+  if (parsed.chainId > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return fail("agreed_terms_malformed", null, now);
   }
 
   const nowUnix = BigInt(input.now_unix);

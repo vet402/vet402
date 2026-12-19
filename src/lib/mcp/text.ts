@@ -71,7 +71,7 @@ export const TOOL_TEXT = {
   verify_agreed_terms: {
     title: "Verify negotiated AgreedTerms signatures",
     description:
-      "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, payment_info_max_amount_base, and payment_info_hash. " +
+      "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, payment_info_max_amount_base, payment_info_hash, and chain_id. " +
       "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
       "Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key.",
   },

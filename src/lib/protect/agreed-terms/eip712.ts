@@ -29,6 +29,9 @@ export type AgreedTermsEip712Message = {
 };
 
 export function agreedTermsTypedDataDomain(chainId: bigint): TypedDataDomain {
+  if (chainId <= 0n || chainId > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("agreed_terms_chain_id_out_of_range");
+  }
   return {
     name: AGREED_TERMS_EIP712_DOMAIN_NAME,
     version: AGREED_TERMS_EIP712_DOMAIN_VERSION,
