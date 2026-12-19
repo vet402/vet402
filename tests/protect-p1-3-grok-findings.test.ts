@@ -80,6 +80,7 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "not_in_catalog");
 });
 
 test("high2: bridge unavailable align protect.reason_code with next_action (not session_uneconomic)", () => {
@@ -100,6 +101,30 @@ test("high3: unknown amount must not set protect.available true for ALLOW regist
   assert.equal(out.protect.available, false);
   assert.equal(out.protect.mode, null);
   assert.notEqual(out.next_action.action_kind, "call_sdk_protect_pay");
+});
+
+test("high3: unknown amount protect.reason_code is amount_unverified not below_single_min", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "ALLOW",
+    registered: true,
+    amountUsd: null,
+    planUrl: "https://seller.example/v1",
+  });
+  assert.equal(out.protect.reason_code, "amount_unverified");
+  assert.equal(out.protect.fee_estimate_basis, "unknown_price");
+  assert.notEqual(out.protect.reason_code, "below_single_min");
+  assert.equal(out.next_action.reason_code, "amount_unverified");
+});
+
+test("high3: WARN unregistered with null amount keeps warn_unprotected (not early below_single_min)", () => {
+  const out = evaluateProtectPlan({
+    recommendation: "WARN",
+    registered: false,
+    amountUsd: null,
+    planUrl: "https://seller.example/v1",
+  });
+  assert.equal(out.protect.reason_code, "warn_unprotected");
+  assert.equal(out.next_action.action_kind, "select_alternative");
 });
 
 test("high4: live402AmountUsdForPlan ignores non-matching payTo rows", async () => {
@@ -160,6 +185,7 @@ test("medium6: force_single_order below min still shows session-batch sdk_call w
   assert.equal(out.next_action.action_kind, "call_standard_x402");
   assert.ok(out.next_action.sdk_call);
   assert.equal(out.next_action.sdk_call?.mode, "session-batch");
+  assert.equal(out.next_action.protect_recommended, false);
 });
 
 test("low7: S3 warn_use_escrow sdk_call includes session budget ceiling", () => {
