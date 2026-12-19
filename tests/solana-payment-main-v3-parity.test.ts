@@ -1,4 +1,4 @@
-// origin/main（web3.js v1）と HEAD（v3）で同じ入力の決済 tx 直列化が一致するか見る。
+// HEAD (web3.js v3) must serialize the same payment bytes as committed golden.json from origin/main.
 // Run: env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/solana-payment-main-v3-parity.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,69 +9,80 @@ import { buildSvmPaymentTransaction } from "../packages/sdk/dist/svm-pay.js";
 import { createSplTokenLite } from "../packages/sdk/dist/spl-token-lite.js";
 import { keypairFromSeedFill } from "./helpers/solana-keypair";
 import { runSolanaWeb3V1Oracle } from "./helpers/solana-web3-v1-oracle.mjs";
+import { loadSolanaPaymentOriginMainGolden } from "./helpers/solana-payment-origin-main-golden";
+import { buildMppFeeSponsoredPullPayerSignedTransaction } from "./helpers/build-mpp-fee-sponsored-pull-fixture";
 
-const FEE_PAYER = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
-const PAY_TO = "GqSs5L9aPWGJwyRQe35YKQaWMDPh3R1dMqfSEPhSgkM";
-const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
-const FIXED_MEMO = "0123456789abcdef0123456789abcdef";
-const PAYER_SEED_FILL = 7;
+const golden = loadSolanaPaymentOriginMainGolden();
+const { inputs } = golden;
 
-function accept(amount = "10000") {
+function accept(amount: string) {
   return {
     scheme: "exact",
     network: SOLANA_MAINNET_CAIP2,
     amount,
     asset: SOLANA_USDC_MINT,
-    payTo: PAY_TO,
-    extra: { feePayer: FEE_PAYER },
+    payTo: inputs.payTo,
+    extra: { feePayer: inputs.feePayerL1 },
   };
 }
 
-test("buildSolanaPaymentTransaction: signed wire bytes match origin/main (v1) for fixed keys, blockhash, amount, memo", async (t) => {
+test("buildSolanaPaymentTransaction: signed wire bytes match origin/main golden", async (t) => {
   const original = crypto.randomBytes;
   t.after(() => {
     crypto.randomBytes = original;
   });
-  crypto.randomBytes = ((size: number) => Buffer.from(FIXED_MEMO, "hex").subarray(0, size)) as typeof crypto.randomBytes;
+  crypto.randomBytes = ((size: number) => Buffer.from(inputs.fixedMemo, "hex").subarray(0, size)) as typeof crypto.randomBytes;
 
-  const payer = await keypairFromSeedFill(PAYER_SEED_FILL);
+  const payer = await keypairFromSeedFill(inputs.l1PayerSeedFill);
   const built = await buildSolanaPaymentTransaction({
-    accept: accept(),
+    accept: accept(inputs.l1Amount),
     payer,
-    recentBlockhash: BLOCKHASH,
-  });
-  assert.equal(built.memo, FIXED_MEMO);
-
-  const v1 = runSolanaWeb3V1Oracle({
-    op: "buildSolanaPayment",
-    accept: accept(),
-    payerSeedFill: PAYER_SEED_FILL,
-    recentBlockhash: BLOCKHASH,
-    memo: FIXED_MEMO,
+    recentBlockhash: inputs.blockhash,
   });
 
-  const v3Bytes = [...web3.VersionedTransaction.deserialize(Buffer.from(built.transactionB64, "base64")).serialize()];
-  assert.deepEqual(v3Bytes, v1.signedBytes, "signed serialized tx must match main (v1)");
-  assert.equal(built.payerAddress, v1.payerAddress);
+  assert.equal(built.memo, golden.l1Sol402Payer.memo);
+  assert.equal(built.payerAddress, golden.l1Sol402Payer.payerAddress);
+  assert.equal(built.transactionB64, golden.l1Sol402Payer.signedTransactionB64);
 });
 
-test("buildSvmPaymentTransaction: message bytes match origin/main (v1) before client sign", async () => {
-  const payer = await keypairFromSeedFill(PAYER_SEED_FILL);
-  const acc = accept("250000");
-  const { messageBytes } = buildSvmPaymentTransaction(web3, {
-    accept: acc,
+test("buildSvmPaymentTransaction: message and payer-signed bytes match origin/main golden", async () => {
+  const payer = await keypairFromSeedFill(inputs.l1PayerSeedFill);
+  const { transaction, messageBytes } = buildSvmPaymentTransaction(web3, {
+    accept: accept(inputs.sdkAmount),
     payerAddress: payer.publicKey.toBase58(),
-    recentBlockhash: BLOCKHASH,
-    memo: FIXED_MEMO,
+    recentBlockhash: inputs.blockhash,
+    memo: inputs.fixedMemo,
   });
-  const v1 = runSolanaWeb3V1Oracle({
-    op: "buildSvmPayment",
-    accept: acc,
-    payerAddress: payer.publicKey.toBase58(),
-    recentBlockhash: BLOCKHASH,
-    memo: FIXED_MEMO,
+  await transaction.sign([payer]);
+
+  assert.equal(
+    Buffer.from(messageBytes).toString("base64"),
+    golden.sdkBuildSvmPayment.messageBytesB64,
+  );
+  assert.equal(
+    Buffer.from(transaction.serialize()).toString("base64"),
+    golden.sdkBuildSvmPayment.payerSignedTransactionB64,
+  );
+  assert.equal(payer.publicKey.toBase58(), golden.sdkBuildSvmPayment.payerAddress);
+});
+
+test("MPP fee-sponsored pull: payer-signed wire bytes match origin/main golden", async () => {
+  const feeSponsor = await keypairFromSeedFill(inputs.mppFeeSponsorSeedFill);
+  const payer = await keypairFromSeedFill(inputs.mppPayerSeedFill);
+  const tx = await buildMppFeeSponsoredPullPayerSignedTransaction({
+    feeSponsor,
+    payer,
+    recentBlockhash: inputs.blockhash,
+    recipient: inputs.mppRecipient,
+    amount: BigInt(inputs.mppAmount),
   });
-  assert.deepEqual([...messageBytes], v1.messageBytes);
+
+  assert.equal(feeSponsor.publicKey.toBase58(), golden.mppPullFeeSponsor.feeSponsorAddress);
+  assert.equal(payer.publicKey.toBase58(), golden.mppPullFeeSponsor.payerAddress);
+  assert.equal(
+    Buffer.from(tx.serialize()).toString("base64"),
+    golden.mppPullFeeSponsor.payerSignedTransactionB64,
+  );
 });
 
 test("spl-token-lite on v3: ATA and TransferChecked bytes match @solana/spl-token via isolated web3 v1 oracle", async () => {

@@ -1,89 +1,10 @@
-// origin/main 相当の web3.js v1 + @solana/spl-token でバイト列を出す（v3 ブランチとの差分テスト用）。
+// Isolated web3.js v1 + @solana/spl-token reference for spl-token-lite byte checks only (not full payment tx).
 import * as web3 from "@solana/web3.js";
 import * as spl from "@solana/spl-token";
 
-const {
-  ComputeBudgetProgram,
-  Keypair,
-  PublicKey,
-  TransactionInstruction,
-  TransactionMessage,
-  VersionedTransaction,
-} = web3;
+const { Keypair, PublicKey, TransactionMessage } = web3;
 
 const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const USDC_DECIMALS = 6;
-const MEMO_PROGRAM_ID = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
-const SVM_COMPUTE_UNIT_LIMIT = 60_000;
-const SVM_COMPUTE_UNIT_PRICE_MICROLAMPORTS = 1;
-
-function payerFromSeedFill(fill) {
-  return Keypair.fromSeed(new Uint8Array(32).fill(fill));
-}
-
-function buildSolanaPaymentV1({ accept, payerSeedFill, recentBlockhash, memo }) {
-  const payer = payerFromSeedFill(payerSeedFill);
-  const feePayer = accept.extra?.feePayer;
-  if (!feePayer) throw new Error("no feePayer");
-  const mint = new PublicKey(accept.asset);
-  const payTo = new PublicKey(accept.payTo);
-  const amount = BigInt(accept.amount);
-  const sourceAta = spl.getAssociatedTokenAddressSync(mint, payer.publicKey);
-  const destAta = spl.getAssociatedTokenAddressSync(mint, payTo);
-  const instructions = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: SVM_COMPUTE_UNIT_LIMIT }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: SVM_COMPUTE_UNIT_PRICE_MICROLAMPORTS }),
-    spl.createTransferCheckedInstruction(sourceAta, mint, destAta, payer.publicKey, amount, USDC_DECIMALS),
-    new TransactionInstruction({
-      programId: new PublicKey(MEMO_PROGRAM_ID),
-      keys: [],
-      data: Buffer.from(memo, "utf8"),
-    }),
-  ];
-  const message = new TransactionMessage({
-    payerKey: new PublicKey(feePayer),
-    recentBlockhash,
-    instructions,
-  }).compileToV0Message();
-  const tx = new VersionedTransaction(message);
-  tx.sign([payer]);
-  return {
-    messageBytes: [...message.serialize()],
-    signedBytes: [...tx.serialize()],
-    payerAddress: payer.publicKey.toBase58(),
-  };
-}
-
-function buildSvmPaymentV1({ accept, payerAddress, recentBlockhash, memo }) {
-  const mint = new PublicKey(accept.asset);
-  const payTo = new PublicKey(accept.payTo);
-  const payer = new PublicKey(payerAddress);
-  const feePayer = accept.extra?.feePayer;
-  if (typeof feePayer !== "string") throw new Error("no feePayer");
-  const amount = BigInt(accept.amount);
-  const sourceAta = spl.getAssociatedTokenAddressSync(mint, payer);
-  const destAta = spl.getAssociatedTokenAddressSync(mint, payTo);
-  const instructions = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: SVM_COMPUTE_UNIT_LIMIT }),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: SVM_COMPUTE_UNIT_PRICE_MICROLAMPORTS }),
-    spl.createTransferCheckedInstruction(sourceAta, mint, destAta, payer, amount, USDC_DECIMALS),
-    new TransactionInstruction({
-      programId: new PublicKey(MEMO_PROGRAM_ID),
-      keys: [],
-      data: Buffer.from(memo, "utf8"),
-    }),
-  ];
-  const message = new TransactionMessage({
-    payerKey: new PublicKey(feePayer),
-    recentBlockhash,
-    instructions,
-  }).compileToV0Message();
-  const tx = new VersionedTransaction(message);
-  return {
-    messageBytes: [...message.serialize()],
-    unsignedBytes: [...tx.serialize()],
-  };
-}
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -145,12 +66,6 @@ switch (req.op) {
     };
     break;
   }
-  case "buildSolanaPayment":
-    result = buildSolanaPaymentV1(req);
-    break;
-  case "buildSvmPayment":
-    result = buildSvmPaymentV1(req);
-    break;
   default:
     throw new Error(`unknown op: ${req.op}`);
 }
