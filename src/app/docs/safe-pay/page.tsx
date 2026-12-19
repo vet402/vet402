@@ -4,7 +4,13 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
 import { buildMonth } from "@/lib/build-month";
-import { DOCS_SAFE_PAY_DESCRIPTION, DOCS_SAFE_PAY_TITLE, SAFE_PAY_KEEPS, SAFE_PAY_RULES } from "@/lib/docs/safe-pay-page-text";
+import {
+  DOCS_SAFE_PAY_DESCRIPTION,
+  DOCS_SAFE_PAY_TITLE,
+  SAFE_PAY_KEEPS,
+  SAFE_PAY_PROTECT_REASON_CODES_DOC,
+  SAFE_PAY_RULES,
+} from "@/lib/docs/safe-pay-page-text";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
@@ -178,6 +184,14 @@ export default function SafePayDocsPage() {
             .
           </p>
           <CodeBlock label="safe_pay_plan" code={PLAN_CALL} />
+          <p className="text-[0.8125rem] text-brand">
+            When SAFE_PAY_PLAN_PROTECT_ENABLED is on, safe_pay_plan adds a protect block. The protect.reason_code
+            values are {SAFE_PAY_PROTECT_REASON_CODES_DOC.join(", ")}. Schema:{" "}
+            <a href="https://vet402.com/schemas/safe_pay_protect.v1.json" className="underline">
+              safe_pay_protect.v1.json
+            </a>
+            .
+          </p>
         </section>
 
         <section id="report" className="scroll-mt-32 space-y-3">

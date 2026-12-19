@@ -28,7 +28,7 @@ D-2: Phase 2 and Phase 3 contract additions stay in this file until beta evidenc
 
 ## P3-1: mandate.v1 and verify_mandate
 
-- MCP `verify_mandate`, ERC-7710/7715 draft alignment, `zk_range_proof` (`groth16_bn254`), fail-closed revocation check.
+- MCP `verify_mandate` (behind `MANDATE_VERIFY_ENABLED`, default `false`), ERC-7710/7715 draft alignment, `zk_range_proof` is rejected with `mandate_zk_proof_invalid` until a verification key exists, fail-closed revocation check (HTTPS list TTL ≤ 60s; on-chain adapter unavailable → `revocation_check_unavailable`).
 
 ## P3-2: AgreedTerms
 

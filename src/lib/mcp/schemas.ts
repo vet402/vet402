@@ -7,8 +7,13 @@
 // ============================================================
 import { z } from "zod";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
+import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
 import { INPUT_TEXT } from "./text";
+import { mandateV1Schema, verifyMandateReasonCodeSchema } from "@/lib/mandate/types";
+
+/** Public protect.reason_code list: spec §3.3(e) eight values plus decision-table SPEC_GAP values. */
+export { SAFE_PAY_PROTECT_REASON_CODES };
 
 export const MAX_URL_CHARS = 2048;
 export const MAX_QUERY_CHARS = 80;
@@ -300,18 +305,6 @@ export const safePayPlanInput = safePayPlanInputLegacy.extend({
     .nullish()
     .describe("Optional planned order amount in USD. Used only when suggested_max_usd is unavailable."),
 });
-
-/** Spec v2.2 §3.3(e): protect.reason_code (eight values; bridge_unavailable is E_PROTECT_UNAVAILABLE only). */
-export const SAFE_PAY_PROTECT_REASON_CODES = [
-  "eligible",
-  "seller_not_registered",
-  "warn_use_escrow",
-  "warn_unprotected",
-  "score_blocked",
-  "session_uneconomic",
-  "below_single_min",
-  "above_lite_max",
-] as const;
 
 const SAFE_PAY_NEXT_ACTION_MCP_TOOLS_BASE = [
   "find_x402_sellers",
@@ -1133,6 +1126,38 @@ export const checkAfterPaymentOutput = z
     refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
     as_of: iso,
     documentation: z.string(),
+  })
+  .strict();
+
+export const verifyMandateInput = z
+  .object({
+    mandate: mandateV1Schema,
+    requested_amount_base: z.string().regex(/^[0-9]+$/).describe("Requested spend in base atomic units."),
+    target_origin: z
+      .string()
+      .max(253)
+      .refine((s) => {
+        try {
+          const u = new URL(s);
+          return u.protocol === "https:" && u.hostname.length > 0;
+        } catch {
+          return false;
+        }
+      })
+      .describe("HTTPS origin for this purchase (seller)."),
+  })
+  .strict();
+
+export const verifyMandateOutput = z
+  .object({
+    valid: z.boolean(),
+    revoked: z.boolean().nullable(),
+    within_budget: z.boolean().nullable(),
+    origin_allowed: z.boolean().nullable(),
+    requires_refundability: z.boolean().nullable(),
+    reason_code: verifyMandateReasonCodeSchema,
+    retryable: z.boolean(),
+    checked_at: iso,
   })
   .strict();
 
