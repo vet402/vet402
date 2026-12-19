@@ -9,6 +9,7 @@ import type { getDb } from "@/lib/db/client";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -51,6 +52,8 @@ export type FindListing = {
 export type FindAlternativesReadContext = {
   /** When true and the tag table is missing, read fails instead of omitting tags from SQL. */
   requireCapabilityTagsTable?: boolean;
+  /** When true, SQL reads operator tags even if the tag table is not required for filtering. */
+  includeCapabilityTags?: boolean;
   /** When true, SQL reads a larger listing pool before JS discovery filters (P1-4). */
   discoveryFilterActive?: boolean;
 };
@@ -205,7 +208,9 @@ export function findListingFromRow(r: Record<string, unknown>): FindListing {
     description: str(r.description),
     priceAmount: str(r.price_amount),
     payTo: str(r.pay_to),
-    capabilityTags: capabilityTagsFromSql(r.capability_tags),
+    capabilityTags: Object.prototype.hasOwnProperty.call(r, "capability_tags")
+      ? capabilityTagsFromSql(r.capability_tags)
+      : null,
     network: str(r.network),
     method: str(r.method),
     delivered30d: Number(r.delivered_30d ?? 0),
@@ -221,13 +226,18 @@ export async function readFindAlternatives(
   opts: FindAlternativesOpts,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   const fetchedAt = new Date().toISOString();
-  const includeCapabilityTags = opts.requireCapabilityTagsTable === true;
+  const includeCapabilityTags =
+    opts.requireCapabilityTagsTable === true ||
+    opts.includeCapabilityTags === true ||
+    protectRankingBlendEnabled();
   try {
     const raw = await db.execute(findAlternativesSql(like, opts, includeCapabilityTags));
     return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
     if (opts.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
-    throw error;
+    if (!includeCapabilityTags) throw error;
+    const raw = await db.execute(findAlternativesSql(like, opts, false));
+    return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
   }
 }

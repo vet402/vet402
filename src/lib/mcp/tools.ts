@@ -141,7 +141,7 @@ import {
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
-import { listingMatchesCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { amountUsdFromVerifiedAmount, nextAfterFind } from "@/lib/discovery/next-action";
 import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
@@ -1301,6 +1301,7 @@ export async function findSellers(
   const readCtx = blendOn
     ? ({
         requireCapabilityTagsTable: filterActive && tagCheck.tags.length > 0,
+        includeCapabilityTags: true,
         discoveryFilterActive: filterActive,
       } as const)
     : undefined;
@@ -1363,7 +1364,7 @@ export async function findSellers(
       ...base,
       protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
       protect_supported: meta?.protect_supported ?? false,
-      capability_tags: registeredCapabilityTags(s),
+      ...capabilityTagsPublicFields(s),
     };
   };
 

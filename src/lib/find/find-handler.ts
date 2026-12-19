@@ -22,7 +22,7 @@ import {
   FIND_CAPABILITY_TAGS_DOCS,
   parseFindDiscoveryOptions,
 } from "./find-discovery-query";
-import { listingMatchesCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { isListingProtectSupported, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
@@ -245,6 +245,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       ? {
           requireCapabilityTagsTable:
             discovery.options.filterActive && discovery.options.capabilityTags.length > 0,
+          includeCapabilityTags: true,
           discoveryFilterActive: discovery.options.filterActive,
         }
       : undefined;
@@ -297,7 +298,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             wilson_lower_bound: wilson,
             protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
             protect_supported: meta?.protect_supported ?? false,
-            capability_tags: registeredCapabilityTags(s),
+            ...capabilityTagsPublicFields(s),
           };
         }),
         rule: FIND_RULE,

@@ -1042,7 +1042,8 @@ export const findSellersOutput = z
           wilson_lower_bound: z.number(),
           protect_adjusted_lower_bound: z.number().optional(),
           protect_supported: z.boolean().optional(),
-          capability_tags: z.array(z.string()).optional(),
+          capability_tags: z.union([z.array(z.string()), z.null()]).optional(),
+          capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
           record_url: z.string(),
         })

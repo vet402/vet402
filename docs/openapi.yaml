@@ -3545,9 +3545,14 @@ paths:
                           type: boolean
                           description: Whether the listing host and pay_to match the signed Protect registry.
                         capability_tags:
+                          nullable: true
                           type: array
                           items: { type: string }
-                          description: Operator-assigned capability tags for the listing.
+                          description: Operator-assigned capability tags for the listing. Null when PROTECT_RANKING_BLEND_ENABLED is true and the tag table cannot be read. An empty array means the listing has no registered tags.
+                        capability_tags_reason:
+                          type: string
+                          enum: [capability_tags_unavailable]
+                          description: Present with a null capability_tags value when the tag table cannot be read.
                   rule: { type: string }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }

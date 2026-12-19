@@ -32,3 +32,14 @@ export function listingMatchesCapabilityTags(
   const have = new Set(registeredCapabilityTags(listing));
   return required.every((t) => have.has(t));
 }
+
+/** Public find fields. Null tags mean the operator table could not be read. */
+export function capabilityTagsPublicFields(listing: CapabilityTaggedListing): {
+  capability_tags: CapabilityTagV1[] | null;
+  capability_tags_reason?: "capability_tags_unavailable";
+} {
+  if (listing.capabilityTags === null) {
+    return { capability_tags: null, capability_tags_reason: "capability_tags_unavailable" };
+  }
+  return { capability_tags: registeredCapabilityTags(listing) };
+}
