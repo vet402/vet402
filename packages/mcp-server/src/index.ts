@@ -25,6 +25,7 @@ import {
   fetchDiagnose,
   fetchPayeeScore,
   fetchWalletScore,
+  resolveMcpBearerApiKey,
 } from "./api-client.js";
 
 const server = new McpServer({
@@ -534,8 +535,7 @@ server.tool(
       // (10/min per IP). Unset or blank → no Authorization header; the server's
       // own 401/429 words come back through the usual failure shape.
       // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
-      const rawKey = process.env.VET402_API_KEY ?? process.env.VOUCH_API_KEY;
-      const apiKey = typeof rawKey === "string" && rawKey.trim() !== "" ? rawKey : undefined;
+      const apiKey = resolveMcpBearerApiKey(process.env);
       const signer = await resolvePayer();
       // Solana の署名者（base58 の payee 用）。鍵と RPC は env だけから。ツール入力には存在しない。
       const svmPayer = await resolveSvmPayer(process.env.VOUCH_SOLANA_PAYER_SECRET_KEY, process.env.SOLANA_RPC_URL);

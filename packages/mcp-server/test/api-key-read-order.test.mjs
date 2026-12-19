@@ -65,3 +65,8 @@ test("pay_if_trusted sends VOUCH_API_KEY when VET402_API_KEY is unset", async ()
   const seen = await callPayIfTrusted({ VOUCH_API_KEY: "fallback-test-key" });
   assert.equal(seen[0], "Bearer fallback-test-key");
 });
+
+test("pay_if_trusted sends VOUCH_API_KEY when VET402_API_KEY is empty string", async () => {
+  const seen = await callPayIfTrusted({ VET402_API_KEY: "", VOUCH_API_KEY: "vouch_live_real" });
+  assert.equal(seen[0], "Bearer vouch_live_real");
+});

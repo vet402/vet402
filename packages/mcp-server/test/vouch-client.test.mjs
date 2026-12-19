@@ -120,6 +120,14 @@ test("VOUCH_API_KEY is used when VET402_API_KEY is unset", async () => {
   assert.equal(calls[0].init.headers.Authorization, `Bearer ${KEY.VOUCH_API_KEY}`);
 });
 
+test("VOUCH_API_KEY is used when VET402_API_KEY is empty string", async () => {
+  const { calls, fetchFn } = jsonFetch({ recommendation: "ALLOW", reason_codes: [], facts: {}, evidence: [], rules_version: "t", degraded: false });
+  await withFetch(fetchFn, { ...KEY, VET402_API_KEY: "" }, async () => {
+    await fetchDecision("a".repeat(64));
+  });
+  assert.equal(calls[0].init.headers.Authorization, `Bearer ${KEY.VOUCH_API_KEY}`);
+});
+
 test("no VOUCH_API_KEY: the request goes out with no Authorization header at all", async () => {
   const { calls, fetchFn } = jsonFetch({ recommendation: "ALLOW", reason_codes: [], facts: {}, evidence: [], rules_version: "t", degraded: false });
   await withFetch(fetchFn, { VOUCH_API_URL: KEY.VOUCH_API_URL }, async () => {

@@ -1,5 +1,18 @@
 import { MCP_USER_AGENT } from "./version.js";
 
+type ApiKeyEnv = NodeJS.ProcessEnv | Readonly<Record<string, string | undefined>>;
+
+/** Non-empty `VET402_API_KEY` wins; empty string counts as unset and falls back to `VOUCH_API_KEY`. */
+export function resolveMcpBearerApiKey(env: ApiKeyEnv = process.env): string | undefined {
+  const pick = (name: "VET402_API_KEY" | "VOUCH_API_KEY"): string | undefined => {
+    const raw = env[name];
+    if (typeof raw !== "string") return undefined;
+    const trimmed = raw.trim();
+    return trimmed !== "" ? trimmed : undefined;
+  };
+  return pick("VET402_API_KEY") ?? pick("VOUCH_API_KEY");
+}
+
 export type TrustScoreResult = {
   agentId: string;
   wallet: string | null;
@@ -274,8 +287,7 @@ function getConfig(): VouchClientConfig {
   // unset: `Bearer ` is not a credential and `Bearer undefined` would be
   // rejected as invalid_api_key, which would look like a fault in the key.
   // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
-  const rawKey = process.env.VET402_API_KEY ?? process.env.VOUCH_API_KEY;
-  const apiKey = typeof rawKey === "string" && rawKey.trim() !== "" ? rawKey : undefined;
+  const apiKey = resolveMcpBearerApiKey(process.env);
 
   // A malformed VOUCH_TIMEOUT_MS falls back to the default rather than
   // throwing: a typo in an MCP client's env block must not take the whole

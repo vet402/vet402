@@ -15,6 +15,7 @@
  * - The answer body comes back as text cut to {@link SAFE_PAY_BODY_PREVIEW_CHARS} characters, with the
  *   sha256 of the full body in the receipt, so a model reads what it paid for and nothing unbounded.
  */
+import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
@@ -157,14 +158,14 @@ export async function runSafePayTool(input: SafePayToolInput, deps: SafePayToolD
     if (input.body !== undefined) headers["content-type"] = input.contentType ?? "application/json";
     const init: RequestInit = { method, ...(input.body !== undefined && method !== "GET" ? { body: input.body, headers } : {}) };
     // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
-    const rawKey = deps.env["VET402_API_KEY"] ?? deps.env["VOUCH_API_KEY"];
+    const apiKey = resolveMcpBearerApiKey(deps.env);
     const result = await safePay(input.url, init, {
       account: deps.signer,
       maxUsd,
       fallback: input.fallback ?? "same-use",
       ...(input.maxAttempts !== undefined ? { maxAttempts: input.maxAttempts } : {}),
       ...(deps.env.VOUCH_API_URL ? { apiUrl: deps.env.VOUCH_API_URL } : {}),
-      ...(typeof rawKey === "string" && rawKey.trim() !== "" ? { apiKey: rawKey } : {}),
+      ...(apiKey ? { apiKey } : {}),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     });
     spent = Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd;
