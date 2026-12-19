@@ -59,6 +59,8 @@ import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayDeps } from "@/lib/after-pay/deps";
+import { attachSafePayProtect } from "@/lib/protect/safe-pay-plan-protect";
+import { safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
 import {
@@ -82,7 +84,10 @@ import {
   findSellersInput,
   findSellersOutput,
   safePayPlanInput,
+  safePayPlanInputLegacy,
   safePayPlanOutput,
+  safePayPlanOutputLegacy,
+  safePayPlanOutputProtect,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
   getPaymentApprovalInput,
@@ -871,6 +876,25 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
   };
 }
 
+/** safe_pay_plan body; adds protect + next_action only when SAFE_PAY_PLAN_PROTECT_ENABLED is true. */
+export async function buildSafePayPlan(
+  url: string,
+  seller: CheckSellerOutput,
+  opts?: { amount_usd?: number | null },
+): Promise<SafePayPlanOutput> {
+  const base = safePayPlanOf(url, seller);
+  if (!safePayPlanProtectEnabled()) return base;
+  return attachSafePayProtect(url, base, seller, { amount_usd: opts?.amount_usd });
+}
+
+function validateSafePayPlanAmountUsd(raw: unknown): "ok" | "invalid_amount_usd" {
+  if (raw === undefined || raw === null) return "ok";
+  if (typeof raw !== "number" || !Number.isFinite(raw) || raw <= 0 || raw > 1_000_000_000) {
+    return "invalid_amount_usd";
+  }
+  return "ok";
+}
+
 function copyPurchase(p: L1PurchaseOut): L1PurchaseOut {
   return { attempted_at: p.attempted_at, network: p.network, status: p.status, tx_hash: p.tx_hash, explorer_url: p.explorer_url };
 }
@@ -1493,9 +1517,13 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
     TOOL_NAMES.safePayPlan,
     {
       title: TOOL_TEXT.safe_pay_plan.title,
-      description: TOOL_TEXT.safe_pay_plan.description,
-      inputSchema: safePayPlanInput,
-      outputSchema: safePayPlanOutput,
+      description: safePayPlanProtectEnabled()
+        ? TOOL_TEXT.safe_pay_plan.descriptionProtect
+        : TOOL_TEXT.safe_pay_plan.description,
+      inputSchema: safePayPlanProtectEnabled() ? safePayPlanInput : safePayPlanInputLegacy,
+      outputSchema: safePayPlanProtectEnabled()
+        ? safePayPlanOutputProtect({ includeTrustProfile: agentTrustProfileToolListed() })
+        : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
     async (args) =>
@@ -1503,7 +1531,14 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         if (!args.url?.trim()) return fail("missing_x402_url");
         if (!isHttpsAbsoluteUrl(args.url)) return fail("invalid_url");
         const seller = await checkSeller(deps, { url: args.url, method: args.method });
-        return ok(safePayPlanOf(args.url, seller));
+        if (!safePayPlanProtectEnabled()) return ok(safePayPlanOf(args.url, seller));
+        const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
+        if (amountCheck !== "ok") return fail(amountCheck);
+        return ok(
+          await buildSafePayPlan(args.url, seller, {
+            amount_usd: (args as { amount_usd?: number | null }).amount_usd,
+          }),
+        );
       }),
   );
   server.registerTool(

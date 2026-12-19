@@ -28,6 +28,7 @@
 import { CATALOG_SOURCE } from "./catalog-source";
 import {
   L1_CELO_PAID_TIMEOUT_MS,
+  L1_CRON_MAX_DURATION_MS,
   L1_REQUEST_TIMEOUT_MS,
   L1_XRPL_PAID_TIMEOUT_MS,
   l1PaidTimeoutMs,
@@ -160,8 +161,8 @@ import {
 import {
   INDEX402_DISCOVERY_SELECTION,
   INDEX402_PRIORITY_HOSTS_PER_RUN,
-  index402ListingCountSql,
-  index402PriorityCoreWhere,
+  index402EligibleHostsCte,
+  index402PriorityEndpointWhere,
   LOG_TAG_INDEX402_PRIORITY,
   type L1Index402DiscoverySummary,
 } from "./l1-402index-priority";
@@ -1179,6 +1180,51 @@ export function worstCasePurchaseMs(timeoutMs: number, paidTimeoutMs: number = t
  */
 export function canStartAnotherPurchase(remainingMs: number, timeoutMs: number, paidTimeoutMs: number = timeoutMs): boolean {
   return remainingMs >= worstCasePurchaseMs(timeoutMs, paidTimeoutMs);
+}
+
+/** cron の壁時計の残り（ミリ秒）。runStartedAt は runL1Batch 開始の now()。 */
+export function l1CronWallRemainingMs(
+  runStartedAtMs: number,
+  nowMs: number,
+  cronMaxMs: number = L1_CRON_MAX_DURATION_MS,
+): number {
+  return Math.max(0, cronMaxMs - (nowMs - runStartedAtMs));
+}
+
+/** 1 件でも安全に買い切れるよう見込む最悪 1 件（長い待ち経路は daily バッチでは無い）。 */
+export function l1ConservativeWorstPurchaseMs(
+  timeoutMs: number,
+  celoPaidTimeoutMs: number,
+  xrplPaidTimeoutMs: number,
+  longWaitPaidTimeoutMs?: number,
+): number {
+  const paid = Math.max(timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs ?? 0);
+  return worstCasePurchaseMs(timeoutMs, paid);
+}
+
+/**
+ * 準備のあとに購入ループへ渡すデッドライン（ミリ秒）。batchBudgetMs と cron の残りの小さい方から
+ * 最悪 1 件分を引く（準備で batchBudget を食い尽くしても maxDuration の内側で 1 件を終えられる）。
+ */
+export function l1PurchaseDeadlineMs(input: {
+  runStartedAtMs: number;
+  nowMs: number;
+  cronMaxMs: number;
+  batchBudgetMs: number;
+  conservativeWorstMs: number;
+}): number {
+  const cronLeft = l1CronWallRemainingMs(input.runStartedAtMs, input.nowMs, input.cronMaxMs);
+  return Math.min(input.batchBudgetMs, Math.max(0, cronLeft - input.conservativeWorstMs));
+}
+
+/** index402・refresh・tier_agg・censusRemaining など、買わなくても回せる準備を飛ばす。 */
+export function l1ShouldSkipOptionalSetup(input: {
+  runStartedAtMs: number;
+  nowMs: number;
+  cronMaxMs: number;
+  conservativeWorstMs: number;
+}): boolean {
+  return l1CronWallRemainingMs(input.runStartedAtMs, input.nowMs, input.cronMaxMs) <= input.conservativeWorstMs;
 }
 
 /**
@@ -2796,12 +2842,14 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
    * host 未購入が目的だが、購入可能条件（purchaseWhere）は他の目録候補と同じく掛ける。coreWhere は主候補と同じ（L0 pass は l0PassJoin）。
    */
   const index402TargetsSql = (pickLimit: number) => sql`
+    WITH ${index402EligibleHostsCte()}
     SELECT d.* FROM (
       SELECT DISTINCT ON (${CENSUS_HOST_SQL}) ${baseColumns},
-        ${index402ListingCountSql("e")} AS index402_listings
+        eh.listings AS index402_listings
       FROM x402_endpoints e
+      INNER JOIN index402_eligible_hosts eh ON eh.census_host = ${CENSUS_HOST_SQL}
       ${l0PassJoin}
-      WHERE ${index402PriorityCoreWhere("e")}
+      WHERE ${index402PriorityEndpointWhere("e")}
         AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
         ${purchaseWhereSql(undefined, undefined)}
         ${primaryExtra}
@@ -2920,7 +2968,6 @@ export async function runL1Batch(
   if (priorityRetestRequestId !== undefined && (!onlyEndpointId || priorityRetestRequestId.length === 0)) {
     throw new Error("priorityRetestRequestId needs onlyEndpointId (the daily batch keeps its sweep window)");
   }
-  const deadline = createDeadline(batchBudgetMs);
   const getSolanaBlockhash = options.getSolanaBlockhash ?? defaultSolanaBlockhash;
   const getXrplSigningInputs = options.getXrplSigningInputs ?? defaultXrplSigningInputs;
   const createStellarPayment = options.createStellarPayment ?? defaultCreateStellarPayment;
@@ -3327,7 +3374,14 @@ export async function runL1Batch(
   });
   summary.retestCandidates = plan.retestCount;
   summary.censusCandidates = plan.censusCount;
-  if (censusOn) summary.censusRemaining = await countCensusRemaining(db);
+  const skipOptionalSetup = () =>
+    l1ShouldSkipOptionalSetup({
+      runStartedAtMs: runStartedAt,
+      nowMs: now(),
+      cronMaxMs: L1_CRON_MAX_DURATION_MS,
+      conservativeWorstMs: l1ConservativeWorstPurchaseMs(timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs),
+    });
+  if (censusOn && !skipOptionalSetup()) summary.censusRemaining = await countCensusRemaining(db);
 
   // 3.65 買い直しの枠（2026-11-29・l1-refresh.ts）。L1_REFRESH_MAX_PER_DAY と L1_REFRESH_MAX_USD_PER_DAY の両方が正の値の日だけ、
   //      届いた日が REFRESH_MIN_AGE_DAYS 日以上前の host を古い順に候補へ足す。どちらかが 0（既定）なら問い合わせも出さず、
@@ -3367,7 +3421,7 @@ export async function runL1Batch(
       refreshSummary.usedTodayPaid = usedToday.paid;
       refreshSummary.usedTodayUnits = String(usedToday.spentUnits);
       const left = refreshRemaining(refreshLimits, usedToday);
-      if (left.count > 0 && left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n) {
+      if (left.count > 0 && left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n && !skipOptionalSetup()) {
         const raw = await db.execute(refreshTargetsSql(Math.min(left.count, limit)));
         refreshHead = rowsOf(raw).map((r) => ({ ...rowToCandidate(r), selection: REFRESH_SELECTION }));
         refreshSummary.candidates = refreshHead.length;
@@ -3393,6 +3447,9 @@ export async function runL1Batch(
     if (fairBudgetUnits <= 0n) {
       index402Summary.skipReason = "daily_budget_empty";
       logServerErrorSafe(LOG_TAG_INDEX402_PRIORITY, new Error("index402_discovery_skipped: daily_budget_empty"));
+    } else if (skipOptionalSetup()) {
+      index402Summary.skipReason = "setup_time_budget";
+      logServerErrorSafe(LOG_TAG_INDEX402_PRIORITY, new Error("index402_discovery_skipped: setup_time_budget"));
     } else {
       try {
         const raw = await withDailyFallback(
@@ -3445,7 +3502,7 @@ export async function runL1Batch(
       tierAggSummary.usedTodayPaid = usedToday.paid;
       tierAggSummary.usedTodayUnits = String(usedToday.spentUnits);
       const left = tierAggRemaining(tierAggConfig, usedToday);
-      if (left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n) {
+      if (left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n && !skipOptionalSetup()) {
         const pickLimit = Math.min(tierAggConfig.topN, limit);
         const maxPriceStr = String(tierAggMaxPrice);
         const raw = await withDailyFallback(
@@ -3650,6 +3707,26 @@ export async function runL1Batch(
       "observatory.l1.setup_over_half_budget",
       new Error(`setup_over_half_budget setupMs=${summary.setupMs} budgetMs=${batchBudgetMs} pinnedActive=${summary.pinnedActive} pinnedFetchQueries=${summary.pinnedFetchQueries}`),
     );
+  }
+
+  const conservativeWorstMs = l1ConservativeWorstPurchaseMs(
+    timeoutMs,
+    celoPaidTimeoutMs,
+    xrplPaidTimeoutMs,
+    longWaitPaidTimeoutMs,
+  );
+  const purchaseBudgetMs = l1PurchaseDeadlineMs({
+    runStartedAtMs: runStartedAt,
+    nowMs: now(),
+    cronMaxMs: L1_CRON_MAX_DURATION_MS,
+    batchBudgetMs,
+    conservativeWorstMs,
+  });
+  const deadline = createDeadline(purchaseBudgetMs);
+  if (purchaseBudgetMs <= 0) {
+    summary.stoppedForDeadline = true;
+    summary.notAttempted = candidates.length;
+    return summary;
   }
 
   // 3.7 売り手依頼の 1 回きり買い直し（2026-10-30）。Base の主候補ループの前に、依頼リストだけを

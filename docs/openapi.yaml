@@ -3788,6 +3788,83 @@ paths:
           description: invalid_json or invalid_input.
         "429": { description: Rate limited }
 
+  /api/v1/safe-pay/protect-eligibility:
+    post:
+      operationId: postSafePayProtectEligibility
+      tags: [Protect]
+      summary: Check vet402 Protect routing for one x402 URL (P1-3)
+      description: |
+        Key-less. Returns the protect block and next_action that safe_pay_plan would add when
+        SAFE_PAY_PLAN_PROTECT_ENABLED is true on this deployment. With protect_mode require,
+        returns 503 E_PROTECT_UNAVAILABLE when @vet402/sdk protect_pay cannot proceed
+        (retryable for session_uneconomic and bridge_unavailable). When the feature flag is off,
+        returns 404 E_NOT_ENABLED. Does not move funds.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Absolute https x402 URL (same as safe_pay_plan).
+                method:
+                  type: string
+                  description: Optional HTTP method pin.
+                amount_usd:
+                  type: number
+                  description: Planned order amount when suggested_max_usd is absent.
+                force_single_order:
+                  type: boolean
+                  description: When true, amounts below $0.50 return below_single_min.
+                protect_mode:
+                  type: string
+                  enum: [require, optional]
+                  default: optional
+      responses:
+        "200":
+          description: Eligibility evaluated. protect.available true means protect_pay is appropriate.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, protect, next_action]
+                properties:
+                  url: { type: string }
+                  protect: { $ref: "#/components/schemas/SafePayProtectBlockV1" }
+                  next_action: { $ref: "#/components/schemas/SafePayPlanNextActionV1" }
+        "400":
+          description: Invalid JSON or input.
+        "404":
+          description: SAFE_PAY_PLAN_PROTECT_ENABLED is false on this deployment.
+        "503":
+          description: E_PROTECT_UNAVAILABLE when protect_mode is require and Protect cannot proceed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message, reason_code, retryable, retry_after_seconds]
+                properties:
+                  code: { type: string, enum: [E_PROTECT_UNAVAILABLE] }
+                  message: { type: string }
+                  reason_code: { type: string }
+                  retryable: { type: boolean }
+                  retry_after_seconds: { type: integer, nullable: true }
+        "500":
+          description: Unexpected failure during eligibility evaluation (not a Protect routing reason).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, message]
+                properties:
+                  code: { type: string, enum: [E_INTERNAL] }
+                  message: { type: string }
+
   /api/v1/safepay/reports:
     post:
       operationId: reportSafePayReceipt
@@ -9561,6 +9638,98 @@ components:
         mcp_tool: { type: string, nullable: true }
         mcp_args: { type: object, nullable: true }
         sdk_call: { type: object, nullable: true }
+        protect_recommended: { type: boolean }
+        reason_code: { type: string }
+    SafePayProtectBlockV1:
+      type: object
+      additionalProperties: false
+      required:
+        - available
+        - mode
+        - reason_code
+        - protect_error_code
+        - fee_payer
+        - fee_estimate_basis
+        - fee_base_units
+        - fee_estimate_usd
+        - session_batch_1usd_fee_usd
+        - session_budget_min_usd
+        - session_budget_max_usd
+        - sdk_package
+        - sdk_method
+      properties:
+        available: { type: boolean }
+        mode:
+          type: string
+          nullable: true
+          enum: [session-batch, single-order, null]
+        reason_code:
+          type: string
+          enum:
+            - eligible
+            - seller_not_registered
+            - warn_use_escrow
+            - warn_unprotected
+            - score_blocked
+            - session_uneconomic
+            - below_single_min
+            - above_lite_max
+        protect_error_code:
+          type: string
+          nullable: true
+          enum: [E_SCORE_BLOCK, E_SESSION_UNECONOMIC, E_BELOW_SINGLE_MIN, null]
+        fee_payer: { const: seller_deducted }
+        fee_estimate_basis:
+          type: string
+          enum: [single_order_exact, session_batch_1usd_target, unknown_price]
+        fee_base_units:
+          type: string
+          nullable: true
+          pattern: "^[0-9]+$"
+        fee_estimate_usd:
+          type: string
+          nullable: true
+          pattern: "^[0-9]+\\.[0-9]{6}$"
+        session_batch_1usd_fee_usd: { const: "0.010000" }
+        session_budget_min_usd: { const: "0.500000" }
+        session_budget_max_usd: { const: "5.000000" }
+        sdk_package: { const: "@vet402/sdk" }
+        sdk_method: { const: protect_pay }
+    SafePayPlanNextActionV1:
+      type: object
+      additionalProperties: false
+      required: [action_kind, protect_recommended, reason_code]
+      properties:
+        action_kind:
+          type: string
+          enum:
+            - call_mcp_tool
+            - call_sdk_protect_pay
+            - call_standard_x402
+            - select_alternative
+            - abort
+        mcp_tool:
+          type: string
+          nullable: true
+          enum:
+            - find_x402_sellers
+            - check_x402_seller
+            - get_agent_trust_profile
+            - safe_pay_plan
+            - check_after_payment
+            - null
+        mcp_args: { type: object, nullable: true }
+        sdk_call:
+          type: object
+          nullable: true
+          additionalProperties: false
+          required: [package, method, mode]
+          properties:
+            package: { const: "@vet402/sdk" }
+            method: { const: protect_pay }
+            mode:
+              type: string
+              enum: [session-batch, single-order]
         protect_recommended: { type: boolean }
         reason_code: { type: string }
     ProtectTrustScoreView:

@@ -15,9 +15,12 @@ import {
   L1_BATCH_BUDGET_MS,
   L1_PURCHASE_SLACK_MS,
   canStartAnotherPurchase,
+  l1ConservativeWorstPurchaseMs,
+  l1PurchaseDeadlineMs,
   paidTimeoutForBudget,
   worstCasePurchaseMs,
 } from "@/lib/observatory/l1-runner";
+import { L1_CRON_MAX_DURATION_MS } from "@/lib/observatory/l1-timing";
 import { L1_CELO_PAID_TIMEOUT_MS, L1_REQUEST_TIMEOUT_MS, L1_XRPL_PAID_TIMEOUT_MS } from "@/lib/observatory/l1-timing";
 
 test("1件の最悪ケース = HTTP2本 + 署名/DB/RPC の余裕", () => {
@@ -66,6 +69,19 @@ test("予算 + 1件の最悪ケース は cron ルートの maxDuration の内�
     L1_BATCH_BUDGET_MS + celoWorst <= maxDurationMs,
     `budget(${L1_BATCH_BUDGET_MS}) + celoWorst(${celoWorst}) > maxDuration(${maxDurationMs})`,
   );
+});
+
+test("準備後の購入デッドラインは cron 上限から最悪 1 件を引いた残りに収まる", () => {
+  const worst = l1ConservativeWorstPurchaseMs(20_000, L1_CELO_PAID_TIMEOUT_MS, L1_XRPL_PAID_TIMEOUT_MS);
+  const late = l1PurchaseDeadlineMs({
+    runStartedAtMs: 0,
+    nowMs: 80_000,
+    cronMaxMs: L1_CRON_MAX_DURATION_MS,
+    batchBudgetMs: L1_BATCH_BUDGET_MS,
+    conservativeWorstMs: worst,
+  });
+  assert.ok(late > 0 && late <= L1_BATCH_BUDGET_MS);
+  assert.ok(80_000 + late + worst <= L1_CRON_MAX_DURATION_MS);
 });
 
 test("Celo / XRPL レーンの候補だけ、予算は支払い付きの大きい方を見込む", () => {

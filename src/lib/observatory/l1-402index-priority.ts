@@ -25,7 +25,8 @@ export const LOG_TAG_INDEX402_PRIORITY = "observatory.l1.index402_discovery";
 export type Index402PrioritySkipReason =
   | "daily_budget_empty"
   | "no_eligible_hosts"
-  | "read_failed";
+  | "read_failed"
+  | "setup_time_budget";
 
 export type L1Index402DiscoverySummary = {
   /** 候補に入れた件数（host ごとに 1 件）。 */
@@ -165,8 +166,8 @@ export function index402HostUnpaidSql(endpointAlias: string): SQL {
   )`;
 }
 
-/** Base USDC・$0.25 以下・自己出品以外の core 条件（L0 pass は呼び手が JOIN する）。 */
-export function index402PriorityCoreWhere(endpointAlias = "e"): SQL {
+/** Base USDC・$0.25 以下の出品条件（host の未購入・掲載数は index402EligibleHostsCte の JOIN で絞る）。 */
+export function index402PriorityEndpointWhere(endpointAlias = "e"): SQL {
   return sql`
     ${col(endpointAlias, "status")} = 'active'
     AND ${col(endpointAlias, "network")} IN ('eip155:8453', 'base')
@@ -175,7 +176,41 @@ export function index402PriorityCoreWhere(endpointAlias = "e"): SQL {
     AND ${col(endpointAlias, "price_amount")}::numeric > 0
     AND ${col(endpointAlias, "price_amount")}::numeric <= ${String(INDEX402_PRIORITY_MAX_PRICE_UNITS)}
     AND ${col(endpointAlias, "pay_to")} IS NOT NULL AND ${col(endpointAlias, "pay_to")} <> ''
-    AND lower(${col(endpointAlias, "resource_url")}) LIKE 'https://%'
+    AND lower(${col(endpointAlias, "resource_url")}) LIKE 'https://%'`;
+}
+
+/** Base USDC・$0.25 以下・自己出品以外の core 条件（L0 pass は呼び手が JOIN する）。副問い合わせ版（試験・後方参照用）。 */
+export function index402PriorityCoreWhere(endpointAlias = "e"): SQL {
+  return sql`
+    ${index402PriorityEndpointWhere(endpointAlias)}
     AND ${index402HostUnpaidSql(endpointAlias)}
     AND ${index402ListingCountSql(endpointAlias)} > 0`;
+}
+
+/**
+ * 402 Index host の掲載数と未購入 host を 1 回だけ数える CTE（index402TargetsSql の先頭）。
+ * 行ごとの相関副問い合わせを避け、エンドポイント表の全走査を抑える。
+ */
+export function index402EligibleHostsCte(): SQL {
+  return sql`
+    index402_listing_counts AS (
+      SELECT ${censusHostSql(sql`i402.resource_key`)} AS census_host,
+             count(*)::int AS listings
+      FROM x402_endpoints i402
+      WHERE i402.source = ${INDEX402_DISCOVERY_SOURCE}
+        AND i402.status = 'active'
+      GROUP BY 1
+    ),
+    index402_paid_hosts AS (
+      SELECT DISTINCT ${censusHostSql(sql`pe.resource_key`)} AS census_host
+      FROM x402_l1_purchases ph
+      INNER JOIN x402_endpoints pe ON pe.id = ph.endpoint_id
+      -- blind-allow: buyer selection counts every paid row on the host, not the public reader
+      WHERE ph.spent_units ~ '^[0-9]+$' AND ph.spent_units::numeric > 0
+    ),
+    index402_eligible_hosts AS (
+      SELECT c.census_host, c.listings
+      FROM index402_listing_counts c
+      WHERE NOT EXISTS (SELECT 1 FROM index402_paid_hosts p WHERE p.census_host = c.census_host)
+    )`;
 }
