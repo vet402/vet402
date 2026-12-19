@@ -30,5 +30,10 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "packages", "examples"]
+  "exclude": [
+    "node_modules",
+    "packages",
+    "examples",
+    "tests/fixtures/solana-payment-origin-main-golden/generate-golden.mts"
+  ]
 }

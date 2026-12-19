@@ -45,10 +45,10 @@ if (!TEST_DB) {
     assert.ok(filler, "a second Solana pay.sh listing with another host and payTo exists");
     assert.equal(listing.network, SOLANA_MAINNET_CAIP2);
     const listingAmount = BigInt(listing.amount);
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
     const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
     // Solana x402 needs extra.feePayer. Without it the runner records no_fee_payer before reserveSpend (CI 2026-11-24).
-    const FEE_PAYER = Keypair.fromSeed(new Uint8Array(32).fill(7)).publicKey.toBase58();
+    const FEE_PAYER = (await Keypair.fromSeed(new Uint8Array(32).fill(7))).publicKey.toBase58();
 
     const insideMs = Date.parse("2026-11-27T12:00:00.000Z");
     const saved = {

@@ -41,6 +41,7 @@
 import type * as Web3 from "@solana/web3.js";
 import type { PayRefuseReason, SvmPayerAccount, SvmTransactionLike } from "./pay-or-refuse.js";
 import { createSplTokenLite, type SolanaWeb3 } from "./spl-token-lite.js";
+import { asRecentBlockhash } from "./solana-pda.js";
 import {
   assertHttpsSellerResource,
   parseSettlementResponse,
@@ -173,7 +174,7 @@ export function buildSvmPaymentTransaction(
 
   const message = new web3.TransactionMessage({
     payerKey: new web3.PublicKey(feePayer),
-    recentBlockhash,
+    recentBlockhash: asRecentBlockhash(recentBlockhash),
     instructions,
   }).compileToV0Message();
   const transaction = new web3.VersionedTransaction(message);

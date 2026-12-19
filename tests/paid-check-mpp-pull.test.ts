@@ -10,16 +10,17 @@ import { handlePaidCheck } from "@/lib/paid-check/handler";
 import { base58Encode } from "@/lib/paid-check/mpp-verify";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@/lib/observatory/spl-token-lite";
+import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 import type { SolanaVerifyRpc, SolanaVerifyTransaction } from "@/lib/observatory/settlement-verify-solana";
 
 const SELLER = "https://api.example.org/x";
 const SOL_RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
 const MPP_SECRET = "test-mpp-secret-key-32bytes!!!!!";
 const NOW = new Date("2026-11-30T00:00:00.000Z");
-const payer = Keypair.generate();
+let payer: Keypair;
 const MINT = new PublicKey(SOLANA_USDC_MINT);
 
-function signedTransfer(opts: { recipient?: string; sign?: boolean } = {}): { b64: string; signature: string } {
+async function signedTransfer(opts: { recipient?: string; sign?: boolean } = {}): Promise<{ b64: string; signature: string }> {
   const recipient = new PublicKey(opts.recipient ?? SOL_RECIPIENT);
   const ix = createTransferCheckedInstruction(
     getAssociatedTokenAddressSync(MINT, payer.publicKey, true),
@@ -31,11 +32,11 @@ function signedTransfer(opts: { recipient?: string; sign?: boolean } = {}): { b6
   );
   const msg = new TransactionMessage({
     payerKey: payer.publicKey,
-    recentBlockhash: "11111111111111111111111111111111",
+    recentBlockhash: asRecentBlockhash("11111111111111111111111111111111"),
     instructions: [ix],
   }).compileToV0Message();
   const tx = new VersionedTransaction(msg);
-  if (opts.sign !== false) tx.sign([payer]);
+  if (opts.sign !== false) await tx.sign([payer]);
   return { b64: Buffer.from(tx.serialize()).toString("base64"), signature: base58Encode(tx.signatures[0]!) };
 }
 
@@ -147,7 +148,8 @@ const req = (auth?: string) =>
   });
 
 let snapshot: Record<string, string | undefined> = {};
-beforeEach(() => {
+beforeEach(async () => {
+  payer = await Keypair.generate();
   snapshot = {
     PAID_CHECK_SOLANA_RECIPIENT: process.env.PAID_CHECK_SOLANA_RECIPIENT,
     MPP_SECRET_KEY: process.env.MPP_SECRET_KEY,
@@ -174,9 +176,9 @@ function modesOf(res: Response): unknown {
   return m ? JSON.parse(Buffer.from(m[1]!, "base64url").toString()).methodDetails.supportedModes : null;
 }
 
-test("base58Encode matches PublicKey.toBase58, leading zero bytes included", () => {
+test("base58Encode matches PublicKey.toBase58, leading zero bytes included", async () => {
   for (let i = 0; i < 20; i++) {
-    const k = Keypair.generate().publicKey;
+    const k = (await Keypair.generate()).publicKey;
     assert.equal(base58Encode(k.toBytes()), k.toBase58());
   }
   const zeros = new Uint8Array(32);
@@ -191,7 +193,7 @@ test("flag off: challenge says push only and a pull credential is refused withou
   assert.equal(unpaid.status, 402);
   assert.deepEqual(modesOf(unpaid), ["push"]);
 
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 }, ["push"])), d.handlerDeps);
   assert.equal(res.status, 402);
   assert.equal(log.sent.length, 0);
@@ -204,7 +206,7 @@ test("flag on: pull pays once, broadcasts once, and the same tx cannot buy a sec
   const unpaid = await handlePaidCheck(req(), d.handlerDeps);
   assert.deepEqual(modesOf(unpaid), ["push", "pull"]);
 
-  const { b64, signature } = signedTransfer();
+  const { b64, signature } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), VERDICT_BODY);
@@ -225,7 +227,7 @@ test("flag on: a URL with no record sends nothing and says charged false", async
   process.env.PAID_CHECK_MPP_PULL = "1";
   const log: RpcLog = { sent: [] };
   const d = deps(log, noRecordCheck);
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 200);
   assert.equal((await res.json()).charged, false);
@@ -238,8 +240,8 @@ test("flag on: unsigned, wrong recipient and junk transactions are refused befor
   const log: RpcLog = { sent: [] };
   const d = deps(log, verdictCheck);
   const cases: [string, string][] = [
-    ["unsigned", signedTransfer({ sign: false }).b64],
-    ["other recipient", signedTransfer({ recipient: Keypair.generate().publicKey.toBase58() }).b64],
+    ["unsigned", (await signedTransfer({ sign: false })).b64],
+    ["other recipient", (await signedTransfer({ recipient: (await Keypair.generate()).publicKey.toBase58() })).b64],
     ["junk", Buffer.from("not a transaction").toString("base64")],
   ];
   for (const [label, b64] of cases) {
@@ -255,7 +257,7 @@ test("flag on: a tx not confirmed in time returns 503 payment_pending, claims no
   const d = deps(log, verdictCheck, { confirm: false });
   let t = 0;
   const clock = () => (t += 10_000);
-  const { b64, signature } = signedTransfer();
+  const { b64, signature } = await signedTransfer();
   const cred = credential({ type: "transaction", transaction: b64 });
   const res = await handlePaidCheck(req(cred), d.handlerDeps, { nowMs: clock });
   assert.equal(res.status, 503);
@@ -280,7 +282,7 @@ test("flag on: a send the chain never saw is a 402 with nothing claimed", async 
   process.env.PAID_CHECK_MPP_PULL = "1";
   const log: RpcLog = { sent: [] };
   const d = deps(log, verdictCheck, { sendThrows: true });
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 402);
   assert.equal((await res.json()).error, "broadcast_failed");
@@ -292,7 +294,7 @@ test("flag on: a read that misses the tx right after confirmed is retried inside
   process.env.PAID_CHECK_MPP_PULL = "1";
   const log: RpcLog = { sent: [] };
   const d = deps(log, verdictCheck, { missReads: 2 });
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 200);
   assert.equal(d.recorded.length, 1);
@@ -304,7 +306,7 @@ test("flag on: an error answer sends nothing", async () => {
   const d = deps(log, async () =>
     new Response(JSON.stringify({ error: "temporarily_unavailable" }), { status: 503, headers: { "content-type": "application/json" } }),
   );
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 503);
   assert.equal((await res.json()).charged, false);
@@ -315,7 +317,7 @@ test("flag on: a landed tx with the wrong amount returns no answer and claims no
   process.env.PAID_CHECK_MPP_PULL = "1";
   const log: RpcLog = { sent: [] };
   const d = deps(log, verdictCheck, { onChainAmount: "1999" });
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps);
   assert.equal(res.status, 402);
   const body = await res.json();
@@ -331,7 +333,7 @@ test("flag on: a slow answer is not followed by a broadcast", async () => {
   const d = deps(log, verdictCheck);
   let t = 0;
   const clock = () => (t += 25_000);
-  const { b64 } = signedTransfer();
+  const { b64 } = await signedTransfer();
   const res = await handlePaidCheck(req(credential({ type: "transaction", transaction: b64 })), d.handlerDeps, { nowMs: clock });
   assert.equal(res.status, 503);
   assert.equal((await res.json()).error, "too_slow_retry");

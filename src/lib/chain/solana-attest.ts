@@ -20,6 +20,7 @@ import {
   TransactionMessage,
   VersionedTransaction,
 } from "@solana/web3.js";
+import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 import { keccak256, toBytes } from "viem";
 import { sql } from "drizzle-orm";
 import { eq } from "drizzle-orm";
@@ -68,11 +69,11 @@ export function buildSolanaAttestRecord(input: {
 }
 
 /** 自払い・自署名の Memo tx（純関数——blockhash と送信は呼び手）。 */
-export function buildAttestTransaction(input: {
+export async function buildAttestTransaction(input: {
   record: SolanaAttestRecord;
   payer: Keypair;
   recentBlockhash: string;
-}): { transactionB64: string } {
+}): Promise<{ transactionB64: string }> {
   const instructions = [
     new TransactionInstruction({
       programId: MEMO_PROGRAM_ID,
@@ -82,11 +83,11 @@ export function buildAttestTransaction(input: {
   ];
   const message = new TransactionMessage({
     payerKey: input.payer.publicKey,
-    recentBlockhash: input.recentBlockhash,
+    recentBlockhash: asRecentBlockhash(input.recentBlockhash),
     instructions,
   }).compileToV0Message();
   const tx = new VersionedTransaction(message);
-  tx.sign([input.payer]);
+  await tx.sign([input.payer]);
   return { transactionB64: Buffer.from(tx.serialize()).toString("base64") };
 }
 
@@ -125,7 +126,7 @@ export async function publishSolanaAttestation(input: {
   const ledgerId = rows[0].id;
 
   try {
-    const { transactionB64 } = buildAttestTransaction(input);
+    const { transactionB64 } = await buildAttestTransaction(input);
     const signature = await input.sendTransaction(transactionB64);
     await db
       .update(registryWrites)

@@ -1,3 +1,4 @@
+import { findProgramAddressSync } from "./solana-pda.js";
 /** SPL Token program (not Token-2022; USDC on Solana mainnet is a classic SPL mint). */
 export const TOKEN_PROGRAM_ADDRESS = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 export const ASSOCIATED_TOKEN_PROGRAM_ADDRESS = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
@@ -34,7 +35,7 @@ export function createSplTokenLite(web3) {
             if (!allowOwnerOffCurve && !web3.PublicKey.isOnCurve(owner.toBytes())) {
                 throw new TokenOwnerOffCurveError();
             }
-            const [address] = web3.PublicKey.findProgramAddressSync([owner.toBytes(), programId.toBytes(), mint.toBytes()], associatedTokenProgramId);
+            const [address] = findProgramAddressSync(web3, [owner.toBytes(), programId.toBytes(), mint.toBytes()], associatedTokenProgramId);
             return address;
         },
         /**

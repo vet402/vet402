@@ -1,0 +1,10 @@
+{
+  "name": "solana-web3-v1-oracle",
+  "private": true,
+  "type": "module",
+  "description": "Isolated @solana/web3.js v1 + @solana/spl-token oracle for main-branch byte parity tests",
+  "dependencies": {
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.98.4"
+  }
+}

@@ -16,15 +16,15 @@ import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { payIfTrusted } from "../dist/pay-if-trusted.js";
 import { allowDecisionBody } from "./helpers/decision.mjs";
 import { payerConfiguredFor, resolveSvmPayer } from "../dist/payer.js";
+import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
-const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-const PAYER = kp(1);
-const PAYEE = kp(7).publicKey.toBase58();
-const FEE_PAYER = kp(9).publicKey.toBase58();
+const PAYER = await keypairFromSeedFill(1);
+const PAYEE = (await keypairFromSeedFill(7)).publicKey.toBase58();
+const FEE_PAYER = (await keypairFromSeedFill(9)).publicKey.toBase58();
 const RESOURCE = "https://sol-seller.example/api/v1/price/sol";
 const RPC_URL = "https://rpc.solana.example/";
-const BLOCKHASH = kp(3).publicKey.toBase58();
+const BLOCKHASH = (await keypairFromSeedFill(3)).publicKey.toBase58();
 const b64 = (o) => btoa(JSON.stringify(o));
 const SOL_ACCEPT = { scheme: "exact", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", amount: "10000", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", payTo: PAYEE, extra: { feePayer: FEE_PAYER } };
 
@@ -33,7 +33,7 @@ function watchedSigners() {
   const svmAccess = [];
   const signer = new Proxy({ address: "0xDB62BD202914609830fA656F87996b91be3Aa673", signTypedData: async () => "0xsig" }, { get: (t, p) => (evmAccess.push(String(p)), Reflect.get(t, p)) });
   const svmSigner = new Proxy(
-    { address: PAYER.publicKey.toBase58(), signTransaction: async (tx) => { tx.sign([PAYER]); return tx; } },
+    { address: PAYER.publicKey.toBase58(), signTransaction: async (tx) => { await tx.sign([PAYER]); return tx; } },
     { get: (t, p) => (svmAccess.push(String(p)), Reflect.get(t, p)) },
   );
   const signs = (list) => list.filter((k) => k.startsWith("sign"));
@@ -257,7 +257,7 @@ test("Solana FAILED: second call while blockhash lives refuses with one signatur
   const w = watchedSigners();
   w.svmSigner.signTransaction = async (tx) => {
     signs++;
-    tx.sign([PAYER]);
+    await tx.sign([PAYER]);
     return tx;
   };
   const first = await payIfTrusted(input(w, { fetch, paid: [], rpcCalls: () => rpc }));

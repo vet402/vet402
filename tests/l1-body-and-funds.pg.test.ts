@@ -43,8 +43,8 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
 
-    const solPayTo = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(60 + n)).publicKey.toBase58();
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(11));
+    const solPayTo = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(60 + n))).publicKey.toBase58();
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(11));
 
     const saved = {
       l1: process.env.OBSERVATORY_L1_ENABLED,
@@ -75,20 +75,20 @@ if (!TEST_DB) {
         extensions: { bazaar: { info: { input: { method } } } },
         quality: { l30DaysTotalCalls: 100 * n, l30DaysUniquePayers: 10 },
       });
-    const solItem = (n: number) =>
+    const solItem = async (n: number) =>
       parseCatalogItem({
         resource: `https://solseller${n}.example/api`,
-        accepts: [{ amount: "4000", asset: SOL_USDC, network: SOL_CAIP2, payTo: solPayTo(n) }],
+        accepts: [{ amount: "4000", asset: SOL_USDC, network: SOL_CAIP2, payTo: await solPayTo(n) }],
         extensions: { bazaar: { info: { input: { method: "GET" } } } },
         quality: { l30DaysTotalCalls: 5000, l30DaysUniquePayers: 500 },
       });
     /** seller1 は POST・宣言あり（ヘッダ）、seller2 は POST・宣言なし、seller3 は GET。 */
-    const challengeDoc = (url: string) => {
+    const challengeDoc = async (url: string) => {
       if (url.includes("solseller")) {
         const n = Number(/solseller(\d)/.exec(url)?.[1] ?? "1");
         return {
           x402Version: 2,
-          accepts: [{ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } }],
+          accepts: [{ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: await solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } }],
         };
       }
       const n = /seller(\d)/.exec(url)?.[1] ?? "1";
@@ -98,12 +98,12 @@ if (!TEST_DB) {
         ...(n === "1" ? { extensions: { bazaar: { info: { input: { type: "http", method: "POST", body: DECLARED } } } } } : {}),
       };
     };
-    const wall402 = (url: string) =>
+    const wall402 = async (url: string) =>
       new Response(JSON.stringify({ error: "payment required" }), {
         status: 402,
         headers: {
           "content-type": "application/json",
-          "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(challengeDoc(url))).toString("base64"),
+          "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(await challengeDoc(url))).toString("base64"),
         },
       });
 
@@ -120,7 +120,7 @@ if (!TEST_DB) {
           body: typeof init?.body === "string" ? init.body : null,
           crossOriginBody: call?.crossOriginBody ?? null,
         });
-        if (!paid) return wall402(url);
+        if (!paid) return await wall402(url);
         const isSol = url.includes("solseller");
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -144,7 +144,7 @@ if (!TEST_DB) {
         sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_payee_watchers, x402_l1_purchases, observed_purchases`,
       );
       await syncCatalog({ fetchResult: { items, totalCount: items.length, fetchedCount: items.length, complete: true }, today: "2026-09-17" });
-      await runL0ProbeBatch({ limit: 10, concurrency: 2, fetchImpl: async (url: string) => wall402(url) });
+      await runL0ProbeBatch({ limit: 10, concurrency: 2, fetchImpl: async (url: string) => await wall402(url) });
     }
     const rowsFor = async (resourceUrl: string) => {
       const raw = await db.execute(sql`
@@ -258,7 +258,7 @@ if (!TEST_DB) {
       process.env.OBSERVATORY_SOLANA_L1_ENABLED = "true";
       process.env.OBSERVATORY_SOLANA_SECRET_KEY = Buffer.from(solKeypair.secretKey).toString("base64");
       try {
-        await seed([baseItem(1, "GET"), solItem(1)]);
+        await seed([baseItem(1, "GET"), await solItem(1)]);
         const w = wall();
         const asked: string[] = [];
         await runL1Batch({

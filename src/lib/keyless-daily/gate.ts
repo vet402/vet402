@@ -65,7 +65,7 @@ export async function keylessDailyHttpGate(
       return noRecordPastLimit(request, pre, preBody as Record<string, unknown>, surface.ref);
     }
     // 2026-12-13: get_key_url に ?ref= を付ける（鍵の作成を 7 日数える・limit-ref.ts）。出どころは呼ばれた口。
-    const res = buildKeylessDailyLimitResponse(request, rateHeaders, surface.ref, { mpp: surface.mpp });
+    const res = await buildKeylessDailyLimitResponse(request, rateHeaders, surface.ref, { mpp: surface.mpp });
     // 超えた応答は 1 回だけ。レールがあれば 402、無ければ 429。本文は触らない。status では落とさない。
     // 分あたりの 429 は publicRateLimit が先に返し、この分岐には来ない。支払いヘッダ付きは上の決済経路。
     recordKeylessDailyLimitClientUsage(surface.usage);

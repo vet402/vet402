@@ -51,20 +51,22 @@ export async function resolveSvmPayer(
     // 変数指定子。web3.js を静的依存にしない（未インストールでもビルドと起動が通る・viem と同じ手）。
     const specifier = "@solana/web3.js";
     const web3 = (await import(specifier)) as {
-      Keypair: { fromSecretKey(secret: Uint8Array): { publicKey: { toBase58(): string }; secretKey: Uint8Array } };
+      Keypair: {
+        fromSecretKey(secret: Uint8Array): Promise<{ publicKey: { toBase58(): string }; secretKey: Uint8Array }>;
+      };
     };
     const secret = raw.startsWith("[")
       ? Uint8Array.from(JSON.parse(raw) as number[])
       : Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-    const keypair = web3.Keypair.fromSecretKey(secret);
+    const keypair = await web3.Keypair.fromSecretKey(secret);
     const signer: PayIfTrustedSvmSigner = {
       address: keypair.publicKey.toBase58(),
       // SDK の `svmAccountFromKeypair` と同じ形。SDK をここで値として import すると、拒否経路でも SDK が
       // 評価される（pay-if-trusted.ts の第3層が崩れる）ので写す。
       signTransaction: async (tx) => {
-        const signable = tx as typeof tx & { sign?: (signers: unknown[]) => void };
+        const signable = tx as typeof tx & { sign?: (signers: unknown[]) => void | Promise<void> };
         if (typeof signable.sign !== "function") throw new Error("invalid_svm_transaction: expected a VersionedTransaction");
-        signable.sign([keypair]);
+        await signable.sign([keypair]);
         return tx;
       },
     };

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Keypair } from "@solana/web3.js";
+import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 import { pay, payChecked, payOrRefuse, safePay } from "../dist/index.js";
 import { SOLANA_MAINNET } from "../dist/pay-or-refuse.js";
 import { CHAIN_PROFILES } from "../dist/chain-profile.js";
@@ -33,8 +33,8 @@ function recommendationFor(url) {
 }
 
 test("payOrRefuse: Solana の network を送ると払い、network 無しの問いは Base の BLOCK", async () => {
-  const payer = Keypair.fromSeed(new Uint8Array(32).fill(1));
-  const payee = Keypair.fromSeed(new Uint8Array(32).fill(7)).publicKey.toBase58();
+  const payer = await keypairFromSeedFill(1);
+  const payee = (await keypairFromSeedFill(7)).publicKey.toBase58();
   const resource = "https://sol-seller.example/api/v1/price/sol";
   const rpcUrl = "https://rpc.solana.example/";
   const accept = {
@@ -43,7 +43,7 @@ test("payOrRefuse: Solana の network を送ると払い、network 無しの問�
     amount: "20000",
     asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     payTo: payee,
-    extra: { feePayer: Keypair.fromSeed(new Uint8Array(32).fill(9)).publicKey.toBase58() },
+    extra: { feePayer: (await keypairFromSeedFill(9)).publicKey.toBase58() },
   };
   const seen = [];
   const fetch = async (url, init) => {
@@ -66,7 +66,7 @@ test("payOrRefuse: Solana の network を送ると払い、network 無しの問�
       return { ok: true, status: 200, json: async () => body, headers: new Map() };
     }
     if (u === rpcUrl) {
-      return { ok: true, status: 200, json: async () => ({ result: { value: { blockhash: Keypair.fromSeed(new Uint8Array(32).fill(3)).publicKey.toBase58() } } }), headers: new Map() };
+      return { ok: true, status: 200, json: async () => ({ result: { value: { blockhash: (await keypairFromSeedFill(3)).publicKey.toBase58() } } }), headers: new Map() };
     }
     if (u.startsWith(resource)) {
       if (!(init?.headers ?? {})["PAYMENT-SIGNATURE"]) {
@@ -87,7 +87,7 @@ test("payOrRefuse: Solana の network を送ると払い、network 無しの問�
     resource,
     amountUsd: 0.02,
     fetch,
-    svm: { account: { address: payer.publicKey.toBase58(), signTransaction: async (tx) => { tx.sign([payer]); return tx; } }, rpcUrl },
+    svm: { account: { address: payer.publicKey.toBase58(), signTransaction: async (tx) => { await tx.sign([payer]); return tx; } }, rpcUrl },
   });
   assert.equal(paid.status, "paid", paid.decision?.reason_codes?.join(","));
   assert.equal(paid.signed, true);
@@ -236,7 +236,7 @@ test("payChecked は払う網を resolve と decision に載せる", async () =>
   assert.deepEqual(nets, [CHAIN_PROFILES.base.network, CHAIN_PROFILES.base.network]);
 
   seen.length = 0;
-  const payer = Keypair.fromSeed(new Uint8Array(32).fill(4));
+  const payer = await keypairFromSeedFill(4);
   await payChecked({
     url: resource,
     amountUsd: 0.02,

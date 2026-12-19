@@ -12,8 +12,8 @@ function decodeRequest(wwwAuthenticate: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(m[1], "base64url").toString("utf8"));
 }
 
-test("SPL charge challenge states decimals 6 and network mainnet", () => {
-  const c = buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30), ["push", "pull"]);
+test("SPL charge challenge states decimals 6 and network mainnet", async () => {
+  const c = await buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30), ["push", "pull"]);
   const req = decodeRequest(c.wwwAuthenticate);
   const md = req.methodDetails as Record<string, unknown>;
   assert.equal(SOLANA_USDC_DECIMALS, 6);
@@ -23,14 +23,14 @@ test("SPL charge challenge states decimals 6 and network mainnet", () => {
   assert.equal(req.amount, "2000");
 });
 
-test("the signed request is the one sent (decimals is covered by the challenge id)", () => {
-  const c = buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30));
+test("the signed request is the one sent (decimals is covered by the challenge id)", async () => {
+  const c = await buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30));
   assert.equal(c.request.methodDetails.decimals, 6);
   assert.equal(Buffer.from(c.requestB64, "base64url").toString("utf8"), canonicalJson(c.request));
 });
 
-test("request bytes are canonical: keys sorted at every level, so a client that re-canonicalizes sends the same bytes", () => {
-  const c = buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30), ["push", "pull"]);
+test("request bytes are canonical: keys sorted at every level, so a client that re-canonicalizes sends the same bytes", async () => {
+  const c = await buildMppSolanaChallenge(rails, "2000", Date.UTC(2026, 10, 30), ["push", "pull"]);
   const raw = Buffer.from(c.requestB64, "base64url").toString("utf8");
   assert.equal(
     raw,

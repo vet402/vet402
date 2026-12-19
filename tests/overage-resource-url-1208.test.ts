@@ -84,7 +84,7 @@ test("overageResource は userinfo・クエリ・# を落とす", () => {
 
 test("402（無料枠を超えた時）の本文とヘッダの resource.url にクエリ・#・userinfo が入らない。accepts は変わらない", async () => {
   for (const call of CALLS) {
-    const res = buildKeylessDailyLimitResponse(new NextRequest(call), {});
+    const res = await buildKeylessDailyLimitResponse(new NextRequest(call), {});
     assert.equal(res.status, 402);
     const body = (await res.json()) as { resource: { url: string }; accepts: unknown };
     assertNoLeak(body.resource.url, `body ${call}`);

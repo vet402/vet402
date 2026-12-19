@@ -29,7 +29,7 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
     const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-    const k = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(60 + n)).publicKey.toBase58();
+    const k = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(60 + n))).publicKey.toBase58();
 
     const ensureTable = () =>
       db.execute(sql`CREATE TABLE IF NOT EXISTS x402_discovery_payees (
@@ -47,16 +47,16 @@ if (!TEST_DB) {
       // 1: Base が先頭・Solana が 2 番目（先頭だけ保存する取り込みが落としていた形）
       await ep("a.example/x", "eip155:8453", "0x1111111111111111111111111111111111111111", [
         { network: "eip155:8453", payTo: "0x1111111111111111111111111111111111111111" },
-        { network: SOL, payTo: k(1) },
+        { network: SOL, payTo: await k(1) },
       ]);
       // 2: v1 スラグ
-      await ep("b.example/x", "solana", k(2), [{ network: "solana", payTo: k(2) }]);
+      await ep("b.example/x", "solana", await k(2), [{ network: "solana", payTo: await k(2) }]);
       // 3: CAIP-2 が先頭（従来も拾えていた形）
-      await ep("c.example/x", SOL, k(3), [{ network: SOL, payTo: k(3) }]);
+      await ep("c.example/x", SOL, await k(3), [{ network: SOL, payTo: await k(3) }]);
       // 拾わない: devnet / Solana 網に置かれた 0x / delisted
-      await ep("d.example/x", "solana-devnet", k(4), [{ network: "solana-devnet", payTo: k(4) }]);
+      await ep("d.example/x", "solana-devnet", await k(4), [{ network: "solana-devnet", payTo: await k(4) }]);
       await ep("e.example/x", "solana", "0xdead", [{ network: "solana", payTo: "0xdead" }]);
-      await ep("f.example/x", SOL, k(6), [{ network: SOL, payTo: k(6) }], "delisted");
+      await ep("f.example/x", SOL, await k(6), [{ network: SOL, payTo: await k(6) }], "delisted");
       // raw_accepts が配列でない行でも落ちない
       await db.execute(sql`INSERT INTO x402_endpoints (resource_key, resource_url, source, network, pay_to, raw_accepts, status)
         VALUES ('g.example/x', 'https://g.example/x', 'cdp_bazaar', NULL, NULL, '{"not":"array"}'::jsonb, 'active')`);
@@ -67,23 +67,25 @@ if (!TEST_DB) {
       await seedEndpoints();
       await db.execute(sql`TRUNCATE x402_discovery_payees`);
       await db.execute(sql`INSERT INTO x402_discovery_payees (chain, pay_to, source, last_seen_at) VALUES
-        (${SOL}, ${k(7)}, 'payai_facilitator', now()),
-        (${SOL}, ${k(3)}, 'payai_facilitator', now()),
-        (${SOL}, ${k(8)}, 'payai_facilitator', now() - interval '30 days')`);
+        (${SOL}, ${await k(7)}, 'payai_facilitator', now()),
+        (${SOL}, ${await k(3)}, 'payai_facilitator', now()),
+        (${SOL}, ${await k(8)}, 'payai_facilitator', now() - interval '30 days')`);
       await db.execute(sql`INSERT INTO indexer_checkpoints (scope, last_block, updated_at)
-        VALUES (${SOLANA_CHECKPOINT_SCOPE_PREFIX + k(1)}, 0, now())`);
+        VALUES (${SOLANA_CHECKPOINT_SCOPE_PREFIX + await k(1)}, 0, now())`);
       const rows = await listSolanaPayees(db);
+      const [pay1, pay2, pay3, pay7] = await Promise.all([k(1), k(2), k(3), k(7)]);
       const got = rows.map((r) => r.payTo).sort();
-      assert.deepEqual(got, [k(1), k(2), k(3), k(7)].sort(), "1(2番目の accept)・2(v1)・3(CAIP-2)・7(discovery)。3 は重複しない、8 は古い");
-      assert.ok(rows.find((r) => r.payTo === k(1))!.checkpointUpdatedAt instanceof Date, "新しい scope のチェックポイントを結合する");
-      assert.equal(rows.find((r) => r.payTo === k(2))!.checkpointUpdatedAt, null);
+      assert.deepEqual(got, [pay1, pay2, pay3, pay7].sort(), "1(2番目の accept)・2(v1)・3(CAIP-2)・7(discovery)。3 は重複しない、8 は古い");
+      assert.ok(rows.find((r) => r.payTo === pay1)!.checkpointUpdatedAt instanceof Date, "新しい scope のチェックポイントを結合する");
+      assert.equal(rows.find((r) => r.payTo === pay2)!.checkpointUpdatedAt, null);
     });
 
     await t.test("x402_discovery_payees が無い DB でもカタログだけで返す", async () => {
       await seedEndpoints();
       await db.execute(sql`DROP TABLE IF EXISTS x402_discovery_payees`);
       const rows = await listSolanaPayees(db);
-      assert.deepEqual(rows.map((r) => r.payTo).sort(), [k(1), k(2), k(3)].sort());
+      const [pay1b, pay2b, pay3b] = await Promise.all([k(1), k(2), k(3)]);
+      assert.deepEqual(rows.map((r) => r.payTo).sort(), [pay1b, pay2b, pay3b].sort());
     });
   });
 }
