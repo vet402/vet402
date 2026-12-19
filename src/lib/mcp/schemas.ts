@@ -492,6 +492,65 @@ export const checkSellerOutput = z
   })
   .strict();
 
+const sellerAttestationSignatureEnvelope = z
+  .object({
+    algorithm: z.literal("Ed25519"),
+    canonicalization: z.literal("RFC8785-JCS"),
+    key_id: z.string(),
+    issued_at: iso,
+    expires_at: iso,
+    signature: z.string(),
+  })
+  .strict();
+
+export const sellerAttestationV1 = z
+  .object({
+    type: z.literal("seller_attestation.v1"),
+    attestation_id: z.string(),
+    origin: z.string(),
+    period_start: iso,
+    period_end: iso,
+    vet402_evidence: z
+      .object({
+        settled: z.number().int(),
+        delivered: z.number().int(),
+        notDelivered: z.number().int(),
+        resultUnseen: z.number().int(),
+        inconclusive4xx: z.number().int(),
+      })
+      .strict(),
+    protect_evidence: z
+      .object({
+        status: z.enum(["qualified", "insufficient_independence", "no_data"]),
+        count_bucket: z.enum(["0", "1-2", "3-9", "10+"]),
+        resolved_30d: z.number().int().nullable(),
+        distinct_payers_30d: z.number().int().nullable(),
+        pass_30d: z.number().int().nullable(),
+        fail_30d: z.number().int().nullable(),
+        pass_rate_30d: z.number().nullable(),
+        wilson_lower_bound: z.number().nullable(),
+        fail_breakdown: z
+          .object({
+            equivocation: z.number().int(),
+            body_reveal: z.number().int(),
+            zktls_mismatch: z.number().int(),
+            undecryptable: z.number().int(),
+            declaration_mismatch: z.number().int(),
+            other: z.number().int(),
+          })
+          .strict()
+          .nullable(),
+        blend_weight: z.number(),
+        blend_applied: z.boolean(),
+        last_decided_at: iso.nullable(),
+      })
+      .strict(),
+    erc8004_agent_id: z.string().nullable(),
+    neutrality_policy_version: z.literal("v1-frequency-only"),
+    signature_envelope: sellerAttestationSignatureEnvelope,
+  })
+  .strict();
+
 export const checkEndpointOutput = z
   .object({
     host: z.string(),
@@ -614,6 +673,8 @@ export const checkEndpointOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    /** Signed seller_attestation.v1 for this host (spec P2-3). null when signing or build is unavailable. */
+    seller_attestation: sellerAttestationV1.nullable().optional(),
   })
   .strict();
 

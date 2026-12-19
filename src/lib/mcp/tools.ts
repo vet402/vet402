@@ -49,6 +49,9 @@ import type { Erc8004CheckInput, Erc8004CheckDeps, Erc8004CheckError } from "@/l
 import type { Erc8004CheckResult } from "@/lib/erc8004-check/types";
 import { getErc8004CheckCached } from "@/lib/erc8004-check/cache";
 import { pct1 } from "@/lib/util/pct";
+import { buildSellerAttestation } from "@/lib/seller-attestation/build";
+import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
+import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import type { FoundListing, HostExtras } from "./reads";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
@@ -1007,6 +1010,15 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       ? lostSalesMcpPayload(lostRead, (path) => `${SITE}${path}`)
       : null;
 
+  let seller_attestation: CheckEndpointOutput["seller_attestation"] = null;
+  if (sellerAttestationApiEnabled()) {
+    const originParsed = parseSellerAttestationOrigin(`https://${host}/`);
+    if (originParsed) {
+      const built = await buildSellerAttestation(originParsed, deps);
+      if (built.ok) seller_attestation = built.attestation;
+    }
+  }
+
   const fitted = fitBudget<CheckEndpointOutput>(
     {
       host,
@@ -1026,6 +1038,7 @@ export async function checkEndpoint(deps: McpDeps, input: { url: string }): Prom
       method_url: METHOD_URL,
       as_of: asOf,
       truncated: false,
+      seller_attestation,
     },
     ["listings", "l1_failure_modes", "listed_in", "l1_purchases"],
   );

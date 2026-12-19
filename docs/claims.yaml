@@ -3038,3 +3038,17 @@ claims:
     check: null
     why_unverifiable: "定時の並びと 7 日の判定は公開 GET が返さない。tests/seller-plan-weekly-retest.test.ts と tests/seller-plan-weekly-retest-cap.test.ts が選ぶ規則と上限を固定する"
     verified_at: 2026-12-18
+  - id: api_seller_attestation_signed_p2_3
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Signed seller_attestation.v1 for one seller origin"
+    means: "GET /api/v1/seller-attestation は origin（ホスト名または https URL）に対し vet402 購入実績と protect_evidence を束ねた seller_attestation.v1 を Ed25519+RFC8785-JCS の signature_envelope で返す。TTL は expires_at で最大 7 日。neutrality_policy_version v1-frequency-only は有料プランが判定ではなく再テスト頻度だけに効く方針を示す。鍵不要・30/分/IP"
+    check: null
+    why_unverifiable: "署名付き JSON の 1 回の形は公開 GET で読めるが、判定式が有料フラグに入らないことは tests/protect-seller-attestation.test.ts の中立性試験が固定する"
+    verified_at: 2026-12-19
+  - id: well_known_revoked_attestations_cache
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Revocation list at /.well-known/vet402-revoked-attestations.json"
+    means: "失効した attestation_id の署名付きリストを返す。Cache-Control public max-age=300。VET402_REVOKED_ATTESTATION_IDS 環境変数（運用設定）が空なら revoked 配列は空"
+    check: null
+    why_unverifiable: "失効 ID の運用値は公開 GET から先読みできない。応答の型と署名は tests/protect-seller-attestation.test.ts が固定する"
+    verified_at: 2026-12-19

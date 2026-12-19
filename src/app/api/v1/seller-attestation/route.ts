@@ -1,0 +1,54 @@
+import { NextRequest, NextResponse } from "next/server";
+import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { publicRateLimit } from "@/lib/api/public-route";
+import { publicReadOptionsResponse } from "@/lib/api/public-read-cors";
+import { buildSellerAttestation } from "@/lib/seller-attestation/build";
+import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
+import { mcpDeps } from "@/lib/mcp/deps";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 30;
+
+export async function GET(request: NextRequest) {
+  const gate = await publicRateLimit(request, "seller-attestation", 30);
+  if (!gate.ok) return gate.response;
+
+  const url = new URL(request.url);
+  const parsed = parseSellerAttestationOrigin(url.searchParams.get("origin"));
+  if (!parsed) {
+    return NextResponse.json(
+      { error: "invalid_request", message: "Query parameter origin is required (hostname or https URL)." },
+      { status: 400, headers: gate.headers },
+    );
+  }
+
+  const built = await buildSellerAttestation(parsed, mcpDeps());
+  if (built.ok === false) {
+    if (built.reason === "disabled") {
+      return NextResponse.json(
+        { error: "temporarily_unavailable", message: "Seller attestation is not enabled." },
+        { status: 503, headers: gate.headers },
+      );
+    }
+    if (built.reason === "signing_unavailable") {
+      return NextResponse.json(
+        { error: "temporarily_unavailable", message: "Signing key is not configured." },
+        { status: 503, headers: gate.headers },
+      );
+    }
+    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+  }
+
+  return NextResponse.json(built.attestation, {
+    status: 200,
+    headers: { "Cache-Control": "no-store", ...gate.headers },
+  });
+}
+
+export async function OPTIONS() {
+  return publicReadOptionsResponse();
+}
+
+const __disallowed = exportDisallowedMethodHandlers(["GET", "OPTIONS"]);
+export const { POST, PUT, PATCH, DELETE } = __disallowed;
+export const HEAD = headFromGet(GET);

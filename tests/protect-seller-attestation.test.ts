@@ -1,0 +1,172 @@
+// env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-seller-attestation.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { NextRequest } from "next/server";
+import { jcsSerialize } from "@/lib/signing/jcs";
+import {
+  resetResponseSigningCacheForTests,
+} from "@/lib/signing/response-signature";
+import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import { aggregateProtectEvidence, type ProtectEvidence } from "@/lib/protect/evidence";
+import { protectEvidencePublicV1 } from "@/lib/seller-attestation/protect-evidence-public";
+import { attachSignatureEnvelope } from "@/lib/seller-attestation/signature-envelope";
+import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
+import { buildRevokedAttestationsDocument } from "@/lib/seller-attestation/revocation-list";
+import {
+  sellerAttestationPaidPlanFrequencyEnabled,
+  sellerAttestationApiEnabled,
+} from "@/lib/seller-attestation/config";
+import { SELLER_ATTESTATION_JUDGMENT_MODULES } from "@/lib/seller-attestation/neutrality";
+
+const ROOT = process.cwd();
+
+function installTestSigningKey(): void {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  resetResponseSigningCacheForTests();
+}
+
+function resolveModule(spec: string): string {
+  const base = join(ROOT, "src", spec.replace(/^@\//, "").replace(/^src\//, ""));
+  for (const cand of [`${base}.ts`, `${base}.tsx`]) {
+    if (existsSync(cand)) return cand;
+  }
+  throw new Error(`missing ${spec}`);
+}
+
+test("protectEvidencePublicV1 drops ranking-only fields from aggregateProtectEvidence", () => {
+  const evidence: ProtectEvidence = {
+    status: "qualified",
+    count_bucket: "3-9",
+    resolved_30d: 5,
+    distinct_payers_30d: 4,
+    pass_30d: 4,
+    fail_30d: 1,
+    pass_rate_30d: 0.8,
+    wilson_lower_bound: 0.5,
+    fail_breakdown: {
+      equivocation: 0,
+      body_reveal: 1,
+      zktls_mismatch: 0,
+      undecryptable: 0,
+      declaration_mismatch: 0,
+      other: 0,
+    },
+    blend_weight: 0.09,
+    blend_applied: true,
+    last_decided_at: "2026-12-01T00:00:00.000Z",
+    protect_adjusted_lower_bound: 0.77,
+    w_p: 0.09,
+  };
+  const pub = protectEvidencePublicV1(evidence);
+  assert.equal("w_p" in pub, false);
+  assert.equal("protect_adjusted_lower_bound" in pub, false);
+  assert.equal(pub.count_bucket, "3-9");
+});
+
+test("signature_envelope signs JCS bytes with signature field excluded", async () => {
+  installTestSigningKey();
+  const body = { type: "seller_attestation.v1" as const, attestation_id: "att_test1234567890ab", origin: "seller.example" };
+  const issuedAt = new Date("2026-12-19T00:00:00.000Z");
+  const expiresAt = new Date("2026-12-26T00:00:00.000Z");
+  const signed = attachSignatureEnvelope(body, { issuedAt, expiresAt });
+  assert.ok(signed);
+  const { signature: _s, ...envelopeNoSig } = signed.signature_envelope;
+  const payload = { ...body, signature_envelope: envelopeNoSig };
+  const bytes = Buffer.from(jcsSerialize(payload), "utf8");
+  const sigHex = signed.signature_envelope.signature.slice(2);
+  const sig = Buffer.from(sigHex, "hex");
+  const { getResponseSigningJwks } = await import("@/lib/signing/response-signature");
+  const jwk = getResponseSigningJwks().keys[0];
+  assert.ok(jwk);
+  const pubKey = createPublicKey({ key: jwk, format: "jwk" });
+  assert.equal(verify(null, bytes, pubKey, sig), true);
+});
+
+test("parseSellerAttestationOrigin accepts hostname and https URL", () => {
+  assert.deepEqual(parseSellerAttestationOrigin("seller.example"), { origin: "seller.example", host: "seller.example" });
+  const u = parseSellerAttestationOrigin("https://Seller.Example/path");
+  assert.ok(u);
+  assert.equal(u.host, "seller.example");
+  assert.equal(u.origin, "https://seller.example");
+});
+
+test("revoked attestations document is signed and cached-friendly shape", () => {
+  installTestSigningKey();
+  const doc = buildRevokedAttestationsDocument({
+    ...process.env,
+    VET402_REVOKED_ATTESTATION_IDS: "att_revoked1234567890abcd",
+  });
+  assert.ok(doc);
+  assert.equal(doc.type, "vet402_revoked_attestations.v1");
+  assert.deepEqual(doc.revoked_attestation_ids, ["att_revoked1234567890abcd"]);
+  assert.match(doc.signature_envelope.signature, /^0x[0-9a-fA-F]{128}$/);
+});
+
+test("neutrality: judgment modules do not import seller-plan", () => {
+  for (const mod of SELLER_ATTESTATION_JUDGMENT_MODULES) {
+    const file = resolveModule(mod);
+    const src = readFileSync(file, "utf8");
+    assert.equal(/seller-plan/.test(src), false, `${mod} must not reference seller-plan`);
+  }
+});
+
+test("paid-plan frequency flag defaults off (does not change judgment paths)", () => {
+  const prev = process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  delete process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  assert.equal(sellerAttestationPaidPlanFrequencyEnabled(), false);
+  const e = aggregateProtectEvidence({
+    rows: [],
+    payerByUnitKey: new Map(),
+    observedAt: new Date("2026-12-19T00:00:00.000Z"),
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+  });
+  process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED = "true";
+  assert.equal(sellerAttestationPaidPlanFrequencyEnabled(), true);
+  const e2 = aggregateProtectEvidence({
+    rows: [],
+    payerByUnitKey: new Map(),
+    observedAt: new Date("2026-12-19T00:00:00.000Z"),
+    affiliatedLists: verifiedEmptyAffiliatedListsState(),
+  });
+  assert.deepEqual(e, e2);
+  if (prev === undefined) delete process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED;
+  else process.env.SELLER_ATTESTATION_PAID_PLAN_FREQUENCY_ENABLED = prev;
+});
+
+test("GET /api/v1/seller-attestation returns seller_attestation.v1 when signing key is set", async () => {
+  installTestSigningKey();
+  process.env.SELLER_ATTESTATION_API_ENABLED = "true";
+  const { GET } = await import("@/app/api/v1/seller-attestation/route");
+  const req = new NextRequest("http://localhost/api/v1/seller-attestation?origin=seller.example");
+  const res = await GET(req);
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { type: string; signature_envelope: { signature: string } };
+  assert.equal(body.type, "seller_attestation.v1");
+  assert.match(body.signature_envelope.signature, /^0x[0-9a-fA-F]{128}$/);
+});
+
+test("seller attestation API respects disable flag without touching payment modules", () => {
+  const prev = process.env.SELLER_ATTESTATION_API_ENABLED;
+  process.env.SELLER_ATTESTATION_API_ENABLED = "false";
+  assert.equal(sellerAttestationApiEnabled(), false);
+  if (prev === undefined) delete process.env.SELLER_ATTESTATION_API_ENABLED;
+  else process.env.SELLER_ATTESTATION_API_ENABLED = prev;
+  const l1 = readFileSync(join(ROOT, "src/lib/observatory/l1-runner.ts"), "utf8");
+  assert.equal(l1.includes("seller-attestation"), false);
+  assert.equal(l1.includes("seller_attestation"), false);
+});
+
+test("public JSON schemas exist for seller_attestation.v1 and protect_evidence.v1", () => {
+  assert.ok(existsSync(join(ROOT, "public/schemas/seller_attestation.v1.json")));
+  assert.ok(existsSync(join(ROOT, "public/schemas/protect_evidence.v1.json")));
+});
+
+test("PLAN_2.1.0_candidates registers P2-3", () => {
+  const plan = readFileSync(join(ROOT, "docs/PLAN_2.1.0_candidates.md"), "utf8");
+  assert.match(plan, /P2-3/);
+  assert.match(plan, /seller_attestation\.v1/);
+});
