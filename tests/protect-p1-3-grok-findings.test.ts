@@ -83,7 +83,7 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
   assert.notEqual(out.next_action.action_kind, "call_standard_x402");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "not_in_catalog");
-  assert.equal(out.protect.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
   assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "eligible");
   assert.notEqual(out.protect.reason_code, "warn_unprotected");
@@ -91,14 +91,13 @@ test("high1: not_in_catalog must not steer to call_standard_x402 (no §3.3(b) ro
 
 test("high2: bridge unavailable steer bridge_unavailable without score_blocked", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.protect.protect_error_code, null);
   assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.unavailableReason, "bridge_unavailable");
-  assert.notEqual(out.protect.reason_code, "session_uneconomic");
 });
 
 test("high3: unknown amount must not set protect.available true for ALLOW registered", () => {
@@ -120,12 +119,11 @@ test("high3: unknown amount protect.reason_code is amount_unknown not below_sing
     amountUsd: null,
     planUrl: "https://seller.example/v1",
   });
-  assert.equal(out.protect.reason_code, "amount_unknown");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.protect.protect_error_code, null);
   assert.equal(out.protect.fee_estimate_basis, "unknown_price");
   assert.notEqual(out.protect.reason_code, "below_single_min");
   assert.notEqual(out.protect.reason_code, "score_blocked");
-  assert.notEqual(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.reason_code, "amount_unknown");
   assert.equal(out.unavailableReason, "amount_unknown");
@@ -237,10 +235,9 @@ const MATRIX_PROTECT = new Set<string>(SAFE_PAY_PROTECT_REASON_CODES);
 
 test("m1: protect.reason_code stays on matrix enum for steer-only bridge abort", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
-  assert.equal(out.protect.reason_code, out.next_action.reason_code);
-  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), false);
+  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), true);
 });
 
 test("m2: catalog listing without verdict is not labeled not_in_catalog", () => {
@@ -254,10 +251,10 @@ test("m2: catalog listing without verdict is not labeled not_in_catalog", () => 
   assert.equal(out.next_action.action_kind, "abort");
   assert.notEqual(out.next_action.reason_code, "not_in_catalog");
   assert.equal(out.next_action.reason_code, "recommendation_unavailable");
-  assert.equal(out.protect.reason_code, "recommendation_unavailable");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
   assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "warn_unprotected");
-  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), false);
+  assert.equal(MATRIX_PROTECT.has(out.protect.reason_code), true);
 });
 
 test("m4: amount_unverified is not retryable for require-mode unavailable (R09, spec 414)", () => {
@@ -367,7 +364,8 @@ test("r_i m2: unreadable registry returns bridge_unavailable without calling dia
     }),
   });
   assert.equal(fetches, 0);
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
 });
@@ -387,7 +385,8 @@ test("r_i m2: live 402 throw becomes structured retryable bridge_unavailable", a
     },
   });
   assert.equal(out.protect.available, false);
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
+  assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
   assert.equal(protectUnavailableBody("bridge_unavailable").retryable, true);
@@ -402,7 +401,8 @@ test("r_i low2: unrecognized recommendation is fail-closed not S3 protect pay", 
     planUrl: "https://seller.example/v1",
   });
   assert.equal(out.protect.available, false);
-  assert.equal(out.protect.reason_code, "recommendation_unavailable");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.next_action.reason_code, "recommendation_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.next_action.sdk_call, null);
   assert.notEqual(out.protect.reason_code, "warn_use_escrow");

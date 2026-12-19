@@ -21,12 +21,7 @@ export type SafePayProtectBlock = {
     | "score_blocked"
     | "session_uneconomic"
     | "below_single_min"
-    | "above_lite_max"
-    | "not_in_catalog"
-    | "recommendation_unavailable"
-    | "bridge_unavailable"
-    | "amount_unknown"
-    | "amount_unverified";
+    | "above_lite_max";
   protect_error_code: "E_SCORE_BLOCK" | "E_SESSION_UNECONOMIC" | "E_BELOW_SINGLE_MIN" | null;
   fee_payer: "seller_deducted";
   fee_estimate_basis: "single_order_exact" | "session_batch_1usd_target" | "unknown_price";
@@ -69,23 +64,42 @@ const SESSION_BUDGET_MAX = "5.000000" as const;
 const LITE_PER_ORDER_MAX_USD = 5;
 const SINGLE_ORDER_MIN_USD = 0.5;
 
+export type DirectAmountInspection =
+  | { status: "known"; amountUsd: number }
+  | { status: "invalid" }
+  | { status: "absent" };
+
+function inspectUsdAmount(value: number | null | undefined): DirectAmountInspection {
+  if (value === null || value === undefined) return { status: "absent" };
+  if (!Number.isFinite(value) || value <= 0) return { status: "invalid" };
+  return { status: "known", amountUsd: value };
+}
+
+export function inspectPlanAmountUsd(
+  plan: Pick<SafePayPlanOutput, "suggested_max_usd">,
+  callerAmountUsd: number | null | undefined,
+): DirectAmountInspection {
+  const suggested = inspectUsdAmount(plan.suggested_max_usd);
+  if (suggested.status !== "absent") return suggested;
+  return inspectUsdAmount(callerAmountUsd);
+}
+
 export function resolvePlanAmountUsd(
   plan: Pick<SafePayPlanOutput, "suggested_max_usd">,
   callerAmountUsd: number | null | undefined,
 ): number | null {
-  if (plan.suggested_max_usd !== null && Number.isFinite(plan.suggested_max_usd) && plan.suggested_max_usd > 0) {
-    return plan.suggested_max_usd;
-  }
-  if (callerAmountUsd !== null && callerAmountUsd !== undefined && Number.isFinite(callerAmountUsd) && callerAmountUsd > 0) {
-    return callerAmountUsd;
-  }
-  return null;
+  const inspected = inspectPlanAmountUsd(plan, callerAmountUsd);
+  return inspected.status === "known" ? inspected.amountUsd : null;
 }
 
 function usdNumberFromAtomicLedger(ledger: string): number | null {
   if (!/^[0-9]+$/.test(ledger)) return null;
   const n = Number(ledger) / 1_000_000;
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function isInvalidKnownAmount(amountUsd: number | null): boolean {
+  return amountUsd !== null && (!Number.isFinite(amountUsd) || amountUsd <= 0);
 }
 
 export type Live402AmountUsdDeps = Pick<
@@ -93,7 +107,7 @@ export type Live402AmountUsdDeps = Pick<
   "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"
 >;
 
-export type ProtectAmountStatus = "known" | "unknown" | "unverified";
+export type ProtectAmountStatus = "known" | "unknown" | "unverified" | "invalid";
 
 export type ProtectAmountResolution = {
   amountUsd: number | null;
@@ -150,19 +164,18 @@ async function scanLive402Amount(
   }
   if (candidates.length === 0) return { matchedUsd: null, sawCandidate: false, liveFetchFailed: false };
 
-  if (planNet && payTo) {
-    const match = candidates.find((row) => row.net === planNet && row.payTo === payTo);
-    if (match) return { matchedUsd: match.usd, sawCandidate: true, liveFetchFailed: false };
-    return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
-  }
-
-  const filtered = candidates.filter((row) => {
+  const matched = candidates.filter((row) => {
+    if (planNet && payTo) return row.net === planNet && row.payTo === payTo;
     if (planNet && row.net !== planNet) return false;
     if (payTo && row.payTo !== payTo) return false;
     return true;
   });
-  if (filtered.length === 1) return { matchedUsd: filtered[0]!.usd, sawCandidate: true, liveFetchFailed: false };
-  return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
+  if (planNet && payTo && matched.length === 0) {
+    return { matchedUsd: null, sawCandidate: true, liveFetchFailed: false };
+  }
+  const uniqueUsd = [...new Set(matched.map((row) => row.usd))];
+  if (uniqueUsd.length === 1) return { matchedUsd: uniqueUsd[0]!, sawCandidate: true, liveFetchFailed: false };
+  return { matchedUsd: null, sawCandidate: matched.length > 0 || candidates.length > 0, liveFetchFailed: false };
 }
 
 /** Spec 3.3(a)②: live 402 accepts[].amount / maxAmountRequired when verified price is absent. */
@@ -184,11 +197,15 @@ export async function resolveProtectPlanAmount(
   callerAmountUsd?: number | null,
   deps?: Live402AmountUsdDeps,
 ): Promise<ProtectAmountResolution> {
-  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
-  if (direct !== null) return { amountUsd: direct, amountStatus: "known" };
+  const direct = inspectPlanAmountUsd(plan, callerAmountUsd);
+  if (direct.status === "known") return { amountUsd: direct.amountUsd, amountStatus: "known" };
+  if (direct.status === "invalid") return { amountUsd: null, amountStatus: "invalid" };
   const scan = await scanLive402Amount(url, method, plan, deps);
   if (scan.liveFetchFailed) return { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
-  if (scan.matchedUsd !== null) return { amountUsd: scan.matchedUsd, amountStatus: "known" };
+  if (scan.matchedUsd !== null) {
+    if (isInvalidKnownAmount(scan.matchedUsd)) return { amountUsd: scan.matchedUsd, amountStatus: "invalid" };
+    return { amountUsd: scan.matchedUsd, amountStatus: "known" };
+  }
   if (scan.sawCandidate) return { amountUsd: null, amountStatus: "unverified" };
   return { amountUsd: null, amountStatus: "unknown" };
 }
@@ -197,18 +214,21 @@ function directProtectPlanAmount(
   plan: Pick<SafePayPlanOutput, "suggested_max_usd">,
   callerAmountUsd?: number | null,
 ): ProtectAmountResolution {
-  const direct = resolvePlanAmountUsd(plan, callerAmountUsd);
-  if (direct !== null) return { amountUsd: direct, amountStatus: "known" };
+  const direct = inspectPlanAmountUsd(plan, callerAmountUsd);
+  if (direct.status === "known") return { amountUsd: direct.amountUsd, amountStatus: "known" };
+  if (direct.status === "invalid") return { amountUsd: null, amountStatus: "invalid" };
   return { amountUsd: null, amountStatus: "unknown" };
 }
 
-function liveFetchFailedEval(): ProtectPlanEval {
-  return closedEval(
-    "bridge_unavailable",
-    "bridge_unavailable",
-    unknownFeeFields(),
-    nextFor("abort", "bridge_unavailable", false, null),
-  );
+function recommendationNeedsLaterStages(
+  recommendation: ProtectPlanEvalInput["recommendation"],
+  notInCatalog: boolean | undefined,
+): boolean {
+  if (recommendation === "BLOCK") return false;
+  if (notInCatalog) return false;
+  if (recommendation === null) return false;
+  if (recommendation !== "ALLOW" && recommendation !== "WARN") return false;
+  return true;
 }
 
 export async function resolveProtectPlanAmountUsd(
@@ -340,9 +360,17 @@ function findRegisteredSellerArgs(planUrl: string | undefined): Record<string, u
 }
 
 function amountStatusOf(input: Pick<ProtectPlanEvalInput, "amountUsd" | "amountStatus">): ProtectAmountStatus {
+  if (input.amountStatus === "invalid" || isInvalidKnownAmount(input.amountUsd)) return "invalid";
   if (input.amountStatus) return input.amountStatus;
   if (input.amountUsd !== null && Number.isFinite(input.amountUsd) && input.amountUsd > 0) return "known";
   return "unknown";
+}
+
+function gapProtectReason(
+  recommendation: ProtectPlanEvalInput["recommendation"],
+): SafePayProtectBlock["reason_code"] {
+  if (recommendation === "WARN") return "warn_unprotected";
+  return "seller_not_registered";
 }
 
 function closedEval(
@@ -363,6 +391,16 @@ function closedEval(
     next_action: next,
     unavailableReason,
   };
+}
+
+function gapAbortEval(
+  recommendation: ProtectPlanEvalInput["recommendation"],
+  unavailableReason: ProtectUnavailableReasonCode,
+  fees: Pick<SafePayProtectBlock, "fee_estimate_basis" | "fee_base_units" | "fee_estimate_usd">,
+  nextReason: string,
+  protectReason: SafePayProtectBlock["reason_code"] = gapProtectReason(recommendation),
+): ProtectPlanEval {
+  return closedEval(protectReason, unavailableReason, fees, nextFor("abort", nextReason, false, null));
 }
 
 function warnOrAllowS6Next(
@@ -392,33 +430,34 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.notInCatalog) {
-    return closedEval("not_in_catalog", "not_in_catalog", closedFees, nextFor("abort", "not_in_catalog", false, null));
+    return gapAbortEval(input.recommendation, "not_in_catalog", closedFees, "not_in_catalog");
   }
 
   if (input.recommendation === null) {
-    return closedEval(
-      "recommendation_unavailable",
-      "recommendation_unavailable",
-      closedFees,
-      nextFor("abort", "recommendation_unavailable", false, null),
-    );
+    return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
   }
 
   if (input.recommendation !== "ALLOW" && input.recommendation !== "WARN") {
-    return closedEval(
-      "recommendation_unavailable",
-      "recommendation_unavailable",
-      closedFees,
-      nextFor("abort", "recommendation_unavailable", false, null),
+    return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
+  }
+
+  if (amountStatus === "invalid") {
+    return gapAbortEval(
+      input.recommendation,
+      "invalid_amount_usd",
+      unknownFeeFields(),
+      "invalid_amount_usd",
+      "below_single_min",
     );
   }
 
   if (input.registryUnreadable) {
-    return closedEval(
-      "bridge_unavailable",
+    return gapAbortEval(
+      input.recommendation,
       "bridge_unavailable",
       closedFees,
-      nextFor("abort", "bridge_unavailable", false, null),
+      "bridge_unavailable",
+      "session_uneconomic",
     );
   }
 
@@ -447,13 +486,23 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (amountStatus === "unknown") {
-    const reason = "amount_unknown";
-    return closedEval(reason, reason, unknownFeeFields(), nextFor("abort", reason, false, null));
+    return gapAbortEval(
+      input.recommendation,
+      "amount_unknown",
+      unknownFeeFields(),
+      "amount_unknown",
+      "session_uneconomic",
+    );
   }
 
   if (amountStatus === "unverified" || knownAmount === null) {
-    const reason = "amount_unverified";
-    return closedEval(reason, reason, unknownFeeFields(), nextFor("abort", reason, false, null));
+    return gapAbortEval(
+      input.recommendation,
+      "amount_unverified",
+      unknownFeeFields(),
+      "amount_unverified",
+      "session_uneconomic",
+    );
   }
 
   if (knownAmount > LITE_PER_ORDER_MAX_USD) {
@@ -517,12 +566,7 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
     };
   }
 
-  return closedEval(
-    "recommendation_unavailable",
-    "recommendation_unavailable",
-    closedFees,
-    nextFor("abort", "recommendation_unavailable", false, null),
-  );
+  return gapAbortEval(input.recommendation, "recommendation_unavailable", closedFees, "recommendation_unavailable");
 }
 
 /** Registry unreadable or unconfigured: do not treat as seller_not_registered (P1-3 decision table R04). */
@@ -580,32 +624,68 @@ export async function attachSafePayProtect(
     throw new Error("safe_pay_plan_protect_disabled");
   }
 
+  const directAmount = directProtectPlanAmount(plan, opts.amount_usd);
+  const evalBase = {
+    recommendation: plan.recommendation,
+    amountUsd: directAmount.amountUsd,
+    amountStatus: directAmount.amountStatus,
+    forceSingleOrder: opts.force_single_order,
+    notInCatalog: plan.not_in_catalog,
+    planUrl: url,
+  };
+
+  if (!recommendationNeedsLaterStages(plan.recommendation, plan.not_in_catalog)) {
+    const evalOut = evaluateProtectPlan({
+      ...evalBase,
+      registered: false,
+    });
+    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
+  }
+
+  if (directAmount.amountStatus === "invalid") {
+    const evalOut = evaluateProtectPlan({
+      ...evalBase,
+      registered: false,
+    });
+    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
+  }
+
   const registry = opts.registry ?? (await loadProtectRegistry());
   const origin = sellerOriginFromUrl(url, plan.canonical_url);
   const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, plan.pay_to, plan.canonical_url);
-  let amount: ProtectAmountResolution;
+
   if (bridgeUnavailable) {
-    amount = directProtectPlanAmount(plan, opts.amount_usd);
-  } else {
-    try {
-      amount = await resolveProtectPlanAmount(url, seller.method ?? undefined, plan, opts.amount_usd, opts.liveDeps);
-    } catch {
-      amount = { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
-    }
+    const evalOut = evaluateProtectPlan({
+      ...evalBase,
+      registered: false,
+      registryUnreadable: true,
+    });
+    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
   }
 
-  const evalOut = amount.liveFetchFailed
-    ? liveFetchFailedEval()
-    : evaluateProtectPlan({
-        recommendation: plan.recommendation,
-        registered,
-        registryUnreadable: bridgeUnavailable,
-        amountUsd: amount.amountUsd,
-        amountStatus: amount.amountStatus,
-        forceSingleOrder: opts.force_single_order,
-        notInCatalog: plan.not_in_catalog,
-        planUrl: url,
-      });
+  if (!registered) {
+    const evalOut = evaluateProtectPlan({
+      ...evalBase,
+      registered: false,
+    });
+    return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
+  }
+
+  let amount: ProtectAmountResolution;
+  try {
+    amount = await resolveProtectPlanAmount(url, seller.method ?? undefined, plan, opts.amount_usd, opts.liveDeps);
+  } catch {
+    amount = { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
+  }
+
+  const evalOut = evaluateProtectPlan({
+    ...evalBase,
+    registered: true,
+    registryUnreadable: amount.liveFetchFailed === true,
+    amountUsd: amount.liveFetchFailed ? directAmount.amountUsd : amount.amountUsd,
+    amountStatus: amount.liveFetchFailed ? directAmount.amountStatus : amount.amountStatus,
+    forceSingleOrder: opts.force_single_order,
+  });
 
   return { ...plan, protect: evalOut.protect, next_action: evalOut.next_action };
 }

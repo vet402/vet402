@@ -30,6 +30,13 @@ function stripMd(value: string): string {
   return value.replace(/`/g, "").replace(/^"|"$/g, "");
 }
 
+function expectedProtectReason(row: ProtectP13DecisionRow, input: CaseInput): string {
+  if (row.id === "R02") {
+    return input.recommendation === "WARN" ? "warn_unprotected" : "seller_not_registered";
+  }
+  return stripMd(row.protect_reason_code);
+}
+
 function rowById(id: string): ProtectP13DecisionRow {
   const row = PROTECT_P13_DECISION_TABLE.find((r) => r.id === id);
   assert.ok(row, id);
@@ -70,6 +77,9 @@ function expectedFee(row: ProtectP13DecisionRow, input: CaseInput): {
 
   if (row.id === "R02" || row.id === "R03" || row.id === "R04" || row.id === "R23") {
     return expectedFee(rowById("R01"), input);
+  }
+  if (row.id === "R24") {
+    return { basis: "unknown_price", usd: null, units: null };
   }
   if (row.id === "R06") {
     return expectedFee(rowById("R05"), input);
@@ -437,10 +447,34 @@ const CASES: TableCase[] = [
       sessionEconomicOk: true,
     },
   },
+  {
+    rowId: "R24",
+    label: "ALLOW registered known amount 0",
+    input: {
+      recommendation: "ALLOW",
+      registered: true,
+      amountUsd: 0,
+      amountStatus: "known",
+      planUrl: PLAN_URL,
+      sessionEconomicOk: true,
+    },
+  },
+  {
+    rowId: "R02",
+    label: "WARN catalog-out registered 2.00",
+    input: {
+      recommendation: "WARN",
+      registered: true,
+      amountUsd: 2,
+      notInCatalog: true,
+      planUrl: PLAN_URL,
+      sessionEconomicOk: true,
+    },
+  },
 ];
 
-test("decision table has 23 rows and every row has at least one representative case", () => {
-  assert.equal(PROTECT_P13_DECISION_TABLE.length, 23);
+test("decision table has 24 rows and every row has at least one representative case", () => {
+  assert.equal(PROTECT_P13_DECISION_TABLE.length, 24);
   const covered = new Set(CASES.map((c) => c.rowId));
   for (const row of PROTECT_P13_DECISION_TABLE) {
     assert.ok(covered.has(row.id), `${row.id} has no representative input`);
@@ -454,7 +488,7 @@ for (const c of CASES) {
     const fee = expectedFee(row, c.input);
     const mode = expectedMode(row);
     const sdk = expectedSdk(row);
-    const reason = stripMd(row.protect_reason_code);
+    const reason = expectedProtectReason(row, c.input);
     const nextReason = stripMd(row.next_reason_code);
     const action = stripMd(row.action_kind);
     const err = stripMd(row.protect_error_code);
@@ -466,7 +500,9 @@ for (const c of CASES) {
     assert.equal(out.protect.protect_error_code, err === "null" ? null : err, `${c.rowId} protect_error_code`);
     assert.equal(out.next_action.action_kind, action, `${c.rowId} action_kind`);
     assert.equal(out.next_action.reason_code, nextReason, `${c.rowId} next_action.reason_code`);
-    assert.equal(out.protect.reason_code, out.next_action.reason_code, `${c.rowId} reason codes must match`);
+    if (reason === nextReason) {
+      assert.equal(out.protect.reason_code, out.next_action.reason_code, `${c.rowId} matrix reason codes must match`);
+    }
     assert.deepEqual(out.next_action.sdk_call, sdk, `${c.rowId} sdk_call`);
     assert.equal(out.protect.fee_estimate_basis, fee.basis, `${c.rowId} fee_estimate_basis`);
     assert.equal(out.protect.fee_estimate_usd, fee.usd, `${c.rowId} fee_estimate_usd`);
@@ -484,7 +520,7 @@ for (const c of CASES) {
       assert.equal(out.next_action.protect_recommended, true);
     } else {
       assert.equal(out.next_action.sdk_call, null, `${c.rowId} available=false must not emit sdk_call`);
-      assert.equal(out.unavailableReason, reason, `${c.rowId} unavailableReason`);
+      assert.equal(out.unavailableReason, nextReason === "invalid_amount_usd" ? "invalid_amount_usd" : nextReason, `${c.rowId} unavailableReason`);
       const retryable = row.retryable === "true";
       assert.equal(protectUnavailableRetryable(out.unavailableReason ?? ""), retryable, `${c.rowId} retryable`);
       assert.equal(out.next_action.protect_recommended, false);
@@ -504,7 +540,7 @@ test("h5-1 registry stop is bridge_unavailable not seller_not_registered (R04)",
     amountUsd: 2,
     planUrl: PLAN_URL,
   });
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.notEqual(out.protect.reason_code, "seller_not_registered");
   assert.equal(out.next_action.reason_code, "bridge_unavailable");
   assert.equal(out.next_action.action_kind, "abort");
@@ -521,8 +557,9 @@ test("h5-2 unverified amount is amount_unverified not session_uneconomic (R09/R1
       amountStatus: "unverified",
       planUrl: PLAN_URL,
     });
-    assert.equal(out.protect.reason_code, "amount_unverified");
-    assert.notEqual(out.protect.reason_code, "session_uneconomic");
+    assert.equal(out.protect.reason_code, "session_uneconomic");
+    assert.equal(out.next_action.reason_code, "amount_unverified");
+    assert.equal(out.unavailableReason, "amount_unverified");
     assert.equal(out.protect.fee_estimate_basis, "unknown_price");
     assert.equal(out.next_action.action_kind, "abort");
     assert.equal(out.next_action.sdk_call, null);
@@ -538,7 +575,8 @@ test("h5-3 catalog-out and missing verdict are not warn_unprotected (R02/R03)", 
     notInCatalog: true,
     planUrl: PLAN_URL,
   });
-  assert.equal(catalogOut.protect.reason_code, "not_in_catalog");
+  assert.equal(catalogOut.protect.reason_code, "seller_not_registered");
+  assert.equal(catalogOut.next_action.reason_code, "not_in_catalog");
   assert.notEqual(catalogOut.protect.reason_code, "warn_unprotected");
   assert.equal(catalogOut.next_action.action_kind, "abort");
 
@@ -549,7 +587,8 @@ test("h5-3 catalog-out and missing verdict are not warn_unprotected (R02/R03)", 
     notInCatalog: false,
     planUrl: PLAN_URL,
   });
-  assert.equal(missing.protect.reason_code, "recommendation_unavailable");
+  assert.equal(missing.protect.reason_code, "seller_not_registered");
+  assert.equal(missing.next_action.reason_code, "recommendation_unavailable");
   assert.notEqual(missing.protect.reason_code, "warn_unprotected");
   assert.equal(missing.next_action.action_kind, "abort");
 });

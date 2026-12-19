@@ -343,7 +343,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "not_in_catalog",
+    reason_code: "seller_not_registered",
     next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
@@ -359,7 +359,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: "ALLOW", registered: true, amountUsd: 2, notInCatalog: true, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "not_in_catalog",
+    reason_code: "seller_not_registered",
     next_reason_code: "not_in_catalog",
     protect_error_code: null,
     retryable: false,
@@ -375,7 +375,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: null, registered: true, amountUsd: 2, notInCatalog: false, planUrl: PLAN_URL },
     verdict: null,
     available: false,
-    reason_code: "recommendation_unavailable",
+    reason_code: "seller_not_registered",
     next_reason_code: "recommendation_unavailable",
     protect_error_code: null,
     retryable: false,
@@ -391,7 +391,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: "ALLOW", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "ALLOW",
     available: false,
-    reason_code: "amount_unknown",
+    reason_code: "session_uneconomic",
     next_reason_code: "amount_unknown",
     protect_error_code: null,
     retryable: false,
@@ -407,7 +407,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: { recommendation: "WARN", registered: true, amountUsd: null, planUrl: PLAN_URL },
     verdict: "WARN",
     available: false,
-    reason_code: "amount_unknown",
+    reason_code: "session_uneconomic",
     next_reason_code: "amount_unknown",
     protect_error_code: null,
     retryable: false,
@@ -423,7 +423,7 @@ const SPEC_TABLE: SpecRow[] = [
     input: "bridge",
     verdict: null,
     available: false,
-    reason_code: "bridge_unavailable",
+    reason_code: "session_uneconomic",
     next_reason_code: "bridge_unavailable",
     protect_error_code: null,
     retryable: true,
@@ -473,17 +473,12 @@ for (const row of SPEC_TABLE) {
     }
     assert.equal(out.protect.available, row.available, row.id);
     assert.equal(out.protect.reason_code, row.reason_code, row.id);
-    assert.equal(out.protect.reason_code, out.next_action.reason_code, `${row.id} decision table G16`);
+    if (row.reason_code === row.next_reason_code) {
+      assert.equal(out.protect.reason_code, out.next_action.reason_code, `${row.id} decision table G16`);
+    }
     assert.ok(
-      [
-        ...SPEC_PROTECT_REASON_CODES,
-        "not_in_catalog",
-        "recommendation_unavailable",
-        "bridge_unavailable",
-        "amount_unknown",
-        "amount_unverified",
-      ].includes(out.protect.reason_code),
-      `${row.id} protect.reason_code must be a decision-table value (G6)`,
+      [...SPEC_PROTECT_REASON_CODES].includes(out.protect.reason_code as (typeof SPEC_PROTECT_REASON_CODES)[number]),
+      `${row.id} protect.reason_code must be a spec §3.3(e) eight-value`,
     );
     assert.equal(out.protect.protect_error_code, row.protect_error_code, row.id);
     assert.equal(out.protect.mode, row.mode, row.id);

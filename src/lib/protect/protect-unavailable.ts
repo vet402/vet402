@@ -16,7 +16,8 @@ export type ProtectUnavailableReasonCode =
   | "amount_unknown"
   | "amount_unverified"
   | "not_in_catalog"
-  | "recommendation_unavailable";
+  | "recommendation_unavailable"
+  | "invalid_amount_usd";
 
 const RETRYABLE: ReadonlySet<ProtectUnavailableReasonCode> = new Set([
   "session_uneconomic",

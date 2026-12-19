@@ -44,7 +44,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "input_summary": "本体判定 `ALLOW`/`WARN`/`null`、カタログ 外。登録・金額・帯・旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`not_in_catalog`",
+    "protect_reason_code": "`ALLOW`/`null` は `seller_not_registered`。`WARN` は `warn_unprotected`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -52,14 +52,14 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "R01 と同じ金額規則",
     "fee": "R01 と同じ",
-    "rationale": "`SPEC_GAP`。§3.3 にカタログ外の行が無い。(e) 443〜452 の8値にも無い。選んだ値: `not_in_catalog`、`abort`、再試行不可。理由: 未掲載を未登録や WARN や BLOCK と言わない。標準 x402 も出さない。一覧外なので (d) 414 のフェイルクローズで再試行不可"
+    "rationale": "`SPEC_GAP`。§3.3 にカタログ外の行が無い。(e) 443〜452 の8値に `not_in_catalog` は無い。選んだ値: `protect.reason_code` は8値、`next_action.reason_code` は `not_in_catalog`、`abort`、再試行不可。理由: 未掲載で標準 x402 も Protect 支払いも出さない。一覧外なので (d) 414 のフェイルクローズで再試行不可"
   },
   {
     "id": "R03",
     "input_summary": "本体判定 `null`、カタログ 内。登録・金額・帯・旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`recommendation_unavailable`",
+    "protect_reason_code": "`seller_not_registered`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -67,14 +67,14 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "R01 と同じ金額規則",
     "fee": "R01 と同じ",
-    "rationale": "`SPEC_GAP`。S1〜S6 は判定が `ALLOW`/`WARN`/`BLOCK` の行だけ（398〜403）。選んだ値: `recommendation_unavailable`、`abort`。理由: 判定が無いことを WARN や未登録や BLOCK と言わない。支払い指示は出さない。`retryable` は (d) 414: `recommendation_unavailable` は一覧に無いので `false`（フェイルクローズ）"
+    "rationale": "`SPEC_GAP`。S1〜S6 は判定が `ALLOW`/`WARN`/`BLOCK` の行だけ（398〜403）。(e) の8値に `recommendation_unavailable` は無い。選んだ値: `protect.reason_code` は `seller_not_registered`、`next_action` は `recommendation_unavailable` と `abort`。支払い指示は出さない。`retryable` は (d) 414 の一覧外なので `false`"
   },
   {
     "id": "R04",
     "input_summary": "本体判定 `ALLOW`/`WARN`、カタログ 内、登録 台帳読めない。金額・帯・旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`bridge_unavailable`",
+    "protect_reason_code": "`session_uneconomic`",
     "protect_error_code": "null",
     "retryable": "true",
     "action_kind": "`abort`",
@@ -82,7 +82,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "R01 と同じ金額規則",
     "fee": "R01 と同じ",
-    "rationale": "(d) 413: エラー側 `reason_code` に `bridge_unavailable`。(d) 414: 一時的障害として `retryable: true`。`protect.reason_code` にこの値を載せることは (e) 443〜452 に無く `SPEC_GAP`。選んだ値: `protect.reason_code` も `bridge_unavailable`。理由: 台帳が読めないことを未登録と言わない。`session_uneconomic` や `score_blocked` にもしない。`next_action` と食い違わせない。S2 の `call_standard_x402` は出さない"
+    "rationale": "(d) 413: エラー側 `reason_code` に `bridge_unavailable`。(d) 414: 一時的障害として `retryable: true`。(e) 443〜452 に `bridge_unavailable` は無い。選んだ値: `protect.reason_code` は `session_uneconomic`、`next_action` とエラー側は `bridge_unavailable`。`seller_not_registered` にも `score_blocked` にもせず、S2 の `call_standard_x402` は出さない。`protect_error_code` は `E_SESSION_UNECONOMIC` にしない"
   },
   {
     "id": "R05",
@@ -119,7 +119,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 不明。帯は無視。旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`amount_unknown`",
+    "protect_reason_code": "`session_uneconomic`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -127,14 +127,14 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "361: 取得不能なら手数料 null、`fee_estimate_basis: \"unknown_price\"`。available と reason と next_action は `SPEC_GAP`。選んだ値: available false、`amount_unknown`、`abort`、`sdk_call` 無。理由: 額が無いと (a)2 の3区分（363〜365）のどれにも入らず、S1 の経済性 OK も言えない。`below_single_min` や `session_uneconomic` や `score_blocked` にしない。`retryable` は (d) 414: `amount_unknown` は一覧に無いので `false`"
+    "rationale": "361: 取得不能なら手数料 null、`fee_estimate_basis: \"unknown_price\"`。available と reason と next_action は `SPEC_GAP`。(e) の8値に `amount_unknown` は無い。選んだ値: available false、`protect.reason_code` は `session_uneconomic`、`next_action` は `amount_unknown` と `abort`、`sdk_call` 無。`protect_error_code` は `E_SESSION_UNECONOMIC` にしない。額が無いと (a)2 の3区分（363〜365）のどれにも入らず、S1 の経済性 OK も言えない。`retryable` は (d) 414: `amount_unknown` は一覧に無いので `false`"
   },
   {
     "id": "R08",
     "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 不明。帯は無視。旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`amount_unknown`",
+    "protect_reason_code": "`session_uneconomic`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -149,7 +149,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "input_summary": "本体判定 `ALLOW`、カタログ 内、登録 有、金額 未検証。帯は無視。旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`amount_unverified`",
+    "protect_reason_code": "`session_uneconomic`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -157,14 +157,14 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。`retryable` は (d) 414: `amount_unverified` は一覧に無いので `false`"
+    "rationale": "`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。(e) の8値に `amount_unverified` は無い。選んだ値: R07 と同じ形で `next_action.reason_code` だけ `amount_unverified`。未検証の額で Protect も標準 x402 も勧めない。再試行は `next_action` 側の一覧外として `false`"
   },
   {
     "id": "R10",
     "input_summary": "本体判定 `WARN`、カタログ 内、登録 有、金額 未検証。帯は無視。旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`amount_unverified`",
+    "protect_reason_code": "`session_uneconomic`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -172,7 +172,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "`unknown_price`",
     "fee": "null",
-    "rationale": "R09 と同じ。`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。選んだ値: R07 と同じ形で reason だけ `amount_unverified`。理由: 未検証の額で Protect も標準 x402 も勧めない。`session_uneconomic` はガス上振れ（403）であり、再試行可の意味も違う。`retryable` は (d) 414 で一覧外のため `false`"
+    "rationale": "R09 と同じ。`SPEC_GAP`。仕様に「未検証」は無い。(a)② 360 はライブ 402 の `maxAmountRequired` を金額源にするが、当該計画の額として使えない場合の出力は書いていない。403 のガス上振れではない。`retryable` は (d) 414 で一覧外のため `false`"
   },
   {
     "id": "R11",
@@ -359,7 +359,7 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "input_summary": "本体判定が `ALLOW` / `WARN` / `BLOCK` / `null` のいずれでもない。カタログ 内。登録・金額・帯・旗のすべて",
     "available": "false",
     "mode": "null",
-    "protect_reason_code": "`recommendation_unavailable`",
+    "protect_reason_code": "`seller_not_registered`",
     "protect_error_code": "null",
     "retryable": "false",
     "action_kind": "`abort`",
@@ -367,7 +367,22 @@ export const PROTECT_P13_DECISION_TABLE: readonly ProtectP13DecisionRow[] = [
     "sdk_call": "無",
     "fee_estimate_basis": "R01 と同じ金額規則",
     "fee": "R01 と同じ",
-    "rationale": "`SPEC_GAP`。S1〜S6（398〜403）は判定が4値の行だけ。最終行を S3 成功と兼ねない。選んだ値: R03 と同じ `recommendation_unavailable`、`abort`、`sdk_call` 無。理由: 未知の判定を WARN 登録済の Protect 支払いにしない。(d) 414: 一覧外なので `retryable=false`"
+    "rationale": "`SPEC_GAP`。S1〜S6（398〜403）は判定が4値の行だけ。最終行を S3 成功と兼ねない。選んだ値: R03 と同じく `protect.reason_code` は `seller_not_registered`、`next_action` は `recommendation_unavailable` と `abort`、`sdk_call` 無。未知の判定を WARN 登録済の Protect 支払いにしない。(d) 414: 一覧外なので `retryable=false`"
+  },
+  {
+    "id": "R24",
+    "input_summary": "本体判定 `ALLOW`/`WARN`、カタログ 内、既知額が 0 以下または非有限。登録・帯・旗のすべて。`BLOCK` とカタログ外と判定欠測は先の行",
+    "available": "false",
+    "mode": "null",
+    "protect_reason_code": "`below_single_min`",
+    "protect_error_code": "null",
+    "retryable": "false",
+    "action_kind": "`abort`",
+    "next_reason_code": "`invalid_amount_usd`",
+    "sdk_call": "無",
+    "fee_estimate_basis": "`unknown_price`",
+    "fee": "null",
+    "rationale": "(a') 369: `amount_usd <= 0` は MCP エラー `invalid_amount_usd`。(a) 364 の session-batch は `0 < amount_usd < 0.50`。選んだ値: available false、`protect.reason_code` は8値の `below_single_min`、`next_action` は `invalid_amount_usd` と `abort`、支払い指示なし。`protect_error_code` は `E_BELOW_SINGLE_MIN` にしない。`SPEC_GAP`: 計画関数は MCP エラーを直接返せず、ライブ 402 と `suggested_max_usd` の 0 以下も同じ扱いにする"
   }
 ];
 
@@ -375,38 +390,38 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G1",
     "missing": "カタログ外の行と `protect.reason_code`",
-    "chosen": "R02。`not_in_catalog`、`abort`、再試行不可",
-    "reason": "未掲載を S2/S4/S5 の既存コードにすると、未登録・WARN・BLOCK のどれかを偽る"
+    "chosen": "R02。`protect.reason_code` は8値、`next_action` は `not_in_catalog` と `abort`、再試行不可",
+    "reason": "未掲載で標準 x402 も Protect 支払いも出さない。(e) の8値に合わせる"
   },
   {
     "id": "G2",
     "missing": "本体判定 `null` の行",
-    "chosen": "R03。`recommendation_unavailable`、`abort`、`retryable=false`",
-    "reason": "判定欠測を WARN や未登録や BLOCK と言わない。(d) 414 の一覧外なので再試行不可"
+    "chosen": "R03。`protect.reason_code` は `seller_not_registered`、`next_action` は `recommendation_unavailable` と `abort`、`retryable=false`",
+    "reason": "判定欠測で支払い指示を出さない。(d) 414 の一覧外なので再試行不可"
   },
   {
     "id": "G3",
     "missing": "台帳読めないときの `protect.reason_code`",
-    "chosen": "R04。`bridge_unavailable`、`abort`、`retryable=true`",
-    "reason": "(d) はエラー側だけこの値を持つ。(e) の8値に無い。未登録ともガス不経済とも BLOCK とも言わない"
+    "chosen": "R04。`protect.reason_code` は `session_uneconomic`、`next_action` は `bridge_unavailable`、`abort`、`retryable=true`",
+    "reason": "(d) はエラー側だけ `bridge_unavailable` を持つ。(e) の8値に無い。未登録とは言わない"
   },
   {
     "id": "G4",
     "missing": "金額不明のときの available / reason / next_action",
-    "chosen": "R07/R08。`amount_unknown`、`abort`、手数料は仕様どおり `unknown_price`",
+    "chosen": "R07/R08。`protect.reason_code` は `session_uneconomic`、`next_action` は `amount_unknown` と `abort`、手数料は仕様どおり `unknown_price`",
     "reason": "(a)③ は手数料欄だけ。S1/S3 の経済性 OK を金額無しで立てない"
   },
   {
     "id": "G5",
     "missing": "金額未検証",
-    "chosen": "R09/R10。`amount_unverified`、`abort`、`unknown_price`、`retryable=false`",
-    "reason": "仕様に語が無い。未検証額で払わせない。`session_uneconomic` にしない。(d) 414 の一覧外なので再試行不可"
+    "chosen": "R09/R10。`protect.reason_code` は `session_uneconomic`、`next_action` は `amount_unverified` と `abort`、`unknown_price`、`retryable=false`",
+    "reason": "仕様に語が無い。未検証額で払わせない。(d) 414 の一覧外なので再試行不可"
   },
   {
     "id": "G6",
     "missing": "(e) の8値と、(d) の7値と、正直な reason の衝突",
-    "chosen": "G1〜G5 の reason は8値の外に出す",
-    "reason": "8値に押し込むと、r1〜r5 と同じ偽コードが再発する。スキーマ拡張は別判断"
+    "chosen": "`protect.reason_code` は8値。正直なギャップ理由は `next_action` と `E_PROTECT_UNAVAILABLE`",
+    "reason": "仕様 §3.3(e) が `protect.reason_code` を8値に限る。支払い指示は `action_kind` で閉じる"
   },
   {
     "id": "G7",
@@ -465,8 +480,8 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G16",
     "missing": "`next_action.reason_code` の値",
-    "chosen": "常に `protect.reason_code` と同じ",
-    "reason": "§3.3(b) は next_action の kind だけを書き、reason の一致は書いていない。この表の規則で揃える"
+    "chosen": "行列行は `protect.reason_code` と同じ。ギャップ行は正直なギャップ理由",
+    "reason": "§3.3(b) は next_action の kind だけを書く。(e) の8値とギャップ理由が衝突する行では next 側に正直な理由を残す"
   },
   {
     "id": "G17",
@@ -483,7 +498,7 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G19",
     "missing": "登録無かつ金額既知で S2/S4 と S6 が同時に真になる優先",
-    "chosen": "評価順 6/7 で S2/S4 を先にする（R05/R06）。S6 には入れない",
+    "chosen": "評価順 7/8 で S2/S4 を先にする（R05/R06）。S6 には入れない",
     "reason": "S2/S4 は金額を条件にしていない。未登録の `$6`（`above_lite_max`）や、未登録で単発強制の `$0.20`（`below_single_min`）を S6 にすると、未登録を上限超過や単発下限と言い換える。仕様はこの同時成立の優先を書いていない"
   },
   {
@@ -501,7 +516,13 @@ export const PROTECT_P13_SPEC_GAPS: readonly ProtectP13SpecGap[] = [
   {
     "id": "G22",
     "missing": "ライブ 402 取得が throw したとき",
-    "chosen": "`bridge_unavailable`、`abort`、`retryable=true`（R04 と同じ一時障害の形）",
-    "reason": "構造化せずに落とさない。(d) 414 の再試行可は `session_uneconomic` と `bridge_unavailable`。取得失敗は台帳不能と同じく一時障害として再試行可にする"
+    "chosen": "`next_action` は `bridge_unavailable`、`abort`、`retryable=true`（R04 と同じ一時障害の形）。`BLOCK` より後の段だけで扱う",
+    "reason": "構造化せずに落とさない。(d) 414 の再試行可は `session_uneconomic` と `bridge_unavailable`。取得失敗は台帳不能と同じく一時障害として再試行可にする。本体判定 `BLOCK` は取得より前に決める"
+  },
+  {
+    "id": "G23",
+    "missing": "既知額が 0 以下または非有限",
+    "chosen": "R24。`abort`、支払いなし、`next_action.reason_code` は `invalid_amount_usd`",
+    "reason": "(a') 369 は呼び出し元 `amount_usd` の MCP エラー。`suggested_max_usd` とライブ 402 の 0 以下は同じ不正額として支払い指示を出さない"
   }
 ];

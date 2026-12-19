@@ -167,7 +167,7 @@ const STATES = [
     name: "unknown price ALLOW registered",
     in: { recommendation: "ALLOW" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "amount_unknown",
+    reason: "session_uneconomic",
     action: "abort",
     mode: null,
   },
@@ -175,7 +175,7 @@ const STATES = [
     name: "unknown price WARN registered",
     in: { recommendation: "WARN" as const, registered: true, amountUsd: null, planUrl: "https://seller.example/v1" },
     available: false,
-    reason: "amount_unknown",
+    reason: "session_uneconomic",
     action: "abort",
     mode: null,
   },
@@ -243,7 +243,7 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/m
 
 test("evaluateProtectBridgeUnavailable maps protect to matrix code and steers bridge_unavailable", () => {
   const out = evaluateProtectBridgeUnavailable();
-  assert.equal(out.protect.reason_code, "bridge_unavailable");
+  assert.equal(out.protect.reason_code, "session_uneconomic");
   assert.equal(out.protect.protect_error_code, null);
   assert.notEqual(out.protect.reason_code, "score_blocked");
   assert.notEqual(out.protect.reason_code, "seller_not_registered");
@@ -257,7 +257,8 @@ test("evaluateProtectPlan null recommendation aborts (no §3.3(b) row)", () => {
   const out = evaluateProtectPlan({ recommendation: null, registered: true, amountUsd: 2, notInCatalog: true });
   assert.equal(out.next_action.action_kind, "abort");
   assert.equal(out.protect.available, false);
-  assert.equal(out.protect.reason_code, "not_in_catalog");
+  assert.equal(out.protect.reason_code, "seller_not_registered");
+  assert.equal(out.next_action.reason_code, "not_in_catalog");
   assert.notEqual(out.protect.reason_code, "eligible");
   assert.notEqual(out.protect.reason_code, "warn_use_escrow");
   assert.notEqual(out.protect.reason_code, "warn_unprotected");
@@ -284,7 +285,8 @@ test("attachSafePayProtect returns bridge_unavailable when registry cannot load"
   const out = await attachSafePayProtect(url, plan, seller, {
     registry: { ok: false, reason: "unavailable" },
   });
-  assert.equal(out.protect?.reason_code, "bridge_unavailable");
+  assert.equal(out.protect?.reason_code, "session_uneconomic");
+  assert.equal(out.next_action?.reason_code, "bridge_unavailable");
   assert.equal(out.next_action?.action_kind, "abort");
   assert.equal(out.next_action?.reason_code, "bridge_unavailable");
 });

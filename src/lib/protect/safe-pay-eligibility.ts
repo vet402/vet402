@@ -6,8 +6,8 @@ import {
   evaluateProtectPlan,
   registeredFromRegistry,
   resolveProtectPlanAmount,
-  resolvePlanAmountUsd,
   sellerOriginFromUrl,
+  inspectPlanAmountUsd,
   type Live402AmountUsdDeps,
   type ProtectAmountResolution,
   type ProtectPlanEval,
@@ -20,6 +20,27 @@ export type ProtectEligibilityInput = {
   force_single_order?: boolean;
   protect_mode?: "require" | "optional";
 };
+
+function directAmountResolution(
+  plan: Parameters<typeof inspectPlanAmountUsd>[0],
+  callerAmountUsd: number | null | undefined,
+): ProtectAmountResolution {
+  const direct = inspectPlanAmountUsd(plan, callerAmountUsd);
+  if (direct.status === "known") return { amountUsd: direct.amountUsd, amountStatus: "known" };
+  if (direct.status === "invalid") return { amountUsd: null, amountStatus: "invalid" };
+  return { amountUsd: null, amountStatus: "unknown" };
+}
+
+function recommendationNeedsLaterStages(
+  recommendation: "ALLOW" | "WARN" | "BLOCK" | null,
+  notInCatalog: boolean,
+): boolean {
+  if (recommendation === "BLOCK") return false;
+  if (notInCatalog) return false;
+  if (recommendation === null) return false;
+  if (recommendation !== "ALLOW" && recommendation !== "WARN") return false;
+  return true;
+}
 
 export async function runSafePayProtectEligibility(
   deps: McpDeps,
@@ -34,51 +55,59 @@ export async function runSafePayProtectEligibility(
 
   const seller = await checkSeller(deps, { url: input.url, method: input.method });
   const base = safePayPlanOf(input.url, seller);
-  const registry = await loadProtectRegistry();
-  const origin = sellerOriginFromUrl(input.url, base.canonical_url);
-  const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
   const require = input.protect_mode === "require";
-  let amount: ProtectAmountResolution;
-  if (bridgeUnavailable) {
-    const direct = resolvePlanAmountUsd(base, input.amount_usd);
-    amount =
-      direct !== null
-        ? { amountUsd: direct, amountStatus: "known" }
-        : { amountUsd: null, amountStatus: "unknown" };
+  const directAmount = directAmountResolution(base, input.amount_usd);
+  const evalBase = {
+    recommendation: base.recommendation,
+    amountUsd: directAmount.amountUsd,
+    amountStatus: directAmount.amountStatus,
+    forceSingleOrder: input.force_single_order,
+    sessionEconomicOk: protectLiteSessionEconomicOk(),
+    notInCatalog: base.not_in_catalog,
+    planUrl: input.url,
+  };
+
+  let evalOut: ProtectPlanEval;
+  if (!recommendationNeedsLaterStages(base.recommendation, base.not_in_catalog) || directAmount.amountStatus === "invalid") {
+    evalOut = evaluateProtectPlan({
+      ...evalBase,
+      registered: false,
+    });
   } else {
-    try {
-      amount = await resolveProtectPlanAmount(input.url, input.method, base, input.amount_usd, liveDeps);
-    } catch {
-      amount = { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
-    }
-  }
-  const evalOut = amount.liveFetchFailed
-    ? evaluateProtectPlan({
-        recommendation: "ALLOW",
+    const registry = await loadProtectRegistry();
+    const origin = sellerOriginFromUrl(input.url, base.canonical_url);
+    const { registered, bridgeUnavailable } = registeredFromRegistry(registry, origin, base.pay_to, base.canonical_url);
+    if (bridgeUnavailable) {
+      evalOut = evaluateProtectPlan({
+        ...evalBase,
         registered: false,
         registryUnreadable: true,
-        amountUsd: null,
-        amountStatus: "unknown",
-        planUrl: input.url,
-      })
-    : evaluateProtectPlan({
-        recommendation: base.recommendation,
-        registered,
-        registryUnreadable: bridgeUnavailable,
-        amountUsd: amount.amountUsd,
-        amountStatus: amount.amountStatus,
-        forceSingleOrder: input.force_single_order,
-        sessionEconomicOk: protectLiteSessionEconomicOk(),
-        notInCatalog: base.not_in_catalog,
-        planUrl: input.url,
       });
+    } else if (!registered) {
+      evalOut = evaluateProtectPlan({
+        ...evalBase,
+        registered: false,
+      });
+    } else {
+      let amount: ProtectAmountResolution;
+      try {
+        amount = await resolveProtectPlanAmount(input.url, input.method, base, input.amount_usd, liveDeps);
+      } catch {
+        amount = { amountUsd: null, amountStatus: "unknown", liveFetchFailed: true };
+      }
+      evalOut = evaluateProtectPlan({
+        ...evalBase,
+        registered: true,
+        registryUnreadable: amount.liveFetchFailed === true,
+        amountUsd: amount.liveFetchFailed ? directAmount.amountUsd : amount.amountUsd,
+        amountStatus: amount.liveFetchFailed ? directAmount.amountStatus : amount.amountStatus,
+      });
+    }
+  }
 
   if (require) {
     if (!evalOut.protect.available) {
       const reason = evalOut.unavailableReason ?? evalOut.protect.reason_code;
-      if (bridgeUnavailable && evalOut.unavailableReason === "bridge_unavailable") {
-        return { enabled: true, status: 503, unavailable: protectUnavailableBody("bridge_unavailable") };
-      }
       return {
         enabled: true,
         status: 503,
