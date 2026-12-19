@@ -3,6 +3,7 @@ import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
+import { mapRow } from "@/lib/protect/outcomes-read-map";
 import { buildBatchIndex, resolvePayerForRow, type ProtectRpc } from "@/lib/protect/payer-resolve";
 import { payerHashConfigured } from "@/lib/protect/payer-hash";
 import { logServerInfoSafe } from "@/lib/util/log-safe";
@@ -11,24 +12,6 @@ export type PayerWorkerDeps = {
   latestBlock?: bigint;
   buyerPools?: ReadonlySet<string>;
 };
-
-function mapRow(r: Record<string, unknown>): ProtectOutcomeRow {
-  return {
-    paymentInfoHash: String(r.payment_info_hash),
-    itemIndex: r.item_index === null || r.item_index === undefined ? null : Number(r.item_index),
-    lane: String(r.lane),
-    amount: String(r.amount),
-    verdict: String(r.verdict) as "pass" | "fail",
-    reasonCodes: Array.isArray(r.reason_codes) ? (r.reason_codes as string[]) : [],
-    captureTxHash: r.capture_tx_hash ? String(r.capture_tx_hash) : null,
-    voidTxHash: r.void_tx_hash ? String(r.void_tx_hash) : null,
-    decidedAt: new Date(String(r.decided_at)).toISOString(),
-    affiliated: Boolean(r.affiliated),
-    origin: String(r.origin),
-    receiver: String(r.receiver),
-    chain: String(r.chain),
-  };
-}
 
 export async function runProtectPayerResolveBatch(deps: PayerWorkerDeps = {}): Promise<{
   scanned: number;
@@ -48,7 +31,7 @@ export async function runProtectPayerResolveBatch(deps: PayerWorkerDeps = {}): P
   }
   try {
     const raw = await db.execute(sql`
-      SELECT po.id, po.payment_info_hash, po.item_index, po.lane, po.amount, po.verdict, po.reason_codes,
+      SELECT po.id, po.idempotency_key, po.payment_info_hash, po.item_index, po.lane, po.amount, po.verdict, po.reason_codes,
              po.capture_tx_hash, po.void_tx_hash, po.decided_at, po.affiliated, po.origin, po.receiver, po.chain
       FROM protect_outcomes po
       LEFT JOIN protect_outcome_payers_internal p ON p.outcome_id = po.id

@@ -20,7 +20,6 @@ import {
 } from "./find-discovery-query";
 import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
-import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import {
   hostOfListingUrl,
   isProtectSupportedHost,
@@ -226,8 +225,9 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();
     const { listings: pool, protectMeta } = await prepareFindListings(found.listings, discovery, db);
-    const rankMeta = discovery.options.extended && protectRankingBlendEnabled() ? protectMeta : undefined;
-    const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, rankMeta);
+    const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
+    const protectRanking = await protectFindRankingForListings(pool);
+    const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
 
     return signedJson(
       request,

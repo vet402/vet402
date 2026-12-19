@@ -22,6 +22,7 @@ function rng(seed: number) {
 
 function row(overrides: Partial<ProtectOutcomeRow> & { paymentInfoHash: string }): ProtectOutcomeRow {
   return {
+    idempotencyKey: overrides.idempotencyKey ?? overrides.paymentInfoHash,
     itemIndex: null,
     lane: "lite",
     amount: "1000000",

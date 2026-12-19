@@ -68,6 +68,14 @@ export const TOOL_TEXT = {
       "When approved, returns payment_header (X-PAYMENT or PAYMENT-SIGNATURE) once if retrieval_token matches. A second poll returns approved with payment_header null. " +
       "After paying, use check_payment_proof and check_after_payment as described in after_pay. vet402 does not relay payment to the seller.",
   },
+  get_agent_trust_profile: {
+    title: "Signed agent delivery and Protect profile",
+    description:
+      "Required: at least one of agentId (ERC-8004 decimal id), origin (https seller URL or host), or payTo (0x address). " +
+      "Optional chain defaults to eip155:8453. " +
+      "Returns a signed JSON profile with identities, per-listing ALLOW/WARN/BLOCK, Protect-adjusted ranking bounds, and an Ed25519 signature envelope (RFC 8785 JCS). " +
+      "Listed only when AGENT_TRUST_PROFILE_ENABLED is on. Read-only. No API key. The matching keyless HTTP route is on /docs/api.",
+  },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
     description:
@@ -251,6 +259,9 @@ export const ERROR_TEXT = {
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   invalid_capability_tag:
     "Each capability_tags entry must be one of the 16 controlled tags on https://vet402.com/docs/mcp#capability-tags (at most 5 tags).",
+  missing_query: "Pass at least one of agentId, origin, or payTo.",
+  agent_trust_profile_disabled:
+    "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",

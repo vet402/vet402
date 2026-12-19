@@ -35,7 +35,7 @@ test("agent-card preserves find and check skills and appends trust funnel skills
   assert.match(check.description, /^Did this x402 seller deliver when vet402 paid it\?/);
 });
 
-test("rank: relevance stays first; protect tie-break only after fit score", () => {
+test("rank: relevance stays first; protect tie-break only after fit score when blend enabled", () => {
   const base = (key: string, delivered: number, attempts: number): FindListing => ({
     resourceKey: key,
     url: `https://${key}.example/v1`,
@@ -50,11 +50,12 @@ test("rank: relevance stays first; protect tie-break only after fit score", () =
   });
   const pool = [base("a", 15, 18), base("b", 15, 18)];
   const job = { actions: ["search"], objects: [] as string[] };
-  const meta = new Map([
-    ["a", { protect_supported: false, protect_adjusted_lower_bound: 0.2 }],
-    ["b", { protect_supported: true, protect_adjusted_lower_bound: 0.95 }],
-  ]);
-  const ranked = rankFindAlternatives(pool, null, 2, job, meta);
+  const blended: import("@/lib/find/rank").ProtectFindRanking = {
+    enabled: true,
+    lowerBoundFor: (s) => (s.resourceKey === "b" ? 0.95 : 0.2),
+    protectSupportedFor: (s) => s.resourceKey === "b",
+  };
+  const ranked = rankFindAlternatives(pool, null, 2, job, blended);
   assert.equal(ranked.alternatives[0]?.resourceKey, "b");
 });
 
@@ -79,10 +80,8 @@ test("next_action schema file is published", () => {
   assert.match(raw, /next_action\.v1/);
 });
 
-test("PROTECT_RANKING_BLEND_ENABLED off: rank order ignores protect meta (main parity)", () => {
-  const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
-  delete process.env.PROTECT_RANKING_BLEND_ENABLED;
-  const base = (key: string, delivered: number, attempts: number): FindListing => ({
+function listingForRank(key: string, delivered: number, attempts: number, lastAt?: string): FindListing {
+  return {
     resourceKey: key,
     url: `https://${key}.example/v1/search`,
     description: "Search the web",
@@ -92,21 +91,39 @@ test("PROTECT_RANKING_BLEND_ENABLED off: rank order ignores protect meta (main p
     delivered30d: delivered,
     paidAttempts30d: attempts,
     resultUnseen30d: 0,
-    lastAttemptAt: "2026-12-01T00:00:00.000Z",
-  });
-  const pool = [base("a", 15, 18), base("b", 15, 18)];
+    lastAttemptAt: lastAt ?? "2026-12-01T00:00:00.000Z",
+  };
+}
+
+/** origin/main と同じ Wilson-only 順位（blend off・protect 引数なし）。 */
+test("rank off: Wilson order matches origin/main legacy sort", () => {
+  const pool = [listingForRank("b", 15, 18), listingForRank("a", 9, 10)];
+  const mainOrder = rankFindAlternatives(pool, null, 2, null, null);
+  assert.deepEqual(mainOrder.alternatives.map((s) => s.resourceKey), ["b", "a"]);
+});
+
+/** 同点は resourceKey の辞書順（origin/main の cmpListing と同じ）。 */
+test("rank off: Wilson tie breaks on resourceKey localeCompare", () => {
+  const pool = [listingForRank("b.example/v1/search", 15, 18), listingForRank("a.example/v1/search", 15, 18)];
   const job = { actions: ["search"], objects: [] as string[] };
-  const legacy = rankFindAlternatives(pool, null, 2, job);
-  const withMeta = rankFindAlternatives(
-    pool,
-    null,
-    2,
-    job,
-    new Map([["b", { protect_supported: true, protect_adjusted_lower_bound: 0.99 }]]),
+  const ranked = rankFindAlternatives(pool, null, 2, job, null);
+  assert.deepEqual(ranked.alternatives.map((s) => s.resourceKey), ["a.example/v1/search", "b.example/v1/search"]);
+});
+
+test("rank off: disabled protect ranking hook does not reorder Wilson ties (main parity)", () => {
+  const pool = [listingForRank("a", 15, 18), listingForRank("b", 15, 18)];
+  const job = { actions: ["search"], objects: [] as string[] };
+  const legacy = rankFindAlternatives(pool, null, 2, job, null);
+  const withDisabled = rankFindAlternatives(pool, null, 2, job, {
+    enabled: false,
+    lowerBoundFor: () => 0.99,
+    protectSupportedFor: () => true,
+  });
+  assert.deepEqual(
+    legacy.alternatives.map((s) => s.resourceKey),
+    withDisabled.alternatives.map((s) => s.resourceKey),
   );
   assert.equal(legacy.alternatives[0]?.resourceKey, "a");
-  assert.equal(withMeta.alternatives[0]?.resourceKey, "b");
-  if (prev !== undefined) process.env.PROTECT_RANKING_BLEND_ENABLED = prev;
 });
 
 test("GET /api/v1/find with blend off omits P1-4 alternative fields", async () => {

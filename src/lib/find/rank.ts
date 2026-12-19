@@ -1,6 +1,5 @@
 import type { FindListing } from "@/lib/find/reads";
 import { listingFit, type JobRoles } from "@/lib/find/fit";
-import type { FindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
 
 export const FIND_MIN_DELIVERED_RATE = 0.8;
 export const FIND_MAX_ALTERNATIVES = 3;
@@ -45,20 +44,24 @@ export function wilsonLower(delivered: number, attempts: number): number {
   return num / den;
 }
 
-function metaOf(listing: FindListing, protectMeta?: ReadonlyMap<string, FindProtectRankMeta>): FindProtectRankMeta | null {
-  if (!protectMeta) return null;
-  return protectMeta.get(listing.resourceKey.toLowerCase()) ?? null;
-}
+export type ProtectFindRanking = {
+  enabled: boolean;
+  lowerBoundFor: (listing: FindListing) => number;
+  protectSupportedFor?: (listing: FindListing) => boolean;
+};
 
-function cmpListing(a: FindListing, b: FindListing, protectMeta?: ReadonlyMap<string, FindProtectRankMeta>): number {
-  const ma = metaOf(a, protectMeta);
-  const mb = metaOf(b, protectMeta);
-  const wa = ma?.protect_adjusted_lower_bound ?? wilsonLower(a.delivered30d, findJudgedAttempts(a));
-  const wb = mb?.protect_adjusted_lower_bound ?? wilsonLower(b.delivered30d, findJudgedAttempts(b));
+function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking): number {
+  if (protect?.enabled) {
+    const pa = protect.lowerBoundFor(a);
+    const pb = protect.lowerBoundFor(b);
+    if (pb !== pa) return pb - pa;
+    const sa = protect.protectSupportedFor?.(a) ? 1 : 0;
+    const sb = protect.protectSupportedFor?.(b) ? 1 : 0;
+    if (sb !== sa) return sb - sa;
+  }
+  const wa = wilsonLower(a.delivered30d, findJudgedAttempts(a));
+  const wb = wilsonLower(b.delivered30d, findJudgedAttempts(b));
   if (wb !== wa) return wb - wa;
-  const pa = ma?.protect_supported ? 1 : 0;
-  const pb = mb?.protect_supported ? 1 : 0;
-  if (pb !== pa) return pb - pa;
   if (b.delivered30d !== a.delivered30d) return b.delivered30d - a.delivered30d;
   const ta = a.lastAttemptAt ? Date.parse(a.lastAttemptAt) : 0;
   const tb = b.lastAttemptAt ? Date.parse(b.lastAttemptAt) : 0;
@@ -78,8 +81,9 @@ export function rankFindAlternatives(
   excludeUrl: string | null,
   maxAlternatives: number = FIND_MAX_ALTERNATIVES,
   job?: JobRoles | null,
-  protectMeta?: ReadonlyMap<string, FindProtectRankMeta>,
+  protectRanking?: ProtectFindRanking | null,
 ): RankResult {
+  const protect = protectRanking?.enabled ? protectRanking : undefined;
   const dropped: RankDropped = { noPaidTest: 0, lowRate: 0, sameUrl: 0 };
   const byResourceKey = new Map<string, FindListing>();
   for (const s of pool) {
@@ -89,7 +93,7 @@ export function rankFindAlternatives(
       byResourceKey.set(key, s);
       continue;
     }
-    if (wilsonLower(s.delivered30d, findJudgedAttempts(s)) > wilsonLower(prev.delivered30d, findJudgedAttempts(prev))) {
+    if (cmpListing(s, prev, protect) < 0) {
       byResourceKey.set(key, s);
     }
   }
@@ -123,12 +127,12 @@ export function rankFindAlternatives(
       .filter((row) => row.fit.kind === "full")
       .sort((a, b) => {
         if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
-        return cmpListing(a.s, b.s, protectMeta);
+        return cmpListing(a.s, b.s, protect);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };
   }
 
-  eligible.sort((a, b) => cmpListing(a, b, protectMeta));
+  eligible.sort((a, b) => cmpListing(a, b, protect));
   const cap = Math.max(1, Math.min(maxAlternatives, eligible.length));
   return {
     alternatives: eligible.slice(0, cap),

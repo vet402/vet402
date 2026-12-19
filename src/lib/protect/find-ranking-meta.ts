@@ -1,7 +1,9 @@
 import type { FindListing } from "@/lib/find/reads";
 import { findJudgedAttempts, wilsonLower } from "@/lib/find/rank";
 import { aggregateProtectEvidence, type ProtectOutcomeRow } from "@/lib/protect/evidence";
-import { buildAffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
+import { affiliatedListsForRequest } from "@/lib/protect/request-evidence";
 import { hostOfListingUrl, normalizeProtectOrigin } from "@/lib/protect/seller-origins";
 import type { AppDatabase } from "@/lib/db/client";
 import { sql } from "drizzle-orm";
@@ -49,9 +51,11 @@ export async function buildFindProtectRankMeta(
   }
 
   let byHost = new Map<string, ProtectOutcomeRow[]>();
-  const affiliatedLists = await buildAffiliatedListsState();
-  if (db && hostsNeeded.size > 0) {
+  let affiliatedLists: AffiliatedListsState | null = null;
+  const blendRanking = protectRankingBlendEnabled();
+  if (blendRanking && db && hostsNeeded.size > 0) {
     byHost = await loadOutcomesByHost(db, [...hostsNeeded]);
+    affiliatedLists = await affiliatedListsForRequest();
   }
 
   const observedAt = new Date();
@@ -60,7 +64,7 @@ export async function buildFindProtectRankMeta(
     const host = hostOfListingUrl(s.url);
     const supported = host !== null && registeredHosts.has(host);
     let adjusted = vet402Wilson;
-    if (supported && host && byHost.has(host)) {
+    if (supported && host && byHost.has(host) && affiliatedLists) {
       const ev = aggregateProtectEvidence({
         rows: byHost.get(host) ?? [],
         payerByUnitKey: new Map(),
