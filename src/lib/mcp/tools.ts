@@ -55,11 +55,11 @@ import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
-import { agentTrustProfileEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
+import { agentTrustProfileEnabled, protectRankingBlendEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { checkSellerNextFields } from "@/lib/mcp/check-seller-next";
-import { safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
+import { funnelOnlySafePayPlanBody, safePayPlanNextFields } from "@/lib/mcp/safe-pay-plan-next";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
@@ -119,9 +119,9 @@ import {
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
-import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { listingMatchesCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { amountUsdFromVerifiedAmount, nextAfterCheck, nextAfterFind } from "@/lib/discovery/next-action";
-import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
+import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
 import {
   hostOfListingUrl,
   isListingProtectSupported,
@@ -1259,8 +1259,11 @@ export async function findSellers(
   }
 
   const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-  const protectRanking = await protectFindRankingForListings(listings);
   const protectMeta = extended && registry ? await buildFindProtectRankMeta(getDb(), listings, registry) : null;
+  const protectRanking =
+    extended && protectMeta && protectRankingBlendEnabled()
+      ? protectFindRankingFromMeta(protectMeta)
+      : await protectFindRankingForListings(listings);
   const ranked = rankFindAlternatives(listings, null, limit, job, protectRanking);
 
   const seenUrl = new Set<string>();
@@ -1292,7 +1295,7 @@ export async function findSellers(
       ...base,
       protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
       protect_supported: meta?.protect_supported ?? false,
-      capability_tags: inferCapabilityTags(s.url, s.description),
+      capability_tags: registeredCapabilityTags(s.url, s.description),
     };
   };
 
@@ -1667,16 +1670,18 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             base,
             callerAmount,
           );
-          return ok({
-            ...base,
-            ...safePayPlanNextFields({
-              recommendation: seller.recommendation,
-              notInCatalog: seller.not_in_catalog,
-              url: args.url,
-              protectSupported,
-              amountUsd,
-            }),
-          });
+          return ok(
+            funnelOnlySafePayPlanBody(
+              base,
+              safePayPlanNextFields({
+                recommendation: seller.recommendation,
+                notInCatalog: seller.not_in_catalog,
+                url: args.url,
+                protectSupported,
+                amountUsd,
+              }),
+            ),
+          );
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);

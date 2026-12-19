@@ -18,8 +18,9 @@ import {
   FIND_CAPABILITY_TAGS_DOCS,
   parseFindDiscoveryOptions,
 } from "./find-discovery-query";
-import { inferCapabilityTags, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
-import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
+import { listingMatchesCapabilityTags, registeredCapabilityTags } from "@/lib/discovery/infer-capability-tags";
+import { buildFindProtectRankMeta, protectFindRankingFromMeta } from "@/lib/protect/find-ranking-meta";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { isListingProtectSupported, loadProtectRegistryForSellers } from "@/lib/protect/seller-origins";
 import type { Db } from "@/lib/find/reads";
 import { getDb } from "@/lib/db/client";
@@ -222,7 +223,10 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     const db = deps.db !== undefined ? deps.db : getDb();
     const { listings: pool, protectMeta } = await prepareFindListings(found.listings, discovery, db);
     const { protectFindRankingForListings } = await import("@/lib/protect/request-evidence");
-    const protectRanking = await protectFindRankingForListings(pool);
+    const protectRanking =
+      discovery.options.extended && protectMeta && protectRankingBlendEnabled()
+        ? protectFindRankingFromMeta(protectMeta)
+        : await protectFindRankingForListings(pool);
     const ranked = rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
 
     return signedJson(
@@ -257,7 +261,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             wilson_lower_bound: wilson,
             protect_adjusted_lower_bound: meta?.protect_adjusted_lower_bound ?? wilson,
             protect_supported: meta?.protect_supported ?? false,
-            capability_tags: inferCapabilityTags(s.url, s.description),
+            capability_tags: registeredCapabilityTags(s.url, s.description),
           };
         }),
         rule: FIND_RULE,

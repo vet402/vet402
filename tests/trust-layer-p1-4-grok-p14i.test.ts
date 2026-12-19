@@ -175,10 +175,10 @@ test("p14i low 4: six capability_tags are invalid_capability_tag on REST and MCP
   assert.equal(out, "invalid_capability_tag");
 });
 
-test("p14i low 4: agent card pay-plan skill name keeps public copy without the word safe", () => {
+test("p14i low 4: agent card pay-plan skill name matches the spec completed example", () => {
   const skill = agentCardForSettled(17_000).skills.find((s) => s.id === "safe_pay_plan");
   assert.ok(skill);
-  assert.equal(/\bsafe\b/i.test(skill!.name), false);
+  assert.equal(skill!.name, "Safe Pay Plan with Protect Escrow");
   assert.equal(skill!.id, "safe_pay_plan");
 });
 

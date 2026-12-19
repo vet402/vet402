@@ -1,4 +1,4 @@
-import type { CapabilityTagV1 } from "@/lib/discovery/capability-tags";
+import { isCapabilityTagV1, type CapabilityTagV1 } from "@/lib/discovery/capability-tags";
 
 /** Deterministic tag hints from URL path and seller description (no free-text in MCP filters). */
 export function inferCapabilityTags(url: string, description: string | null): CapabilityTagV1[] {
@@ -37,7 +37,12 @@ export function inferCapabilityTags(url: string, description: string | null): Ca
   hit("onchain-analytics", "onchain", "on-chain", "blockchain analytic", "whale");
   hit("social-data", "twitter", "x.com", "instagram", "tiktok", "social");
   hit("storage", "upload", "storage", "blob", "s3", "ipfs pin");
-  return [...out];
+  return [...out].filter(isCapabilityTagV1);
+}
+
+/** Listing tags are the registered vocabulary only. Unknown tokens are dropped. */
+export function registeredCapabilityTags(url: string, description: string | null): CapabilityTagV1[] {
+  return inferCapabilityTags(url, description).filter(isCapabilityTagV1);
 }
 
 export function listingMatchesCapabilityTags(
@@ -46,6 +51,6 @@ export function listingMatchesCapabilityTags(
   required: readonly CapabilityTagV1[],
 ): boolean {
   if (required.length === 0) return true;
-  const have = new Set(inferCapabilityTags(url, description));
+  const have = new Set(registeredCapabilityTags(url, description));
   return required.every((t) => have.has(t));
 }

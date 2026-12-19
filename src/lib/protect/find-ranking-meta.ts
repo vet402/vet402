@@ -1,5 +1,5 @@
 import type { FindListing } from "@/lib/find/reads";
-import { findJudgedAttempts, wilsonLower } from "@/lib/find/rank";
+import { findJudgedAttempts, wilsonLower, type ProtectFindRanking } from "@/lib/find/rank";
 import { aggregateProtectEvidence, type ProtectOutcomeRow } from "@/lib/protect/evidence";
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
@@ -20,6 +20,20 @@ export type FindProtectRankMeta = {
 
 export function vet402WilsonForListing(s: FindListing): number {
   return wilsonLower(s.delivered30d, findJudgedAttempts(s));
+}
+
+/** Rank with the same protect_adjusted_lower_bound values that find displays. */
+export function protectFindRankingFromMeta(
+  meta: ReadonlyMap<string, FindProtectRankMeta>,
+): ProtectFindRanking {
+  return {
+    enabled: true,
+    lowerBoundFor: (listing) =>
+      meta.get(listing.resourceKey.toLowerCase())?.protect_adjusted_lower_bound ??
+      vet402WilsonForListing(listing),
+    protectSupportedFor: (listing) =>
+      meta.get(listing.resourceKey.toLowerCase())?.protect_supported ?? false,
+  };
 }
 
 export async function buildFindProtectRankMeta(
