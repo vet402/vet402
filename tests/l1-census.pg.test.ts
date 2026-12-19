@@ -53,8 +53,8 @@ if (!TEST_DB) {
 
     const db = getDb()!;
     const rowsOf = (raw: unknown) => (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
-    const solPayTo = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(70 + n)).publicKey.toBase58();
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+    const solPayTo = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(70 + n))).publicKey.toBase58();
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
 
     const KEYS = [
       "OBSERVATORY_L1_ENABLED",
@@ -146,7 +146,7 @@ if (!TEST_DB) {
     add("https://tp.example:4450/api", "3000", 13);
     // Solana のレーン（需要が低い）。
     for (let i = 1; i <= SOL_COUNT; i++) {
-      listings.push({ url: `https://solseller${i}.example/api`, amount: "4000", payTo: solPayTo(i), network: SOL_CAIP2, asset: SOL_USDC, demand: "low" });
+      listings.push({ url: `https://solseller${i}.example/api`, amount: "4000", payTo: await solPayTo(i), network: SOL_CAIP2, asset: SOL_USDC, demand: "low" });
     }
     const byUrl = new Map(listings.map((l) => [l.url, l]));
     const isSol = (url: string) => url.includes("solseller");

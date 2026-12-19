@@ -175,16 +175,16 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
   return {
     getGenesisHash: () => conn.getGenesisHash(),
     sendRawTransaction: (raw) =>
-      conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed", maxRetries: 3 }),
+      conn.sendRawTransaction(raw, { skipPreflight: false, preflightCommitment: "confirmed" }),
     getSignatureStatus: async (signature) => {
       const res = await conn.getSignatureStatus(signature, { searchTransactionHistory: true });
       return {
-        contextSlot: res.context.slot,
+        contextSlot: Number(res.context.slot),
         value: res.value
           ? {
               err: res.value.err,
               confirmationStatus: res.value.confirmationStatus ?? null,
-              slot: res.value.slot,
+              slot: Number(res.value.slot),
             }
           : null,
       };
@@ -199,7 +199,12 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
         commitment: opts.commitment ?? "finalized",
       });
       if (!tx) return null;
-      const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey.toBase58());
+      const keys: string[] = tx.transaction.message.accountKeys.map((k) => {
+        if (typeof k === "string") return k;
+        const row = k as { pubkey?: { toBase58(): string }; toBase58?: () => string };
+        if (row.pubkey) return row.pubkey.toBase58();
+        return row.toBase58!();
+      });
       const indexOf = (address: string) => keys.indexOf(address);
       const memos: string[] = [];
       const tokenTransfers: { destinationIndex: number; mint: string | null; amount: string }[] = [];
@@ -241,8 +246,8 @@ export async function createSolanaVerifyRpc(): Promise<SolanaVerifyRpc | null> {
       walk(tx.transaction.message.instructions);
       for (const inner of tx.meta?.innerInstructions ?? []) walk(inner.instructions);
       return {
-        slot: tx.slot,
-        blockTime: tx.blockTime,
+        slot: Number(tx.slot),
+        blockTime: tx.blockTime != null ? Number(tx.blockTime) : tx.blockTime,
         meta: tx.meta
           ? {
               err: tx.meta.err,

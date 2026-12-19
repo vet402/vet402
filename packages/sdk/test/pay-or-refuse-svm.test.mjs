@@ -12,11 +12,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { createSplTokenLite, TOKEN_PROGRAM_ADDRESS } from "../dist/spl-token-lite.js";
 import * as sdk from "../dist/index.js";
 import { decisionFreshness, resolveStub, resolveUnlistedStub, withAutoResolve } from "./_pay-or-refuse-harness.mjs";
+import { keypairFromSeedFill } from "./_solana-keypair.mjs";
 
 const { payOrRefuse, svmAccountFromKeypair } = sdk;
+const spl = createSplTokenLite({ Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram });
+const getAssociatedTokenAddressSync = (mint, owner, allowOwnerOffCurve) =>
+  spl.getAssociatedTokenAddressSync(mint, owner, allowOwnerOffCurve);
+const TOKEN_PROGRAM_ID = new PublicKey(TOKEN_PROGRAM_ADDRESS);
 
 const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -24,15 +29,17 @@ const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 /** 決定的な鍵（テストの再現性）。どれも曲線上の普通のウォレット。 */
-const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
-const PAYER = kp(1);
-const PAYEE_KP = kp(7);
-const FEE_PAYER_KP = kp(9);
+const PAYER = await keypairFromSeedFill(1);
+const PAYEE_KP = await keypairFromSeedFill(7);
+const FEE_PAYER_KP = await keypairFromSeedFill(9);
 const PAYEE = PAYEE_KP.publicKey.toBase58();
 const FEE_PAYER = FEE_PAYER_KP.publicKey.toBase58();
+const WRONG_MINT_BASE58 = (await keypairFromSeedFill(11)).publicKey.toBase58();
+const BLOCKHASH_SWAP_4 = (await keypairFromSeedFill(4)).publicKey.toBase58();
+const BLOCKHASH_SWAP_5 = (await keypairFromSeedFill(5)).publicKey.toBase58();
 const RESOURCE = "https://sol-seller.example/api/v1/price/sol";
 const RPC_URL = "https://rpc.solana.example/";
-const BLOCKHASH = kp(3).publicKey.toBase58();
+const BLOCKHASH = (await keypairFromSeedFill(3)).publicKey.toBase58();
 const b64 = (o) => btoa(JSON.stringify(o));
 
 /** 大文字小文字だけを 1 文字入れ替えた、base58 として正しい形のままの別文字列。 */
@@ -88,7 +95,7 @@ function watchedSvmAccount({ keypair = PAYER, returnTx } = {}) {
     signTransaction: async (tx) => {
       signedTxs.push(tx);
       if (returnTx) return returnTx(tx);
-      tx.sign([keypair]);
+      await tx.sign([keypair]);
       return tx;
     },
   };
@@ -286,7 +293,7 @@ test("S4c EVM の payee では、Solana が先頭でも従来どおり Base を�
 
 for (const [name, accept, version] of [
   ["mint 違い（Base USDC の 0x）", solAccept({ asset: BASE_USDC }), 2],
-  ["mint 違い（別の base58 mint）", solAccept({ asset: kp(11).publicKey.toBase58() }), 2],
+  ["mint 違い（別の base58 mint）", solAccept({ asset: WRONG_MINT_BASE58 }), 2],
   ["network 違い（devnet）", solAccept({ network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1" }), 2],
   ["feePayer なし", solAccept({ extra: {} }), 2],
   ["extra なし", (() => { const a = solAccept(); delete a.extra; return a; })(), 2],
@@ -505,11 +512,11 @@ test("S10c 公開の定数と型の入口（SOLANA_MAINNET / SOLANA_USDC）", ()
 
 test("S11 署名者が別の取引を返す → 再送しない（failed・signed:true・svmTransaction:null）", async () => {
   const w = watchedSvmAccount({
-    returnTx: (tx) => {
+    returnTx: async (tx) => {
       const other = TransactionMessage.decompile(tx.message);
-      other.recentBlockhash = kp(4).publicKey.toBase58();
+      other.recentBlockhash = BLOCKHASH_SWAP_4;
       const swapped = new VersionedTransaction(other.compileToV0Message());
-      swapped.sign([PAYER]);
+      await swapped.sign([PAYER]);
       return swapped;
     },
   });
@@ -527,7 +534,7 @@ test("S11b message は元のまま、serialize だけ別の取引を返す値 �
   const w = watchedSvmAccount({
     returnTx: (tx) => {
       const other = TransactionMessage.decompile(tx.message);
-      other.recentBlockhash = kp(5).publicKey.toBase58();
+      other.recentBlockhash = BLOCKHASH_SWAP_5;
       const swapped = new VersionedTransaction(other.compileToV0Message());
       return { message: tx.message, serialize: () => swapped.serialize() };
     },

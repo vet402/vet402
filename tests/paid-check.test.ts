@@ -148,7 +148,7 @@ test("402 carries this route's Bazaar doc and resource metadata, and the same te
 test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", async () => {
   withSolana();
   const amount = "2000";
-  const built = buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime());
+  const built = await buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime());
 
   const badIdCred = () => {
     const c = { ...built, id: "bad" };
@@ -202,7 +202,7 @@ test("MPP: tampered id, expiry, amount, recipient, mint, double spend → 402", 
   let res = await handlePaidCheck(req, handlerDeps);
   assert.equal(res.status, 402);
 
-  const expired = buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime() - 6 * 60_000);
+  const expired = await buildMppSolanaChallenge({ recipient: SOL_RECIPIENT, secretKey: MPP_SECRET }, amount, NOW.getTime() - 6 * 60_000);
   const expCred = `Payment ${Buffer.from(
     JSON.stringify({
       challenge: {

@@ -13,7 +13,6 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Keypair } from "@solana/web3.js";
 import {
   buildSolanaPaymentTransaction,
   selectSolanaAccept,
@@ -22,7 +21,14 @@ import {
 } from "@/lib/observatory/sol402-payer";
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 
-const PAYER = Keypair.generate();
+import { keypairFromSeedFill, keypairGenerate } from "./helpers/solana-keypair";
+
+const PAYER_PROMISE = keypairFromSeedFill(8);
+const optsPromise = PAYER_PROMISE.then((PAYER) => ({
+  declaredAmount: "1000",
+  declaredPayTo: PAY_TO,
+  payerAddress: PAYER.publicKey.toBase58(),
+}));
 const PAY_TO = "GqSs5L9aPWGJwyRQe35YKQaWMDPh3R1dMqfSEPhSgkM";
 const FEE_PAYER = "4Nd1mBQtrMJVYVfKf2PJy9NZUZdTAsp7D4xWLs4gDB4T";
 
@@ -36,9 +42,9 @@ const accept = (over: Partial<ChallengeAccept> = {}): ChallengeAccept => ({
   ...over,
 });
 
-const opts = { declaredAmount: "1000", declaredPayTo: PAY_TO, payerAddress: PAYER.publicKey.toBase58() };
-
 test("memo は売り手の extra.memo ではなく、常に我々の乱数", async () => {
+  const PAYER = await keypairGenerate();
+  const opts = { declaredAmount: "1000", declaredPayTo: PAY_TO, payerAddress: PAYER.publicKey.toBase58() };
   const seller = "seller-controlled-memo";
   const built = await buildSolanaPaymentTransaction({
     accept: accept({ extra: { feePayer: FEE_PAYER, memo: seller } }),
@@ -54,6 +60,7 @@ test("memo は売り手の extra.memo ではなく、常に我々の乱数", asy
 });
 
 test("memo は購入ごとに異なる（使い回せない）", async () => {
+  const PAYER = await PAYER_PROMISE;
   const build = () =>
     buildSolanaPaymentTransaction({
       accept: accept(),
@@ -64,19 +71,22 @@ test("memo は購入ごとに異なる（使い回せない）", async () => {
   assert.notEqual(a.memo, b.memo);
 });
 
-test("feePayer が我々の payer と同じ accept は no_fee_payer", () => {
+test("feePayer が我々の payer と同じ accept は no_fee_payer", async () => {
+  const opts = await optsPromise;
   const r = selectSolanaAccept([accept({ extra: { feePayer: opts.payerAddress } })], opts);
   assert.equal(r.accept, null);
   assert.equal(r.reason, "no_fee_payer");
 });
 
-test("feePayer が payTo と同じ accept は no_fee_payer", () => {
+test("feePayer が payTo と同じ accept は no_fee_payer", async () => {
+  const opts = await optsPromise;
   const r = selectSolanaAccept([accept({ extra: { feePayer: PAY_TO } })], opts);
   assert.equal(r.accept, null);
   assert.equal(r.reason, "no_fee_payer");
 });
 
-test("第三者の feePayer は従来どおり通る", () => {
+test("第三者の feePayer は従来どおり通る", async () => {
+  const opts = await optsPromise;
   const r = selectSolanaAccept([accept()], opts);
   assert.equal(r.reason, null);
   assert.equal(r.accept?.payTo, PAY_TO);

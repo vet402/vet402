@@ -206,10 +206,10 @@ test("K6 既定: カタログ外で受取人スコアに判定語が無い → 0
 // ---------- Solana の payee ----------
 
 test("K7 Solana の payee＋免除＋床: 判定語の無い 200 → 拒否・署名者参照 0・RPC 0・402 も取らない", async () => {
-  const kp = (n) => Keypair.fromSeed(new Uint8Array(32).fill(n));
+  const { keypairFromSeedFill } = await import("./_solana-keypair.mjs");
   const accessed = [];
   const account = new Proxy(
-    { address: kp(1).publicKey.toBase58(), signTransaction: async (tx) => tx },
+    { address: (await keypairFromSeedFill(1)).publicKey.toBase58(), signTransaction: async (tx) => tx },
     { get(t, p) { accessed.push(String(p)); return Reflect.get(t, p); } },
   );
   const calls = [];
@@ -227,7 +227,7 @@ test("K7 Solana の payee＋免除＋床: 判定語の無い 200 → 拒否・�
     throw new Error(`forbidden call: ${u}`);
   };
   const r = await payOrRefuse({
-    payee: kp(7).publicKey.toBase58(),
+    payee: (await keypairFromSeedFill(7)).publicKey.toBase58(),
     resource: "https://sol-seller.example/api/v1/price/sol",
     amountUsd: 0.02,
     svm: { account, rpcUrl: "https://rpc.solana.example/" },

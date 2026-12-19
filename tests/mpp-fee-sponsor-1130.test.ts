@@ -11,6 +11,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import { buildMppSolanaChallenge, canonicalJson } from "../src/lib/paid-check/mpp-challenge";
+import { keypairFromSeedFill } from "./helpers/solana-keypair";
 import {
   base58Encode,
   parseMppCredentialHeader,
@@ -21,6 +22,7 @@ import { resetPaidCheckFeePayerKeypairCache } from "../src/lib/paid-check/config
 import { SOLANA_USDC_MINT } from "../src/lib/observatory/sol402-payer";
 import { createAssociatedTokenAccountInstruction } from "@solana/spl-token";
 import { ASSOCIATED_TOKEN_PROGRAM_ID, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "../src/lib/observatory/spl-token-lite";
+import { asRecentBlockhash } from "@/lib/chain/solana-pda";
 
 const RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
 const MPP_SECRET = "test-mpp-secret-key-32bytes!!!!!";
@@ -28,8 +30,8 @@ const AMOUNT = "2000";
 const MINT = new PublicKey(SOLANA_USDC_MINT);
 const BLOCKHASH = "EETubP5AKHgjPAhzPAFcb8BAY1hMH639CWCFTqi3hq1k";
 
-const feeSponsor = Keypair.generate();
-const payer = Keypair.generate();
+const feeSponsorPromise = keypairFromSeedFill(90);
+const payerPromise = keypairFromSeedFill(91);
 
 type TxOpts = {
   amount?: bigint;
@@ -37,7 +39,7 @@ type TxOpts = {
   signPayer?: boolean;
   feePayerInTransferAccounts?: boolean;
   extraInstructions?: import("@solana/web3.js").TransactionInstruction[];
-  computeUnitLimit?: number;
+  computeUnitLimit?: number | bigint;
   omitComputeLimit?: boolean;
   computeUnitPrice?: bigint;
   authority?: Keypair;
@@ -46,7 +48,9 @@ type TxOpts = {
   useAlt?: boolean;
 };
 
-function sponsoredMessage(opts: TxOpts = {}) {
+async function sponsoredMessage(opts: TxOpts = {}) {
+  const payer = await payerPromise;
+  const feeSponsor = await feeSponsorPromise;
   const recipient = new PublicKey(opts.recipient ?? RECIPIENT);
   const destAta = opts.destination ?? getAssociatedTokenAddressSync(MINT, recipient, true);
   const authority = opts.authority ?? payer;
@@ -55,8 +59,10 @@ function sponsoredMessage(opts: TxOpts = {}) {
   const amount = opts.amount ?? 2000n;
 
   const instructions = [
-    ...(opts.omitComputeLimit ? [] : [ComputeBudgetProgram.setComputeUnitLimit({ units: opts.computeUnitLimit ?? 200_000 })]),
-    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.computeUnitPrice ?? 1n }),
+    ...(opts.omitComputeLimit
+      ? []
+      : [ComputeBudgetProgram.setComputeUnitLimit({ units: Number(opts.computeUnitLimit ?? 200_000) })]),
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: opts.computeUnitPrice ?? 1 }),
     ...(opts.extraInstructions ?? []),
     createTransferCheckedInstruction(sourceAta, mint, destAta, authority.publicKey, amount, 6),
   ];
@@ -70,10 +76,10 @@ function sponsoredMessage(opts: TxOpts = {}) {
   if (opts.useAlt) {
     altAccounts.push(
       new AddressLookupTableAccount({
-        key: Keypair.generate().publicKey,
+        key: (await Keypair.generate()).publicKey,
         state: {
           deactivationSlot: BigInt("18446744073709551615"),
-          lastExtendedSlot: 1,
+          lastExtendedSlot: 1n,
           lastExtendedSlotStartIndex: 0,
           addresses: [sourceAta, mint, destAta],
         },
@@ -83,19 +89,19 @@ function sponsoredMessage(opts: TxOpts = {}) {
 
   const msg = new TransactionMessage({
     payerKey: feeSponsor.publicKey,
-    recentBlockhash: BLOCKHASH,
+    recentBlockhash: asRecentBlockhash(BLOCKHASH),
     instructions,
   }).compileToV0Message(altAccounts.length ? altAccounts : undefined);
 
   const tx = new VersionedTransaction(msg);
-  if (opts.signPayer !== false) tx.sign([authority]);
+  if (opts.signPayer !== false) await tx.sign([authority]);
   return tx;
 }
 
-function credential(tx: VersionedTransaction, modes = ["push", "pull"]): string {
+async function credential(tx: VersionedTransaction, modes = ["push", "pull"]): Promise<string> {
   const now = Date.now();
   const rails = { recipient: RECIPIENT, secretKey: MPP_SECRET };
-  const c = buildMppSolanaChallenge(rails as never, AMOUNT, now, modes as never);
+  const c = await buildMppSolanaChallenge(rails as never, AMOUNT, now, modes as never);
   const b64 = Buffer.from(tx.serialize()).toString("base64");
   return `Payment ${Buffer.from(
     JSON.stringify({
@@ -139,17 +145,19 @@ afterEach(() => {
   resetPaidCheckFeePayerKeypairCache();
 });
 
-function enableSponsor() {
+async function enableSponsor() {
+  const feeSponsor = await feeSponsorPromise;
   process.env.PAID_CHECK_MPP_FEE_SPONSOR = "1";
   process.env.PAID_CHECK_MPP_PULL = "1";
   process.env.PAID_CHECK_SOLANA_FEE_PAYER_SECRET = JSON.stringify(Array.from(feeSponsor.secretKey));
   resetPaidCheckFeePayerKeypairCache();
 }
 
-test("challenge with sponsor ON includes feePayer and feePayerKey in canonical request", () => {
-  enableSponsor();
+test("challenge with sponsor ON includes feePayer and feePayerKey in canonical request", async () => {
+  const feeSponsor = await feeSponsorPromise;
+  await enableSponsor();
   const rails = { recipient: RECIPIENT, secretKey: MPP_SECRET };
-  const c = buildMppSolanaChallenge(rails as never, AMOUNT, Date.UTC(2026, 10, 30), ["push", "pull"]);
+  const c = await buildMppSolanaChallenge(rails as never, AMOUNT, Date.UTC(2026, 10, 30), ["push", "pull"]);
   assert.equal(c.request.methodDetails.feePayer, true);
   assert.equal(c.request.methodDetails.feePayerKey, feeSponsor.publicKey.toBase58());
   const raw = Buffer.from(c.requestB64, "base64url").toString("utf8");
@@ -158,20 +166,20 @@ test("challenge with sponsor ON includes feePayer and feePayerKey in canonical r
   assert.ok(raw.includes(`"feePayerKey":"${feeSponsor.publicKey.toBase58()}"`));
 });
 
-test("challenge with sponsor OFF omits feePayer fields", () => {
+test("challenge with sponsor OFF omits feePayer fields", async () => {
   delete process.env.PAID_CHECK_MPP_FEE_SPONSOR;
   delete process.env.PAID_CHECK_SOLANA_FEE_PAYER_SECRET;
   resetPaidCheckFeePayerKeypairCache();
   const rails = { recipient: RECIPIENT, secretKey: MPP_SECRET };
-  const c = buildMppSolanaChallenge(rails as never, AMOUNT, Date.UTC(2026, 10, 30), ["push", "pull"]);
+  const c = await buildMppSolanaChallenge(rails as never, AMOUNT, Date.UTC(2026, 10, 30), ["push", "pull"]);
   assert.equal(c.request.methodDetails.feePayer, undefined);
   assert.equal(c.request.methodDetails.feePayerKey, undefined);
 });
 
 test("valid sponsored tx is co-signed; signature is the fee payer (tx id)", async () => {
-  enableSponsor();
-  const tx = sponsoredMessage();
-  const prep = await prepareMppPullPayment(credential(tx), verifyDeps());
+  await enableSponsor();
+  const tx = await sponsoredMessage();
+  const prep = await prepareMppPullPayment(await credential(tx), verifyDeps());
   assert.ok(!("error" in prep), JSON.stringify(prep));
   assert.equal(prep.sponsored, true);
   const landed = VersionedTransaction.deserialize(prep.raw);
@@ -181,68 +189,87 @@ test("valid sponsored tx is co-signed; signature is the fee payer (tx id)", asyn
   assert.equal(base58Encode(reParse.signatures[0]!), prep.signature);
 });
 
-const rejectCases: [string, TxOpts, string][] = [
-  ["fee payer in instruction accounts", { feePayerInTransferAccounts: true }, "fee_payer_in_instruction"],
-  [
-    "associated token create",
-    {
-      extraInstructions: [
-        createAssociatedTokenAccountInstruction(
-          payer.publicKey,
-          getAssociatedTokenAddressSync(MINT, Keypair.generate().publicKey, true),
-          Keypair.generate().publicKey,
-          MINT,
-        ),
-      ],
-    },
-    "associated_token_instruction",
-  ],
-  ["two transfer checked", { extraInstructions: [createTransferCheckedInstruction(
-      getAssociatedTokenAddressSync(MINT, payer.publicKey, true),
-      MINT,
-      getAssociatedTokenAddressSync(MINT, new PublicKey(RECIPIENT), true),
-      payer.publicKey,
-      2000n,
-      6,
-    )] }, "token_instruction_count"],
-  ["wrong amount", { amount: 1999n }, "amount_mismatch"],
-  ["wrong destination", { destination: getAssociatedTokenAddressSync(MINT, Keypair.generate().publicKey, true) }, "destination_mismatch"],
-  ["wrong mint", { mint: Keypair.generate().publicKey }, "mint_mismatch"],
-  ["authority is fee payer", { authority: feeSponsor }, "authority_is_fee_payer|fee_payer_in_instruction"],
-  ["priority fee too high", { computeUnitLimit: 1_000_000, computeUnitPrice: 50_000n }, "priority_fee_too_high"],
-  ["price without a limit (default units) above the cap", { omitComputeLimit: true, computeUnitPrice: 45_000_000n }, "priority_fee_too_high"],
-  ["price without a limit at u64 max", { omitComputeLimit: true, computeUnitPrice: 18446744073709551615n }, "priority_fee_too_high"],
-  ["unsigned payer", { signPayer: false }, "payer_not_signed"],
-];
-
-for (const [label, opts, reason] of rejectCases) {
-  test(`rejects sponsored tx: ${label}`, async () => {
-    enableSponsor();
-    process.env.PAID_CHECK_FEE_SPONSOR_MAX_PRIORITY_LAMPORTS = "10000";
-    resetPaidCheckFeePayerKeypairCache();
-    const tx = sponsoredMessage(opts);
-    const prep = await prepareMppPullPayment(credential(tx), verifyDeps());
-    assert.ok("error" in prep, label);
-    assert.match(prep.error, new RegExp(`^sponsored_tx_rejected:(${reason})$`));
-    const errStr = JSON.stringify(prep);
-    assert.ok(!errStr.includes(JSON.stringify(Array.from(feeSponsor.secretKey))));
-    assert.ok(!errStr.includes(feeSponsor.secretKey.toString()));
-  });
+async function rejectCases(): Promise<[string, TxOpts, string][]> {
+  const payer = await payerPromise;
+  const feeSponsor = await feeSponsorPromise;
+  const randomOwner = (await Keypair.generate()).publicKey;
+  return [
+    ["fee payer in instruction accounts", { feePayerInTransferAccounts: true }, "fee_payer_in_instruction"],
+    [
+      "associated token create",
+      {
+        extraInstructions: [
+          createAssociatedTokenAccountInstruction(
+            payer.publicKey,
+            getAssociatedTokenAddressSync(MINT, randomOwner, true),
+            (await Keypair.generate()).publicKey,
+            MINT,
+          ),
+        ],
+      },
+      "associated_token_instruction",
+    ],
+    [
+      "two transfer checked",
+      {
+        extraInstructions: [
+          createTransferCheckedInstruction(
+            getAssociatedTokenAddressSync(MINT, payer.publicKey, true),
+            MINT,
+            getAssociatedTokenAddressSync(MINT, new PublicKey(RECIPIENT), true),
+            payer.publicKey,
+            2000n,
+            6,
+          ),
+        ],
+      },
+      "token_instruction_count",
+    ],
+    ["wrong amount", { amount: 1999n }, "amount_mismatch"],
+    ["wrong destination", { destination: getAssociatedTokenAddressSync(MINT, (await Keypair.generate()).publicKey, true) }, "destination_mismatch"],
+    ["wrong mint", { mint: (await Keypair.generate()).publicKey }, "mint_mismatch"],
+    ["authority is fee payer", { authority: feeSponsor }, "authority_is_fee_payer|fee_payer_in_instruction"],
+    ["priority fee too high", { computeUnitLimit: 1_000_000n, computeUnitPrice: 50_000n }, "priority_fee_too_high"],
+    ["price without a limit (default units) above the cap", { omitComputeLimit: true, computeUnitPrice: 45_000_000n }, "priority_fee_too_high"],
+    ["price without a limit at u64 max", { omitComputeLimit: true, computeUnitPrice: 18446744073709551615n }, "priority_fee_too_high"],
+    ["unsigned payer", { signPayer: false }, "payer_not_signed"],
+  ];
 }
 
-test("rejects v0 address lookup tables", () => {
-  enableSponsor();
-  const tx = sponsoredMessage({ useAlt: true });
-  if (tx.message.addressTableLookups.length === 0) {
+test("rejects invalid sponsored txs", async (t) => {
+  for (const [label, opts, reason] of await rejectCases()) {
+    await t.test(`rejects sponsored tx: ${label}`, async () => {
+      await enableSponsor();
+      process.env.PAID_CHECK_FEE_SPONSOR_MAX_PRIORITY_LAMPORTS = "10000";
+      resetPaidCheckFeePayerKeypairCache();
+      const tx = await sponsoredMessage(opts);
+      const prep = await prepareMppPullPayment(await credential(tx), verifyDeps());
+      assert.ok("error" in prep, label);
+      assert.match(prep.error, new RegExp(`^sponsored_tx_rejected:(${reason})$`));
+      const errStr = JSON.stringify(prep);
+      const feeSponsor = await feeSponsorPromise;
+      assert.ok(!errStr.includes(JSON.stringify(Array.from(feeSponsor.secretKey))));
+      assert.ok(!errStr.includes(feeSponsor.secretKey.toString()));
+    });
+  }
+});
+
+test("rejects v0 address lookup tables", async () => {
+  const feeSponsor = await feeSponsorPromise;
+  const payer = await payerPromise;
+  await enableSponsor();
+  const tx = await sponsoredMessage({ useAlt: true });
+  const lookups = "addressTableLookups" in tx.message ? tx.message.addressTableLookups : [];
+  if (lookups.length === 0) {
     // If the compiler kept everything static, force a non-empty lookup list by re-building with only ALT-resolved keys.
     const recipient = new PublicKey(RECIPIENT);
     const destAta = getAssociatedTokenAddressSync(MINT, recipient, true);
     const sourceAta = getAssociatedTokenAddressSync(MINT, payer.publicKey, true);
     const alt = new AddressLookupTableAccount({
-      key: Keypair.generate().publicKey,
+      key: (await Keypair.generate()).publicKey,
       state: {
         deactivationSlot: BigInt("18446744073709551615"),
-        lastExtendedSlot: 1,
+        lastExtendedSlot: 1n,
         lastExtendedSlotStartIndex: 0,
         addresses: [feeSponsor.publicKey, payer.publicKey, sourceAta, MINT, destAta, new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ID.toBase58())],
       },
@@ -250,7 +277,7 @@ test("rejects v0 address lookup tables", () => {
     const ix = createTransferCheckedInstruction(sourceAta, MINT, destAta, payer.publicKey, 2000n, 6);
     const msg = new TransactionMessage({
       payerKey: feeSponsor.publicKey,
-      recentBlockhash: BLOCKHASH,
+      recentBlockhash: asRecentBlockhash(BLOCKHASH),
       instructions: [
         ComputeBudgetProgram.setComputeUnitLimit({ units: 200_000 }),
         ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 1 }),
@@ -259,35 +286,36 @@ test("rejects v0 address lookup tables", () => {
     }).compileToV0Message([alt]);
     assert.ok(msg.addressTableLookups.length > 0, "fixture must use address tables");
     const tx2 = new VersionedTransaction(msg);
-    tx2.sign([payer]);
-    const r = sponsorSignMppPullTransaction(tx2, AMOUNT, RECIPIENT);
+    await tx2.sign([payer]);
+    const r = await sponsorSignMppPullTransaction(tx2, AMOUNT, RECIPIENT);
     assert.ok("error" in r);
     assert.equal(r.error, "sponsored_tx_rejected:address_lookup_tables");
     return;
   }
-  const r = sponsorSignMppPullTransaction(tx, AMOUNT, RECIPIENT);
+  const r = await sponsorSignMppPullTransaction(tx, AMOUNT, RECIPIENT);
   assert.ok("error" in r);
   assert.equal(r.error, "sponsored_tx_rejected:address_lookup_tables");
 });
 
 test("errors never embed the fee payer secret", async () => {
-  enableSponsor();
-  const tx = sponsoredMessage({ signPayer: false });
-  const prep = await prepareMppPullPayment(credential(tx), verifyDeps());
+  const feeSponsor = await feeSponsorPromise;
+  await enableSponsor();
+  const tx = await sponsoredMessage({ signPayer: false });
+  const prep = await prepareMppPullPayment(await credential(tx), verifyDeps());
   assert.ok("error" in prep);
   assert.equal(prep.error, "sponsored_tx_rejected:payer_not_signed");
-  const header = credential(tx);
+  const header = await credential(tx);
   const parsed = parseMppCredentialHeader(header);
   assert.ok(!("error" in parsed));
   const blob = JSON.stringify(parsed);
   assert.ok(!blob.includes(JSON.stringify(Array.from(feeSponsor.secretKey))));
 });
 test("price without a limit is accepted when the worst-case fee stays under the cap", async () => {
-  enableSponsor();
+    await enableSponsor();
   process.env.PAID_CHECK_FEE_SPONSOR_MAX_PRIORITY_LAMPORTS = "10000";
   resetPaidCheckFeePayerKeypairCache();
   // 1,400,000 units x 7,000 microLamports = 9,800 lamports, under 10,000.
-  const tx = sponsoredMessage({ omitComputeLimit: true, computeUnitPrice: 7_000n });
-  const prep = await prepareMppPullPayment(credential(tx), verifyDeps());
+  const tx = await sponsoredMessage({ omitComputeLimit: true, computeUnitPrice: 7_000n });
+  const prep = await prepareMppPullPayment(await credential(tx), verifyDeps());
   assert.ok(!("error" in prep), JSON.stringify(prep));
 });
