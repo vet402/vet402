@@ -1,4 +1,5 @@
 import { isCapabilityTag, type CapabilityTag } from "@/lib/discovery/capability-tags";
+import { toCaip2 } from "@/lib/observatory/chains";
 
 export type BucketEndpoint = {
   id: string;
@@ -11,10 +12,17 @@ export type BucketEndpoint = {
   firstSeenAt?: Date | string | null;
 };
 
+function networkCaipKey(network: string | null): string | null {
+  if (!network) return null;
+  return (toCaip2(network) ?? network).toLowerCase();
+}
+
 export function networkMatches(endpointNetwork: string | null, filter: string | null): boolean {
   if (!filter) return true;
-  if (!endpointNetwork) return false;
-  return endpointNetwork === filter;
+  const endpointKey = networkCaipKey(endpointNetwork);
+  const filterKey = networkCaipKey(filter);
+  if (!endpointKey || !filterKey) return false;
+  return endpointKey === filterKey;
 }
 
 export function originOf(resourceUrl: string): string | null {

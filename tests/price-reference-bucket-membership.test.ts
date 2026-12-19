@@ -15,6 +15,20 @@ test("network filter omits listings without network when filter is set", () => {
   assert.equal(networkMatches(null, null), true);
 });
 
+test("network filter normalizes aliases the same way as asset resolution", () => {
+  assert.equal(networkMatches("base", "eip155:8453"), true);
+  assert.equal(networkMatches("EIP155:8453", "eip155:8453"), true);
+  const tags = new Map<string, Set<CapabilityTag>>([["b1", new Set<CapabilityTag>(["weather"])]]);
+  const ep = {
+    id: "b1",
+    resourceUrl: "https://vendor.example/v1/weather",
+    description: null,
+    network: "base",
+  };
+  const cohort = endpointsForPriceCohort([ep], "weather", tags, "eip155:8453");
+  assert.equal(cohort.length, 1);
+});
+
 test("out-of-vocab tag does not drop a valid weather tag on the same listing", () => {
   const tags = new Map<string, Set<CapabilityTag>>([
     ["b1", new Set(["weather", "weathr"] as unknown as CapabilityTag[])],

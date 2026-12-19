@@ -4,6 +4,7 @@
  */
 import type { AffiliatedListsState } from "@/lib/protect/affiliated-lists";
 import type { PayerResolution, ProtectOutcomeRow } from "@/lib/protect/evidence";
+import { toCaip2 } from "@/lib/observatory/chains";
 
 /** L672–679 §4.2 input.use_bucket enum */
 export const SPEC42_USE_BUCKETS = [
@@ -80,7 +81,8 @@ function round6(n: number): number {
 function networkMatches(endpointNetwork: string | null, filter: string | null): boolean {
   if (!filter) return true;
   if (!endpointNetwork) return false;
-  return endpointNetwork === filter;
+  const norm = (n: string) => (toCaip2(n) ?? n).toLowerCase();
+  return norm(endpointNetwork) === norm(filter);
 }
 
 function timeMs(value: Date | null): number | null {
