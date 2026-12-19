@@ -4,6 +4,8 @@ import { generateKeyPairSync, randomInt } from "node:crypto";
 import type { CapabilityTag } from "@/lib/discovery/capability-tags";
 import { priceReferenceUnsignedFromSnapshot } from "@/lib/price-reference/snapshot";
 import { verifiedEmptyAffiliatedListsState } from "@/lib/protect/affiliated-lists";
+import { normalizedUnitKey } from "@/lib/protect/outcome-report";
+import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 import { loadSignedPriceReference } from "@/lib/price-reference/handle";
 import { resetResponseSigningCacheForTests } from "@/lib/signing/response-signature";
 import {
@@ -27,7 +29,10 @@ type Scenario = {
   exclusivityListings: Spec42ListingRow[];
   tagRows: Spec42TagRow[];
   inferUntagged: boolean;
+  tagsReadFor?: ReadonlySet<string>;
   purchases: Spec42PurchaseRow[];
+  protectRows?: ProtectOutcomeRow[];
+  payerByUnitKey?: Map<string, { payerKey: string | null; unresolved: boolean; amountAtomic: bigint }>;
 };
 
 function originOf(url: string): string {
@@ -57,10 +62,11 @@ function toSnapshot(s: Scenario) {
     exclusivityEndpoints: s.exclusivityListings,
     tagsByEndpoint,
     inferUntagged: s.inferUntagged,
+    tagsReadFor: s.tagsReadFor,
     purchaseRows: s.purchases,
-    protectRows: [],
+    protectRows: s.protectRows ?? [],
     affiliatedLists: verifiedEmptyAffiliatedListsState(),
-    payerByUnitKey: new Map(),
+    payerByUnitKey: s.payerByUnitKey ?? new Map(),
   };
 }
 
@@ -72,9 +78,10 @@ function compareScenario(s: Scenario) {
     exclusivityListings: s.exclusivityListings,
     tagRows: s.tagRows,
     inferUntagged: s.inferUntagged,
+    tagsReadFor: s.tagsReadFor,
     purchases: s.purchases,
-    protectRows: [],
-    payerByUnitKey: new Map(),
+    protectRows: s.protectRows ?? [],
+    payerByUnitKey: s.payerByUnitKey ?? new Map(),
     affiliatedLists: verifiedEmptyAffiliatedListsState(),
   });
   const impl = priceReferenceUnsignedFromSnapshot(toSnapshot(s));
@@ -105,6 +112,54 @@ function weatherListing(id: string, origin: string, path: string, status = "acti
     firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
   };
 }
+
+function qualifiedProtect(origin: string): {
+  protectRows: ProtectOutcomeRow[];
+  payerByUnitKey: Map<string, { payerKey: string | null; unresolved: boolean; amountAtomic: bigint }>;
+} {
+  const protectRows: ProtectOutcomeRow[] = [0, 1, 2].map((i) => ({
+    idempotencyKey: `0x${String(i).repeat(64)}`,
+    paymentInfoHash: `0x${String(i + 3).repeat(64)}`,
+    itemIndex: 0,
+    lane: "lite",
+    amount: "1000000",
+    verdict: "fail",
+    reasonCodes: [],
+    captureTxHash: null,
+    voidTxHash: null,
+    decidedAt: "2026-12-10T00:00:00.000Z",
+    affiliated: false,
+    origin,
+    receiver: `0x${"cd".repeat(20)}`,
+    chain: NETWORK,
+  }));
+  const payerByUnitKey = new Map(
+    protectRows.map((row, i) => [
+      normalizedUnitKey(row.paymentInfoHash, row.itemIndex),
+      { payerKey: `payer-${i}`, unresolved: false, amountAtomic: 1_000_000n },
+    ]),
+  );
+  return { protectRows, payerByUnitKey };
+}
+
+const UNIQUE_PATH_FOR_BUCKET: Record<(typeof SPEC42_USE_BUCKETS)[number], string> = {
+  "web-search": "serp",
+  "market-data": "stock",
+  "crypto-price": "crypto/price",
+  "news-feed": "news",
+  weather: "weather",
+  "llm-inference": "llm",
+  embedding: "embed",
+  "image-gen": "image/draw",
+  "audio-tts": "tts",
+  "code-exec": "sandbox",
+  "doc-parse": "pdf",
+  translation: "translate",
+  "kyc-verify": "kyc",
+  "onchain-analytics": "onchain",
+  "social-data": "twitter",
+  storage: "ipfs",
+};
 
 function purchase(
   endpointId: string,
@@ -142,6 +197,8 @@ const AUDIT_CASES: Scenario[] = [
       ...Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
       ...Array.from({ length: 10 }, (_, i) => purchase(`d${i}`, "3000000", NOW)),
     ],
+    protectRows: [],
+    payerByUnitKey: new Map(),
   },
   {
     id: "AUDIT_HIGH2_future_purchase_excluded",
@@ -218,10 +275,38 @@ const AUDIT_CASES: Scenario[] = [
     inferUntagged: true,
     purchases: Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW, null)),
   },
+  {
+    id: "AUDIT_HIGH_legacy_translation_tag_out_of_window",
+    input: { use_bucket: "weather", network: null },
+    listings: Array.from({ length: 10 }, (_, i) => weatherListing(`w${i}`, "https://shop.example", `/w/${i}`)),
+    exclusivityListings: [],
+    tagRows: [
+      ...Array.from({ length: 10 }, (_, i) => ({ endpointId: `w${i}`, useBucket: "weather" })),
+      { endpointId: "legacy", useBucket: "translation" },
+    ],
+    inferUntagged: true,
+    purchases: Array.from({ length: 10 }, (_, i) => purchase(`w${i}`, "1000000", NOW)),
+    ...qualifiedProtect("https://shop.example"),
+  },
 ];
 
 for (const base of AUDIT_CASES) {
   base.exclusivityListings = buildExclusivity(base.listings, base.listings);
+  if (base.id === "AUDIT_HIGH_legacy_translation_tag_out_of_window") {
+    base.exclusivityListings = [
+      ...base.listings,
+      {
+        id: "legacy",
+        resourceUrl: "https://shop.example/v1/weather/legacy",
+        description: null,
+        network: NETWORK,
+        status: "delisted",
+        lastSeenAt: new Date("2024-01-01T00:00:00.000Z"),
+        delistedAt: new Date("2024-01-01T00:00:00.000Z"),
+        firstSeenAt: new Date("2024-01-01T00:00:00.000Z"),
+      },
+    ];
+  }
 }
 
 test("spec42 diff: audit review cases match implementation", () => {
@@ -263,13 +348,18 @@ test("spec42 diff: audit review cases match implementation", () => {
       assert.equal(body.delivered_rate_30d, 0);
       assert.equal(body.effective_price_median_usd, null);
     }
+    if (scenario.id === "AUDIT_HIGH_legacy_translation_tag_out_of_window") {
+      const body = priceReferenceUnsignedFromSnapshot(toSnapshot(scenario));
+      assert.equal(body.status, "ok");
+      assert.equal(body.protect_pass_rate_30d, null);
+    }
   }
 });
 
 test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
   for (let seed = 0; seed < 400; seed += 1) {
     const bucket = SPEC42_USE_BUCKETS[seed % SPEC42_USE_BUCKETS.length]!;
-    const listingCount = 3 + (seed % 8);
+    const listingCount = seed % 5 === 0 ? 10 : 3 + (seed % 8);
     const listings: Spec42ListingRow[] = [];
     const tagRows: Spec42TagRow[] = [];
     const purchases: Spec42PurchaseRow[] = [];
@@ -280,16 +370,16 @@ test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
         id,
         resourceUrl: `${origin}/v1/${bucket}/${i}`,
         description: bucket,
-        network: seed % 5 === 0 ? null : NETWORK,
-        status: seed % 11 === 0 ? "delisted" : "active",
+        network: seed % 5 === 0 ? NETWORK : seed % 6 === 0 ? null : NETWORK,
+        status: seed % 5 !== 0 && seed % 11 === 0 ? "delisted" : "active",
         lastSeenAt: NOW,
-        delistedAt: seed % 11 === 0 ? new Date("2026-12-15T00:00:00.000Z") : null,
+        delistedAt: seed % 5 !== 0 && seed % 11 === 0 ? new Date("2026-12-15T00:00:00.000Z") : null,
         firstSeenAt: new Date("2026-11-01T00:00:00.000Z"),
       });
       tagRows.push({ endpointId: id, useBucket: bucket });
       if (seed % 13 === 0) tagRows.push({ endpointId: id, useBucket: "news-feed" });
       if (seed % 7 === 0) tagRows.push({ endpointId: id, useBucket: "weathr" });
-      if (seed % 3 !== 0) {
+      if (seed % 5 === 0 || seed % 3 !== 0) {
         const amount = String(500_000 + randomInt(2_000_000));
         const daysAgo = randomInt(29);
         const payload: boolean | null = seed % 6 === 0 ? null : true;
@@ -318,6 +408,29 @@ test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
       }
     }
     const exclusivity = buildExclusivity(listings, listings);
+    let tagsReadFor: Set<string> | undefined;
+    if (seed % 5 === 0) {
+      const origin = `https://vendor-${seed % 17}.example`;
+      const other = SPEC42_USE_BUCKETS[(seed + 3) % SPEC42_USE_BUCKETS.length]!;
+      const extraId = `X${seed}`;
+      exclusivity.push({
+        id: extraId,
+        resourceUrl: `${origin}/v1/${UNIQUE_PATH_FOR_BUCKET[bucket]}/legacy`,
+        description: null,
+        network: NETWORK,
+        status: "delisted",
+        lastSeenAt: new Date("2024-01-01T00:00:00.000Z"),
+        delistedAt: new Date("2024-01-01T00:00:00.000Z"),
+        firstSeenAt: new Date("2024-01-01T00:00:00.000Z"),
+      });
+      if (seed % 10 === 0) {
+        tagsReadFor = new Set(listings.map((row) => row.id));
+      } else {
+        tagRows.push({ endpointId: extraId, useBucket: other === bucket ? "translation" : other });
+      }
+    }
+    const originForProtect = `https://vendor-${seed % 17}.example`;
+    const protect = seed % 5 === 0 ? qualifiedProtect(originForProtect) : { protectRows: [], payerByUnitKey: new Map() };
     compareScenario({
       id: `random-${seed}`,
       input: { use_bucket: bucket, network: seed % 4 === 0 ? NETWORK : null },
@@ -325,7 +438,10 @@ test("spec42 diff: pseudo-random scenarios (400 cases)", () => {
       exclusivityListings: exclusivity,
       tagRows,
       inferUntagged: seed % 19 !== 0,
+      tagsReadFor,
       purchases,
+      protectRows: protect.protectRows,
+      payerByUnitKey: protect.payerByUnitKey,
     });
   }
 });

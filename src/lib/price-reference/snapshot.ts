@@ -44,6 +44,8 @@ export type PriceReferenceSnapshot = {
   exclusivityEndpoints: readonly EndpointSnapshotRow[];
   tagsByEndpoint: ReadonlyMap<string, ReadonlySet<CapabilityTag>>;
   inferUntagged: boolean;
+  /** When set, listings whose tags were not read stay out of exclusive / Protect. */
+  tagsReadFor?: ReadonlySet<string>;
   purchaseRows: readonly RawPurchaseSnapshotRow[];
   protectRows: readonly ProtectOutcomeRow[];
   affiliatedLists: AffiliatedListsState;
@@ -106,7 +108,7 @@ export function priceReferenceUnsignedFromSnapshot(
 ): Omit<PriceReferenceV1, "signature_envelope"> {
   const { input, now } = snapshot;
   const since = sinceFrom(now);
-  const bucketMatch = { inferUntagged: snapshot.inferUntagged };
+  const bucketMatch = { inferUntagged: snapshot.inferUntagged, tagsReadFor: snapshot.tagsReadFor };
   const tagsByEndpoint = snapshot.tagsByEndpoint as Map<string, Set<CapabilityTag>>;
 
   const endpoints = snapshot.endpoints.filter((e) => listingExistedInWindow(e, since, now));

@@ -29,6 +29,11 @@ export function originOf(resourceUrl: string): string | null {
 export type BucketMatchOptions = {
   /** When false, listings without curated tags never match (tag table read failed). */
   inferUntagged?: boolean;
+  /**
+   * Endpoint ids whose operator tags were read. When set, a listing missing
+   * from this set is undecidable and does not fall through to URL inference.
+   */
+  tagsReadFor?: ReadonlySet<string>;
 };
 
 function timeMs(value: Date | string | null | undefined): number | null {
@@ -79,6 +84,7 @@ export function listingMatchesUseBucket(
     if (valid.length === 0) return false;
     return valid.includes(useBucket);
   }
+  if (options?.tagsReadFor && !options.tagsReadFor.has(ep.id)) return false;
   if (!inferUntagged) return false;
   return inferUseBucket(ep.resourceUrl, ep.description) === useBucket;
 }
@@ -96,6 +102,7 @@ export function uniqueUseBucket(
     if (valid.length !== 1) return null;
     return valid[0]!;
   }
+  if (options?.tagsReadFor && !options.tagsReadFor.has(ep.id)) return null;
   if (!inferUntagged) return null;
   return inferUseBucket(ep.resourceUrl, ep.description);
 }

@@ -102,6 +102,7 @@ export async function loadBucketAggregate(
   const endpointIds = endpoints.map((e) => e.id);
   let tagRows: { endpointId: string; useBucket: string }[] = [];
   let inferUntagged = true;
+  let tagsReadFor: Set<string> | undefined;
   try {
     tagRows = await db
       .select({
@@ -110,6 +111,7 @@ export async function loadBucketAggregate(
       })
       .from(x402EndpointCapabilityTags)
       .where(inArray(x402EndpointCapabilityTags.endpointId, endpointIds));
+    tagsReadFor = new Set(endpointIds);
   } catch (error) {
     if (isMissingSchemaError(error)) {
       tagRows = [];
@@ -119,11 +121,14 @@ export async function loadBucketAggregate(
   }
 
   const tagsByEndpoint = new Map<string, Set<CapabilityTag>>();
-  for (const row of tagRows) {
-    const set = tagsByEndpoint.get(row.endpointId) ?? new Set();
-    set.add(row.useBucket as CapabilityTag);
-    tagsByEndpoint.set(row.endpointId, set);
-  }
+  const mergeTagRows = (rows: { endpointId: string; useBucket: string }[]) => {
+    for (const row of rows) {
+      const set = tagsByEndpoint.get(row.endpointId) ?? new Set();
+      set.add(row.useBucket as CapabilityTag);
+      tagsByEndpoint.set(row.endpointId, set);
+    }
+  };
+  mergeTagRows(tagRows);
 
   const activeEndpoints = endpoints.filter((e) => e.status === "active" || e.status == null);
   const inBucket = endpointsForPriceCohort(
@@ -131,7 +136,7 @@ export async function loadBucketAggregate(
     input.use_bucket,
     tagsByEndpoint,
     input.network,
-    { inferUntagged },
+    { inferUntagged, tagsReadFor },
   ) as EndpointRow[];
 
   const cohortOrigins = new Set<string>();
@@ -162,6 +167,25 @@ export async function loadBucketAggregate(
       if (origin && cohortOrigins.has(origin)) byId.set(row.id, row);
     }
     exclusivityEndpoints = [...byId.values()];
+  }
+
+  if (tagsReadFor) {
+    const unreadIds = exclusivityEndpoints.map((e) => e.id).filter((id) => !tagsReadFor!.has(id));
+    if (unreadIds.length > 0) {
+      try {
+        const extraTagRows = await db
+          .select({
+            endpointId: x402EndpointCapabilityTags.endpointId,
+            useBucket: x402EndpointCapabilityTags.useBucket,
+          })
+          .from(x402EndpointCapabilityTags)
+          .where(inArray(x402EndpointCapabilityTags.endpointId, unreadIds));
+        mergeTagRows(extraTagRows);
+        for (const id of unreadIds) tagsReadFor.add(id);
+      } catch (error) {
+        if (!isMissingSchemaError(error)) throw error;
+      }
+    }
   }
 
   const bucketIds = inBucket.map((e) => e.id);
@@ -201,7 +225,7 @@ export async function loadBucketAggregate(
     exclusivityEndpoints,
     input.use_bucket,
     tagsByEndpoint,
-    { inferUntagged },
+    { inferUntagged, tagsReadFor },
   );
   for (const ep of inBucket) {
     const o = originOf(ep.resourceUrl);
@@ -267,6 +291,7 @@ export async function loadBucketAggregate(
     exclusivityEndpoints,
     tagsByEndpoint,
     inferUntagged,
+    tagsReadFor,
     purchaseRows,
     protectRows,
     affiliatedLists,

@@ -198,11 +198,13 @@ function listingInBucket(
   tags: Map<string, Set<Spec42UseBucket>>,
   inferUntagged: boolean,
   taggedIds: ReadonlySet<string>,
+  tagsReadFor?: ReadonlySet<string>,
 ): boolean {
   if (taggedIds.has(ep.id)) {
     const curated = tags.get(ep.id);
     return Boolean(curated && curated.has(useBucket));
   }
+  if (tagsReadFor && !tagsReadFor.has(ep.id)) return false;
   if (!inferUntagged) return false;
   return inferBucket(ep.resourceUrl, ep.description) === useBucket;
 }
@@ -213,6 +215,7 @@ function originsExclusive(
   tags: Map<string, Set<Spec42UseBucket>>,
   inferUntagged: boolean,
   taggedIds: ReadonlySet<string>,
+  tagsReadFor?: ReadonlySet<string>,
 ): Set<string> {
   const byOrigin = new Map<string, Spec42ListingRow[]>();
   for (const ep of endpoints) {
@@ -224,7 +227,9 @@ function originsExclusive(
   }
   const out = new Set<string>();
   for (const [origin, eps] of byOrigin) {
-    if (eps.every((ep) => listingInBucket(ep, useBucket, tags, inferUntagged, taggedIds))) out.add(origin);
+    if (eps.every((ep) => listingInBucket(ep, useBucket, tags, inferUntagged, taggedIds, tagsReadFor))) {
+      out.add(origin);
+    }
   }
   return out;
 }
@@ -306,6 +311,12 @@ export type Spec42ComputeParams = {
   exclusivityListings: readonly Spec42ListingRow[];
   tagRows: readonly Spec42TagRow[];
   inferUntagged: boolean;
+  /**
+   * Endpoint ids whose operator tags were read. When set, a listing missing
+   * from this set is undecidable: §4.2 assigns use_bucket from capability_tags,
+   * so an unread listing does not fall through to URL tokens.
+   */
+  tagsReadFor?: ReadonlySet<string>;
   purchases: readonly Spec42PurchaseRow[];
   protectRows: readonly Spec42ProtectRow[];
   payerByUnitKey: ReadonlyMap<string, Spec42PayerResolution>;
@@ -323,7 +334,7 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
   const active = windowListings.filter((e) => e.status === "active" || !e.status);
   const inBucket = active.filter(
     (ep) =>
-      listingInBucket(ep, input.use_bucket, tags, params.inferUntagged, taggedIds) &&
+      listingInBucket(ep, input.use_bucket, tags, params.inferUntagged, taggedIds, params.tagsReadFor) &&
       networkMatches(ep.network, input.network),
   );
   const listings_n = inBucket.length;
@@ -395,6 +406,7 @@ export function spec42ComputeUnsigned(params: Spec42ComputeParams): Spec42Unsign
     tags,
     params.inferUntagged,
     taggedIds,
+    params.tagsReadFor,
   );
   const protectOrigins = new Set<string>();
   for (const ep of inBucket) {

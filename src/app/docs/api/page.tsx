@@ -275,9 +275,8 @@ export default async function ApiDocsPage() {
         <p className="max-w-[62ch] text-brand">
           MCP <code className="text-brand-deep">get_price_reference</code> and{" "}
           <code className="text-brand-deep">GET /api/v1/price-reference</code> take{" "}
-          <code className="text-brand-deep">use_bucket</code> from this closed list.{" "}
-          <code className="text-brand-deep">find_x402_sellers</code> may return the same tags in{" "}
-          <code className="text-brand-deep">capability_tags</code> when vet402 has a curated tag for the listing.
+          <code className="text-brand-deep">use_bucket</code> from this closed list.
+          When vet402 has a curated tag for a listing, price reference uses that tag.
           When no curated tag exists, vet402 infers a bucket from the URL path and description.
         </p>
         <ul className="list-disc space-y-1 pl-5 text-brand">
