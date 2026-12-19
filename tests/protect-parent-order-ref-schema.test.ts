@@ -132,16 +132,19 @@ test("public parent_order_ref.v1 examples pass the verifier as written", async (
   assert.ok(Array.isArray(schema.examples) && schema.examples.length > 0, "public schema must publish examples");
   for (const example of schema.examples) {
     assert.equal(schemaError(schema, example, "$"), null);
-    const bind = example.subcontract_bind as { child_payment_info_hash: string };
+    const bind = example.subcontract_bind as { child_payment_info_hash: string; issued_at: number };
     const out = await verifyParentOrderRef(
       {
         child_payment_info_hash: bind.child_payment_info_hash,
         parent_order_ref: example,
         chain_id: 8453,
       },
-      { ignoreEnabledGate: true },
+      { ignoreEnabledGate: true, nowUnix: bind.issued_at },
     );
     assert.equal("error" in out, false, JSON.stringify(out));
+    if ("error" in out) return;
+    assert.equal(out.valid, true, JSON.stringify(out));
+    assert.equal(out.reason_code, "parent_order_ref_valid");
   }
 });
 

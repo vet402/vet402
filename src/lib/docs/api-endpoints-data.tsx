@@ -451,7 +451,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "POST",
     path: "/api/v1/parent-order-ref/verify",
     note: "P3-3 subcontract parentOrderRef verification. Keyless when PARENT_ORDER_REF_ENABLED is on (default off returns 403 parent_order_ref_disabled). Body matches verify_parent_order_ref_io.v1 request. Response exposes parent_commitment only, never raw parent paymentInfoHash. 60 requests per minute per IP.",
-    request: `{ "child_payment_info_hash": "0x…", "parent_order_ref": { "parent_commitment": "0x…", "subcontract_bind": { "child_payment_info_hash": "0x…", "parent_commitment": "0x…", "role": "subcontract", "issued_at": 1700000000, "signature": "0x…" }, "subcontractor_agent": "0x…" }, "chain_id": 8453 }`,
+    request: `{ "child_payment_info_hash": "0x2222222222222222222222222222222222222222222222222222222222222222", "parent_order_ref": { "type": "parent_order_ref.v1", "parent_commitment": "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab", "subcontract_bind": { "child_payment_info_hash": "0x2222222222222222222222222222222222222222222222222222222222222222", "parent_commitment": "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab", "role": "subcontract", "issued_at": 1700000000, "signature": "0x99e0e510175181c4227a3cb2c3358e8acd8786abd5c57c72d7e00c227575ab7b5f84c88c01b87be6108999465df24f441925d44df812257e4cffc1cb4a3050061c" }, "subcontractor_agent": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" }, "chain_id": 8453 }`,
     response: `{ "valid": true, "reason_code": "parent_order_ref_valid", "checked_at": "…", "parent_commitment": "0x…" }`,
   },
   {

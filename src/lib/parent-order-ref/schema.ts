@@ -55,18 +55,20 @@ export const verifyParentOrderRefHttpResponseSchema = z
   })
   .strict();
 
+/** Signed with the well-known throwaway test key. issued_at is fixed so tests can freeze the clock. */
 export const PARENT_ORDER_REF_V1_EXAMPLES = [
   {
     type: PARENT_ORDER_REF_TYPE,
-    parent_commitment: "0x" + "11".repeat(32),
+    parent_commitment: "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab",
     subcontract_bind: {
       child_payment_info_hash: "0x" + "22".repeat(32),
-      parent_commitment: "0x" + "11".repeat(32),
+      parent_commitment: "0x313091fd86ba1fc5ca9b7bbe0c872eb4165e8f2f4cf0dbaa0f8235f9334ba1ab",
       role: "subcontract" as const,
-      issued_at: 1_765_000_000,
-      signature: "0x" + "33".repeat(65),
+      issued_at: 1_700_000_000,
+      signature:
+        "0x99e0e510175181c4227a3cb2c3358e8acd8786abd5c57c72d7e00c227575ab7b5f84c88c01b87be6108999465df24f441925d44df812257e4cffc1cb4a3050061c",
     },
-    subcontractor_agent: "0x" + "44".repeat(20),
+    subcontractor_agent: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   },
 ] as const;
 
