@@ -468,6 +468,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "POST",
+    path: "/api/v1/safe-pay/protect-eligibility",
+    note: "Key-less Protect routing check for one x402 URL (P1-3). Active only when SAFE_PAY_PLAN_PROTECT_ENABLED is true; otherwise 404 E_NOT_ENABLED. Body includes url, optional method, amount_usd, force_single_order, and protect_mode (require returns 503 E_PROTECT_UNAVAILABLE with reason_code and retryable when protect_pay cannot proceed). Does not move funds.",
+    request: `{ "url": "https://api.example.com/v1/quote", "protect_mode": "require" }`,
+    response: `{ "url": "https://api.example.com/v1/quote", "protect": { "available": true, "mode": "single-order", "reason_code": "eligible", "sdk_method": "protect_pay" }, "next_action": { "action_kind": "call_sdk_protect_pay", "protect_recommended": true, "reason_code": "eligible" } }`,
+  },
+  {
+    method: "POST",
     path: "/api/v1/protect-bridge/declarations",
     note: "vet402 Protect bridge write for declaration.v2 acceptance criteria (P2-1). Requires PROTECT_DECLARATION_V2_ENABLED=true and Bearer PROTECT_VET402_API_KEY. Body protect_declaration_registration.v1 with declaration_acceptance.v2 and inlined JSON Schema (supported keyword subset only). Invalid bounds or unsupported schema keywords return 400 E_INVALID_DECLARATION. Idempotency-Key must match body.idempotencyKey. 120 writes per minute per caller IP.",
     request: `{ "type": "protect_declaration_registration.v1", "idempotencyKey": "0x…", "origin": "seller.example", "declarationHash": "0x…", "acceptance": { "jsonSchemaSha256": "0x…", "minBytes": 1, "maxBytes": 4096, "requiredKeys": ["ok"] }, "jsonSchema": { … }, "keyId": "…", "signature": "0x…" }`,

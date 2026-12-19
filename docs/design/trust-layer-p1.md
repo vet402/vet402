@@ -8,7 +8,7 @@
 | `vet402-trust-keys.json` | 404 on prod | Alias of `vet402-keys.json` | P1a |
 | D-1 decide/find blend | Blocker | `evidence.ts` + `config.ts` only; not wired | **P1b** |
 | MCP `get_agent_trust_profile` | Blocker | Not added | **P1b** |
-| `safe_pay_plan` protect block / 6 states | Blocker | Not touched (`tools.ts`) | **P1c** |
+| `safe_pay_plan` protect block / 6 states | Blocker | P1-3 (`safe-pay-plan-protect.ts`, flag-gated) | **P1c done** |
 | `next_action` object, find filters | Major | Not touched | **P1b–P1c** |
 | KPI protect volume | Blocker (no lite prod) | SQL views; volume null until data | P1a measure |
 | TY line refs | Wrong line numbers | Use frozen `types.ts` 561–568, BRIDGE 575 | Doc only |
@@ -22,10 +22,15 @@
 - Wiring `aggregateProtectEvidence` with live `buildAffiliatedListsState` on request paths (P1a ships the lists module and evidence hook only)
 - Calling `aggregateProtectEvidence` from live decision/find paths
 
-## Deferred to P1c
+## P1c (P1-3) shipped surface
 
-- `safe_pay_plan` protect object, batch fees, SDK handoff
-- `protect_pay` funnel completion (tool not in this repo)
+- `SAFE_PAY_PLAN_PROTECT_ENABLED` (default false): `protect` + `next_action` on `safe_pay_plan`
+- `POST /api/v1/safe-pay/protect-eligibility` (503 `E_PROTECT_UNAVAILABLE` when `protect_mode=require`)
+- `src/lib/protect/batch-fee.ts`, registry snapshot loader, six-state evaluator
+
+## Still deferred
+
+- `protect_pay` execution lives in `@vet402/sdk` / Protect (not this repo)
 
 ## P1a shipped surface
 

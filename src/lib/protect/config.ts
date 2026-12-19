@@ -28,6 +28,16 @@ export function protectBlendWpMax(): number {
   return envFloat("PROTECT_BLEND_WP_MAX", 0.5);
 }
 
+/** P1-3: expose protect block + next_action on safe_pay_plan (default off; legacy JSON byte-stable). */
+export function safePayPlanProtectEnabled(): boolean {
+  return envBool("SAFE_PAY_PLAN_PROTECT_ENABLED", false);
+}
+
+/** P1-3 S6 session_uneconomic when false (operator kill-switch; default on). */
+export function protectLiteSessionEconomicOk(): boolean {
+  return envBool("PROTECT_LITE_SESSION_ECONOMIC", true);
+}
+
 /** P2-1 declaration.v2 bridge ingest and evaluate (default off; does not affect payments). */
 export function protectDeclarationV2Enabled(): boolean {
   return envBool("PROTECT_DECLARATION_V2_ENABLED", false);
