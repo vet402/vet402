@@ -12526,6 +12526,8 @@ components:
             - demo_l1_disabled
             - agent_trust_profile_disabled
             - parent_order_ref_disabled
+            - mandate_verify_disabled
+            - invalid_mandate_input
             - demo_budget_exhausted
             # 2026-09-04: デモ経由の L1 実購入が cron と同じ l1-purchase リースを取るようになった（409）。
             - l1_busy

@@ -455,6 +455,13 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     response: `{ "valid": true, "reason_code": "parent_order_ref_valid", "checked_at": "…", "parent_commitment": "0x…" }`,
   },
   {
+    method: "POST",
+    path: "/api/v1/mandate/verify",
+    note: "P3-1 mandate.v1 verification. Keyless when MANDATE_VERIFY_ENABLED is on (default off returns 403 mandate_verify_disabled). Body matches verify_mandate_io.v1 request. Bodies over 64 KiB return 413 body_too_large. For disclosure_mode minimal with proof_system none, within_budget stays null and reason_code is mandate_budget_unverified. 60 requests per minute per IP. Does not execute payments.",
+    request: `{ "mandate": { "type": "mandate.v1" }, "requested_amount_base": "500000", "target_origin": "https://seller.example" }`,
+    response: `{ "valid": false, "revoked": false, "within_budget": null, "origin_allowed": true, "requires_refundability": null, "reason_code": "mandate_budget_unverified", "retryable": false, "checked_at": "…" }`,
+  },
+  {
     method: "GET",
     path: "/api/v1/protect-bridge/trust?origin=seller.example",
     note: "vet402 Protect bridge read. Requires Bearer PROTECT_VET402_API_KEY (issued to the Protect service, no paid credits). Returns a signed vet402_trust.v1 view built from vet402 measurements for origin (hostname or https URL), optional payTo and chain (default eip155:8453). UNKNOWN means no catalog record, not a bridge failure. Errors use { code, message } with E_BAD_REQUEST, E_UNAUTHORIZED, E_RATE_LIMITED or E_BRIDGE_UNAVAILABLE. 600 reads per minute per caller IP.",
