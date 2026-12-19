@@ -332,22 +332,24 @@ export function evaluateProtectPlan(input: ProtectPlanEvalInput): ProtectPlanEva
   }
 
   if (input.forceSingleOrder && input.amountUsd < SINGLE_ORDER_MIN_USD) {
-    const batchEligible =
-      sessionOk && input.recommendation === "ALLOW" && input.registered;
-  const batchSdk: SafePayNextAction["sdk_call"] = batchEligible
-      ? { package: "@vet402/sdk", method: "protect_pay", mode: "session-batch" }
-      : null;
+    const batchEligible = sessionOk && input.recommendation === "ALLOW" && input.registered;
+    const protectFields = baseProtectFields({
+      available: false,
+      mode: null,
+      reason_code: "below_single_min",
+      protect_error_code: "E_BELOW_SINGLE_MIN",
+      ...feeFieldsForAmount(input.amountUsd, "single-order"),
+    });
+    if (batchEligible) {
+      return {
+        protect: protectFields,
+        next_action: nextFor("call_sdk_protect_pay", "below_single_min", true, "session-batch"),
+        unavailableReason: "below_single_min",
+      };
+    }
     return {
-      protect: baseProtectFields({
-        available: false,
-        mode: null,
-        reason_code: "below_single_min",
-        protect_error_code: "E_BELOW_SINGLE_MIN",
-        ...feeFieldsForAmount(input.amountUsd, "single-order"),
-      }),
-      next_action: nextFor("call_standard_x402", "below_single_min", false, null, {
-        sdk_call: batchSdk,
-      }),
+      protect: protectFields,
+      next_action: nextFor("call_standard_x402", "below_single_min", false, null),
       unavailableReason: "below_single_min",
     };
   }
