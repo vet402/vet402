@@ -12,7 +12,7 @@ import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_T
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
 import { resourceDecision, verifiedTermsNote } from "./resource-decision.js";
-import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, } from "./vouch-client.js";
+import { attestX402Payment, fetchAgentScore, fetchDiagnose, fetchPayeeScore, fetchWalletScore, resolveMcpBearerApiKey, } from "./api-client.js";
 const server = new McpServer({
     name: "vouch-trust",
     version: "0.3.6",
@@ -469,8 +469,8 @@ async function main() {
             // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
             // (10/min per IP). Unset or blank → no Authorization header; the server's
             // own 401/429 words come back through the usual failure shape.
-            const rawKey = process.env.VOUCH_API_KEY;
-            const apiKey = typeof rawKey === "string" && rawKey.trim() !== "" ? rawKey : undefined;
+            // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
+            const apiKey = resolveMcpBearerApiKey(process.env);
             const signer = await resolvePayer();
             // Solana の署名者（base58 の payee 用）。鍵と RPC は env だけから。ツール入力には存在しない。
             const svmPayer = await resolveSvmPayer(process.env.VOUCH_SOLANA_PAYER_SECRET_KEY, process.env.SOLANA_RPC_URL);

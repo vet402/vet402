@@ -45,7 +45,7 @@ function constStringArray(source: string, name: string): string[] {
 }
 const MCP_REFUSE_REASONS = constStringArray(read("packages/mcp-server/src/pay-if-trusted.ts"), "REFUSE_REASONS");
 const MCP_DEFAULT_API_URL = (() => {
-  const m = /export const DEFAULT_API_URL = "([^"]+)"/.exec(read("packages/mcp-server/src/vouch-client.ts"));
+  const m = /export const DEFAULT_API_URL = "([^"]+)"/.exec(read("packages/mcp-server/src/api-client.ts"));
   assert.ok(m, "DEFAULT_API_URL が見つからない");
   return m[1];
 })();

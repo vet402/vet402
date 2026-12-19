@@ -1,3 +1,7 @@
+// ============================================================
+// insertPayerReconcileRun、listPayerReconcileRuns を export する。
+// 入口: insertPayerReconcileRun、listPayerReconcileRuns。
+// ============================================================
 import { desc } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { payerReconcileRuns } from "@/lib/db/schema";

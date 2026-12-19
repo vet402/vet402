@@ -1,3 +1,7 @@
+// ============================================================
+// LeaderboardRow、LEADERBOARD_WINDOW_DAYS、fetchLeaderboard を export する。
+// 入口: LeaderboardRow、LEADERBOARD_WINDOW_DAYS、fetchLeaderboard。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";

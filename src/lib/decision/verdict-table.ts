@@ -1,3 +1,7 @@
+// ============================================================
+// VerdictTableRow、VerdictTables、verdictTableRows を export する。
+// 入口: VerdictTableRow、VerdictTables、verdictTableRows。
+// ============================================================
 import { REASON_CODES, type ReasonCodeDoc, type ReasonEffect } from "./reason-codes";
 
 export type VerdictTableRow = { code: string; meaning: string };

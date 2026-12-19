@@ -1,3 +1,7 @@
+// ============================================================
+// OwnerIndexResult、ownerChangesForSegment、OwnerIndexDeps、indexOwnerAgents を export する。
+// 入口: OwnerIndexResult、ownerChangesForSegment、OwnerIndexDeps、indexOwnerAgents。
+// ============================================================
 import { parseAbiItem, zeroAddress, type Address } from "viem";
 import { getLogsChunked } from "@/lib/chain/chunked-logs";
 import { getIndexerPublicClient, isValidAddress } from "@/lib/chain/client";

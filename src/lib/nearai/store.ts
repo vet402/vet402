@@ -1,3 +1,7 @@
+// ============================================================
+// SealNearAiDayResult、NearAiStore、MemoryNearAiStore、setNearAiStoreForTests、getNearAiStore、getDefaultMemoryNearAiStore、sealNearAiDay を export する。
+// 入口: SealNearAiDayResult、NearAiStore、MemoryNearAiStore、setNearAiStoreForTests、getNearAiStore、getDefaultMemoryNearAiStore、sealNearAiDay。
+// ============================================================
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";

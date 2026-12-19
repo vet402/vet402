@@ -1,3 +1,7 @@
+// ============================================================
+// getCacheEpoch、bumpCacheEpoch を export する。
+// 入口: getCacheEpoch、bumpCacheEpoch。
+// ============================================================
 import { inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { cacheEpochs } from "@/lib/db/schema";

@@ -1,3 +1,7 @@
+// ============================================================
+// ERC8004_CHECK_CHAIN、ERC8004_CHECK_CHAIN_ID、RESOLVE_CLIENT_MAX_READS、RESOLVE_CLIENT_DEADLINE_MS、ResolveClientForIndexResult、FindFeedbackLogResult、FeedbackLogSlice、RegistryRpc、ほか 9 個 を export する。
+// 入口: ERC8004_CHECK_CHAIN、ERC8004_CHECK_CHAIN_ID、RESOLVE_CLIENT_MAX_READS、RESOLVE_CLIENT_DEADLINE_MS、ResolveClientForIndexResult、FindFeedbackLogResult、FeedbackLogSlice、RegistryRpc、RegistryReaders、parseErc8004Chain、resolveClientForIndex、resolveFeedbackIndex、ほか 5 個。
+// ============================================================
 import { and, eq } from "drizzle-orm";
 import { type Address, decodeEventLog, isAddress, type Hex } from "viem";
 import { getLogsChunked } from "@/lib/chain/chunked-logs";

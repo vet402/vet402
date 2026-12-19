@@ -1,3 +1,7 @@
+// ============================================================
+// checkInputEcho は check が input_echo の AnswerVerdict を返す。
+// 入口: checkInputEcho。
+// ============================================================
 import { createHash } from "node:crypto";
 import { declaredRequestBodyFromDoc, declaredRequestUrlFromDoc } from "@/lib/observatory/declared-input-rules";
 import { completeBodyOf } from "./body";

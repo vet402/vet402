@@ -6,22 +6,32 @@ import { unstable_cache } from "next/cache";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { isDelivered } from "@/lib/observatory/delivery";
 import { paymentChainLabel } from "@/lib/observatory/chains";
-import { L1_FRESH_DAYS, L1_WINDOW_DAYS, type L1Basis } from "@/lib/decision/rules";
-import { EVIDENCE_FRESH_WITHIN_DAYS, evidenceAgeOf, formatDaysForText, type EvidenceAge } from "@/lib/decision/reason-explain";
+import { L1_FRESH_DAYS } from "@/lib/decision/rules";
+import { EVIDENCE_FRESH_WITHIN_DAYS, formatDaysForText } from "@/lib/decision/reason-explain";
 import type { SellerBoard, SellerDetail, SellerListing, SellerSummary } from "./board";
 import { getSellerBoardCached } from "./cached";
 import { getDb } from "@/lib/db/client";
 import { parseSellerHostParam } from "./host";
 import { readSellerDetailsBatch } from "./reader";
-
-const DAY_MS = 86_400_000;
-
-export function daysSinceDelivery(iso: string, asOfIso: string): number | null {
-  const end = new Date(asOfIso).getTime();
-  const start = new Date(iso).getTime();
-  if (!Number.isFinite(end) || !Number.isFinite(start)) return null;
-  return Math.max(0, Math.round(((end - start) / DAY_MS) * 10) / 10);
-}
+import {
+  daysSinceDelivery,
+  deliveredListings,
+  listingDeliveryStale,
+  newestDeliveredPurchase,
+  purchasedListings,
+  reputationHostEvidence,
+} from "./reputation-evidence";
+export {
+  daysSinceDelivery,
+  deliveredListings,
+  latestDeliveredRecordId,
+  listingDeliveryStale,
+  newestDeliveredPurchase,
+  purchasedListings,
+  reputationHostEvidence,
+  reputationListingAges,
+  type ReputationListingAge,
+} from "./reputation-evidence";
 
 export function listingPathFromResourceKey(resourceKey: string, host: string): string {
   const prefix = `${host}/`;
@@ -31,63 +41,6 @@ export function listingPathFromResourceKey(resourceKey: string, host: string): s
   }
   const slash = resourceKey.indexOf("/");
   return slash >= 0 ? resourceKey.slice(slash) : "/";
-}
-
-export function listingDeliveryStale(daysSince: number | null): boolean {
-  return daysSince !== null && daysSince > L1_FRESH_DAYS;
-}
-
-export type ReputationListingAge = {
-  endpointId: string;
-  attemptedAt: string;
-  daysSince: number | null;
-  stale: boolean;
-};
-
-export function reputationListingAges(detail: SellerDetail): ReputationListingAge[] {
-  const asOf = detail.fetchedAt;
-  return deliveredListings(detail).map((l) => {
-    const row = newestDeliveredPurchase(l);
-    const attemptedAt = row?.attemptedAt ?? l.latest!.facts.attemptedAt;
-    const daysSince = daysSinceDelivery(attemptedAt, asOf);
-    return {
-      endpointId: l.endpointId,
-      attemptedAt,
-      daysSince,
-      stale: listingDeliveryStale(daysSince),
-    };
-  });
-}
-
-/** Host-level evidence_age using the same rules as /api/v1/check (newest delivered listing). */
-export function reputationHostEvidence(detail: SellerDetail): EvidenceAge & { allListingsStale: boolean } {
-  if (detail.cacheView?.reputation) return detail.cacheView.reputation.hostEvidence;
-  const ages = reputationListingAges(detail);
-  const allListingsStale = ages.length > 0 && ages.every((a) => a.stale);
-  let newest: { at: string; days: number | null } | null = null;
-  for (const a of ages) {
-    if (!newest || a.attemptedAt > newest.at) newest = { at: a.attemptedAt, days: a.daysSince };
-  }
-  const staleDelivery = newest !== null && listingDeliveryStale(newest.days);
-  const reason_codes = staleDelivery
-    ? (["l0_pass", "l1_delivered", "l1_stale", "l2_undeclared"] as const)
-    : (["l0_pass", "l1_delivered", "l2_undeclared"] as const);
-  const basis: L1Basis = {
-    window_days: L1_WINDOW_DAYS,
-    fresh_days: L1_FRESH_DAYS,
-    n_counted: ages.length,
-    n_not_counted: 0,
-    n_paid_undelivered: 0,
-    n_paid_undelivered_since_last_delivery: 0,
-    n_paid_undelivered_seller_side_since_last_delivery: 0,
-    latest_counted_delivered: true,
-    last_attempt_at: newest?.at ?? null,
-    last_signed_attempt_at: newest?.at ?? null,
-    last_delivered_at: newest?.at ?? null,
-    days_since_last_attempt: newest?.days ?? null,
-    days_since_last_delivery: newest?.days ?? null,
-  };
-  return { ...evidenceAgeOf(basis, { reason_codes: [...reason_codes] }), allListingsStale };
 }
 
 export function reputationSummarySentence(detail: SellerDetail): string {
@@ -136,48 +89,6 @@ export function selectReputationHosts(sellers: SellerSummary[], limit = 50): str
   );
   eligible.sort((a, b) => b.delivered - a.delivered || a.host.localeCompare(b.host));
   return eligible.slice(0, limit).map((s) => s.host);
-}
-
-
-/** vet402 が Base で購入を試した出品（latest がある行）。未購入は含めない。 */
-export function purchasedListings(detail: SellerDetail): SellerListing[] {
-  return detail.listings.filter((l) => l.latest !== null);
-}
-
-export function deliveredListings(detail: SellerDetail): SellerListing[] {
-  if (detail.cacheView?.reputation) return detail.cacheView.reputation.deliveredListings;
-  return purchasedListings(detail).filter((l) => l.latest?.bucket === "delivered");
-}
-
-/** 評判表: その出品の全チェーンのうち、いちばん新しい届いた購入。 */
-export function newestDeliveredPurchase(
-  l: SellerListing,
-): { attemptedAt: string; network: string | null } | null {
-  const candidates: { attemptedAt: string; network: string | null }[] = [];
-  if (l.latest?.bucket === "delivered") {
-    candidates.push({ attemptedAt: l.latest.facts.attemptedAt, network: l.latest.facts.network });
-  }
-  const other = l.otherChain;
-  if (other && isDelivered(other)) {
-    candidates.push({ attemptedAt: other.attemptedAt, network: other.network });
-  }
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
-  return candidates[0]!;
-}
-
-/** 評判頁の通知リンク先: 全出品のうち、いちばん新しい届いた購入の記録 endpoint id。 */
-export function latestDeliveredRecordId(detail: SellerDetail): string | null {
-  if (detail.cacheView?.reputation) return detail.cacheView.reputation.latestRecordId;
-  let best: { attemptedAt: string; endpointId: string } | null = null;
-  for (const l of deliveredListings(detail)) {
-    const row = newestDeliveredPurchase(l);
-    if (!row) continue;
-    if (!best || row.attemptedAt > best.attemptedAt) {
-      best = { attemptedAt: row.attemptedAt, endpointId: l.endpointId };
-    }
-  }
-  return best?.endpointId ?? null;
 }
 
 function otherChainBlocksReputation(l: SellerListing): boolean {

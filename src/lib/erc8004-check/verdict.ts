@@ -1,3 +1,7 @@
+// ============================================================
+// feedbackAddressKind、addressesEqual、payerLinkable、triFromMatchesClient、PaymentNetworkKind、evaluateRecipientCheck、classifyRecipient、decideVerdict を export する。
+// 入口: feedbackAddressKind、addressesEqual、payerLinkable、triFromMatchesClient、PaymentNetworkKind、evaluateRecipientCheck、classifyRecipient、decideVerdict。
+// ============================================================
 import { isAddress } from "viem";
 import type { AgentPayTargets } from "./payto";
 import type { Erc8004CheckChecks, Erc8004CheckMismatchReason, Erc8004CheckTriState, Erc8004CheckVerdict } from "./types";

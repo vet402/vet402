@@ -1,3 +1,7 @@
+// ============================================================
+// Vet402Jwk、Vet402Jwks、resetResponseSigningCacheForTests、warmResponseSigningKey、isoUtcSeconds、parseUtcDay、keyCoversUtcDay、getResponseSigningJwks、ほか 7 個 を export する。
+// 入口: Vet402Jwk、Vet402Jwks、resetResponseSigningCacheForTests、warmResponseSigningKey、isoUtcSeconds、parseUtcDay、keyCoversUtcDay、getResponseSigningJwks、signBytesWithResponseKey、buildSignatureBytes、ParsedVet402Signature、parseVet402SignatureHeader、ほか 3 個。
+// ============================================================
 import {
   createHash,
   createPrivateKey,

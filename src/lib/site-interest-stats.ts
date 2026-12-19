@@ -1,3 +1,7 @@
+// ============================================================
+// readWatchSellersInterest を export する。
+// 入口: readWatchSellersInterest。
+// ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
