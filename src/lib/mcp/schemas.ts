@@ -1094,6 +1094,55 @@ export const checkAfterPaymentOutput = z
   })
   .strict();
 
+const parentOrderRefBindSchema = z
+  .object({
+    child_payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    parent_commitment: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    role: z.literal("subcontract"),
+    issued_at: z.number().int().nonnegative(),
+    signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+  })
+  .strict();
+
+export const verifyParentOrderRefInput = z.object({
+  child_payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  parent_order_ref: z
+    .object({
+      parent_commitment: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+      subcontract_bind: parentOrderRefBindSchema,
+      subcontractor_agent: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    })
+    .strict(),
+  chain_id: z.number().int().positive(),
+  parent_reveal: z
+    .object({
+      parent_payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+      parent_chain_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+      salt: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    })
+    .strict()
+    .optional(),
+  max_bind_age_seconds: z.number().int().positive().max(2_592_000).optional(),
+});
+
+export const verifyParentOrderRefOutput = z
+  .object({
+    valid: z.boolean(),
+    reason_code: z.enum([
+      "parent_order_ref_valid",
+      "subcontract_signature_invalid",
+      "subcontract_child_hash_mismatch",
+      "parent_commitment_mismatch",
+      "subcontract_role_invalid",
+      "subcontract_bind_expired",
+      "subcontract_bind_not_yet_valid",
+      "parent_reveal_commitment_mismatch",
+    ]),
+    checked_at: iso,
+    parent_commitment: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+  })
+  .strict();
+
 export type { VerdictAlternative } from "@/lib/alternatives/types";
 export type CheckSellerOutput = z.infer<typeof checkSellerOutput>;
 export type CheckEndpointOutput = z.infer<typeof checkEndpointOutput>;

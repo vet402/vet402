@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vet402.com/schemas/parent_order_ref.v1.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "parent_commitment", "subcontract_bind", "subcontractor_agent"],
+  "properties": {
+    "type": { "const": "parent_order_ref.v1" },
+    "parent_commitment": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+    "subcontract_bind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["child_payment_info_hash", "parent_commitment", "role", "issued_at", "signature"],
+      "properties": {
+        "child_payment_info_hash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+        "parent_commitment": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
+        "role": { "const": "subcontract" },
+        "issued_at": { "type": "integer", "minimum": 0 },
+        "signature": { "type": "string", "pattern": "^0x[0-9a-fA-F]+$" }
+      }
+    },
+    "subcontractor_agent": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$" }
+  }
+}
