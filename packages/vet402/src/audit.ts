@@ -8,7 +8,15 @@ export {
 } from "./audit/run.js";
 export { renderAuditSarif } from "./audit/sarif.js";
 export { purchaseEvidenceForRule } from "./audit/purchase-evidence.js";
-export { AUDIT_RULES, type AuditRuleMeta, type AuditSeverity, SELLER_CI_LINT_DOC } from "./audit/catalog.js";
+export {
+  AUDIT_RULES,
+  auditFindingMatchesRule,
+  expandAuditRuleFilter,
+  legacyPricingRuleId,
+  type AuditRuleMeta,
+  type AuditSeverity,
+  SELLER_CI_LINT_DOC,
+} from "./audit/catalog.js";
 export {
   collectSourceFiles,
   DEFAULT_MAX_FILE_BYTES,

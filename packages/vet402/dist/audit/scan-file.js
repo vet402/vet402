@@ -93,19 +93,209 @@ function bodyBeforePaymentGate(content, lines) {
     out.push(...resourceNotBound(content, lines));
     return out;
 }
-function pricingFromRequest(lines) {
+const PAYMENT_INTEGRATION_MARKERS = /accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption|maxAmountRequired|PaymentRequired/i;
+const PRICE_FIELD_NAMES = ["maxAmountRequired", "amount", "price", "asset", "network"];
+/** True when the expression reads seller-facing input (Express, Next, Hono, URL APIs). */
+function expressionReadsRequest(expr) {
+    const e = expr.trim();
+    if (!e)
+        return false;
+    if (/\breq\.(body|query|params|headers)\b/.test(e))
+        return true;
+    if (/\brequest\.(body|headers|nextUrl)\b/.test(e))
+        return true;
+    if (/\brequest\.json\s*\(/.test(e))
+        return true;
+    if (/\bc\.req\.(query|param|json|parseBody)\b/.test(e))
+        return true;
+    if (/\bc\.req\.(?:query|param)\s*\(/.test(e))
+        return true;
+    if (/\bsearchParams\.(?:get|has|getAll)\s*\(/.test(e))
+        return true;
+    if (/\bURLSearchParams\b/.test(e) && /\bget\s*\(/.test(e))
+        return true;
+    if (/\bBody\s*\(|\bQuery\s*\(/.test(e))
+        return true;
+    return false;
+}
+function isPureCoercion(expr) {
+    const v = expr.trim();
+    return /^(?:Number|String|BigInt|parseInt|parseFloat)\s*\(/.test(v) || /^[+-]\s*[\w$]/.test(v);
+}
+/** Request or tainted value used only as a lookup key (table[sKU], db.price(sku)) is not treated as the field value. */
+function valueIsOnlyLookupKey(expr, tainted) {
+    const v = expr.trim();
+    const bracket = v.match(/^([a-zA-Z_$][\w$]*)(?:\?\.)?\s*\[/);
+    if (bracket) {
+        const base = bracket[1];
+        if (!expressionReadsRequest(base) && !tainted.has(base))
+            return true;
+    }
+    const call = v.match(/^(?:await\s+)?([a-zA-Z_$][\w$]*(?:\.[a-zA-Z_$][\w$]*)*)\s*\(/);
+    if (call) {
+        const root = call[1].split(".")[0] ?? "";
+        if (!expressionReadsRequest(root) && !tainted.has(root))
+            return true;
+    }
+    return false;
+}
+function exprUsesTainted(expr, tainted) {
+    const v = expr.trim().replace(/,+$/, "");
+    if (!v)
+        return false;
+    if (/^["'`]/.test(v))
+        return false;
+    if (/^process\.env\b/.test(v))
+        return false;
+    if (/^0x[0-9a-fA-F]{6,}\b/.test(v))
+        return false;
+    if (valueIsOnlyLookupKey(v, tainted))
+        return false;
+    if (isPureCoercion(v)) {
+        const inner = v.match(/^(?:Number|String|BigInt|parseInt|parseFloat)\s*\(\s*([^)]+)\)|^[+-]\s*([\w$.]+)/);
+        const arg = (inner?.[1] ?? inner?.[2] ?? "").trim();
+        if (arg)
+            return exprUsesTainted(arg, tainted);
+    }
+    if (expressionReadsRequest(v))
+        return true;
+    const root = v.match(/^([a-zA-Z_$][\w$]*)/)?.[1];
+    if (root && tainted.has(root))
+        return true;
+    return false;
+}
+function bindNameFromDestructuringChunk(chunk) {
+    const trimmed = chunk.trim();
+    if (!trimmed)
+        return null;
+    const noDefault = trimmed.split("=")[0]?.trim() ?? "";
+    const colonAt = noDefault.indexOf(":");
+    const bound = colonAt === -1
+        ? noDefault.trim()
+        : (noDefault.slice(colonAt + 1).trim().split(/\s+/)[0] ?? "");
+    return /^[\w$]+$/.test(bound) ? bound : null;
+}
+function bindNamesFromDestructuring(inner) {
+    const names = [];
+    for (const part of inner.split(",")) {
+        const name = bindNameFromDestructuringChunk(part);
+        if (name)
+            names.push(name);
+    }
+    return names;
+}
+function absorbRequestTaint(text, tainted) {
+    const destructure = text.match(/\b(?:const|let|var)\s*\{([\s\S]*?)\}\s*(?::[^=]+)?\s*=\s*([\s\S]+?)(?:;)?\s*$/);
+    if (destructure && expressionReadsRequest(destructure[2].replace(/[;]+$/, "").trim())) {
+        for (const name of bindNamesFromDestructuring(destructure[1]))
+            tainted.add(name);
+    }
+    const simpleAssign = text.match(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(.+)$/);
+    if (simpleAssign && expressionReadsRequest(simpleAssign[2].replace(/[;]+$/, "").trim())) {
+        tainted.add(simpleAssign[1]);
+    }
+    const reassign = text.match(/(?:^|[;,]\s*)([\w$]+)\s*=\s*(.+)$/);
+    if (reassign && expressionReadsRequest(reassign[2].replace(/[;]+$/, "").trim())) {
+        tainted.add(reassign[1]);
+    }
+}
+function multilineDestructuringStatements(lines) {
     const out = [];
-    const re = /\b(payTo|maxAmountRequired|network|asset)\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query)|Body\(|Query\()/i;
-    const amountFromReq = /\bamount\b\s*[=:]\s*[^;\n]*(req\.(body|query|params)|request\.(body|query))/i;
+    let acc = "";
+    let startLine = 1;
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (!acc) {
+            if (!/\b(?:const|let|var)\s*\{/.test(line))
+                continue;
+            startLine = i + 1;
+            acc = line;
+        }
+        else {
+            acc += `\n${line}`;
+        }
+        let depth = 0;
+        let sawBrace = false;
+        for (const ch of acc) {
+            if (ch === "{") {
+                depth++;
+                sawBrace = true;
+            }
+            else if (ch === "}")
+                depth--;
+        }
+        if (sawBrace && depth === 0 && /\}\s*(?::[^=]+)?\s*=\s*\S/.test(acc)) {
+            if (acc.includes("\n"))
+                out.push({ text: acc, startLine });
+            acc = "";
+        }
+    }
+    return out;
+}
+function lineInAcceptsContext(lines, index) {
+    if (/\baccepts\s*:/.test(lines[index] ?? ""))
+        return true;
+    for (let start = index; start >= Math.max(0, index - 50); start--) {
+        if (!/\baccepts\s*:\s*\[/.test(lines[start] ?? ""))
+            continue;
+        const segment = lines.slice(start, index + 1).join("\n");
+        let depth = 0;
+        for (const ch of segment) {
+            if (ch === "[")
+                depth++;
+            else if (ch === "]")
+                depth--;
+        }
+        return depth > 0;
+    }
+    return false;
+}
+function lineInObjectLiteral(lines, index) {
+    const window = lines.slice(Math.max(0, index - 6), index + 1).join("\n");
+    return /[{[]/.test(window);
+}
+function objectShorthandField(line, lines, index, field) {
+    if (!lineInObjectLiteral(lines, index))
+        return false;
+    return new RegExp(`\\b${field}\\s*(?:,|\\})`).test(line);
+}
+function paytoAndPriceFromRequest(content, lines) {
+    if (!PAYMENT_INTEGRATION_MARKERS.test(content))
+        return [];
+    const out = [];
+    const tainted = new Set();
+    for (const stmt of multilineDestructuringStatements(lines)) {
+        if (/\/\/.*vet402-audit-ignore/.test(stmt.text))
+            continue;
+        absorbRequestTaint(stmt.text, tainted);
+    }
     for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
         if (/\/\/.*vet402-audit-ignore/.test(line))
             continue;
-        const window = lines.slice(Math.max(0, i - 8), i + 1).join("\n");
-        if (!/accepts|paymentMiddleware|withX402|x402ResourceServer|RouteConfig|PaymentOption/.test(window))
-            continue;
-        if (re.test(line) || amountFromReq.test(line)) {
-            push(out, "pricing_from_request", lines, i + 1);
+        absorbRequestTaint(line, tainted);
+        const payToVal = line.match(/\bpayTo\s*:\s*([^,}\n]+)/);
+        if (payToVal && exprUsesTainted(payToVal[1], tainted)) {
+            push(out, "payto_from_request", lines, i + 1);
+        }
+        if (objectShorthandField(line, lines, i, "payTo") && tainted.has("payTo")) {
+            push(out, "payto_from_request", lines, i + 1);
+        }
+        for (const field of PRICE_FIELD_NAMES) {
+            const m = line.match(new RegExp(`\\b${field}\\s*:\\s*([^,}\\n]+)`));
+            if (m && exprUsesTainted(m[1], tainted)) {
+                push(out, "price_from_request", lines, i + 1);
+            }
+            if (objectShorthandField(line, lines, i, field) && tainted.has(field)) {
+                push(out, "price_from_request", lines, i + 1);
+            }
+        }
+        const spread = line.match(/\.\.\.\s*([^,}\n]+)/);
+        if (spread &&
+            lineInAcceptsContext(lines, i) &&
+            (expressionReadsRequest(spread[1]) || exprUsesTainted(spread[1], tainted))) {
+            push(out, "payto_from_request", lines, i + 1);
+            push(out, "price_from_request", lines, i + 1);
         }
     }
     return out;
@@ -242,7 +432,7 @@ export function scanFileContent(relativePath, content) {
         ...eip712ExtraMissing(relativePath, content, lines),
         ...nonceReuseUnprotected(content, lines),
         ...bodyBeforePaymentGate(content, lines),
-        ...pricingFromRequest(lines),
+        ...paytoAndPriceFromRequest(content, lines),
         ...testnetLeftInConfig(content, lines),
         ...postInputUndeclared(content, lines),
         ...resourceUrlMismatch(content, lines),

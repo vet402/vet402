@@ -14,11 +14,15 @@ test("server read returns the check body", async () => {
   assert.equal(await readRecordPageCheck("https://api.example.com/v1/x", { reader: async () => body }), body);
 });
 
-test("a slow read gives null so the page never waits past the timeout", async () => {
+test("a slow read gives null so the page never waits past the timeout", async (t) => {
+  // Fake timers: under a loaded `npm test` the real 20 ms timeout can fire late and look like a hang.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const slow = () => new Promise<CheckJson>((r) => setTimeout(() => r(body), 200));
-  const t0 = Date.now();
-  assert.equal(await readRecordPageCheck("https://api.example.com/v1/x", { reader: slow, timeoutMs: 20 }), null);
-  assert.ok(Date.now() - t0 < 150);
+  const pending = readRecordPageCheck("https://api.example.com/v1/x", { reader: slow, timeoutMs: 20 });
+  t.mock.timers.tick(20);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await pending, null);
+  t.mock.timers.reset();
 });
 
 test("a failed read gives null (the card falls back to the browser read)", async () => {
