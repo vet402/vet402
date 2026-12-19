@@ -160,7 +160,7 @@ export function l0ProbeTierWhere(tier: "c1" | "c2", daily = true): SQL {
  * rule_change_reprobe）。
  *
  * 2026-11-10 coverage7d（coverage の回だけ）: 窓の内の更新 → 未測定 → 窓の外の古い測定 → 窓の内の残り の 4 段、
- *   そのあとホストの 30 日受取（多い順）・ホスト交互・古い順（l0-coverage7d.ts）。式は reader.ts のまま。
+ *   そのあとホスト交互（hostSpread）・同順位だけ 30 日受取（多い順）・古い順（l0-coverage7d.ts）。式は reader.ts のまま。
  *   c1・c2・all の並びは変えない（c1 は単発 fail → 未測定 → 古い順で、古い順が窓の外を先に取る。c2 は 6 時間の
  *   測り直しが役目）。c1 の組の順と旧規則のホスト上限は DB 試験が固定している（2026-11-11 CI で前置が壊した）。
  *
@@ -184,28 +184,40 @@ export function l0ProbeTierWhere(tier: "c1" | "c2", daily = true): SQL {
  * 0 件のままだった。上限の内側は CDP より先に測る。
  */
 /**
- * coverage の回だけ: ホスト単位の直近 SETTLEMENT_WINDOW_DAYS 日の帰属付き決済合計（生行 ∪ 日次集約）。
- * 並びの重さだけ。件数・総数の上限は変えない。
+ * coverage 候補 SELECT 用: ホスト単位の 30 日帰属付き受取（生行 ∪ 日次。rollup と同じく足し合わせで重複なし）。
+ * ORDER BY ではなく WITH で 1 回集計し、相関副問い合わせを避ける。
  */
-export function l0CoverageHostReceipt30dSql(endpointAlias = "e", daily = true): SQL {
-  const hostEq = sql`${censusHostSql(sql`eh.resource_key`)} = ${censusHostSql(sql.raw(`${endpointAlias}.resource_key`))}`;
-  const raw = sql`(SELECT COALESCE(sum(CASE WHEN s.amount ~ '^[0-9]+$' THEN s.amount::numeric ELSE 0::numeric END), 0)
+export function l0CoverageHostReceiptCteSql(daily = true): SQL {
+  const hostKey = censusHostSql(sql`eh.resource_key`);
+  const rawRows = sql`
+    SELECT ${hostKey} AS host,
+           CASE WHEN s.amount ~ '^[0-9]+$' THEN s.amount::numeric ELSE 0::numeric END AS amt
     FROM settlements s
     JOIN x402_endpoints eh ON eh.id = s.endpoint_id
-    WHERE ${hostEq}
-      AND s.wash_flag = 'none'
+    WHERE s.wash_flag = 'none'
       AND s.attribution IN ('confirmed', 'probable')
-      AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int)`;
-  if (!daily) return raw;
-  return sql`(${raw} + COALESCE((
-    SELECT sum(sd.amount_sum::numeric)
+      AND ${SETTLEMENT_DAY} > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int`;
+  const union =
+    daily ?
+      sql`${rawRows}
+    UNION ALL
+    SELECT ${hostKey} AS host, sd.amount_sum::numeric AS amt
     FROM settlement_daily sd
     JOIN x402_endpoints eh ON eh.id = sd.endpoint_id
-    WHERE ${hostEq}
-      AND sd.wash_flag = 'none'
+    WHERE sd.wash_flag = 'none'
       AND sd.attribution IN ('confirmed', 'probable')
-      AND sd.day > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int
-  ), 0))`;
+      AND sd.day > ${UTC_TODAY} - ${SETTLEMENT_WINDOW_DAYS}::int`
+    : rawRows;
+  return sql`host_receipt_30d AS (
+    SELECT host, COALESCE(sum(amt), 0)::numeric AS receipt
+    FROM (${union}) u
+    GROUP BY host
+  )`;
+}
+
+/** coverage 候補の FROM に付ける。`l0CoverageHostReceiptCteSql` とセット。 */
+export function l0CoverageHostReceiptJoinSql(): SQL {
+  return sql`LEFT JOIN host_receipt_30d hr ON hr.host = ${censusHostSql(sql`e.resource_key`)}`;
 }
 
 export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobedCap?: number, daily = true): SQL {
@@ -215,8 +227,8 @@ export function l0OrderBy(tier: "c1" | "c2" | "all" | "coverage", circleUnprobed
   /** 1 ホストに偏らないよう、ホストごとの順位で交互に並べる（rule-change 以外も）。 */
   const hostSpread = sql`row_number() OVER (PARTITION BY ${host} ORDER BY ${oldestFirst})`;
   if (tier === "coverage") {
-    const hostReceipt = l0CoverageHostReceipt30dSql("e", daily);
-    return sql`${coverage7dFirst}, ${hostReceipt} DESC, ${hostSpread}, ${oldestFirst}`;
+    const hostReceipt = sql`COALESCE(hr.receipt, 0)`;
+    return sql`${coverage7dFirst}, ${hostSpread}, ${hostReceipt} DESC, ${oldestFirst}`;
   }
   if (tier !== "c1") return oldestFirst;
   const hostRank = sql`row_number() OVER (PARTITION BY ${host}, lp.rule_change_reprobe ORDER BY ${oldestFirst})`;

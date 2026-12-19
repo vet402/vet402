@@ -15,7 +15,12 @@ import { insertProbeWithTransition } from "./probe-transition";
 import { probeEndpoint, type ProbeResult } from "./l0-probe";
 import { invalidateDecisionCache } from "@/lib/decision/cache";
 import { withDailyFallback } from "@/lib/settlements/rollup";
-import { l0OrderBy, l0ProbeTierWhere } from "./coverage";
+import {
+  l0CoverageHostReceiptCteSql,
+  l0CoverageHostReceiptJoinSql,
+  l0OrderBy,
+  l0ProbeTierWhere,
+} from "./coverage";
 import { notSellerRetestRequestSourceSql } from "./seller-retest-requests";
 import { insertRuleChangeReprobe, needsRuleChangeReprobe, needsRuleChangeReprobeSql, readNewestProbeRows } from "./l0-rule-change";
 import { attachDeclarationFreshness, declarationFreshnessSelectSql } from "./declaration-current";
@@ -225,11 +230,19 @@ export async function runL0ProbeBatch(
     } else {
     // 候補 SQL は settlement_daily を読む（30 日窓が生行の保持期間へ縮まないため）。
     // 表がまだ無い環境では生行だけの式へ落とす（withDailyFallback）。
-    const candidatesSql = (daily: boolean, pageSize: number, offset: number) => sql`
+    const candidatesSql = (daily: boolean, pageSize: number, offset: number, statementTimeoutMs: number) => {
+      const timeoutMs = Math.max(1, Math.floor(statementTimeoutMs));
+      const withParts = [
+        sql`select_cap AS (SELECT set_config('statement_timeout', ${String(timeoutMs)}, true))`,
+        ...(coverageTier ? [l0CoverageHostReceiptCteSql(daily)] : []),
+      ];
+      return sql`
+      WITH ${sql.join(withParts, sql`, `)}
       SELECT e.id, e.resource_url, e.method, e.pay_to, e.network,
              e.price_amount, e.price_asset, e.source, ${declarationFreshnessSelectSql("e")},
              lp.rule_change_reprobe
       FROM x402_endpoints e
+      ${coverageTier ? l0CoverageHostReceiptJoinSql() : sql``}
       LEFT JOIN LATERAL (
         SELECT max(p.probed_at) AS last_probed_at,
                count(*)::int AS probe_count,
@@ -245,6 +258,7 @@ export async function runL0ProbeBatch(
       ORDER BY ${l0OrderBy(tier, tier === "c1" ? Math.floor(restLimit / 3) : undefined, daily)}
       LIMIT ${pageSize} OFFSET ${offset}
     `;
+    };
     const mapRow = (r: Record<string, unknown>): Candidate => {
       const probeTarget = attachDeclarationFreshness(
         {
@@ -280,8 +294,8 @@ export async function runL0ProbeBatch(
         return [];
       }
       const page = withDailyFallback(
-        async () => await db.execute(candidatesSql(true, pageSize, offset)),
-        async () => await db.execute(candidatesSql(false, pageSize, offset)),
+        async () => await db.execute(candidatesSql(true, pageSize, offset, left)),
+        async () => await db.execute(candidatesSql(false, pageSize, offset, left)),
       );
       const rows = await withTotalLimit(page, left);
       if (rows === TOTAL_LIMIT_EXCEEDED) {
