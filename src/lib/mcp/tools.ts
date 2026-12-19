@@ -78,6 +78,8 @@ import {
   findSellersOutput,
   safePayPlanInput,
   safePayPlanOutput,
+  getPriceReferenceInput,
+  getPriceReferenceOutput,
   requestPaymentApprovalInput,
   requestPaymentApprovalOutput,
   getPaymentApprovalInput,
@@ -112,6 +114,7 @@ import {
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
 import { requestPaymentApproval } from "@/lib/approve/request";
 import { getPaymentApproval } from "@/lib/approve/get";
+import { runGetPriceReference } from "@/lib/price-reference/handle";
 
 async function defaultPurchaseReceipts(
   target: { url: string; limit: number } | { purchaseId: string },
@@ -136,6 +139,7 @@ export const TOOL_NAMES = {
   safePayPlan: "safe_pay_plan",
   requestPaymentApproval: "request_payment_approval",
   getPaymentApproval: "get_payment_approval",
+  getPriceReference: "get_price_reference",
 } as const;
 
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
@@ -1458,6 +1462,31 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         });
         if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
         return ok(out);
+      }),
+  );
+  server.registerTool(
+    TOOL_NAMES.getPriceReference,
+    {
+      title: TOOL_TEXT.get_price_reference.title,
+      description: TOOL_TEXT.get_price_reference.description,
+      inputSchema: getPriceReferenceInput,
+      outputSchema: getPriceReferenceOutput,
+      annotations: { title: TOOL_TEXT.get_price_reference.title, ...ANNOTATIONS },
+    },
+    async (args) =>
+      guarded(state, TOOL_NAMES.getPriceReference, async () => {
+        const result = await runGetPriceReference(
+          typeof args.use_bucket === "string" ? args.use_bucket : undefined,
+          typeof args.network === "string" ? args.network : undefined,
+        );
+        if (!result.ok) {
+          if (result.code === "missing_use_bucket") return fail("missing_use_bucket");
+          if (result.code === "invalid_use_bucket") return fail("invalid_use_bucket");
+          if (result.code === "invalid_network") return fail("invalid_network");
+          if (result.code === "signature_unavailable") return fail("signature_unavailable");
+          return fail("temporarily_unavailable");
+        }
+        return ok(result.body);
       }),
   );
   server.registerTool(

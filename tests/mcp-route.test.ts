@@ -83,6 +83,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "get_payment_approval",
     "request_payment_approval",
     "safe_pay_plan",
+    "get_price_reference",
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
   assert.deepEqual(tools.map((t) => t.name).sort(), expected.sort());
@@ -124,7 +125,8 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
         (t.name === "check_payment_proof" ||
           t.name === "check_after_payment" ||
           t.name === "check_x402_seller" ||
-          t.name === "request_payment_approval") &&
+          t.name === "request_payment_approval" ||
+          t.name === "get_price_reference") &&
         banned === "network"
       )
         continue;

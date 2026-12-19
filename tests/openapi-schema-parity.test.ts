@@ -576,6 +576,24 @@ const SURFACES: Surface[] = [
       "l1DistinctSellers",
     ],
   },
+  {
+    label: "PriceReferenceV1",
+    spec: ["PriceReferenceV1", "properties"],
+    impl: [["src/lib/price-reference/types.ts", ["PriceReferenceV1"]]],
+    fields: [
+      "type",
+      "input",
+      "status",
+      "listings_n",
+      "distinct_settled_30d",
+      "price_usd",
+      "delivered_rate_30d",
+      "effective_price_median_usd",
+      "delivered_per_dollar",
+      "protect_pass_rate_30d",
+      "signature_envelope",
+    ],
+  },
 ];
 
 /**

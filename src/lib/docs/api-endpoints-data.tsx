@@ -380,6 +380,18 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/api/v1/price-reference?use_bucket=weather",
+    note: "Key-less signed price_reference.v1 for one of the 16 capability use_bucket values. Aggregates active listings and vet402 L1 settled purchases in the last 30 days. When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample and price fields are null. Optional network filters purchases (CAIP-2, for example eip155:8453). MCP get_price_reference returns the same JSON. No key and no charge.",
+    response: `{ "type": "price_reference.v1", "input": { "use_bucket": "weather", "network": null }, "status": "insufficient_sample", "listings_n": 0, "distinct_settled_30d": 0, "price_usd": null, "delivered_rate_30d": null, "effective_price_median_usd": null, "delivered_per_dollar": null, "protect_pass_rate_30d": null, "signature_envelope": { "algorithm": "Ed25519", "canonicalization": "RFC8785-JCS", "key_id": "…", "issued_at": "…", "expires_at": "…", "signature": "0x…" } }`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/price-reference/bulk",
+    note: "Reserved bulk time series for price_reference.v1. Returns 404 unless PRICE_REFERENCE_BULK_ENABLED is true. No charge in the current release.",
+    response: `{ "error": "not_available", "message": "Bulk price reference is not enabled." }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/find?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather",
     note: `Key-less REST read of up to three alternative x402 listings for the same use as a pasted https URL or a job in plain words. Exactly one of url or q is required. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and q). url must be https (http → invalid_url). q must be 3 to 80 characters after trim. Has its own per-IP bucket with the same limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). The CDN may serve an answer up to 60 seconds old, and up to five more minutes while it refreshes in the background. 503 temporarily_unavailable when the store cannot be read.`,
     response: `{ "basis": "url", "input": "https://api.example.com/v1/weather", "query_terms": ["weather"], "alternatives": [ { "url": "https://other.example/weather", "seller_description": "…", "text_source": "seller", "price_usd": 0.01, "network": "eip155:8453", "delivered_30d": 8, "paid_attempts_30d": 10, "result_unseen_30d": 0, "delivered_rate_pct": 80.0, "last_paid_test_at": "…", "record_url": "https://vet402.com/observatory/e/…", "rank": 1, "next": null, "call_with": { "method": "GET", "url": "https://other.example/weather", "query": null, "body": null, "source": null, "reason": "example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query and body vet402 sent." } } ], "rule": "…", "method_url": "https://vet402.com/observatory/methodology#find-ranking", "window_days": 30, "as_of": "…", "license": "CC-BY-4.0" }`,

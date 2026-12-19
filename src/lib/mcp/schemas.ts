@@ -330,6 +330,74 @@ export const safePayPlanOutput = z
 
 export type SafePayPlanOutput = z.infer<typeof safePayPlanOutput>;
 
+const capabilityTagEnum = z.enum([
+  "web-search",
+  "market-data",
+  "crypto-price",
+  "news-feed",
+  "weather",
+  "llm-inference",
+  "embedding",
+  "image-gen",
+  "audio-tts",
+  "code-exec",
+  "doc-parse",
+  "translation",
+  "kyc-verify",
+  "onchain-analytics",
+  "social-data",
+  "storage",
+]);
+
+const signatureEnvelopeSchema = z
+  .object({
+    algorithm: z.literal("Ed25519"),
+    canonicalization: z.literal("RFC8785-JCS"),
+    key_id: z.string(),
+    issued_at: z.string(),
+    expires_at: z.string(),
+    signature: z.string(),
+  })
+  .strict();
+
+export const getPriceReferenceInput = z
+  .object({
+    use_bucket: z.string().optional().describe(INPUT_TEXT.use_bucket),
+    network: z.string().optional().describe(INPUT_TEXT.price_reference_network),
+  })
+  .strict();
+
+export const getPriceReferenceOutput = z
+  .object({
+    type: z.literal("price_reference.v1"),
+    input: z
+      .object({
+        use_bucket: capabilityTagEnum,
+        network: z.string().nullable(),
+      })
+      .strict(),
+    status: z.enum(["ok", "insufficient_sample"]),
+    listings_n: z.number().int().min(0),
+    distinct_settled_30d: z.number().int().min(0),
+    price_usd: z
+      .object({
+        p25: z.string(),
+        median: z.string(),
+        p75: z.string(),
+      })
+      .strict()
+      .nullable(),
+    delivered_rate_30d: z.number().min(0).max(1).nullable(),
+    effective_price_median_usd: z.string().nullable(),
+    delivered_per_dollar: z.number().min(0).nullable(),
+    protect_pass_rate_30d: z.number().min(0).max(1).nullable(),
+    signature_envelope: signatureEnvelopeSchema,
+  })
+  .strict();
+
+export type PriceReferenceV1 = z.infer<typeof getPriceReferenceOutput>;
+export type GetPriceReferenceOutput = PriceReferenceV1;
+
 export const requestPaymentApprovalInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
