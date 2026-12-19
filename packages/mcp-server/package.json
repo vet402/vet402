@@ -20,13 +20,14 @@
   "devDependencies": {
     "@solana/web3.js": "^1.99.0",
     "@types/node": "^20",
-    "tsx": "^4.20.3",
+    "tsx": "^4.23.15",
     "typescript": "^5",
     "viem": "^2.58.13"
   },
   "overrides": {
-    "@hono/node-server": "^2.1.6",
-    "hono": "^4.13.16",
+    "@hono/node-server": "^2.1.8",
+    "hono": "^4.13.18",
+    "cross-spawn": "^7.1.2",
     "jayson": "^5.0.0",
     "ws": "^8.23.1"
   },

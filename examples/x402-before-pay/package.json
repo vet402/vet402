@@ -20,5 +20,8 @@
     "@types/node": "^20",
     "tsx": "^4.20.3",
     "typescript": "^5"
+  },
+  "overrides": {
+    "ws": "^8.23.1"
   }
 }
