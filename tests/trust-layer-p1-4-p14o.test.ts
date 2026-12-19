@@ -154,7 +154,7 @@ test("p14o high1: protect_supported alone reads tag table and returns operator t
   const mcp = await findSellers(
     {
       findAlternatives: readWithCtx,
-      findUntested: async (_like, ctx) => {
+      findUntested: async (_like: string, ctx?: FindAlternativesReadContext) => {
         failIfNoTagsCtx(ctx);
         return [];
       },
