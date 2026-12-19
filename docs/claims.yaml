@@ -3094,6 +3094,20 @@ claims:
     check: null
     why_unverifiable: "tests/mcp-route.test.ts が tools/list の有無（フラグ連動）を、tests/agent-trust-http.test.ts が HTTP 403 を固定する"
     verified_at: 2026-12-19
+  - id: api_parent_order_ref_verify_keyless
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Keyless when PARENT_ORDER_REF_ENABLED is on"
+    means: "PARENT_ORDER_REF_ENABLED=true のとき POST /api/v1/parent-order-ref/verify は鍵なしで parentOrderRef を検証する（MCP verify_parent_order_ref と同フラグ）。既定 off は 403 parent_order_ref_disabled"
+    check: null
+    why_unverifiable: "tests/protect-parent-order-ref-http.test.ts が off/on の HTTP ゲートと正常検証を固定する"
+    verified_at: 2026-12-19
+  - id: api_parent_order_ref_no_raw_parent_hash
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "never raw parent paymentInfoHash"
+    means: "POST /api/v1/parent-order-ref/verify の応答は parent_commitment のみを返し、生の親 paymentInfoHash を API に載せない（spec P3-3 Protect Private 非衝突）"
+    check: null
+    why_unverifiable: "tests/protect-parent-order-ref.test.ts の assertParentOrderRefPrivacy が応答 JSON を固定する"
+    verified_at: 2026-12-19
   - id: mcp_safe_pay_plan_invalid_amount_usd
     surface: src/lib/mcp/text.ts
     quote: "amount_usd must be a number greater than 0 and at most 1000000000"
