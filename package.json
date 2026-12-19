@@ -103,7 +103,6 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@solana/spl-token": "^0.4.15",
     "@tailwindcss/postcss": "^4",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^24.13.3",
@@ -111,7 +110,6 @@
     "@types/react-dom": "^19",
     "@x402/evm": "2.30.0",
     "axe-core": "^4.13.0",
-    "bigint-buffer": "file:vendor/bigint-buffer-1.1.5-vet402.0.tgz",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
@@ -139,7 +137,6 @@
     },
     "cross-spawn": "^7.1.2",
     "elliptic": "$elliptic",
-    "bigint-buffer": "$bigint-buffer",
     "protobufjs@>=8.0.0 <8.7.3": "^8.8.1"
   }
 }
