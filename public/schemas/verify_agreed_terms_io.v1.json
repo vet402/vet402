@@ -47,7 +47,7 @@
           ]
         },
         "protect_error_code": {
-          "enum": [null, "E_QUOTE_EXPIRED", "E_SIGNATURE", "SPEC_GAP"]
+          "enum": [null, "E_QUOTE_EXPIRED", "E_SIGNATURE", "E_CAPTURE_BOUNDS"]
         },
         "within_price_bounds": { "type": ["boolean", "null"] },
         "buyer_signature_ok": { "type": ["boolean", "null"] },

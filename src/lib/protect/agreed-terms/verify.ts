@@ -200,12 +200,12 @@ export const agreedTermsVerifyStages = {
     now: Date,
   ): AgreedTermsVerifyResponse | null {
     if (input.capture_amount_base > parsed.price) {
-      return fail("agreed_terms_capture_exceeds_price", "SPEC_GAP", now, {
+      return fail("agreed_terms_capture_exceeds_price", "E_CAPTURE_BOUNDS", now, {
         within_price_bounds: false,
       });
     }
     if (parsed.price > input.payment_info_max_amount_base) {
-      return fail("agreed_terms_price_exceeds_max", "SPEC_GAP", now, {
+      return fail("agreed_terms_price_exceeds_max", "E_CAPTURE_BOUNDS", now, {
         within_price_bounds: false,
       });
     }

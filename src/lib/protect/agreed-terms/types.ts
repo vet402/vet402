@@ -37,7 +37,7 @@ export const AGREED_TERMS_PROTECT_ERROR_CODES = [
   null,
   "E_QUOTE_EXPIRED",
   "E_SIGNATURE",
-  "SPEC_GAP",
+  "E_CAPTURE_BOUNDS",
 ] as const;
 
 export type AgreedTermsProtectErrorCode = (typeof AGREED_TERMS_PROTECT_ERROR_CODES)[number];

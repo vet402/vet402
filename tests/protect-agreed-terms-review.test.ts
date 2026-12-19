@@ -537,7 +537,7 @@ test("review mid 3: public reason_code list equals the codes implementation can 
   assert.deepEqual([...produced].sort(), publicCodes);
 });
 
-test("review low 1: capture above signed price uses SPEC_GAP, not E_BAD_REQUEST", async () => {
+test("review low 1: capture above signed price uses E_CAPTURE_BOUNDS, not E_BAD_REQUEST", async () => {
   const terms = await signedTerms(1_700_000_000 + 3600);
   const out = await verifyAgreedTermsCapture({
     terms,
@@ -549,11 +549,11 @@ test("review low 1: capture above signed price uses SPEC_GAP, not E_BAD_REQUEST"
   });
   assert.equal(out.valid, false);
   assert.equal(out.reason_code, "agreed_terms_capture_exceeds_price");
-  assert.equal(out.protect_error_code, "SPEC_GAP");
+  assert.equal(out.protect_error_code, "E_CAPTURE_BOUNDS");
   assert.notEqual(out.protect_error_code, "E_BAD_REQUEST");
 });
 
-test("review low 1: price above payment max uses SPEC_GAP, not E_BAD_REQUEST", async () => {
+test("review low 1: price above payment max uses E_CAPTURE_BOUNDS, not E_BAD_REQUEST", async () => {
   const terms = await signedTerms(1_700_000_000 + 3600);
   const out = await verifyAgreedTermsCapture({
     terms,
@@ -565,7 +565,7 @@ test("review low 1: price above payment max uses SPEC_GAP, not E_BAD_REQUEST", a
   });
   assert.equal(out.valid, false);
   assert.equal(out.reason_code, "agreed_terms_price_exceeds_max");
-  assert.equal(out.protect_error_code, "SPEC_GAP");
+  assert.equal(out.protect_error_code, "E_CAPTURE_BOUNDS");
   assert.notEqual(out.protect_error_code, "E_BAD_REQUEST");
 });
 
@@ -597,8 +597,13 @@ test("review low 1: public protect_error_code list equals the codes implementati
   const publicCodes = [...io.properties.response.properties.protect_error_code.enum].map(String).sort();
   const listed = [...AGREED_TERMS_PROTECT_ERROR_CODES].map(String).sort();
   assert.deepEqual(publicCodes, listed);
-  assert.equal(listed.includes("SPEC_GAP"), true);
+  assert.equal(listed.includes("E_CAPTURE_BOUNDS"), true);
+  assert.equal(listed.includes("SPEC_GAP"), false);
   assert.equal(listed.includes("E_BAD_REQUEST"), false);
+  for (const code of listed) {
+    if (code === "null") continue;
+    assert.match(code, /^E_[A-Z0-9_]{2,46}$/);
+  }
 
   const now = 1_700_000_000;
   const base = {
