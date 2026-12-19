@@ -50,7 +50,7 @@
 | D01 | 3フラグすべて off、plain find | Wilson のみ | 無 | レガシー（protect 欄無し） | legacy 文字列 / plan に next_action 無し | N/A | §3.4(c) off 形 | G1・§3.4(c) |
 | D02 | blend off、`protect_supported=true` | N/A | N/A | 400 `protect_ranking_blend_disabled` | N/A | MCP も同 reason | 変更無し | §3.4(b)・G1 |
 | D03 | blend off、非空 `capability_tags`（正/未知問わず） | N/A | N/A | 400 `protect_ranking_blend_disabled`（**タグ検証より先**） | N/A | 同上 | 変更無し | §3.4(b)・p14_r_s 低7 |
-| D04 | blend on、plain find（フィルタ無し） | fit → **protect_adjusted_lower_bound** → protect_supported タイブレーク → Wilson | 無 | P1-4 欄を付与。タグ表が有れば `capability_tags` に登録タグ。タグ表が無ければ 503 にせず `capability_tags` は null と理由（偽の `[]` は返さない） | funnel 両方 on なら構造化 | `{ query }` のみ（**protect_supported を付けない**） | funnel に応じる | §3.1(c)・S4・p14_r_s 中3/中4・p14_grok_next 高1 |
+| D04 | blend on、plain find（フィルタ無し） | SQL 母集団を **FIND_DISCOVERY_FILTER_POOL_SIZE（100）** に広げてから fit → **protect_adjusted_lower_bound** → protect_supported タイブレーク → Wilson | 無 | P1-4 欄を付与。タグ表が有れば `capability_tags` に登録タグ。タグ表が無ければ 503 にせず `capability_tags` は null と理由（偽の `[]` は返さない） | funnel 両方 on なら構造化 | `{ query }` のみ（**protect_supported を付けない**） | funnel に応じる | §3.1(c)・S4・p14_r_s 中3/中4・p14_grok_next 高1・中4 |
 | D05 | blend on、`protect_supported=true` のみ | 同 D04 | registry host+pay_to 一致のみ | 200。タグ表が有れば登録タグ。タグ表が無くても 503 にせず `capability_tags` は null と理由 | N/A | フィルタ時のみ true | N/A | §3.4(b)・p14_r_s 中5・p14_grok_next 高1 |
 | D06 | blend on、`capability_tags` 有効、タグ表無し | N/A | N/A | 503 `capability_tags_unavailable` | N/A | 同左 | N/A | §3.4(b) |
 | D07 | blend on、フィルタ有り、タグ表有り | D04 と同順位 | tags ∧ 任意で protect_supported | 200 + capability_tags 列 | N/A | フィルタ入力を反映 | N/A | §3.4(b) |
@@ -87,6 +87,7 @@
 | G3 | S4 の「優先」の MCP 表現 | find 順位の protect_supported タイブレーク。mcp_args に `protect_supported` を付けない | 未登録を検索から落とさない（p14_r_s 中4） |
 | G4 | blend off かつ未知タグ | D03: blend 拒否を先に返す | 文書どおり off は `invalid_query` 系（低7） |
 | G5 | plain find（blend on）の P1-4 欄 | D04: フィルタ無しでも欄を付与 | §3.1(c) の順位を常に掛ける（p14_r_s 中3） |
+| G6 | blend on の find で SQL `LIMIT` の外側にいる売り手 | 母集団は 100 まで広げる。LIMIT の外は順位で拾えない | Wilson 順の SQL 上限より下は、protect_adjusted_lower_bound が高くても結果に出ない（p14_grok_next 中4 の残り） |
 
 ## p14_r_s 指摘との対応
 
@@ -110,5 +111,6 @@
 | 中1 標準支払いなのに本文の手順が消える | D17・I03 |
 | 中2 金額解決が null だと検証済み額へ戻らない | D18・D19 |
 | 中3 登録照合の例外が check ごと落ちる | D20 |
+| 中4 ブレンド順位の母集団が Wilson の SQL 上限の内側だけ | D04・G6 |
 | 低 OpenAPI の出る条件 | D04 |
 | 低 カード試験の slice | D01 |

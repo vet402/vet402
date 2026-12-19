@@ -75,6 +75,7 @@ test("D04 blend on plain find exposes P1-4 alternative fields (row D04)", async 
   assert.equal("protect_supported" in alt, true);
   assert.equal("wilson_lower_bound" in alt, true);
   assert.match(row("D04").find_response, /P1-4/);
+  assert.match(row("D04").find_ranking, /100/);
 });
 
 test("D10 funnel abort body has null sdk_call (row D10 / I01)", () => {

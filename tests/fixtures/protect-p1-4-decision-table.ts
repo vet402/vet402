@@ -63,13 +63,13 @@ export const PROTECT_P14_DECISION_TABLE: readonly ProtectP14DecisionRow[] = [
   {
     id: "D04",
     input_summary: "blend on、plain find（フィルタ無し）",
-    find_ranking: "fit → **protect_adjusted_lower_bound** → protect_supported タイブレーク → Wilson",
+    find_ranking: "SQL 母集団を **FIND_DISCOVERY_FILTER_POOL_SIZE（100）** に広げてから fit → **protect_adjusted_lower_bound** → protect_supported タイブレーク → Wilson",
     find_filter: "無",
     find_response: "P1-4 欄を付与。タグ表が有れば `capability_tags` に登録タグ。タグ表が無ければ 503 にせず `capability_tags` は null と理由（偽の `[]` は返さない）",
     next_action: "funnel 両方 on なら構造化",
     alt_mcp_args: "`{ query }` のみ（**protect_supported を付けない**）",
     agent_card: "funnel に応じる",
-    rationale: "§3.1(c)・S4・p14_r_s 中3/中4・p14_grok_next 高1",
+    rationale: "§3.1(c)・S4・p14_r_s 中3/中4・p14_grok_next 高1・中4",
   },
   {
     id: "D05",
@@ -287,5 +287,11 @@ export const PROTECT_P14_SPEC_GAPS: readonly ProtectP14SpecGap[] = [
     missing: "plain find（blend on）の P1-4 欄",
     chosen: "D04: フィルタ無しでも欄を付与",
     reason: "§3.1(c) の順位を常に掛ける（p14_r_s 中3）",
+  },
+  {
+    id: "G6",
+    missing: "blend on の find で SQL `LIMIT` の外側にいる売り手",
+    chosen: "母集団は 100 まで広げる。LIMIT の外は順位で拾えない",
+    reason: "Wilson 順の SQL 上限より下は、protect_adjusted_lower_bound が高くても結果に出ない（p14_grok_next 中4 の残り）",
   },
 ];
