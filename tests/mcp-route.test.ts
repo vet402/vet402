@@ -71,7 +71,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
   const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
   assert.equal(l.res.status, 200);
   const tools = (l.json.result as { tools: ToolDef[] }).tools;
-  const { FIND_TOOL_ENABLED, agentTrustProfileToolListed } = await import("@/lib/mcp/tools");
+  const { FIND_TOOL_ENABLED, agentTrustProfileToolListed, priceReferenceToolListed } = await import("@/lib/mcp/tools");
   const expected = [
     "check_8004_agent",
     "check_concordium_agent",
@@ -85,7 +85,7 @@ test("#1 2025-06-18 で initialize → tools/list: ① ③ ②、各 tool に ti
     "get_payment_approval",
     "request_payment_approval",
     "safe_pay_plan",
-    "get_price_reference",
+    ...(priceReferenceToolListed() ? ["get_price_reference"] : []),
     ...(FIND_TOOL_ENABLED ? ["find_x402_sellers"] : []),
   ];
   assert.deepEqual(tools.map((t) => t.name).sort(), expected.sort());
@@ -277,6 +277,34 @@ test("#10 枠を超えると HTTP 429 と -32029（data.retry_after_s）。② �
   } finally {
     if (prevFind === undefined) delete process.env.MCP_FIND_RATE_PER_MIN;
     else process.env.MCP_FIND_RATE_PER_MIN = prevFind;
+  }
+});
+
+test("PRICE_REFERENCE_ENABLED off: tools/list does not include get_price_reference", async () => {
+  const prev = process.env.PRICE_REFERENCE_ENABLED;
+  delete process.env.PRICE_REFERENCE_ENABLED;
+  try {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+    assert.equal(l.res.status, 200);
+    const names = (l.json.result as { tools: ToolDef[] }).tools.map((t) => t.name);
+    assert.equal(names.includes("get_price_reference"), false);
+  } finally {
+    if (prev === undefined) delete process.env.PRICE_REFERENCE_ENABLED;
+    else process.env.PRICE_REFERENCE_ENABLED = prev;
+  }
+});
+
+test("PRICE_REFERENCE_ENABLED=true のとき tools/list に get_price_reference が載る", async () => {
+  const prev = process.env.PRICE_REFERENCE_ENABLED;
+  process.env.PRICE_REFERENCE_ENABLED = "true";
+  try {
+    const l = await post({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }, V2025);
+    assert.equal(l.res.status, 200);
+    const names = (l.json.result as { tools: ToolDef[] }).tools.map((t) => t.name);
+    assert.ok(names.includes("get_price_reference"));
+  } finally {
+    if (prev === undefined) delete process.env.PRICE_REFERENCE_ENABLED;
+    else process.env.PRICE_REFERENCE_ENABLED = prev;
   }
 });
 

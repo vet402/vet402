@@ -6,6 +6,7 @@ import { parseBody } from "./mcp-route.test";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
+process.env.PRICE_REFERENCE_ENABLED = "true";
 
 const V2025 = { "mcp-protocol-version": "2025-06-18" };
 const init = {
