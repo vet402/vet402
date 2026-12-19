@@ -51,6 +51,10 @@ export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org"];
 export const INDEX402_DISCOVERY_SOURCE = "402index";
 export const INDEX402_DISCOVERY_URL = "https://402index.io/api/v1/services";
 
+/** Usebuy gateway の公開 catalog（2026-12-19）。x402_endpoints.source に入る値と URL。 */
+export const USEBUY_CATALOG_SOURCE = "usebuy_catalog";
+export const USEBUY_CATALOG_PUBLIC_URL = "https://gateway.usebuy.ai/v1/catalog";
+
 /** Blocky402 discovery（Hedera の facilitator・2026-11-27）。x402_endpoints.source に入る値と URL。 */
 export const BLOCKY402_DISCOVERY_SOURCE = "blocky402_discovery";
 export const BLOCKY402_DISCOVERY_URL = "https://api.blocky402.com/discovery/resources";
@@ -144,6 +148,13 @@ export const LISTING_SOURCES: readonly ListingSource[] = [
     sync_times_utc: ["01:30"],
   },
   {
+    source: USEBUY_CATALOG_SOURCE,
+    name: "Usebuy gateway catalog",
+    url: USEBUY_CATALOG_PUBLIC_URL,
+    protocol: "x402",
+    sync_times_utc: ["01:30"],
+  },
+  {
     source: INCENTIV_DISCOVERY_SOURCE,
     name: "Incentiv facilitator discovery",
     url: INCENTIV_DISCOVERY_URL,
@@ -168,6 +179,7 @@ export const LISTING_SYNC_CRON_PATHS: Record<string, string> = {
   celo_discovery: "/api/cron/catalog-sync-aux",
   seller_well_known: "/api/cron/catalog-sync-aux",
   [INDEX402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
+  [USEBUY_CATALOG_SOURCE]: "/api/cron/catalog-sync-aux",
   [INCENTIV_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
   [RAIL402_DISCOVERY_SOURCE]: "/api/cron/catalog-sync-aux",
 };
