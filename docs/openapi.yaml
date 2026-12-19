@@ -4301,7 +4301,7 @@ paths:
         Aggregates active listings and vet402 L1 settled purchases in the last 30 days.
         When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
         and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
-        When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price.
+        When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.
         MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
       security: []
       parameters:

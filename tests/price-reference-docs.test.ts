@@ -73,6 +73,35 @@ test("OpenAPI and API list name the USD-readable listing floor from the implemen
   );
 });
 
+function usdSettledEndpointFloorInCopy(text: string): number {
+  const match = text.match(/USD-settled endpoints(?:\s+\w+){0,6}\s+(\d+)/i);
+  assert.ok(match, "copy must name the USD-settled endpoint floor as a number");
+  return Number(match![1]);
+}
+
+test("OpenAPI and API list name the USD-settled endpoint floor from the implementation constant", async () => {
+  const { PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D } = await import("@/lib/price-reference/aggregate");
+  const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");
+  const start = openapi.indexOf("  /api/v1/price-reference:");
+  const end = openapi.indexOf("  /api/v1/price-reference/bulk:");
+  assert.ok(start >= 0 && end > start, "price-reference OpenAPI block");
+  const block = openapi.slice(start, end);
+  assert.equal(
+    usdSettledEndpointFloorInCopy(block),
+    PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D,
+    "OpenAPI USD-settled endpoint floor must equal PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D",
+  );
+
+  const { apiDocEndpoints } = await import("@/lib/docs/api-endpoints-data");
+  const card = apiDocEndpoints().find((e) => e.path.startsWith("/api/v1/price-reference?"));
+  assert.ok(card, "price-reference API list card");
+  assert.equal(
+    usdSettledEndpointFloorInCopy(String(card!.note)),
+    PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D,
+    "API list USD-settled endpoint floor must equal PRICE_REFERENCE_MIN_DISTINCT_SETTLED_USD_30D",
+  );
+});
+
 test("capability-tag DDL steps work before merge and before the flag is on", () => {
   const body = readFileSync(join(ROOT, "docs/operations/price-reference-capability-tags.md"), "utf8");
   assert.match(body, /scripts\/sql\/2026-12-19-price-reference-capability-tags\.sql/);
