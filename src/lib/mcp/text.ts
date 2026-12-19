@@ -75,6 +75,14 @@ export const TOOL_TEXT = {
       "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
       "Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key.",
   },
+  verify_parent_order_ref: {
+    title: "Verify subcontract parent order linkage",
+    description:
+      "Validates parentOrderRef for multi-hop subcontract chains (spec P3-3). " +
+      "Required: child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, and B-signed EIP-712 SubcontractBind), and chain_id. " +
+      "Optional parent_reveal checks the salted parentCommitment without exposing raw parent hashes in the response. " +
+      "Listed only when PARENT_ORDER_REF_ENABLED is on. Read-only. No API key. The matching HTTP route is POST /api/v1/parent-order-ref/verify.",
+  },
   get_agent_trust_profile: {
     title: "Signed agent delivery and Protect profile",
     description:
@@ -280,6 +288,10 @@ export const ERROR_TEXT = {
   invalid_network: "network must be a CAIP-2 id or a published slug such as base or solana.",
   invalid_query: "query must be 1 to 80 characters with at least one non-space character, such as weather.",
   missing_query: "Pass at least one of agentId, origin, or payTo.",
+  parent_order_ref_disabled:
+    "verify_parent_order_ref is off until PARENT_ORDER_REF_ENABLED is on (same switch as POST /api/v1/parent-order-ref/verify).",
+  invalid_parent_order_ref_request:
+    "Pass child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
   agent_trust_profile_disabled:
     "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
   agreed_terms_disabled:

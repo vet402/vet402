@@ -9,6 +9,7 @@ import {
   protectRankingBlendEnabled,
   safePayPlanProtectEnabled,
 } from "@/lib/protect/config";
+import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -68,6 +69,11 @@ test("PROTECT_DECLARATION_V2_ENABLED defaults to false when unset", () => {
 test("PROTECT_AGREED_TERMS_ENABLED defaults to false when unset", () => {
   setEnv("PROTECT_AGREED_TERMS_ENABLED", undefined);
   assert.equal(protectAgreedTermsEnabled(), false);
+});
+
+test("PARENT_ORDER_REF_ENABLED defaults to false when unset", () => {
+  setEnv("PARENT_ORDER_REF_ENABLED", undefined);
+  assert.equal(parentOrderRefEnabled(), false);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED: 1 and true enable blend", () => {
