@@ -1,4 +1,5 @@
-// TEST_DATABASE_URL=postgres:///vouch_wt_p14_1219 env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/trust-layer-p1-4-find.pg.test.ts
+// TEST_DATABASE_URL=postgres:///vouch_wt_p14_1219 env -u DATABASE_URL \
+//   ./node_modules/.bin/tsx --test --test-force-exit --test-concurrency=1 tests/trust-layer-p1-4-find.pg.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
