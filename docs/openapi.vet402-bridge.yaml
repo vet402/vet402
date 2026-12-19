@@ -1,0 +1,34 @@
+# 2.1.0 candidate extensions for vet402 Protect bridge and P3-3 (not part of frozen types.ts 2.0.0).
+openapi: 3.1.0
+info:
+  title: vet402 Protect bridge extensions (2.1.0 candidates)
+  version: 0.0.0-candidate
+paths:
+  /api/v1/parent-order-ref/verify:
+    post:
+      operationId: verifyParentOrderRef
+      tags: [Protect, Trust]
+      summary: Verify subcontract parentOrderRef (P3-3)
+      description: |
+        Keyless when PARENT_ORDER_REF_ENABLED is true (default off returns 403).
+        Validates B-signed SubcontractBind and optional parent_reveal against parent_commitment.
+        Never returns raw parent paymentInfoHash. 60 requests per minute per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: https://vet402.com/schemas/verify_parent_order_ref_io.v1.json#/properties/request
+      responses:
+        "200":
+          description: Verification result (valid true or false).
+          content:
+            application/json:
+              schema:
+                $ref: https://vet402.com/schemas/verify_parent_order_ref_io.v1.json#/properties/response
+        "400":
+          description: invalid_parent_order_ref_request
+        "403":
+          description: parent_order_ref_disabled
+        "429":
+          description: Rate limited
