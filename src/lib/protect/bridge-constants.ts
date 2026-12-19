@@ -4,6 +4,7 @@ export const BRIDGE = {
   outcomesPath: "/api/v1/protect-bridge/outcomes",
   declarationsPath: "/api/v1/protect-bridge/declarations",
   declarationEvaluatePath: "/api/v1/protect-bridge/declaration-evaluate",
+  agreedTermsEvaluatePath: "/api/v1/protect-bridge/agreed-terms-evaluate",
   readTimeoutMs: 2000,
   writeTimeoutMs: 5000,
   readRateLimitPerMinute: 600,
