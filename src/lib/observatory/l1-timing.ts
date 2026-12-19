@@ -78,6 +78,12 @@ export const L1_LONG_WAIT_MAX_PER_RUN = 2;
  */
 export const L1_LONG_WAIT_BATCH_BUDGET_MS = 190_000;
 
+/** /api/cron/l1-purchase の export maxDuration（秒）と同じ。購入バッチの壁時計の上限。 */
+export const L1_CRON_MAX_DURATION_SEC = 300;
+
+/** l1-purchase cron の Vercel 上限（ミリ秒）。runL1Batch の準備もこの内側に収める。 */
+export const L1_CRON_MAX_DURATION_MS = L1_CRON_MAX_DURATION_SEC * 1_000;
+
 /**
  * 支払い付きの要求を待つミリ秒。network が Celo または XRPL mainnet のときだけ 45 秒。
  * Arbitrum（L1_ARBITRUM_NETWORK）と Avalanche（L1_AVALANCHE_NETWORK）は既定の timeoutMs。
