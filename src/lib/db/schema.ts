@@ -829,6 +829,10 @@ export const x402Endpoints = pgTable(
     // Applied on production with scripts/sql/2026-11-29-endpoints-lower-resource-key-idx.sql.
     index("x402_endpoints_lower_resource_key_pattern_idx").using("btree", sql`lower(${t.resourceKey}) text_pattern_ops`),
     index("x402_endpoints_status_idx").on(t.status),
+    // 2026-12-19: L1 index402 枠の host 掲載数 CTE（source = 402index・active のみ）。
+    index("x402_endpoints_402index_active_idx")
+      .on(t.source, t.status)
+      .where(sql`${t.source} = '402index' AND ${t.status} = 'active'`),
     index("x402_endpoints_resource_id_idx").on(t.resourceId),
     index("x402_endpoints_endpoint_hash_idx").on(t.endpointHash),
     index("x402_endpoints_payee_id_idx").on(t.payeeId),
