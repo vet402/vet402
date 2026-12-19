@@ -28,6 +28,13 @@ export const CAPABILITY_TAGS_ALLOWLIST_URL = "https://vet402.com/docs/mcp#capabi
 
 export const CAPABILITY_TAGS_MAX = 5;
 
+/** Echo unknown tags only when they already look like a tag token. */
+function unknownTagForResponse(raw: string): string {
+  const t = raw.trim().toLowerCase();
+  if (TAG_PATTERN.test(t) && t.length <= 32) return t;
+  return "invalid";
+}
+
 export function isCapabilityTagV1(tag: string): tag is CapabilityTagV1 {
   return TAG_SET.has(tag);
 }
@@ -40,7 +47,7 @@ export type CapabilityTagValidation =
 export function validateCapabilityTagsInput(raw: unknown): CapabilityTagValidation {
   if (raw === undefined || raw === null) return { ok: true, tags: [] };
   if (!Array.isArray(raw)) {
-    return { ok: false, code: "invalid_capability_tag", unknown: [String(raw)] };
+    return { ok: false, code: "invalid_capability_tag", unknown: [unknownTagForResponse(String(raw))] };
   }
   if (raw.length > CAPABILITY_TAGS_MAX) {
     return { ok: false, code: "invalid_capability_tag", unknown: ["too_many_tags"] };
@@ -49,12 +56,12 @@ export function validateCapabilityTagsInput(raw: unknown): CapabilityTagValidati
   const unknown: string[] = [];
   for (const item of raw) {
     if (typeof item !== "string") {
-      unknown.push(String(item));
+      unknown.push(unknownTagForResponse(String(item)));
       continue;
     }
     const t = item.trim().toLowerCase();
     if (!TAG_PATTERN.test(t) || t.length > 32) {
-      unknown.push(item);
+      unknown.push(unknownTagForResponse(item));
       continue;
     }
     if (!isCapabilityTagV1(t)) unknown.push(t);
