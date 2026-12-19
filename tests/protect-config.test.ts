@@ -9,6 +9,7 @@ import {
   safePayPlanProtectEnabled,
 } from "@/lib/protect/config";
 import { mandateVerifyEnabled } from "@/lib/mandate/config";
+import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import {
   aggregateProtectEvidence,
   type ProtectOutcomeRow,
@@ -75,6 +76,11 @@ test("MANDATE_VERIFY_ENABLED: 1 and true enable verify_mandate", () => {
   assert.equal(mandateVerifyEnabled(), true);
   setEnv("MANDATE_VERIFY_ENABLED", "true");
   assert.equal(mandateVerifyEnabled(), true);
+});
+
+test("PARENT_ORDER_REF_ENABLED defaults to false when unset", () => {
+  setEnv("PARENT_ORDER_REF_ENABLED", undefined);
+  assert.equal(parentOrderRefEnabled(), false);
 });
 
 test("PROTECT_RANKING_BLEND_ENABLED: 1 and true enable blend", () => {
