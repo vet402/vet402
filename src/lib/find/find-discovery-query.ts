@@ -38,11 +38,17 @@ function parseCapabilityTagsParam(raw: string | null): string[] | undefined {
   return parts;
 }
 
-/** Extended ranking and extra fields run only when a value actually filters. */
+/** P1-4 find discovery filters and extra response fields (PROTECT_RANKING_BLEND_ENABLED). */
+export function p14FindDiscoveryFiltersEnabled(): boolean {
+  return protectRankingBlendEnabled();
+}
+
+/** Extended ranking and extra fields run only when P1-4 discovery is on and a value actually filters. */
 export function findDiscoveryExtendedActive(
   protectSupportedFilter: boolean,
   capabilityTagCount: number,
 ): boolean {
+  if (!p14FindDiscoveryFiltersEnabled()) return false;
   return protectSupportedFilter || capabilityTagCount > 0;
 }
 
@@ -57,6 +63,12 @@ export function mcpFindDiscoveryExtended(input: {
 }
 
 export function parseFindDiscoveryOptions(searchParams: URLSearchParams): FindDiscoveryParse {
+  if (!p14FindDiscoveryFiltersEnabled()) {
+    return {
+      ok: true,
+      options: { extended: false, protectSupportedFilter: false, capabilityTags: [] },
+    };
+  }
   const hasProtect = searchParams.has("protect_supported");
   const hasTags = searchParams.has("capability_tags");
 

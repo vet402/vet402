@@ -7,7 +7,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { priceUsdOf, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
-import type { FindListing } from "@/lib/find/reads";
+import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -36,7 +36,11 @@ const CACHE_OK = "public, s-maxage=60, stale-while-revalidate=300";
 const CACHE_ERR = "no-store";
 
 export type FindDeps = {
-  findAlternatives: (like: string, limit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
+  findAlternatives: (
+    like: string,
+    limit: number,
+    ctx?: FindAlternativesReadContext,
+  ) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
   /** Override for tests; production uses getDb() from the route. */
   db?: Db | null;
 };
@@ -223,7 +227,11 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       );
     }
 
-    const found = await listingsForLikes(likes, deps.findAlternatives);
+    const readCtx: FindAlternativesReadContext | undefined =
+      discovery.options.extended && discovery.options.capabilityTags.length > 0
+        ? { requireCapabilityTagsTable: true }
+        : undefined;
+    const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();
     const { listings: pool, protectMeta } = await prepareFindListings(found.listings, discovery, db);
@@ -280,6 +288,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
   } catch (error) {
+    if (error instanceof CapabilityTagsTableMissingError) {
+      return json(
+        request,
+        503,
+        { error: "temporarily_unavailable", reason: error.code, documentation: FIND_DOCS },
+        baseHeaders,
+      );
+    }
     logServerErrorSafe("find", error);
     return json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
   }

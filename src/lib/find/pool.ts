@@ -1,6 +1,6 @@
 // 用途の語ごとに find の SQL を 1 回打ち、observatory id で足す。
 // 文の順位は呼び出し側の rankFindAlternatives（仕事への合い方、Wilson 下限、最大 3）。
-import type { FindListing } from "@/lib/find/reads";
+import type { FindAlternativesReadContext, FindListing } from "@/lib/find/reads";
 import { FIND_POOL_SIZE } from "@/lib/find/rank";
 import { searchLikePattern } from "@/lib/observatory/reader";
 
@@ -15,10 +15,15 @@ export function likesOfTerms(terms: string[]): string[] {
 
 export async function listingsForLikes(
   likes: string[],
-  findAlternatives: (like: string, limit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>,
+  findAlternatives: (
+    like: string,
+    limit: number,
+    ctx?: FindAlternativesReadContext,
+  ) => Promise<{ fetchedAt: string; listings: FindListing[] }>,
+  ctx?: FindAlternativesReadContext,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   if (likes.length === 0) return { fetchedAt: new Date().toISOString(), listings: [] };
-  const found = await Promise.all(likes.map((like) => findAlternatives(like, FIND_POOL_SIZE)));
+  const found = await Promise.all(likes.map((like) => findAlternatives(like, FIND_POOL_SIZE, ctx)));
   const byId = new Map<string, FindListing>();
   for (const batch of found) {
     for (const row of batch.listings) {

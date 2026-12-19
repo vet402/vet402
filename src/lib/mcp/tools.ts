@@ -55,6 +55,8 @@ import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import type { FoundListing, HostExtras } from "./reads";
+import { p14FindDiscoveryFiltersEnabled } from "@/lib/find/find-discovery-query";
+import { CapabilityTagsTableMissingError } from "@/lib/find/reads";
 import { agentTrustProfileEnabled, protectRankingBlendEnabled, safePayPlanProtectEnabled } from "@/lib/protect/config";
 import { attachSafePayProtect, resolveProtectPlanAmountUsd } from "@/lib/protect/safe-pay-plan-protect";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
@@ -219,8 +221,15 @@ export type McpDeps = {
   hostExtras: (host: string) => Promise<HostExtras>;
   /** 直近30日・全網の受けそこね。省略時は lost_sales_30d を null にする（読んで 0 件、とは書かない）。 */
   lostSales?: (host: string) => Promise<SellerLostSalesRead>;
-  findAlternatives: (like: string, poolLimit: number) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
-  findUntested: (like: string) => Promise<FoundListing[]>;
+  findAlternatives: (
+    like: string,
+    poolLimit: number,
+    ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
+  ) => Promise<{ fetchedAt: string; listings: FindListing[] }>;
+  findUntested: (
+    like: string,
+    ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
+  ) => Promise<FoundListing[]>;
   /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   /** Shows a row only after the full decision confirmed ALLOW for it (F19). Omit in tests to skip the gate. */
@@ -1203,10 +1212,13 @@ export async function findSellers(
     capability_tags?: string[];
   },
 ): Promise<FindSellersOutput | "invalid_query" | "invalid_capability_tag"> {
-  const tagCheck = validateCapabilityTagsInput(input.capability_tags);
+  const discoveryOn = p14FindDiscoveryFiltersEnabled();
+  const tagCheck = discoveryOn
+    ? validateCapabilityTagsInput(input.capability_tags)
+    : ({ ok: true as const, tags: [] as import("@/lib/discovery/capability-tags").CapabilityTagV1[] });
   if (!tagCheck.ok) return "invalid_capability_tag";
   const extended = mcpFindDiscoveryExtended({
-    protect_supported: input.protect_supported,
+    protect_supported: discoveryOn ? input.protect_supported : false,
     capability_tags: tagCheck.tags,
   });
 
@@ -1244,9 +1256,11 @@ export async function findSellers(
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
   const registryPromise = extended ? loadProtectRegistryForSellers() : null;
+  const readCtx =
+    extended && tagCheck.tags.length > 0 ? ({ requireCapabilityTagsTable: true } as const) : undefined;
   const [pool, untestedLists, registry] = await Promise.all([
-    listingsForLikes(likes, (like, poolLimit) => deps.findAlternatives(like, poolLimit)),
-    Promise.all(likes.map((like) => deps.findUntested(like))),
+    listingsForLikes(likes, deps.findAlternatives, readCtx),
+    Promise.all(likes.map((like) => deps.findUntested(like, readCtx))),
     registryPromise,
   ]);
 
@@ -1397,6 +1411,18 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
   try {
     return await run();
   } catch (error) {
+    if (error instanceof CapabilityTagsTableMissingError) {
+      state.unavailable = true;
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({ error: "temporarily_unavailable", reason: error.code }),
+          },
+        ],
+      };
+    }
     // 入力の URL や DB の例外の本文（params）を生で出さない。log-safe が伏せる。
     logServerErrorSafe(`mcp.${tool}`, error);
     state.unavailable = true;
@@ -1417,7 +1443,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       },
       async (args) =>
         guarded(state, TOOL_NAMES.findSellers, async () => {
-          const tags = validateCapabilityTagsInput(args.capability_tags);
+          const tags = p14FindDiscoveryFiltersEnabled()
+            ? validateCapabilityTagsInput(args.capability_tags)
+            : { ok: true as const, tags: undefined };
           if (!tags.ok) return fail("invalid_capability_tag");
           const out = await findSellers(deps, { ...args, capability_tags: tags.tags });
           if (out === "invalid_capability_tag") return fail("invalid_capability_tag");

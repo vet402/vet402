@@ -6,6 +6,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { deliveredPredicate, settledResultUnseenPredicate } from "@/lib/observatory/delivery";
 import { PAID_ATTEMPT_STATUSES } from "@/lib/observatory/reader";
@@ -48,11 +49,24 @@ export type FindListing = {
   lastAttemptAt: string | null;
 };
 
+export type FindAlternativesReadContext = {
+  /** When true and the tag table is missing, read fails instead of omitting tags from SQL. */
+  requireCapabilityTagsTable?: boolean;
+};
+
+export class CapabilityTagsTableMissingError extends Error {
+  readonly code = "capability_tags_unavailable" as const;
+  constructor() {
+    super("x402_endpoint_capability_tags is not available");
+    this.name = "CapabilityTagsTableMissingError";
+  }
+}
+
 export type FindAlternativesOpts = {
   limit: number;
   minDeliveredPct: number;
   windowDays: number;
-};
+} & FindAlternativesReadContext;
 
 const ISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS"Z"'`);
 const DELIVERED = sql.raw(deliveredPredicate("pu"));
@@ -206,11 +220,14 @@ export async function readFindAlternatives(
   opts: FindAlternativesOpts,
 ): Promise<{ fetchedAt: string; listings: FindListing[] }> {
   const fetchedAt = new Date().toISOString();
+  const includeCapabilityTags = protectRankingBlendEnabled();
   try {
-    const raw = await db.execute(findAlternativesSql(like, opts));
+    const raw = await db.execute(findAlternativesSql(like, opts, includeCapabilityTags));
     return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
+    if (opts.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
+    if (!includeCapabilityTags) throw error;
     const raw = await db.execute(findAlternativesSql(like, opts, false));
     return { fetchedAt, listings: rowsOf(raw).map(findListingFromRow) };
   }

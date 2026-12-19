@@ -16,9 +16,12 @@ import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { sellerHostSql } from "@/lib/sellers/host";
 import type { L1PurchaseOut } from "./schemas";
 import {
+  CapabilityTagsTableMissingError,
   capabilityTagsFromSql,
   isMissingCapabilityTagsTable,
+  type FindAlternativesReadContext,
 } from "@/lib/find/reads";
+import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
 
@@ -173,12 +176,19 @@ function findUntestedSqlWithoutTags(like: string) {
 }
 
 /** vet402 が一度も払っていない掲載中の出品（最大 FIND_UNTESTED_MAX 件、id 順）。 */
-export async function readFindUntested(db: Db, like: string): Promise<FoundListing[]> {
+export async function readFindUntested(
+  db: Db,
+  like: string,
+  ctx?: FindAlternativesReadContext,
+): Promise<FoundListing[]> {
+  const includeCapabilityTags = protectRankingBlendEnabled();
   try {
-    const untestedRaw = await db.execute(findUntestedSql(like));
+    const untestedRaw = await db.execute(includeCapabilityTags ? findUntestedSql(like) : findUntestedSqlWithoutTags(like));
     return rowsOf(untestedRaw).map(foundListingFromRow);
   } catch (error) {
     if (!isMissingCapabilityTagsTable(error)) throw error;
+    if (ctx?.requireCapabilityTagsTable) throw new CapabilityTagsTableMissingError();
+    if (!includeCapabilityTags) throw error;
     const untestedRaw = await db.execute(findUntestedSqlWithoutTags(like));
     return rowsOf(untestedRaw).map(foundListingFromRow);
   }
