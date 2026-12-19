@@ -1,3 +1,7 @@
+// ============================================================
+// parseListCsv を export する。
+// 入口: parseListCsv。
+// ============================================================
 export function parseListCsv(
   csv: string,
 ): Array<{ wallet: string; listType: "whitelist" | "blacklist" }> {

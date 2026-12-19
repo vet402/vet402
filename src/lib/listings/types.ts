@@ -1,3 +1,7 @@
+// ============================================================
+// Vet402ListingsConfig、OpenApiRoot、ListingDestination、GeneratedListingFiles を export する。
+// 入口: Vet402ListingsConfig、OpenApiRoot、ListingDestination、GeneratedListingFiles。
+// ============================================================
 export type Vet402ListingsConfig = {
   version: number;
   paySh: {

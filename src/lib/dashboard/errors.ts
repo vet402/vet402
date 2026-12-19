@@ -1,3 +1,7 @@
+// ============================================================
+// dashboardErrorMessage を export する。
+// 入口: dashboardErrorMessage。
+// ============================================================
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_api_key: "Invalid API key. Check the key and try again.",
   dashboard_requires_database_api_key:

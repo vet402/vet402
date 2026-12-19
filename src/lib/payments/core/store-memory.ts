@@ -1,3 +1,7 @@
+// ============================================================
+// MemoryLedgerRow、MemoryAccountPro、MemoryPaymentStore、createMemoryPaymentStore を export する。
+// 入口: MemoryLedgerRow、MemoryAccountPro、MemoryPaymentStore、createMemoryPaymentStore。
+// ============================================================
 import { paymentKey, type AuthorizationKey } from "./identity";
 import { canTransition, LEASE_MS, MAX_SETTLE_CALLS, type FailureReason } from "./machine";
 import { proRowBlocksNewPayment, proRowNeedsChainRead } from "./open-pro";

@@ -1,3 +1,7 @@
+// ============================================================
+// SameSocketResponse、fetchSameSocketReport を export する。
+// 入口: SameSocketResponse、fetchSameSocketReport。
+// ============================================================
 import { createHash, X509Certificate } from "node:crypto";
 import * as https from "node:https";
 import type { TLSSocket } from "node:tls";

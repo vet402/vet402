@@ -1,3 +1,7 @@
+// ============================================================
+// paidFindX402Body、paidFindX402Headers を export する。
+// 入口: paidFindX402Body、paidFindX402Headers。
+// ============================================================
 import { b64json, paymentRequirements } from "@/lib/x402/base-usdc";
 import { PAID_FIND_PRICE_ATOMIC, paidFindBazaarExtension, paidFindResource } from "./bazaar";
 

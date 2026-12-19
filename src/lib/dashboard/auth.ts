@@ -1,3 +1,7 @@
+// ============================================================
+// DashboardAuthContext、authenticateDashboardRequest、applyDashboardRateLimit、authorizeDashboardRequest、authenticateDashboardLogin、setDashboardSessionCookie、clearDashboardSessionCookie を export する。
+// 入口: DashboardAuthContext、authenticateDashboardRequest、applyDashboardRateLimit、authorizeDashboardRequest、authenticateDashboardLogin、setDashboardSessionCookie、clearDashboardSessionCookie。
+// ============================================================
 import { NextResponse } from "next/server";
 import { consumeRateLimit, rateLimitHeaders } from "@/lib/api/rate-limit";
 import { planEnforcedForKey } from "@/lib/billing/enforced-plan";

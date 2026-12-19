@@ -1,3 +1,7 @@
+// ============================================================
+// getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession を export する。
+// 入口: getStripe、createCheckoutSession、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
+// ============================================================
 import Stripe from "stripe";
 import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";

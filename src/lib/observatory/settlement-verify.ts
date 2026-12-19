@@ -29,7 +29,7 @@
 //     ものだけを採る。同額の無関係な transfer や、別トークンの同名イベントを
 //     決済と読まない。
 // ============================================================
-import { keccak256, parseAbi, toBytes, TransactionReceiptNotFoundError } from "viem";
+import { keccak256, parseAbi, toBytes } from "viem";
 import { getPublicClient } from "@/lib/chain/client";
 import { getArcPublicClient } from "@/lib/chain/arc";
 import { getBnbPublicClient, getBnbVerifyClient } from "@/lib/chain/bnb";
@@ -40,6 +40,8 @@ import { ARBITRUM_CHAIN, AVALANCHE_CHAIN, BNB_CHAIN_ID, BNB_LEDGER_SCALE, evmCha
 import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 // 2026-09-19（横断監査 W4）: detail は DB に残る。RPC の URL（鍵入りの形がある）を伏せてから書く。
 import { redactForLog } from "./redact";
+import { receiptMissing, type EvmVerifyClient, type SettlementVerifyResult } from "./settlement-verify-types";
+export { receiptMissing, type EvmVerifyClient, type SettlementVerifyResult };
 
 /** ERC-20 Transfer(address,address,uint256) */
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -125,15 +127,6 @@ function rpcEnvOf(chain: EvmPayChain): string {
 }
 
 /**
- * 照合が使う EVM RPC の面（テストでは偽物を注入する）。
- * Solana 側（settlement-verify-solana.ts の SolanaVerifyRpc）と同じ役割。
- */
-export type EvmVerifyClient = Pick<
-  ReturnType<typeof getPublicClient>,
-  "getChainId" | "getBlockNumber" | "getTransactionReceipt" | "getBlock"
->;
-
-/**
  * 要求する確定数。
  *
  * この照合は日次 cron が購入の何時間も後に走るので、実際の確定数は数千〜数万に
@@ -144,44 +137,6 @@ export type EvmVerifyClient = Pick<
  */
 export const REQUIRED_CONFIRMATIONS = 32n;
 
-export type SettlementVerifyResult =
-  | { ok: true; blockTimestamp: Date | null; confirmations: bigint; blockNumber: bigint }
-  | {
-      ok: false;
-      reason:
-        | "malformed_tx"
-        | "chain_not_yet_verifiable"
-        | "rpc_unavailable"
-        | "wrong_chain"
-        | "tx_not_found"
-        | "tx_reverted"
-        | "insufficient_confirmations"
-        | "no_matching_transfer"
-        // 2026-09-04 監査 P1-1。どちらも「その tx はこの購入のものではない」で、
-        // 売り手についての恒久の所見（TRANSIENT_REASONS に入れない）。
-        //   nonce_not_used  我々が署名した EIP-3009 nonce が、その tx で
-        //                   我々の authorizer によって消費されていない。
-        //   tx_hash_reused  同じ tx を別の購入行が既に決済レシートに使っている。
-        | "nonce_not_used"
-        | "tx_hash_reused"
-        // Solana 経路（settlement-verify-solana.ts）。EVM の
-        // insufficient_confirmations / no_matching_transfer に相当する語彙を、
-        // Solana の読み方（finalized・残高差分）に合わせて分けたもの。
-        | "not_final"
-        | "amount_mismatch"
-        | "payee_mismatch"
-        | "payer_mismatch";
-      detail?: string;
-    };
-
-/**
- * RPC が「そのレシートは無い」と答えた例外か（viem の TransactionReceiptNotFoundError）。それ以外（タイムアウト・429・
- * 接続の失敗・JSON-RPC のエラー）は「読めなかった」であって「無い」ではない。Tempo の照合器も同じ判定を使う。
- */
-export function receiptMissing(error: unknown): boolean {
-  if (error instanceof TransactionReceiptNotFoundError) return true;
-  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "TransactionReceiptNotFoundError";
-}
 
 const AUTHORIZATION_STATE_ABI = parseAbi(["function authorizationState(address authorizer, bytes32 nonce) view returns (bool)"]);
 

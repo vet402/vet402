@@ -1,3 +1,7 @@
+// ============================================================
+// BadgeKind、upsertBadgeFetch、scheduleBadgeFetch、readBadgeFetches を export する。
+// 入口: BadgeKind、upsertBadgeFetch、scheduleBadgeFetch、readBadgeFetches。
+// ============================================================
 import net from "node:net";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";

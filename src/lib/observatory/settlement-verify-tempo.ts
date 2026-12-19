@@ -23,7 +23,7 @@ import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 // 2026-09-19（横断監査 W4）: detail は DB に残る。RPC の URL（鍵入りの形がある）を伏せてから書く。
 import { redactForLog } from "./redact";
 import { TEMPO_CHAIN_ID, TEMPO_USDC_E, tempoRpcUrl } from "./mpp-payer";
-import { receiptMissing, type EvmVerifyClient, type SettlementVerifyResult } from "./settlement-verify";
+import { receiptMissing, type EvmVerifyClient, type SettlementVerifyResult } from "./settlement-verify-types";
 
 /** ERC-20 Transfer(address,address,uint256) */
 export const TEMPO_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";

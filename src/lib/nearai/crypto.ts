@@ -1,3 +1,7 @@
+// ============================================================
+// hexBytes、parseJsonMaybe、sha256Buf、sha384Buf、replayRtmr3、canonicalizeJson、extractImageDigests、checkComposeManagerActions を export する。
+// 入口: hexBytes、parseJsonMaybe、sha256Buf、sha384Buf、replayRtmr3、canonicalizeJson、extractImageDigests、checkComposeManagerActions。
+// ============================================================
 import { createHash } from "node:crypto";
 
 export function hexBytes(value: string): Buffer {
