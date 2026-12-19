@@ -43,8 +43,8 @@ if (!TEST_DB) {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
-    const solPayTo = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(60 + n)).publicKey.toBase58();
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+    const solPayTo = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(60 + n))).publicKey.toBase58();
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
 
     const saved = {
       l1: process.env.OBSERVATORY_L1_ENABLED,
@@ -83,14 +83,14 @@ if (!TEST_DB) {
     const baseAccept = (n: number) => ({ scheme: "exact", network: "eip155:8453", amount: "3000", asset: BASE_USDC, payTo: payToFor(n), maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" } });
     // 2026-09-29 監査 5 周目: 免除された Arc の accept は宣言額（Base の 3000）以下（以前は 3 倍まで・4000 だった）。
     const arcAccept = (n: number) => ({ scheme: "exact", network: ARC_CAIP2, amount: "2500", asset: ARC_USDC, payTo: payToFor(n), maxTimeoutSeconds: 300, extra: { assetTransferMethod: "eip3009", name: "USDC", version: "2", acceptId: "arc-usdc-circle" } });
-    const solAccept = (n: number) => ({ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } });
+    const solAccept = async (n: number) => ({ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: await solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } });
     const ACCEPTS: Record<string, unknown[]> = {
       [URLS.baseNew]: [baseAccept(1)],
       [URLS.baseRepeat]: [baseAccept(2)],
       [URLS.arc1]: [arcAccept(3)],
       [URLS.exa]: [baseAccept(4), arcAccept(4)],
-      [URLS.sol1]: [solAccept(1)],
     };
+    ACCEPTS[URLS.sol1] = [await solAccept(1)];
     const items = () => [
       parseCatalogItem({ resource: URLS.baseNew, accepts: ACCEPTS[URLS.baseNew], ...method, ...hi }),
       parseCatalogItem({ resource: URLS.baseRepeat, accepts: ACCEPTS[URLS.baseRepeat], ...method, ...hi }),

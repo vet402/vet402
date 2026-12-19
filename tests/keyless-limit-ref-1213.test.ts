@@ -171,7 +171,7 @@ test("1: 上限の 402 は get_key_url に ref（出どころ r）が付き、PA
 });
 
 test("1: resources/{id}/decision の上限は出どころ d", async () => {
-  const res = buildKeylessDailyLimitResponse(decisionRequest("/api/v1/resources/abc/decision"), {}, "d");
+  const res = await buildKeylessDailyLimitResponse(decisionRequest("/api/v1/resources/abc/decision"), {}, "d");
   const body = await res.json();
   assert.equal(REF_URL_RE.exec(body.get_key_url)?.[1], "d");
 });

@@ -2792,7 +2792,11 @@ async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
     },
     getSignaturesForAddress: async (address, opts) => {
       const list = await conn.getSignaturesForAddress(new PublicKey(address), opts, "confirmed");
-      return list.map((s) => ({ signature: s.signature, blockTime: s.blockTime ?? null, err: s.err }));
+      return list.map((s) => ({
+        signature: s.signature,
+        blockTime: s.blockTime != null ? Number(s.blockTime) : null,
+        err: s.err,
+      }));
     },
     getParsedTransaction: async (signature) => {
       const tx = await conn.getParsedTransaction(signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
@@ -2808,7 +2812,7 @@ async function createSolanaLateReadRpc(): Promise<SolanaLateReadRpc | null> {
       walk(tx.transaction.message.instructions);
       for (const inner of tx.meta?.innerInstructions ?? []) walk(inner.instructions);
       return {
-        blockTime: tx.blockTime,
+        blockTime: tx.blockTime != null ? Number(tx.blockTime) : tx.blockTime,
         meta: tx.meta
           ? {
               err: tx.meta.err,

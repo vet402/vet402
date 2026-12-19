@@ -1,0 +1,3 @@
+# npm publish order
+
+Publish `@vet402/sdk@0.12.0` (or newer) to npm **before** `@vet402/mcp-server` versions that declare `"@vet402/sdk": "^0.12.0"`, or fresh `npm install @vet402/mcp-server` fails registry resolution. The root app still pins `vendor/vet402-sdk-0.10.2.tgz` for older in-repo import paths; Solana L1 settlement uses `src/lib/observatory/sol402-payer.ts` in this repo, not that tarball on web3 v3.

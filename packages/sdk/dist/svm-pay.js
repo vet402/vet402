@@ -1,4 +1,5 @@
 import { createSplTokenLite } from "./spl-token-lite.js";
+import { asRecentBlockhash } from "./solana-pda.js";
 import { assertHttpsSellerResource, parseSettlementResponse, settlementConfirmed, } from "./x402-pay.js";
 /** USDC on Solana has 6 decimals — the same base units as Base USDC. */
 const USDC_DECIMALS = 6;
@@ -113,7 +114,7 @@ export function buildSvmPaymentTransaction(web3, input) {
     ];
     const message = new web3.TransactionMessage({
         payerKey: new web3.PublicKey(feePayer),
-        recentBlockhash,
+        recentBlockhash: asRecentBlockhash(recentBlockhash),
         instructions,
     }).compileToV0Message();
     const transaction = new web3.VersionedTransaction(message);

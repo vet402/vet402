@@ -97,7 +97,7 @@ test("decision の日の枠の 402 は keyless_daily_limit を 1 件足し、本
   const res = await handleKeylessCheckRoute(req, "rest:decision", async () => new Response("{}", { status: 200 }));
   assert.equal(res.status, 402);
   const body = await res.json();
-  const built = buildKeylessDailyLimitResponse(req, {});
+  const built = await buildKeylessDailyLimitResponse(req, {});
   assert.deepEqual(body, await built.json());
   assert.equal(body.error, "keyless_daily_limit");
   assert.equal(body.limit, 100);
@@ -164,7 +164,7 @@ test("レールが無い日の枠の 429 は keyless_daily_limit を 1 件だけ
   const res = await handleKeylessCheckRoute(req, "rest:decision", async () => new Response("{}", { status: 200 }));
   assert.equal(res.status, 429);
   const body = await res.json();
-  const built = buildKeylessDailyLimitResponse(req, {});
+  const built = await buildKeylessDailyLimitResponse(req, {});
   assert.deepEqual(body, await built.json());
   assert.equal(body.error, "keyless_daily_limit");
   assert.equal(body.accepts, undefined);

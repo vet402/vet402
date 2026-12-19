@@ -46,8 +46,8 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
 
     const db = getDb()!;
-    const solPayTo = (n: number) => Keypair.fromSeed(new Uint8Array(32).fill(40 + n)).publicKey.toBase58();
-    const solKeypair = Keypair.fromSeed(new Uint8Array(32).fill(9));
+    const solPayTo = async (n: number) => (await Keypair.fromSeed(new Uint8Array(32).fill(40 + n))).publicKey.toBase58();
+    const solKeypair = await Keypair.fromSeed(new Uint8Array(32).fill(9));
 
     const saved = {
       l1: process.env.OBSERVATORY_L1_ENABLED,
@@ -77,10 +77,10 @@ if (!TEST_DB) {
         extensions: { bazaar: { info: { input: { method: "GET" } } } },
         quality: { l30DaysTotalCalls: 100, l30DaysUniquePayers: 10 },
       });
-    const solItem = (n: number) =>
+    const solItem = async (n: number) =>
       parseCatalogItem({
         resource: `https://solseller${n}.example/api`,
-        accepts: [{ amount: "4000", asset: SOL_USDC, network: SOL_CAIP2, payTo: solPayTo(n) }],
+        accepts: [{ amount: "4000", asset: SOL_USDC, network: SOL_CAIP2, payTo: await solPayTo(n) }],
         extensions: { bazaar: { info: { input: { method: "GET" } } } },
         // 需要を高くして Base より先に選ばれる並びにする（押し出しの最悪ケース）
         quality: { l30DaysTotalCalls: 5000, l30DaysUniquePayers: 500 },
@@ -92,14 +92,14 @@ if (!TEST_DB) {
         accepts: [{ scheme: "exact", network: "eip155:8453", amount: "3000", asset: BASE_USDC, payTo: payToFor(n), maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" } }],
       });
     };
-    const solChallenge = (url: string) => {
+    const solChallenge = async (url: string) => {
       const n = Number(/solseller(\d)/.exec(url)?.[1] ?? "1");
       return JSON.stringify({
         x402Version: 2,
-        accepts: [{ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } }],
+        accepts: [{ scheme: "exact", network: SOL_CAIP2, amount: "4000", asset: SOL_USDC, payTo: await solPayTo(n), maxTimeoutSeconds: 60, extra: { feePayer: FEE_PAYER } }],
       });
     };
-    const challengeFor = (url: string) => (url.includes("solseller") ? solChallenge(url) : baseChallenge(url));
+    const challengeFor = async (url: string) => (url.includes("solseller") ? await solChallenge(url) : baseChallenge(url));
 
     /** 402 → 支払い付きリトライは 200。どの URL に支払い付きで来たかを記録する。 */
     const wall = () => {
@@ -108,7 +108,7 @@ if (!TEST_DB) {
         const headers = new Headers(init?.headers);
         const paid = headers.has("PAYMENT-SIGNATURE") || headers.has("X-PAYMENT");
         seen.push({ url, paid });
-        if (!paid) return new Response(challengeFor(url), { status: 402, headers: { "content-type": "application/json" } });
+        if (!paid) return new Response(await challengeFor(url), { status: 402, headers: { "content-type": "application/json" } });
         const isSol = url.includes("solseller");
         return new Response(JSON.stringify({ data: "goods" }), {
           status: 200,
@@ -132,13 +132,18 @@ if (!TEST_DB) {
         sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_payee_watchers, x402_l1_purchases, observed_purchases`,
       );
       await syncCatalog({
-        fetchResult: { items: [baseItem(1), solItem(1), solItem(2), solItem(3)], totalCount: 4, fetchedCount: 4, complete: true },
+        fetchResult: {
+          items: [baseItem(1), await solItem(1), await solItem(2), await solItem(3)],
+          totalCount: 4,
+          fetchedCount: 4,
+          complete: true,
+        },
         today: "2026-09-17",
       });
       await runL0ProbeBatch({
         limit: 10,
         concurrency: 2,
-        fetchImpl: async (url: string) => new Response(challengeFor(url), { status: 402, headers: { "content-type": "application/json" } }),
+        fetchImpl: async (url: string) => new Response(await challengeFor(url), { status: 402, headers: { "content-type": "application/json" } }),
       });
     }
 
@@ -152,7 +157,7 @@ if (!TEST_DB) {
         payer: solKeypair.publicKey.toBase58(),
         network: SOL_CAIP2,
         asset: SOL_USDC,
-        payTo: solPayTo(3),
+        payTo: await solPayTo(3),
         amountUnits: String(units),
         spentUnits: String(units),
       });

@@ -1026,7 +1026,7 @@ function nativeArcGatewayOnlyExclusionSql(): SQL {
  * base64。どちらも64バイトのsecret keyへ落ちる。壊れていれば null
  * （fail-closed: 鍵が読めない状態でSolana候補は選ばれない）。
  */
-export function loadSolanaKeypair(): Keypair | null {
+export async function loadSolanaKeypair(): Promise<Keypair | null> {
   const raw = process.env.OBSERVATORY_SOLANA_SECRET_KEY?.trim() ?? "";
   if (!raw) return null;
   try {
@@ -3035,7 +3035,7 @@ export async function runL1Batch(
   const account = privateKeyToAccount(pk as `0x${string}`);
   // Solana は独立フラグ + 独立鍵。どちらか欠ければ candidates から除外される
   // （試行すらしない）。予算・台帳は Base と共有（USDC 基本単位が共通）。
-  const solanaKeypair = isSolanaL1Enabled() ? loadSolanaKeypair() : null;
+  const solanaKeypair = isSolanaL1Enabled() ? await loadSolanaKeypair() : null;
   const solanaReady = solanaKeypair !== null;
   // XRPL（2026-09-17）も同じ形: 独立フラグ + 独立 seed。RLUSD は 1 単位 = $1 なので台帳の目盛りは共有。
   const xrplPayer = await loadXrplPayerModule();
