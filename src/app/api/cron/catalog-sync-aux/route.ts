@@ -4,6 +4,7 @@ import { syncBlocky402Discovery, syncBlocky402TestnetDiscovery } from "@/lib/obs
 import { syncCeloDiscovery } from "@/lib/observatory/celo-discovery";
 import { syncSellerWellKnown } from "@/lib/observatory/seller-well-known";
 import { sync402IndexDiscovery } from "@/lib/observatory/402index-discovery";
+import { syncUsebuyCatalog } from "@/lib/observatory/usebuy-catalog";
 import { syncIncentivDiscovery } from "@/lib/observatory/incentiv-discovery";
 import { syncRail402Discovery } from "@/lib/observatory/rail402-discovery";
 import { syncCircleDiscovery } from "@/lib/observatory/circle-discovery";
@@ -101,6 +102,21 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.402index-discovery", error);
     index402Discovery = { error: "402index_discovery_failed" };
   }
+  let usebuyCatalog: unknown = null;
+  try {
+    const ub = await syncUsebuyCatalog();
+    usebuyCatalog = {
+      totalCount: ub.totalCount,
+      fetchedCount: ub.fetchedCount,
+      complete: ub.complete,
+      upserted: ub.upserted,
+      skipped: ub.skipped,
+      delisted: ub.events.filter((e) => e.eventType === "delisted").length,
+    };
+  } catch (error) {
+    logServerErrorSafe("cron.catalog-sync-aux.usebuy-catalog", error);
+    usebuyCatalog = { error: "usebuy_catalog_failed" };
+  }
   let operatorListings: unknown = null;
   try {
     const o = await syncOperatorListings();
@@ -147,7 +163,7 @@ export async function GET(request: NextRequest) {
     logServerErrorSafe("cron.catalog-sync-aux.rail402-discovery", error);
     rail402Discovery = { error: "rail402_discovery_failed" };
   }
-  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, index402Discovery, operatorListings, paySkillsListings, incentivDiscovery, rail402Discovery });
+  return NextResponse.json({ ok: true, discoveryPayees, mppDirectory, circleDiscovery, blocky402Discovery, blocky402TestnetDiscovery, celoDiscovery, sellerWellKnown, index402Discovery, usebuyCatalog, operatorListings, paySkillsListings, incentivDiscovery, rail402Discovery });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);
 export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;

@@ -1,0 +1,249 @@
+// ============================================================
+// vet402 Observatory L0 — Usebuy gateway catalog（2026-12-19）。
+//
+// gateway.usebuy.ai は公開の /v1/catalog（capabilities[]・available フラグ）で
+// 提供中の有料 URL を示す。Celo facilitator の掲示板や 402 Index は更新が遅れ、
+// 売り手が止めた口（404）が別の source の active 行として残り得る。
+//
+//   GET https://gateway.usebuy.ai/v1/catalog → x402_endpoints（source = usebuy_catalog）
+//
+// 完全な取得のあと、gateway.usebuy.ai 上で売り手の一覧に無い active 行は
+// operator を除き閉じる（同じ URL・method の重複 source を resolve で拾わないため）。
+// cron は足さない。/api/cron/catalog-sync-aux（01:30 UTC）が 402 Index の後に呼ぶ。
+// ============================================================
+import { sql } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import {
+  isImportableResourceUrl,
+  normalizeResourceKey,
+  type CatalogFetchResult,
+  type ParsedCatalogItem,
+} from "./catalog-source";
+import { syncCatalog, type SyncSummary } from "./catalog-sync";
+import { isMainnet } from "./chains";
+import { x402DelistingEvents } from "@/lib/db/schema";
+import { recordVerdictChangeOnCatalogStatus } from "./probe-transition";
+import { OPERATOR_SOURCE } from "./operator-listings";
+import { safeFetch } from "@/lib/net/safe-fetch";
+import { USEBUY_CATALOG_PUBLIC_URL, USEBUY_CATALOG_SOURCE } from "./listing-sources";
+
+export { USEBUY_CATALOG_SOURCE, USEBUY_CATALOG_PUBLIC_URL };
+
+export const USEBUY_GATEWAY_HOST = "gateway.usebuy.ai";
+
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const TIMEOUT_MS = 20_000;
+const AMOUNT = /^[1-9][0-9]{0,29}$/;
+const EVM_ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+type Db = NonNullable<ReturnType<typeof getDb>>;
+
+type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+type UsebuyPaymentBlock = {
+  payTo?: string;
+  chainId?: number;
+  network?: string;
+  scheme?: string;
+  tokens?: { asset?: string; symbol?: string }[];
+};
+
+function paymentNetworkCaip(block: UsebuyPaymentBlock): string | null {
+  if (block.chainId === 42220) return "eip155:42220";
+  if (block.chainId === 8453) return "eip155:8453";
+  const net = typeof block.network === "string" ? block.network.toLowerCase() : "";
+  if (net === "celo") return "eip155:42220";
+  if (net === "base") return "eip155:8453";
+  return null;
+}
+
+type UsebuyCapability = {
+  id?: string;
+  available?: boolean;
+  method?: string;
+  url?: string;
+  title?: string | null;
+  description?: string | null;
+  price?: { atomic?: string; usd?: string };
+};
+
+function parseCapability(cap: UsebuyCapability, payment: UsebuyPaymentBlock): ParsedCatalogItem | null {
+  if (cap.available !== true) return null;
+  const resourceUrl = typeof cap.url === "string" ? cap.url.trim() : "";
+  if (!isImportableResourceUrl(resourceUrl) || !resourceUrl.toLowerCase().startsWith("https://")) return null;
+  let host: string;
+  try {
+    host = new URL(resourceUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host !== USEBUY_GATEWAY_HOST) return null;
+  const rawMethod = typeof cap.method === "string" ? cap.method.toUpperCase() : "";
+  if (rawMethod !== "GET" && rawMethod !== "POST") return null;
+  const network = paymentNetworkCaip(payment);
+  if (!network || !isMainnet(network)) return null;
+  const payTo = typeof payment.payTo === "string" ? payment.payTo.toLowerCase() : "";
+  if (!EVM_ADDRESS.test(payTo)) return null;
+  const asset = payment.tokens?.find((t) => typeof t?.asset === "string" && EVM_ADDRESS.test(t.asset))?.asset;
+  if (!asset || !EVM_ADDRESS.test(asset)) return null;
+  const amount = typeof cap.price?.atomic === "string" ? cap.price.atomic : "";
+  if (!AMOUNT.test(amount)) return null;
+  const scheme = typeof payment.scheme === "string" && payment.scheme !== "" ? payment.scheme : "exact";
+  const accept = {
+    scheme,
+    network,
+    amount,
+    asset,
+    payTo,
+    maxTimeoutSeconds: 300,
+    extra: { name: "USDC", version: "2" },
+  };
+  const description =
+    typeof cap.description === "string" && cap.description.trim() !== ""
+      ? cap.description.trim().slice(0, 4000)
+      : typeof cap.title === "string"
+        ? cap.title.trim().slice(0, 4000)
+        : null;
+  return {
+    resourceKey: normalizeResourceKey(resourceUrl),
+    resourceUrl,
+    method: rawMethod,
+    network,
+    payTo,
+    priceAmount: amount,
+    priceAsset: asset,
+    description,
+    declaredSchema: null,
+    declaredInput: null,
+    qualityCalls30d: null,
+    qualityPayers30d: null,
+    qualityLastCalledAt: null,
+    bazaarCurated: null,
+    rawAccepts: [accept],
+  };
+}
+
+/** 公開 catalog JSON から upsert 用の行を作る（available=true・gateway ホストのみ）。 */
+export function parseUsebuyCatalogCapabilities(body: unknown): ParsedCatalogItem[] {
+  const root = asRecord(body);
+  const payment = asRecord(root?.payment) as UsebuyPaymentBlock | null;
+  if (!payment) return [];
+  const caps = root?.capabilities;
+  if (!Array.isArray(caps)) return [];
+  const seen = new Set<string>();
+  const out: ParsedCatalogItem[] = [];
+  for (const raw of caps) {
+    const item = parseCapability(raw as UsebuyCapability, payment);
+    if (!item) continue;
+    if (seen.has(item.resourceKey)) continue;
+    seen.add(item.resourceKey);
+    out.push(item);
+  }
+  return out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
+}
+
+export async function fetchUsebuyCatalog(
+  options: { fetchImpl?: FetchImpl; catalogUrl?: string } = {},
+): Promise<CatalogFetchResult> {
+  const fetchImpl: FetchImpl =
+    options.fetchImpl ?? ((u, i) => safeFetch(u, i, { httpsOnly: true, crossOriginBody: "refuse" }));
+  const url = options.catalogUrl ?? USEBUY_CATALOG_PUBLIC_URL;
+  let body: unknown;
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!res.ok) {
+      return {
+        items: [],
+        totalCount: 0,
+        fetchedCount: 0,
+        complete: false,
+        stoppedBecause: "page_failed",
+        lastPageError: String(res.status),
+      };
+    }
+    body = await res.json();
+  } catch {
+    return {
+      items: [],
+      totalCount: 0,
+      fetchedCount: 0,
+      complete: false,
+      stoppedBecause: "page_failed",
+      lastPageError: "network_or_timeout",
+    };
+  }
+  const items = parseUsebuyCatalogCapabilities(body);
+  const n = items.length;
+  return { items, totalCount: n, fetchedCount: n, complete: true };
+}
+
+/**
+ * 売り手の完全な一覧に無い gateway.usebuy.ai の active 行を閉じる（operator は別管理）。
+ * syncCatalog の delist 規則と同じく event と verdict 遷移を記録する。
+ */
+export async function reconcileGatewayUsebuyGhostListings(
+  db: Db,
+  listedKeys: ReadonlySet<string>,
+  today: string,
+): Promise<number> {
+  if (listedKeys.size === 0) return 0;
+  const keyList = [...listedKeys];
+  const flippedRaw = await db.execute(sql`
+    UPDATE x402_endpoints
+    SET status = 'delisted', delisted_at = now()
+    WHERE status = 'active'
+      AND source <> ${OPERATOR_SOURCE}
+      AND resource_key LIKE ${`${USEBUY_GATEWAY_HOST}/%`}
+      AND NOT (resource_key IN (SELECT jsonb_array_elements_text(${JSON.stringify(keyList)}::jsonb)))
+    RETURNING id, resource_key, source
+  `);
+  const flipped = (Array.isArray(flippedRaw) ? flippedRaw : ((flippedRaw as { rows?: unknown[] }).rows ?? [])) as {
+    id: string;
+    resource_key: string;
+    source: string;
+  }[];
+  if (flipped.length === 0) return 0;
+  const eventRows = flipped.map((row) => ({
+    endpointId: row.id,
+    eventType: "delisted" as const,
+    detectedOn: today,
+    prevValue: { status: "active", reconcile: "usebuy_gateway_catalog" },
+    newValue: { status: "delisted" },
+  }));
+  await db.insert(x402DelistingEvents).values(
+    eventRows.map((row) => ({
+      endpointId: row.endpointId,
+      eventType: row.eventType,
+      detectedOn: row.detectedOn,
+      prevValue: row.prevValue,
+      newValue: row.newValue,
+    })),
+  );
+  for (const row of flipped) {
+    await recordVerdictChangeOnCatalogStatus(db, row.id, "active", "delisted", today);
+  }
+  return flipped.length;
+}
+
+/** 本番配線: Usebuy gateway catalog → x402_endpoints と幽霊行の reconcile。 */
+export async function syncUsebuyCatalog(
+  options: { fetchResult?: CatalogFetchResult; today?: string } = {},
+): Promise<SyncSummary> {
+  const db = getDb();
+  if (!db) throw new Error("DATABASE_URL is not configured");
+  const today = options.today ?? todayUtc();
+  const fetchResult = options.fetchResult ?? (await fetchUsebuyCatalog());
+  const summary = await syncCatalog({ fetchResult, today, source: USEBUY_CATALOG_SOURCE });
+  if (fetchResult.complete) {
+    const keys = new Set(fetchResult.items.map((i) => i.resourceKey));
+    await reconcileGatewayUsebuyGhostListings(db, keys, today);
+  }
+  return summary;
+}
