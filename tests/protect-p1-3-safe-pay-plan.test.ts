@@ -22,7 +22,7 @@ import {
   resolvePlanAmountUsd,
 } from "@/lib/protect/safe-pay-plan-protect";
 import { isOriginRegistered } from "@/lib/protect/registry-snapshot";
-import { safePayPlanOf, buildSafePayPlan } from "@/lib/mcp/tools";
+import { safePayPlanOf, buildSafePayPlan, checkSeller, type McpDeps } from "@/lib/mcp/tools";
 import { safePayPlanInputLegacy, safePayPlanOutputLegacy } from "@/lib/mcp/schemas";
 import { TOOL_TEXT } from "@/lib/mcp/text";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
@@ -239,6 +239,27 @@ test("SAFE_PAY_PLAN_PROTECT_ENABLED off ignores invalid amount_usd like origin/m
   assert.equal("protect" in built, false);
   const parsed = safePayPlanInputLegacy.safeParse({ url, method: "GET", amount_usd: -3 });
   assert.equal(parsed.success, true);
+});
+
+function checkDeps(): McpDeps {
+  return {
+    now: () => new Date("2026-12-19T00:00:00.000Z"),
+    resolve: (async () => ({ resource: null, endpoints: [] })) as unknown as McpDeps["resolve"],
+    decide: (async () => null) as unknown as McpDeps["decide"],
+    l1Purchases: async () => [],
+    sellerPage: {} as McpDeps["sellerPage"],
+    hostExtras: async () => ({}) as never,
+  } as unknown as McpDeps;
+}
+
+// check_x402_seller has no Protect branch. This pins that the flag does not reach it (not-in-catalog path).
+test("SAFE_PAY_PLAN_PROTECT_ENABLED does not change check_x402_seller output", async () => {
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", undefined);
+  const off = await checkSeller(checkDeps(), { url: "https://seller.example/v1" });
+  setEnv("SAFE_PAY_PLAN_PROTECT_ENABLED", "true");
+  const on = await checkSeller(checkDeps(), { url: "https://seller.example/v1" });
+  assert.deepEqual(on, off);
+  assert.equal("protect" in off, false);
 });
 
 test("evaluateProtectBridgeUnavailable maps protect to bridge_unavailable", () => {
