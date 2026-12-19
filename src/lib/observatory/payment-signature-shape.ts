@@ -174,9 +174,9 @@ function fitToPattern(
   lengthBounds?: { minLength?: number; maxLength?: number },
 ): string | null {
   if (idMatchesSafeSellerPaymentIdPattern(candidate, pattern, lengthBounds)) return candidate;
-  if (pattern.prefix.includes("pay_") && candidate.startsWith("pay_")) {
-    const suffix = candidate.slice(4);
-    const trimmed = `pay_${suffix.slice(0, pattern.maxSuffix)}`;
+  if (candidate.startsWith(pattern.prefix)) {
+    const suffix = candidate.slice(pattern.prefix.length);
+    const trimmed = `${pattern.prefix}${suffix.slice(0, pattern.maxSuffix)}`;
     if (idMatchesSafeSellerPaymentIdPattern(trimmed, pattern, lengthBounds)) return trimmed;
   }
   return null;
