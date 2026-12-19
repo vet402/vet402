@@ -66,10 +66,17 @@ test("keyedFirstCallDecisionUrl keeps method=POST for the exa sample spellings",
 });
 
 test("signup issuance mail omits any key prefix hint", () => {
-  const mail = buildKeyIssuanceMail({ siteUrl: "https://preview.example" });
-  assert.doesNotMatch(mail.text, /Your key starts with/);
-  assert.match(mail.text, /Paste the full secret you copied on screen/);
-  assert.match(mail.text, /https:\/\/preview\.example\/api\/v1\/decision/);
+  const prev = process.env.VERCEL_URL;
+  process.env.VERCEL_URL = "preview.example";
+  try {
+    const mail = buildKeyIssuanceMail({ siteUrl: "https://preview.example" });
+    assert.doesNotMatch(mail.text, /Your key starts with/);
+    assert.match(mail.text, /Paste the full secret you copied on screen/);
+    assert.match(mail.text, /https:\/\/preview\.example\/api\/v1\/decision/);
+  } finally {
+    if (prev === undefined) delete process.env.VERCEL_URL;
+    else process.env.VERCEL_URL = prev;
+  }
 });
 
 test("dashboard key routes schedule issuance mail after the JSON body", () => {
@@ -99,7 +106,7 @@ test("signup and dashboard keys success surfaces use FirstCallSnippets", () => {
   const signup = read("src/app/signup/SignupPageClient.tsx");
   assert.match(signup, /FirstCallSnippets/);
   assert.match(signup, /Make a first keyed call/);
-  const keys = read("src/app/dashboard/keys/page.tsx");
+  const keys = read("src/app/dashboard/keys/keys-page-client.tsx");
   assert.match(keys, /FirstCallSnippets apiKey=\{newKey\}/);
 });
 

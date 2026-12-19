@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { sendMail, type MailInput, type SendResult } from "@/lib/mail/send";
 import { keyedFirstCallDecisionCurl } from "@/lib/docs/signup-first-call";
-import { SITE_URL } from "@/lib/site-url";
+import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -47,7 +47,7 @@ export function buildDormantKeyMail(input: {
   keyCreatedAt: Date;
   siteUrl?: string;
 }): { subject: string; text: string } {
-  const siteUrl = input.siteUrl ?? SITE_URL;
+  const siteUrl = allowedSiteOrigin(input.siteUrl ?? SITE_URL);
   const day = input.keyCreatedAt.toISOString().slice(0, 10);
   const name = displayKeyName(input.keyName);
   const which = name ? `The vet402 API key named "${name}" that you created on ${day} (UTC)` : `The vet402 API key you created on ${day} (UTC)`;

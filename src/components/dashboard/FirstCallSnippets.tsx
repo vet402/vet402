@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import CodeBlock from "@/components/docs/CodeBlock";
-import { SITE_URL } from "@/lib/site-url";
+import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
 import {
   SIGNUP_FIRST_CALL_SAMPLE_URL,
   keyedFirstCallDecisionCurl,
@@ -17,9 +17,9 @@ type FirstCallSnippetsProps = {
 
 export function FirstCallSnippets({ apiKey, origin }: FirstCallSnippetsProps) {
   const [payeeUrl, setPayeeUrl] = useState("");
-  const siteOrigin =
-    origin ??
-    (typeof window !== "undefined" ? window.location.origin : SITE_URL);
+  const siteOrigin = allowedSiteOrigin(
+    origin ?? (typeof window !== "undefined" ? window.location.origin : SITE_URL),
+  );
 
   const curl = useMemo(
     () => keyedFirstCallDecisionCurl(apiKey, siteOrigin, payeeUrl),

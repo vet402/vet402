@@ -13,6 +13,7 @@ import { billingPlanIdFromAuth, sellerChangeAlertsLimitFor } from "@/lib/billing
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
 import { scheduleKeyIssuanceMailForUser } from "@/lib/onboarding/key-issuance-mail";
+import { allowedSiteOrigin } from "@/lib/site-url";
 
 export async function GET(request: NextRequest) {
   const auth = await authorizeDashboardRequest(request);
@@ -77,7 +78,7 @@ export async function POST(request: NextRequest) {
     scheduleKeyIssuanceMailForUser({
       userId,
       apiKey: created.key,
-      siteUrl: request.nextUrl.origin,
+      siteUrl: allowedSiteOrigin(request.nextUrl.origin),
     });
     return res;
   } catch (error) {

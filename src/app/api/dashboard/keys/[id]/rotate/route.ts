@@ -6,6 +6,7 @@ import { authorizeDashboardRequest, setDashboardSessionCookie } from "@/lib/dash
 import { createDashboardSession, deleteDashboardSessionsForApiKey } from "@/lib/dashboard/session";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
+import { allowedSiteOrigin } from "@/lib/site-url";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     scheduleKeyIssuanceMailForUser({
       userId: key.userId,
       apiKey: rotated.key,
-      siteUrl: request.nextUrl.origin,
+      siteUrl: allowedSiteOrigin(request.nextUrl.origin),
     });
   }
   return res;

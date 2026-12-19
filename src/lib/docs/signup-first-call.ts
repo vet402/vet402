@@ -30,8 +30,18 @@ export function normalizeFirstCallPayeeUrl(input?: string | null): string {
   return c?.url ?? trimmed;
 }
 
+function listingIdentity(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}${path}`;
+  } catch {
+    return null;
+  }
+}
+
 function firstCallMethodQuery(payeeUrl: string): string {
-  if (payeeUrl === SIGNUP_FIRST_CALL_SAMPLE_URL) {
+  if (listingIdentity(payeeUrl) === listingIdentity(SIGNUP_FIRST_CALL_SAMPLE_URL)) {
     return `&method=${SIGNUP_FIRST_CALL_SAMPLE_METHOD}`;
   }
   return "";

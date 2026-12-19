@@ -10,7 +10,7 @@ import {
 } from "@/lib/docs/signup-first-call";
 import { getAccountById } from "@/lib/db/accounts";
 import { sendMail } from "@/lib/mail/send";
-import { SITE_URL } from "@/lib/site-url";
+import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
 import { SUPPORT_EMAIL } from "@/lib/support";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe, logServerErrorSafe } from "@/lib/util/log-safe";
@@ -21,7 +21,7 @@ export function buildKeyIssuanceMail(input: {
   keyPrefix?: string;
   siteUrl?: string;
 }): { subject: string; text: string } {
-  const siteUrl = input.siteUrl ?? SITE_URL;
+  const siteUrl = allowedSiteOrigin(input.siteUrl ?? SITE_URL);
   const curl = keyedFirstCallDecisionCurl("YOUR_KEY", siteUrl);
   const mcp = keyedFirstCallHostedMcpJson("YOUR_KEY", siteUrl);
   const keyHint =
@@ -92,6 +92,7 @@ export function scheduleKeyIssuanceMailForUser(input: {
           to: account.email,
           apiKey: input.apiKey,
           siteUrl: input.siteUrl,
+          omitKeyPrefix: true,
         });
       }
     });

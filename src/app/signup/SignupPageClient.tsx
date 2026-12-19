@@ -9,7 +9,6 @@ import { track } from "@/lib/analytics";
 import { signupAction, type SignupState } from "./actions";
 import { buttonClass } from "@/components/ui/Button";
 import { FirstCallSnippets } from "@/components/dashboard/FirstCallSnippets";
-import { SITE_URL } from "@/lib/site-url";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 
@@ -69,9 +68,11 @@ type SignupPageClientProps = {
   keylessDailyNote?: ReactNode;
   /** 日の上限の get_key_url の ?ref=（2026-12-13）。隠し欄で Server Action へ送る。数えるだけ。 */
   limitRef?: string;
+  /** Allowlisted page origin from the server render. */
+  origin: string;
 };
 
-export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote, limitRef }: SignupPageClientProps) {
+export default function SignupPageClient({ keylessDailySuccessFragment, keylessDailyNote, limitRef, origin }: SignupPageClientProps) {
   const [inviteCode, setInviteCode] = useState("");
   const [inviteRequired, setInviteRequired] = useState(false);
   // 2026-08-06 (L5 legal review): explicit clickwrap consent — an unticked-by-
@@ -147,9 +148,6 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
   }, [state]);
 
   if (apiKey) {
-    const pageOrigin =
-      typeof window !== "undefined" ? window.location.origin : SITE_URL;
-
     return (
       <main className="px-4 pt-8 pb-4 sm:px-6 md:px-8 md:pt-12">
         <article className="sheet">
@@ -187,7 +185,7 @@ export default function SignupPageClient({ keylessDailySuccessFragment, keylessD
             {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it
             draws on your monthly quota of {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead.
           </p>
-          <FirstCallSnippets apiKey={apiKey} origin={pageOrigin} />
+          <FirstCallSnippets apiKey={apiKey} origin={origin} />
           <p className="doc-p">
             Prefer the browser? Open a public{" "}
             <Link href={`/payee/${SAMPLE_WALLET}`} className="doc-link">
