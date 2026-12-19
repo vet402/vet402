@@ -47,6 +47,8 @@ test("EURC ledger rows do not shift USD price bands in bucket aggregate", () => 
     input: { use_bucket: "weather", network: null },
     listings_n: 4,
     distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    distinct_settled_eurc_30d: 10,
     purchases,
     protectPass: 0,
     protectFail: 0,

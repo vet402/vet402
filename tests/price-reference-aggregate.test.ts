@@ -16,6 +16,8 @@ test("k-anonymity masks price fields when listings or distinct settled are low",
     input: { use_bucket: "weather", network: null },
     listings_n: 2,
     distinct_settled_30d: 15,
+    distinct_settled_usd_30d: 15,
+    distinct_settled_eurc_30d: 0,
     purchases: [usdPurchase(1_000_000n)],
     protectPass: 0,
     protectFail: 0,
@@ -40,6 +42,8 @@ test("effective price uses median over delivered rate when sample is sufficient"
     input: { use_bucket: "weather", network: null },
     listings_n: 4,
     distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    distinct_settled_eurc_30d: 0,
     purchases,
     protectPass: 2,
     protectFail: 1,
@@ -57,6 +61,8 @@ test("insufficient_sample masks protect_pass_rate even when pass and fail counts
     input: { use_bucket: "weather", network: null },
     listings_n: 2,
     distinct_settled_30d: 15,
+    distinct_settled_usd_30d: 0,
+    distinct_settled_eurc_30d: 0,
     purchases: [],
     protectPass: 2,
     protectFail: 0,
@@ -70,6 +76,8 @@ test("ok without convertible purchase amounts stays insufficient_sample", () => 
     input: { use_bucket: "weather", network: null },
     listings_n: 4,
     distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 0,
+    distinct_settled_eurc_30d: 0,
     purchases: [
       {
         endpointId: "a",
@@ -92,6 +100,8 @@ test("EURC settled does not lower USD delivered_rate or effective price", () => 
     input: { use_bucket: "weather", network: null },
     listings_n: 4,
     distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 10,
+    distinct_settled_eurc_30d: 10,
     purchases: [
       usdPurchase(1_000_000n, true),
       {
@@ -118,6 +128,8 @@ test("EURC-only settled can yield ok with price_eurc and null USD delivery metri
     input: { use_bucket: "weather", network: null },
     listings_n: 4,
     distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 0,
+    distinct_settled_eurc_30d: 10,
     purchases: [
       {
         endpointId: "e1",
@@ -135,4 +147,39 @@ test("EURC-only settled can yield ok with price_eurc and null USD delivery metri
   assert.equal(out.price_usd, null);
   assert.equal(out.price_eurc!.median, "1.500000");
   assert.equal(out.delivered_rate_30d, null);
+});
+
+test("counterexample C: ten distinct settled but one USD endpoint does not unlock price_usd", () => {
+  const purchases = [
+    {
+      endpointId: "usd-only",
+      status: "settled" as const,
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      amountMicro: 1_000_000n,
+      eurcMicro: null,
+    },
+    ...Array.from({ length: 9 }, (_, i) => ({
+      endpointId: `eurc-${i}`,
+      status: "settled" as const,
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      amountMicro: null,
+      eurcMicro: 1_000_000n,
+    })),
+  ];
+  const out = buildBucketAggregate({
+    input: { use_bucket: "weather", network: null },
+    listings_n: 4,
+    distinct_settled_30d: 10,
+    distinct_settled_usd_30d: 1,
+    distinct_settled_eurc_30d: 9,
+    purchases,
+    protectPass: 0,
+    protectFail: 0,
+  });
+  assert.equal(out.status, "insufficient_sample");
+  assert.equal(out.price_usd, null);
+  assert.equal(out.delivered_rate_30d, null);
+  assert.equal(out.effective_price_median_usd, null);
 });

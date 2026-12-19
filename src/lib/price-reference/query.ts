@@ -54,6 +54,8 @@ export async function loadBucketAggregate(
       input,
       listings_n: 0,
       distinct_settled_30d: 0,
+      distinct_settled_usd_30d: 0,
+      distinct_settled_eurc_30d: 0,
       purchases: [],
       protectPass: 0,
       protectFail: 0,
@@ -152,6 +154,19 @@ export async function loadBucketAggregate(
     distinct_settled_30d = new Set(settledRowsFiltered.map((r) => r.endpointId)).size;
   }
 
+  const settledUsdEndpoints = new Set(
+    purchases
+      .filter((p) => p.status === "settled" && p.amountMicro !== null && p.amountMicro > 0n)
+      .map((p) => p.endpointId),
+  );
+  const settledEurcEndpoints = new Set(
+    purchases
+      .filter((p) => p.status === "settled" && p.eurcMicro !== null && p.eurcMicro > 0n)
+      .map((p) => p.endpointId),
+  );
+  const distinct_settled_usd_30d = settledUsdEndpoints.size;
+  const distinct_settled_eurc_30d = settledEurcEndpoints.size;
+
   const protectOrigins = new Set<string>();
   for (const ep of inBucket) {
     const o = originOf(ep.resourceUrl);
@@ -217,6 +232,8 @@ export async function loadBucketAggregate(
     input,
     listings_n,
     distinct_settled_30d,
+    distinct_settled_usd_30d,
+    distinct_settled_eurc_30d,
     purchases,
     protectPass,
     protectFail,

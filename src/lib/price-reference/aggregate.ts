@@ -16,6 +16,8 @@ export type BucketAggregateInput = {
   input: PriceReferenceInput;
   listings_n: number;
   distinct_settled_30d: number;
+  distinct_settled_usd_30d: number;
+  distinct_settled_eurc_30d: number;
   purchases: readonly PurchaseRow[];
   protectPass: number;
   protectFail: number;
@@ -58,10 +60,13 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     .map((p) => p.eurcMicro)
     .filter((m): m is bigint => m !== null && m > 0n);
 
+  const usdSampleOk = body.distinct_settled_usd_30d >= 10 && priceMicros.length > 0;
+  const eurcSampleOk = body.distinct_settled_eurc_30d >= 10 && eurcMicros.length > 0;
+
   const sufficient =
     body.listings_n >= 3 &&
     body.distinct_settled_30d >= 10 &&
-    (settledRows.length === 0 || priceMicros.length > 0 || eurcMicros.length > 0);
+    (settledRows.length === 0 || usdSampleOk || eurcSampleOk);
 
   const status: PriceReferenceStatus = sufficient ? "ok" : "insufficient_sample";
 
@@ -71,7 +76,7 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
   let effective_price_median_usd: string | null = null;
   let delivered_per_dollar: number | null = null;
 
-  if (status === "ok" && settledUsd > 0) {
+  if (status === "ok" && usdSampleOk && settledUsd > 0) {
     delivered_rate_30d = round6(delivered / settledUsd);
     price_usd = usdPercentiles(priceMicros);
     if (price_usd && delivered_rate_30d > 0) {
@@ -85,7 +90,7 @@ export function buildBucketAggregate(body: BucketAggregateInput): Omit<PriceRefe
     }
   }
 
-  if (status === "ok" && eurcMicros.length > 0) {
+  if (status === "ok" && eurcSampleOk && eurcMicros.length > 0) {
     price_eurc = usdPercentiles(eurcMicros);
   }
 
