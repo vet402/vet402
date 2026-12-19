@@ -27,12 +27,11 @@ const BUYER = privateKeyToAccount(
 const SELLER = privateKeyToAccount(
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
 );
-const NOW = 1_700_000_000;
 const PRICE = 900_000n;
 const MAX_AMOUNT = 1_000_000n;
 const CAPTURE = 850_000n;
 
-async function signedBody(deadline: number = NOW + 3600) {
+async function signedBody(deadline: number = Math.floor(Date.now() / 1000) + 3600) {
   const message: AgreedTermsEip712Message = {
     paymentInfoHash: `0x${"11".repeat(32)}`,
     price: PRICE,
@@ -72,7 +71,7 @@ async function signedBody(deadline: number = NOW + 3600) {
     },
     capture_amount_base: CAPTURE.toString(),
     payment_info_max_amount_base: MAX_AMOUNT.toString(),
-    now_unix: NOW,
+    payment_info_hash: `0x${"11".repeat(32)}`,
   };
 }
 
@@ -154,7 +153,7 @@ test("POST /api/v1/verify-agreed-terms returns E_QUOTE_EXPIRED when the quote is
   const req = new NextRequest("http://localhost/api/v1/verify-agreed-terms", {
     method: "POST",
     headers: { "content-type": "application/json", "x-real-ip": "203.0.113.12" },
-    body: JSON.stringify(await signedBody(NOW - 1)),
+    body: JSON.stringify(await signedBody(Math.floor(Date.now() / 1000) - 1)),
   });
   const res = await POST(req);
   assert.equal(res.status, 200);

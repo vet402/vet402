@@ -620,20 +620,21 @@ const agreedTermsMessageMcpSchema = z
   })
   .strict();
 
-export const verifyAgreedTermsInput = z.object({
-  agreed_terms: z
-    .object({
-      type: z.literal("agreed_terms.v1"),
-      message: agreedTermsMessageMcpSchema,
-      buyer_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
-      seller_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
-    })
-    .strict(),
-  capture_amount_base: z.string().regex(/^[0-9]+$/),
-  payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
-  payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
-  now_unix: z.number().int().min(0).optional(),
-});
+export const verifyAgreedTermsInput = z
+  .object({
+    agreed_terms: z
+      .object({
+        type: z.literal("agreed_terms.v1"),
+        message: agreedTermsMessageMcpSchema,
+        buyer_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+        seller_signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
+      })
+      .strict(),
+    capture_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_max_amount_base: z.string().regex(/^[0-9]+$/),
+    payment_info_hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  })
+  .strict();
 
 export const verifyAgreedTermsOutput = z
   .object({

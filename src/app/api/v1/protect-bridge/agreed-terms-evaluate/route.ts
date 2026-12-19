@@ -44,7 +44,6 @@ const evaluateBodySchema = z
     capture_amount_base: z.string().regex(DECIMAL),
     payment_info_max_amount_base: z.string().regex(DECIMAL),
     payment_info_hash: z.string().regex(HEX32).optional(),
-    now_unix: z.number().int().min(0).optional(),
   })
   .strict();
 
@@ -87,13 +86,12 @@ export async function POST(request: NextRequest) {
   }
   const body = parsed.data;
   try {
-    const nowUnix = body.now_unix ?? Math.floor(Date.now() / 1000);
     const result = await verifyAgreedTermsCapture({
       terms: body.agreed_terms,
       capture_amount_base: BigInt(body.capture_amount_base),
       payment_info_max_amount_base: BigInt(body.payment_info_max_amount_base),
       payment_info_hash: body.payment_info_hash,
-      now_unix: nowUnix,
+      now_unix: Math.floor(Date.now() / 1000),
     });
     return Response.json(
       { type: "agreed_terms_evaluate.v1", ...result },

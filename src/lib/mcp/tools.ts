@@ -1402,7 +1402,6 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
             capture_amount_base: args.capture_amount_base,
             payment_info_max_amount_base: args.payment_info_max_amount_base,
             payment_info_hash: args.payment_info_hash,
-            now_unix: args.now_unix,
           });
           if ("error" in result) {
             if (result.error === "agreed_terms_disabled") return fail("agreed_terms_disabled");

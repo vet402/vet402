@@ -184,7 +184,6 @@ test("PROTECT_AGREED_TERMS_ENABLED defaults false and MCP helper returns disable
       agreed_terms: terms,
       capture_amount_base: CAPTURE.toString(),
       payment_info_max_amount_base: MAX_AMOUNT.toString(),
-      now_unix: NOW,
     }),
     { error: "agreed_terms_disabled" },
   );

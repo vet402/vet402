@@ -7,11 +7,11 @@ export type VerifyAgreedTermsMcpArgs = {
   capture_amount_base: string;
   payment_info_max_amount_base: string;
   payment_info_hash?: string;
-  now_unix?: number;
 };
 
 export async function runVerifyAgreedTerms(
   args: VerifyAgreedTermsMcpArgs,
+  options?: { now_unix?: number },
 ): Promise<AgreedTermsVerifyResponse | { error: "agreed_terms_disabled" | "invalid_request" }> {
   if (!protectAgreedTermsEnabled()) {
     return { error: "agreed_terms_disabled" };
@@ -22,7 +22,7 @@ export async function runVerifyAgreedTerms(
       capture_amount_base: BigInt(args.capture_amount_base),
       payment_info_max_amount_base: BigInt(args.payment_info_max_amount_base),
       payment_info_hash: args.payment_info_hash,
-      now_unix: args.now_unix ?? Math.floor(Date.now() / 1000),
+      now_unix: options?.now_unix ?? Math.floor(Date.now() / 1000),
     });
   } catch {
     return { error: "invalid_request" };

@@ -13,8 +13,7 @@
         "agreed_terms": { "$ref": "https://vet402.com/schemas/agreed_terms.v1.json" },
         "capture_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
         "payment_info_max_amount_base": { "type": "string", "pattern": "^[0-9]+$" },
-        "payment_info_hash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" },
-        "now_unix": { "type": "integer", "minimum": 0 }
+        "payment_info_hash": { "type": "string", "pattern": "^0x[0-9a-fA-F]{64}$" }
       }
     },
     "response": {
