@@ -8,6 +8,7 @@ import {
   assertPaymentIdentifierPatternReachable,
   buildPaymentIdentifierId,
   declaredPaymentResourceUrl,
+  paymentResourceDeclaredUnusable,
   evmV2PaymentSignatureResource,
   idMatchesSafeSellerPaymentIdPattern,
   parseSafeSellerPaymentIdPattern,
@@ -1066,15 +1067,97 @@ for (const row of UNDECLARED_RESOURCE_URLS) {
         paymentShape: {
           paymentIdentifierRequired: false,
           paymentResourceDeclared: false,
+          paymentResourceDeclaredUnusable: true,
           ...observed,
         },
       }),
     );
     assert.ok(classified.mode);
     assert.notEqual(classified.bucket, "seller");
+    assert.notEqual(classified.bucket, "vet402");
     assert.notEqual(classified.mode.key, "payment_refused");
+    assert.notEqual(classified.mode.key, "payment_envelope_shape");
   });
 }
+
+test("中1: unusable declared resource + resource mismatch is unsorted, not vet402 or seller", () => {
+  const shapeBase = {
+    paymentIdentifierRequired: false,
+    paymentResourceDeclared: false,
+    paymentResourceDeclaredUnusable: true,
+    paymentResourceEchoed: false,
+    paymentIdentifierSent: false,
+    paymentAmountAligned: true,
+    paymentResourceUrlAligned: false,
+  };
+  const mismatchBody = RESOURCE_MISMATCH_EMPTY_URL_BODY;
+  const unusable = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: mismatchBody,
+      paymentShape: shapeBase,
+    }),
+  );
+  assert.ok(unusable.mode);
+  assert.equal(unusable.bucket, "unsorted");
+  assert.equal(unusable.mode.key, "other");
+  assert.equal(paidAnswerIndicatesVet402PaymentShapeError({ bodyHead: mismatchBody, paymentShape: shapeBase }), false);
+
+  const vet402NoEcho = classifyRow(
+    proven(
+      {
+        bodyHead: '{"error":"verification_failed","message":"Resource mismatch: expected https://a.example/x, got https://b.example/y"}',
+        paymentShape: {
+          ...shapeBase,
+          paymentResourceDeclared: true,
+          paymentResourceDeclaredUnusable: false,
+        },
+      },
+      { httpStatusPaid: 402 },
+    ),
+  );
+  assert.ok(vet402NoEcho.mode);
+  assert.equal(vet402NoEcho.mode.key, "payment_envelope_shape");
+  assert.equal(vet402NoEcho.bucket, "vet402");
+
+  const sellerEchoed = classifyRow(
+    unpaid402SellerRow({
+      bodyHead: '{"error":"verification_failed","message":"Resource mismatch: expected translate, got translate"}',
+      paymentShape: {
+        paymentResourceDeclared: true,
+        paymentResourceDeclaredUnusable: false,
+        paymentResourceEchoed: true,
+        paymentIdentifierSent: false,
+        paymentAmountAligned: true,
+        paymentResourceUrlAligned: true,
+      },
+    }),
+  );
+  assert.ok(sellerEchoed.mode);
+  assert.equal(sellerEchoed.bucket, "seller");
+  assert.equal(sellerEchoed.mode.key, "payment_refused");
+});
+
+test("低1: payment identifier trim uses seller pattern prefix length", () => {
+  const pattern3 = parseSafeSellerPaymentIdPattern("^pay[a-zA-Z0-9_-]{1,4}$");
+  assert.ok(pattern3);
+  assert.equal(pattern3.prefix.length, 3);
+  const id3 = buildPaymentIdentifierId("f".repeat(32), pattern3);
+  assert.equal(id3, "pay_fff");
+  assert.equal(idMatchesSafeSellerPaymentIdPattern(id3, pattern3), true);
+
+  const pattern5 = parseSafeSellerPaymentIdPattern("^pay_f[a-f]{1,8}$");
+  assert.ok(pattern5);
+  assert.equal(pattern5.prefix.length, 5);
+  const id5 = buildPaymentIdentifierId("f".repeat(32), pattern5);
+  assert.equal(id5.length, 5 + 8);
+  assert.ok(idMatchesSafeSellerPaymentIdPattern(id5, pattern5));
+
+  const birdeye = parseSafeSellerPaymentIdPattern("^pay_[a-f]{1,8}$");
+  assert.ok(birdeye);
+  const idPay = buildPaymentIdentifierId("f".repeat(32), birdeye);
+  assert.equal(idPay, `pay_${"f".repeat(8)}`);
+  assert.ok(idMatchesSafeSellerPaymentIdPattern(idPay, birdeye));
+});
 
 test("中3: root-relative 402 resource.url echoes seller text; shape flags use resolved absolute URLs", () => {
   const candidate = "https://base-only.example/apis/v2/foo";
@@ -1141,6 +1224,7 @@ test("正しい別 URL の宣言は従来どおり echo し、mismatch は selle
 test("再現: 空 URL と Resource mismatch 本文は seller にならない", () => {
   const sellerResource = { url: "", mimeType: "application/json" };
   assert.equal(declaredPaymentResourceUrl(sellerResource), null);
+  assert.equal(paymentResourceDeclaredUnusable(sellerResource, CANDIDATE_RESOURCE_URL), true);
   const { headerValue } = encodeWithSellerResource(CANDIDATE_RESOURCE_URL, sellerResource);
   assert.equal(JSON.stringify(decodePaymentResource(headerValue)), JSON.stringify({ url: CANDIDATE_RESOURCE_URL }));
   const observed = paymentShapeFromSentHeader({
@@ -1153,6 +1237,7 @@ test("再現: 空 URL と Resource mismatch 本文は seller にならない", (
     paymentShape: {
       paymentIdentifierRequired: false,
       paymentResourceDeclared: false,
+      paymentResourceDeclaredUnusable: true,
       ...observed,
     },
   };
@@ -1160,7 +1245,10 @@ test("再現: 空 URL と Resource mismatch 本文は seller にならない", (
   const classified = classifyRow(unpaid402SellerRow(meta));
   assert.ok(classified.mode);
   assert.notEqual(classified.bucket, "seller");
+  assert.notEqual(classified.bucket, "vet402");
   assert.notEqual(classified.mode.key, "payment_refused");
+  assert.notEqual(classified.mode.key, "payment_envelope_shape");
+  assert.equal(classified.bucket, "unsorted");
 });
 
 test("l1-runner: paymentResourceDeclared は宣言 URL 判定の結果だけで決める", () => {

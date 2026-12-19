@@ -82,6 +82,7 @@ import {
   paidAnswerIndicatesVet402PaymentShapeError,
   paymentAmountRecordedUnalignedOnRow,
   paymentEnvelopeFactsIncomplete,
+  paymentResourceDeclaredUnusableMismatchOnRow,
   paymentResourceEchoedMismatchOnRow,
   paymentResourceUrlAlignedOnRow,
 } from "@/lib/sellers/payment-shape-classification";
@@ -964,6 +965,12 @@ function modeKeyOf(r: SellerRowFacts, held: HeldReason | null): string {
         paidAnswerIndicatesVet402PaymentShapeError(r.meta)
       ) {
         return "payment_envelope_shape";
+      }
+      if (
+        !(r.httpStatusPaid !== null && r.httpStatusPaid >= 500) &&
+        paymentResourceDeclaredUnusableMismatchOnRow(r.meta)
+      ) {
+        return "other";
       }
       // URL を揃えた未入金の 400/402/422 で、原因を本文から決められないものは unsorted（other）にする。
       // keepTraditional 以外は本文を見ずにここへ落とす。

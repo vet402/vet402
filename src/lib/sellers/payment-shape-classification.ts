@@ -33,6 +33,10 @@ function paymentResourceDeclaredOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceDeclared === true;
 }
 
+function paymentResourceDeclaredUnusableOnRow(meta: unknown): boolean {
+  return paymentShapeOnRow(meta)?.paymentResourceDeclaredUnusable === true;
+}
+
 export function paymentResourceUrlAlignedOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentResourceUrlAligned === true;
 }
@@ -96,6 +100,13 @@ export function paymentAmountRecordedUnalignedOnRow(meta: unknown): boolean {
   return paymentShapeOnRow(meta)?.paymentAmountAligned === false;
 }
 
+/** Seller declared a resource.url vet402 could not use, and the paid answer is resource mismatch. */
+export function paymentResourceDeclaredUnusableMismatchOnRow(meta: unknown): boolean {
+  if (!paymentResourceDeclaredUnusableOnRow(meta)) return false;
+  const fields = paidAnswerFields(meta);
+  return fields !== null && resourceMismatchInAnswer(fields);
+}
+
 /** Declared resource was copied, yet the seller still answered resource mismatch. */
 export function paymentResourceEchoedMismatchOnRow(meta: unknown): boolean {
   const fields = paidAnswerFields(meta);
@@ -114,7 +125,10 @@ export function paidAnswerIndicatesVet402PaymentShapeError(meta: unknown): boole
   if (!fields) return false;
   const { jsonParsed, err, reason, msg, amountText } = fields;
   if (err === "payment_identifier_required") return !paymentIdentifierSentOnRow(meta);
-  if (resourceMismatchInAnswer({ err, msg })) return !paymentResourceEchoedOnRow(meta);
+  if (resourceMismatchInAnswer({ err, msg })) {
+    if (paymentResourceDeclaredUnusableOnRow(meta)) return false;
+    return !paymentResourceEchoedOnRow(meta);
+  }
   if (reason === "amount-below-price" || reason === "insufficient_authorized_amount") {
     return !paymentAmountAlignedOnRow(meta);
   }

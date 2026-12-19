@@ -341,6 +341,16 @@ export function resolvePaymentResourceUrl(
  * root-relative path that resolves to the candidate URL origin. Returns the seller's original
  * text for PAYMENT-SIGNATURE (not the resolved absolute form).
  */
+/** Seller 402 carried a resource.url string, but it cannot be used as a PAYMENT-SIGNATURE declaration. */
+export function paymentResourceDeclaredUnusable(
+  sellerResource: Record<string, unknown> | null,
+  candidateResourceUrl?: string,
+): boolean {
+  const url = resourceUrlOf(sellerResource);
+  if (url === null) return false;
+  return declaredPaymentResourceUrl(sellerResource, candidateResourceUrl) === null;
+}
+
 export function declaredPaymentResourceUrl(
   sellerResource: Record<string, unknown> | null,
   candidateResourceUrl?: string,

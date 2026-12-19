@@ -203,6 +203,7 @@ import {
   evmV2PaymentSignatureResource,
   paymentIdentifierFromChallenge,
   paymentIdentifierRequiredOnChallenge,
+  paymentResourceDeclaredUnusable,
   paymentShapeFromSentHeader,
 } from "./payment-signature-shape";
 import { createHash, randomBytes } from "node:crypto";
@@ -5922,6 +5923,10 @@ async function purchaseOne(input: {
           paymentIdentifierRequired: evmNeedsPaymentIdentifier,
           paymentResourceDeclared:
             declaredPaymentResourceUrl(evmSeller402Resource, candidate.resourceUrl) !== null,
+          paymentResourceDeclaredUnusable: paymentResourceDeclaredUnusable(
+            evmSeller402Resource,
+            candidate.resourceUrl,
+          ),
           ...observed,
         };
       }
